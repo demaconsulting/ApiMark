@@ -31,7 +31,8 @@ docs/reqstream/
 │   │   └── {unit-name}.yaml         # Unit requirements
 │   └── {unit-name}.yaml             # System-level unit requirements
 ├── ots/                             # OTS items appear as a distinct section in reports
-│   └── {ots-name}.yaml              # Requirements for OTS components
+│   ├── {ots-name}.yaml              # Requirements for runtime OTS components
+│   └── tools/{tool-name}.yaml       # Requirements for OTS tools
 └── shared/                          # Shared Packages appear as a distinct section in reports
     └── {package-name}.yaml          # Requirements for Shared Package dependencies
 ```
@@ -66,45 +67,24 @@ Shared Package Requirements        # shared package root section (fixed title)
 Repository Quality Requirements    # quality.yaml section (fixed title)
 ```
 
-Each file implements one path through this tree:
+Each file implements one path through this tree.
 
-```yaml
-sections:
-  - title: '{SystemName} Requirements'
-    sections:
-      - title: '{SubsystemName} Requirements'
-        requirements:
-          - id: System-Subsystem-Feature    # Used as-is in all reports - make it readable
-            title: The subsystem shall perform the required function.
-            justification: |              # ReqStream extracts this into the justifications report (--justifications)
-              Business rationale and any regulatory references.
-            tags:                         # Optional: categorize for filtering with --filter
-              - security
-            children:                     # Optional: ReqStream validates this decomposition chain
-              - System-Subsystem-Unit-Feat  # Downward links only (see requirements-principles.md)
-            tests:                        # ReqStream matches these by method name in test results
-              - TestMethodName
-              - windows@PlatformSpecificTest  # Only test runs on Windows count as evidence
-```
+# Tool Help
 
-# Tags (OPTIONAL)
+For commands, options, file format, and error messages, run `dotnet reqstream help`
+(ReqStream 2.0.0-beta.2+). Topics: `requirements-file` (`requirements-file/requirement`,
+`requirements-file/ids`, `requirements-file/sections`), `includes`, `orphans`, `test-linking`
+(`test-linking/source-filters`), `test-results`, `lint`, `reports` (`reports/filter`,
+`reports/matrix`, `reports/justifications`), `enforcement`, `troubleshooting`.
 
-Tags are free-form, except that `system` and `quality` are reserved as root tags (see below).
-Common tags: `security`, `safety`, `performance`, `compliance`, `reliability`, `critical`. Use
-`--filter` to selectively export or enforce subsets (OR logic across comma-separated tags):
+CI writes the reports to `docs/requirements_doc/generated/requirements.md`,
+`docs/requirements_doc/generated/justifications.md`, and
+`docs/requirements_report/generated/trace_matrix.md` (matrix from `artifacts/**/*.trx`).
 
-```bash
-dotnet reqstream --requirements requirements.yaml \
-  --filter security,critical \
-  --report docs/requirements_doc/generated/security_requirements.md
-```
+# Tags and Root Requirements (MANDATORY)
 
-# Root Requirements and Orphans (MANDATORY)
-
-`requirements.yaml` declares `root-tags: [system, quality]`. ReqStream then reports every
-requirement not reachable from a root through `children` links as orphaned, because a
-requirement no real need decomposes into is scope creep or a missing link. `--lint` warns;
-`--enforce` fails the build.
+`requirements.yaml` declares `root-tags: [system, quality]`; these two tags are reserved. Other
+tags (`security`, `safety`, `performance`, ...) are free-form and used with `--filter`.
 
 - Tag every system-level requirement, including platform requirements, `system`.
 - Tag every requirement in `docs/reqstream/quality.yaml` `quality`. Each states a repository
@@ -120,53 +100,14 @@ requirement no real need decomposes into is scope creep or a missing link. `--li
   requirement is back-driven (see `requirements-principles.md`) - remove it or raise it with
   the user rather than inventing a parent.
 
-# Semantic IDs (MANDATORY)
+# Requirement Content (MANDATORY)
 
-Use the `System-Component-Feature` pattern because ReqStream uses IDs as-is in
-all generated reports and the trace matrix - opaque IDs make those outputs
-unreadable without a separate lookup:
-
-- **System-level**: `TemplateTool-Core-DisplayHelp`
-- **Subsystem-level**: `TemplateTool-Parser-ParseYaml`
-- **Unit-level**: `TemplateTool-Validator-CheckFormat`
-- **Bad**: `REQ-042` (meaningless in report output)
-
-# Source Filter Requirements (CRITICAL)
-
-Platform-specific requirements MUST use source filters because without them
-ReqStream accepts test results from any platform as evidence - a Windows-only
-requirement would incorrectly pass on Linux:
-
-```yaml
-tests:
-  - "windows@TestMethodName"    # Only Windows test runs count as evidence
-  - "ubuntu@TestMethodName"     # Only Linux test runs count as evidence
-  - "net10.0@TestMethodName"    # Only .NET 10 runs count as evidence
-  - "TestMethodName"            # Any platform acceptable
-```
-
-**WARNING**: Removing source filters invalidates platform-specific compliance
-evidence.
-
-# ReqStream Commands
-
-```bash
-# Validate YAML syntax, requirement IDs, and orphans (--enforce makes orphans an error)
-dotnet reqstream --requirements requirements.yaml --lint --enforce
-
-# Generate requirements document for compliance record
-dotnet reqstream --requirements requirements.yaml \
-  --report docs/requirements_doc/generated/requirements.md
-
-# Generate justifications document for compliance record
-dotnet reqstream --requirements requirements.yaml \
-  --justifications docs/requirements_doc/generated/justifications.md
-
-# Generate trace matrix proving each requirement is covered by passing tests
-dotnet reqstream --requirements requirements.yaml \
-  --tests "artifacts/**/*.trx" \
-  --matrix docs/requirements_report/generated/trace_matrix.md
-```
+- **Semantic IDs**: `System-Component-Feature` (e.g., `TemplateTool-Parser-ParseYaml`), never
+  opaque IDs such as `REQ-042` - reports print IDs as-is.
+- **Justification**: every requirement has one (lint does not check this).
+- **Source filters**: platform-specific requirements MUST prefix their tests with a source
+  filter (`windows@TestName`, `ubuntu@TestName`, `net10.0@TestName`); without one, results
+  from any platform count as evidence. Removing a filter invalidates the platform evidence.
 
 # Quality Checks
 
