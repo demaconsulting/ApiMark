@@ -34,6 +34,10 @@ output directory. No external service, privileged configuration, or network acce
   ApiMark documentation (case-insensitive names, last entry wins, blank values skipped); missing or
   malformed values return a non-zero exit code naming --external-link.
 - Missing input files produce a non-zero exit code and a clear file-not-found diagnostic.
+- Exit code 1 and one `Error:` line on stderr are returned by `Program.Main` for an invalid
+  argument (with no parameter-name suffix) and for a log file whose folder cannot be created.
+- Argument, operation, file-system, bad-data, and parser exceptions are classed as expected
+  errors; other exceptions are not.
 - `--help` before and after a subcommand both display usage information and return exit code zero;
   the usage information includes the `apimark help [topic]` line and ends with the pointer to the
   help command.
@@ -275,3 +279,27 @@ the unmapped presentation). Tested by
 `Assembly=`, or omit the value after `--external-link`. Expected: non-zero exit code and an
 error message naming `--external-link`. Tested by
 `Program_Main_DotNetWithMalformedExternalLink_ReturnsNonZeroExitCode`.
+
+**Argument errors have no parameter-name suffix**: `Program.Main` is invoked with
+`["--invalid-argument"]`; the exit code is 1 and standard error is exactly
+`Error: Unsupported argument '--invalid-argument'`, with no `(Parameter 'args')` suffix. Tested by
+`Program_Main_WithInvalidArgs_ReportsErrorWithoutParameterName`.
+
+**A file failure is reported as an error**: `Program.Main` is invoked with a `--log` path whose
+folder name is taken by an existing file; standard error holds one line that starts with
+`Error: Failed to open log file` and the exit code is 1, confirming that a file failure goes
+through the expected-error catch of `Main`. Tested by
+`Program_Main_WithBlockedLogFolder_ReportsErrorAndReturnsOne`.
+
+**Expected failure types are classified as expected**: `Program.IsExpectedError` is called with
+an `ArgumentException`, `ArgumentNullException`, `InvalidOperationException`, `IOException`,
+`FileNotFoundException`, `DirectoryNotFoundException`, `UnauthorizedAccessException`,
+`FormatException`, `InvalidDataException`, `JsonException`, `XmlException`, and
+`BadImageFormatException`; it returns true for each. This verifies only the classification: these
+types take the expected-error catch of `Program.Main`, whose report and exit code are verified end
+to end by the two scenarios above, because the generators report the other types themselves
+before they reach `Main`. Tested by `Program_IsExpectedError_ExpectedFailure_ReturnsTrue`.
+
+**A programming fault is not an expected failure**: `Program.IsExpectedError` is called with a
+`NullReferenceException`; it returns false, so the failure stays on the unexpected-error path.
+Tested by `Program_IsExpectedError_UnexpectedFailure_ReturnsFalse`.

@@ -23,7 +23,7 @@ examples:
   - name: flag-as-value
     kind: command
     language: shell
-    description: An option whose value is missing takes the next option. Exits 1.
+    description: An option is never taken as the value of the option before it. Exits 1.
     content: '{{tool}} vhdl --output --source'
     exit: 1
     expect: "--output requires a directory path argument but got another flag '--source'"
@@ -71,6 +71,9 @@ see [[command-line]] for which of them `--silent` hides.
   `Public`, `PublicAndProtected`, or `All`.
 - `Unable to read response file`: see [[response-files]]. In PowerShell,
   quote `"@file"`.
+- `Failed to open log file` or `Failed to write results file`: the file
+  cannot be written, or its folder cannot be created, for example because
+  a file has the folder's name. A missing folder is created.
 - `Unknown help card`: the topic does not exist; the message lists the
   topics and the exit code is 2 ([[#unknown-topic]]).
 

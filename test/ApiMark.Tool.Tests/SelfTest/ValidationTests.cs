@@ -7,8 +7,106 @@ using Xunit;
 namespace ApiMark.Tool.Tests.SelfTest;
 
 /// <summary>Unit tests for <see cref="Validation"/>.</summary>
+[Collection("Console")]
 public sealed class ValidationTests
 {
+    /// <summary>
+    ///     Validates that the header, the separator, and every row of the validation information
+    ///     table have the same width.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_InformationTable_AllRowsHaveSameWidth()
+    {
+        // Arrange: a log file to capture the output of a silent context
+        var logFile = Path.Join(Path.GetTempPath(), $"validation_test_{Guid.NewGuid():N}.log");
+        try
+        {
+            using (var context = Context.Create(["--silent", "--log", logFile]))
+            {
+                // Act: run validation, which writes the information table
+                Validation.Run(context);
+            }
+
+            // Assert: the header, separator, and all five value rows have one width
+            var rows = File.ReadAllLines(logFile).Where(line => line.StartsWith('|')).ToList();
+            Assert.Equal(7, rows.Count);
+            Assert.All(rows, row => Assert.Equal(rows[0].Length, row.Length));
+            Assert.Contains(rows, row => row.StartsWith("| Time Stamp", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (File.Exists(logFile))
+            {
+                File.Delete(logFile);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Validates that Validation.Run writes the results file into a folder that does not exist yet.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithResultsFileInMissingFolder_WritesFile()
+    {
+        // Arrange: a TRX path below a folder that does not exist
+        var rootDir = Path.Join(Path.GetTempPath(), $"validation_test_{Guid.NewGuid():N}");
+        var trxFile = Path.Join(rootDir, "results", "validation.trx");
+        try
+        {
+            using var context = Context.Create(["--silent", "--results", trxFile]);
+
+            // Act: run validation with the results file in the missing folder
+            Validation.Run(context);
+
+            // Assert: the folder and the TRX file were created, and no error was reported
+            Assert.Contains("<TestRun", File.ReadAllText(trxFile), StringComparison.Ordinal);
+            Assert.Equal(0, context.ExitCode);
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, true);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Validates that Validation.Run reports an error and sets ExitCode to 1 when the folder of
+    ///     the results file cannot be created because a file has its name.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_WithResultsFolderBlockedByFile_ReportsError()
+    {
+        // Arrange: a file that stands where the folder of the results file must be, and a log to capture errors
+        var blockingFile = Path.Join(Path.GetTempPath(), $"validation_test_{Guid.NewGuid():N}.txt");
+        var logFile = Path.Join(Path.GetTempPath(), $"validation_test_{Guid.NewGuid():N}.log");
+        File.WriteAllText(blockingFile, "not a folder");
+        try
+        {
+            var trxFile = Path.Join(blockingFile, "validation.trx");
+            using (var context = Context.Create(["--silent", "--log", logFile, "--results", trxFile]))
+            {
+                // Act: run validation with the results file below the blocking file
+                Validation.Run(context);
+
+                // Assert: the error sets exit code 1
+                Assert.Equal(1, context.ExitCode);
+            }
+
+            // Assert: the error is reported in the usual form
+            Assert.Contains("Error: Failed to write results file:", File.ReadAllText(logFile), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(blockingFile);
+            if (File.Exists(logFile))
+            {
+                File.Delete(logFile);
+            }
+        }
+    }
+
     /// <summary>
     ///     Validates that running self-validation with a valid context exits with code 0.
     /// </summary>

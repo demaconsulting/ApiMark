@@ -1,5 +1,43 @@
 # OTS Dependencies
 
+## OTS Categories
+
+OTS items fall into two categories:
+
+- **Runtime OTS items** are used by the product at run time: the NuGet packages Mono.Cecil,
+  Antlr4.Runtime.Standard, Microsoft.Extensions.FileSystemGlobbing, DemaConsulting.TestResults, and
+  DemaConsulting.HelpCards, which ship with the tool and the MSBuild package, and the clang executable,
+  which the user installs. They are parts of the systems that use them in
+  `docs/sysml2/model/ots.sysml`, and their design documents are in `ots/`.
+- **OTS tools** build, test, document, and check ApiMark but never ship. They are the parts of the
+  `Toolchain` in `docs/sysml2/model/tools.sysml`, and their design documents are in `ots/tools/`:
+
+![OTS Tools](ToolchainView.svg)
+
+| OTS Tool | Role | Integration |
+| --- | --- | --- |
+| BuildMark | Build documentation | Dotnet tool — generates the build notes from GitHub metadata |
+| CanvasNet | Diagram rendering | Dotnet tool — Pandoc filter for document diagrams; draws the hero image |
+| FileAssert | Document validation | Dotnet tool — checks generated documents and SVG diagrams |
+| LintMark | Markdown linting | Dotnet tool — lints (`lint.ps1`) and auto-fixes (`fix.ps1`) Markdown |
+| Pandoc | HTML generation | Dotnet tool wrapper — converts Markdown to HTML for each document |
+| ReqStream | Requirements traceability | Dotnet tool — links requirements to test evidence and enforces coverage |
+| ReviewMark | File review tracking | Dotnet tool — generates review plans and reports from `.reviewmark.yaml` |
+| SarifMark | Code quality reporting | Dotnet tool — converts CodeQL SARIF output to a Markdown report |
+| SonarMark | Quality gate reporting | Dotnet tool — retrieves SonarCloud results as a Markdown report |
+| SonarScanner | Static analysis | Dotnet tool — submits the analysis and coverage of the build to SonarCloud |
+| SysML2Tools | Architecture model | Dotnet tool — lints the SysML2 model and renders the design views |
+| TextLint | Spell checking | Dotnet tool — spell-checks documentation, configuration, and source files |
+| VersionMark | Version capture | Dotnet tool — captures and publishes tool versions |
+| WeasyPrint | PDF generation | Dotnet tool wrapper — converts HTML documents to PDF |
+| xUnit | Test framework | NuGet packages — discovers and runs tests; produces TRX result files |
+| YamlLint | YAML linting | Dotnet tool — lints (`lint.ps1`) and auto-fixes (`fix.ps1`) YAML |
+
+OTS tools are pinned in `.config/dotnet-tools.json` (xUnit in the test projects) and qualified by the
+evidence they produce in CI: their self-validation results (`--validate --results`), FileAssert checks of
+their output (Pandoc, WeasyPrint, SysML2Tools diagrams, and the SonarScanner analysis task), or, for xUnit,
+the test run itself.
+
 ## Selection Criteria
 
 OTS items used in ApiMark are selected according to the following criteria:

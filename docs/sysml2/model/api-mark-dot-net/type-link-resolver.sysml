@@ -12,4 +12,7 @@ package ApiMarkDotNet_TypeLinkResolver {
             requirementFiles = ("docs/reqstream/api-mark-dot-net/type-link-resolver.yaml");
         }
     }
+
+    // Resolves Mono.Cecil type references to links between the generated pages
+    dependency TypeLinkResolver to OtsDependencies::MonoCecil;
 }

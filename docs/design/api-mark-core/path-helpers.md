@@ -7,7 +7,7 @@
 
 ### Purpose
 
-PathHelpers is the single, auditable point for two related path-safety and
+PathHelpers is the single, auditable point for three related path-safety and
 path-reliability concerns shared across ApiMark:
 
 - Combining user-supplied path segments with a base directory without permitting
@@ -15,18 +15,20 @@ path-reliability concerns shared across ApiMark:
 - Resolving a path to its actual on-disk casing so that two differently-cased
   spellings of the same file or directory can be recognized as identical, regardless
   of platform or file-system case sensitivity.
+- Creating the missing folder of an output file before the file is written.
 
-Centralizing both concerns here prevents them from being re-implemented (or forgotten)
+Centralizing these concerns here prevents them from being re-implemented (or forgotten)
 independently by each caller.
 
 ### Data Model
 
 PathHelpers is a `public static` utility with no instance fields. It exposes one
-public property, `Comparer`, and three methods. `SafePathCombine` and `Comparer` hold
+public property, `Comparer`, and four methods. `SafePathCombine` and `Comparer` hold
 no state and are safe to call concurrently. `NormalizeCase` and `NormalizeCaseDirectory`
 themselves hold no instance state, but when callers pass a shared `directoryEntryCache`
 dictionary they are responsible for synchronizing their own access to it (e.g. scoping
-one cache per generation run and using it from a single thread).
+one cache per generation run and using it from a single thread). `CreateParentDirectory`
+creates folders on the file system.
 
 ### Key Methods
 
@@ -100,6 +102,23 @@ pattern — rather than a final destination.
   preserves a root's trailing separator — and appends one only when normalization did
   not already produce one (i.e. for any path below the root).
 
+**PathHelpers.CreateParentDirectory** (`public`): Creates the folder that will hold an
+output file, when that folder does not exist.
+
+- *Parameters*: `string path` — path of the output file, absolute or relative to the
+  current directory.
+- *Returns*: `void`.
+- *Preconditions*: `path` is non-null and not empty or blank.
+- *Postconditions*: The folder of `path` exists; the file itself is not created.
+
+Steps: (1) reject a null, empty, or blank path via `ArgumentException.ThrowIfNullOrWhiteSpace`;
+(2) resolve the path with `Path.GetFullPath` and take its folder with
+`Path.GetDirectoryName`, returning when there is none (a root path); (3) call
+`Directory.CreateDirectory`, which creates every missing folder and leaves an existing
+folder unchanged. Every output file the tool writes outside a folder it creates itself
+(the `--log` file and the `--results` file) passes through this method, so a missing
+output folder is handled in one place.
+
 ### Error Handling
 
 **SafePathCombine**: joins all segments using `Path.Join`, then applies a single
@@ -121,6 +140,13 @@ path or path segment — a directory that does not exist, or one whose contents 
 be enumerated (e.g. a transient permissions failure), is simply left unresolved without
 caching the failure, so a later, successful lookup is not permanently blocked by an
 earlier transient error.
+
+**CreateParentDirectory**: throws `ArgumentNullException` for a null path and
+`ArgumentException` for an empty or blank path, and propagates `ArgumentException`
+(invalid path), `NotSupportedException` (unsupported path format), `IOException` (for
+example, a file has the folder's name), and `UnauthorizedAccessException` from the BCL.
+It does not report errors itself; callers turn these exceptions into an `Error:` message
+and exit code 1.
 
 ### Dependencies
 
@@ -148,3 +174,7 @@ packages.
   `NormalizeCaseDirectory`, in `IsOwned` so ownership filtering against
   `PublicIncludeRoots` and the selected-headers set is correct regardless of the build
   host's file-system case sensitivity.
+- **ApiMark.Tool.Cli.Context** — calls `CreateParentDirectory` before opening the
+  `--log` file.
+- **ApiMark.Tool.SelfTest.Validation** — calls `CreateParentDirectory` before writing
+  the `--results` file.

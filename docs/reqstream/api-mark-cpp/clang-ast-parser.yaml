@@ -27,6 +27,12 @@ sections:
               system and third-party declarations from polluting the result. Collecting
               error lines separately from namespace data allows callers to distinguish
               hard parse failures from warning-only compilations.
+            children:
+              - Clang-Executable-Discoverable
+              - Clang-AstDump-ProducesParseableJson
+              - Clang-AstDump-ExposesDeclarationProvenance
+              - Clang-AstDump-ExposesDocComments
+              - Clang-AstDump-ExposesTypesAndMembers
             tests:
               - ClangAstParser_Parse_NullHeaders_ThrowsArgumentNullException
               - ClangAstParser_Parse_NullOptions_ThrowsArgumentNullException

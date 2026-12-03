@@ -10,7 +10,8 @@ namespace ApiMark.Core;
 ///     directory-traversal escapes (<see cref="SafePathCombine"/>), and resolving a path to its
 ///     actual on-disk casing so that two differently-cased spellings of the same file or
 ///     directory can be recognized as identical regardless of platform or file-system case
-///     sensitivity (<see cref="NormalizeCase"/>, <see cref="Comparer"/>).
+///     sensitivity (<see cref="NormalizeCase"/>, <see cref="Comparer"/>), and creating the missing
+///     folder of an output file before it is written (<see cref="CreateParentDirectory"/>).
 ///     <see cref="SafePathCombine"/> and <see cref="Comparer"/> hold no state and are safe to
 ///     call concurrently. <see cref="NormalizeCase"/> itself holds no instance state, but when
 ///     callers pass a shared <c>directoryEntryCache</c> dictionary they are responsible for
@@ -88,6 +89,45 @@ public static class PathHelpers
         }
 
         return combined;
+    }
+
+    /// <summary>
+    ///     Creates the folder that will hold an output file, when that folder does not exist.
+    /// </summary>
+    /// <param name="path">
+    ///     Path of the output file (absolute or relative to the current directory). Must not be null,
+    ///     empty, or only white space. A bare file name refers to the current folder, which already exists.
+    /// </param>
+    /// <remarks>
+    ///     Every output file the tool writes outside a folder it creates itself (the log file and the
+    ///     self-validation results file) goes through this helper first, so writing into a folder that
+    ///     does not exist yet works the way users expect instead of failing. Creates all missing folders
+    ///     on the path; an existing folder is left as it is, and the file itself is not created. Not
+    ///     thread-safe against a concurrent delete of the same folder.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="path"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when <paramref name="path"/> is empty, only white space, or not a valid path.
+    /// </exception>
+    /// <exception cref="IOException">
+    ///     Thrown when the folder cannot be created, for example because a file has the folder's name.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the caller may not create the folder.</exception>
+    /// <exception cref="NotSupportedException">Thrown when the path has an unsupported format.</exception>
+    public static void CreateParentDirectory(string path)
+    {
+        // Validate input: an empty or blank path names no file, so it has no folder to create
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+        // Find the folder of the file; only a root path has none
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (string.IsNullOrEmpty(directory))
+        {
+            return;
+        }
+
+        // Create every missing folder on the path (no effect when the folder exists)
+        Directory.CreateDirectory(directory);
     }
 
     /// <summary>

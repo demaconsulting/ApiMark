@@ -22,6 +22,8 @@ switches, valid `-Check` names, and examples for a repository is the output of
 - **`-Changed [-Base <ref>]`** limits the run to what the files changed since the merge-base with
   `origin/main` (else `main`), plus uncommitted and untracked files, affect.
 - **`-DryRun`** prints the selection (what would run or be skipped) and runs nothing.
+- **`build.ps1 -Property Name=Value`** (repeatable, any scope) forwards an MSBuild property to every `dotnet build`
+  and `dotnet test`, for example `pwsh ./build.ps1 -Changed -Property Version=0.0.0-run.123`.
 - **`build.ps1 -Project <names>`** exists only in multi-project repositories and builds and tests
   what the named projects affect. **`lint.ps1`/`fix.ps1 -Check <names>`** run only the named
   checks or fixers, in full; combined with `-Changed` they are limited to changed inputs. A `-Check`

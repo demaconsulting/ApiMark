@@ -11,25 +11,19 @@ Read these standards first before applying this standard:
 
 - **`software-items.md`** - Software categorization (System/Subsystem/Unit/OTS/Shared Package)
 
-## Purpose
+## Tool Help
 
-ReviewMark manages file review status enforcement and formal review processes. It tracks which files need
-review, organizes them into review-sets, and generates review plans and reports.
+For commands, options, the `.reviewmark.yaml` format, review evidence, and error messages, run
+`dotnet reviewmark help` (ReviewMark 2.0.0-beta.2+). Topics: `configuration`, `elaborate`,
+`plan-and-report`, `evidence`, `enforcement`, `affected`, `command-line`, `troubleshooting`.
 
-## Key Commands
+CI writes the plan with `--plan docs/code_review_plan/generated/plan.md --enforce`, so an
+uncovered file fails the build.
 
-- **Lint Configuration**: `dotnet reviewmark --lint`
-- **Elaborate Review-Set**: `dotnet reviewmark --elaborate {review-set}`
-- **Generate Plan**: `dotnet reviewmark --plan docs/code_review_plan/generated/plan.md --enforce`
-  (exits non-zero if any files are uncovered)
+# Review Definition
 
-## Repository Structure
-
-- `.reviewmark.yaml` - Configuration for review-sets, file-patterns, and review evidence-source.
-
-# Review Definition Structure
-
-Configure reviews in `.reviewmark.yaml` at repository root:
+`.reviewmark.yaml` at the repository root lists what needs review, the evidence source, global
+context, and the review-sets. Files that need review:
 
 ```yaml
 needs-review:
@@ -45,28 +39,6 @@ needs-review:
   - "docs/user_guide/**/*.md"
   - "docs/design/**/*.md"
   - "docs/verification/**/*.md"
-
-evidence-source:
-  type: none
-
-context:
-  - docs/design/introduction.md
-
-reviews:
-  - id: Purpose
-    title: Review that README and User Guide are Coherent and Complete
-    paths:
-      - "README.md"
-      - "docs/user_guide/**/*.md"
-  - id: Decomposition
-    title: Review that {SystemName} Decomposition Addresses the Stated Purpose
-    context:
-      - "README.md"
-      - "docs/user_guide/**/*.md"
-    paths:
-      - "requirements.yaml"
-      - "docs/reqstream/quality.yaml"
-      - "docs/design/introduction.md"
 ```
 
 For a complete annotated example with template directives, see `.reviewmark.yaml` in the
@@ -86,10 +58,9 @@ reference template (`{template-url}/.reviewmark.yaml` per `AGENTS.md`).
 
 # Context Files
 
-Context files are shown to reviewers for orientation but not fingerprinted. Add a top-level
-`context:` key for global context (every reviewer) and a per-review-set `context:` between
-`title:` and `paths:` for review-specific context. Always include `docs/design/introduction.md`
-as global context.
+Context files orient reviewers without being fingerprinted. Always include
+`docs/design/introduction.md` as global `context:`; put a review-set's own `context:` between
+`title:` and `paths:`.
 
 | Review Type | Context to add |
 | :--- | :--- |
@@ -221,11 +192,11 @@ placeholders are always PascalCase (e.g., `{SystemName}`).
 - **Purpose**: Proves that the OTS item provides the required functionality and is correctly integrated
 - **Title**: "Review that {OtsName} Provides Required Functionality"
 - **Scope**: No local source code; review covers integration design, requirements, and verification evidence
-- **File Path Patterns**:
-  - OTS requirements: `docs/reqstream/ots/{ots-name}.yaml`
-  - OTS integration design: `docs/design/ots/{ots-name}.md`
-  - OTS verification: `docs/verification/ots/{ots-name}.md`
-  - Tests (if applicable): `test/OtsSoftwareTests/...` (C#) or `test/ots_software_tests/...`
+- **File Path Patterns** (`[/tools]` only for OTS tools):
+  - OTS requirements: `docs/reqstream/ots[/tools]/{ots-name}.yaml`
+  - OTS integration design: `docs/design/ots[/tools]/{ots-name}.md` (optional for OTS tools)
+  - OTS verification: `docs/verification/ots[/tools]/{ots-name}.md`
+  - Tests (runtime OTS, if applicable): `test/OtsSoftwareTests/...` (C#) or `test/ots_software_tests/...`
     (Python/other) — fixed repo-level name, no system prefix
 
 ## `Shared-{PackageName}` Review (one per Shared Package)

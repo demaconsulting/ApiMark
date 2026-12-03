@@ -107,7 +107,7 @@ construction path.
   to the `ExternalLinks` list (a blank or whitespace-only value is skipped because MSBuild
   semicolon-splitting can produce empty segments; otherwise the value must contain a non-blank
   assembly name, a `=` separator at position greater than zero, and a non-blank path, or
-  `ArgumentException` is thrown; the value must not start with `-`). Duplicate and
+  `ArgumentException` is thrown; the value must not be one of the tool's own options). Duplicate and
   case-differing names are all retained — last-wins, case-insensitive resolution is performed
   by `Program`. `--enforce-docs` and `--enforce-docs-severity` each take a single
   string value with no accumulation semantics — later flags overwrite
@@ -117,8 +117,21 @@ construction path.
   log file is open if `--log` was specified.
 - *Exceptions*: `ArgumentException` on unknown flag, missing required
   value, or a response-file token (`@<file>`) referencing a file that does
-  not exist or cannot be read; `InvalidOperationException` if the log file
-  cannot be opened.
+  not exist or cannot be read; `InvalidOperationException` if the folder of
+  the log file cannot be created or the log file cannot be opened.
+
+**OpenLogFile(string logFile)** (private) — Calls `PathHelpers.CreateParentDirectory`
+so that a log file in a folder that does not exist yet can be written, then opens
+the file with `AutoFlush` enabled, replacing any earlier content. Any failure is
+wrapped in an `InvalidOperationException`.
+
+**KnownOptions** (private, in `ArgumentParser`) — the exact set of option names
+the parser recognizes: the global options and the options of every language
+subcommand. `GetRequiredStringArgument` checks the token after an option that
+takes a value against this set, so `--log --silent` is reported as a missing
+value rather than a log file named `--silent`. Any other value, including one
+that starts with `-`, is accepted. The set is kept in step with the cases of
+`ParseArgument`.
 
 **`--depth` range and validation**: `--depth` accepts integer values in the range 1–6.
 Values outside 1–6 or non-integer values throw `ArgumentException` during parsing.
@@ -146,25 +159,31 @@ to stderr (in red) and to the log file.
 #### Error Handling
 
 - Unknown flags throw `ArgumentException` with the unsupported argument
-  name in the message.
+  name in the message ("Unsupported argument '{arg}'").
 - Flags that require a value (e.g., `--assembly`) throw `ArgumentException`
-  when the value token is absent or is another flag.
+  when the value token is absent ("{option} requires {description}") or is one
+  of the tool's own option names ("{option} requires {description} but got
+  another flag '{value}'").
+- Argument exceptions are created without a parameter name, so the message
+  that `Program` prints is exactly the text above, with no
+  `(Parameter 'args')` suffix.
 - A malformed `--external-link` value (no `=`, empty or whitespace-only assembly name, or empty or whitespace-only path)
   throws `ArgumentException` whose message names `--external-link` and the offending value.
 - A `@<file>` response-file token referencing a missing or unreadable file
   throws `ArgumentException` naming the offending response-file path, rather
   than propagating the underlying `IOException`/`UnauthorizedAccessException`
   or silently ignoring the token.
-- Log file open failures throw `InvalidOperationException` wrapping the
-  original exception with a descriptive message including the file path.
+- Log file open failures, including a folder of the log file that cannot be
+  created, throw `InvalidOperationException` wrapping the original exception
+  ("Failed to open log file '{path}': {detail}").
 - No exception is thrown by `WriteError`; errors are communicated through
   `ExitCode`.
 
 #### Dependencies
 
-N/A - Context depends only on the .NET runtime (`System.IO.StreamWriter`,
-`System.Console`). It has no dependencies on other units, OTS items, or
-shared packages.
+- **PathHelpers (ApiMark.Core)** — `CreateParentDirectory` creates the folder
+  of the log file.
+- **.NET runtime** — `System.IO.StreamWriter` and `System.Console`.
 
 #### Callers
 

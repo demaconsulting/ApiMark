@@ -12,4 +12,7 @@ package ApiMarkDotNet_DotNetEmitterGradualDisclosure {
             requirementFiles = ("docs/reqstream/api-mark-dot-net/dot-net-emitter-gradual-disclosure.yaml");
         }
     }
+
+    // Reads the Mono.Cecil definitions it renders into the gradual-disclosure pages
+    dependency DotNetEmitterGradualDisclosure to OtsDependencies::MonoCecil;
 }

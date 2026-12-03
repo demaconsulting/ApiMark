@@ -1,0 +1,30 @@
+---
+# LintMark OTS requirements
+#
+# Requirements for the LintMark Markdown lint and auto-fix tool used by lint.ps1 and fix.ps1.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: LintMark Requirements
+        requirements:
+          - id: ApiMark-OTS-LintMark-Lint
+            title: LintMark shall report Markdown files that violate the rules configured in .lintmark.yaml.
+            justification: |
+              DemaConsulting.LintMark checks every Markdown file of the repository in lint.ps1, the
+              CI merge gate, so the documentation compiled into the release documents keeps a
+              consistent structure and formatting.
+            tags: [ots]
+            tests:
+              - LintMark_CleanFileNoFindings
+              - LintMark_ViolationsReported
+              - LintMark_ConfigurationHonored
+
+          - id: ApiMark-OTS-LintMark-Fix
+            title: LintMark shall rewrite fixable Markdown formatting problems in place.
+            justification: |
+              fix.ps1 runs LintMark in fix mode so formatting problems are repaired automatically
+              and only problems that need a human decision reach the lint gate.
+            tags: [ots]
+            tests:
+              - LintMark_FixRewritesToCanonicalForm

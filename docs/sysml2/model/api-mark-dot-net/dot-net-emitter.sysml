@@ -12,4 +12,7 @@ package ApiMarkDotNet_DotNetEmitter {
             requirementFiles = ("docs/reqstream/api-mark-dot-net/dot-net-emitter.yaml");
         }
     }
+
+    // Reads signatures, accessibility, and attributes from the Mono.Cecil definitions it renders
+    dependency DotNetEmitter to OtsDependencies::MonoCecil;
 }

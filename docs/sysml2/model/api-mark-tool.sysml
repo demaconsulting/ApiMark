@@ -2,6 +2,7 @@ package ApiMarkTool {
     public import ApiMarkTool_CliSubsystem::*;
     public import ApiMarkTool_Program::*;
     public import ApiMarkTool_SelfTestSubsystem::*;
+    private import OtsDependencies::*;
     private import SoftwareItemMetadata::*;
 
     doc
@@ -22,5 +23,7 @@ package ApiMarkTool {
         part program : Program;
         part cli : CliSubsystem;
         part selfTest : SelfTestSubsystem;
+        part helpCards : HelpCards;
+        part testResults : TestResults;
     }
 }

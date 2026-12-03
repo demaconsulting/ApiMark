@@ -10,8 +10,10 @@ with `InternalsVisibleTo` access.
 
 #### Test Environment
 
-Standard .NET test runner. The log-file test writes to `Path.GetTempPath()` and cleans
-up after itself. No other external files, services, or configuration are required.
+Standard .NET test runner. The log-file tests write to `Path.GetTempPath()` and clean
+up after themselves; the folder-failure test creates a file in the temporary folder that
+stands where the folder of the log file must be. No other external files, services, or
+configuration are required.
 
 #### Acceptance Criteria
 
@@ -32,7 +34,12 @@ up after itself. No other external files, services, or configuration are require
   format-specific constraints such as the single-file depth limit; those are cross-argument constraints enforced by the
   program layer after all arguments are parsed.
 - `--results`/`--result` sets `ResultsFile` to the supplied path.
-- Flag tokens (starting with `-`) supplied as values for string-valued options are rejected with `ArgumentException`.
+- One of the tool's own option names supplied as the value of an option that takes a value is
+  rejected with `ArgumentException`; any other value, including one that starts with `-`, is
+  accepted.
+- Argument-parsing `ArgumentException` messages have no `(Parameter 'args')` suffix.
+- `--log <file>` creates the missing folder of the log file; a folder that cannot be created
+  throws `InvalidOperationException` whose message starts with `Failed to open log file`.
 - `--includes` accepts one directory path per flag; repeated flags accumulate paths into `Includes`.
 - `--exclude` accepts one wildcard pattern per flag; repeated flags accumulate patterns into `Excludes` in order.
 - `--reference-paths` accepts one referenced assembly DLL path per flag; repeated flags accumulate paths into
@@ -250,6 +257,32 @@ argument → `EnforceDocs = null` (enforcement disabled by default).
 **`Context_Create_WithFlagValueForEnforceDocs_ThrowsArgumentException`**:
 `["--enforce-docs", "--silent"]` — a flag token supplied as the `--enforce-docs` value —
 throws `ArgumentException`.
+
+**`Context_Create_UnknownArgument_MessageHasNoParameterName`**: `["--unknown"]` throws an
+`ArgumentException` whose message is exactly `Unsupported argument '--unknown'`, with no
+`(Parameter 'args')` suffix.
+
+**`Context_Create_LogFollowedByOption_ThrowsMissingValueError`**: `["--log", "--silent"]`
+throws an `ArgumentException` whose message is exactly
+`--log requires a filename argument but got another flag '--silent'`; the option is not taken
+as the file name.
+
+**`Context_Create_ValueFollowedBySubcommandOption_ThrowsMissingValueError`**:
+`["cpp", "--includes", "--clang-timeout-ms"]` throws an `ArgumentException` whose message
+starts with `--includes requires a directory path argument`, confirming that the known-option
+list covers the options of the language subcommands.
+
+**`Context_Create_DashPrefixedValue_SetsValue`**:
+`["--results", "-results.trx", "--library-description", "-beta-"]` → `ResultsFile =
+"-results.trx"`, `LibraryDescription = "-beta-"`, and `ExitCode = 0`: a value that starts with
+`-` but is not an option of the tool is accepted.
+
+**`Context_Create_LogInMissingFolder_CreatesLogFile`**: `--log` with a path below a folder that
+does not exist, then `WriteLine` → the folder is created and the log file contains the message.
+
+**`Context_Create_LogFolderBlockedByFile_ThrowsInvalidOperationException`**: `--log` with a path
+whose folder name is taken by an existing file → `InvalidOperationException` whose message starts
+with `Failed to open log file`.
 
 **`Context_Create_WithExternalLinkOption_AccumulatesEntries`**: Arrange two `--external-link`
 flags (`Lib.One=../One/api`, `Lib.Two=https://example.com/api`). Act: `Context.Create`.

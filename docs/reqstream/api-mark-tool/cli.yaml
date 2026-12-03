@@ -31,6 +31,8 @@ sections:
               - ApiMarkTool-Cli-Context-ParseEnforceDocsOption
               - ApiMarkTool-Cli-Context-ParseEnforceDocsSeverityOption
               - ApiMarkTool-Cli-Context-RejectFlagAsOptionValue
+              - ApiMarkTool-Cli-Context-ArgumentErrorMessage
+              - ApiMarkTool-Cli-Context-CreateLogFileFolder
               - ApiMarkTool-Cli-Context-ExternalLinkOption
               - ApiMarkTool-Cli-Context-ExternalLinkValidation
               - ApiMarkTool-Cli-Context-VisibilityDefaultsToNull

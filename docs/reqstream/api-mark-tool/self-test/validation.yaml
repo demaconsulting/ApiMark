@@ -31,9 +31,31 @@ sections:
                   CI systems need machine-readable test results for automated pass/fail
                   reporting and traceability; .trx is the native Visual Studio format and
                   .xml (JUnit) is supported by most CI platforms.
+                children:
+                  - DemaConsultingTestResults-Results-RecordTestOutcomes
+                  - DemaConsultingTestResults-Results-SerializeToTrx
+                  - DemaConsultingTestResults-Results-SerializeToJUnit
                 tests:
                   - Validation_Run_WithResultsTrxFile_CreatesTrxFile
                   - Validation_Run_WithResultsXmlFile_CreatesXmlFile
+              - id: ApiMarkTool-SelfTest-Validation-CreateResultsFileFolder
+                title: Validation shall create the missing folder of the --results file before writing it, and report an error that sets ExitCode to 1 when the folder cannot be created or the file cannot be written.
+                justification: |
+                  CI pipelines commonly direct test results into a folder that a later step
+                  collects, such as artifacts/results. Creating the folder is the conventional
+                  behavior of command-line tools, and a write failure must surface as an error
+                  instead of crashing the tool and losing the run's evidence.
+                tests:
+                  - Validation_Run_WithResultsFileInMissingFolder_WritesFile
+                  - Validation_Run_WithResultsFolderBlockedByFile_ReportsError
+              - id: ApiMarkTool-SelfTest-Validation-AlignInformationTable
+                title: Validation shall print the information table of its report with the header, the separator, and every row at the same width, widening a column to its longest entry.
+                justification: |
+                  The report is Markdown that people read as plain text in CI logs; a row that is
+                  wider than the others (for example a long OS description or the time stamp)
+                  breaks the alignment of the table.
+                tests:
+                  - Validation_Run_InformationTable_AllRowsHaveSameWidth
               - id: ApiMarkTool-SelfTest-Validation-SetExitCodeOnFailure
                 title: Validation shall set ExitCode to 1 when any self-test fails.
                 justification: |

@@ -26,21 +26,63 @@ local function split_command(text)
   if #tokens == 0 then fail("CANVASNET_TOOL names no program") end
   return tokens
 end
--- Only a code block with a class, or a local picture that is not a common raster, needs the tool.
-local RASTERS = { png = true, jpg = true, jpeg = true, gif = true, webp = true }
+-- Only what the tool may draw needs it: a code block with one of CLASSES (exact), a code block with one of DRAW_CLASSES
+-- and the class "draw" (without it the block stays code), or a local picture (no URL scheme) whose name ends in one of
+-- SUFFIXES (any letter case). --write-shim fills the lists from the tool's own tables, so write the shim again after
+-- updating the tool.
+local CLASSES = { "mermaid", "plantuml", "mathml", "vega-lite", "vegalite" }
+local DRAW_CLASSES = { "openscad" }
+local SUFFIXES = { ".svg", ".vl.json", ".vl", ".scad", ".vsdx", ".pptx", ".pdf", ".mmd", ".mermaid", ".puml", ".plantuml", ".pu", ".mml" }
+local function has_suffix(name)
+  for _, suffix in ipairs(SUFFIXES) do if name:sub(-#suffix) == suffix then return true end end
+  return false
+end
 local function needs_tool(doc)
   local needed = false
   doc:walk({
     Image = function(img)
-      local ext = img.src:lower():match("%.(%w+)$")
-      if not img.src:match("^%a[%w+.-]+:") and not RASTERS[ext or ""] then needed = true end
+      if not img.src:match("^%a[%w+.-]+:") and has_suffix(img.src:lower()) then needed = true end
     end,
-    CodeBlock = function(block) if #block.classes > 0 then needed = true end end,
+    CodeBlock = function(block)
+      local opted = false
+      for _, class in ipairs(block.classes) do if class == "draw" then opted = true end end
+      for _, class in ipairs(block.classes) do
+        for _, drawn in ipairs(CLASSES) do if class == drawn then needed = true end end
+        if opted then
+          for _, drawn in ipairs(DRAW_CLASSES) do if class == drawn then needed = true end end
+        end
+      end
+    end,
   })
   return needed
 end
+-- Math is drawn unless the document's metadata sets canvasnet-math to false. Each Math node becomes inline code of the
+-- class canvasnet-math that holds the MathML Pandoc's texmath writes for it (the attribute "tex" keeps the LaTeX and
+-- "display" the kind), which the tool draws as a picture. Math texmath cannot convert stays as it is.
+local function math_enabled(doc)
+  local flag = doc.meta["canvasnet-math"]
+  if flag == nil then return true end
+  if type(flag) == "boolean" then return flag end
+  return pandoc.utils.stringify(flag) ~= "false"
+end
+local function convert_math(doc)
+  local converted = false
+  local result = doc:walk({ Math = function(math)
+    local display = math.mathtype == "DisplayMath"
+    local para = pandoc.Plain({ math })
+    local ok, html = pcall(pandoc.write, pandoc.Pandoc({ para }), "html", { html_math_method = "mathml" })
+    local mathml = ok and html:match("<math.-</math>") or nil
+    if not mathml then return nil end
+    converted = true
+    return pandoc.Code(mathml, pandoc.Attr("", { "canvasnet-math" },
+      { { "tex", math.text }, { "display", display and "block" or "inline" } }))
+  end })
+  return result, converted
+end
 function Pandoc(doc)
-  if not needs_tool(doc) then return nil end
+  local converted = false
+  if math_enabled(doc) then doc, converted = convert_math(doc) end
+  if not converted and not needs_tool(doc) then return nil end
   local override = os.getenv("CANVASNET_TOOL")
   local command = (override and override:match("%S")) and split_command(override) or { "dotnet", "canvasnet" }
   local args = { table.unpack(command, 2) }
@@ -53,13 +95,21 @@ function Pandoc(doc)
   if has_embed and embed then add("--embed-resources") end
   local ran, output = pcall(pandoc.pipe, command[1], args, pandoc.write(doc, "json"))
   if not ran then
-    local _, code = pcall(function() return output.error_code end)
-    if not code then
-      fail("cannot run the canvasnet tool ('" .. table.concat(command, " ") .. "'): " .. tostring(output)
+    -- Only a table with a numeric error_code is a tool that ran and failed; anything else means it did not start
+    local function field(name)
+      local read, value = pcall(function() return output[name] end)
+      if read then return value end
+    end
+    local code = type(output) == "table" and field("error_code") or nil
+    if type(code) ~= "number" then
+      local shown, reason = pcall(tostring, output)
+      fail("cannot run the canvasnet tool ('" .. table.concat(command, " ") .. "'): "
+        .. (shown and reason or "an error that cannot be shown")
         .. ". Pin DemaConsulting.CanvasNet.Tool in .config/dotnet-tools.json (dotnet tool install"
         .. " DemaConsulting.CanvasNet.Tool) or set CANVASNET_TOOL to the command to run.")
     end
-    local decoded, result = pcall(pandoc.json.decode, output.output or "", false)
+    local printed = field("output")
+    local decoded, result = pcall(pandoc.json.decode, type(printed) == "string" and printed or "", false)
     if decoded and type(result) == "table" and type(result.error) == "table" and result.error.message then
       fail(tostring(result.error.message) .. (result.error.hint and (" (" .. tostring(result.error.hint) .. ")") or ""))
     end

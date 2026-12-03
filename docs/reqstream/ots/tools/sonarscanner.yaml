@@ -1,0 +1,21 @@
+---
+# SonarScanner OTS requirements
+#
+# Requirements for the SonarScanner for .NET tool used to submit the static analysis to SonarCloud.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: SonarScanner Requirements
+        requirements:
+          - id: ApiMark-OTS-SonarScanner-Analysis
+            title: SonarScanner shall submit the static analysis and coverage of the build to SonarCloud.
+            justification: |
+              dotnet-sonarscanner wraps the CI build and test run ('begin' and 'end' steps), collects
+              the analyzer results and OpenCover coverage, and uploads them to SonarCloud, whose
+              quality gate SonarMark reports in the Code Quality document. The tool has no
+              self-validation, so FileAssert checks after the 'end' step that the scanner wrote its
+              report-task file with the identifier of the submitted analysis task.
+            tags: [ots]
+            tests:
+              - SonarScanner_AnalysisSubmitted

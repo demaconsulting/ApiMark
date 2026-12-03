@@ -1301,4 +1301,117 @@ public sealed class ContextTests
         // Act / Assert: a flag token supplied as an option value must throw ArgumentException
         Assert.Throws<ArgumentException>(() => Context.Create(args));
     }
+
+    /// <summary>
+    ///     Validates that an argument error message is exactly the intended text, with no
+    ///     <c>(Parameter 'args')</c> suffix, because Program prints it to the user as is.
+    /// </summary>
+    [Fact]
+    public void Context_Create_UnknownArgument_MessageHasNoParameterName()
+    {
+        // Act: parse an unknown argument
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--unknown"]));
+
+        // Assert: the message is the intended text only
+        Assert.Equal("Unsupported argument '--unknown'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Validates that an option of the tool given in place of the <c>--log</c> value is
+    ///     reported as a missing value instead of being taken as the file name.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFollowedByOption_ThrowsMissingValueError()
+    {
+        // Act: give another option of the tool where the log file name belongs
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--log", "--silent"]));
+
+        // Assert: the missing-value error names the option and the option that took its place
+        Assert.Equal("--log requires a filename argument but got another flag '--silent'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Validates that a language-subcommand option given in place of the value of another
+    ///     option is reported as a missing value, so the known-option list covers every option.
+    /// </summary>
+    [Fact]
+    public void Context_Create_ValueFollowedBySubcommandOption_ThrowsMissingValueError()
+    {
+        // Act: give a cpp option where the --includes directory belongs
+        var exception = Assert.Throws<ArgumentException>(
+            () => Context.Create(["cpp", "--includes", "--clang-timeout-ms"]));
+
+        // Assert: the usual missing-value error is reported
+        Assert.StartsWith("--includes requires a directory path argument", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a value starting with <c>-</c> that is not an option of the tool is
+    ///     accepted as the value.
+    /// </summary>
+    [Fact]
+    public void Context_Create_DashPrefixedValue_SetsValue()
+    {
+        // Act: give file and description values that start with '-' but are not option names
+        using var context = Context.Create(["--results", "-results.trx", "--library-description", "-beta-"]);
+
+        // Assert: the values are taken as given
+        Assert.Equal("-results.trx", context.ResultsFile);
+        Assert.Equal("-beta-", context.LibraryDescription);
+        Assert.Equal(0, context.ExitCode);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--log</c> creates the folder of the log file when it does not exist.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogInMissingFolder_CreatesLogFile()
+    {
+        // Arrange: a log file path below a folder that does not exist
+        var rootDir = Path.Join(Path.GetTempPath(), $"context_test_{Guid.NewGuid():N}");
+        var logFile = Path.Join(rootDir, "missing", "output.log");
+        try
+        {
+            // Act: open the log and write to it
+            using (var context = Context.Create(["--silent", "--log", logFile]))
+            {
+                context.WriteLine("Test message");
+            }
+
+            // Assert: the folder and the log file were created
+            Assert.Contains("Test message", File.ReadAllText(logFile), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, true);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <c>--log</c> reports an <see cref="InvalidOperationException"/> when the
+    ///     folder of the log file cannot be created because a file has its name.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFolderBlockedByFile_ThrowsInvalidOperationException()
+    {
+        // Arrange: a file that stands where the folder of the log file must be
+        var blockingFile = Path.Join(Path.GetTempPath(), $"context_test_{Guid.NewGuid():N}.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+        try
+        {
+            // Act: open a log file inside the blocking file
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => Context.Create(["--log", Path.Join(blockingFile, "output.log")]));
+
+            // Assert: the usual log-open error is reported
+            Assert.StartsWith("Failed to open log file", exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(blockingFile);
+        }
+    }
 }

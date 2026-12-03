@@ -1,5 +1,4 @@
 package ApiMarkTool_HelpCommand {
-    private import OtsDependencies::*;
     private import SoftwareItemMetadata::*;
 
     part def HelpCommand {
@@ -15,5 +14,5 @@ package ApiMarkTool_HelpCommand {
     }
 
     // Serves the help command, validates the cards, and runs their examples through HelpCards
-    dependency HelpCommand to HelpCards;
+    dependency HelpCommand to OtsDependencies::HelpCards;
 }

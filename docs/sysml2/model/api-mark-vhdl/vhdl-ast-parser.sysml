@@ -12,4 +12,7 @@ package ApiMarkVhdl_VhdlAstParser {
             requirementFiles = ("docs/reqstream/api-mark-vhdl/vhdl-ast-parser.yaml");
         }
     }
+
+    // Parses VHDL-2008 sources with the ANTLR4-generated parser running on Antlr4.Runtime.Standard
+    dependency VhdlAstParser to OtsDependencies::Antlr4RuntimeStandard;
 }

@@ -560,4 +560,104 @@ public sealed class PathHelpersTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    /// <summary>
+    ///     Verifies that <see cref="PathHelpers.CreateParentDirectory"/> creates every missing folder
+    ///     of an output file path without creating the file itself.
+    /// </summary>
+    [Fact]
+    public void PathHelpers_CreateParentDirectory_MissingFolder_CreatesFolder()
+    {
+        // Arrange: a file path two folder levels below a folder that does not exist
+        var rootDir = Path.Join(Path.GetTempPath(), $"path_helpers_test_{Guid.NewGuid():N}");
+        var filePath = Path.Join(rootDir, "sub", "output.log");
+        try
+        {
+            // Act: create the folder of the file
+            PathHelpers.CreateParentDirectory(filePath);
+
+            // Assert: the folder exists and the file itself was not created
+            Assert.True(Directory.Exists(Path.Join(rootDir, "sub")));
+            Assert.False(File.Exists(filePath));
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that <see cref="PathHelpers.CreateParentDirectory"/> leaves an existing folder
+    ///     and its files as they are.
+    /// </summary>
+    [Fact]
+    public void PathHelpers_CreateParentDirectory_ExistingFolder_KeepsContents()
+    {
+        // Arrange: an existing folder that already holds a file
+        var rootDir = CreateTempDirectory();
+        var existingFile = Path.Join(rootDir, "existing.txt");
+        File.WriteAllText(existingFile, "keep");
+        try
+        {
+            // Act: ask for the folder of a new file in the same folder
+            PathHelpers.CreateParentDirectory(Path.Join(rootDir, "output.log"));
+
+            // Assert: the existing file is unchanged
+            Assert.Equal("keep", File.ReadAllText(existingFile));
+        }
+        finally
+        {
+            Directory.Delete(rootDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that <see cref="PathHelpers.CreateParentDirectory"/> throws an
+    ///     <see cref="IOException"/> when a file has the name of the folder.
+    /// </summary>
+    [Fact]
+    public void PathHelpers_CreateParentDirectory_FolderIsFile_ThrowsIOException()
+    {
+        // Arrange: a file that stands where the folder of the output file must be
+        var blockingFile = Path.Join(Path.GetTempPath(), $"path_helpers_test_{Guid.NewGuid():N}.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+        try
+        {
+            // Act / Assert: the folder cannot be created
+            Assert.ThrowsAny<IOException>(() =>
+                PathHelpers.CreateParentDirectory(Path.Join(blockingFile, "output.log")));
+        }
+        finally
+        {
+            File.Delete(blockingFile);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that <see cref="PathHelpers.CreateParentDirectory"/> throws
+    ///     <see cref="ArgumentNullException"/> for a null path.
+    /// </summary>
+    [Fact]
+    public void PathHelpers_CreateParentDirectory_NullPath_ThrowsArgumentNullException()
+    {
+        // Act / Assert: a null path is rejected
+        Assert.Throws<ArgumentNullException>(() => PathHelpers.CreateParentDirectory(null!));
+    }
+
+    /// <summary>
+    ///     Verifies that <see cref="PathHelpers.CreateParentDirectory"/> throws
+    ///     <see cref="ArgumentException"/> for an empty or blank path, which names no file.
+    /// </summary>
+    /// <param name="path">The empty or blank path.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void PathHelpers_CreateParentDirectory_EmptyPath_ThrowsArgumentException(string path)
+    {
+        // Act / Assert: an empty or blank path is rejected
+        Assert.Throws<ArgumentException>(() => PathHelpers.CreateParentDirectory(path));
+    }
 }

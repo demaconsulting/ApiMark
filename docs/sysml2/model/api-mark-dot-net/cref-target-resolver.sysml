@@ -12,4 +12,7 @@ package ApiMarkDotNet_CrefTargetResolver {
             requirementFiles = ("docs/reqstream/api-mark-dot-net/cref-target-resolver.yaml");
         }
     }
+
+    // Resolves cref targets against the Mono.Cecil type and member definitions
+    dependency CrefTargetResolver to OtsDependencies::MonoCecil;
 }

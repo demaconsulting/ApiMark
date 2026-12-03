@@ -60,8 +60,8 @@ with a reason, and the report ends with `Total Tests`, `Passed`,
 **Results files.** `--results <file>` also writes the outcome; the
 extension chooses the format. `.trx` writes a Visual Studio TRX file and
 `.xml` writes JUnit XML, both readable by CI test-report tasks. Any other
-extension is an error after the tests ran ([[#bad-extension]]). The folder
-of the file must exist.
+extension is an error after the tests ran ([[#bad-extension]]). A missing
+folder of the file is created.
 
 **Evidence.** The tests have stable names, such as
 `ApiMark_VersionDisplay`, `ApiMark_DotNetGeneration`, and

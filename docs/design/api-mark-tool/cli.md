@@ -31,8 +31,10 @@ units:
   entry point to the Cli subsystem. Callers supply the raw argument array
   from the host environment and receive a fully populated `Context` instance
   ready for dispatch. Throws `ArgumentException` on unknown flags or missing
-  required values; throws `InvalidOperationException` if the requested log
-  file cannot be opened.
+  required values (including one of the tool's own options given in place of a
+  value); throws `InvalidOperationException` if the folder of the requested log
+  file cannot be created or the log file cannot be opened. The folder of the log
+  file is created when it does not exist.
 - `Context` (IDisposable) — exposes parsed flags and options as typed
   properties (`Version`, `Help`, `Silent`, `Validate`, `Language`,
   `Assembly`, `XmlDoc`, `Includes`, `ApiHeaders`, `Sources`, `Output`, `Visibility`,
@@ -53,6 +55,8 @@ units:
 - **IContext (ApiMark.Core)** — `Context` implements `IContext` so it can be
   passed directly to `IApiGenerator.Parse`/`IApiEmitter.Emit` without an
   adapter; see `IContext` Unit Design.
+- **PathHelpers (ApiMark.Core)** — `Context` calls `PathHelpers.CreateParentDirectory`
+  to create the folder of the log file; see `PathHelpers` Unit Design.
 - **DemaConsulting.HelpCards (OTS)** — `HelpCommand` serves the help cards through the
   command-line helper of this package; see *DemaConsulting.HelpCards Integration Design*.
 
@@ -79,7 +83,10 @@ captured as the language subcommand. Language-specific options (`--assembly`,
 `--include-obsolete`, `--library-name`, `--library-description`, `--defines`,
 `--cpp-standard`, `--clang-path`, `--clang-timeout-ms`, `--exclude`, `--reference-paths`, `--enforce-docs`,
 `--enforce-docs-severity`) may appear anywhere in the argument list after the
-language token is recognized.
+language token is recognized. An option that takes a value never takes another
+option of the tool as that value: the next token is checked against the exact
+list of option names the parser recognizes, and a match is reported as a missing
+value. Any other value, including one that starts with `-`, is accepted.
 
 `Context` implements `IDisposable` to release the optional log file writer
 when the caller is done with the context.

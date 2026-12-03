@@ -93,3 +93,16 @@ sections:
             tests:
               - PathHelpers_NormalizeCase_CaseSensitiveFileSystemWithBothCasings_PrefersExactMatch
               - PathHelpers_NormalizeCase_CaseSensitiveFileSystemWithBothCasings_AmbiguousThirdCasing_PreservesSuppliedCasing
+          - id: ApiMarkCore-PathHelpers-CreateParentDirectory
+            title: PathHelpers shall create the missing folders of an output file path without creating the file, reject a null, empty, or blank path, and report a failure when a folder cannot be created.
+            justification: |
+              Writing an output file into a folder that does not exist must work, and every
+              output file the tool writes needs the same folder handling, so PathHelpers provides
+              it once. A folder that cannot be created must surface as an exception the caller can
+              report as an error.
+            tests:
+              - PathHelpers_CreateParentDirectory_MissingFolder_CreatesFolder
+              - PathHelpers_CreateParentDirectory_ExistingFolder_KeepsContents
+              - PathHelpers_CreateParentDirectory_FolderIsFile_ThrowsIOException
+              - PathHelpers_CreateParentDirectory_NullPath_ThrowsArgumentNullException
+              - PathHelpers_CreateParentDirectory_EmptyPath_ThrowsArgumentException

@@ -180,14 +180,39 @@ sections:
                   - Context_Create_WithRepeatedSource_AccumulatesAllPaths
                   - Context_Create_WithSourceExclusionPattern_ForwardsVerbatim
               - id: ApiMarkTool-Cli-Context-RejectFlagAsOptionValue
-                title: Context shall throw ArgumentException when a flag token (starting with '-') is supplied as the value of a string-valued option.
+                title: Context shall throw ArgumentException when one of the tool's own option names is supplied as the value of an option that takes a value, and shall accept any other value, including one that starts with '-'.
                 justification: |
-                  Accepting a flag token as a value silently consumes it as data instead of
-                  raising a parse error, causing confusing behavior where the intended flag is
-                  never applied and the option receives a nonsensical value.
+                  Accepting another option of the tool as a value silently consumes it as data
+                  instead of raising a parse error, causing confusing behavior where the intended
+                  option is never applied and the option receives a nonsensical value (for
+                  example a log file named --silent). Checking the exact list of option names the
+                  parser recognizes, rather than any leading '-', still lets a legitimate value such
+                  as a file name or description start with '-'.
                 tests:
                   - Context_Create_WithFlagValueForOutput_ThrowsArgumentException
                   - Context_Create_WithFlagValueForLog_ThrowsArgumentException
+                  - Context_Create_LogFollowedByOption_ThrowsMissingValueError
+                  - Context_Create_ValueFollowedBySubcommandOption_ThrowsMissingValueError
+                  - Context_Create_DashPrefixedValue_SetsValue
+              - id: ApiMarkTool-Cli-Context-ArgumentErrorMessage
+                title: Context shall throw argument-parsing errors as ArgumentException without a parameter name, so the message is exactly the intended text.
+                justification: |
+                  Program prints the exception message to the user; a parameter name would append
+                  "(Parameter 'args')", which names an internal variable and means nothing to the
+                  user.
+                tests:
+                  - Context_Create_UnknownArgument_MessageHasNoParameterName
+                  - Context_Create_LogFollowedByOption_ThrowsMissingValueError
+              - id: ApiMarkTool-Cli-Context-CreateLogFileFolder
+                title: Context shall create the missing folder of the --log file before opening it, and throw InvalidOperationException when the folder cannot be created or the file cannot be opened.
+                justification: |
+                  Users and CI pipelines commonly direct the log into a folder that a later step
+                  collects, such as artifacts/logs. Creating the folder is the conventional
+                  behavior of command-line tools, and a folder that cannot be created must
+                  surface as an error that Program reports with exit code 1.
+                tests:
+                  - Context_Create_LogInMissingFolder_CreatesLogFile
+                  - Context_Create_LogFolderBlockedByFile_ThrowsInvalidOperationException
               - id: ApiMarkTool-Cli-Context-ParseExcludes
                 title: Context shall parse repeated --exclude flags and accumulate each wildcard pattern into the Excludes array in order.
                 justification: |

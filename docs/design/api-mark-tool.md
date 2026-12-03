@@ -76,8 +76,16 @@ users or CI pipelines.
   scan and report undocumented items — this applies uniformly to `dotnet`, `cpp`, and
   `vhdl`; see the ApiMarkTool Program design document for the full dispatch flow.
 - *Constraints*: Exits 0 on success and 1 on error; writes a descriptive message to stderr;
-  writes Markdown files to the directory specified by `--output`. Argument errors are found
-  before `--silent` and `--log` take effect, so they are always printed and never logged.
+  writes Markdown files to the directory specified by `--output`. The folders of the
+  `--output` directory, the `--log` file, and the `--results` file are created when they do not
+  exist.
+  *Error reporting and `--silent`/`--log`*: argument errors (an unknown argument, a missing
+  option value, or one of the tool's own options given in place of a value), and a log file
+  that cannot be opened, are found while the `Context` is being created, before `--silent` and
+  `--log` take effect, so they are always printed to stderr and never logged. Every error found
+  after that is reported through `Context.WriteError`: `--silent` hides it from the console,
+  `--log` records it, and the exit code is 1 either way. An expected failure that escapes to
+  `Program.Main` is printed to stderr like an argument error.
 
 **Help Command (provided)**: Built-in help, answered from help cards embedded in the tool
 assembly.
@@ -155,7 +163,10 @@ N/A - not a safety-classified software item.
    one violation was found, Program reports a build failure via the same non-zero
    exit path used for other errors.
 8. On success, Program exits 0. On error, exceptions are caught, written to stderr,
-   and Program exits non-zero.
+   and Program exits non-zero. An expected failure that escapes to `Program.Main` (an
+   argument, operation, file-system, bad-data, or parser exception) is written to stderr as
+   `Error: {message}` and causes exit code 1; any other exception is written as
+   `Unexpected error: {message}` and re-thrown.
 
 ## Design Constraints
 
@@ -169,3 +180,7 @@ N/A - not a safety-classified software item.
 - NuGet packaging: bundled inside `ApiMark.MSBuild` under `tools/net10.0/`;
   also published separately as
   `DemaConsulting.ApiMark.Tool` for direct CLI use.
+- Output folders: the `--log` and `--results` file paths are passed to
+  `PathHelpers.CreateParentDirectory` before the file is written, and the Markdown writers
+  create the `--output` directory, so a missing folder is created the same way for every
+  output.

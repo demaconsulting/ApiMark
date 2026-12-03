@@ -14,7 +14,7 @@
 #   small and their scoping contract is identical everywhere:
 #     - usage text and scope-argument validation (no arguments is an error, -All excludes the rest)
 #     - changed-file discovery (merge-base with a base reference, plus uncommitted files)
-#     - Python virtual environment setup for yamllint and yamlfix
+#     - MSBuild property pass-through (-Property Name=Value of build.ps1)
 #     - dotnet format scoping and ReviewMark pattern building
 #     - the .NET project graph: ProjectReference closure, linked items, and short project names with aliases
 #
@@ -279,80 +279,41 @@ function Get-DotnetFormatScope {
 }
 
 # ==============================================================================
-# PYTHON AND YAML
+# MSBUILD PROPERTIES
 # ==============================================================================
 
-function Get-VenvActivateScript {
+function ConvertTo-MSBuildPropertyArgs {
     <#
     .SYNOPSIS
-        Returns the path of the virtual environment's PowerShell activation script, or $null.
+        Converts 'Name=Value' items to '-p:Name=Value' arguments for dotnet build and dotnet test.
     .DESCRIPTION
-        The layout differs between Windows (.venv/Scripts) and Linux/macOS (.venv/bin).
+        Backs the repeatable -Property parameter of build.ps1, so every repository validates and
+        forwards MSBuild properties identically. Each item is split at the first '='; the value may
+        contain further '=' characters and spaces, and may be empty. The name must be a valid MSBuild
+        property name (a letter or '_', then letters, digits, '_', or '-'). An invalid item throws an
+        error naming it. Returns an empty array when no items are given.
+    .PARAMETER Property
+        The -Property values, for example 'Version=0.0.0-run.123'.
     #>
-    if (Test-Path ".venv/Scripts/Activate.ps1") { return ".venv/Scripts/Activate.ps1" }  # Windows
-    if (Test-Path ".venv/bin/Activate.ps1") { return ".venv/bin/Activate.ps1" }          # Linux/macOS
-    return $null
-}
+    param([string[]]$Property)
 
-function Initialize-PythonVenv {
-    <#
-    .SYNOPSIS
-        Creates, activates, and populates the .venv virtual environment from pip-requirements.txt.
-    .DESCRIPTION
-        yamllint and yamlfix are Python tools; both scripts need the same environment. Returns $true
-        with the environment left active (the caller runs 'deactivate' afterwards), or $false with
-        it deactivated. -Silent hides all tool output, for fix.ps1, which must never look like a problem.
-    .PARAMETER Silent
-        Suppress the output of venv creation, activation, and pip.
-    #>
-    param([switch]$Silent)
-
-    if (-not (Test-Path ".venv")) {
-        if ($Silent) { python -m venv .venv 2>$null } else { python -m venv .venv }
-        if ($LASTEXITCODE -ne 0) { return $false }
-    }
-
-    $activateScript = Get-VenvActivateScript
-    if (-not $activateScript) { return $false }
-    if ($Silent) { & $activateScript 2>$null } else { & $activateScript }
-    if (-not (Get-Command deactivate -ErrorAction SilentlyContinue)) { return $false }
-
-    $installSucceeded = $false
-    try {
-        if ($Silent) {
-            pip install -r pip-requirements.txt --quiet --disable-pip-version-check 2>$null
-        } else {
-            pip install -r pip-requirements.txt --quiet --disable-pip-version-check
+    $arguments = [System.Collections.Generic.List[string]]::new()
+    foreach ($item in @($Property)) {
+        if ($null -eq $item) { continue }
+        $separator = $item.IndexOf('=')
+        if ($separator -lt 0) {
+            throw "Invalid -Property '$item': expected Name=Value."
         }
-        $installSucceeded = $LASTEXITCODE -eq 0
-        return $installSucceeded
-    }
-    finally {
-        if (-not $installSucceeded -and (Get-Command deactivate -ErrorAction SilentlyContinue)) {
-            deactivate 2>$null
+        $name = $item.Substring(0, $separator)
+        if (-not $name) {
+            throw "Invalid -Property '$item': the property name is empty."
         }
-    }
-}
-
-function Convert-YamlLineEndings {
-    <#
-    .SYNOPSIS
-        Rewrites CRLF line endings in all YAML files to LF (UTF-8 without a BOM).
-    .DESCRIPTION
-        yamlfix can leave CRLF endings on Windows, which yamllint then rejects and which changes
-        ReviewMark fingerprints. Vendored and generated folders are skipped.
-    #>
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-
-    Get-ChildItem -Recurse -Include "*.yaml", "*.yml" |
-        Where-Object { $_.FullName -notmatch '[/\\](\.git|node_modules|\.venv|thirdparty|third-party|3rd-party|\.agent-logs|generated)[/\\]' } |
-        ForEach-Object {
-            $raw = [System.IO.File]::ReadAllText($_.FullName)
-            $fixed = $raw.Replace("`r`n", "`n")
-            if ($raw -ne $fixed) {
-                [System.IO.File]::WriteAllText($_.FullName, $fixed, $utf8NoBom)
-            }
+        if ($name -notmatch '^[A-Za-z_][A-Za-z0-9_-]*$') {
+            throw "Invalid -Property '$item': '$name' is not a valid MSBuild property name."
         }
+        $arguments.Add("-p:$item")
+    }
+    return , $arguments.ToArray()
 }
 
 # ==============================================================================
@@ -760,7 +721,7 @@ function Expand-ReferencingProjects {
 Export-ModuleMember -Function @(
     'Write-ScriptUsage', 'Test-ScopeArguments', 'Resolve-NameList',
     'Get-ChangedFiles', 'Test-AnyMatch', 'Convert-GlobToRegex', 'Get-ReviewMarkPattern', 'Get-DotnetFormatScope',
-    'Get-VenvActivateScript', 'Initialize-PythonVenv', 'Convert-YamlLineEndings',
+    'ConvertTo-MSBuildPropertyArgs',
     'Resolve-RepoPath', 'Get-LinkedFilePattern', 'Get-ProjectGraph', 'Get-RootProjectPrefix', 'Resolve-ProjectName', 'Get-ProjectNameList',
     'Test-BuildConfigFile', 'Test-BuildWideFile',
     'Add-ChangedProjects', 'Expand-ReferencingProjects'

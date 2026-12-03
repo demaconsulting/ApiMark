@@ -11,6 +11,8 @@ sections:
               ApiMark language generators (C++ and VHDL) need a single reusable
               utility to discover source files based on caller-supplied glob patterns
               without duplicating pattern-evaluation logic across generators.
+            children:
+              - FileSystemGlobbing-Matcher-MatchIncludePatterns
             tests:
               - GlobFileCollector_Collect_EmptyPatterns_ReturnsEmptyList
               - GlobFileCollector_Collect_RelativeVhdPattern_FindsVhdFiles
@@ -38,12 +40,16 @@ sections:
               headers) from an otherwise broad inclusion pattern. Exclusion support
               allows this without requiring callers to enumerate every included path.
             tests: [GlobFileCollector_Collect_ExclusionPattern_RemovesMatchedFiles]
+            children:
+              - FileSystemGlobbing-Matcher-ApplyExclusionPatterns
           - id: ApiMarkCore-GlobFileCollector-SkipNonExistentRoots
             title: GlobFileCollector shall return an empty result when a pattern's root directory does not exist, without throwing an exception.
             justification: |
               Callers may supply patterns for directories that do not yet exist on the
               current machine (e.g., optional SDK paths). Silent skipping prevents
               spurious failures and allows partial results from other patterns.
+            children:
+              - FileSystemGlobbing-Matcher-HandleNonExistentRoot
             tests:
               - GlobFileCollector_Collect_NonExistentRoot_ReturnsEmptyWithoutThrowing
           - id: ApiMarkCore-GlobFileCollector-SupportLiteralAbsolutePaths

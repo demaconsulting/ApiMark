@@ -4,17 +4,17 @@
 #   Applies the available auto-fixers with progress output. A fixer run always exits 0.
 #   Run this after making changes to automatically handle formatting
 #   so agents and developers do not need to respond to lint output.
-#   Handles: dotnet format, LintMark (markdown), yamlfix, YAML line endings.
+#   Handles: dotnet format, LintMark (markdown), YamlLint (YAML).
 #
 # USAGE:
 #   pwsh ./fix.ps1 -Help                      Print the usage text and exit 0
 #   pwsh ./fix.ps1 -All                       All fixers
 #   pwsh ./fix.ps1 -Changed [-Base <ref>]     Only the fixers for the file types changed since <ref>
 #                                             (default origin/main, else main) plus uncommitted changes.
-#                                             yamlfix, LintMark, and dotnet format are limited to the changed,
+#                                             YamlLint, LintMark, and dotnet format are limited to the changed,
 #                                             still-existing .yml/.yaml, .md, and .cs files (minus configured
-#                                             ignores) unless their configuration changed (.yamlfix.toml or
-#                                             pip-requirements.txt; .lintmark.yaml or .editorconfig; project or
+#                                             ignores) unless their configuration changed (.yamllint.yaml or
+#                                             the tool manifest; .lintmark.yaml or .editorconfig; project or
 #                                             build files) or more than 200 files changed: then the whole repository
 #   pwsh ./fix.ps1 -Check lintmark,format     Only the named fixers, in full; with -Changed, only when their
 #                                             inputs changed, and then limited as above
@@ -65,7 +65,7 @@ Import-Module (Join-Path $PSScriptRoot 'scripts/ProjectScripts.psm1') -Force
 # ==============================================================================
 
 $fixers = [ordered]@{
-    yamlfix  = @{ Skip = 'no YAML files changed' }
+    yamllint = @{ Skip = 'no YAML files changed' }
     lintmark = @{ Skip = 'no Markdown files changed' }
     format   = @{ Skip = 'no C# or project files changed' }
 }
@@ -111,10 +111,10 @@ if ($Check) {
 
 # ==============================================================================
 # FILE SCOPING (-Changed)
-# yamlfix and LintMark fix only the changed, still-existing files, so a change to one file never
+# YamlLint and LintMark fix only the changed, still-existing files, so a change to one file never
 # rewrites others. A fixer runs over the whole repository when its configuration changed or when
 # more than $maxScopedFiles files changed (a long command line costs more than a full run).
-# The same vendored and generated folders are skipped as by Convert-YamlLineEndings.
+# Vendored and generated folders are skipped.
 # ==============================================================================
 
 $maxScopedFiles = 200
@@ -150,31 +150,7 @@ function Get-ScopedFiles {
     return [pscustomobject]@{ Files = $selected; Reason = $null }
 }
 
-# Lists every YAML file of the repository that is not in a vendored or generated folder (the same exclusions as the
-# scoped path and Convert-YamlLineEndings), so a whole-repository run never touches vendored or generated YAML.
-# Uses git so ignored folders are not walked; falls back to a recursive search outside a git repository.
-function Get-AllYamlFiles {
-    $listed = @(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '*.yaml' '*.yml' 2>$null)
-    if ($LASTEXITCODE -ne 0) {
-        $listed = @(Get-ChildItem -Recurse -File -Include '*.yaml', '*.yml' |
-                ForEach-Object { [System.IO.Path]::GetRelativePath((Get-Location).Path, $_.FullName) })
-    }
-    return @($listed | ForEach-Object { $_ -replace '\\', '/' } |
-            Where-Object { $_ -notmatch $vendoredPattern -and (Test-Path -LiteralPath $_ -PathType Leaf) } |
-            Sort-Object -Unique)
-}
 
-# Normalizes the given YAML files to LF line endings (UTF-8 without a BOM), as Convert-YamlLineEndings does for all
-function Convert-ListedYamlLineEndings {
-    param([string[]]$Files)
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    foreach ($file in $Files) {
-        $path = (Resolve-Path -LiteralPath $file).Path
-        $raw = [System.IO.File]::ReadAllText($path)
-        $fixed = $raw.Replace("`r`n", "`n")
-        if ($raw -ne $fixed) { [System.IO.File]::WriteAllText($path, $fixed, $utf8NoBom) }
-    }
-}
 
 # ==============================================================================
 # FIXER SELECTION
@@ -185,30 +161,30 @@ function Convert-ListedYamlLineEndings {
 $inputsChanged = @{}
 foreach ($name in $fixers.Keys) { $inputsChanged[$name] = $true }
 $formatInclude = @()
-$fixFiles = @{ yamlfix = @(); lintmark = @() }   # files to pass to the fixer; empty means the whole repository
-$fixReason = @{ yamlfix = ''; lintmark = '' }    # why a -Changed run covers the whole repository
+$fixFiles = @{ yamllint = @(); lintmark = @() }  # files to pass to the fixer; empty means the whole repository
+$fixReason = @{ yamllint = ''; lintmark = '' }   # why a -Changed run covers the whole repository
 
 if ($Changed) {
     $files = Get-ChangedFiles -Base $Base
     if ($null -eq $files) {
         Write-Host "Running all selected fixers: the changed files could not be determined."
-        $fixReason.yamlfix = $fixReason.lintmark = 'the changed files could not be determined'
+        $fixReason.yamllint = $fixReason.lintmark = 'the changed files could not be determined'
     } else {
         Write-Host "Changed files: $($files.Count)"
 
-        # yamlfix: changed YAML files; the whole repository when its configuration or Python packages changed.
-        # yamlfix has no exclude setting in .yamlfix.toml, so only the vendored folders are filtered out.
-        if (Test-AnyMatch $files '^\.yamlfix\.toml$|^pip-requirements\.txt$') {
-            $fixReason.yamlfix = '.yamlfix.toml or pip-requirements.txt changed'
+        # YamlLint: changed YAML files; the whole repository when .yamllint.yaml or the tool manifest changed.
+        # YamlLint applies the 'ignore' globs of .yamllint.yaml even to named files.
+        if (Test-AnyMatch $files '^\.yamllint\.yaml$|^\.config/dotnet-tools\.json$') {
+            $fixReason.yamllint = '.yamllint.yaml or the tool manifest changed'
         } elseif (Test-AnyMatch $files '\.ya?ml$') {
             $scope = Get-ScopedFiles $files '\.ya?ml$'
-            if ($null -eq $scope.Files) { $fixReason.yamlfix = $scope.Reason }
+            if ($null -eq $scope.Files) { $fixReason.yamllint = $scope.Reason }
             elseif ($scope.Files.Count -eq 0) {
-                $inputsChanged.yamlfix = $false
-                $fixers.yamlfix.Skip = 'no changed YAML files remain after exclusions'
-            } else { $fixFiles.yamlfix = $scope.Files }
+                $inputsChanged.yamllint = $false
+                $fixers.yamllint.Skip = 'no changed YAML files remain after exclusions'
+            } else { $fixFiles.yamllint = $scope.Files }
         } else {
-            $inputsChanged.yamlfix = $false
+            $inputsChanged.yamllint = $false
         }
 
         # LintMark: changed Markdown files; the whole repository when .lintmark.yaml or .editorconfig changed.
@@ -238,8 +214,8 @@ if ($Changed) {
         if (Test-AnyMatch $files '^(fix\.ps1|scripts/ProjectScripts\.psm1)$') {
             Write-Host "Running all selected fixers over the whole repository: fix.ps1 or scripts/ProjectScripts.psm1 changed."
             foreach ($name in $fixers.Keys) { $inputsChanged[$name] = $true }
-            $fixFiles = @{ yamlfix = @(); lintmark = @() }
-            $fixReason.yamlfix = $fixReason.lintmark = 'fix.ps1 or scripts/ProjectScripts.psm1 changed'
+            $fixFiles = @{ yamllint = @(); lintmark = @() }
+            $fixReason.yamllint = $fixReason.lintmark = 'fix.ps1 or scripts/ProjectScripts.psm1 changed'
             $formatInclude = @()
         }
     }
@@ -258,7 +234,7 @@ if ($DryRun) {
     foreach ($name in $fixers.Keys) {
         Write-Host ("  {0,-12} {1}" -f $name, ($run[$name] ? 'run' : "skip ($($skipReason[$name]))"))
     }
-    foreach ($name in 'yamlfix', 'lintmark') {
+    foreach ($name in 'yamllint', 'lintmark') {
         if (-not $run[$name]) { continue }
         if ($fixFiles[$name].Count -gt 0) {
             Write-Host "  $name limited to $($fixFiles[$name].Count) file(s): $($fixFiles[$name] -join ' ')"
@@ -280,23 +256,24 @@ if ($DryRun) {
 # ==============================================================================
 
 # --- YAML Auto-Fix ---
-if ($run.yamlfix) {
-    $yamlFiles = $fixFiles.yamlfix
-    $wholeRepo = $yamlFiles.Count -eq 0
-    if ($wholeRepo) { $yamlFiles = Get-AllYamlFiles }
-    if (-not $wholeRepo) { Write-Host "Fixing: YAML ($($yamlFiles.Count) changed files)..." }
+# YamlLint fixes in place (LF line endings); problems it cannot fix are reported by lint.ps1.
+if ($run.yamllint) {
+    $yamlFiles = $fixFiles.yamllint
+    if ($yamlFiles.Count -gt 0) { Write-Host "Fixing: YAML ($($yamlFiles.Count) changed files)..." }
     else { Write-Host "Fixing: YAML..." }
-    if (Initialize-PythonVenv -Silent) {
-        # Always pass explicit files (never 'yamlfix .'), so vendored and generated YAML is never rewritten
-        for ($i = 0; $i -lt $yamlFiles.Count; $i += $batchSize) {
-            $batch = @($yamlFiles[$i..([Math]::Min($i + $batchSize, $yamlFiles.Count) - 1)])
-            yamlfix @batch 2>$null
+    dotnet tool restore > $null 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        if ($yamlFiles.Count -eq 0) {
+            dotnet yamllint --fix . > $null 2>&1
+        } else {
+            for ($i = 0; $i -lt $yamlFiles.Count; $i += $batchSize) {
+                $batch = @($yamlFiles[$i..([Math]::Min($i + $batchSize, $yamlFiles.Count) - 1)])
+                dotnet yamllint --fix @batch > $null 2>&1
+            }
         }
-        deactivate 2>$null
     }
-    if (-not $wholeRepo) { Convert-ListedYamlLineEndings $yamlFiles } else { Convert-YamlLineEndings }
 } else {
-    Write-Host "Fixing: YAML... skipped ($($skipReason.yamlfix))"
+    Write-Host "Fixing: YAML... skipped ($($skipReason.yamllint))"
 }
 
 # --- Markdown Auto-Fix ---

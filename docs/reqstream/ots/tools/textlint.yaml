@@ -1,0 +1,22 @@
+---
+# TextLint OTS requirements
+#
+# Requirements for the TextLint spell-checking tool used by lint.ps1.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: TextLint Requirements
+        requirements:
+          - id: ApiMark-OTS-TextLint-SpellCheck
+            title: TextLint shall report misspelled words in the files configured in .textlint.yaml.
+            justification: |
+              DemaConsulting.TextLint.Tool spell-checks the documentation, configuration, and source
+              files listed in .textlint.yaml in lint.ps1, the CI merge gate, accepting the technical
+              terms of the configured dictionary, so spelling errors fail the build before release.
+            tags: [ots]
+            tests:
+              - TextLintTool_CheckCleanFile
+              - TextLintTool_CheckMisspelling
+              - TextLintTool_CheckSettingsFile
+              - TextLintTool_CheckTechnicalTerms

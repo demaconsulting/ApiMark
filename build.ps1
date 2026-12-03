@@ -14,7 +14,10 @@
 #                                              (default origin/main, else main) plus uncommitted changes
 #   pwsh ./build.ps1 -Project Core,DotNet.Tests  Only the test projects affected by the named projects (full or short
 #                                              names: Cpp finds ApiMark.Cpp, Core is the core library; -Help lists them)
-#   Add -DryRun to any scope to print the selection without building anything.
+#   pwsh ./build.ps1 -Changed -Property Version=0.0.0-run.123
+#                                              Forward MSBuild properties (-p:Name=Value) to every dotnet build,
+#                                              dotnet pack, and dotnet test, with any scope; several as -Property A=1,B=2
+#   Add -DryRun to any scope to print the selection (and the properties) without building anything.
 #   With no arguments the usage text is printed and the script exits 1 (a scope must be chosen).
 #
 #   A changed project selects every project that references it, directly or transitively, from the
@@ -61,6 +64,9 @@ param(
     # Build and test only the projects affected by these projects (full or short names, e.g. Core, DotNet.Tests).
     [string[]]$Project,
 
+    # MSBuild properties (Name=Value) forwarded to every dotnet build, pack, and test, e.g. Version=1.2.3.
+    [string[]]$Property,
+
     # Print the selection and exit without building.
     [switch]$DryRun,
 
@@ -104,10 +110,10 @@ function Invoke-DotnetTest {
     # @(...) keeps a one-element list an array, so the splat passes the path whole and not character by character
     if ($UseTestingPlatform) {
         $target = @(if ($Path) { '--project'; $Path })
-        dotnet test @target --no-build --configuration Release --report-trx --results-directory artifacts/tests
+        dotnet test @target --no-build --configuration Release @PropertyArgs --report-trx --results-directory artifacts/tests
     } else {
         $target = @(if ($Path) { $Path })
-        dotnet test @target --no-build --configuration Release --logger trx --results-directory artifacts/tests
+        dotnet test @target --no-build --configuration Release @PropertyArgs --logger trx --results-directory artifacts/tests
     }
 }
 
@@ -133,7 +139,7 @@ function Invoke-PackageBuild {
     Write-Host "Packing ApiMark.MSBuild..."
     $packArgs = @('--configuration', 'Release', '--output', "$PSScriptRoot/test/packages")
     if ($NoBuild) { $packArgs += '--no-build' }
-    dotnet pack src/ApiMark.MSBuild/ApiMark.MSBuild.csproj @packArgs
+    dotnet pack src/ApiMark.MSBuild/ApiMark.MSBuild.csproj @packArgs @PropertyArgs
     $packed = $LASTEXITCODE -eq 0
 
     # Expose the packages directory to the package integration tests
@@ -149,16 +155,17 @@ function Show-Usage {
     Write-ScriptUsage -Script 'build.ps1' -IterateWith '-Changed (or -Project)' `
         -Purpose 'build the solution (Release) and run the unit tests.' `
         -Options ([ordered]@{
-            '-All'             = 'Full local build and all tests; cannot be combined with another scope.'
-            '-Changed'         = 'Only the test projects affected by files changed since the base, plus uncommitted files.'
-            '-Base <ref>'      = 'Base reference for -Changed (default origin/main, else main).'
-            '-Project <names>' = 'Only the test projects affected by these projects (full or short names, e.g. Core,DotNet.Tests).'
-            '-DryRun'          = 'Print what would be built, tested, and skipped, then exit 0 without running anything.'
-            '-Help'            = 'Print this text and exit 0.'
+            '-All'                   = 'Full local build and all tests; cannot be combined with another scope.'
+            '-Changed'               = 'Only the test projects affected by files changed since the base, plus uncommitted files.'
+            '-Base <ref>'            = 'Base reference for -Changed (default origin/main, else main).'
+            '-Project <names>'       = 'Only the test projects affected by these projects (full or short names, e.g. Core,DotNet.Tests).'
+            '-Property <Name=Value>' = 'MSBuild property for every dotnet build, pack, and test; several as A=1,B=2.'
+            '-DryRun'                = 'Print what would be built, tested, and skipped, then exit 0 without running anything.'
+            '-Help'                  = 'Print this text and exit 0.'
         }) `
         -ChecksLabel 'Projects and aliases (-Project names; short names such as Core, Cpp, or DotNet.Tests also work)' `
         -Checks @(try { Get-ProjectNameList (Get-ApiMarkProjectGraph) $ProjectAliases } catch { }) `
-        -Examples @('-Changed', '-Project Core', '-Changed -DryRun', '-All')
+        -Examples @('-Changed', '-Project Core', '-Changed -DryRun', '-Changed -Property Version=0.0.0-run.123', '-All')
 }
 
 if ($Help) { Show-Usage; exit 0 }
@@ -174,6 +181,11 @@ if ($scopeProblems.Count -gt 0) {
     Show-Usage
     exit 1
 }
+
+# MSBuild properties forwarded to every dotnet restore, build, pack, and test as -p:Name=Value
+try { $PropertyArgs = ConvertTo-MSBuildPropertyArgs $Property }
+catch { Write-Host "Error: $($_.Exception.Message)"; exit 1 }
+if ($PropertyArgs.Count -gt 0) { Write-Host "MSBuild properties: $($PropertyArgs -join ' ')" }
 
 $buildError = $false
 
@@ -252,7 +264,7 @@ if (-not $All) {
         $scoped = $true
         foreach ($entry in $tests + $tools) {
             Write-Host "Building $($entry.Name)..."
-            dotnet build $entry.Path --configuration Release
+            dotnet build $entry.Path --configuration Release @PropertyArgs
             if ($LASTEXITCODE -ne 0) { $buildError = $true }
         }
 
@@ -285,12 +297,12 @@ if (-not $scoped) {
     # Each step runs only if the steps before it succeeded, so tests never run against stale binaries
     $failedStep = $null   # the step that failed first, so the skip message names the real cause
     Write-Host "Restoring dependencies..."
-    dotnet restore
+    dotnet restore @PropertyArgs
     if ($LASTEXITCODE -ne 0) { $buildError = $true; $failedStep = 'restore' }
 
     if (-not $buildError) {
         Write-Host "Building..."
-        dotnet build --no-restore --configuration Release
+        dotnet build --no-restore --configuration Release @PropertyArgs
         if ($LASTEXITCODE -ne 0) { $buildError = $true; $failedStep = 'build' }
     }
 

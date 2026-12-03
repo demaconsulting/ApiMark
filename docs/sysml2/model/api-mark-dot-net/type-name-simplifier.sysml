@@ -12,4 +12,7 @@ package ApiMarkDotNet_TypeNameSimplifier {
             requirementFiles = ("docs/reqstream/api-mark-dot-net/type-name-simplifier.yaml");
         }
     }
+
+    // Simplifies the names of Mono.Cecil type references for display
+    dependency TypeNameSimplifier to OtsDependencies::MonoCecil;
 }

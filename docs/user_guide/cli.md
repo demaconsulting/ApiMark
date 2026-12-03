@@ -15,16 +15,22 @@ Usage: apimark [options] [language [language-options]]
 | `-?`, `-h`, `--help` | Display the help message |
 | `--silent` | Suppress console output |
 | `--validate` | Run self-validation tests |
-| `--results <file>` | Write validation results to file (`.trx` or `.xml`) |
+| `--results <file>` | Write validation results to file (`.trx` or `.xml`); a missing folder is created |
 | `--depth <#>` | Set the top-level heading depth for generated Markdown output (default: `1`; see below) |
-| `--log <file>` | Write all output to log file |
+| `--log <file>` | Write all output to log file; a missing folder is created |
 
 The `--depth` value is restricted to `1`–`3` when `--format single-file` is used.
 
-Argument errors (an unknown option, a missing option value, or a value that starts with `-`)
-are found before `--silent` and `--log` take effect, so they are always printed and never
-logged. Errors found later, such as a missing required option or a generation failure,
-follow `--silent` and `--log`.
+An option that takes a value never takes another option of the tool as its value:
+`--log --silent` is an error, not a log file named `--silent`. Any other value, even one
+that starts with `-`, is taken as given.
+
+Argument errors (an unknown option, a missing option value, or another option given in
+place of a value) and a log file that cannot be opened are found before `--silent` and
+`--log` take effect, so they are always printed and never logged. Every error found later,
+such as a missing required option, a generation failure, or a results file that cannot be
+written, follows `--silent` and `--log`: `--silent` hides it from the console, `--log`
+writes it to the log file, and the exit code is still `1`.
 
 ## Built-in Help
 

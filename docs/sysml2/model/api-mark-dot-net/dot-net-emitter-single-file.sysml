@@ -12,4 +12,7 @@ package ApiMarkDotNet_DotNetEmitterSingleFile {
             requirementFiles = ("docs/reqstream/api-mark-dot-net/dot-net-emitter-single-file.yaml");
         }
     }
+
+    // Reads the Mono.Cecil definitions it renders into the single-file output
+    dependency DotNetEmitterSingleFile to OtsDependencies::MonoCecil;
 }

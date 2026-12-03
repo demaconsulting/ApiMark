@@ -46,6 +46,11 @@ needed.
   `IDocumentationCoverageCapable` rather than being a dotnet-only behavior.
 - The `help` command lists the topics with exit code 0, and exits with code 2 for an unknown topic.
 - Every command example in the help cards gives the exit code and output that its card states.
+- Missing folders of `--log` and `--results` files are created; a folder that cannot be created
+  is reported as a single `Error:` line (or an `Error:` line after the self-tests) with exit
+  code 1 and no `Unexpected error`.
+- An option of the tool given in place of the `--log` value is reported as a missing value with
+  no parameter-name suffix, and no file is created.
 
 ## Test Scenarios
 
@@ -114,3 +119,25 @@ every command example of every card against the compiled tool in a scratch folde
 staged input files; asserts that at least one command example exists and that each gives the exit
 code and output fragment its card states. This scenario is tested by
 `ApiMarkTool_HelpExamples_AllCommandExamples_GiveStatedResults`.
+
+**Output files in missing folders are written**: Runs the compiled tool with `--validate` and
+`--log` and `--results` paths below folders that do not exist; asserts exit code 0, and that the
+log file and the TRX file are written into the newly created folders. This scenario is tested by
+`ApiMarkTool_OutputFiles_MissingFolder_CreatesFolders`.
+
+**A log folder that cannot be created is an error**: Runs the compiled tool with a `--log` path
+whose folder name is taken by an existing file; asserts exit code 1, output that starts with
+`Error: Failed to open log file`, and no `Unexpected error`. This scenario is tested by
+`ApiMarkTool_LogFlag_FolderCannotBeCreated_ReportsError`.
+
+**A results folder that cannot be created is an error**: Runs the compiled tool with
+`--validate` and a `--results` path whose folder name is taken by an existing file; asserts that
+the self-tests ran, that the output contains `Error: Failed to write results file:` and no
+`Unexpected error`, and exit code 1. This scenario is tested by
+`ApiMarkTool_ResultsFlag_FolderCannotBeCreated_ReportsError`.
+
+**An option given as the `--log` value is a missing value**: Runs the compiled tool with
+`--log --silent` in an empty working folder; asserts exit code 1, output that is exactly
+`Error: --log requires a filename argument but got another flag '--silent'` (no parameter-name
+suffix), and that no file is created. This scenario is tested by
+`ApiMarkTool_LogFlag_FollowedByOption_ReportsMissingValue`.

@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Text.Json;
+using System.Xml;
 using ApiMark.Core;
 using ApiMark.Cpp;
 using ApiMark.DotNet;
@@ -22,11 +24,10 @@ namespace ApiMark.Tool;
 ///         is executed per invocation.
 ///     </para>
 ///     <para>
-///         <see cref="ArgumentException"/> and <see cref="InvalidOperationException"/> from
-///         <see cref="Cli.Context.Create"/> are treated as expected errors: their messages are
-///         written to stderr and exit code 1 is returned without a stack trace. Any other
-///         exception propagated out of <see cref="Main"/> is re-thrown so that the runtime can
-///         record it in event logs.
+///         Expected failures (see <see cref="IsExpectedError"/>) that reach <see cref="Main"/> have
+///         their messages written to stderr as <c>Error: {message}</c>, and exit code 1 is returned
+///         without a stack trace. Any other exception propagated out of <see cref="Main"/> is
+///         re-thrown so that the runtime can record it in event logs.
 ///     </para>
 /// </remarks>
 internal static class Program
@@ -91,15 +92,9 @@ internal static class Program
             Run(context);
             return context.ExitCode;
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (IsExpectedError(ex))
         {
-            // Print expected argument exceptions and return error code
-            Console.Error.WriteLine($"Error: {ex.Message}");
-            return 1;
-        }
-        catch (InvalidOperationException ex)
-        {
-            // Print expected operation exceptions (e.g., log file open failure) and return error code
+            // Print expected failures (bad arguments, file or data problems) and return error code
             Console.Error.WriteLine($"Error: {ex.Message}");
             return 1;
         }
@@ -110,6 +105,37 @@ internal static class Program
             throw;
         }
     }
+
+    /// <summary>
+    ///     Determines whether an exception is an expected failure that is reported as a plain error.
+    /// </summary>
+    /// <param name="ex">The exception that reached <see cref="Main"/>. Must not be null.</param>
+    /// <returns>
+    ///     <see langword="true"/> for argument and operation errors, file-system errors
+    ///     (<see cref="IOException"/> and its subclasses, <see cref="UnauthorizedAccessException"/>),
+    ///     bad-data errors (<see cref="FormatException"/>, <see cref="InvalidDataException"/>), and the
+    ///     errors of the parsers the tool uses (<see cref="JsonException"/> for the clang JSON AST,
+    ///     <see cref="XmlException"/> for XML documentation files, and
+    ///     <see cref="BadImageFormatException"/> for an assembly that Mono.Cecil cannot read);
+    ///     otherwise <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    ///     These failures come from what the user supplied (arguments, files, data), so a one-line
+    ///     <c>Error:</c> message and exit code 1 serve the user better than a stack trace and a runtime
+    ///     crash code. The VHDL parser reports syntax errors as <see cref="InvalidOperationException"/>,
+    ///     and the tool uses no network, so no other exception types are needed. Stateless and
+    ///     thread-safe.
+    /// </remarks>
+    internal static bool IsExpectedError(Exception ex) =>
+        ex is ArgumentException
+            or InvalidOperationException
+            or IOException
+            or UnauthorizedAccessException
+            or FormatException
+            or InvalidDataException
+            or JsonException
+            or XmlException
+            or BadImageFormatException;
 
     /// <summary>
     ///     Runs the program logic based on the provided context.
