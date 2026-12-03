@@ -1,80 +1,150 @@
 ---
-# Quality/process requirements grouping ApiMark's use of off-the-shelf (OTS)
-# dependencies. These requirements exist so that OTS-derived requirements
-# (which describe capabilities ApiMark relies on from third-party libraries,
-# not user-visible ApiMark functionality) are not reported as orphans by
-# `dotnet reqstream --requirements requirements.yaml --enforce`.
+# Quality/process requirements for ApiMark.
+#
+# These requirements root the OTS tool requirements (build, test, documentation, lint, and
+# compliance tooling that never ships) so they are not reported as orphans by
+# `dotnet reqstream --requirements requirements.yaml --enforce`. Runtime OTS requirements are
+# children of the unit requirements that rely on them; only the archived CppAst.Net item, which
+# no current unit uses, is still rooted here.
+#
+# CI only lints and fails on findings; repairing findings is a local `fix.ps1` step.
 sections:
   - title: Quality Requirements
     requirements:
-      - id: Quality-DotNetParsing-RelyOnMonoCecil
-        title: ApiMark shall rely on Mono.Cecil to read .NET assembly metadata without loading assemblies into the current process.
+      - id: Quality-ArchivedOts-CppAstNet
+        title: ApiMark shall keep the requirements of the archived CppAst.Net OTS item traceable until the item is retired.
         tags: [quality]
         justification: |
-          ApiMarkDotNet's generator depends on Mono.Cecil's reflection-free assembly
-          reading capability. This grouping requirement links the Mono.Cecil OTS
-          requirements to the quality root so they participate in orphan detection
-          without being falsely reported as disconnected from ApiMark's functionality.
+          ApiMarkCpp no longer uses CppAst.Net; it invokes clang directly. The CppAst.Net design,
+          requirements, and verification documents are retained for historical reference, and
+          this grouping requirement keeps their requirements linked to the quality root rather
+          than reported as orphans.
         children:
-          - MonoCecil-Assembly-ReadWithoutLoading
-          - MonoCecil-Assembly-ExposeTypeMetadata
-          - MonoCecil-Assembly-ExposeMemberSignatures
-          - MonoCecil-Assembly-ExposeAccessibilityModifiers
-      - id: Quality-CppParsing-RelyOnClangAndCppAstNet
-        title: ApiMark shall rely on the Clang compiler and CppAstNet to parse C++ headers into an abstract syntax tree that ApiMark can inspect.
-        tags: [quality]
-        justification: |
-          ApiMarkCpp's generator depends on the Clang executable to dump a parseable
-          AST from C++ headers, and on CppAstNet to expose that AST as a .NET API.
-          This grouping requirement links those OTS requirements to the quality root
-          so they participate in orphan detection without being falsely reported as
-          disconnected from ApiMark's functionality.
-        children:
-          - Clang-Executable-Discoverable
-          - Clang-AstDump-ProducesParseableJson
-          - Clang-AstDump-ExposesDeclarationProvenance
-          - Clang-AstDump-ExposesDocComments
-          - Clang-AstDump-ExposesTypesAndMembers
           - CppAstNet-Headers-ParseWithoutBuild
           - CppAstNet-Headers-ExposeDeclarationProvenance
           - CppAstNet-Headers-ExposeTypesAndMembers
           - CppAstNet-Headers-ExposeDocComments
           - CppAstNet-Headers-AcceptParseOptions
-      - id: Quality-VhdlParsing-RelyOnAntlr4
-        title: ApiMark shall rely on an ANTLR4-generated parser to parse VHDL-2008 source files.
+
+      - id: Quality-TestInfrastructure
+        title: The repository shall rely on xUnit to execute and report automated test results.
         tags: [quality]
         justification: |
-          ApiMarkVhdl's generator depends on an ANTLR4-generated parser to recognize
-          VHDL-2008 entities, architectures, and packages, and to extract their doc
-          comments. This grouping requirement links the ANTLR4 OTS requirements to
-          the quality root so they participate in orphan detection without being
-          falsely reported as disconnected from ApiMark's functionality.
+          Automated testing depends on xUnit's test execution and reporting capabilities. This
+          grouping requirement links the xUnit OTS requirement to the quality root so it
+          participates in orphan detection.
         children:
-          - Antlr4-GeneratedParser-ParseVhdl2008Entities
-          - Antlr4-GeneratedParser-ExtractDocComments
-      - id: Quality-TestReporting-RelyOnDemaConsultingTestResults
-        title: ApiMark's self-test infrastructure shall rely on DemaConsulting.TestResults to record and serialize test outcomes.
+          - ApiMark-OTS-XUnit
+
+      - id: Quality-BuildIntegrity
+        title: >-
+          The repository's build pipeline shall rely on BuildMark and VersionMark to produce build
+          notes and record the tool versions of every release.
         tags: [quality]
         justification: |
-          ApiMarkTool's SelfTest subsystem depends on DemaConsulting.TestResults to
-          record pass/fail outcomes and serialize them to TRX and JUnit formats for
-          consumption by CI systems. This grouping requirement links those OTS
-          requirements to the quality root so they participate in orphan detection
-          without being falsely reported as disconnected from ApiMark's functionality.
+          Release traceability depends on BuildMark's build-notes generation and VersionMark's
+          tool-version capture. This grouping requirement links those OTS requirements to the
+          quality root so they participate in orphan detection.
         children:
-          - DemaConsultingTestResults-Results-RecordTestOutcomes
-          - DemaConsultingTestResults-Results-SerializeToTrx
-          - DemaConsultingTestResults-Results-SerializeToJUnit
-      - id: Quality-FileDiscovery-RelyOnFileSystemGlobbing
-        title: ApiMark shall rely on Microsoft.Extensions.FileSystemGlobbing to match source files against include and exclude glob patterns.
+          - ApiMark-OTS-BuildMark-ReportGeneration
+          - ApiMark-OTS-BuildMark-GitIntegration
+          - ApiMark-OTS-BuildMark-IssueTracking
+          - ApiMark-OTS-BuildMark-KnownIssues
+          - ApiMark-OTS-VersionMark
+
+      - id: Quality-StaticAnalysis
+        title: >-
+          The repository shall rely on SonarScanner, SarifMark, and SonarMark to analyze the code
+          and report static-analysis results.
         tags: [quality]
         justification: |
-          ApiMarkCore's GlobFileCollector depends on Microsoft.Extensions.FileSystemGlobbing
-          to match include patterns, apply exclusion patterns, and handle non-existent
-          roots. This grouping requirement links those OTS requirements to the quality
-          root so they participate in orphan detection without being falsely reported
-          as disconnected from ApiMark's functionality.
+          Code quality assurance depends on SonarScanner submitting the analysis to SonarCloud,
+          SarifMark's SARIF-based reporting, and SonarMark's SonarCloud quality report. This
+          grouping requirement links those OTS requirements to the quality root so they
+          participate in orphan detection.
         children:
-          - FileSystemGlobbing-Matcher-MatchIncludePatterns
-          - FileSystemGlobbing-Matcher-ApplyExclusionPatterns
-          - FileSystemGlobbing-Matcher-HandleNonExistentRoot
+          - ApiMark-OTS-SonarScanner-Analysis
+          - ApiMark-OTS-SarifMark
+          - ApiMark-OTS-SarifMark-Enforcement
+          - ApiMark-OTS-SonarMark
+
+      - id: Quality-PeerReview
+        title: The repository shall rely on ReviewMark to enforce peer-review tracking and reporting.
+        tags: [quality]
+        justification: |
+          Peer-review compliance depends on ReviewMark's plan, report, enforcement, elaboration,
+          and linting capabilities. This grouping requirement links those OTS requirements to the
+          quality root so they participate in orphan detection.
+        children:
+          - ApiMark-OTS-ReviewMark-Operational
+          - ApiMark-OTS-ReviewMark-PlanGeneration
+          - ApiMark-OTS-ReviewMark-IndexScan
+          - ApiMark-OTS-ReviewMark-WorkingDirectoryOverride
+          - ApiMark-OTS-ReviewMark-Enforcement
+          - ApiMark-OTS-ReviewMark-Elaboration
+          - ApiMark-OTS-ReviewMark-Lint
+          - ApiMark-OTS-ReviewMark-ReportGeneration
+
+      - id: Quality-DocumentationGeneration
+        title: >-
+          The repository shall rely on Pandoc, CanvasNet, WeasyPrint, and FileAssert to generate
+          and check its HTML and PDF documentation.
+        tags: [quality]
+        justification: |
+          Documentation generation depends on Pandoc's format conversion, CanvasNet's diagram
+          rendering, WeasyPrint's PDF rendering, and FileAssert's checks of the generated
+          documents. This grouping requirement links those OTS requirements to the quality root
+          so they participate in orphan detection.
+        children:
+          - ApiMark-OTS-Pandoc
+          - ApiMark-OTS-Pandoc-Template
+          - ApiMark-OTS-Pandoc-Toc
+          - ApiMark-OTS-Pandoc-NumberSections
+          - ApiMark-OTS-CanvasNet-PandocFilter
+          - ApiMark-OTS-CanvasNet-Render
+          - ApiMark-OTS-WeasyPrint
+          - ApiMark-OTS-FileAssert-Operational
+          - ApiMark-OTS-FileAssert-Validates
+
+      - id: Quality-RequirementsTraceability
+        title: The repository shall rely on ReqStream to validate requirements traceability.
+        tags: [quality]
+        justification: |
+          Requirements traceability depends on ReqStream's requirements processing, trace
+          matrix, report export, tag filtering, and enforcement. This grouping requirement links
+          those OTS requirements to the quality root so they participate in orphan detection.
+        children:
+          - ApiMark-OTS-ReqStream-RequirementsProcessing
+          - ApiMark-OTS-ReqStream-TraceMatrix
+          - ApiMark-OTS-ReqStream-ReportExport
+          - ApiMark-OTS-ReqStream-TagsFiltering
+          - ApiMark-OTS-ReqStream-EnforcementMode
+
+      - id: Quality-SoftwareStructureModeling
+        title: The repository shall rely on SysML2Tools to lint and render software-structure models.
+        tags: [quality]
+        justification: |
+          Software-structure documentation depends on SysML2Tools' model linting and diagram
+          rendering. This grouping requirement links those OTS requirements to the quality root
+          so they participate in orphan detection.
+        children:
+          - ApiMark-OTS-SysML2Tools-Lint
+          - ApiMark-OTS-SysML2Tools-Render
+
+      - id: Quality-Linting
+        title: >-
+          The repository shall lint its YAML, Markdown, and spelling on every CI run and fail the
+          run on any finding.
+        tags: [quality]
+        justification: |
+          CI runs lint.ps1 -All, which checks YAML with YamlLint, Markdown with LintMark, and
+          spelling with TextLint, and fails on any finding; CI repairs nothing. Repairing
+          findings is a local step: fix.ps1 applies the YamlLint and LintMark auto-fixers. This
+          grouping requirement links those OTS requirements to the quality root so they
+          participate in orphan detection.
+        children:
+          - ApiMark-OTS-YamlLint-Lint
+          - ApiMark-OTS-YamlLint-Fix
+          - ApiMark-OTS-LintMark-Lint
+          - ApiMark-OTS-LintMark-Fix
+          - ApiMark-OTS-TextLint-SpellCheck

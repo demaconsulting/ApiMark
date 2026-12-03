@@ -1,0 +1,35 @@
+---
+# FileAssert OTS requirements
+#
+# Requirements for the FileAssert document assertion tool used to validate generated documents.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: FileAssert Requirements
+        requirements:
+          - id: ApiMark-OTS-FileAssert-Operational
+            title: FileAssert shall be installed and operational in the CI pipeline.
+            justification: |
+              Confirming that FileAssert is installed and responds to `--version` and `--help`
+              proves the tool binary is present and loads correctly before it is used to validate
+              build artifacts. This is the foundational check that all downstream document
+              assertions depend on.
+            tags: [ots]
+            tests:
+              - FileAssert_VersionDisplay
+              - FileAssert_HelpDisplay
+
+          - id: ApiMark-OTS-FileAssert-Validates
+            title: FileAssert shall validate generated file outputs against acceptance criteria.
+            justification: |
+              DemaConsulting.FileAssert validates HTML, PDF, and NuGet package artifacts produced
+              during the build, asserting file existence, size, structural validity, content, and
+              zip entry presence. It provides OTS qualification evidence for Pandoc, WeasyPrint,
+              and ApiMark by asserting their outputs are non-trivially correct. A passing
+              CI pipeline run — in which all FileAssert assertion steps exit with code 0 — is the
+              primary evidence that document validation is functioning correctly.
+            tags: [ots]
+            tests:
+              - FileAssert_File
+              - FileAssert_Text

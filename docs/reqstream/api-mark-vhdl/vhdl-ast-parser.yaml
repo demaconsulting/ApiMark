@@ -9,6 +9,9 @@ sections:
             title: VhdlAstParser shall parse entity declarations including generics, ports, and associated doc comments from a .vhd file.
             justification: |
               Entity declarations are the primary design unit in VHDL.
+            children:
+              - Antlr4-GeneratedParser-ParseVhdl2008Entities
+              - Antlr4-GeneratedParser-ExtractDocComments
             tests:
               - VhdlAstParser_Parse_FixtureFile_ReturnsEntity
               - VhdlAstParser_Parse_FixtureFile_EntityHasGenerics

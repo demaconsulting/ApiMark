@@ -12,4 +12,7 @@ package ApiMarkDotNet_DotNetAstModel {
             requirementFiles = ("docs/reqstream/api-mark-dot-net/dot-net-ast-model.yaml");
         }
     }
+
+    // Wraps the Mono.Cecil type and member definitions of the assembly
+    dependency DotNetAstModel to OtsDependencies::MonoCecil;
 }

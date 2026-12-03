@@ -1,7 +1,6 @@
 package ApiMarkTool_CliSubsystem {
     public import ApiMarkTool_Context::*;
     public import ApiMarkTool_HelpCommand::*;
-    private import OtsDependencies::*;
     private import SoftwareItemMetadata::*;
 
     part def CliSubsystem {
@@ -16,6 +15,5 @@ package ApiMarkTool_CliSubsystem {
 
         part context : Context;
         part helpCommand : HelpCommand;
-        part helpCards : HelpCards;
     }
 }

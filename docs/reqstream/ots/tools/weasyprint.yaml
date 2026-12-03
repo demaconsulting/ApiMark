@@ -1,0 +1,33 @@
+---
+# WeasyPrint OTS requirements
+#
+# Requirements for the WeasyPrint PDF generation tool used in the documentation build pipeline.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: WeasyPrint Requirements
+        requirements:
+          - id: ApiMark-OTS-WeasyPrint
+            title: WeasyPrint shall convert HTML documents to valid PDF.
+            justification: |
+              DemaConsulting.WeasyPrintTool converts HTML documents to PDF as part of the
+              documentation build pipeline. FileAssert validates that each generated PDF file
+              exists, has a non-trivial size, contains at least one page, and includes expected
+              document content in the rendered text. Passing FileAssert assertions for each
+              document type proves WeasyPrint executed correctly and produced meaningful output.
+            tags: [ots]
+            tests:
+              - WeasyPrint_BuildNotesPdf
+              - WeasyPrint_CodeQualityPdf
+              - WeasyPrint_ReviewPlanPdf
+              - WeasyPrint_ReviewReportPdf
+              - WeasyPrint_DesignPdf
+              - WeasyPrint_VerificationPdf
+              - WeasyPrint_UserGuidePdf
+              # NOTE: WeasyPrint_RequirementsPdf and WeasyPrint_TraceMatrixPdf cannot be listed
+              # here because they run AFTER ReqStream in the CI pipeline. ReqStream publishes
+              # the requirements document and trace matrix first, then those PDFs are generated
+              # from the published HTML — a temporal dependency that prevents their test evidence
+              # from being available at requirements-publishing time. Adding them here causes the
+              # requirement to appear unsatisfied (temporal paradox).

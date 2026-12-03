@@ -19,6 +19,11 @@ sections:
               documentation generation can run against arbitrary build outputs and
               dependency graphs.
             tests: [DotNetGenerator_ReadAssembly_WithMonoCecil_ReturnsTypesAndMembers]
+            children:
+              - MonoCecil-Assembly-ReadWithoutLoading
+              - MonoCecil-Assembly-ExposeTypeMetadata
+              - MonoCecil-Assembly-ExposeMemberSignatures
+              - MonoCecil-Assembly-ExposeAccessibilityModifiers
           - id: ApiMarkDotNet-DotNetGenerator-ReadXmlDocumentationComments
             title: DotNetGenerator shall read XML documentation comments from the configured XML documentation file and include that content in generated markdown.
             justification: |

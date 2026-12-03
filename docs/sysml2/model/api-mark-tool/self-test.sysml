@@ -1,6 +1,5 @@
 package ApiMarkTool_SelfTestSubsystem {
     public import ApiMarkTool_Validation::*;
-    private import OtsDependencies::*;
     private import SoftwareItemMetadata::*;
 
     part def SelfTestSubsystem {
@@ -13,6 +12,5 @@ package ApiMarkTool_SelfTestSubsystem {
         }
 
         part validation : Validation;
-        part testResults : TestResults;
     }
 }

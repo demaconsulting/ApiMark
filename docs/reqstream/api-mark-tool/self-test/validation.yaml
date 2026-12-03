@@ -31,6 +31,10 @@ sections:
                   CI systems need machine-readable test results for automated pass/fail
                   reporting and traceability; .trx is the native Visual Studio format and
                   .xml (JUnit) is supported by most CI platforms.
+                children:
+                  - DemaConsultingTestResults-Results-RecordTestOutcomes
+                  - DemaConsultingTestResults-Results-SerializeToTrx
+                  - DemaConsultingTestResults-Results-SerializeToJUnit
                 tests:
                   - Validation_Run_WithResultsTrxFile_CreatesTrxFile
                   - Validation_Run_WithResultsXmlFile_CreatesXmlFile

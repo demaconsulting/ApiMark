@@ -12,4 +12,7 @@ package ApiMarkTool_Validation {
             requirementFiles = ("docs/reqstream/api-mark-tool/self-test/validation.yaml");
         }
     }
+
+    // Records the self-validation outcomes and writes the TRX or JUnit results file with DemaConsulting.TestResults
+    dependency Validation to OtsDependencies::TestResults;
 }

@@ -15,7 +15,10 @@ Several OTS items provide library support: Mono.Cecil for the DotNet system, cla
 subsystem, DemaConsulting.HelpCards for the built-in help of the Cli subsystem,
 Antlr4.Runtime.Standard with an ANTLR4 vhdl2008 grammar for the Vhdl system, and
 Microsoft.Extensions.FileSystemGlobbing for glob-based file discovery in ApiMarkCore.
-An archived OTS item, cpp-ast-net, is retained for historical reference.
+An archived OTS item, cpp-ast-net, is retained for historical reference. OTS tools (BuildMark,
+CanvasNet, FileAssert, LintMark, Pandoc, ReqStream, ReviewMark, SarifMark, SonarMark,
+SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and YamlLint) build, test,
+and document ApiMark but never ship; they form the Toolchain.
 
 ## Purpose
 
@@ -38,6 +41,7 @@ OTS items:
 - **Antlr4.Runtime.Standard / ANTLR4 vhdl2008 grammar**: integration and usage design.
 - **Microsoft.Extensions.FileSystemGlobbing**: integration and usage design.
 - **cpp-ast-net**: integration and usage design (archived; retained for historical reference).
+- **OTS tools**: integration and usage design for each tool of the Toolchain.
 
 Out of scope: design documents are not produced for test projects or build pipeline CI
 configuration; the internal design of OTS items is also excluded.
@@ -100,6 +104,12 @@ OTS items have integration/usage design documentation parallel to system folders
 - Requirements: `docs/reqstream/ots/{ots-name}.yaml`
 - Design: `docs/design/ots/{ots-name}.md`
 - Verification: `docs/verification/ots/{ots-name}.md`
+
+OTS tools have the same artifacts in an `ots/tools/` folder:
+
+- Requirements: `docs/reqstream/ots/tools/{tool-name}.yaml`
+- Design: `docs/design/ots/tools/{tool-name}.md`
+- Verification: `docs/verification/ots/tools/{tool-name}.md`
 
 Review-sets: defined in `.reviewmark.yaml`
 

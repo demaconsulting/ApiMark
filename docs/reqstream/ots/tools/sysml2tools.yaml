@@ -1,0 +1,32 @@
+---
+# SysML2Tools OTS requirements
+#
+# Requirements for the SysML2Tools architecture modeling tool used by lint.ps1 and the design document.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: SysML2Tools Requirements
+        requirements:
+          - id: ApiMark-OTS-SysML2Tools-Lint
+            title: SysML2Tools shall validate the SysML2 model for syntax and reference errors.
+            justification: |
+              lint.ps1 runs 'sysml2tools lint --strict-unresolved' on the architecture model, so
+              broken references and syntax errors fail the CI merge gate before they reach the
+              generated documentation.
+            tags: [ots]
+            tests:
+              - SysML2Tools_LintSelfTest
+
+          - id: ApiMark-OTS-SysML2Tools-Render
+            title: SysML2Tools shall render the declared views to SVG diagrams.
+            justification: |
+              The rendered diagrams are embedded in the design document. Self-validation proves the
+              render command works against known fixtures, but a compiled PDF with a missing image
+              does not fail the build. FileAssert therefore asserts, after the real render step,
+              that each declared view's SVG file exists in docs/design/generated and is well-formed
+              XML.
+            tags: [ots]
+            tests:
+              - SysML2Tools_RenderSvgSelfTest
+              - SysML2Tools_DesignDiagramsSvg

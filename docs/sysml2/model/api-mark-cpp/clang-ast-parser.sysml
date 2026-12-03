@@ -12,4 +12,7 @@ package ApiMarkCpp_ClangAstParser {
             requirementFiles = ("docs/reqstream/api-mark-cpp/clang-ast-parser.yaml");
         }
     }
+
+    // Runs clang -ast-dump=json on the public headers and reads the JSON AST it prints
+    dependency ClangAstParser to OtsDependencies::Clang;
 }

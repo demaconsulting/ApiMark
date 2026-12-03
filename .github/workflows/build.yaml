@@ -54,6 +54,21 @@ jobs:
           dotnet versionmark
           --validate
           --results artifacts/versionmark-self-validation-quality.trx
+      - name: Run YamlLint self-validation
+        run: >
+          dotnet yamllint
+          --validate
+          --results artifacts/yamllint-self-validation.trx
+      - name: Run TextLint self-validation
+        run: >
+          dotnet textlint
+          --validate
+          --results artifacts/textlint-self-validation.trx
+      - name: Run LintMark self-validation
+        run: >
+          dotnet lintmark
+          --validate
+          --results artifacts/lintmark-self-validation.trx
 
       # === RUN QUALITY CHECKS ===
       # This section runs the linting and quality checks for the project.
@@ -204,6 +219,11 @@ jobs:
           dotnet dotnet-sonarscanner
           end
           /d:sonar.token="${{ secrets.SONAR_TOKEN }}"
+      - name: Assert SonarScanner analysis with FileAssert
+        run: >
+          dotnet fileassert
+          --results artifacts/fileassert-sonarscanner-${{ matrix.os }}.trx
+          sonarscanner
       - name: Pack All Packages
         run: >
           dotnet pack
@@ -467,6 +487,16 @@ jobs:
         shell: bash
         run: mkdir -p docs/generated
 
+      # === CANVASNET SELF-VALIDATION ===
+      # Every document definition runs the CanvasNet Pandoc filter (docs/filters/canvasnet.lua),
+      # so CanvasNet self-validation runs before the first document is compiled.
+      # Downstream projects: Add any additional diagram tool self-validation steps here.
+      - name: Run CanvasNet self-validation
+        run: >
+          dotnet canvasnet
+          --validate
+          --results artifacts/canvasnet-self-validation.trx
+
       # === COMPILE BUILD NOTES ===
       # This section generates the Build Notes document. BuildMark and VersionMark self-validations
       # run here to co-locate their evidence with the document that depends on their output.
@@ -677,6 +707,11 @@ jobs:
       - name: Create design output directory
         shell: bash
         run: mkdir -p docs/design/generated
+      - name: Run SysML2Tools self-validation
+        run: >
+          dotnet sysml2tools
+          --validate
+          --results artifacts/sysml2tools-self-validation.trx
       - name: Render Software Structure diagrams with SysML2Tools
         shell: pwsh
         run: >

@@ -1,5 +1,19 @@
 # OTS Verification
 
+ApiMark has two kinds of OTS items. Runtime OTS items (the sections below) are verified by the
+ApiMark tests that exercise the functionality the product uses. OTS tools never ship and are
+verified by the evidence they produce in CI, described in the `docs/verification/ots/tools/`
+documents:
+
+- **Self-validation**: BuildMark, CanvasNet, FileAssert, LintMark, ReqStream, ReviewMark,
+  SarifMark, SonarMark, SysML2Tools, TextLint, VersionMark, and YamlLint run their built-in test
+  suites (`--validate --results`) in the CI job that uses them, and the TRX results are linked to
+  their requirements by ReqStream.
+- **Output checks**: FileAssert checks the HTML and PDF documents produced by Pandoc and
+  WeasyPrint, the SVG views rendered by SysML2Tools, and the analysis task recorded by SonarScanner,
+  which has no self-validation.
+- **Test run**: xUnit is verified by the ApiMark tests it runs; if it did not work, no test could pass.
+
 ## Verification Strategy
 
 ApiMark verifies OTS software items by testing the exact externally supplied behavior that the

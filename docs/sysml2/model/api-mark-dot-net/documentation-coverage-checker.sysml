@@ -12,4 +12,7 @@ package ApiMarkDotNet_DocumentationCoverageChecker {
             requirementFiles = ("docs/reqstream/api-mark-dot-net/documentation-coverage-checker.yaml");
         }
     }
+
+    // Walks the Mono.Cecil definitions to find public members without documentation
+    dependency DocumentationCoverageChecker to OtsDependencies::MonoCecil;
 }

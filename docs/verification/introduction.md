@@ -123,6 +123,10 @@ OTS items:
 - **Microsoft.Extensions.FileSystemGlobbing**: integration verification that the glob
   pattern matching APIs used by GlobFileCollector correctly match and exclude files,
   verified indirectly through the GlobFileCollector test suite.
+- **OTS tools** (BuildMark, CanvasNet, FileAssert, LintMark, Pandoc, ReqStream, ReviewMark,
+  SarifMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and
+  YamlLint): verified by the evidence they produce in CI, namely their self-validation results,
+  FileAssert checks of their output, or, for xUnit, the test run itself.
 - **cpp-ast-net** (archived): retained for historical reference; see clang verification for the
   current approach.
 
@@ -274,6 +278,9 @@ OTS items have integration and usage artifacts parallel to the system folders: `
   `docs/verification/ots/dema-consulting-test-results.md`, `docs/verification/ots/antlr4.md`,
   `docs/verification/ots/file-system-globbing.md`, `docs/verification/ots/cpp-ast-net.md`,
   `docs/verification/ots/help-cards.md`
+
+OTS tools have the same artifacts in an `ots/tools/` folder: `docs/reqstream/ots/tools/{tool-name}.yaml`,
+`docs/design/ots/tools/{tool-name}.md`, and `docs/verification/ots/tools/{tool-name}.md`.
 
 Review-sets are defined in `.reviewmark.yaml`.
 

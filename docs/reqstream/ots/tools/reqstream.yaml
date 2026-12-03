@@ -1,0 +1,69 @@
+---
+# ReqStream OTS requirements
+#
+# Requirements for the ReqStream requirements traceability tool used to enforce test coverage of requirements.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: ReqStream Requirements
+        requirements:
+          - id: ApiMark-OTS-ReqStream-RequirementsProcessing
+            title: >-
+              ReqStream shall read hierarchical requirements YAML files and produce a structured
+              requirements document.
+            justification: |
+              DemaConsulting.ReqStream parses requirements.yaml and any referenced YAML files to
+              build a complete, hierarchical requirements model. A successful pipeline run producing
+              the requirements document proves this ingestion and structuring capability is
+              functioning.
+            tags: [ots]
+            tests:
+              - ReqStream_RequirementsProcessing
+
+          - id: ApiMark-OTS-ReqStream-TraceMatrix
+            title: >-
+              ReqStream shall generate a traceability matrix linking requirements to test evidence.
+            justification: |
+              DemaConsulting.ReqStream correlates requirements identifiers against TRX test-result
+              files and emits a traceability matrix. A successful pipeline run producing the trace
+              matrix proves that requirement-to-test linkage is functioning.
+            tags: [ots]
+            tests:
+              - ReqStream_TraceMatrix
+
+          - id: ApiMark-OTS-ReqStream-ReportExport
+            title: >-
+              ReqStream shall export generated reports to the declared output paths.
+            justification: |
+              DemaConsulting.ReqStream writes its requirements document and traceability matrix to
+              the output paths specified in the pipeline configuration. A successful pipeline run
+              with the expected files present at their declared paths proves this export capability
+              is functioning.
+            tags: [ots]
+            tests:
+              - ReqStream_ReportExport
+
+          - id: ApiMark-OTS-ReqStream-TagsFiltering
+            title: >-
+              ReqStream shall filter requirements by tag to support phased pipeline execution.
+            justification: |
+              DemaConsulting.ReqStream respects the tags: field on requirements, allowing pipelines
+              to process only the subset of requirements relevant to a given phase. A successful
+              pipeline run exercising tag-scoped invocations proves this filtering capability is
+              functioning.
+            tags: [ots]
+            tests:
+              - ReqStream_TagsFiltering
+
+          - id: ApiMark-OTS-ReqStream-EnforcementMode
+            title: >-
+              ReqStream shall exit non-zero when any requirement lacks test evidence.
+            justification: |
+              DemaConsulting.ReqStream is invoked with --enforce in the CI pipeline. When any
+              requirement has no linked passing test, it exits with a non-zero code, making coverage
+              gaps a build-breaking condition. A successful pipeline run with --enforce proves both
+              that all requirements are covered and that this enforcement mechanism is functioning.
+            tags: [ots]
+            tests:
+              - ReqStream_EnforcementMode

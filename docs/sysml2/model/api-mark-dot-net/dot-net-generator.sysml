@@ -12,4 +12,7 @@ package ApiMarkDotNet_DotNetGenerator {
             requirementFiles = ("docs/reqstream/api-mark-dot-net/dot-net-generator.yaml");
         }
     }
+
+    // Reads the compiled assembly with Mono.Cecil without loading it into the process
+    dependency DotNetGenerator to OtsDependencies::MonoCecil;
 }

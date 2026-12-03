@@ -12,4 +12,7 @@ package ApiMarkCore_GlobFileCollector {
             requirementFiles = ("docs/reqstream/api-mark-core/glob-file-collector.yaml");
         }
     }
+
+    // Matches the include and exclude glob patterns with the Microsoft.Extensions.FileSystemGlobbing matcher
+    dependency GlobFileCollector to OtsDependencies::FileSystemGlobbing;
 }

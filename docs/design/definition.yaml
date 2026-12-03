@@ -64,6 +64,22 @@ input-files:
   - docs/design/ots/dema-consulting-test-results.md
   - docs/design/ots/help-cards.md
   - docs/design/ots/cpp-ast-net.md
+  - docs/design/ots/tools/buildmark.md
+  - docs/design/ots/tools/canvasnet.md
+  - docs/design/ots/tools/fileassert.md
+  - docs/design/ots/tools/lintmark.md
+  - docs/design/ots/tools/pandoc.md
+  - docs/design/ots/tools/reqstream.md
+  - docs/design/ots/tools/reviewmark.md
+  - docs/design/ots/tools/sarifmark.md
+  - docs/design/ots/tools/sonarmark.md
+  - docs/design/ots/tools/sonarscanner.md
+  - docs/design/ots/tools/sysml2tools.md
+  - docs/design/ots/tools/textlint.md
+  - docs/design/ots/tools/versionmark.md
+  - docs/design/ots/tools/weasyprint.md
+  - docs/design/ots/tools/xunit.md
+  - docs/design/ots/tools/yamllint.md
 template: template.html
 table-of-contents: true
 number-sections: true
