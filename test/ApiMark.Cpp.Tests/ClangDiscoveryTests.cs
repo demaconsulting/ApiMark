@@ -7,6 +7,7 @@ using Xunit;
 namespace ApiMark.Cpp.Tests;
 
 /// <summary>Unit tests for <see cref="ClangDiscovery"/>.</summary>
+[Collection("ClangEnvironment")]
 public class ClangDiscoveryTests
 {
     /// <summary>Environment variable name used by <see cref="ClangAstParser"/> to override clang discovery.</summary>

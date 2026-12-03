@@ -178,14 +178,23 @@ help example-runner test of ApiMarkTool can stage the same sample as `MyLib.dll`
 - `.trx` → serializes using `TrxSerializer.Serialize`.
 - `.xml` → serializes using `JUnitSerializer.Serialize`.
 - Any other extension → calls `context.WriteError` and returns.
-- Writes the serialized content to the file; on I/O failure calls
-  `context.WriteError`.
+- Calls `PathHelpers.CreateParentDirectory` so the folder of the results file
+  is created when it does not exist, then writes the serialized content to the
+  file; a folder-creation or write failure (`IOException`,
+  `UnauthorizedAccessException`, `NotSupportedException`, or
+  `ArgumentException` for a malformed path) calls `context.WriteError` with
+  `Error: Failed to write results file: {detail}`.
 
 **PrintValidationHeader(Context context)** — Private static helper.
 
 - Writes a markdown heading (level driven by `context.HeadingDepth`) followed
   by a table showing tool version, machine name, OS description, .NET runtime
   description, and UTC timestamp.
+- The name column is `MinimumNameWidth` (19) characters wide and the value
+  column `MinimumValueWidth` (50) characters wide, or as wide as the longest
+  name or value when one is longer; the header, the separator, and every row
+  are padded to these computed widths, so all rows of the table have the same
+  width.
 
 **CreateTestResult(string testName)** — Private static helper.
 
@@ -210,7 +219,8 @@ help example-runner test of ApiMarkTool can stage the same sample as `MyLib.dll`
   `context.ExitCode` to `1`.
 - Unsupported results file extension calls `context.WriteError` and returns
   without writing a file.
-- I/O errors during results file write call `context.WriteError`.
+- I/O errors during results file write, including a folder that cannot be
+  created, call `context.WriteError`.
 - Any exception within a test is caught by `RunTest`, recorded as a failed
   test, and reported via `context.WriteError`. This generic catch is intentional
   to ensure the test framework remains operational even if an individual test
@@ -220,6 +230,8 @@ help example-runner test of ApiMarkTool can stage the same sample as `MyLib.dll`
 
 - **Context** (Cli subsystem) — used for output routing and to create
   child contexts for each in-process tool run.
+- **PathHelpers** (ApiMark.Core) — `CreateParentDirectory` creates the folder
+  of the results file before it is written.
 - **Program** — `Program.Run` is called with child contexts, so every test
   exercises the real command-line dispatch and, through it, the
   `DotNetGenerator`, `CppGenerator`, and `VhdlGenerator` pipelines and the

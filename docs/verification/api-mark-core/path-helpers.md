@@ -5,10 +5,12 @@
 PathHelpers is verified with unit tests in `test/ApiMark.Core.Tests/PathHelpersTests.cs`.
 The tests call the real implementation directly and cover normal operation, traversal
 rejection, rooted-path rejection, null-argument handling, multi-segment behavior, and
-on-disk case normalization. `SafePathCombine` remains `internal`, exposed to
+on-disk case normalization, and output-folder creation. `SafePathCombine` remains `internal`, exposed to
 `ApiMark.Core.Tests` through `InternalsVisibleTo`; `NormalizeCase` and `Comparer` are
 `public` so they can be called directly from `ApiMark.DotNet` (`DotNetGenerator`,
-`ExternalXmlDocResolver`).
+`ExternalXmlDocResolver`), and `CreateParentDirectory` is `public` so `ApiMark.Tool` can call
+it. The `CreateParentDirectory` tests use real folders below the system temporary folder, which
+each test creates with a unique name and deletes afterward.
 
 ### Test Environment
 
@@ -49,6 +51,10 @@ cannot represent.
   directory separator.
 - `NormalizeCaseDirectory` does not double the trailing separator when the input path
   already ends with one.
+- `CreateParentDirectory` creates every missing folder of an output file path without
+  creating the file, keeps an existing folder's contents, throws an `IOException` when a file
+  has the folder's name, throws `ArgumentNullException` for a null path, and throws
+  `ArgumentException` for an empty or blank path.
 
 ### Test Scenarios
 
@@ -145,3 +151,21 @@ exactly one trailing directory separator.
 **PathHelpers_NormalizeCaseDirectory_InputAlreadyHasTrailingSeparator_DoesNotDoubleSeparator**:
 Verifies that normalizing a path that already ends with a directory separator does not
 produce a doubled separator in the result.
+
+**PathHelpers_CreateParentDirectory_MissingFolder_CreatesFolder**: The path of a file two folder
+levels below a folder that does not exist is passed; both folders are created and the file
+itself is not.
+
+**PathHelpers_CreateParentDirectory_ExistingFolder_KeepsContents**: The path of a new file in an
+existing folder that already holds a file is passed; no exception is thrown and the existing
+file is unchanged.
+
+**PathHelpers_CreateParentDirectory_FolderIsFile_ThrowsIOException**: The path of a file whose
+folder name is taken by an existing file is passed; an `IOException` is thrown, so the caller
+can report the failure.
+
+**PathHelpers_CreateParentDirectory_NullPath_ThrowsArgumentNullException**: A null path is
+passed; an `ArgumentNullException` is thrown.
+
+**PathHelpers_CreateParentDirectory_EmptyPath_ThrowsArgumentException**: An empty path and a
+blank path are passed; each throws an `ArgumentException`, because neither names a file.

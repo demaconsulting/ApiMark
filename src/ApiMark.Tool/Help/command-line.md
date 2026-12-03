@@ -42,14 +42,16 @@ examples:
 `{{tool}} [options] <language> [language-options]` runs one language: the
 first word that is not an option, `dotnet`, `cpp`, or `vhdl`, written in
 lower case. The options of [[dotnet]], [[cpp]], and [[vhdl]] may come
-before or after it, in any order. A value may not start with `-`.
+before or after it, in any order. A value may not be one of the options,
+such as `--silent`; any other value, even one that starts with `-`, is
+taken as given.
 
 | Option | Meaning |
 | --- | --- |
 | `-v`, `--version` | Print only the version. |
 | `-?`, `-h`, `--help` | Print the usage text. |
 | `--silent` | Hide console output. Errors still set exit code 1. |
-| `--log <file>` | Also write the output to a file; it is replaced. |
+| `--log <file>` | Also write the output to a file; it is replaced, and a missing folder is created. |
 | `--output <dir>` | The folder for the pages; every language needs it. |
 | `--format <value>` | `gradual` (default) or `single-file`; see [[output]]. |
 | `--depth <n>` | Level of the first heading, 1 to 6; default 1. |
@@ -67,11 +69,13 @@ visibility. Otherwise the tool prints a banner, then handles the first of
 `--help`, `--validate`, or the language. The command that [[#silent-log]]
 prints writes the version to the log file only.
 
-**Errors.** An unknown argument, or an option without its value, prints
-`Error: ...` and exits 1 ([[#unknown-option]]). These errors are found
-before `--silent` and `--log` take effect, so they are always printed and
-never logged. Later errors, such as a missing option ([[#no-language]]) or
-an input file that does not exist, obey `--silent` and `--log`.
+**Errors.** An unknown argument, an option without its value, or a log
+file that cannot be opened prints `Error: ...` and exits 1
+([[#unknown-option]]). These errors are found before `--silent` and
+`--log` take effect, so they are always printed and never logged. Every
+later error, such as a missing option ([[#no-language]]), an input file
+that does not exist, or a results file that cannot be written, is hidden
+by `--silent`, written to the file by `--log`, and also exits 1.
 
 **Exit codes.** 0 on success; 1 for an error, a failed self-test, or
 undocumented items at severity `Error`; 2 for a wrong `help` argument.

@@ -177,3 +177,18 @@ sections:
               clear message makes the configuration error actionable.
             tests:
               - Program_Main_DotNetWithMalformedExternalLink_ReturnsNonZeroExitCode
+          - id: ApiMarkTool-Program-ReportExpectedErrors
+            title: Program shall report a failure caused by arguments, files, or input data as a single `Error:` line on standard error and return exit code 1, and report any other failure as an unexpected error.
+            justification: |
+              These failures come from what the user supplied, so they are reported as a plain
+              message rather than as an unexpected error with a stack trace and a runtime crash
+              code. Any other failure is still reported as an unexpected error and re-thrown so
+              the runtime records it. The Program_Main_* tests verify the report and exit code end
+              to end with an argument failure and a file failure; the Program_IsExpectedError_*
+              tests verify which failure types take that same path, since the generators report
+              the other types themselves before they reach Main.
+            tests:
+              - Program_Main_WithInvalidArgs_ReportsErrorWithoutParameterName
+              - Program_Main_WithBlockedLogFolder_ReportsErrorAndReturnsOne
+              - Program_IsExpectedError_ExpectedFailure_ReturnsTrue
+              - Program_IsExpectedError_UnexpectedFailure_ReturnsFalse

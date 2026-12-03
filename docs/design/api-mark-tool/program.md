@@ -48,9 +48,25 @@ Execution steps: first call `HelpCommand.Default.TryRun(args, out exitCode)` —
 command is not an option or a language, so `Context.Create` would not recognize it — and
 return that exit code when the help command answers; otherwise create `Context` from args,
 call `Run`, and return `context.ExitCode`.
-`ArgumentException` and `InvalidOperationException` from `Context.Create` are
-caught, written to `Console.Error`, and exit 1 is returned. All other exceptions
-are written to `Console.Error` and re-thrown.
+Any exception for which `IsExpectedError` returns true is caught, written to
+`Console.Error` as `"Error: {message}"`, and exit 1 is returned. All other exceptions
+are written to `Console.Error` as `"Unexpected error: {message}"` and re-thrown.
+
+**Program.IsExpectedError** (internal static): Classifies an exception that reached `Main`.
+
+- *Parameters*: `Exception ex` — the exception; not null.
+- *Returns*: `bool` — true for `ArgumentException`, `InvalidOperationException`, `IOException`
+  (and its subclasses, such as `FileNotFoundException`), `UnauthorizedAccessException`,
+  `FormatException`, `InvalidDataException`, and the exceptions of the parsers the tool uses:
+  `JsonException` (the clang JSON AST), `XmlException` (XML documentation files), and
+  `BadImageFormatException` (an assembly that Mono.Cecil cannot read); false otherwise.
+- *Preconditions*: None.
+- *Postconditions*: None; the method has no side effects.
+
+The listed failures are caused by what the user supplied (arguments, files, or data), so they
+are reported as a plain error rather than as a defect. The VHDL parser collects its syntax
+errors into an `InvalidOperationException`, and the tool has no network code, so no other
+exception types are listed. This is the single place to extend when a new parser is added.
 
 **Program.Run** (public static): Priority-ordered dispatch method.
 
@@ -199,17 +215,26 @@ blank line and `HelpCommand.Default.Footer`, the pointer to the help command. Ca
 ### Error Handling
 
 Argument parsing errors in `Context.Create` (unrecognized flags, missing values)
-throw `ArgumentException`, which is caught in `Main`, written to `Console.Error`,
-and returns exit code 1. Log file open failures throw `InvalidOperationException`,
-handled the same way. Generator construction and execution errors inside
+throw `ArgumentException`, which is caught in `Main`, written to `Console.Error`
+as `"Error: {message}"`, and returns exit code 1. Log file open failures
+(including a folder of the log file that cannot be created) throw
+`InvalidOperationException`, handled the same way. These errors are found before
+the `Context` exists, so `--silent` and `--log` do not apply to them. Generator
+construction and execution errors inside
 `RunToolLogic` are caught locally and routed to `context.WriteError` so that
-`context.ExitCode` becomes 1 without an unhandled-exception stack trace.
+`context.ExitCode` becomes 1 without an unhandled-exception stack trace; like
+every error reported through the context, `--silent` hides them from the console
+and `--log` records them.
 An invalid `--enforce-docs` value throws `ArgumentException` from
 `CreateGenerator`; an invalid `--enforce-docs-severity` value throws
 `ArgumentException` from `ReportDocumentationCoverage` — both are caught by
 the same `try`/`catch` in `RunToolLogic` and routed to `context.WriteError`.
-Unexpected exceptions propagated out of `Main` are written to `Console.Error` and
-re-thrown.
+Any other expected failure (see `IsExpectedError`) that escapes to `Main` is
+written to `Console.Error` as `"Error: {message}"` with exit code 1. Unexpected
+exceptions propagated out of `Main` are written to `Console.Error` as
+`"Unexpected error: {message}"` and re-thrown. Messages passed to
+`context.WriteError` carry their own `Error:` prefix, because `WriteError` adds
+none.
 
 ### Dependencies
 

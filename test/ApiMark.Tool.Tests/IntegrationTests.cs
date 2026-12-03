@@ -129,4 +129,134 @@ public class IntegrationTests
             }
         }
     }
+
+    /// <summary>
+    ///     Test that --log and --results write into folders that do not exist yet, creating them.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_OutputFiles_MissingFolder_CreatesFolders()
+    {
+        // Arrange: log and results paths below folders that do not exist
+        var rootDir = Path.Join(Path.GetTempPath(), $"integration_test_{Guid.NewGuid():N}");
+        var logFile = Path.Join(rootDir, "logs", "tool.log");
+        var resultsFile = Path.Join(rootDir, "results", "validation.trx");
+        try
+        {
+            // Act: run validation with both output files in missing folders
+            var exitCode = Runner.Run(
+                out var output,
+                "dotnet",
+                _dllPath,
+                "--validate",
+                "--log",
+                logFile,
+                "--results",
+                resultsFile);
+
+            // Assert: success, and both files were written into the new folders
+            Assert.True(exitCode == 0, output);
+            Assert.Contains("Total Tests:", File.ReadAllText(logFile), StringComparison.Ordinal);
+            Assert.Contains("<TestRun", File.ReadAllText(resultsFile), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, true);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Test that a log folder that cannot be created is reported as an error with exit code 1.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_LogFlag_FolderCannotBeCreated_ReportsError()
+    {
+        // Arrange: a file that stands where the folder of the log file must be
+        var blockingFile = Path.Join(Path.GetTempPath(), $"integration_test_{Guid.NewGuid():N}.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+        try
+        {
+            // Act: run the tool with a log file inside the blocking file
+            var exitCode = Runner.Run(
+                out var output,
+                "dotnet",
+                _dllPath,
+                "--log",
+                Path.Join(blockingFile, "tool.log"));
+
+            // Assert: a single error line and exit code 1, not a crash
+            Assert.Equal(1, exitCode);
+            Assert.StartsWith("Error: Failed to open log file", output.Trim(), StringComparison.Ordinal);
+            Assert.DoesNotContain("Unexpected error", output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(blockingFile);
+        }
+    }
+
+    /// <summary>
+    ///     Test that a results folder that cannot be created is reported as an error with exit code 1.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_ResultsFlag_FolderCannotBeCreated_ReportsError()
+    {
+        // Arrange: a file that stands where the folder of the results file must be
+        var blockingFile = Path.Join(Path.GetTempPath(), $"integration_test_{Guid.NewGuid():N}.txt");
+        File.WriteAllText(blockingFile, "not a folder");
+        try
+        {
+            // Act: run validation with the results file inside the blocking file
+            var exitCode = Runner.Run(
+                out var output,
+                "dotnet",
+                _dllPath,
+                "--validate",
+                "--results",
+                Path.Join(blockingFile, "validation.trx"));
+
+            // Assert: the tests ran, the write failure is an error line, and the exit code is 1, not a crash
+            Assert.Equal(1, exitCode);
+            Assert.Contains("Total Tests:", output, StringComparison.Ordinal);
+            Assert.Contains("Error: Failed to write results file:", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("Unexpected error", output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(blockingFile);
+        }
+    }
+
+    /// <summary>
+    ///     Test that an option of the tool given as the --log value is a missing-value error, not a file name.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_LogFlag_FollowedByOption_ReportsMissingValue()
+    {
+        // Arrange: an empty working folder, so a stray file named '--silent' would be visible
+        var workDir = Path.Join(Path.GetTempPath(), $"integration_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(workDir);
+        try
+        {
+            // Act: run the tool with another option where the log file name belongs
+            var exitCode = Runner.RunInDirectory(
+                out var output,
+                workDir,
+                "dotnet",
+                _dllPath,
+                "--log",
+                "--silent");
+
+            // Assert: exit code 1, the plain missing-value message, and no file created
+            Assert.Equal(1, exitCode);
+            Assert.Equal("Error: --log requires a filename argument but got another flag '--silent'", output.Trim());
+            Assert.Empty(Directory.GetFileSystemEntries(workDir));
+        }
+        finally
+        {
+            Directory.Delete(workDir, true);
+        }
+    }
 }

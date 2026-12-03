@@ -40,6 +40,9 @@ configuration is required.
 - A `.xml` results file is created when `--results *.xml` is used, and round-trips all
   nine test names and outcomes.
 - An unsupported results extension causes `ExitCode = 1`.
+- Every row of the validation information table has the same width.
+- The missing folder of the results file is created; a folder that cannot be created is
+  reported as `Error: Failed to write results file:` with `ExitCode = 1`.
 - Output log always mentions `"ApiMark_VersionDisplay"`, `"ApiMark_HelpDisplay"`,
   `"ApiMark_DotNetGeneration"`, `"ApiMark_GradualDisclosureOutput"`,
   `"ApiMark_CppGeneration"`, `"ApiMark_VhdlGeneration"`,
@@ -105,3 +108,15 @@ fail by overriding `APIMARK_CLANG_PATH` with a nonexistent path →
 
 **`Validation_Run_NullContext_ThrowsArgumentNullException`**: `Validation.Run(null)` →
 `ArgumentNullException` thrown.
+
+**`Validation_Run_InformationTable_AllRowsHaveSameWidth`**: `Validation.Run` with a silent
+context and a log file → the information table in the log has seven rows (header, separator,
+and five values, including the time stamp), and every row has the same width.
+
+**`Validation_Run_WithResultsFileInMissingFolder_WritesFile`**: `--results` with a `.trx` path
+below a folder that does not exist → the folder is created, the file contains a `<TestRun`
+XML element, and `ExitCode = 0`.
+
+**`Validation_Run_WithResultsFolderBlockedByFile_ReportsError`**: a silent context, a log file,
+and a `.trx` results path whose folder name is taken by an existing file → `ExitCode = 1` and
+the log contains `Error: Failed to write results file:`.

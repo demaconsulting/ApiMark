@@ -33,6 +33,37 @@ sections:
           - ApiMark_DotNetGeneration
           - ApiMark_VhdlGeneration
           - ApiMark_CppGeneration
+      - id: ApiMarkTool-ReportExpectedErrors
+        title: ApiMarkTool shall report an expected failure, such as an invalid argument or a file that cannot be written, as an `Error:` message with exit code 1 instead of crashing.
+        tags: [system]
+        justification: |
+          A one-line message that names the problem lets users correct their input, and exit
+          code 1 lets CI/CD pipelines detect the failure. A stack trace or a runtime crash code
+          hides the cause and looks like a defect in the tool. An option of the tool given in
+          place of a value is such an argument error, not a value.
+        children:
+          - ApiMarkTool-Program-ReportExpectedErrors
+          - ApiMarkTool-Cli-Context-ArgumentErrorMessage
+          - ApiMarkTool-Cli-Context-RejectFlagAsOptionValue
+        tests:
+          - ApiMarkTool_LogFlag_FollowedByOption_ReportsMissingValue
+          - ApiMarkTool_LogFlag_FolderCannotBeCreated_ReportsError
+          - ApiMarkTool_ResultsFlag_FolderCannotBeCreated_ReportsError
+      - id: ApiMarkTool-CreateOutputFolders
+        title: ApiMarkTool shall create the missing folder of a log or results file before writing it, and report an error with exit code 1 when the folder cannot be created.
+        tags: [system]
+        justification: |
+          Users and CI pipelines commonly direct output into a folder that a later step
+          collects, such as artifacts/logs. Creating the folder is the conventional behavior of
+          command-line tools; failing with an unhandled exception would lose the run's evidence.
+        children:
+          - ApiMarkTool-Cli-Context-CreateLogFileFolder
+          - ApiMarkTool-SelfTest-Validation-CreateResultsFileFolder
+          - ApiMarkCore-PathHelpers-CreateParentDirectory
+        tests:
+          - ApiMarkTool_OutputFiles_MissingFolder_CreatesFolders
+          - ApiMarkTool_LogFlag_FolderCannotBeCreated_ReportsError
+          - ApiMarkTool_ResultsFlag_FolderCannotBeCreated_ReportsError
       - id: ApiMarkTool-ProvideHelpTopics
         title: ApiMarkTool shall list its help topics when run with the help command.
         tags: [system]

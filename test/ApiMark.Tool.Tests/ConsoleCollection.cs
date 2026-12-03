@@ -3,15 +3,15 @@ using Xunit;
 namespace ApiMark.Tool.Tests;
 
 /// <summary>
-///     xUnit collection definition that serializes tests that mutate
-///     global <see cref="System.Console"/> streams (Out and Error).
+///     xUnit collection definition that serializes tests that change process-wide state.
 /// </summary>
 /// <remarks>
-///     Tests that call <see cref="System.Console.SetOut"/> or
-///     <see cref="System.Console.SetError"/> must run serially to avoid cross-test
-///     interference with other tests in the same collection. Pair this definition with
-///     <c>[Collection("Console")]</c> on each affected test class; xUnit runs all test
-///     classes that share a collection definition serially with respect to each other.
+///     Tests that replace <see cref="System.Console.Out"/> or <see cref="System.Console.Error"/>, set
+///     <see cref="System.Environment.ExitCode"/>, change the current directory, set environment variables,
+///     or use fixed file paths relative to the current directory race each other and every other test in
+///     the assembly. Pair this definition with <c>[Collection("Console")]</c> on each affected test class;
+///     <c>DisableParallelization</c> runs the classes of this collection one at a time and never alongside
+///     any other test of the assembly.
 /// </remarks>
-[CollectionDefinition("Console")]
+[CollectionDefinition("Console", DisableParallelization = true)]
 public class ConsoleCollection { }
