@@ -25,8 +25,9 @@ populated `.reviewmark.yaml` and CI network access to the evidence store.
 - The requirements `ApiMark-OTS-ReviewMark-Operational`, `ApiMark-OTS-ReviewMark-PlanGeneration`,
   `ApiMark-OTS-ReviewMark-IndexScan`, `ApiMark-OTS-ReviewMark-WorkingDirectoryOverride`,
   `ApiMark-OTS-ReviewMark-Enforcement`, `ApiMark-OTS-ReviewMark-Elaboration`,
-  `ApiMark-OTS-ReviewMark-Lint`, and `ApiMark-OTS-ReviewMark-ReportGeneration` are each
-  linked to their named test identifiers in the ReqStream trace matrix.
+  `ApiMark-OTS-ReviewMark-Lint`, `ApiMark-OTS-ReviewMark-ReportGeneration`, and
+  `ApiMark-OTS-ReviewMark-HeadingDepth` are each linked to their named test identifiers in the
+  ReqStream trace matrix.
 
 ### Test Scenarios
 
@@ -58,3 +59,7 @@ invoked with `--elaborate`. This scenario is confirmed by `ReviewMark_Elaborate`
 **Configuration validation**: ReviewMark shall validate the `.reviewmark.yaml` configuration
 when invoked with `--lint` and exit with code 0 when the configuration is valid. This scenario
 is confirmed by `ReviewMark_Lint`.
+
+**Heading depth**: ReviewMark shall write the review plan and review report at the heading depth
+requested by `--depth`, `--plan-depth`, or `--report-depth`. This scenario is confirmed by
+`ReviewMark_DepthFlag`.

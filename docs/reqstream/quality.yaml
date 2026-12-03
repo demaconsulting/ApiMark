@@ -84,6 +84,7 @@ sections:
           - ApiMark-OTS-ReviewMark-Elaboration
           - ApiMark-OTS-ReviewMark-Lint
           - ApiMark-OTS-ReviewMark-ReportGeneration
+          - ApiMark-OTS-ReviewMark-HeadingDepth
 
       - id: Quality-DocumentationGeneration
         title: >-

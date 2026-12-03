@@ -84,3 +84,12 @@ sections:
             tags: [ots]
             tests:
               - ReviewMark_ReviewReportGeneration
+          - id: ApiMark-OTS-ReviewMark-HeadingDepth
+            title: ReviewMark shall write the review plan and review report at the requested Markdown heading depth.
+            justification: |
+              The CI pipeline passes --plan-depth and --report-depth so the generated plan and report
+              fit the heading structure of the review documents that Pandoc compiles. A wrong depth
+              would break the document outline.
+            tags: [ots]
+            tests:
+              - ReviewMark_DepthFlag
