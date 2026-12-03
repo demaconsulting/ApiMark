@@ -132,8 +132,8 @@ if ($Changed) {
         # A tool manifest change can change any dotnet tool, so it runs them all
         $toolManifest = Test-AnyMatch $files '^\.config/dotnet-tools\.json$'
 
-        # yamllint: YAML files (including .yamllint.yaml) and its Python requirements
-        $inputsChanged.yamllint = Test-AnyMatch $files '\.ya?ml$|^pip-requirements\.txt$'
+        # YamlLint: YAML files (including .yamllint.yaml)
+        $inputsChanged.yamllint = $toolManifest -or (Test-AnyMatch $files '\.ya?ml$')
 
         # TextLint: the file types in the 'files' setting of .textlint.yaml (and that YAML file itself)
         $inputsChanged.textlint = $toolManifest -or (Test-AnyMatch $files '\.(md|yaml|yml|json|cs|cpp|hpp|h|txt)$')
@@ -200,37 +200,25 @@ if ($DryRun) {
 
 $lintError = $false
 
-# --- PYTHON SECTION ---
-# Sets up a virtual environment and runs yamllint.
-$skipPython = $true
-if ($run.yamllint) {
-    Write-Host "Linting: YAML..."
-    $skipPython = -not (Initialize-PythonVenv)
-    if ($skipPython) { $lintError = $true }
-
-    if (-not $skipPython) {
-        yamllint .
-        if ($LASTEXITCODE -ne 0) { $lintError = $true }
-        deactivate
-    }
-} else {
-    Write-Skipped 'yamllint'
-}
-
-# [PROJECT-SPECIFIC] Add additional Python-based lint checks here.
-# Example:
-#   if (-not $skipPython) {
-#       flake8 src/
-#       if ($LASTEXITCODE -ne 0) { $lintError = $true }
-#   }
-
 # --- DOTNET TOOLS RESTORE ---
-# Restores the local dotnet tools; required by TextLint, LintMark, and the compliance tools.
+# Restores the local dotnet tools; required by YamlLint, TextLint, LintMark, and the compliance tools.
 $skipDotnetTools = $true
-if ($run.textlint -or $run.lintmark -or $run.reqstream -or $run.versionmark -or $run.reviewmark -or $run.sysml2tools) {
+if ($run.yamllint -or $run.textlint -or $run.lintmark -or $run.reqstream -or $run.versionmark -or $run.reviewmark -or $run.sysml2tools) {
     $skipDotnetTools = $false
     dotnet tool restore > $null
     if ($LASTEXITCODE -ne 0) { $lintError = $true; $skipDotnetTools = $true }
+}
+
+# --- YAML SECTION ---
+# Runs YamlLint using the settings in .yamllint.yaml.
+if ($run.yamllint) {
+    Write-Host "Linting: YAML..."
+    if (-not $skipDotnetTools) {
+        dotnet yamllint .
+        if ($LASTEXITCODE -ne 0) { $lintError = $true }
+    }
+} else {
+    Write-Skipped 'yamllint'
 }
 
 # --- SPELLING SECTION ---

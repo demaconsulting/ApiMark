@@ -23,14 +23,13 @@ This build notes report covers:
 To build ApiMark, the following tools must be installed:
 
 - **.NET SDK 10.0 or later** — required for building and testing the C# solution
-- **Python 3** — required for `yamllint` and `yamlfix`
+
 - **PowerShell 7+** (`pwsh`) — required for build and fix scripts
 
 After installing prerequisites, restore all dependencies:
 
 ```powershell
-pip install -r pip-requirements.txt  # Python tools
-dotnet tool restore                   # .NET tools
+dotnet tool restore  # .NET tools
 ```
 
 Then build and test the solution:

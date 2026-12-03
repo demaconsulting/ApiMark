@@ -93,6 +93,13 @@
       ],
       "rollForward": false
     },
+    "demaconsulting.yamllint.tool": {
+      "version": "0.1.0-beta.2",
+      "commands": [
+        "yamllint"
+      ],
+      "rollForward": false
+    },
     "demaconsulting.sysml2tools.tool": {
       "version": "0.3.0-beta.6",
       "commands": [
