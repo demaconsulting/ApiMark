@@ -101,8 +101,6 @@ error-handling responsibility described above:
 - **DemaConsulting.HelpCards**: consumed by ApiMarkTool (the Cli subsystem's `HelpCommand` unit) to
   serve the built-in `help` command from help cards embedded in the tool assembly; see the
   DemaConsulting.HelpCards OTS design.
-- **cpp-ast-net** (archived): previously consumed by ApiMarkCpp; retained for historical reference
-  only and no longer integrated by any current system.
 
 ## Qualification Strategy
 

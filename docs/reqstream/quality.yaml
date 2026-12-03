@@ -4,28 +4,12 @@
 # These requirements root the OTS tool requirements (build, test, documentation, lint, and
 # compliance tooling that never ships) so they are not reported as orphans by
 # `dotnet reqstream --requirements requirements.yaml --enforce`. Runtime OTS requirements are
-# children of the unit requirements that rely on them; only the archived CppAst.Net item, which
-# no current unit uses, is still rooted here.
+# children of the unit requirements that rely on them.
 #
 # CI only lints and fails on findings; repairing findings is a local `fix.ps1` step.
 sections:
   - title: Quality Requirements
     requirements:
-      - id: Quality-ArchivedOts-CppAstNet
-        title: ApiMark shall keep the requirements of the archived CppAst.Net OTS item traceable until the item is retired.
-        tags: [quality]
-        justification: |
-          ApiMarkCpp no longer uses CppAst.Net; it invokes clang directly. The CppAst.Net design,
-          requirements, and verification documents are retained for historical reference, and
-          this grouping requirement keeps their requirements linked to the quality root rather
-          than reported as orphans.
-        children:
-          - CppAstNet-Headers-ParseWithoutBuild
-          - CppAstNet-Headers-ExposeDeclarationProvenance
-          - CppAstNet-Headers-ExposeTypesAndMembers
-          - CppAstNet-Headers-ExposeDocComments
-          - CppAstNet-Headers-AcceptParseOptions
-
       - id: Quality-TestInfrastructure
         title: The repository shall rely on xUnit to execute and report automated test results.
         tags: [quality]

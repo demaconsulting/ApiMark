@@ -63,7 +63,6 @@ input-files:
   - docs/design/ots/file-system-globbing.md
   - docs/design/ots/dema-consulting-test-results.md
   - docs/design/ots/help-cards.md
-  - docs/design/ots/cpp-ast-net.md
   - docs/design/ots/tools/buildmark.md
   - docs/design/ots/tools/canvasnet.md
   - docs/design/ots/tools/fileassert.md

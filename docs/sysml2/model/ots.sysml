@@ -62,14 +62,4 @@ package OtsDependencies {
             requirementFiles = ("docs/reqstream/ots/help-cards.yaml");
         }
     }
-
-    part def CppAstNet {
-        doc /* OTS: archived — retained for historical reference; not referenced by any current system. */
-
-        metadata info : SoftwareInfo {
-            designFiles = ("docs/design/ots/cpp-ast-net.md");
-            verificationFiles = ("docs/verification/ots/cpp-ast-net.md");
-            requirementFiles = ("docs/reqstream/ots/cpp-ast-net.yaml");
-        }
-    }
 }

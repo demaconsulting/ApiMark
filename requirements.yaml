@@ -62,7 +62,6 @@ includes:
   - docs/reqstream/api-mark-vhdl/documentation-coverage-checker.yaml
   - docs/reqstream/ots/clang.yaml
   - docs/reqstream/ots/antlr4.yaml
-  - docs/reqstream/ots/cpp-ast-net.yaml
   - docs/reqstream/ots/dema-consulting-test-results.yaml
   - docs/reqstream/ots/file-system-globbing.yaml
   - docs/reqstream/ots/help-cards.yaml
