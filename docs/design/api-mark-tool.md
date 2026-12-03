@@ -176,7 +176,7 @@ N/A - not a safety-classified software item.
   `IApiGenerator` and adding a dispatch branch; no changes to Core are required.
 - No direct assembly reflection: all assembly reading is delegated to the
   appropriate `IApiGenerator` implementation; Program never calls Mono.Cecil or
-  CppAst.Net directly.
+  clang directly.
 - NuGet packaging: bundled inside `ApiMark.MSBuild` under `tools/net10.0/`;
   also published separately as
   `DemaConsulting.ApiMark.Tool` for direct CLI use.

@@ -125,12 +125,3 @@ cards embedded in the tool assembly, which is the sole consumer of the package. 
 focus is the subset of capabilities the product depends on: answering the `help` command,
 validating the shipped catalog, and running every command example of the cards. See
 `docs/verification/ots/help-cards.md` for detailed test scenarios.
-
-## cpp-ast-net (Archived)
-
-The `cpp-ast-net` OTS item is archived and retained for historical reference only. It was
-superseded by direct `clang -ast-dump=json` invocation (see the *clang* section above for the
-current approach). No active verification scenarios exist for this item; the design, requirements,
-and verification documents (`docs/design/ots/cpp-ast-net.md`, `docs/reqstream/ots/cpp-ast-net.yaml`,
-`docs/verification/ots/cpp-ast-net.md`) are preserved to document the historical integration
-decision.

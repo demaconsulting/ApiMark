@@ -127,8 +127,6 @@ OTS items:
   SarifMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and
   YamlLint): verified by the evidence they produce in CI, namely their self-validation results,
   FileAssert checks of their output, or, for xUnit, the test run itself.
-- **cpp-ast-net** (archived): retained for historical reference; see clang verification for the
-  current approach.
 
 ## Companion Artifact Structure
 
@@ -267,17 +265,14 @@ Local items have parallel artifacts in:
 
 OTS items have integration and usage artifacts parallel to the system folders: `docs/reqstream/ots/mono-cecil.yaml`,
   `docs/reqstream/ots/dema-consulting-test-results.yaml`, `docs/reqstream/ots/antlr4.yaml`,
-  `docs/reqstream/ots/file-system-globbing.yaml`, `docs/reqstream/ots/cpp-ast-net.yaml`,
-  `docs/reqstream/ots/help-cards.yaml`
+  `docs/reqstream/ots/file-system-globbing.yaml`, `docs/reqstream/ots/help-cards.yaml`
 
 - Design: `docs/design/ots/clang.md`, `docs/design/ots/mono-cecil.md`,
   `docs/design/ots/dema-consulting-test-results.md`, `docs/design/ots/antlr4.md`,
-  `docs/design/ots/file-system-globbing.md`, `docs/design/ots/cpp-ast-net.md`,
-  `docs/design/ots/help-cards.md`
+  `docs/design/ots/file-system-globbing.md`, `docs/design/ots/help-cards.md`
 - Verification: `docs/verification/ots/clang.md`, `docs/verification/ots/mono-cecil.md`,
   `docs/verification/ots/dema-consulting-test-results.md`, `docs/verification/ots/antlr4.md`,
-  `docs/verification/ots/file-system-globbing.md`, `docs/verification/ots/cpp-ast-net.md`,
-  `docs/verification/ots/help-cards.md`
+  `docs/verification/ots/file-system-globbing.md`, `docs/verification/ots/help-cards.md`
 
 OTS tools have the same artifacts in an `ots/tools/` folder: `docs/reqstream/ots/tools/{tool-name}.yaml`,
 `docs/design/ots/tools/{tool-name}.md`, and `docs/verification/ots/tools/{tool-name}.md`.

@@ -16,7 +16,7 @@ Rather than calling language generators in-process, ApiMarkTask spawns the
 `ApiMark.Tool` .NET executable as a child process, passing all configuration as
 command-line arguments. This out-of-process design allows the language generators
 to target a modern .NET framework freely — using libraries that do not support
-`netstandard2.0` such as newer versions of CppAst.Net — while the MSBuild task itself
+`netstandard2.0` — while the MSBuild task itself
 targets `netstandard2.0` for full compatibility with both .NET Framework MSBuild (Visual
 Studio) and the .NET SDK MSBuild (`dotnet build`).
 
