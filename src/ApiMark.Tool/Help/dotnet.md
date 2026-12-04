@@ -69,13 +69,14 @@ namespaces it found.
 - --exclude PATTERN: Leave out a namespace or full type name; `*` is a
   wildcard.
 - --reference-paths DLL: A referenced assembly, for `<inheritdoc/>`.
-- --external-link A=PATH: Link the types of assembly A to its pages.
+- --external-link ASSEMBLY=PATH: Link the types of ASSEMBLY to its pages.
 - --library-description TEXT: The text at the top of api.md.
 
---exclude, --reference-paths, and --external-link may be repeated. An
---external-link PATH is relative to the output folder or an http(s)
-address of the reference that {{tool}} wrote for that assembly; its DLL
-must also be given with --reference-paths. Without --library-description,
+--exclude, --reference-paths, and --external-link may be repeated. The
+value of --external-link always has the form ASSEMBLY=PATH; a PATH alone is
+an argument error. PATH is relative to the output folder or an http(s)
+address of the reference that {{tool}} wrote for ASSEMBLY, and the DLL of
+ASSEMBLY must also be given with --reference-paths. Without --library-description,
 api.md uses the description of the assembly.
 
 ## Format and coverage
