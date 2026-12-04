@@ -1,3 +1,4 @@
+using System.Globalization;
 using ApiMark.Tool.Cli;
 using DemaConsulting.HelpCards.Catalog;
 using DemaConsulting.HelpCards.Integration;
@@ -15,6 +16,11 @@ public class HelpCommandTests
     ///     The widest line a printed help card may have.
     /// </summary>
     private const int MaxLineWidth = 120;
+
+    /// <summary>
+    ///     The terminal width at which the prose of every printed help card must fit.
+    /// </summary>
+    private const int TerminalWidth = 80;
 
     /// <summary>
     ///     The version the width test prints for the <c>{{version}}</c> token: a long prerelease version
@@ -104,5 +110,79 @@ public class HelpCommandTests
                 width.Width <= MaxLineWidth,
                 $"Card '{width.Id}' has a line of {width.Width} characters; the maximum is {MaxLineWidth}.");
         });
+    }
+
+    /// <summary>
+    ///     Test that every card printed at the terminal width of 80 columns has no prose line wider than 80
+    ///     columns; lines inside fenced code blocks keep their breaks and are left to the 120-column test.
+    /// </summary>
+    [Fact]
+    public void HelpCommand_TryRun_EveryCardAtTerminalWidth_ProseFitsTerminalWidth()
+    {
+        // Arrange: the cards the tool ships
+        var catalog = HelpCatalog.Create(HelpCommand.CreateOptions().GetCatalogConfiguration());
+
+        // Act: print every card in text format at the terminal width with a fixed version, and collect
+        // the lines outside fenced code blocks that are wider than the terminal
+        var results = catalog.Cards.Select(card =>
+        {
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            var shipped = HelpCommand.CreateOptions(output, error);
+            var cli = HelpCli.Create(new HelpCliOptions
+            {
+                ToolName = shipped.ToolName,
+                Version = RepresentativeVersion,
+                ConfigureCatalog = shipped.ConfigureCatalog,
+                CommandTemplate = shipped.CommandTemplate,
+                DefaultWidth = shipped.DefaultWidth,
+                Output = output,
+                Error = error
+            });
+            var answered = cli.TryRun(
+                ["help", card.Id, "--width", TerminalWidth.ToString(CultureInfo.InvariantCulture)],
+                out var exitCode);
+            return (card.Id, Answered: answered, ExitCode: exitCode, WideLines: FindWideProseLines(output.ToString()));
+        }).ToList();
+
+        // Assert: every card was answered with exit code 0, and none has a prose line wider than the terminal
+        Assert.NotEmpty(results);
+        Assert.All(results, result =>
+        {
+            Assert.True(result.Answered, $"Card '{result.Id}' was not answered.");
+            Assert.Equal(0, result.ExitCode);
+            Assert.True(
+                result.WideLines.Count == 0,
+                $"Card '{result.Id}' has prose lines wider than {TerminalWidth} columns:\n"
+                + string.Join("\n", result.WideLines));
+        });
+    }
+
+    /// <summary>
+    ///     Finds the lines of printed help text that are outside fenced code blocks and wider than the
+    ///     terminal width.
+    /// </summary>
+    /// <param name="text">The printed help text.</param>
+    /// <returns>The wide prose lines, in order.</returns>
+    private static List<string> FindWideProseLines(string text)
+    {
+        var wideLines = new List<string>();
+        var inFence = false;
+        foreach (var rawLine in text.Split('\n'))
+        {
+            var line = rawLine.TrimEnd('\r');
+            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
+            {
+                inFence = !inFence;
+                continue;
+            }
+
+            if (!inFence && line.Length > TerminalWidth)
+            {
+                wideLines.Add(line);
+            }
+        }
+
+        return wideLines;
     }
 }

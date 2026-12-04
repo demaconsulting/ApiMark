@@ -39,47 +39,64 @@ examples:
     exit: 1
     expect: 'Error: No language subcommand specified.'
 ---
-`{{tool}} [options] <language> [language-options]` runs one language: the
-first word that is not an option, `dotnet`, `cpp`, or `vhdl`, written in
-lower case. The options of [[dotnet]], [[cpp]], and [[vhdl]] may come
-before or after it, in any order. A value may not be one of the options,
-such as `--silent`; any other value, even one that starts with `-`, is
-taken as given.
+A run has the form `{{tool}} [OPTIONS] LANGUAGE [LANGUAGE-OPTIONS]`.
+LANGUAGE is the first word that is not an option: `dotnet`, `cpp`, or
+`vhdl`, written in lower case. Common runs:
 
-| Option | Meaning |
-| --- | --- |
-| `-v`, `--version` | Print only the version. |
-| `-?`, `-h`, `--help` | Print the usage text. |
-| `--silent` | Hide console output. Errors still set exit code 1. |
-| `--log <file>` | Also write the output to a file; it is replaced, and a missing folder is created. |
-| `--output <dir>` | The folder for the pages; every language needs it. |
-| `--format <value>` | `gradual` (default) or `single-file`; see [[output]]. |
-| `--depth <n>` | Level of the first heading, 1 to 6; default 1. |
-| `--visibility <value>` | `Public`, `PublicAndProtected`, or `All`; default per language. |
-| `--enforce-docs <tier>` | Report undocumented items; see [[doc-coverage]]. |
-| `--validate` | Run the self-tests; see [[self-validation]]. |
-| `--results <file>` | Write the self-test results as `.trx` or `.xml`. |
+```shell
+{{tool}} dotnet --assembly MyLib.dll --xml-doc MyLib.xml --output api
+{{tool}} --silent --log apimark.log vhdl --source "*.vhd" --output api
+{{tool}} --validate --results validation.trx
+```
 
-Any argument can also come from a file as `@<file>`; see
-[[response-files]].
+The second run writes its output to the log file only. The options of the
+language may come before or after it, in any order (more in [[dotnet]],
+[[cpp]], and [[vhdl]]). A value may not be one of the options, such as
+--silent; any other value, even one that starts with `-`, is taken as given.
 
-**Order.** `--version`, when the arguments parse, prints only the version
-and skips everything else, even a wrong value such as an unknown
-visibility. Otherwise the tool prints a banner, then handles the first of
-`--help`, `--validate`, or the language. The command that [[#silent-log]]
-prints writes the version to the log file only.
+## Options
 
-**Errors.** An unknown argument, an option without its value, or a log
-file that cannot be opened prints `Error: ...` and exits 1
-([[#unknown-option]]). These errors are found before `--silent` and
-`--log` take effect, so they are always printed and never logged. Every
-later error, such as a missing option ([[#no-language]]), an input file
-that does not exist, or a results file that cannot be written, is hidden
-by `--silent`, written to the file by `--log`, and also exits 1.
+- -v, --version: Print only the version.
+- -?, -h, --help: Print the usage text.
+- --silent: Hide console output. Errors still set exit code 1.
+- --log FILE: Also write the output to FILE; it is replaced, and a missing
+  folder is created.
+- --output DIR: The folder for the pages; every language needs it.
+- --format VALUE: gradual (default) or single-file (more in [[output]]).
+- --depth N: Level of the first heading, 1 to 6; default 1.
+- --visibility VALUE: Public, PublicAndProtected, or All; default per
+  language.
+- --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
+- --validate: Run the self-tests (more in [[self-validation]]).
+- --results FILE: Write the self-test results as .trx or .xml.
 
-**Exit codes.** 0 on success; 1 for an error, a failed self-test, or
-undocumented items at severity `Error`; 2 for a wrong `help` argument.
+Any argument can also come from a file as @FILE (more in
+[[response-files]]).
 
-**Help.** `help` is a command, not an option, and must be the first
-argument. `--silent` and `--log` do not apply to it, and an unknown topic
-exits 2.
+## Order
+
+--version, when the arguments parse, prints only the version and skips
+everything else, even a wrong value such as an unknown visibility.
+Otherwise the tool prints a banner, then handles the first of --help,
+--validate, or the language.
+
+## Errors
+
+An unknown argument, an option without its value, or a log file that
+cannot be opened prints `Error: ...` and exits 1 (example:
+[[#unknown-option]]). These errors are found before --silent and --log
+take effect, so they are always printed and never logged. Every later
+error, such as a missing language (example: [[#no-language]]), an input
+file that does not exist, or a results file that cannot be written, is
+hidden by --silent, written to the file by --log, and also exits 1.
+
+## Exit codes
+
+- 0: Success.
+- 1: An error, a failed self-test, or undocumented items at severity Error.
+- 2: A wrong `help` argument, such as an unknown topic.
+
+## Help
+
+`help` is a command, not an option, and must be the first argument.
+--silent and --log do not apply to it, and an unknown topic exits 2.

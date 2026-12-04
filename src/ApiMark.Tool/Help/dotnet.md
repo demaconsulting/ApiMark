@@ -47,31 +47,39 @@ examples:
     exit: 1
     expect: 'Error: --xml-doc is required for the dotnet subcommand.'
 ---
-`{{tool}} dotnet` reads a compiled assembly and the XML documentation file
-that the compiler writes beside it. Both must exist; turn the file on in
-the project as [[#doc-file]] shows. The examples read `MyLib.dll` and
-`MyLib.xml`; use your own assembly and its XML file.
+`{{tool}} dotnet` documents a compiled .NET assembly from the DLL and the
+XML documentation file that the compiler writes beside it. Both must exist;
+turn the XML file on in the project (snippet: [[#doc-file]]). The examples
+read MyLib.dll and MyLib.xml; use your own assembly and its XML file.
 
-| Option | Meaning |
-| --- | --- |
-| `--assembly <path>` | The assembly to document. Required. |
-| `--xml-doc <path>` | Its XML documentation file. Required. |
-| `--output <dir>` | The folder for the pages. Required. |
-| `--visibility <value>` | `Public`, `PublicAndProtected` (default), or `All`. |
-| `--include-obsolete` | Also document `[Obsolete]` members. |
-| `--exclude <pattern>` | Leave out a namespace or full type name; `*` is a wildcard. |
-| `--reference-paths <dll>` | A referenced assembly, for `<inheritdoc/>`. |
-| `--external-link <A=path>` | Link the types of assembly `A` to its pages. |
-| `--library-description <d>` | The text at the top of `api.md`. |
+```shell
+{{tool}} dotnet --assembly MyLib.dll --xml-doc MyLib.xml --output api
+```
 
-`--exclude`, `--reference-paths`, and `--external-link` may be repeated.
-An `--external-link` path is relative to the output folder or an `http(s)`
+The tool prints `Parsing assembly: FILE` and the number of types and
+namespaces it found.
+
+## Options
+
+- --assembly PATH: The assembly to document. Required.
+- --xml-doc PATH: Its XML documentation file. Required.
+- --output DIR: The folder for the pages. Required.
+- --visibility VALUE: Public, PublicAndProtected (default), or All.
+- --include-obsolete: Also document `[Obsolete]` members.
+- --exclude PATTERN: Leave out a namespace or full type name; `*` is a
+  wildcard.
+- --reference-paths DLL: A referenced assembly, for `<inheritdoc/>`.
+- --external-link A=PATH: Link the types of assembly A to its pages.
+- --library-description TEXT: The text at the top of api.md.
+
+--exclude, --reference-paths, and --external-link may be repeated. An
+--external-link PATH is relative to the output folder or an http(s)
 address of the reference that {{tool}} wrote for that assembly; its DLL
-must also be given with `--reference-paths`. Without
-`--library-description`, `api.md` uses the description of the assembly.
+must also be given with --reference-paths. Without --library-description,
+api.md uses the description of the assembly.
 
-The tool prints `Parsing assembly: <file>` and the number of types and
-namespaces it found ([[#generate]]). `--format single-file` writes one
-`api.md` instead of a tree of pages ([[#single-file]]); see [[output]].
-`--enforce-docs` lists the items without a `<summary>`; see
-[[doc-coverage]].
+## Format and coverage
+
+--format single-file writes one api.md instead of a tree of pages (more in
+[[output]]). --enforce-docs lists the items without a `<summary>` (more in
+[[doc-coverage]]).

@@ -64,4 +64,5 @@ sections:
               - ApiMarkTool-Cli-HelpCommand-AnswerHelpVerb
               - ApiMarkTool-Cli-HelpCommand-ServeValidCards
               - ApiMarkTool-Cli-HelpCommand-FitLineWidth
+              - ApiMarkTool-Cli-HelpCommand-FitTerminalWidth
             tests: [CliSubsystem_HelpCommand_TopicRequested_PrintsTopic]

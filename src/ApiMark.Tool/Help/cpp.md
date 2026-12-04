@@ -67,7 +67,7 @@ examples:
     save-as: clang-path-windows.ps1
     description: Use clang from a versioned LLVM folder on Windows.
     content: |
-      $env:APIMARK_CLANG_PATH = 'C:\Program Files\LLVM\<version>\bin\clang.exe'
+      $env:APIMARK_CLANG_PATH = 'C:\Program Files\LLVM\VERSION\bin\clang.exe'
       {{tool}} cpp --includes include --output api
   - name: ci-clang
     kind: snippet
@@ -94,61 +94,75 @@ examples:
     exit: 1
     expect: 'Error: Public include root not found'
 ---
-`{{tool}} cpp` runs clang to read headers with Doxygen comments, such as
-`///` or `/** */` with `@brief`, `@param`, `@return`, and `@throws`, as
-[[#header]] shows. The examples that generate pages need clang.
+`{{tool}} cpp` runs clang to read C++ headers with Doxygen comments, such as
+`///` or `/** */` with @brief, @param, @return, and @throws (full file:
+[[#header]]). Install LLVM clang first; the commands that generate pages
+need it.
 
-| Option | Meaning |
-| --- | --- |
-| `--includes <dir>` | An include folder for clang `-I`. Required. |
-| `--api-headers <glob>` | The headers to document; `!` excludes. |
-| `--output <dir>` | The folder for the pages. Required. |
-| `--library-name <name>` | The top heading; default: the output folder name. |
-| `--library-description <d>` | The text at the top of `api.md`. |
-| `--defines <a,b>` | Preprocessor definitions, such as `MYLIB_API=,NDEBUG`. |
-| `--cpp-standard <std>` | The language standard; default `c++17`. |
-| `--visibility <value>` | `Public` (default), `PublicAndProtected`, or `All`. |
-| `--include-obsolete` | Also document deprecated items. |
-| `--clang-path <path>` | The clang to run. |
-| `--clang-timeout-ms <ms>` | Time limit for clang, at least 1000. |
+```shell
+{{tool}} cpp --includes include --output api
+```
 
-`--includes` and `--api-headers` may be repeated. Without `--api-headers`,
-every `.h`, `.hpp`, `.hxx`, and `.h++` file below each include folder is
-documented ([[#generate]]),
-and each folder must exist ([[#missing-root]]).
-`--api-headers` globs are relative to the current folder; a `!` pattern
-removes files from those that the other patterns select ([[#api-headers]]).
-A glob ending in a bare `*` selects only header files. Quote globs so that
-the shell does not expand them.
+Without --api-headers, every .h, .hpp, .hxx, and .h++ file below each
+include folder is documented, and each folder must exist (example:
+[[#missing-root]]).
 
-**What is documented.** Namespaces; classes, structs, and unions that are
-defined, not only declared; primary class templates; enums; `using`
-aliases; and free functions and function templates, including operators.
-In a class: constructors, methods, operators, fields, static data members,
-nested classes and class templates, and `using` aliases.
+## Options
 
-**What is not documented.** Concepts, `typedef` declarations, alias
-templates (`template <...> using`), variable templates, variables and
-constants outside a class, macros, explicit and partial specializations,
-destructors, friend declarations, enums and `typedef` declarations inside
-a class, and any declaration inside an `extern "C"` block. The tool skips
-them without a warning, even when they have Doxygen comments. Union members
-count as private, so they appear only with `--visibility All`.
+- --includes DIR: An include folder for clang -I. Required.
+- --api-headers GLOB: The headers to document; `!` excludes.
+- --output DIR: The folder for the pages. Required.
+- --library-name NAME: The top heading; default: the output folder name.
+- --library-description TEXT: The text at the top of api.md.
+- --defines A,B: Preprocessor definitions, such as `MYLIB_API=,NDEBUG`.
+- --cpp-standard STD: The language standard; default c++17.
+- --visibility VALUE: Public (default), PublicAndProtected, or All.
+- --include-obsolete: Also document deprecated items.
+- --clang-path PATH: The clang to run.
+- --clang-timeout-ms MS: Time limit for clang, at least 1000.
 
-**Clang.** Install LLVM clang first. The tool runs `--clang-path`, else
-the `APIMARK_CLANG_PATH` environment variable, else `clang` on the `PATH`,
-else `xcrun clang` on macOS, else on Windows the LLVM clang of Visual
-Studio, then `C:\Program Files\LLVM\bin\clang.exe`. `--clang-path` and
-`APIMARK_CLANG_PATH` name the clang program itself, not its folder, and a
-path that does not exist is an error; the search does not go on. On the
-`PATH`, only the name `clang` is found, so name `clang-18` and the like
-with the variable ([[#clang-path]]). For clang in another folder, such as
-a versioned `C:\Program Files\LLVM\<version>\bin`, point the variable or
-`--clang-path` at `clang.exe` in that folder ([[#clang-path-windows]]), or
-put the folder on the `PATH`. clang must finish within
-`--clang-timeout-ms`, else `APIMARK_CLANG_TIMEOUT_MS`, else 120000 ms.
+--includes and --api-headers may be repeated. --api-headers globs are
+relative to the current folder; a `!` pattern removes files from those that
+the other patterns select (example: [[#api-headers]]). A glob ending in a
+bare `*` selects only header files. Quote globs so that the shell does not
+expand them.
 
-**CI.** Install clang on the runner too. After the steps of
-[[getting-started#ci-steps]], add the steps of [[#ci-clang]] on Ubuntu.
-On Windows, install LLVM with its installer, which puts clang in
-`C:\Program Files\LLVM\bin`.
+## What is documented
+
+Namespaces; classes, structs, and unions that are defined, not only
+declared; primary class templates; enums; `using` aliases; and free
+functions and function templates, including operators. In a class:
+constructors, methods, operators, fields, static data members, nested
+classes and class templates, and `using` aliases.
+
+## What is not documented
+
+Concepts, `typedef` declarations, alias templates
+(`template <...> using`), variable templates, variables and constants
+outside a class, macros, explicit and partial specializations, destructors,
+friend declarations, enums and `typedef` declarations inside a class, and
+any declaration inside an `extern "C"` block. The tool skips them without a
+warning, even when they have Doxygen comments. Union members count as
+private, so they appear only with --visibility All.
+
+## Finding clang
+
+The tool runs --clang-path, else the APIMARK_CLANG_PATH environment
+variable, else `clang` on the PATH, else `xcrun clang` on macOS, else on
+Windows the LLVM clang of Visual Studio, then
+`C:\Program Files\LLVM\bin\clang.exe`. --clang-path and APIMARK_CLANG_PATH
+name the clang program itself, not its folder, and a path that does not
+exist is an error; the search does not go on. On the PATH, only the name
+`clang` is found, so name `clang-18` and the like with the variable
+(example: [[#clang-path]]). For clang in another folder, such as a
+versioned `C:\Program Files\LLVM\VERSION\bin`, point the variable or
+--clang-path at clang.exe in that folder (example: [[#clang-path-windows]]),
+or put the folder on the PATH. clang must finish within --clang-timeout-ms,
+else APIMARK_CLANG_TIMEOUT_MS, else 120000 ms.
+
+## CI
+
+Install clang on the runner too. On Ubuntu, install it with apt-get after
+the steps that set up the tool (steps: [[#ci-clang]], after
+[[getting-started#ci-steps]]). On Windows, install LLVM with its installer,
+which puts clang in `C:\Program Files\LLVM\bin`.
