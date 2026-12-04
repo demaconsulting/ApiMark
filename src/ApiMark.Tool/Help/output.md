@@ -38,30 +38,45 @@ examples:
     exit: 1
     expect: '--depth must be 1-3 for single-file output'
 ---
-The tool writes Markdown pages into the `--output` folder and creates the
-folder when it does not exist. It does not delete pages from an earlier
-run, so empty the folder first when items were removed or renamed.
+The tool writes Markdown pages into the --output folder and creates the
+folder when it does not exist. The default format, gradual, writes a tree
+of pages; --format single-file writes one api.md:
 
-**Gradual (default).** A tree of pages that a reader, or an AI agent,
-opens one level at a time ([[#gradual]]):
+```shell
+{{tool}} vhdl --source counter.vhd --output api
+{{tool}} vhdl --source counter.vhd --output api --format single-file
+```
 
-- `api.md`: the index, with a one-line summary of each namespace (.NET and
+It does not delete pages from an earlier run, so empty the folder first
+when items were removed or renamed.
+
+## Gradual (default)
+
+A tree of pages that a reader, or an AI agent, opens one level at a time:
+
+- api.md: The index, with a one-line summary of each namespace (.NET and
   C++) or each entity and package (VHDL).
-- One page per namespace, with its types and their summaries; for VHDL,
-  one page per entity or package.
-- .NET and C++: one page per type, in a folder named after the namespace,
-  with its members and their signatures.
-- One page per member or subprogram with its full signature, parameters,
-  return value, and remarks.
+- Namespace pages: One page per namespace, with its types and their
+  summaries; for VHDL, one page per entity or package.
+- Type pages (.NET and C++): One page per type, in a folder named after the
+  namespace, with its members and their signatures.
+- Member pages: One page per member or subprogram with its full signature,
+  parameters, return value, and remarks.
 
-**Single file.** `--format single-file` writes everything to one
-`api.md`, which suits a document or a chat context ([[#single-file]]).
+## Single file
 
-**Headings.** `--depth <n>` sets the level of the first heading, 1 to 6
-([[#depth]]). Single-file output uses three more levels below it, so it
-allows a depth of 1 to 3 only ([[#depth-too-deep]]).
+--format single-file writes everything to one api.md, which suits a
+document or a chat context.
 
-**Names.** File and folder names are legal on Windows and Linux and unique
-without regard to case: illegal characters become `_`, reserved device
-names such as `aux` get a trailing `_`, and a second item with the same
-name gets `-2`. Links use the same names; link text keeps the real name.
+## Headings
+
+--depth N sets the level of the first heading, 1 to 6. Single-file output
+uses three more levels below it, so it allows a depth of 1 to 3 only
+(example: [[#depth-too-deep]]).
+
+## Names
+
+File and folder names are legal on Windows and Linux and unique without
+regard to case: illegal characters become `_`, reserved device names such
+as `aux` get a trailing `_`, and a second item with the same name gets
+`-2`. Links use the same names; link text keeps the real name.

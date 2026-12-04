@@ -46,30 +46,36 @@ examples:
     exit: 1
     expect: 'Error: no .vhd or .vhdl files matched the --source patterns.'
 ---
-`{{tool}} vhdl` parses VHDL source files itself; it needs no simulator or
-other tool. It documents entities with their generics, ports, and
+`{{tool}} vhdl` documents VHDL entities with their generics, ports, and
 architectures, and packages with their types, constants, components, and
-subprograms.
+subprograms. It parses the source files itself; it needs no simulator or
+other tool.
 
-| Option | Meaning |
-| --- | --- |
-| `--source <glob>` | The files to read; `!` excludes. Required. |
-| `--output <dir>` | The folder for the pages. Required. |
-| `--library-name <name>` | The top heading; default: the output folder name. |
-| `--library-description <d>` | The text at the top of `api.md`. |
+```shell
+{{tool}} vhdl --source "*.vhd" --output api
+```
 
-`--source` may be repeated. Globs are relative to the current folder, and a
-`!` pattern removes files from those that the other patterns select. A
-glob ending in a bare `*` selects `.vhd` and `.vhdl` files. Quote globs
-so that the shell does not expand them. The tool prints
-`Parsing <file>` for each file ([[#generate]]), and fails when no file
-matches ([[#no-match]]).
+The tool prints `Parsing FILE` for each file, and fails when no file
+matches (example: [[#no-match]]).
 
-**Comments.** Write `--!` lines just before an entity, package, or
-subprogram, as [[#counter]] shows. `@brief` gives the summary (else the
-first line), `@param <name>` describes a parameter of a function or
-procedure, and `@return` the result of a function. A port or generic is
-described only by a `--!` comment at the end of its line; `@param` does
-not apply to it.
+## Options
+
+- --source GLOB: The files to read; `!` excludes. Required.
+- --output DIR: The folder for the pages. Required.
+- --library-name NAME: The top heading; default: the output folder name.
+- --library-description TEXT: The text at the top of api.md.
+
+--source may be repeated. Globs are relative to the current folder, and a
+`!` pattern removes files from those that the other patterns select. A glob
+ending in a bare `*` selects .vhd and .vhdl files. Quote globs so that the
+shell does not expand them.
+
+## Comments
+
+Write `--!` lines just before an entity, package, or subprogram (full file:
+[[#counter]]). `@brief` gives the summary (else the first line),
+`@param NAME` describes a parameter of a function or procedure, and
+`@return` the result of a function. A port or generic is described only by
+a `--!` comment at the end of its line; `@param` does not apply to it.
 
 There is no MSBuild support for VHDL; run the tool from a script or CI.

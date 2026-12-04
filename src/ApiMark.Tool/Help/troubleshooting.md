@@ -42,47 +42,54 @@ examples:
     exit: 2
     expect: 'no-such-topic'
 ---
-Errors are printed to standard error as `Error: ...` and set exit code 1;
-see [[command-line]] for which of them `--silent` hides.
+Find the message you see, then apply the fix after it. Errors go to
+standard error, and most of them start with `Error:`. They exit 1, or 2 for
+a wrong `help` argument; --silent hides some of them (more in
+[[command-line]]).
 
-- `No language subcommand specified`: name `dotnet`, `cpp`, or `vhdl`.
-- `--output is required`: every language needs `--output`. This is
-  reported before an unknown language.
-- `Unrecognized language subcommand`: the names are lower case
-  ([[#wrong-case]]).
-- `requires ... but got another flag`: the option before it has no
-  value ([[#flag-as-value]]).
-- `Unsupported argument`: check the spelling. Only one language word is
+- `No language subcommand specified`: Name `dotnet`, `cpp`, or `vhdl`.
+- `--output is required`: Every language needs --output. This is reported
+  before an unknown language.
+- `Unrecognized language subcommand`: The names are lower case (example:
+  [[#wrong-case]]).
+- `requires ... but got another flag`: The option before it has no value
+  (example: [[#flag-as-value]]).
+- `Unsupported argument`: Check the spelling. Only one language word is
   allowed, and `help` must come first.
-- `Assembly file not found` or `XML documentation file not found`: check
-  the paths ([[#missing-assembly]]); build the project with
-  `GenerateDocumentationFile` on.
-- `no .vhd or .vhdl files matched`: globs are relative to the current
+- `Assembly file not found` or `XML documentation file not found`: Check
+  the paths (example: [[#missing-assembly]]); build the project with
+  GenerateDocumentationFile on.
+- `no .vhd or .vhdl files matched`: Globs are relative to the current
   folder; quote them so that the shell does not expand them.
-- `Public include root not found`: an `--includes` folder is missing.
-- `Clang executable not found`: install LLVM clang, also on the CI
-  runner, or set `--clang-path` or `APIMARK_CLANG_PATH` to the clang
-  program, not its folder; see [[cpp]] for the search order.
-- clang did not finish in time: raise `--clang-timeout-ms`; see [[cpp]].
-- `clang reported errors in public headers`: add the missing `--includes`
-  or `--defines`, or fix the header.
-- `--depth must be 1-3 for single-file output`: lower `--depth`.
-- `Invalid visibility value` or `Invalid --enforce-docs value`: use
-  `Public`, `PublicAndProtected`, or `All`.
-- `Unable to read response file`: see [[response-files]]. In PowerShell,
-  quote `"@file"`.
-- `Failed to open log file` or `Failed to write results file`: the file
+- `Public include root not found`: An --includes folder is missing.
+- `Clang executable not found`: Install LLVM clang, also on the CI runner,
+  or set --clang-path or APIMARK_CLANG_PATH to the clang program, not its
+  folder (search order in [[cpp]]).
+- clang did not finish in time: Raise --clang-timeout-ms (more in
+  [[cpp]]).
+- `clang reported errors in public headers`: Add the missing --includes or
+  --defines, or fix the header.
+- `--depth must be 1-3 for single-file output`: Lower --depth.
+- `Invalid visibility value` or `Invalid --enforce-docs value`: Use
+  Public, PublicAndProtected, or All.
+- `Unable to read response file`: In PowerShell, quote `"@FILE"` (more in
+  [[response-files]]).
+- `Failed to open log file` or `Failed to write results file`: The file
   cannot be written, or its folder cannot be created, for example because
   a file has the folder's name. A missing folder is created.
-- `Unknown help card`: the topic does not exist; the message lists the
-  topics and the exit code is 2 ([[#unknown-topic]]).
+- `Unknown help card`: The topic does not exist; the message lists the
+  topics and the exit code is 2 (example: [[#unknown-topic]]).
 
-**Nothing printed, but exit code 1.** `--silent` hides the errors of a
-run; add `--log <file>` to keep them. `{{tool}} --silent help` is such a
-run: `help` that is not the first argument is read as a language.
+## Nothing printed, but exit code 1
 
-**Pages without descriptions or without types.** For .NET, check that the
-XML file belongs to the same build as the assembly. A reference without
-types means that `--visibility` or `--exclude` left nothing to document.
-For C++, some kinds of declarations, such as concepts and `typedef`
-declarations, are never documented; [[cpp]] lists them.
+--silent hides the errors of a run; add --log FILE to keep them.
+`{{tool}} --silent help` is such a run: `help` that is not the first
+argument is read as a language.
+
+## Pages without descriptions or without types
+
+For .NET, check that the XML file belongs to the same build as the
+assembly. A reference without types means that --visibility or --exclude
+left nothing to document. For C++, some kinds of declarations, such as
+concepts and `typedef` declarations, are never documented (list in
+[[cpp]]).

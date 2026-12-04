@@ -41,27 +41,37 @@ examples:
     exit: 1
     expect: 'undocumented API item(s) found'
 ---
-The check is off by default. `--enforce-docs <tier>` turns it on for
-`dotnet`, `cpp`, and `vhdl`, and the pages are still written.
+--enforce-docs TIER lists the API items that have no documentation
+comment, for `dotnet`, `cpp`, and `vhdl`. The check is off by default, and
+the pages are still written. With --enforce-docs-severity Error, an
+undocumented item also fails the run:
 
-| Option | Meaning |
-| --- | --- |
-| `--enforce-docs <tier>` | `Public`, `PublicAndProtected`, or `All`. |
-| `--enforce-docs-severity <v>` | `Warning` (default) or `Error`. |
+```shell
+{{tool}} vhdl --source serial.vhd --output api --enforce-docs Public
+```
 
-**What is checked.** For .NET, each type and member at the tier needs an
-XML `<summary>`. For C++, each declaration at the tier needs a Doxygen
-summary such as `@brief`. VHDL has no visibility, so the three tiers check
-the same items: entities with their ports and generics, architectures,
-packages, and the declarations of a package. The tier is independent of
-`--visibility`, which only chooses what the pages show.
+## Options
 
-**Report.** The tool prints `Documentation coverage check:`, one line
-`[Undocumented] <kind>: <name>` per item, and
-`Documentation coverage: <n> undocumented of <m> checked.`
-([[#report]]). With `--enforce-docs-severity Error`, any undocumented item
-also prints `Error: <n> undocumented API item(s) found` and the exit code
-is 1 ([[#fail]]). With `Warning` the exit code stays 0.
+- --enforce-docs TIER: Public, PublicAndProtected, or All.
+- --enforce-docs-severity VALUE: Warning (default) or Error.
+
+## What is checked
+
+For .NET, each type and member at the tier needs an XML `<summary>`. For
+C++, each declaration at the tier needs a Doxygen summary such as
+`@brief`. VHDL has no visibility, so the three tiers check the same items:
+entities with their ports and generics, architectures, packages, and the
+declarations of a package. The tier is independent of --visibility, which
+only chooses what the pages show.
+
+## Report
+
+The tool prints `Documentation coverage check:`, one line
+`[Undocumented] KIND: NAME` per item, and
+`Documentation coverage: N undocumented of M checked.` With
+--enforce-docs-severity Error, any undocumented item also prints
+`Error: N undocumented API item(s) found` and the exit code is 1 (example:
+[[#fail]]). With Warning the exit code stays 0.
 
 The MSBuild package sets the same check with the properties
-`ApiMarkEnforceDocs` and `ApiMarkEnforceDocsSeverity`; see [[msbuild]].
+ApiMarkEnforceDocs and ApiMarkEnforceDocsSeverity (more in [[msbuild]]).

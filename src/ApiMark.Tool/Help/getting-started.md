@@ -64,35 +64,68 @@ examples:
     content: '{{tool}} help command-line'
     expect: '--output'
 ---
-{{tool}} {{version}} is a .NET tool.
-It reads a compiled .NET assembly, C++ headers, or VHDL source files and
-writes Markdown API reference pages into the folder that `--output` names.
+{{tool}} writes Markdown API reference pages from a compiled .NET assembly,
+C++ headers, or VHDL source files, into the folder that --output names.
+These steps install it as a local tool of a repository, so every command
+below starts with `dotnet {{tool}}`. The other topics show the global form,
+`{{tool}} ...`; with a local tool, put `dotnet` in front.
 
-1. **Install it.** The tool needs the .NET 10 SDK or later. For a
-   repository or CI, install it as a local tool. Run the commands
-   that [[#install-local]] prints once, without
-   `dotnet new tool-manifest` when `.config/dotnet-tools.json` exists, and
-   commit that file. In GitHub Actions, copy the steps that
-   [[#ci-steps]] prints. They set up .NET 10 with
-   `actions/setup-dotnet`, run `dotnet tool restore`, and then run
-   `dotnet {{tool}}`. For C++, also install LLVM clang on the runner; see
-   [[cpp]]. For one machine, install it globally and run it
-   as `{{tool}}`:
+1. Install it in the root of the repository. It needs the .NET 10 SDK or
+   later:
 
-   ```bash
-   dotnet tool install -g DemaConsulting.ApiMark.Tool
+   ```shell
+   dotnet new tool-manifest
+   dotnet tool install --local DemaConsulting.ApiMark.Tool
    ```
 
-2. **Check it.** The command that [[#version]] prints shows the version.
-   The command from [[#validate]] runs the built-in self-tests and exits 0
-   when none fails; see [[self-validation]].
-3. **Document a library.** Name the language first, then its inputs and
-   the output folder. The command that [[#first-run]] prints documents
-   `MyLib.dll` with its XML documentation file `MyLib.xml`; see [[dotnet]],
-   [[cpp]], and [[vhdl]] for each language, and [[output]] for the pages.
-   For .NET and C++ projects, the MSBuild package can run the tool after
-   every build instead; see [[msbuild]].
+   Skip `dotnet new tool-manifest` when .config/dotnet-tools.json already
+   exists, and commit that file.
 
-Print any help topic with `{{tool}} help <topic>`, as in the command that
-[[#topic]] prints. Add `--search <words>` to find a topic, and `--json` to
-get any help answer as JSON.
+2. Check that it works. This prints the version; `dotnet {{tool}} --validate`
+   also runs the built-in self-tests and exits 0 when none fails (more in
+   [[self-validation]]):
+
+   ```shell
+   dotnet {{tool}} --version
+   ```
+
+3. Document a library. Name the language first, then its inputs and the
+   output folder. This documents MyLib.dll with its XML documentation file
+   MyLib.xml and writes the pages to the folder api (more in [[dotnet]],
+   [[cpp]], and [[vhdl]] for each language, and in [[output]] for the
+   pages):
+
+   ```shell
+   dotnet {{tool}} dotnet --assembly MyLib.dll --xml-doc MyLib.xml --output api
+   ```
+
+   For .NET and C++ projects, the MSBuild package can run the tool after
+   every build instead (more in [[msbuild]]).
+
+## In CI
+
+Restore the local tools, then run the tool with the `dotnet` prefix. In
+GitHub Actions, set up .NET 10 first with actions/setup-dotnet (full steps:
+[[#ci-steps]]). For C++, also install LLVM clang on the runner (more in
+[[cpp]]).
+
+```shell
+dotnet tool restore
+dotnet {{tool}} dotnet --assembly MyLib.dll --xml-doc MyLib.xml --output api
+```
+
+## Global install
+
+For one machine, install the tool globally and run it as `{{tool}}`, without
+the `dotnet` prefix:
+
+```shell
+dotnet tool install -g DemaConsulting.ApiMark.Tool
+```
+
+## More help
+
+`dotnet {{tool}} help TOPIC` prints a topic, such as
+`dotnet {{tool}} help command-line`. Add --search WORDS to find a topic, and
+--json to get any help answer as JSON. This help describes {{tool}}
+{{version}}.
