@@ -24,28 +24,28 @@
       "rollForward": false
     },
     "demaconsulting.sarifmark": {
-      "version": "2.0.0-beta.2",
+      "version": "2.0.0-beta.3",
       "commands": [
         "sarifmark"
       ],
       "rollForward": false
     },
     "demaconsulting.sonarmark": {
-      "version": "2.0.0-beta.2",
+      "version": "2.0.0-beta.3",
       "commands": [
         "sonarmark"
       ],
       "rollForward": false
     },
     "demaconsulting.reqstream": {
-      "version": "2.0.0-beta.2",
+      "version": "2.0.0-beta.4",
       "commands": [
         "reqstream"
       ],
       "rollForward": false
     },
     "demaconsulting.buildmark": {
-      "version": "2.0.0-beta.2",
+      "version": "2.0.0-beta.3",
       "commands": [
         "buildmark"
       ],
@@ -59,56 +59,56 @@
       "rollForward": false
     },
     "demaconsulting.versionmark": {
-      "version": "2.0.0-beta.2",
+      "version": "2.0.0-beta.3",
       "commands": [
         "versionmark"
       ],
       "rollForward": false
     },
     "demaconsulting.reviewmark": {
-      "version": "2.0.0-beta.2",
+      "version": "2.0.0-beta.3",
       "commands": [
         "reviewmark"
       ],
       "rollForward": false
     },
     "demaconsulting.fileassert": {
-      "version": "0.6.0-beta.2",
+      "version": "0.6.0-beta.3",
       "commands": [
         "fileassert"
       ],
       "rollForward": false
     },
     "demaconsulting.textlint.tool": {
-      "version": "0.1.0-beta.6",
+      "version": "0.1.0-beta.7",
       "commands": [
         "textlint"
       ],
       "rollForward": false
     },
     "demaconsulting.lintmark": {
-      "version": "0.1.0-beta.4",
+      "version": "0.1.0-beta.5",
       "commands": [
         "lintmark"
       ],
       "rollForward": false
     },
     "demaconsulting.yamllint.tool": {
-      "version": "0.1.0-beta.2",
+      "version": "0.1.0-beta.4",
       "commands": [
         "yamllint"
       ],
       "rollForward": false
     },
     "demaconsulting.sysml2tools.tool": {
-      "version": "0.3.0-beta.7",
+      "version": "0.3.0-beta.8",
       "commands": [
         "sysml2tools"
       ],
       "rollForward": false
     },
     "demaconsulting.docdown.tool": {
-      "version": "0.3.0-beta.8",
+      "version": "0.3.0-beta.9",
       "commands": [
         "docdown"
       ],
