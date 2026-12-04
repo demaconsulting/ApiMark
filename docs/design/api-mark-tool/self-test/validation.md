@@ -29,8 +29,8 @@ the machine's files or configuration.
 The tests are:
 
 - `ApiMark_VersionDisplay` — `--version` prints exactly the tool version.
-- `ApiMark_HelpDisplay` — `--help` prints the usage line, the common options,
-  and the options of every language subcommand.
+- `ApiMark_HelpDisplay` — `--help` prints the usage line, the global options,
+  and a pointer to the help topic of every language subcommand.
 - `ApiMark_DotNetGeneration` — `dotnet --format single-file` on the sample
   assembly writes only `api.md`, containing every sample type and member with
   its signature, summary, parameter, and return description.

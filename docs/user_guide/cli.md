@@ -3,7 +3,7 @@
 ## Synopsis
 
 ```text
-Usage: apimark [options] [language [language-options]]
+Usage: apimark [OPTIONS] [LANGUAGE [LANGUAGE-OPTIONS]]
        apimark help [topic]
 ```
 
@@ -73,7 +73,8 @@ passes only when the exit code, the reported findings, and the generated Markdow
 exactly as expected.
 
 - `ApiMark_VersionDisplay` - `--version` prints exactly the tool version.
-- `ApiMark_HelpDisplay` - `--help` prints the usage and the options of every subcommand.
+- `ApiMark_HelpDisplay` - `--help` prints the usage, the global options, and where to find the help of each
+  language.
 - `ApiMark_DotNetGeneration` - `dotnet --format single-file` documents a sample assembly's types, members,
   signatures, and descriptions in one `api.md`.
 - `ApiMark_GradualDisclosureOutput` - `dotnet` writes the expected index, namespace, type, and member pages, and

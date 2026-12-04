@@ -67,8 +67,11 @@ language may come before or after it, in any order (more in [[dotnet]],
 - --visibility VALUE: Public, PublicAndProtected, or All; default per
   language.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
+- --enforce-docs-severity VALUE: Warning (default) or Error, in any case.
+  With Error, an undocumented item makes the run exit 1. It has no effect
+  without --enforce-docs.
 - --validate: Run the self-tests (more in [[self-validation]]).
-- --results FILE: Write the self-test results as .trx or .xml.
+- --results, --result FILE: Write the self-test results as .trx or .xml.
 
 Any argument can also come from a file as @FILE (more in
 [[response-files]]).

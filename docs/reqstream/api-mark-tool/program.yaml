@@ -96,6 +96,14 @@ sections:
             tests:
               - Program_Main_WithHelpFlag_PrintsHelpAndExitsZero
               - Program_Main_WithHelpAfterSubcommand_PrintsHelpAndExitsZero
+          - id: ApiMarkTool-Program-HelpFitsTerminal
+            title: Program shall keep every line of its usage information within 80 columns.
+            justification: |
+              The usage text is read in a terminal, often 80 columns wide. Lines that wrap are hard to
+              read, so long descriptions wrap with a hanging indent and the per-language options are
+              left to the help topics that the usage text points to.
+            tests:
+              - Program_Main_WithHelpFlag_KeepsEveryLineWithin80Columns
           - id: ApiMarkTool-Program-AnswerHelpCommand
             title: Program shall answer the help command before the command-line options are parsed and return its exit code.
             justification: |

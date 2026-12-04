@@ -19,6 +19,7 @@ sections:
           - ApiMarkTool-Program-SupportVhdlOptions
           - ApiMarkTool-Program-SupportVersionOption
           - ApiMarkTool-Program-SupportHelpOption
+          - ApiMarkTool-Program-HelpFitsTerminal
           - ApiMarkTool-Program-SupportSilentAndLogOptions
           - ApiMarkTool-Program-SupportValidateOption
           - ApiMarkTool-Program-ReportInvalidArguments

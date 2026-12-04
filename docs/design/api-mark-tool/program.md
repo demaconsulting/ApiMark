@@ -206,8 +206,11 @@ entries of `Context.ExternalLinks` into the dictionary consumed by
 **Program.PrintBanner** (private static): Prints the application banner (tool name,
 version, copyright line, and a blank line).
 
-**Program.PrintHelp** (private static): Prints usage, options, languages, and
-language-specific options to the context output stream. The usage synopsis includes the
+**Program.PrintHelp** (private static): Prints usage, the global options, and one line per
+language that points to its help topic (`apimark help dotnet`, `cpp`, `vhdl`) to the context
+output stream; the language-specific options are described in those topics. Every line fits
+80 columns, with long descriptions wrapped under the description column. The usage synopsis
+includes the
 line `apimark help [topic]` (taken from `HelpCommand.ToolName`), and the text ends with a
 blank line and `HelpCommand.Default.Footer`, the pointer to the help command. Called for
 `--help` and after each missing-option error in `RunToolLogic`.
