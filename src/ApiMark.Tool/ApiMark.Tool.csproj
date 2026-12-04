@@ -44,7 +44,7 @@
     <ProjectReference Include="..\ApiMark.Vhdl\ApiMark.Vhdl.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.0-beta.4" />
+    <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.0-beta.5" />
     <PackageReference Include="DemaConsulting.TestResults" Version="1.7.0" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.401" PrivateAssets="All" />
   </ItemGroup>
