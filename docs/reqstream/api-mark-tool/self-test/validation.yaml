@@ -17,7 +17,7 @@ sections:
                   - Validation_Run_WithValidContext_ExitsZero
                   - ApiMark_VersionDisplay
               - id: ApiMarkTool-SelfTest-Validation-RunHelpDisplayTest
-                title: Validation shall invoke apimark --help and verify it exits with code 0 and prints the usage line, the common options, and the options of every language subcommand.
+                title: Validation shall invoke apimark --help and verify it exits with code 0 and prints the usage line, the global options, and a pointer to the help topic of every language subcommand.
                 justification: |
                   Help display exercises a larger fraction of the dispatch path than --version
                   and confirms that the tool's usage information is intact and readable.

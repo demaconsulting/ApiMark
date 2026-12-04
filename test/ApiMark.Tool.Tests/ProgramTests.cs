@@ -714,10 +714,42 @@ public class ProgramTests
             var output = writer.ToString();
             Assert.Contains("Usage:", output);
             Assert.Contains("Options:", output);
-            Assert.Contains("dotnet options:", output);
-            Assert.Contains("--library-description <d>  Optional description for the library api.md introduction", output);
+            Assert.Contains("Languages:", output);
+            Assert.Contains("--enforce-docs TIER", output);
+            Assert.Contains($"({HelpCommand.ToolName} help dotnet)", output);
+            Assert.Contains($"({HelpCommand.ToolName} help cpp)", output);
+            Assert.Contains($"({HelpCommand.ToolName} help vhdl)", output);
+            Assert.Contains($"{HelpCommand.ToolName} help response-files", output);
             Assert.Contains($"{HelpCommand.ToolName} help [topic]", output);
             Assert.EndsWith(HelpCommand.Default.Footer, output.TrimEnd());
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that every line of the <c>--help</c> output fits an 80-column terminal.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithHelpFlag_KeepsEveryLineWithin80Columns()
+    {
+        // Arrange: capture stdout to inspect the help output
+        var originalOut = Console.Out;
+        using var writer = new StringWriter();
+
+        try
+        {
+            Console.SetOut(writer);
+
+            // Act
+            var exitCode = Program.Main(["--help"]);
+
+            // Assert: no line, including the banner, is wider than 80 columns
+            Assert.Equal(0, exitCode);
+            var lines = writer.ToString().ReplaceLineEndings("\n").Split('\n');
+            Assert.All(lines, line => Assert.True(line.Length <= 80, $"Line is {line.Length} columns: '{line}'"));
         }
         finally
         {

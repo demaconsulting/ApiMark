@@ -104,6 +104,10 @@ including "Usage:" and "Options:" sections and the `apimark help [topic]` usage 
 pointer to the help command, and returns exit code zero. This scenario is tested by
 `Program_Main_WithHelpFlag_PrintsHelpAndExitsZero`.
 
+**Help fits an 80-column terminal**: Verifies that no line of the `--help` output, including the
+banner, is wider than 80 columns. This scenario is tested by
+`Program_Main_WithHelpFlag_KeepsEveryLineWithin80Columns`.
+
 **Help verb prints the help index**: Verifies that `Program.Main` invoked with `help`, which is not
 an option or a language, exits with code 0, prints the help topic index, and prints no banner,
 confirming that the help command is answered before the options are parsed. This scenario is

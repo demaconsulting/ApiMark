@@ -216,8 +216,8 @@ internal static partial class Validation
     }
 
     /// <summary>
-    ///     Checks that <c>--help</c> prints the usage, the common options, and the options of every
-    ///     language subcommand, and exits with code 0.
+    ///     Checks that <c>--help</c> prints the usage, the global options, and every language
+    ///     subcommand with a pointer to its help topic, and exits with code 0.
     /// </summary>
     /// <returns><see langword="null"/> on success; otherwise the failure message.</returns>
     private static string? HelpDisplayTest()
@@ -228,12 +228,13 @@ internal static partial class Validation
                ?? CheckContains(
                    "help output",
                    run.Log,
-                   "Usage: apimark [options] [language [language-options]]",
+                   "Usage: apimark [OPTIONS] [LANGUAGE [LANGUAGE-OPTIONS]]",
                    "Options:",
                    "--validate",
-                   "dotnet options:",
-                   "cpp options:",
-                   "vhdl options:");
+                   "--output DIR",
+                   "apimark help dotnet",
+                   "apimark help cpp",
+                   "apimark help vhdl");
     }
 
     /// <summary>
