@@ -626,10 +626,14 @@ jobs:
           dotnet sonarmark
           --validate
           --results artifacts/sonarmark-self-validation.trx
+      # Findings in build outputs (source-generator code under obj/ and anything under bin/) are not
+      # authored code, so they are excluded from the report.
       - name: Generate CodeQL Quality Report with SarifMark
         run: >
           dotnet sarifmark
           --sarif artifacts/csharp.sarif
+          --exclude "**/obj/**"
+          --exclude "**/bin/**"
           --report docs/code_quality/generated/codeql-quality.md
           --heading "ApiMark CodeQL Analysis"
           --depth 1
