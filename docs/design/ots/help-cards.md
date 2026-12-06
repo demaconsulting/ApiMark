@@ -33,8 +33,8 @@ when the first argument is `help`. No HelpCards type appears in any public signa
 The tool project references the package directly, because only a project with its own package
 reference embeds cards; the test project receives the test helpers through its project
 reference to the tool. The `ApiMark.MSBuild` package publishes the tool with its dependencies,
-so the HelpCards assembly travels with the bundled tool. The package is a pre-release, so its
-exact version is pinned in the project file; upgrading it requires re-running the help tests
+so the HelpCards assembly travels with the bundled tool. The package version is pinned
+exactly in the project file; upgrading it requires re-running the help tests
 and a review of this design.
 
 The consuming unit is `ApiMarkTool-Cli-HelpCommand`.
