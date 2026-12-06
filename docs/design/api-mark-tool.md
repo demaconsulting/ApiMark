@@ -92,7 +92,8 @@ assembly.
 
 - *Type*: CLI.
 - *Role*: Provider — users, CI pipelines, and AI agents run `apimark help` from the shell.
-- *Contract*: `apimark help` prints the topic index and `apimark help <topic>` prints a topic
+- *Contract*: `apimark help` prints the topic index (the "Help topics" heading and one row of topic id and
+  description per root topic) and `apimark help <topic>` prints a topic
   card with its examples; HelpCards adds `--example`, `--search`, and `--json`. Returns exit
   code 0 for success, 2 for a wrong help argument or an unknown topic, and 70 for a defective
   card catalog.
