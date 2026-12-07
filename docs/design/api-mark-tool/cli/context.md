@@ -19,7 +19,7 @@ argument array.
 **Properties** (all `private init`; set during construction):
 
 | Property | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
+| :------- | :--- | :------ | :---------- |
 | `Version` | `bool` | `false` | `--version` / `-v` flag |
 | `Help` | `bool` | `false` | `--help` / `-?` / `-h` flag |
 | `Silent` | `bool` | `false` | `--silent` flag |
