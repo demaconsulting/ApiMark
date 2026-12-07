@@ -109,7 +109,8 @@ banner, is wider than 80 columns. This scenario is tested by
 `Program_Main_WithHelpFlag_KeepsEveryLineWithin80Columns`.
 
 **Help verb prints the help index**: Verifies that `Program.Main` invoked with `help`, which is not
-an option or a language, exits with code 0, prints the help topic index, and prints no banner,
+an option or a language, exits with code 0, prints the `Help topics (apimark help <topic>):` heading
+with a row (topic id, two or more spaces, description) for every root topic, and prints no banner,
 confirming that the help command is answered before the options are parsed. This scenario is
 tested by `Program_Main_WithHelpVerb_PrintsHelpIndex`.
 

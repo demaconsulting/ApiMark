@@ -107,7 +107,8 @@ like `dotnet`. This scenario is tested at the Program unit level by
 `Program_Main_Vhdl_*` tests; see the *ApiMarkTool Program* section for the complete list.
 
 **Help command lists the topics**: Invokes the compiled tool with `help` as the sole argument and
-asserts that the exit code is 0, that the output lists every topic with its command, and that no
+asserts that the exit code is 0, that the output has the `Help topics (apimark help <topic>):`
+heading followed by a row (topic id, two or more spaces, description) for every topic, and that no
 banner is printed. This scenario is tested by `ApiMarkTool_HelpTopics_HelpVerb_ListsTopics`.
 
 **Unknown help topic returns the usage-error exit code**: Invokes the compiled tool with

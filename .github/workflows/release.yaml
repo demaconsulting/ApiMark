@@ -61,6 +61,7 @@ jobs:
           artifacts: artifacts/*
           bodyFile: artifacts/build_notes.md
           generateReleaseNotes: false
+          prerelease: ${{ contains(inputs.version, '-') }}
 
   # Publishes the NuGet package using Trusted Publishing. This is the only job
   # granted id-token: write, and the only third-party action it runs is the

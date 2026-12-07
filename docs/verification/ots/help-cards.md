@@ -13,7 +13,8 @@ DemaConsulting.HelpCards OTS requirements.
 ### Test Scenarios
 
 **HelpCards answers the help command**: The help verb is answered from the embedded cards,
-in-process and by the built tool. This scenario is tested by
+in-process and by the built tool, with the topic heading and a row for every root topic. This
+scenario is tested by
 `HelpCommand_TryRun_HelpVerb_PrintsTopicIndexAndReturnsZero` and
 `ApiMarkTool_HelpTopics_HelpVerb_ListsTopics`.
 

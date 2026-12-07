@@ -22,8 +22,9 @@ from the tool assembly.
 
 #### Test Scenarios
 
-**Help verb prints the topic index**: Verifies that `TryRun` with `["help"]` answers with exit
-code 0 and that the output lists the command of every root topic. This scenario is tested by
+**Help verb prints the topic index**: Verifies that `TryRun` with `["help"]` answers with exit code 0 and that the
+output has the `Help topics (apimark help <topic>):` heading followed by one row for every root topic, each row being
+the topic id, two or more spaces, and the description. This scenario is tested by
 `HelpCommand_TryRun_HelpVerb_PrintsTopicIndexAndReturnsZero`.
 
 **Shipped catalog passes validation**: Verifies that the catalog configuration from

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ApiMark.DotNet.Fixtures;
 using ApiMark.Tool;
 using ApiMark.Tool.Cli;
@@ -774,10 +775,14 @@ public class ProgramTests
             // Act: invoke Main with the help verb, which is not an option or a language
             var exitCode = Program.Main(["help"]);
 
-            // Assert: the topic index is printed without the banner, and the exit code is success
+            // Assert: the topic heading and a row for every root topic are printed without the banner, and the exit code is success
             var output = writer.ToString();
             Assert.Equal(0, exitCode);
-            Assert.Contains($"{HelpCommand.ToolName} help {HelpCommand.RootCardIds[0]}", output);
+            Assert.Matches($@"(?m)^Help topics \({Regex.Escape(HelpCommand.ToolName)} help <topic>\):", output);
+            foreach (var topic in HelpCommand.RootCardIds)
+            {
+                Assert.Matches($@"(?m)^[ \t]*{Regex.Escape(topic)}[ \t]{{2,}}\S", output);
+            }
             Assert.DoesNotContain("Copyright", output);
         }
         finally

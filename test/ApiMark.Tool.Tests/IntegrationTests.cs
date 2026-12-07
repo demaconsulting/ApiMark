@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ApiMark.Tool.Cli;
 using ApiMark.Tool.SelfTest;
 using DemaConsulting.HelpCards.Catalog;
@@ -42,11 +43,12 @@ public class IntegrationTests
             _dllPath,
             "help");
 
-        // Assert: every topic is listed with its command, without the banner
+        // Assert: the topic heading and a row for every topic are printed, without the banner
         Assert.Equal(0, exitCode);
+        Assert.Matches($@"(?m)^Help topics \({Regex.Escape(HelpCommand.ToolName)} help <topic>\):", output);
         foreach (var topic in HelpCommand.RootCardIds)
         {
-            Assert.Contains($"{HelpCommand.ToolName} help {topic}", output);
+            Assert.Matches($@"(?m)^[ \t]*{Regex.Escape(topic)}[ \t]{{2,}}\S", output);
         }
 
         Assert.DoesNotContain("Copyright", output);
