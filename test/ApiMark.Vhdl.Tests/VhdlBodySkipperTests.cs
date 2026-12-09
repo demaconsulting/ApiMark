@@ -11,6 +11,9 @@ namespace ApiMark.Vhdl.Tests;
 /// <summary>Unit tests for <see cref="VhdlBodySkipper"/>.</summary>
 public class VhdlBodySkipperTests
 {
+    /// <summary>Reads of <see cref="IToken.Type"/> allowed per input token by the bounded-read tests.</summary>
+    private const int TypeReadsPerToken = 16;
+
     /// <summary>Lexes a text with <see cref="VhdlLexer"/> and collapses its bodies.</summary>
     /// <param name="text">The VHDL text.</param>
     /// <returns>The collapse result.</returns>
@@ -633,6 +636,94 @@ public class VhdlBodySkipperTests
     }
 
     /// <summary>
+    ///     Validates that end clauses that do not match the open constructs are tolerated: a typed end closes the
+    ///     nearest matching construct and discards the constructs opened after it, a typed end with no matching
+    ///     construct is ignored, and a bare end closes the innermost construct. The body still ends at the
+    ///     unit's end clause, without errors.
+    /// </summary>
+    /// <param name="body">Statements of the architecture body, ending with the unit's end clause.</param>
+    [Theory]
+    [InlineData("process begin if c then null; end process; end architecture;")]
+    [InlineData("end process; end loop; end architecture;")]
+    [InlineData("process begin if c then null; end; end; end;")]
+    public void VhdlBodySkipper_Collapse_MismatchedNestedEnd_Tolerated(string body)
+    {
+        // Arrange
+        var text = "architecture a of e is begin " + body + " entity e2 is end;";
+
+        // Act
+        var result = AssertCollapsed(text, 2);
+
+        // Assert: the architecture body ends exactly at its own end clause
+        Assert.Equal("architecture a of e is [begin " + body + "] entity e2 is [end;]", Shape(text, result));
+    }
+
+    /// <summary>
+    ///     Validates that a body holding 100,000 <c>end</c> reserved words before one semicolon (or before the
+    ///     end of the file) is collapsed with a bounded number of reads of each token's type.
+    /// </summary>
+    /// <remarks>
+    ///     The tokens are wrapped so that every read of <see cref="IToken.Type"/> is counted against a budget
+    ///     of a fixed number of reads per token; a scan that revisits the tokens after every <c>end</c>
+    ///     exceeds the budget and fails quickly instead of running for minutes.
+    /// </remarks>
+    /// <param name="closed">Whether a semicolon follows the <c>end</c> words.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void VhdlBodySkipper_Collapse_ManyEndsBeforeSemicolon_ReadsEachTokenBoundedTimes(bool closed)
+    {
+        // Arrange
+        const int ends = 100_000;
+        var text = "architecture a of e is begin " + string.Join(" ", Enumerable.Repeat("end", ends)) +
+                   (closed ? " ; entity e2 is end;" : string.Empty);
+        var lexed = new VhdlLexer(new AntlrInputStream(text)).GetAllTokens();
+        var budget = new TypeReadBudget(TypeReadsPerToken * lexed.Count);
+        var tokens = lexed.Select(t => (IToken)new CountingToken(t, budget)).ToList();
+
+        // Act
+        var result = VhdlBodySkipper.Collapse(tokens);
+
+        // Assert
+        Assert.InRange(budget.Reads, 1, budget.Limit);
+        if (closed)
+        {
+            Assert.Empty(result.Errors);
+            Assert.Equal(2, BodyCount(result));
+        }
+        else
+        {
+            var error = Assert.Single(result.Errors);
+            Assert.Equal("line 1:0 design unit 'architecture a' is not closed before end of file", error);
+            Assert.Equal(1, BodyCount(result));
+        }
+    }
+
+    /// <summary>
+    ///     Validates that 100,000 open constructs followed by 100,000 typed end clauses that match none of them
+    ///     are collapsed into one body token, and that the unit end reports the construct still open.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ManyUnmatchedTypedEnds_ReportsOpenConstruct()
+    {
+        // Arrange
+        const int count = 100_000;
+        var text = "architecture a of e is begin " + string.Concat(Enumerable.Repeat("process ", count)) +
+                   string.Concat(Enumerable.Repeat("end loop; ", count)) + "end architecture;";
+        var column = text.LastIndexOf("end architecture", StringComparison.Ordinal);
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(
+            $"line 1:{column} 'end architecture' closes design unit 'architecture a' while 'process' opened at line 1 is still open",
+            error);
+        Assert.Equal(1, BodyCount(result));
+    }
+
+    /// <summary>
     ///     Validates that a <c>function</c> directly followed by another subprogram keyword does not open a
     ///     subprogram construct.
     /// </summary>
@@ -649,5 +740,69 @@ public class VhdlBodySkipperTests
         Assert.Equal(
             "architecture a of e is [function function f return t is begin end; begin end;]",
             Shape(text, result));
+    }
+
+    /// <summary>Shared counter of token type reads that fails once a limit is exceeded.</summary>
+    /// <param name="limit">The number of reads allowed.</param>
+    private sealed class TypeReadBudget(long limit)
+    {
+        /// <summary>Gets the number of reads allowed.</summary>
+        public long Limit { get; } = limit;
+
+        /// <summary>Gets the number of reads so far.</summary>
+        public long Reads { get; private set; }
+
+        /// <summary>Counts one read.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the read exceeds the limit.</exception>
+        public void Read()
+        {
+            if (++Reads > Limit)
+            {
+                throw new InvalidOperationException($"token types were read more than {Limit} times");
+            }
+        }
+    }
+
+    /// <summary>Token wrapper that counts the reads of its type.</summary>
+    /// <param name="inner">The wrapped token.</param>
+    /// <param name="budget">The shared read counter.</param>
+    private sealed class CountingToken(IToken inner, TypeReadBudget budget) : IToken
+    {
+        /// <inheritdoc/>
+        public string Text => inner.Text;
+
+        /// <inheritdoc/>
+        public int Type
+        {
+            get
+            {
+                budget.Read();
+                return inner.Type;
+            }
+        }
+
+        /// <inheritdoc/>
+        public int Line => inner.Line;
+
+        /// <inheritdoc/>
+        public int Column => inner.Column;
+
+        /// <inheritdoc/>
+        public int Channel => inner.Channel;
+
+        /// <inheritdoc/>
+        public int TokenIndex => inner.TokenIndex;
+
+        /// <inheritdoc/>
+        public int StartIndex => inner.StartIndex;
+
+        /// <inheritdoc/>
+        public int StopIndex => inner.StopIndex;
+
+        /// <inheritdoc/>
+        public ITokenSource TokenSource => inner.TokenSource;
+
+        /// <inheritdoc/>
+        public ICharStream InputStream => inner.InputStream;
     }
 }

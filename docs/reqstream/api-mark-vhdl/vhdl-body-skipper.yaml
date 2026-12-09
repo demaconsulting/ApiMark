@@ -30,6 +30,8 @@ sections:
               - VhdlBodySkipper_Collapse_MultipleUnits_EachCollapsed
               - VhdlBodySkipper_Collapse_KeywordsInsideParentheses_DoNotOpenScopes
               - VhdlBodySkipper_Collapse_SubprogramKeywordWithoutSpecification_DoesNotOpenScope
+              - VhdlBodySkipper_Collapse_MismatchedNestedEnd_Tolerated
+              - VhdlBodySkipper_Collapse_ManyEndsBeforeSemicolon_ReadsEachTokenBoundedTimes
           - id: ApiMarkVhdl-VhdlBodySkipper-KeepDeclarations
             title: VhdlBodySkipper shall pass design-unit headers, entity generic and port clauses, context clauses, package declarations, and package instantiations through unchanged.
             justification: |
@@ -42,12 +44,15 @@ sections:
           - id: ApiMarkVhdl-VhdlBodySkipper-ReportUnclosedBodies
             title: VhdlBodySkipper shall report an error with its line and column when a design unit is not closed before the end of the file, or when the end clause of a design unit arrives while a nested construct is still open.
             justification: |
-              A truncated or mis-nested body means the file is not valid VHDL and the end of
-              the body cannot be trusted; reporting the error prevents declarations after it
-              from being silently lost.
+              A truncated body, or a design-unit end clause that arrives while a construct is
+              still open, means the file is not valid VHDL and the end of the body cannot be
+              trusted; reporting the error prevents declarations after it from being silently
+              lost. Other mismatched end clauses inside a body are not reported, because
+              statements are not validated and they do not move the end of the body.
             tests:
               - VhdlBodySkipper_Collapse_UnclosedArchitecture_ReportsErrorWithLine
               - VhdlBodySkipper_Collapse_UnitEndWithOpenConstruct_ReportsError
+              - VhdlBodySkipper_Collapse_ManyUnmatchedTypedEnds_ReportsOpenConstruct
           - id: ApiMarkVhdl-VhdlBodySkipper-ReportInvalidCharacters
             title: VhdlBodySkipper shall report an error with its line and column for every character that is not valid VHDL, anywhere in the file.
             justification: |

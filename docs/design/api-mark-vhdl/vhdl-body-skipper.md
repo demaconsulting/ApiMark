@@ -48,7 +48,10 @@ the next input index to copy.
 Each body scan keeps a stack of `OpenConstruct(Kind, Line)` entries, where `Kind` is
 one of `If`, `Case`, `Loop`, `Process`, `Block`, `Generate`, `Record`, `Units`,
 `Protected`, `Component`, `Subprogram`, `Package`, or `ForConfiguration`, and an `If`
-or `Case` entry can be marked `IsGenerate`.
+or `Case` entry can be marked `IsGenerate`. The stack (`ConstructStack`) also counts
+its entries per match class: `Generate` for any generate entry (a `Generate` entry or
+an `If` or `Case` entry marked `IsGenerate`), otherwise the entry's `Kind`. A typed
+`end` closes the nearest entry of one match class.
 
 ### Key Methods
 
@@ -115,16 +118,23 @@ and similar parenthesized text do not open scopes.
   - typed `end if` / `end case` pop to the nearest non-generate `If` / `Case`;
     `end generate` pops to the nearest generate entry; `end loop`, `process`,
     `block`, `record`, `units`, `protected`, `component`, `function`, `procedure`,
-    and `for` pop to the nearest entry of that kind; a typed end with no matching
-    entry is ignored (this covers the VHDL-2008 `end for;` of a configuration
-    specification in an architecture);
+    and `for` pop to the nearest entry of that kind; popping to an entry also
+    discards every entry opened after it (for example an `if` left open inside a
+    process closed by `end process`); a typed end with no matching entry is ignored
+    (this covers the VHDL-2008 `end for;` of a configuration specification in an
+    architecture);
   - `end package` pops a nested package when one is open, otherwise it ends the unit;
   - `end architecture`, `end entity`, `end configuration`, `end context`, and an
     unmatched `end package` end the unit, with an error when constructs are still
     open;
   - a bare `end;` or `end name;` is ignored when a generate entry is on top (it ends a
     VHDL-2008 generate alternative or body), ends the unit when the stack is empty,
-    and otherwise pops the top entry.
+    and otherwise pops the top entry, whatever construct it is.
+
+  These rules only locate the end of the body. Statement-level validation of bodies is
+  out of scope, so an end clause that does not match the constructs it closes is not
+  reported; the only structural errors of a body are errors 3 and 4 under Error
+  Handling.
 - *Collapse* (`CollapseBody`): copy the tokens before the body and append one body
   token spanning the body.
 
@@ -132,9 +142,14 @@ and similar parenthesized text do not open scopes.
 started from different tokens from overlapping (the header-name scan is bounded by the
 length of the name, subprogram scans stop at the next subprogram keyword or `end`,
 generate scans stop at the previous `generate`, and end-clause scans jump past their
-semicolon). Each default-channel token is therefore visited by a bounded number of
-scans, and `Collapse` is linear in the number of tokens apart from the work on the
-stack of open constructs, which is bounded by the nesting of the body.
+semicolon, or end the body scan when there is none, so the `end` words before a
+semicolon are never scanned again). Each default-channel token is therefore visited by a
+bounded number of scans. The stack of open constructs answers "is an entry of this
+match class open?" from its per-class counts in constant time, so an end clause that
+matches no entry costs nothing, and popping to a matching entry visits only the
+entries it removes. Each entry is pushed once and removed at most once, so `Collapse`
+is linear in the number of tokens however deeply a body nests and however many end
+clauses match nothing.
 
 ### Error Handling
 

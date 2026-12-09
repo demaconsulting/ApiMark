@@ -186,7 +186,10 @@ N/A - not a safety-classified software item.
   package declarations are parsed and errors in their declaration structure are
   reported; type and value texts are matched as verbatim token runs and are checked
   only for valid characters and balanced parentheses.
-  Design-unit bodies are checked only for structure (matching `end` clauses).
+  Design-unit bodies are only scanned for their end: `end` clauses are matched
+  tolerantly, and the only body errors reported are a unit that is not closed
+  before the end of the file and a unit end clause that arrives while a construct
+  is still open.
   Invalid characters and unterminated block comments are reported anywhere in the
   file; statement-level errors inside bodies are not reported.
 - Nesting limits: parentheses nested more than 256 levels outside design-unit

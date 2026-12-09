@@ -8,7 +8,8 @@ Each test lexes a short VHDL string with the real `VhdlLexer` and passes all tok
 input contract is exactly the lexer's output (types, channels, and source indexes); the lexer has its
 own unit tests. The tests assert on the number of body tokens, on a compact rendering of the
 default-channel output (each body shown as its source text in brackets), on the source range of the
-body tokens, and on the error messages.
+body tokens, and on the error messages. One test wraps the lexed tokens in a counting `IToken` to bound
+how often the skipper reads token types.
 
 ### Test Environment
 
@@ -29,6 +30,12 @@ configuration are required.
   inside a collapsed body is not limited.
 - Malformed headers and subprogram keywords that the skipper does not recognize are passed through or
   ignored without errors and without changing how valid VHDL is collapsed.
+- End clauses that do not match the open constructs are tolerated without errors: a typed `end` closes
+  the nearest matching construct and discards the constructs opened after it, a typed `end` with no
+  matching construct is ignored, and a bare `end` closes the innermost construct.
+- Pathological bodies (100,000 `end` words before one semicolon or before the end of the file, and
+  100,000 open constructs followed by 100,000 unmatched typed ends) are collapsed with the same results
+  as small ones, reading each token's type a bounded number of times.
 
 ### Test Scenarios
 
@@ -141,3 +148,20 @@ skipper error is reported, and the tokens are passed through for the parser to r
 `function` does not open a subprogram construct, so the architecture still collapses into one body
 token without errors. Tested by
 `VhdlBodySkipper_Collapse_SubprogramKeywordWithoutSpecification_DoesNotOpenScope`.
+
+**Mismatched end clauses tolerated**: Verifies, for an `end process` while an `if` inside the process is
+still open, for `end process;` and `end loop;` with no open process or loop, and for bare `end;` clauses
+closing an `if` and a process, that the architecture still collapses into one body token ending at its
+own end clause and the following entity is collapsed separately, without errors. Tested by
+`VhdlBodySkipper_Collapse_MismatchedNestedEnd_Tolerated`.
+
+**Many end words before a semicolon**: Verifies that a body with 100,000 `end` words before one
+semicolon is collapsed without errors, and that the same body with no semicolon is reported as not
+closed, while the type of the tokens is read at most 16 times per input token in total (the tokens are
+wrapped to count the reads, and a budget overrun fails the test at once). Tested by
+`VhdlBodySkipper_Collapse_ManyEndsBeforeSemicolon_ReadsEachTokenBoundedTimes`.
+
+**Many unmatched typed ends**: Verifies that 100,000 open processes followed by 100,000 `end loop;`
+clauses, which match none of them, collapse into one body token and that the final `end architecture`
+reports the process that is still open, with its exact column. Tested by
+`VhdlBodySkipper_Collapse_ManyUnmatchedTypedEnds_ReportsOpenConstruct`.

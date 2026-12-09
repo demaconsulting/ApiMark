@@ -18,11 +18,16 @@ clauses, generic packages with a generic map, package and subprogram instantiati
 lists, extended identifiers, and bit-string literals with a length or sign. Only constant generics are
 listed in the generics table.
 
-The bodies of entities, architectures, package bodies, configurations, and contexts are only checked
-for structure: every construct must be closed by its matching `end` and every character must be valid
-VHDL. Statements inside a body are not syntax-checked, so a statement error that a simulator would
-report does not stop ApiMark from documenting the file. Declarations local to a body, such as a package
-declared inside a package body, are not documented.
+The bodies of entities, architectures, package bodies, configurations, and contexts are only scanned to
+find where each one ends, and every character in them must be valid VHDL. ApiMark follows the `end`
+clauses of the constructs nested in a body without checking that they match: a typed `end` (such as
+`end process`) closes the nearest open construct of that kind together with any construct opened inside
+it, and is ignored when none is open; a bare `end;` closes the innermost open construct. The only body
+structure errors reported are a design unit that is not closed before the end of the file and a design
+unit `end` (such as `end architecture`) that arrives while a construct is still open. Statements inside a
+body are not syntax-checked, so a statement error that a simulator would report does not stop ApiMark
+from documenting the file. Declarations local to a body, such as a package declared inside a package
+body, are not documented.
 
 A file with a syntax error in the structure of a part that ApiMark reads (a design-unit header, an entity
 generic or port clause, or a package declaration), an invalid character, a block comment that is not

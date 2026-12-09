@@ -31,9 +31,11 @@ internal sealed record VhdlBodySkipResult(IList<IToken> Tokens, IReadOnlyList<st
 ///         are the largest and most ambiguous part of VHDL, so instead of parsing them this class finds where
 ///         each body ends by matching its <c>end</c> clauses with a stack of the constructs that an
 ///         <c>end</c> can close (if, case, loop, process, block, generate, record, physical units, protected
-///         types, components, subprogram bodies, nested packages and block configurations). The declaration
-///         parser (<c>VhdlDeclParser.g4</c>) then only has to describe design-unit headers, entity generic and
-///         port clauses, and package declarations.
+///         types, components, subprogram bodies, nested packages and block configurations). The matching
+///         only locates the end of the body and is tolerant: a typed <c>end</c> closes the nearest matching
+///         construct (discarding the constructs opened after it) and is ignored when none is open, and a bare
+///         <c>end</c> closes the innermost construct. The declaration parser (<c>VhdlDeclParser.g4</c>) then
+///         only has to describe design-unit headers, entity generic and port clauses, and package declarations.
 ///     </para>
 ///     <para>
 ///         Entity headers (the generic and port clauses) and package declarations are passed through
@@ -48,7 +50,9 @@ internal sealed record VhdlBodySkipResult(IList<IToken> Tokens, IReadOnlyList<st
 ///         nested deeper than <see cref="MaxParenthesisDepth"/> in the tokens passed to the parser (a guard for
 ///         the recursive parser rule that matches parenthesized text). <c>VhdlAstParser</c> does not run the
 ///         parser when this class reports an error. The forward
-///         and backward scans visit each token a bounded number of times. Stateless and thread-safe.
+///         and backward scans visit each token a bounded number of times, and the stack of open constructs
+///         visits each entry a bounded number of times, so the work is linear in the number of tokens.
+///         Stateless and thread-safe.
 ///     </para>
 /// </remarks>
 internal static class VhdlBodySkipper
@@ -162,10 +166,94 @@ internal static class VhdlBodySkipper
         ///     <see cref="ConstructKind.Case"/> entry is a generate statement rather than a sequential
         ///     statement.
         /// </summary>
+        /// <remarks>
+        ///     Set only through <see cref="ConstructStack.MarkTopGenerate"/>, which keeps the stack's
+        ///     per-class counts up to date.
+        /// </remarks>
         public bool IsGenerate { get; set; }
 
         /// <summary>Gets a value indicating whether the construct is any kind of generate statement.</summary>
         public bool IsAnyGenerate => IsGenerate || Kind == ConstructKind.Generate;
+
+        /// <summary>
+        ///     Gets the class of end clause that closes the construct: <see cref="ConstructKind.Generate"/>
+        ///     for any generate statement (closed by <c>end generate</c>), otherwise <see cref="Kind"/>.
+        /// </summary>
+        public ConstructKind MatchClass => IsAnyGenerate ? ConstructKind.Generate : Kind;
+    }
+
+    /// <summary>
+    ///     The stack of open constructs of one body scan, with a count of its entries in each match class.
+    /// </summary>
+    /// <remarks>
+    ///     A typed end clause closes the nearest entry of one match class (<see cref="OpenConstruct.MatchClass"/>)
+    ///     and every entry above it. The counts let <see cref="PopTo"/> and <see cref="Contains"/> answer in
+    ///     constant time when no entry matches, and when one does, the search visits only the entries it
+    ///     removes. Each entry is therefore visited a bounded number of times however deeply a body nests and
+    ///     however many end clauses match nothing, which keeps the skipper linear in the number of tokens.
+    /// </remarks>
+    private sealed class ConstructStack
+    {
+        /// <summary>The open constructs, innermost last.</summary>
+        private readonly List<OpenConstruct> _entries = [];
+
+        /// <summary>Number of entries in each match class, indexed by <see cref="ConstructKind"/>.</summary>
+        private readonly int[] _counts = new int[Enum.GetValues<ConstructKind>().Length];
+
+        /// <summary>Gets the innermost open construct, or <see langword="null"/> when none is open.</summary>
+        public OpenConstruct? Top => _entries.Count > 0 ? _entries[^1] : null;
+
+        /// <summary>Opens a construct.</summary>
+        /// <param name="construct">The construct.</param>
+        public void Push(OpenConstruct construct)
+        {
+            _entries.Add(construct);
+            _counts[(int)construct.MatchClass]++;
+        }
+
+        /// <summary>Marks the innermost construct (an if or case entry) as a generate statement.</summary>
+        public void MarkTopGenerate()
+        {
+            var top = _entries[^1];
+            _counts[(int)top.MatchClass]--;
+            top.IsGenerate = true;
+            _counts[(int)top.MatchClass]++;
+        }
+
+        /// <summary>Gets a value indicating whether an entry of the match class is open.</summary>
+        /// <param name="matchClass">The match class.</param>
+        /// <returns><see langword="true"/> when at least one entry of the class is open.</returns>
+        public bool Contains(ConstructKind matchClass) => _counts[(int)matchClass] > 0;
+
+        /// <summary>
+        ///     Removes the nearest entry of the match class, together with everything opened after it; does
+        ///     nothing when no entry of the class is open.
+        /// </summary>
+        /// <param name="matchClass">The match class of the construct being closed.</param>
+        public void PopTo(ConstructKind matchClass)
+        {
+            if (!Contains(matchClass))
+            {
+                return;
+            }
+
+            ConstructKind removed;
+            do
+            {
+                removed = PopTop().MatchClass;
+            }
+            while (removed != matchClass);
+        }
+
+        /// <summary>Removes the innermost entry.</summary>
+        /// <returns>The removed entry.</returns>
+        public OpenConstruct PopTop()
+        {
+            var top = _entries[^1];
+            _entries.RemoveAt(_entries.Count - 1);
+            _counts[(int)top.MatchClass]--;
+            return top;
+        }
     }
 
     /// <summary>
@@ -443,7 +531,7 @@ internal static class VhdlBodySkipper
         /// </returns>
         private int SkipBody(IToken header, int start, string unit, BodyMode mode)
         {
-            var stack = new List<OpenConstruct>();
+            var stack = new ConstructStack();
             var depth = 0;
             var p = start;
             while (p < _code.Count)
@@ -484,8 +572,9 @@ internal static class VhdlBodySkipper
                 p++;
             }
 
-            var innermost = stack.Count > 0
-                ? $" ('{Describe(stack[^1].Kind)}' opened at line {stack[^1].Line} is still open)"
+            var open = stack.Top;
+            var innermost = open is not null
+                ? $" ('{Describe(open.Kind)}' opened at line {open.Line} is still open)"
                 : string.Empty;
             Errors.Add(
                 $"line {header.Line}:{header.Column} design unit '{unit}' is not closed before end of file{innermost}");
@@ -499,7 +588,7 @@ internal static class VhdlBodySkipper
         /// <param name="p">Position of the token (outside parentheses).</param>
         /// <param name="start">Position of the first body token (the backward-scan limit).</param>
         /// <param name="mode">How the body is scanned.</param>
-        private void OpenConstructAt(List<OpenConstruct> stack, int p, int start, BodyMode mode)
+        private void OpenConstructAt(ConstructStack stack, int p, int start, BodyMode mode)
         {
             var type = TypeAt(p);
             var previous = p > start ? TypeAt(p - 1) : TokenConstants.InvalidType;
@@ -529,7 +618,7 @@ internal static class VhdlBodySkipper
 
             if (kind.HasValue)
             {
-                stack.Add(new OpenConstruct(kind.Value, line));
+                stack.Push(new OpenConstruct(kind.Value, line));
             }
             else if (type == VhdlLexer.GENERATE)
             {
@@ -545,7 +634,7 @@ internal static class VhdlBodySkipper
         /// <param name="p">Position of the reserved word <c>generate</c>.</param>
         /// <param name="start">Position of the first body token (the backward-scan limit).</param>
         /// <param name="line">Line of the reserved word <c>generate</c>.</param>
-        private void OpenGenerate(List<OpenConstruct> stack, int p, int start, int line)
+        private void OpenGenerate(ConstructStack stack, int p, int start, int line)
         {
             // Find the reserved word that introduced this generate, skipping parenthesized conditions. A
             // semicolon, begin or generate cannot appear inside a generate condition, so they end the search
@@ -577,10 +666,9 @@ internal static class VhdlBodySkipper
                 }
 
                 if (type is VhdlLexer.IF or VhdlLexer.ELSIF or VhdlLexer.ELSE or VhdlLexer.CASE
-                    && stack.Count > 0
-                    && stack[^1].Kind is ConstructKind.If or ConstructKind.Case)
+                    && stack.Top?.Kind is ConstructKind.If or ConstructKind.Case)
                 {
-                    stack[^1].IsGenerate = true;
+                    stack.MarkTopGenerate();
                     return;
                 }
 
@@ -590,37 +678,39 @@ internal static class VhdlBodySkipper
                 }
             }
 
-            stack.Add(new OpenConstruct(ConstructKind.Generate, line));
+            stack.Push(new OpenConstruct(ConstructKind.Generate, line));
         }
 
         /// <summary>
         ///     Applies an <c>end</c> clause to the stack of open constructs.
         /// </summary>
         /// <remarks>
-        ///     A typed end (<c>end process</c>, <c>end generate</c>, ...) closes the nearest matching construct
-        ///     and is ignored when there is none, which covers the VHDL-2008 <c>end for;</c> of a configuration
-        ///     specification in an architecture. A bare end (<c>end;</c> or <c>end name;</c>) is ignored when a
-        ///     generate is on top (it ends a VHDL-2008 generate alternative), closes the unit when the stack is
-        ///     empty, and otherwise closes the construct on top.
+        ///     A typed end (<c>end process</c>, <c>end generate</c>, ...) closes the nearest matching construct,
+        ///     discarding the constructs opened after it, and is ignored when there is none, which covers the
+        ///     VHDL-2008 <c>end for;</c> of a configuration specification in an architecture. A bare end
+        ///     (<c>end;</c> or <c>end name;</c>) is ignored when a generate is on top (it ends a VHDL-2008
+        ///     generate alternative), closes the unit when the stack is empty, and otherwise closes the
+        ///     construct on top. Statements are not validated: these rules only locate the end of the body,
+        ///     so an end clause that does not match the constructs it closes is not reported.
         /// </remarks>
         /// <param name="stack">The open constructs.</param>
         /// <param name="p">Position of the reserved word <c>end</c>.</param>
         /// <param name="unit">The unit kind and name for messages.</param>
         /// <returns><see langword="true"/> when the clause closes the design unit.</returns>
-        private bool ApplyEnd(List<OpenConstruct> stack, int p, string unit)
+        private bool ApplyEnd(ConstructStack stack, int p, string unit)
         {
             var closerPosition = TypeAt(p + 1) == VhdlLexer.POSTPONED ? p + 2 : p + 1;
             var closer = TypeAt(closerPosition);
             switch (closer)
             {
                 case VhdlLexer.IF:
-                    PopTo(stack, c => c.Kind == ConstructKind.If && !c.IsGenerate);
+                    stack.PopTo(ConstructKind.If);
                     return false;
                 case VhdlLexer.CASE:
-                    PopTo(stack, c => c.Kind == ConstructKind.Case && !c.IsGenerate);
+                    stack.PopTo(ConstructKind.Case);
                     return false;
                 case VhdlLexer.GENERATE:
-                    PopTo(stack, c => c.IsAnyGenerate);
+                    stack.PopTo(ConstructKind.Generate);
                     return false;
                 case VhdlLexer.LOOP:
                 case VhdlLexer.PROCESS:
@@ -632,11 +722,10 @@ internal static class VhdlBodySkipper
                 case VhdlLexer.FUNCTION:
                 case VhdlLexer.PROCEDURE:
                 case VhdlLexer.FOR:
-                    var kind = KindClosedBy(closer);
-                    PopTo(stack, c => c.Kind == kind);
+                    stack.PopTo(KindClosedBy(closer));
                     return false;
-                case VhdlLexer.PACKAGE when stack.Exists(c => c.Kind == ConstructKind.Package):
-                    PopTo(stack, c => c.Kind == ConstructKind.Package);
+                case VhdlLexer.PACKAGE when stack.Contains(ConstructKind.Package):
+                    stack.PopTo(ConstructKind.Package);
                     return false;
                 case VhdlLexer.PACKAGE:
                 case VhdlLexer.ARCHITECTURE:
@@ -646,14 +735,15 @@ internal static class VhdlBodySkipper
                     ReportOpenConstructs(stack, p, closer, unit);
                     return true;
                 default:
-                    if (stack.Count == 0)
+                    var top = stack.Top;
+                    if (top is null)
                     {
                         return true;
                     }
 
-                    if (!stack[^1].IsAnyGenerate)
+                    if (!top.IsAnyGenerate)
                     {
-                        stack.RemoveAt(stack.Count - 1);
+                        stack.PopTop();
                     }
 
                     return false;
@@ -667,15 +757,15 @@ internal static class VhdlBodySkipper
         /// <param name="p">Position of the reserved word <c>end</c>.</param>
         /// <param name="closer">Token type of the word after <c>end</c>.</param>
         /// <param name="unit">The unit kind and name for messages.</param>
-        private void ReportOpenConstructs(List<OpenConstruct> stack, int p, int closer, string unit)
+        private void ReportOpenConstructs(ConstructStack stack, int p, int closer, string unit)
         {
-            if (stack.Count == 0)
+            var innermost = stack.Top;
+            if (innermost is null)
             {
                 return;
             }
 
             var token = _code[p];
-            var innermost = stack[^1];
             var closerText = VhdlLexer.DefaultVocabulary.GetLiteralName(closer)?.Trim('\'') ?? "?";
             Errors.Add(
                 $"line {token.Line}:{token.Column} 'end {closerText}' closes design unit '{unit}' while " +
@@ -782,6 +872,11 @@ internal static class VhdlBodySkipper
         /// <summary>
         ///     Finds the semicolon that ends an end clause.
         /// </summary>
+        /// <remarks>
+        ///     The search never covers a token twice: <see cref="SkipBody"/> resumes after the semicolon
+        ///     returned (so the <c>end</c> words and other tokens before it are not scanned again) and stops
+        ///     scanning when no semicolon is found.
+        /// </remarks>
         /// <param name="p">Position of the reserved word <c>end</c>.</param>
         /// <returns>The position of the semicolon, or <c>-1</c> at the end of the file.</returns>
         private int FindSemicolon(int p)
@@ -837,20 +932,6 @@ internal static class VhdlBodySkipper
         /// <returns><see langword="true"/> for an identifier.</returns>
         private bool IsName(int p) =>
             TypeAt(p) is VhdlLexer.IDENTIFIER or VhdlLexer.EXTENDED_IDENTIFIER;
-
-        /// <summary>
-        ///     Removes the nearest construct that matches, together with everything opened after it.
-        /// </summary>
-        /// <param name="stack">The open constructs.</param>
-        /// <param name="match">Selects the construct being closed.</param>
-        private static void PopTo(List<OpenConstruct> stack, Predicate<OpenConstruct> match)
-        {
-            var index = stack.FindLastIndex(match);
-            if (index >= 0)
-            {
-                stack.RemoveRange(index, stack.Count - index);
-            }
-        }
 
         /// <summary>Maps the reserved word of a typed end clause to the construct it closes.</summary>
         /// <param name="closer">Token type of the word after <c>end</c>.</param>
