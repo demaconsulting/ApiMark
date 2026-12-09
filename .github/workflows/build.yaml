@@ -172,8 +172,12 @@ jobs:
       # This section builds and tests the project.
       # Downstream projects: Add any additional build or test steps here.
       - name: Restore Dependencies
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet restore
+          --property:Version="$VERSION"
       - name: Start Sonar Scanner
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -309,8 +313,12 @@ jobs:
         run: >
           dotnet tool restore
       - name: Restore Dependencies
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet restore
+          --property:Version="$VERSION"
 
       # === BUILD AND ANALYZE ===
       # This section builds the project and performs CodeQL analysis.
