@@ -19,22 +19,24 @@ NuGet restore uses the network, but that is done by `dotnet`, not by ApiMark.)
 
 ApiMark starts a process in only these cases, always with an argument list (never through a shell):
 
-- **`clang`** (`apimark cpp` only): parses the C++ headers you name. The executable is resolved from `--clang-path`,
-  `APIMARK_CLANG_PATH`, `PATH`, `xcrun`, or the Visual Studio and LLVM install locations (see *C++ Documentation*).
-- **`xcrun -find clang`** (`apimark cpp` on macOS, during clang discovery): checks that the Xcode command-line tools
-  provide a clang.
-- **`vswhere.exe`** (`apimark cpp` on Windows, during clang discovery): finds a Visual Studio installation that
-  includes LLVM clang.
+- **`clang`** (`apimark cpp`, and `apimark --validate` when clang is found): parses the C++ headers you name, or the
+  built-in C++ self-test headers. The executable is resolved from `--clang-path`, `APIMARK_CLANG_PATH`, `PATH`,
+  `xcrun`, or the Visual Studio and LLVM install locations (see *C++ Documentation*).
+- **`xcrun -find clang`** (`apimark cpp` and `apimark --validate` on macOS, during clang discovery): checks that the
+  Xcode command-line tools provide a clang.
+- **`vswhere.exe`** (`apimark cpp` and `apimark --validate` on Windows, during clang discovery): finds a Visual Studio
+  installation that includes LLVM clang.
 - **`dotnet`** (MSBuild package only): runs the bundled `ApiMark.Tool.dll` as a child process of the build (see
   *Installation*).
 
 No process is started for `apimark dotnet` or `apimark vhdl`, or for the built-in `help`, `--version`, and `--help`
-commands. The clang invocation is `clang -Xclang -ast-dump=json -fparse-all-comments -fsyntax-only -x c++
--std=<standard>`, followed by `-I` and `-isystem` include paths, `-D` definitions from `--defines`, and the header
-files. `-fsyntax-only` parses and type-checks the headers and prints their syntax tree; it does not generate, link, or
-run any code. Clang still reads every file that your headers `#include` and evaluates templates and `constexpr` code
-at compile time, exactly as it would when compiling them. The tool does not pass any other user-supplied compiler
-arguments to clang.
+commands. `apimark --validate` runs its self-tests in the tool process and starts the clang processes above only for the
+two C++ self-tests, which are skipped when clang cannot be found. The clang invocation is
+`clang -Xclang -ast-dump=json -fparse-all-comments -fsyntax-only -x c++ -std=<standard>`, followed by `-I` and
+`-isystem` include paths, `-D` definitions from `--defines`, and the header files. `-fsyntax-only` parses and
+type-checks the headers and prints their syntax tree; it does not generate, link, or run any code. Clang still reads
+every file that your headers `#include` and evaluates templates and `constexpr` code at compile time, exactly as it
+would when compiling them. The tool does not pass any other user-supplied compiler arguments to clang.
 
 ApiMark reads the input files you name and writes the generated Markdown (and the optional `--log` and `--results`
 files) to the paths you name. It also writes two kinds of short-lived temporary files to the system temp folder and
@@ -52,8 +54,11 @@ ApiMark never runs code from its inputs:
 - VHDL source is parsed in-process by a generated ANTLR4 parser; it is never simulated or synthesized.
 - C++ headers are parsed (not compiled to object code, linked, or run) by the clang process described above.
 
-Treat the inputs and the include paths of a C++ run as you would for any build of that code: they are read by clang,
-and a malicious header can at most cause the expected compile-time work, not the execution of a program.
+Treat C++ headers and include paths from an untrusted source as untrusted input. Clang reads every file that the
+headers include and can consume substantial CPU time and memory on hostile or
+very large input (the `--clang-timeout-ms` limit bounds the run time), and, like any compiler, it can contain
+vulnerabilities that malformed input might trigger. ApiMark does not sandbox clang. For untrusted C++ sources, run
+ApiMark in a disposable, isolated environment such as a container or a CI job without secrets.
 
 ## Build Provenance
 
