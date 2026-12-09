@@ -695,7 +695,8 @@ public class VhdlBodySkipperTests
 
     /// <summary>
     ///     Validates that a body holding 100,000 <c>end</c> reserved words before one semicolon (or before the
-    ///     end of the file) is collapsed with a bounded number of reads of each token's type.
+    ///     end of the file) is collapsed with a bounded number of reads of each token's type, and that the first
+    ///     <c>end</c>, which is not terminated by a semicolon, is reported.
     /// </summary>
     /// <remarks>
     ///     The tokens are wrapped so that every read of <see cref="IToken.Type"/> is counted against a budget
@@ -710,7 +711,8 @@ public class VhdlBodySkipperTests
     {
         // Arrange
         const int ends = 100_000;
-        var text = "architecture a of e is begin " + string.Join(" ", Enumerable.Repeat("end", ends)) +
+        const string head = "architecture a of e is begin ";
+        var text = head + string.Join(" ", Enumerable.Repeat("end", ends)) +
                    (closed ? " ; entity e2 is end;" : string.Empty);
         var lexed = new VhdlLexer(new AntlrInputStream(text)).GetAllTokens();
         var budget = new TypeReadBudget(TypeReadsPerToken * lexed.Count);
@@ -719,19 +721,12 @@ public class VhdlBodySkipperTests
         // Act
         var result = VhdlBodySkipper.Collapse(tokens);
 
-        // Assert
+        // Assert: the first end clause stops at the second 'end', so the body is only 'begin end'
         Assert.InRange(budget.Reads, 1, budget.Limit);
-        if (closed)
-        {
-            Assert.Empty(result.Errors);
-            Assert.Equal(2, BodyCount(result));
-        }
-        else
-        {
-            var error = Assert.Single(result.Errors);
-            Assert.Equal("line 1:0 design unit 'architecture a' is not closed before end of file", error);
-            Assert.Equal(1, BodyCount(result));
-        }
+        var error = Assert.Single(result.Errors);
+        Assert.Equal($"line 1:{head.Length} end clause is not terminated by ';' (found 'end')", error);
+        Assert.Equal(closed ? 2 : 1, BodyCount(result));
+        Assert.StartsWith("architecture a of e is [begin end] end end", Shape(text, result), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -775,6 +770,150 @@ public class VhdlBodySkipperTests
         Assert.Equal(
             "architecture a of e is [function function f return t is begin end; begin end;]",
             Shape(text, result));
+    }
+
+    /// <summary>
+    ///     Validates that 100,000 end clauses that each lack their semicolon are each reported, with a bounded
+    ///     number of reads of each token's type.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ManyUnterminatedEndClauses_ReadsEachTokenBoundedTimes()
+    {
+        // Arrange
+        const int count = 100_000;
+        var text = "architecture a of e is begin " + string.Concat(Enumerable.Repeat("if c then end if x ", count)) +
+                   "end architecture;";
+        var lexed = new VhdlLexer(new AntlrInputStream(text)).GetAllTokens();
+        var budget = new TypeReadBudget(TypeReadsPerToken * lexed.Count);
+        var tokens = lexed.Select(t => (IToken)new CountingToken(t, budget)).ToList();
+
+        // Act
+        var result = VhdlBodySkipper.Collapse(tokens);
+
+        // Assert: every 'end if x' is reported (at the next 'if', the last at 'end'), and the unit still ends at its own end clause
+        Assert.InRange(budget.Reads, 1, budget.Limit);
+        Assert.Equal(count, result.Errors.Count);
+        Assert.All(result.Errors.Take(count - 1), e => Assert.EndsWith("(found 'if')", e, StringComparison.Ordinal));
+        Assert.EndsWith("(found 'end')", result.Errors[^1], StringComparison.Ordinal);
+        Assert.Equal(1, BodyCount(result));
+    }
+
+    /// <summary>
+    ///     Validates that every valid end-clause form (closing reserved words, labels and names, operator symbols,
+    ///     extended identifiers, and the VHDL-2008 generate alternative ends) ends exactly where its semicolon is.
+    /// </summary>
+    /// <param name="unit">A design unit whose body uses the end-clause forms.</param>
+    [Theory]
+    [InlineData("architecture a of e is begin p : postponed process begin wait; end postponed process p; end architecture a;")]
+    [InlineData("package body p is type t is protected body end protected body t; end package body p;")]
+    [InlineData("package body p is function \"+\" (l, r : t) return t is begin return l; end \"+\"; end package body;")]
+    [InlineData("package body p is function \"and\" (l, r : t) return t is begin return l; end function \"and\"; end;")]
+    [InlineData("architecture \\a b\\ of e is begin end \\a b\\;")]
+    [InlineData("architecture a of e is type r is record f : bit; end record r; type d is range 0 to 9 units u; end units d; begin end;")]
+    [InlineData("architecture a of e is component c is end component c; begin b : block begin end block b; end a;")]
+    [InlineData("architecture a of e is begin process begin case? s is when others => null; end case? l; wait; end process; end;")]
+    [InlineData("architecture a of e is begin g : if a1 : c generate end a1; elsif d generate end; else generate end; end generate g; end;")]
+    [InlineData("configuration c of e is for a for u : c use entity work.c; end for; end for; end configuration c;")]
+    [InlineData("context c is library ieee; end context c;")]
+    [InlineData("entity e is end entity e;")]
+    public void VhdlBodySkipper_Collapse_ValidEndClauseForms_Collapsed(string unit)
+    {
+        // Arrange
+        var text = unit + " entity e2 is end;";
+
+        // Act
+        var result = AssertCollapsed(text, 2);
+
+        // Assert: the unit's body ends at its own final end clause
+        var lastEnd = unit[(unit.LastIndexOf(" end", StringComparison.Ordinal) + 1)..];
+        Assert.EndsWith(lastEnd + "] entity e2 is [end;]", Shape(text, result), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that an end clause without its semicolon is reported at its <c>end</c> and stops in front of
+    ///     the first token that does not fit the end-clause shape, so it does not swallow what follows.
+    /// </summary>
+    /// <param name="text">The VHDL text.</param>
+    /// <param name="expectedError">The expected single error.</param>
+    /// <param name="expectedShape">The expected rendering of the collapsed output.</param>
+    [Theory]
+    [InlineData(
+        "architecture a of e is end architecture\nentity b is end;",
+        "line 1:23 end clause is not terminated by ';' (found 'entity')",
+        "architecture a of e is [end architecture] entity b is [end;]")]
+    [InlineData(
+        "architecture a of e is begin end\nlibrary ieee; entity b is end;",
+        "line 1:29 end clause is not terminated by ';' (found 'library')",
+        "architecture a of e is [begin end] library ieee ; entity b is [end;]")]
+    [InlineData(
+        "architecture a of e is begin end architecture a b; entity e2 is end;",
+        "line 1:29 end clause is not terminated by ';' (found 'b')",
+        "architecture a of e is [begin end architecture a] b ; entity e2 is [end;]")]
+    [InlineData(
+        "architecture a of e is begin end architecture a",
+        "line 1:29 end clause is not terminated by ';' (found end of file)",
+        "architecture a of e is [begin end architecture a]")]
+    [InlineData(
+        "architecture a of e is begin process begin if c then end if s <= '1'; wait; end process; end; entity e2 is end;",
+        "line 1:53 end clause is not terminated by ';' (found '<=')",
+        "architecture a of e is [begin process begin if c then end if s <= '1'; wait; end process; end;] entity e2 is [end;]")]
+    [InlineData(
+        "architecture a of e is begin end /* x\n",
+        "line 1:29 end clause is not terminated by ';' (found '/* x...')",
+        "architecture a of e is [begin end] /* x\n")]
+    public void VhdlBodySkipper_Collapse_EndClauseWithoutSemicolon_ReportsError(
+        string text,
+        string expectedError,
+        string expectedShape)
+    {
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        Assert.Equal(expectedError, result.Errors[^1]);
+        Assert.Equal(expectedShape, Shape(text, result));
+    }
+
+    /// <summary>
+    ///     Validates that a stray closing parenthesis in a body does not change the parenthesis depth of the tokens
+    ///     after it: the constructs that follow are still opened and matched, and an unclosed one is reported.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_StrayClosingParenthesis_ConstructsAfterItMatched()
+    {
+        // Arrange
+        const string closed = "architecture a of e is begin y <= ); process begin wait; end process; end architecture;";
+        const string open = "architecture a of e is begin y <= ); process begin wait; end architecture;";
+        const string text = closed + " entity e2 is end;";
+
+        // Act
+        var closedResult = AssertCollapsed(text, 2);
+        var openResult = Collapse(open);
+
+        // Assert
+        Assert.EndsWith("end process; end architecture;] entity e2 is [end;]", Shape(text, closedResult), StringComparison.Ordinal);
+        var error = Assert.Single(openResult.Errors);
+        Assert.Equal(
+            "line 1:57 'end architecture' closes design unit 'architecture a' while 'process' opened at line 1 is still open",
+            error);
+    }
+
+    /// <summary>
+    ///     Validates that the kind of a generate is decided with the same parenthesis depth as the rest of the
+    ///     scan: a stray closing parenthesis in an if-generate condition leaves the if-generate recognized, so its
+    ///     <c>end generate</c> closes it.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_StrayClosingParenthesisInGenerateCondition_IfGenerateMatched()
+    {
+        // Arrange
+        const string text = "architecture a of e is begin g : if c) generate s <= '1'; end generate g; end architecture; entity e2 is end;";
+
+        // Act
+        var result = AssertCollapsed(text, 2);
+
+        // Assert
+        Assert.EndsWith("end generate g; end architecture;] entity e2 is [end;]", Shape(text, result), StringComparison.Ordinal);
     }
 
     /// <summary>Shared counter of token type reads that fails once a limit is exceeded.</summary>

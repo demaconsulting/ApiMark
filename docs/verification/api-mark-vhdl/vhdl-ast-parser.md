@@ -36,7 +36,8 @@ directory; each test deletes its file.
   comments; tool directives; VHDL-2008 generate statements) are accepted.
 - Body contents (statements, local packages) are neither documented nor syntax-checked.
 - Syntax errors in the declaration structure of parsed declarations, invalid characters and
-  unterminated block comments anywhere in the file, unclosed design units, and empty files throw
+  unterminated block comments anywhere in the file, unclosed design units, end clauses without their
+  semicolon, design-unit end clauses with a construct still open, and empty files throw
   `InvalidOperationException` with a message that starts with `VHDL syntax errors in '`. The verbatim
   type and value texts are not syntax-checked.
 - The error message lists at most 100 errors, followed by `... and N more errors` when more were found.
@@ -226,9 +227,24 @@ reported as a package. Tested by `VhdlAstParser_Parse_NestedPackageInPackageBody
 architecture body does not prevent the architecture from being reported. Tested by
 `VhdlAstParser_Parse_StatementErrorInBody_Accepted`.
 
+**End clause forms accepted**: Verifies that a file using `end package p;`, `end protected body t;`,
+`end "+";`, `end entity \e x\;`, `end postponed process p1;`, VHDL-2008 generate alternative ends
+(`end a1;`, `end;`), and `end architecture a;` documents its package, both entities, and the
+architecture. Tested by `VhdlAstParser_Parse_EndClauseForms_Accepted`.
+
 **Unclosed architecture**: Verifies that an architecture without its end clause throws
 `InvalidOperationException` naming the unit and its line. Tested by
 `VhdlAstParser_Parse_UnclosedArchitecture_ThrowsInvalidOperationException`.
+
+**End clause without its semicolon**: Verifies that `end architecture` with no `;`, followed by an
+entity declaration, throws `InvalidOperationException` with
+`line 4:0 end clause is not terminated by ';' (found 'entity')` instead of the architecture body
+swallowing the entity. Tested by `VhdlAstParser_Parse_EndClauseWithoutSemicolon_ThrowsInvalidOperationException`.
+
+**Stray closing parenthesis before an open process**: Verifies that a stray `)` in an architecture body
+does not hide the process after it: the process left open when `end architecture` arrives is reported
+with its opening line. Tested by
+`VhdlAstParser_Parse_StrayClosingParenthesisThenOpenProcess_ThrowsInvalidOperationException`.
 
 **Invalid character in body**: Verifies that a `$` inside an architecture body throws
 `InvalidOperationException` with its line and column. Tested by

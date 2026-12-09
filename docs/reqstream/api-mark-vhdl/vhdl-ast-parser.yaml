@@ -116,7 +116,7 @@ sections:
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalDocHasParamEntry
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalDocHasReturnEntry
           - id: ApiMarkVhdl-VhdlAstParser-RejectInvalidSyntax
-            title: VhdlAstParser shall throw InvalidOperationException when the declaration structure of a design-unit header, an entity generic or port clause, or a package declaration has a syntax error, when the file contains a character that is not valid VHDL or a block comment that is not closed, when a design unit is not closed, or when the file contains no design unit.
+            title: VhdlAstParser shall throw InvalidOperationException when the declaration structure of a design-unit header, an entity generic or port clause, or a package declaration has a syntax error, when the file contains a character that is not valid VHDL or a block comment that is not closed, when a design unit is not closed, when an end clause in a body is not terminated by its semicolon, or when the file contains no design unit.
             justification: |
               Failing fast on syntax errors prevents silently emitting corrupt or empty
               documentation from a file that could not be correctly parsed. The check covers
@@ -134,6 +134,8 @@ sections:
             tests:
               - VhdlAstParser_Parse_InvalidVhdl_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_UnclosedArchitecture_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_EndClauseWithoutSemicolon_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_StrayClosingParenthesisThenOpenProcess_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_InvalidCharacterInBody_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_InvalidCharacterOutsideBody_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_UnterminatedBlockComment_ThrowsInvalidOperationException
@@ -215,6 +217,7 @@ sections:
             tests:
               - VhdlAstParser_Parse_NestedPackageInPackageBody_NotReported
               - VhdlAstParser_Parse_StatementErrorInBody_Accepted
+              - VhdlAstParser_Parse_EndClauseForms_Accepted
               - VhdlAstParser_Parse_ConfigurationAndContext_AcceptedNotReported
           - id: ApiMarkVhdl-VhdlAstParser-RenderInlineEmphasis
             title: VhdlAstParser shall convert Doxygen inline commands (b, em, e, a, c, p) in doc comments to Markdown emphasis or code spans, except inside code spans and fenced blocks.

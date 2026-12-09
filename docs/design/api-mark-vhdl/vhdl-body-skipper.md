@@ -33,7 +33,9 @@ record `VhdlBodySkipResult`, both in `src/ApiMark.Vhdl/VhdlAst/VhdlBodySkipper.c
 **Body token invariants**: a `BODY_BLOB` token is a `CommonToken` on the default
 channel whose token source and input stream are those of the first body token, whose
 `StartIndex`, `Line`, and `Column` are those of the first default-channel token of the
-body, and whose `StopIndex` is that of the semicolon that ends the design unit. Its
+body, and whose `StopIndex` is that of the semicolon that ends the design unit (or of
+the last token of the unit's end clause when its semicolon is missing, which is
+reported). Its
 text is the placeholder `<design unit body>` so that parser messages stay short.
 
 **Constants**:
@@ -108,12 +110,28 @@ and similar parenthesized text do not open scopes.
   specification; a nested `package name is` or
   `package body name is` (not `is new`, not after `:`); in configuration mode, every
   `for`.
-- *Generate*: on `generate`, scan backward, skipping parenthesized conditions, until
-  `;`, `begin`, or another `generate` (at any depth, because none can occur inside a
-  generate condition) or a `for`, `if`, `elsif`, `else`, or `case` outside parentheses.
-  If the nearest keyword is `if`, `elsif`, `else`, or
-  `case` and an `If` or `Case` entry is on top, mark that entry `IsGenerate`;
-  otherwise push a `Generate` entry (for-generate).
+- *Generate*: the kind of a generate comes from its introducer, which the forward body
+  scan tracks: the last `for`, `if`, `elsif`, `else`, or `case` at parenthesis depth 0
+  since the last `;`, `begin`, or `generate` (at any depth, because none can occur
+  inside a generate condition). The introducer uses the same parenthesis depth as the
+  rest of the scan (`NextDepth`, which never goes below 0), so a stray `)` is treated
+  the same way everywhere and never hides the constructs after it. On `generate`, if
+  the introducer is `if`, `elsif`, `else`, or `case` and an `If` or `Case` entry is on
+  top, mark that entry `IsGenerate`; otherwise push a `Generate` entry (for-generate).
+- *End-clause shape* (`MatchEndClause`): an end clause is `end`, an optional closing
+  word, an optional name, and `;`. The closing word is one of `if`, `case` or `case ?`,
+  `loop`, `generate`, `process` or `postponed process`, `block`, `record`, `units`,
+  `protected` or `protected body`, `component`, `for`, `function`, `procedure`,
+  `package` or `package body`, `entity`, `architecture`, `configuration`, `context`,
+  or the VHDL-AMS `use`; or a basic identifier followed by a name, which stands for a
+  closing word that VhdlLexer does not reserve (VHDL-2019 `end view name;`, VHDL-AMS
+  `end procedural name;`). The name is a label or simple name (basic or extended
+  identifier) or an operator symbol (string). When any other token, or the end of the
+  file, stands where the clause expects its `;`, error 5 is reported and the clause
+  stops in front of that token, so a malformed end clause never consumes the
+  statements or design units that follow it. The clause is then applied as usual, so
+  `end architecture` without its `;` still ends the unit and the next design unit is
+  recognized normally.
 - *End clauses* (consumed through their `;`; a `postponed` after `end` is skipped):
   - typed `end if` / `end case` pop to the nearest non-generate `If` / `Case`;
     `end generate` pops to the nearest generate entry; `end loop`, `process`,
@@ -133,23 +151,20 @@ and similar parenthesized text do not open scopes.
 
   These rules only locate the end of the body. Statement-level validation of bodies is
   out of scope, so an end clause that does not match the constructs it closes is not
-  reported; the only structural errors of a body are errors 3 and 4 under Error
+  reported; the only structural errors of a body are errors 3, 4, and 5 under Error
   Handling.
 - *Collapse* (`CollapseBody`): copy the tokens before the body and append one body
   token spanning the body.
 
-**Complexity**: every forward and backward scan has a stop rule that keeps scans
-started from different tokens from overlapping (the header-name scan is bounded by the
-length of the name, subprogram scans stop at the next subprogram keyword or `end`,
-generate scans stop at the previous `generate`, and end-clause scans jump past their
-semicolon, or end the body scan when there is none, so the `end` words before a
-semicolon are never scanned again). Each default-channel token is therefore visited by a
-bounded number of scans. The stack of open constructs answers "is an entry of this
-match class open?" from its per-class counts in constant time, so an end clause that
-matches no entry costs nothing, and popping to a matching entry visits only the
-entries it removes. Each entry is pushed once and removed at most once, so `Collapse`
-is linear in the number of tokens however deeply a body nests and however many end
-clauses match nothing.
+**Complexity**: the body scan only moves forward, and every scan it starts has a stop rule that keeps scans started from
+different tokens from overlapping (the header-name scan is bounded by the length of the name, subprogram scans stop at
+the next subprogram keyword or `end`, and an end-clause match reads at most five tokens after `end` and the body scan
+resumes where the match stopped, so no token is scanned twice). The generate introducer is tracked during the forward
+scan, so no backward scan is needed. Each default-channel token is therefore visited by a bounded number of scans. The
+stack of open constructs answers "is an entry of this match class open?" from its per-class counts in constant time, so
+an end clause that matches no entry costs nothing, and popping to a matching entry visits only the entries it removes.
+Each entry is pushed once and removed at most once, so `Collapse` is linear in the number of tokens however deeply a
+body nests and however many end clauses match nothing.
 
 ### Error Handling
 
@@ -171,7 +186,12 @@ first, in source order, followed by the structural errors.
    innermost open construct and its opening line appended when the stack is not empty.
 4. A design-unit `end` while a construct is still open:
    `line L:C 'end <word>' closes design unit '<kind> <name>' while '<construct>' opened at line N is still open`.
-5. Parentheses nested deeper than 256 levels in the tokens passed to the parser:
+5. An end clause that is not terminated by its semicolon (a token that does not fit
+   the end-clause shape, or the end of the file, where the `;` is expected):
+   `line L:C end clause is not terminated by ';' (found '<token>')` or
+   `(found end of file)`, at the position of the `end`. The token text is shortened to
+   its first line and at most 20 characters. The clause stops in front of that token.
+6. Parentheses nested deeper than 256 levels in the tokens passed to the parser:
    `line L:C parentheses are nested deeper than 256 levels`, reported once per file at
    the first `(` beyond the limit by the final nesting check over the output.
    VhdlAstParser does not run the parser when any skipper error is reported, so the

@@ -25,17 +25,23 @@ configuration are required.
   are passed through token by token.
 - A body token's start and stop indexes, line, and column match the collapsed source text.
 - Invalid characters anywhere in the file, unterminated block comments, unclosed units, unit ends with
-  open constructs, and excessive parenthesis nesting in the tokens passed to the parser are reported
-  with their line and column; invalid-token errors are listed before structural errors, and nesting
-  inside a collapsed body is not limited.
+  open constructs, end clauses without their semicolon, and excessive parenthesis nesting in the tokens
+  passed to the parser are reported with their line and column; invalid-token errors are listed before
+  structural errors, and nesting inside a collapsed body is not limited.
+- An end clause without its semicolon stops in front of the first token that does not fit the
+  end-clause shape, so it never consumes the statements or design units that follow it; every valid
+  end-clause form ends exactly at its semicolon.
+- A stray closing parenthesis in a body does not change the parenthesis depth of the tokens after it,
+  in the forward scan and in the decision of the kind of a generate.
 - Malformed headers and subprogram keywords that the skipper does not recognize are passed through or
   ignored without errors and without changing how valid VHDL is collapsed.
 - End clauses that do not match the open constructs are tolerated without errors: a typed `end` closes
   the nearest matching construct and discards the constructs opened after it, a typed `end` with no
   matching construct is ignored, and a bare `end` closes the innermost construct.
-- Pathological bodies (100,000 `end` words before one semicolon or before the end of the file, and
-  100,000 open constructs followed by 100,000 unmatched typed ends) are collapsed with the same results
-  as small ones, reading each token's type a bounded number of times.
+- Pathological bodies (100,000 `end` words before one semicolon or before the end of the file,
+  100,000 open constructs followed by 100,000 unmatched typed ends, and 100,000 end clauses without
+  their semicolon) are collapsed with the expected results, reading each token's type a bounded number
+  of times.
 
 ### Test Scenarios
 
@@ -160,11 +166,45 @@ closing an `if` and a process, that the architecture still collapses into one bo
 own end clause and the following entity is collapsed separately, without errors. Tested by
 `VhdlBodySkipper_Collapse_MismatchedNestedEnd_Tolerated`.
 
-**Many end words before a semicolon**: Verifies that a body with 100,000 `end` words before one
-semicolon is collapsed without errors, and that the same body with no semicolon is reported as not
-closed, while the type of the tokens is read at most 16 times per input token in total (the tokens are
-wrapped to count the reads, and a budget overrun fails the test at once). Tested by
+**Many end words before a semicolon**: Verifies that in a body with 100,000 `end` words before one
+semicolon (and in the same body with no semicolon) the first `end`, which is followed by another `end`
+instead of its `;`, is reported as the single error at its exact column and ends the architecture body
+(`begin end`), while the type of the tokens is read at most 16 times per input token in total (the
+tokens are wrapped to count the reads, and a budget overrun fails the test at once). Tested by
 `VhdlBodySkipper_Collapse_ManyEndsBeforeSemicolon_ReadsEachTokenBoundedTimes`.
+
+**Many end clauses without their semicolon**: Verifies that 100,000 `if c then end if x` sequences,
+whose end clauses each lack their `;`, give exactly 100,000 errors and one body token ending at
+`end architecture;`, within the same budget of 16 type reads per token. Tested by
+`VhdlBodySkipper_Collapse_ManyUnterminatedEndClauses_ReadsEachTokenBoundedTimes`.
+
+**Valid end-clause forms**: Verifies, for `end postponed process p;`, `end protected body t;`,
+`end package body p;`, `end "+";`, `end function "and";`, an extended identifier (`end \a b\;`),
+`end record r;`, `end units d;`, `end component c;`, `end block b;`, `end case? l;`, VHDL-2008 generate
+alternative ends (`end a1;`, `end;`) and `end generate g;`, configuration `end for;` and
+`end configuration c;`, `end context c;`, and `end entity e;`, that the unit collapses into one body
+token ending at its own final end clause, followed by a separately collapsed entity, without errors.
+Tested by `VhdlBodySkipper_Collapse_ValidEndClauseForms_Collapsed`.
+
+**End clause without its semicolon**: Verifies that an end clause followed by a token that does not fit
+the end-clause shape is reported at its `end` with the token found (`entity` after
+`end architecture`, `library` after a bare `end`, a second name `b` after `end architecture a`, `<=`
+after `end if s`, an unterminated block comment shortened to its first line, and the end of the file),
+and that the clause stops in front of that token, so the following entity or statements are not
+swallowed by the body. Tested by `VhdlBodySkipper_Collapse_EndClauseWithoutSemicolon_ReportsError`.
+
+**Stray closing parenthesis**: Verifies the review example
+`begin y <= ); process begin wait; end process; end architecture;`: the stray `)` does not raise the
+parenthesis depth, so the process after it is opened and closed by `end process`, and the architecture
+ends at its own end clause; without the `end process`, `end architecture` reports the process as still
+open, with the exact column. Tested by
+`VhdlBodySkipper_Collapse_StrayClosingParenthesis_ConstructsAfterItMatched`.
+
+**Stray closing parenthesis in a generate condition**: Verifies that in
+`g : if c) generate ... end generate g;` the introducer `if` is found with the same clamped parenthesis
+depth as the rest of the scan, so the if-generate is recognized and closed by `end generate`, without
+errors. Tested by
+`VhdlBodySkipper_Collapse_StrayClosingParenthesisInGenerateCondition_IfGenerateMatched`.
 
 **Many unmatched typed ends**: Verifies that 100,000 open processes followed by 100,000 `end loop;`
 clauses, which match none of them, collapse into one body token and that the final `end architecture`

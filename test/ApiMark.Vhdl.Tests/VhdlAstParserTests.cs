@@ -1134,6 +1134,91 @@ public class VhdlAstParserTests
         Assert.Contains("line 2:0 design unit 'architecture a' is not closed before end of file", message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     Validates that an architecture end clause without its semicolon throws, instead of the body swallowing
+    ///     the entity that follows.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_EndClauseWithoutSemicolon_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end;",
+            "architecture a of e is",
+            "begin",
+            "end architecture",
+            "entity b is end;",
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.Contains("line 4:0 end clause is not terminated by ';' (found 'entity')", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that end clauses with closing words, labels, operator symbols and extended identifiers are
+    ///     accepted and the design units after them are documented.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_EndClauseForms_Accepted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is end package p;",
+            "package body p is",
+            "  type t is protected body end protected body t;",
+            "  function \"+\" (l, r : t) return t is begin return l; end \"+\";",
+            "end package body p;",
+            "entity \\e x\\ is end entity \\e x\\;",
+            "architecture a of \\e x\\ is",
+            "begin",
+            "  p1 : postponed process begin wait; end postponed process p1;",
+            "  g : if a1 : c generate end a1; else generate end; end generate g;",
+            "end architecture a;",
+            "entity last is end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal("p", Assert.Single(model.Packages).Name);
+        Assert.Equal(["\\e x\\", "last"], model.Entities.Select(e => e.Name));
+        Assert.Equal("a", Assert.Single(model.Architectures).Name);
+    }
+
+    /// <summary>
+    ///     Validates that a stray closing parenthesis in a body does not hide the constructs after it, so a process
+    ///     left open is still reported when the architecture ends.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_StrayClosingParenthesisThenOpenProcess_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end;",
+            "architecture a of e is",
+            "begin",
+            "  y <= );",
+            "  process begin wait;",
+            "end architecture;",
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.Contains(
+            "line 6:0 'end architecture' closes design unit 'architecture a' while 'process' opened at line 5 is still open",
+            message,
+            StringComparison.Ordinal);
+    }
+
     /// <summary>Validates that an invalid character inside a body throws.</summary>
     [Fact]
     public void VhdlAstParser_Parse_InvalidCharacterInBody_ThrowsInvalidOperationException()

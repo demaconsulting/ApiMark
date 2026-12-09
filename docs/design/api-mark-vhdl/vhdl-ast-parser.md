@@ -252,7 +252,8 @@ declaration extraction and named independently. The statement of sources is kept
     texts are not parsed);
   - VhdlBodySkipper errors: an invalid character or an unterminated block comment
     anywhere in the file (listed first), a design unit not closed before the end of
-    the file, a design-unit `end` while a construct is still open, and parentheses
+    the file, a design-unit `end` while a construct is still open, an end clause in a
+    body that is not terminated by its semicolon, and parentheses
     nested deeper than 256 levels in the tokens passed to the parser. These are
     thrown right after the collapse step, before the parser runs,
     so parser errors for such a file are not listed (the file is already invalid,

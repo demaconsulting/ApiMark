@@ -45,12 +45,12 @@ internal sealed record VhdlBodySkipResult(IList<IToken> Tokens, IReadOnlyList<st
 ///     </para>
 ///     <para>
 ///         The class reports, rather than silently recovers from, a body that is not closed before the end of
-///         the file, a design-unit <c>end</c> that arrives while a construct is still open, an invalid
-///         character or an unterminated block comment anywhere in the file (reported first), and parentheses
-///         nested deeper than <see cref="MaxParenthesisDepth"/> in the tokens passed to the parser (a guard for
-///         the recursive parser rule that matches parenthesized text). <c>VhdlAstParser</c> does not run the
-///         parser when this class reports an error. The forward
-///         and backward scans visit each token a bounded number of times, and the stack of open constructs
+///         the file, a design-unit <c>end</c> that arrives while a construct is still open, an end clause that
+///         is not terminated by its semicolon, an invalid character or an unterminated block comment anywhere
+///         in the file (reported first), and parentheses nested deeper than <see cref="MaxParenthesisDepth"/>
+///         in the tokens passed to the parser (a guard for the recursive parser rule that matches
+///         parenthesized text). <c>VhdlAstParser</c> does not run the parser when this class reports an error.
+///         The forward scans visit each token a bounded number of times, and the stack of open constructs
 ///         visits each entry a bounded number of times, so the work is linear in the number of tokens.
 ///         Stateless and thread-safe.
 ///     </para>
@@ -526,13 +526,18 @@ internal static class VhdlBodySkipper
         /// <param name="unit">The unit kind and name for messages.</param>
         /// <param name="mode">How the body is scanned.</param>
         /// <returns>
-        ///     The position after the semicolon that ends the unit, or the number of default-channel tokens
-        ///     when the body is not closed (an error is then reported).
+        ///     The position after the semicolon that ends the unit (or, when that end clause has no semicolon,
+        ///     the position where the clause stops), or the number of default-channel tokens when the body is
+        ///     not closed (an error is then reported).
         /// </returns>
         private int SkipBody(IToken header, int start, string unit, BodyMode mode)
         {
             var stack = new ConstructStack();
             var depth = 0;
+
+            // The reserved word (for, if, elsif, else or case) that the next generate would belong to: the last
+            // one seen outside parentheses since the last semicolon, begin or generate
+            var introducer = TokenConstants.InvalidType;
             var p = start;
             while (p < _code.Count)
             {
@@ -540,33 +545,35 @@ internal static class VhdlBodySkipper
                 var type = token.Type;
                 if (type == VhdlLexer.END)
                 {
-                    // An end clause is consumed through its semicolon
-                    var semicolon = FindSemicolon(p);
-                    if (semicolon < 0)
-                    {
-                        break;
-                    }
-
+                    // An end clause is consumed through its semicolon; a malformed one only up to the first
+                    // token that does not fit the end-clause shape, so it never swallows what follows
+                    var next = MatchEndClause(p);
+                    introducer = TokenConstants.InvalidType;
                     if (ApplyEnd(stack, p, unit))
                     {
-                        return semicolon + 1;
+                        return next;
                     }
 
-                    p = semicolon + 1;
+                    p = next;
                     continue;
                 }
 
-                depth = type switch
-                {
-                    VhdlLexer.LPAREN => depth + 1,
-                    VhdlLexer.RPAREN => Math.Max(0, depth - 1),
-                    _ => depth,
-                };
+                depth = NextDepth(token, depth);
 
                 // Constructs only open outside parentheses (generic lists can hold subprogram specifications)
                 if (depth == 0)
                 {
-                    OpenConstructAt(stack, p, start, mode);
+                    OpenConstructAt(stack, p, start, mode, introducer);
+                }
+
+                if (type is VhdlLexer.SEMI or VhdlLexer.BEGIN or VhdlLexer.GENERATE)
+                {
+                    introducer = TokenConstants.InvalidType;
+                }
+                else if (depth == 0
+                         && type is VhdlLexer.FOR or VhdlLexer.IF or VhdlLexer.ELSIF or VhdlLexer.ELSE or VhdlLexer.CASE)
+                {
+                    introducer = type;
                 }
 
                 p++;
@@ -586,9 +593,12 @@ internal static class VhdlBodySkipper
         /// </summary>
         /// <param name="stack">The open constructs.</param>
         /// <param name="p">Position of the token (outside parentheses).</param>
-        /// <param name="start">Position of the first body token (the backward-scan limit).</param>
+        /// <param name="start">Position of the first body token (the limit for looking at the previous token).</param>
         /// <param name="mode">How the body is scanned.</param>
-        private void OpenConstructAt(ConstructStack stack, int p, int start, BodyMode mode)
+        /// <param name="introducer">
+        ///     The reserved word that a <c>generate</c> at the position belongs to (see <see cref="OpenGenerate"/>).
+        /// </param>
+        private void OpenConstructAt(ConstructStack stack, int p, int start, BodyMode mode, int introducer)
         {
             var type = TypeAt(p);
             var previous = p > start ? TypeAt(p - 1) : TokenConstants.InvalidType;
@@ -622,7 +632,7 @@ internal static class VhdlBodySkipper
             }
             else if (type == VhdlLexer.GENERATE)
             {
-                OpenGenerate(stack, p, start, line);
+                OpenGenerate(stack, introducer, line);
             }
         }
 
@@ -630,52 +640,25 @@ internal static class VhdlBodySkipper
         ///     Records a generate statement: an if- or case-generate marks the if/case entry that is already on
         ///     the stack, any other generate pushes a new entry.
         /// </summary>
+        /// <remarks>
+        ///     The kind of generate comes from its introducer, which <see cref="SkipBody"/> tracks while it scans
+        ///     forward: the last <c>for</c>, <c>if</c>, <c>elsif</c>, <c>else</c> or <c>case</c> outside
+        ///     parentheses since the last semicolon, <c>begin</c> or <c>generate</c> (none of which can occur in
+        ///     a generate condition). The introducer is found with the same parenthesis depth as the rest of the
+        ///     scan (<see cref="NextDepth"/>), so a stray parenthesis is treated the same way everywhere.
+        /// </remarks>
         /// <param name="stack">The open constructs.</param>
-        /// <param name="p">Position of the reserved word <c>generate</c>.</param>
-        /// <param name="start">Position of the first body token (the backward-scan limit).</param>
+        /// <param name="introducer">
+        ///     Token type of the introducer, or <see cref="TokenConstants.InvalidType"/> when there is none.
+        /// </param>
         /// <param name="line">Line of the reserved word <c>generate</c>.</param>
-        private void OpenGenerate(ConstructStack stack, int p, int start, int line)
+        private static void OpenGenerate(ConstructStack stack, int introducer, int line)
         {
-            // Find the reserved word that introduced this generate, skipping parenthesized conditions. A
-            // semicolon, begin or generate cannot appear inside a generate condition, so they end the search
-            // at any depth (this also keeps stray parentheses from extending the search to the body start)
-            var depth = 0;
-            for (var b = p - 1; b >= start; b--)
+            if (introducer is VhdlLexer.IF or VhdlLexer.ELSIF or VhdlLexer.ELSE or VhdlLexer.CASE
+                && stack.Top?.Kind is ConstructKind.If or ConstructKind.Case)
             {
-                var type = TypeAt(b);
-                if (type is VhdlLexer.SEMI or VhdlLexer.BEGIN or VhdlLexer.GENERATE)
-                {
-                    break;
-                }
-
-                if (type == VhdlLexer.RPAREN)
-                {
-                    depth++;
-                    continue;
-                }
-
-                if (type == VhdlLexer.LPAREN)
-                {
-                    depth--;
-                    continue;
-                }
-
-                if (depth != 0)
-                {
-                    continue;
-                }
-
-                if (type is VhdlLexer.IF or VhdlLexer.ELSIF or VhdlLexer.ELSE or VhdlLexer.CASE
-                    && stack.Top?.Kind is ConstructKind.If or ConstructKind.Case)
-                {
-                    stack.MarkTopGenerate();
-                    return;
-                }
-
-                if (type is VhdlLexer.FOR or VhdlLexer.IF or VhdlLexer.ELSIF or VhdlLexer.ELSE or VhdlLexer.CASE)
-                {
-                    break;
-                }
+                stack.MarkTopGenerate();
+                return;
             }
 
             stack.Push(new OpenConstruct(ConstructKind.Generate, line));
@@ -870,26 +853,85 @@ internal static class VhdlBodySkipper
         }
 
         /// <summary>
-        ///     Finds the semicolon that ends an end clause.
+        ///     Matches the end clause that starts at an <c>end</c> and finds where it stops.
         /// </summary>
         /// <remarks>
-        ///     The search never covers a token twice: <see cref="SkipBody"/> resumes after the semicolon
-        ///     returned (so the <c>end</c> words and other tokens before it are not scanned again) and stops
-        ///     scanning when no semicolon is found.
+        ///     <para>
+        ///         An end clause has a bounded shape: <c>end</c>, an optional closing word, an optional name,
+        ///         and <c>;</c>. The closing word is one of the reserved words that an end clause can repeat
+        ///         (<c>if</c>, <c>case</c> or <c>case ?</c>, <c>loop</c>, <c>generate</c>, <c>process</c> or
+        ///         <c>postponed process</c>, <c>block</c>, <c>record</c>, <c>units</c>, <c>protected</c> or
+        ///         <c>protected body</c>, <c>component</c>, <c>for</c>, <c>function</c>, <c>procedure</c>,
+        ///         <c>package</c> or <c>package body</c>, <c>entity</c>, <c>architecture</c>,
+        ///         <c>configuration</c>, <c>context</c>, or the VHDL-AMS <c>use</c>), or a basic identifier
+        ///         that is followed by a name, which stands for a closing word that VhdlLexer does not reserve
+        ///         (the VHDL-2019 <c>end view name;</c>, the VHDL-AMS <c>end procedural name;</c>). The name is
+        ///         a label or simple name (basic or extended identifier) or an operator symbol (a string).
+        ///     </para>
+        ///     <para>
+        ///         Any other token where the clause expects its <c>;</c> (or the end of the file) means the
+        ///         semicolon is missing: the error is reported and the clause stops in front of that token, so
+        ///         a malformed end clause never consumes the statements or design units after it. The match
+        ///         reads at most five tokens after <c>end</c>, and <see cref="SkipBody"/> resumes at the
+        ///         position returned, so no token is scanned twice.
+        ///     </para>
         /// </remarks>
         /// <param name="p">Position of the reserved word <c>end</c>.</param>
-        /// <returns>The position of the semicolon, or <c>-1</c> at the end of the file.</returns>
-        private int FindSemicolon(int p)
+        /// <returns>
+        ///     The position after the semicolon, or the position of the first token that does not fit the
+        ///     shape (the number of default-channel tokens at the end of the file) when the semicolon is
+        ///     missing.
+        /// </returns>
+        private int MatchEndClause(int p)
         {
-            for (var k = p + 1; k < _code.Count; k++)
+            var k = p + 1;
+            switch (TypeAt(k))
             {
-                if (_code[k].Type == VhdlLexer.SEMI)
-                {
-                    return k;
-                }
+                case VhdlLexer.POSTPONED when TypeAt(k + 1) == VhdlLexer.PROCESS:
+                    k += 2;
+                    break;
+                case VhdlLexer.PROTECTED or VhdlLexer.PACKAGE:
+                    k += TypeAt(k + 1) == VhdlLexer.BODY ? 2 : 1;
+                    break;
+                case VhdlLexer.CASE:
+                    k += TypeAt(k + 1) == VhdlLexer.QUESTION ? 2 : 1;
+                    break;
+                case VhdlLexer.IF or VhdlLexer.LOOP or VhdlLexer.GENERATE or VhdlLexer.PROCESS or VhdlLexer.BLOCK
+                    or VhdlLexer.RECORD or VhdlLexer.UNITS or VhdlLexer.COMPONENT or VhdlLexer.FOR
+                    or VhdlLexer.FUNCTION or VhdlLexer.PROCEDURE or VhdlLexer.ENTITY or VhdlLexer.ARCHITECTURE
+                    or VhdlLexer.CONFIGURATION or VhdlLexer.CONTEXT or VhdlLexer.USE:
+                    k++;
+                    break;
+                case VhdlLexer.IDENTIFIER when IsName(k + 1):
+                    k++;
+                    break;
             }
 
-            return -1;
+            if (IsName(k) || TypeAt(k) == VhdlLexer.STRING)
+            {
+                k++;
+            }
+
+            if (TypeAt(k) == VhdlLexer.SEMI)
+            {
+                return k + 1;
+            }
+
+            var end = _code[p];
+            var found = k < _code.Count ? $"'{Abbreviate(_code[k].Text)}'" : "end of file";
+            Errors.Add($"line {end.Line}:{end.Column} end clause is not terminated by ';' (found {found})");
+            return k;
+        }
+
+        /// <summary>Shortens a token text for an error message to its first line and at most 20 characters.</summary>
+        /// <param name="text">The token text.</param>
+        /// <returns>The shortened text, with <c>...</c> appended when anything was removed.</returns>
+        private static string Abbreviate(string text)
+        {
+            const int maxLength = 20;
+            var lineEnd = text.IndexOfAny(['\r', '\n']);
+            var length = Math.Min(lineEnd < 0 ? text.Length : lineEnd, maxLength);
+            return length < text.Length ? text[..length] + "..." : text;
         }
 
         /// <summary>

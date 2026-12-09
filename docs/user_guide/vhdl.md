@@ -23,8 +23,10 @@ find where each one ends, and every character in them must be valid VHDL. ApiMar
 clauses of the constructs nested in a body without checking that they match: a typed `end` (such as
 `end process`) closes the nearest open construct of that kind together with any construct opened inside
 it, and is ignored when none is open; a bare `end;` closes the innermost open construct. The only body
-structure errors reported are a design unit that is not closed before the end of the file and a design
-unit `end` (such as `end architecture`) that arrives while a construct is still open. Statements inside a
+structure errors reported are a design unit that is not closed before the end of the file, a design unit
+`end` (such as `end architecture`) that arrives while a construct is still open, and an `end` clause that
+is not terminated by its semicolon (an `end` clause holds only an optional closing word such as `process`
+or `package body`, an optional name, and the `;`). Statements inside a
 body are not syntax-checked, so a statement error that a simulator would report does not stop ApiMark
 from documenting the file. Declarations local to a body, such as a package declared inside a package
 body, are not documented.
