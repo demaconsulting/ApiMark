@@ -40,16 +40,18 @@ the test run itself.
 
 ## Licenses of Runtime OTS Items
 
-Licenses are read from the package metadata (nuspec) of the referenced versions.
+Licenses are read from the package metadata (nuspec) of the referenced packages. Versions are not recorded
+here: the SBOM embedded in each NuGet package (`_manifest/spdx_2.2/manifest.spdx.json`) lists the exact
+version of every bundled package.
 
-| OTS item | Version | License |
-| --- | --- | --- |
-| Mono.Cecil | 0.11.6 | MIT |
-| Antlr4.Runtime.Standard | 4.13.1 | BSD-3-Clause |
-| Microsoft.Extensions.FileSystemGlobbing | 8.0.0 | MIT |
-| DemaConsulting.TestResults | 1.7.0 | MIT |
-| DemaConsulting.HelpCards | 0.1.0 | MIT |
-| clang (LLVM) | user-installed | Apache-2.0 with LLVM exceptions; not redistributed |
+| OTS item | License |
+| --- | --- |
+| Mono.Cecil | MIT |
+| Antlr4.Runtime.Standard | BSD-3-Clause |
+| Microsoft.Extensions.FileSystemGlobbing | MIT |
+| DemaConsulting.TestResults | MIT |
+| DemaConsulting.HelpCards | MIT |
+| clang (LLVM) | Apache-2.0 with LLVM exceptions; user-installed, not redistributed |
 
 The third-party notices that these licenses require ship in `THIRD-PARTY-NOTICES.md` at the root of both
 NuGet packages.

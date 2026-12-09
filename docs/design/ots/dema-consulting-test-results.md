@@ -14,7 +14,7 @@ to hand-write XML serialization in the SelfTest subsystem while keeping the depe
 
 ### License
 
-DemaConsulting.TestResults 1.7.0 is licensed under the MIT License (SPDX expression `MIT` in the package
+DemaConsulting.TestResults is licensed under the MIT License (SPDX expression `MIT` in the package
 nuspec), Copyright DEMA Consulting. The notice is recorded in `THIRD-PARTY-NOTICES.md`, which ships in
 both NuGet packages.
 

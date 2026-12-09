@@ -37,9 +37,6 @@
 
     <!-- SBOM Configuration -->
     <GenerateSBOM>true</GenerateSBOM>
-    <SBOMPackageName>$(PackageId)</SBOMPackageName>
-    <SBOMPackageVersion>$(Version)</SBOMPackageVersion>
-    <SBOMPackageSupplier>Organization: $(Company)</SBOMPackageSupplier>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ApiMark.Tool.Tests" />
@@ -73,4 +70,13 @@
     <None Include="..\..\Icon.png" Pack="true" PackagePath="\" />
     <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
   </ItemGroup>
+
+  <!-- SBOM completeness: every project whose output is bundled, including the transitive ApiMark.Core -->
+  <ItemGroup>
+    <ApiMarkSbomProject Include="..\ApiMark.Core\ApiMark.Core.csproj" />
+    <ApiMarkSbomProject Include="..\ApiMark.Cpp\ApiMark.Cpp.csproj" />
+    <ApiMarkSbomProject Include="..\ApiMark.DotNet\ApiMark.DotNet.csproj" />
+    <ApiMarkSbomProject Include="..\ApiMark.Vhdl\ApiMark.Vhdl.csproj" />
+  </ItemGroup>
+  <Import Project="..\ApiMark.Sbom.targets" />
 </Project>

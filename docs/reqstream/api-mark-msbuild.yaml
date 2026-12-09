@@ -61,3 +61,12 @@ sections:
         tests:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksDocs_WhenApiMarkPackDocsTrue
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_DoesNotPackDocs_ByDefault
+      - id: ApiMarkMsbuild-PackageSbomCompleteness
+        title: ApiMarkMsbuild shall embed in its NuGet package an SBOM that lists a package for every third-party assembly the package ships.
+        tags: [system]
+        justification: |
+          The package bundles ApiMark.Tool and the libraries it uses. Users assess the package from its
+          embedded SBOM, so a shipped library that the SBOM omits hides a component (and its license and
+          vulnerabilities) from that assessment.
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_Sbom_ListsEveryBundledThirdPartyLibrary

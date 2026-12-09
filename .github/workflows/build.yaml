@@ -172,8 +172,12 @@ jobs:
       # This section builds and tests the project.
       # Downstream projects: Add any additional build or test steps here.
       - name: Restore Dependencies
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet restore
+          --property:Version="$VERSION"
       - name: Start Sonar Scanner
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -202,6 +206,18 @@ jobs:
         shell: bash
         run: >
           dotnet pack src/ApiMark.MSBuild/ApiMark.MSBuild.csproj
+          --no-build
+          --no-restore
+          --configuration Release
+          --property:PackageVersion="$VERSION"
+          --output test/packages
+      - name: Pack Tool Package
+        # Must run before tests — the SBOM completeness tests open the tool package
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: >
+          dotnet pack src/ApiMark.Tool/ApiMark.Tool.csproj
           --no-build
           --no-restore
           --configuration Release
@@ -297,8 +313,12 @@ jobs:
         run: >
           dotnet tool restore
       - name: Restore Dependencies
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
         run: >
           dotnet restore
+          --property:Version="$VERSION"
 
       # === BUILD AND ANALYZE ===
       # This section builds the project and performs CodeQL analysis.

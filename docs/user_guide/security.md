@@ -63,5 +63,6 @@ ApiMark in a disposable, isolated environment such as a container or a CI job wi
 ## Build Provenance
 
 Each NuGet package contains a Software Bill of Materials in SPDX 2.2 format (`_manifest/spdx_2.2/manifest.spdx.json`),
-and a `THIRD-PARTY-NOTICES.md` file with the licenses of the third-party components it includes. Pin the version you
-have assessed as described in *Pinning the Tool Version*.
+and a `THIRD-PARTY-NOTICES.md` file with the licenses of the third-party components it includes. The SBOM lists every
+bundled third-party package with its exact version; the notices file names the components but carries no versions.
+Pin the version you have assessed as described in *Pinning the Tool Version*.

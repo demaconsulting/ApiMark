@@ -2,9 +2,10 @@
 
 ApiMark is licensed under the MIT License (see `LICENSE`). The ApiMark NuGet packages
 (`DemaConsulting.ApiMark.Tool` and `DemaConsulting.ApiMark.MSBuild`) include or depend on the
-third-party components listed below. This file reproduces the notices those components require.
+third-party components listed below. This file reproduces the notices those components require. It lists
+components by name only; the exact versions are in the SBOM embedded in each package (see *Versions*).
 
-## ANTLR 4 C# runtime (`Antlr4.Runtime.Standard` 4.13.1)
+## ANTLR 4 C# runtime (`Antlr4.Runtime.Standard`)
 
 - **License**: BSD-3-Clause
 - **Copyright**: Copyright (c) 2012-2020 The ANTLR Project. All rights reserved.
@@ -40,13 +41,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## MIT-licensed components
 
 The following components are licensed under the MIT License. Their copyright holders and license
-identifiers are taken from the package metadata (nuspec) of the versions ApiMark references.
+identifiers are taken from the package metadata (nuspec) of the packages ApiMark references.
 
 ```text
-DemaConsulting.HelpCards 0.1.0                   Copyright DEMA Consulting
-DemaConsulting.TestResults 1.7.0                 Copyright DEMA Consulting
-Mono.Cecil 0.11.6                                Jb Evain
-Microsoft.Extensions.FileSystemGlobbing 8.0.0    (c) Microsoft Corporation. All rights reserved.
+DemaConsulting.HelpCards                   Copyright DEMA Consulting
+DemaConsulting.TestResults                 Copyright DEMA Consulting
+Mono.Cecil                                 Jb Evain
+Microsoft.Extensions.FileSystemGlobbing    (c) Microsoft Corporation. All rights reserved.
 ```
 
 The MIT License text is available at <https://licenses.nuget.org/MIT>.
+
+## Versions
+
+This file names the bundled components but not their versions, which change with every dependency update.
+The exact name and version of every package that went into a build are listed in the Software Bill of
+Materials (SBOM, SPDX 2.2) embedded in each NuGet package at `_manifest/spdx_2.2/manifest.spdx.json`.
