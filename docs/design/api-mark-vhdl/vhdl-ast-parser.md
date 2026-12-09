@@ -39,12 +39,22 @@ rules, in outline:
   clauses, then one of `entityDecl`, `architectureDecl`, `packageDecl`,
   `packageInstDecl`, `packageBodyDecl`, `configurationDecl`, or `contextDecl`.
 - `entityDecl : ENTITY identifier IS genericClause? portClause? BODY_BLOB` — the
-  generic and port clauses are parsed; the rest of the entity is the body token.
+  generic and port clauses are parsed; the rest of the entity is the body token. A
+  `generic` or `port` that VhdlBodySkipper could not pass as a clause (not followed
+  by `(`, repeated, or out of order) is reported by the skipper, so the parser does
+  not run on such a file.
   Architecture, package body, configuration, and context declarations are a
   header followed by `BODY_BLOB`.
 - `packageDecl : PACKAGE identifier IS packageHeader? packageItem* END PACKAGE? identifier? SEMI`
   — package declarations are passed through by the skipper and parsed item by
-  item; `packageHeader` is a VHDL-2008 generic clause with an optional generic map.
+  item; `packageHeader` is a VHDL-2008 generic clause with an optional generic map
+  (`genericMapAspect : GENERIC MAP parenGroup`).
+- `packageInstDecl : PACKAGE identifier IS NEW typeMark genericMapAspect? SEMI` and
+  `subprogramInstDecl : (FUNCTION | PROCEDURE) designator IS NEW subprogramName signature? genericMapAspect? SEMI`
+  — instantiations are not documented, but their shape is checked, so a generic map
+  whose `generic map` is not followed by `(` (or any other malformed instantiation) is
+  a syntax error. `subprogramName` is a name or operator symbol, optionally selected
+  by library or package names, and `signature` is `[t1, t2 return r]`.
 - `interfaceList` holds `interfaceObject` (optional class, identifier list, optional
   mode, subtype text, optional `bus`, optional default), `interfaceType`,
   `interfaceSubprogram`, and `interfacePackage` (the VHDL-2008 generic forms). An
@@ -70,8 +80,15 @@ rules, in outline:
   error instead of joining the next declaration to the return subtype.
 - Text that is reported verbatim is matched as a run of tokens with balanced
   parentheses instead of being parsed: `subtypeText`, `returnText`, `valueText`,
-  `typeDefinition` (record, physical, and protected definitions run to their typed
-  `end`), and `skipToSemi`. No such run can match `BODY_BLOB`, so a declaration can
+  `typeDefinition` (record and physical definitions run to their typed `end`), and
+  `skipToSemi`. A protected type definition is also reported verbatim, but it is
+  matched item by item: an optional VHDL-2019 generic header (`packageHeader`), then
+  `subprogramDecl`, `subprogramInstDecl`, or `protectedOtherItem` (attribute
+  specifications, use clauses, and VHDL-2019 private variable and alias declarations,
+  accepted up to their `;`; such an item cannot start with a reserved word that starts
+  a subprogram or a generic clause), up to `end protected`. The subprogram declarations
+  of a protected type, with their generic and parameter lists, are therefore checked
+  like those of a package. No verbatim run can match `BODY_BLOB`, so a declaration can
   never swallow a collapsed body. As a consequence, these texts are not checked for
   expression syntax. Only the tokens are checked, as valid characters by
   VhdlBodySkipper, and the round parentheses, which must be balanced and nested at

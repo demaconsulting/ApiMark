@@ -1435,6 +1435,134 @@ public class VhdlAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a malformed generic or port clause in an entity header (reserved word not followed by
+    ///     <c>(</c>, clause repeated or out of order, missing semicolon, unbalanced parentheses) throws instead of
+    ///     being accepted as part of the entity body.
+    /// </summary>
+    /// <param name="source">The VHDL text.</param>
+    /// <param name="expected">The expected error position and message.</param>
+    [Theory]
+    [InlineData(
+        "entity e is port a : bit; end;",
+        "line 1:12 'port' clause in the header of design unit 'entity e' is not followed by '('")]
+    [InlineData(
+        "entity e is generic g : integer; port (a : bit); end;",
+        "line 1:12 'generic' clause in the header of design unit 'entity e' is not followed by '('")]
+    [InlineData(
+        "entity e is port (a : bit); generic (g : integer); end;",
+        "line 1:28 'generic' clause in the header of design unit 'entity e' is repeated or follows the port clause")]
+    [InlineData(
+        "entity e is port (a : bit); port (b : bit); end;",
+        "line 1:28 'port' clause in the header of design unit 'entity e' is repeated")]
+    [InlineData("entity e is port (a : bit) end;", "line 1:27 missing ';' at '<design unit body>'")]
+    [InlineData("entity e is port (a : bit; end;", "line 1:0 design unit 'entity e' is not closed before end of file")]
+    public void VhdlAstParser_Parse_MalformedEntityHeaderClause_ThrowsInvalidOperationException(
+        string source,
+        string expected)
+    {
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains(expected, message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a malformed generic, port, parameter or generic map clause, or subprogram signature, in a
+    ///     component declaration, a package header, a package or subprogram instantiation, a subprogram
+    ///     declaration, a protected type declaration or an interface package throws.
+    /// </summary>
+    /// <param name="source">The VHDL text.</param>
+    /// <param name="expected">The expected error position and message.</param>
+    [Theory]
+    [InlineData("package p is component c port a : bit; end component; end package;", "line 1:30 missing '(' at 'a'")]
+    [InlineData(
+        "package p is component c is generic g : integer; end component c; end package;",
+        "line 1:36 missing '(' at 'g'")]
+    [InlineData("package p is generic g : integer; end package;", "line 1:21 missing '(' at 'g'")]
+    [InlineData(
+        "package p is generic (g : integer); generic map a => 1; end package;",
+        "line 1:48 missing '(' at 'a'")]
+    [InlineData("package p is new work.q generic map a => 1;", "line 1:36 missing '(' at 'a'")]
+    [InlineData("package p is new work.q generic map (a => 1) junk;", "line 1:45 extraneous input 'junk' expecting ';'")]
+    [InlineData("package p is new work.q generic (a => 1);", "line 1:32 missing 'map' at '('")]
+    [InlineData(
+        "package p is function f is new work.g generic map a => 1; end package;",
+        "line 1:50 missing '(' at 'a'")]
+    [InlineData(
+        "package p is function f is new work.g [integer return]; end package;",
+        "line 1:53 missing {IDENTIFIER, EXTENDED_IDENTIFIER} at ']'")]
+    [InlineData(
+        "package p is function f generic g : integer return bit; end package;",
+        "line 1:32 missing '(' at 'g'")]
+    [InlineData("package p is procedure q parameter a : bit; end package;", "line 1:35 missing '(' at 'a'")]
+    [InlineData(
+        "package p is type t is protected procedure q parameter a : bit; end protected; end package;",
+        "line 1:55 missing '(' at 'a'")]
+    [InlineData(
+        "package p is type t is protected generic n : integer; procedure q; end protected; end package;",
+        "line 1:41 missing '(' at 'n'")]
+    [InlineData(
+        "entity e is generic (package p is new work.q generic map a => 1); end;",
+        "line 1:57 missing '(' at 'a'")]
+    public void VhdlAstParser_Parse_MalformedDeclarationClause_ThrowsInvalidOperationException(
+        string source,
+        string expected)
+    {
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains(expected, message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that well-formed package and subprogram instantiations (with and without a signature and a
+    ///     generic map) and protected type items (a VHDL-2019 generic header, subprogram declarations and
+    ///     instantiations, attribute specifications, use clauses, and private variable and alias declarations)
+    ///     are accepted, the protected type definition is reported verbatim and instantiations are not reported.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_InstantiationsAndProtectedTypeItems_Accepted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  type t is protected",
+            "    generic (n : integer);",
+            "    generic map (n => 1);",
+            "    impure function f (x : integer) return integer;",
+            "    procedure q parameter (a : bit);",
+            "    function g is new work.h [integer return bit] generic map (w => 2);",
+            "    attribute att of q [bit] : procedure is 1;",
+            "    use work.x.all;",
+            "    private variable v : integer;",
+            "    alias w is v;",
+            "  end protected t;",
+            "  package i1 is new work.q;",
+            "  package i2 is new lib.q generic map (a => 1);",
+            "  function \"+\" is new work.pkg.\"+\" [integer, integer return integer];",
+            "  procedure r is new s;",
+            "end package;",
+            "package top is new work.q generic map (a => 1);",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var package = Assert.Single(model.Packages);
+        var type = Assert.Single(package.Types);
+        Assert.Equal("t", type.Name);
+        Assert.StartsWith("protected\n    generic (n : integer);", type.Definition, StringComparison.Ordinal);
+        Assert.EndsWith("alias w is v;\n  end protected t", type.Definition, StringComparison.Ordinal);
+        Assert.Empty(package.Subprograms);
+    }
+
+    /// <summary>
     ///     Validates that a function declaration missing its semicolon before the next declaration or the end of
     ///     the package throws at the reserved word, instead of joining it to the return subtype.
     /// </summary>

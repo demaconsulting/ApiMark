@@ -51,7 +51,9 @@ internal sealed record VhdlBodySkipResult(IList<IToken> Tokens, IReadOnlyList<st
 ///     <para>
 ///         The class reports, rather than silently recovers from, a body that is not closed before the end of
 ///         the file, a design-unit <c>end</c> that arrives while a construct is still open, an end clause that
-///         is not terminated by its semicolon, an invalid character or an unterminated block comment anywhere
+///         is not terminated by its semicolon, a generic or port clause in an entity header that is not
+///         followed by <c>(</c> or is repeated or out of order (which would otherwise be collapsed with the body
+///         instead of being checked), an invalid character or an unterminated block comment anywhere
 ///         in the file (reported first), and parentheses nested deeper than <see cref="MaxParenthesisDepth"/>
 ///         in the tokens passed to the parser (a guard for the recursive parser rule that matches
 ///         parenthesized text). <c>VhdlAstParser</c> does not run the parser when this class reports an error.
@@ -411,7 +413,7 @@ internal static class VhdlBodySkipper
             {
                 case VhdlLexer.ENTITY when IsName(position + 1) && TypeAt(position + 2) == VhdlLexer.IS:
                     unit = $"entity {_code[position + 1].Text}";
-                    return SkipEntityHeaderClauses(position + 3);
+                    return SkipEntityHeaderClauses(position + 3, unit);
 
                 case VhdlLexer.ARCHITECTURE when IsName(position + 1) && TypeAt(position + 2) == VhdlLexer.OF:
                     unit = $"architecture {_code[position + 1].Text}";
@@ -467,29 +469,86 @@ internal static class VhdlBodySkipper
         }
 
         /// <summary>
-        ///     Skips the optional generic and port clauses of an entity header, which stay visible to the parser.
+        ///     Skips the optional generic and port clauses of an entity header, which stay visible to the parser,
+        ///     and reports a malformed clause.
         /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         An entity declarative item never starts with <c>generic</c> or <c>port</c>, so either reserved
+        ///         word after <c>entity name is</c> always starts a header clause: only a clause that is absent
+        ///         (the next word is neither) is skipped silently. A clause whose reserved word is not followed by
+        ///         <c>(</c>, and a clause that is repeated or out of order (a <c>generic</c> clause after the
+        ///         <c>port</c> clause, a second <c>generic</c> or <c>port</c> clause), would otherwise become the
+        ///         start of the body and be collapsed without being checked, so they are reported. The body is
+        ///         then collapsed from that reserved word as usual, so the rest of the file is still scanned, and
+        ///         <c>VhdlAstParser</c> does not run the parser.
+        ///     </para>
+        ///     <para>
+        ///         The other malformed clauses stay visible to the parser or are reported elsewhere: a clause
+        ///         without the <c>;</c> after its <c>)</c> leaves the parser's <c>genericClause</c> or
+        ///         <c>portClause</c> rule without its semicolon, and a clause whose parentheses are not balanced
+        ///         runs to the end of the file, which is reported as a design unit that is not closed.
+        ///     </para>
+        /// </remarks>
         /// <param name="position">Position just after <c>entity name is</c>.</param>
+        /// <param name="unit">The unit kind and name for messages.</param>
         /// <returns>The position of the first token of the entity body.</returns>
-        private int SkipEntityHeaderClauses(int position)
+        private int SkipEntityHeaderClauses(int position, string unit)
         {
-            position = SkipClause(position, VhdlLexer.GENERIC);
-            return SkipClause(position, VhdlLexer.PORT);
+            var p = position;
+            foreach (var keyword in (ReadOnlySpan<int>)[VhdlLexer.GENERIC, VhdlLexer.PORT])
+            {
+                if (TypeAt(p) != keyword)
+                {
+                    continue;
+                }
+
+                if (TypeAt(p + 1) != VhdlLexer.LPAREN)
+                {
+                    ReportHeaderClause(p, unit, "is not followed by '('");
+                    return p;
+                }
+
+                p = SkipParenthesizedClause(p);
+            }
+
+            switch (TypeAt(p))
+            {
+                case VhdlLexer.GENERIC:
+                    ReportHeaderClause(p, unit, "is repeated or follows the port clause");
+                    break;
+                case VhdlLexer.PORT:
+                    ReportHeaderClause(p, unit, "is repeated");
+                    break;
+            }
+
+            return p;
         }
 
         /// <summary>
-        ///     Skips one <c>generic (...);</c> or <c>port (...);</c> clause when it starts at the position.
+        ///     Reports a malformed generic or port clause in the header of a design unit.
         /// </summary>
-        /// <param name="position">Position to test.</param>
-        /// <param name="keyword">The reserved word that starts the clause.</param>
-        /// <returns>The position after the clause, or <paramref name="position"/> when it is absent.</returns>
-        private int SkipClause(int position, int keyword)
+        /// <param name="p">Position of the reserved word <c>generic</c> or <c>port</c>.</param>
+        /// <param name="unit">The unit kind and name for messages.</param>
+        /// <param name="problem">What is wrong with the clause, completing the message.</param>
+        private void ReportHeaderClause(int p, string unit, string problem)
         {
-            if (TypeAt(position) != keyword || TypeAt(position + 1) != VhdlLexer.LPAREN)
-            {
-                return position;
-            }
+            var token = _code[p];
+            var keyword = token.Type == VhdlLexer.GENERIC ? "generic" : "port";
+            AddError(
+                $"line {token.Line}:{token.Column} '{keyword}' clause in the header of design unit '{unit}' {problem}");
+        }
 
+        /// <summary>
+        ///     Skips one <c>generic (...);</c> or <c>port (...);</c> clause.
+        /// </summary>
+        /// <param name="position">Position of the reserved word that starts the clause, which is followed by <c>(</c>.</param>
+        /// <returns>
+        ///     The position after the clause's <c>;</c>, or after its <c>)</c> when the <c>;</c> is missing (the
+        ///     parser then reports it), or past the end of the tokens when the parentheses are not balanced.
+        /// </returns>
+        private int SkipParenthesizedClause(int position)
+        {
             // Find the matching closing parenthesis; an unbalanced clause runs to the end of the file
             var depth = 0;
             var p = position + 1;

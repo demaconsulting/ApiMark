@@ -413,6 +413,93 @@ public class VhdlBodySkipperTests
             Shape(text, result));
     }
 
+    /// <summary>
+    ///     Validates that every combination of present and absent entity header clauses is passed through and only
+    ///     the rest of the entity is collapsed, without errors.
+    /// </summary>
+    /// <param name="text">The VHDL text.</param>
+    /// <param name="expectedShape">The expected rendering of the output.</param>
+    [Theory]
+    [InlineData("entity e is end;", "entity e is [end;]")]
+    [InlineData("entity e is begin end;", "entity e is [begin end;]")]
+    [InlineData("entity e is generic (g : integer); end;", "entity e is generic ( g : integer ) ; [end;]")]
+    [InlineData("entity e is port (a : bit); signal s : bit; end;", "entity e is port ( a : bit ) ; [signal s : bit; end;]")]
+    [InlineData(
+        "entity e is GENERIC (g : integer); PORT (a : bit); end;",
+        "entity e is GENERIC ( g : integer ) ; PORT ( a : bit ) ; [end;]")]
+    public void VhdlBodySkipper_Collapse_EntityHeaderOptionalClauses_PassedThrough(string text, string expectedShape)
+    {
+        // Act
+        var result = AssertCollapsed(text, 1);
+
+        // Assert
+        Assert.Equal(expectedShape, Shape(text, result));
+    }
+
+    /// <summary>
+    ///     Validates that a generic or port clause in an entity header that is not followed by <c>(</c>, or is
+    ///     repeated or out of order, is reported instead of being collapsed and accepted as the start of the
+    ///     entity body, and that the design units after it are still collapsed.
+    /// </summary>
+    /// <param name="header">The entity header up to the start of its body.</param>
+    /// <param name="expectedError">The expected error.</param>
+    [Theory]
+    [InlineData(
+        "entity e is port a : bit; ",
+        "line 1:12 'port' clause in the header of design unit 'entity e' is not followed by '('")]
+    [InlineData(
+        "entity e is generic g : integer; port (a : bit); ",
+        "line 1:12 'generic' clause in the header of design unit 'entity e' is not followed by '('")]
+    [InlineData(
+        "entity e is generic (g : integer); port; ",
+        "line 1:35 'port' clause in the header of design unit 'entity e' is not followed by '('")]
+    [InlineData(
+        "entity e is port (a : bit); generic (g : integer); ",
+        "line 1:28 'generic' clause in the header of design unit 'entity e' is repeated or follows the port clause")]
+    [InlineData(
+        "entity e is generic (g : integer); generic (h : integer); ",
+        "line 1:35 'generic' clause in the header of design unit 'entity e' is repeated or follows the port clause")]
+    [InlineData(
+        "entity e is port (a : bit); port (b : bit); ",
+        "line 1:28 'port' clause in the header of design unit 'entity e' is repeated")]
+    public void VhdlBodySkipper_Collapse_MalformedEntityHeaderClause_ReportsError(string header, string expectedError)
+    {
+        // Arrange
+        var text = header + "end; entity e2 is end;";
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert: the error is reported at the clause, and the following entity is collapsed separately
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(expectedError, error);
+        Assert.Equal(2, BodyCount(result));
+        Assert.EndsWith("end;] entity e2 is [end;]", Shape(text, result), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that an entity header clause without its semicolon stays visible to the parser (which reports
+    ///     the missing semicolon), and that a clause whose parentheses are not balanced is reported as an entity
+    ///     that is not closed.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_EntityHeaderClauseWithoutSemicolonOrParenthesis_NotAccepted()
+    {
+        // Arrange
+        const string noSemicolon = "entity e is generic (g : integer) port (a : bit) end;";
+        const string unbalanced = "entity e is port (a : bit; end; architecture a of e is begin end;";
+
+        // Act
+        var noSemicolonResult = AssertCollapsed(noSemicolon, 1);
+        var unbalancedResult = Collapse(unbalanced);
+
+        // Assert
+        Assert.Equal("entity e is generic ( g : integer ) port ( a : bit ) [end;]", Shape(noSemicolon, noSemicolonResult));
+        var error = Assert.Single(unbalancedResult.Errors);
+        Assert.Equal("line 1:0 design unit 'entity e' is not closed before end of file", error);
+        Assert.Equal(0, BodyCount(unbalancedResult));
+    }
+
     /// <summary>Validates that package declarations and instantiations are passed through token by token.</summary>
     [Fact]
     public void VhdlBodySkipper_Collapse_PackageDeclarationAndInstantiation_PassedThrough()

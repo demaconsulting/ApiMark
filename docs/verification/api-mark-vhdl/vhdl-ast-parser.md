@@ -36,7 +36,10 @@ directory; each test deletes its file.
   comments; tool directives; VHDL-2008 generate statements) and VHDL-2019 formal generic type
   definitions are accepted.
 - Body contents (statements, local packages) are neither documented nor syntax-checked.
-- Syntax errors in the declaration structure of parsed declarations, invalid characters and
+- Syntax errors in the declaration structure of parsed declarations (including a malformed optional
+  generic, port, parameter, or generic map clause in an entity or component header, a package header,
+  an instantiation, a subprogram declaration, or a protected type, which is never skipped as part of a
+  body or a verbatim text), invalid characters and
   unterminated block comments anywhere in the file, unclosed design units, end clauses without their
   semicolon, design-unit end clauses with a construct still open, and empty files throw
   `InvalidOperationException` with a message that starts with `VHDL syntax errors in '`. The verbatim
@@ -216,6 +219,14 @@ shared variable), and a package instantiation design unit are accepted, that onl
 reported, and that instantiations are not reported as subprograms. Tested by
 `VhdlAstParser_Parse_PackageGenericsAndInstantiations_Accepted`.
 
+**Instantiations and protected type items**: Verifies that package instantiations with and without a
+generic map, subprogram instantiations with a signature, an operator designator, and a generic map, and a
+protected type with a VHDL-2019 generic header and generic map, subprogram declarations (with the
+`parameter` keyword), a subprogram instantiation, an attribute specification, a use clause, and VHDL-2019
+private variable and alias declarations are accepted, that the protected type definition is reported
+verbatim, and that no instantiation is reported as a subprogram. Tested by
+`VhdlAstParser_Parse_InstantiationsAndProtectedTypeItems_Accepted`.
+
 **Subprogram generic list and parameter keyword**: Verifies that a VHDL-2008 generic function written
 with the `parameter` keyword reports its parameters, return type, and signature. Tested by
 `VhdlAstParser_Parse_SubprogramGenericAndParameterKeyword_ParametersExtracted`.
@@ -289,6 +300,22 @@ comment. Tested by `VhdlAstParser_Parse_UnterminatedBlockComment_ThrowsInvalidOp
 **Syntax error in port clause**: Verifies that a syntax error in a port clause throws
 `InvalidOperationException` whose message starts with `VHDL syntax errors in '` and gives the error
 position. Tested by `VhdlAstParser_Parse_SyntaxErrorInPortClause_ThrowsInvalidOperationException`.
+
+**Malformed entity header clauses**: Verifies that an entity header whose `port` or `generic` is not
+followed by `(`, whose generic clause follows the port clause, whose port clause is repeated, whose port
+clause lacks the `;` after its `)`, or whose port clause has unbalanced parentheses throws
+`InvalidOperationException` with the error position and message, instead of the clause being collapsed
+with the entity body and the file accepted. Tested by
+`VhdlAstParser_Parse_MalformedEntityHeaderClause_ThrowsInvalidOperationException`.
+
+**Malformed declaration clauses**: Verifies that a `port` or `generic` not followed by `(` in a component
+declaration, a `generic` not followed by `(` in a package header, a `generic map` not followed by `(` in a
+package header, a package instantiation, and a subprogram instantiation, a package instantiation with
+`generic` but no `map` or with text after its generic map, a subprogram instantiation with a malformed
+signature, a subprogram `generic` or `parameter` not followed by `(` (also inside a protected type), a
+protected type `generic` not followed by `(`, and an interface package whose `generic map` is not
+followed by `(` each throw `InvalidOperationException` at the exact position. Tested by
+`VhdlAstParser_Parse_MalformedDeclarationClause_ThrowsInvalidOperationException`.
 
 **Missing semicolon after a return subtype**: Verifies that a function declaration with a constrained
 return subtype and no semicolon, followed by a function declaration, a constant declaration, or the `end`

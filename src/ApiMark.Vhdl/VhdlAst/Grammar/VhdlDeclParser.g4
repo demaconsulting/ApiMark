@@ -89,9 +89,10 @@ contextDecl
     : CONTEXT identifier IS BODY_BLOB
     ;
 
-// Package instantiation (as a design unit or a package item): accepted, not documented.
+// Package instantiation (as a design unit or a package item): accepted, not documented. The generic map is
+// checked so that a malformed one is reported rather than skipped.
 packageInstDecl
-    : PACKAGE identifier IS NEW skipToSemi SEMI
+    : PACKAGE identifier IS NEW typeMark genericMapAspect? SEMI
     ;
 
 // Package declaration: passed through by the skipper token by token, because its items are documented.
@@ -99,9 +100,15 @@ packageDecl
     : PACKAGE identifier IS packageHeader? packageItem* END PACKAGE? identifier? SEMI
     ;
 
-// Generic clause of a generic package (VHDL-2008), optionally followed by a generic map.
+// Generic clause of a generic package (VHDL-2008) or protected type (VHDL-2019), optionally followed by a
+// generic map.
 packageHeader
-    : genericClause (GENERIC MAP parenGroup SEMI)?
+    : genericClause (genericMapAspect SEMI)?
+    ;
+
+// Generic map aspect; the association list is not documented, so it is matched as balanced text.
+genericMapAspect
+    : GENERIC MAP parenGroup
     ;
 
 entityRef
@@ -172,7 +179,7 @@ interfaceSubprogram
 
 // Generic package (VHDL-2008).
 interfacePackage
-    : PACKAGE identifier IS NEW typeMark GENERIC MAP parenGroup
+    : PACKAGE identifier IS NEW typeMark genericMapAspect
     ;
 
 // ----------------------------------------------------------------------------------------------------------
@@ -196,15 +203,31 @@ typeDecl
     : TYPE identifier (IS typeDefinition)? SEMI
     ;
 
-// Everything between 'is' and the closing semicolon. Record, physical and protected type definitions
-// contain semicolons of their own, so they are matched up to their typed 'end'.
+// Everything between 'is' and the closing semicolon. Record and physical type definitions contain semicolons of
+// their own, so they are matched up to their typed 'end'. A protected type declaration is matched item by item
+// (its subprogram declarations are checked like those of a package, including their generic and parameter
+// lists), but the whole definition is still reported verbatim.
 typeDefinition
     : ( RECORD notEnd* END RECORD identifier?
       | UNITS notEnd* END UNITS identifier?
-      | PROTECTED notEnd* END PROTECTED identifier?
+      | PROTECTED packageHeader? protectedItem* END PROTECTED identifier?
       | parenGroup
       | ~(SEMI | LPAREN | RPAREN | END | RECORD | UNITS | PROTECTED | BODY_BLOB)
       )+
+    ;
+
+// Item of a protected type declaration.
+protectedItem
+    : subprogramDecl
+    | subprogramInstDecl
+    | protectedOtherItem
+    ;
+
+// Attribute specifications and use clauses, and the VHDL-2019 private variable and alias declarations: accepted
+// up to their semicolon, not checked and not documented. An item cannot start with a reserved word that starts
+// a subprogram or a generic clause, so those are always checked by the rules above.
+protectedOtherItem
+    : ~(FUNCTION | PROCEDURE | PURE | IMPURE | GENERIC | END | SEMI | LPAREN | RPAREN | BODY_BLOB) skipToSemi SEMI
     ;
 
 subtypeDecl
@@ -232,7 +255,7 @@ subprogramSpec
 
 // Generic list of a generic subprogram (VHDL-2008), optionally followed by a generic map.
 subprogramHeader
-    : GENERIC LPAREN interfaceList RPAREN (GENERIC MAP parenGroup)?
+    : GENERIC LPAREN interfaceList RPAREN genericMapAspect?
     ;
 
 // Formal parameter list; VHDL-2008 allows the optional reserved word 'parameter' in front of it.
@@ -240,9 +263,21 @@ parameterPart
     : PARAMETER? LPAREN interfaceList RPAREN
     ;
 
-// Subprogram instantiation (VHDL-2008): accepted, not documented.
+// Subprogram instantiation (VHDL-2008): accepted, not documented. The signature and the generic map are
+// checked so that a malformed one is reported rather than skipped.
 subprogramInstDecl
-    : (FUNCTION | PROCEDURE) designator IS NEW skipToSemi SEMI
+    : (FUNCTION | PROCEDURE) designator IS NEW subprogramName signature? genericMapAspect? SEMI
+    ;
+
+// Name of an uninstantiated subprogram: a name or an operator symbol, optionally selected by a library or
+// package name.
+subprogramName
+    : (identifier DOT)* (identifier | STRING)
+    ;
+
+// Signature that selects one of several overloaded subprograms: '[t1, t2 return r]'.
+signature
+    : LBRACKET (typeMark (COMMA typeMark)*)? (RETURN typeMark)? RBRACKET
     ;
 
 // Declarations that may appear in a package but are not documented.

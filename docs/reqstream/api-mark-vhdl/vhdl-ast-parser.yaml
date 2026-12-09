@@ -116,7 +116,7 @@ sections:
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalDocHasParamEntry
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalDocHasReturnEntry
           - id: ApiMarkVhdl-VhdlAstParser-RejectInvalidSyntax
-            title: VhdlAstParser shall throw InvalidOperationException when the declaration structure of a design-unit header, an entity generic or port clause, or a package declaration has a syntax error, when the file contains a character that is not valid VHDL or a block comment that is not closed, when a design unit is not closed, when an end clause in a body is not terminated by its semicolon, or when the file contains no design unit.
+            title: VhdlAstParser shall throw InvalidOperationException when the declaration structure of a design-unit header, an entity generic or port clause, or a package declaration has a syntax error (including a generic, port, parameter, or generic map clause whose reserved word is not followed by its parenthesized list, in an entity or component header, a package header, a package or subprogram instantiation, a subprogram declaration, or a protected type declaration), when the file contains a character that is not valid VHDL or a block comment that is not closed, when a design unit is not closed, when an end clause in a body is not terminated by its semicolon, or when the file contains no design unit.
             justification: |
               Failing fast on syntax errors prevents silently emitting corrupt or empty
               documentation from a file that could not be correctly parsed. The check covers
@@ -124,10 +124,13 @@ sections:
               structure and characters of the design-unit bodies, so that a truncated or
               corrupted file is never reported as parsed. Type, default-value and
               constant-value texts are reported verbatim (PreserveSourceText); only their
-              characters and parentheses are checked, not their expression syntax.
+              characters and parentheses are checked, not their expression syntax. An optional
+              clause is either absent or checked: a malformed one is never skipped as part of a
+              body, an instantiation, or a protected type.
             children:
               - ApiMarkVhdl-VhdlLexer-ReproduceSourceText
               - ApiMarkVhdl-VhdlBodySkipper-ReportUnclosedBodies
+              - ApiMarkVhdl-VhdlBodySkipper-ReportMalformedHeaderClauses
               - ApiMarkVhdl-VhdlBodySkipper-ReportInvalidCharacters
               - ApiMarkVhdl-VhdlBodySkipper-ReportUnterminatedComments
               - ApiMarkVhdl-VhdlLexer-MarkUnterminatedComments
@@ -140,6 +143,8 @@ sections:
               - VhdlAstParser_Parse_InvalidCharacterOutsideBody_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_UnterminatedBlockComment_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_SyntaxErrorInPortClause_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_MalformedEntityHeaderClause_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_MalformedDeclarationClause_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_FormalGenericTypeWithoutClosingParenthesis_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_ReturnSubtypeMissingSemicolon_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_EmptyFile_ThrowsInvalidOperationException
@@ -208,6 +213,7 @@ sections:
               - VhdlAstParser_Parse_NonConstantGenerics_NotReported
               - VhdlAstParser_Parse_FormalGenericTypeDefinitions_AcceptedNotReported
               - VhdlAstParser_Parse_PackageGenericsAndInstantiations_Accepted
+              - VhdlAstParser_Parse_InstantiationsAndProtectedTypeItems_Accepted
               - VhdlAstParser_Parse_SubprogramGenericAndParameterKeyword_ParametersExtracted
               - VhdlAstParser_Parse_ExtendedIdentifierEntity_NameKeepsBackslashes
               - VhdlAstParser_Parse_BitStringBlockCommentToolDirective_Accepted

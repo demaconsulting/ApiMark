@@ -2,7 +2,7 @@ package ApiMarkVhdl_VhdlBodySkipper {
     private import SoftwareItemMetadata::*;
 
     part def VhdlBodySkipper {
-        doc /* VhdlBodySkipper replaces the body of every entity, architecture, package body, configuration, and context declaration in a VHDL token stream with a single body token and reports unclosed bodies, invalid characters and unterminated block comments, and excessive parenthesis nesting. */
+        doc /* VhdlBodySkipper replaces the body of every entity, architecture, package body, configuration, and context declaration in a VHDL token stream with a single body token and reports unclosed bodies, malformed entity header clauses, invalid characters and unterminated block comments, and excessive parenthesis nesting. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/ApiMark.Vhdl/VhdlAst/VhdlBodySkipper.cs");

@@ -34,7 +34,8 @@ from documenting the file. Declarations local to a body, such as a package decla
 body, are not documented.
 
 A file with a syntax error in the structure of a part that ApiMark reads (a design-unit header, an entity
-generic or port clause, or a package declaration), an invalid character, a block comment that is not
+generic or port clause, or a package declaration, including a `generic`, `port`, `parameter` or
+`generic map` that is not followed by its parenthesized list), an invalid character, a block comment that is not
 closed, or a design unit that is not closed is reported as
 `Error: failed to parse <file> — VHDL syntax errors in '<file>': line L:C ...`
 and skipped; the remaining files are still documented. At most the first 100 errors of a file are listed,

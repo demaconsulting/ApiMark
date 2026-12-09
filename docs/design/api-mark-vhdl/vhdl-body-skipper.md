@@ -9,7 +9,8 @@
 
 VhdlBodySkipper replaces the body of every entity, architecture, package body,
 configuration, and context declaration in a VHDL token stream with a single
-`BODY_BLOB` token, and reports the invalid tokens and structural errors it finds. The declaration
+`BODY_BLOB` token, and reports the invalid tokens, malformed entity header clauses, and
+structural errors it finds. The declaration
 parser therefore only has to describe design-unit headers, entity generic and port
 clauses, and package declarations, and never sees VHDL statements or local
 declarations.
@@ -78,7 +79,16 @@ one lexed file.
      is the single place where invalid lexer tokens are reported.
   1. At parenthesis depth 0, test for a design-unit header:
      - `entity name is`: pass the header, then a `generic ( ... )` clause and its `;`,
-       then a `port ( ... )` clause and its `;`; collapse the rest.
+       then a `port ( ... )` clause and its `;`; collapse the rest. An entity
+       declarative item never starts with `generic` or `port`, so either reserved word
+       in this position always starts a clause: only an absent clause is skipped
+       silently. A clause keyword not followed by `(`, and a clause that is repeated or
+       out of order (`generic` after the port clause, a second `generic` or `port`), is
+       reported (error 7) instead of being taken as the start of the body; the body is
+       then collapsed from that keyword as usual so the rest of the file is still
+       scanned. A clause without the `;` after its `)` stays in front of the body token,
+       where the parser reports the missing `;`, and a clause whose parentheses are not
+       balanced runs to the end of the file (error 3).
      - `architecture name of entity is`: pass the header; collapse the rest. Only a
        name (identifiers separated by dots) may stand between `of` and `is`; any other
        token means the header is not recognized and its tokens are passed through for
@@ -204,6 +214,15 @@ first, in source order, followed by the structural errors.
    recursive `parenGroup` parser rule never sees deeper nesting and cannot overflow the
    stack. Nesting inside a collapsed body is not limited, because the parser never sees
    it; real code nests far less than the limit.
+7. A malformed generic or port clause in an entity header:
+   `line L:C '<generic|port>' clause in the header of design unit 'entity <name>' is not followed by '('`,
+   `... is repeated or follows the port clause` (for `generic`), or `... is repeated`
+   (for `port`), at the position of the reserved word.
+
+The other headers have no optional clauses (an architecture, configuration, package
+body, or context header ends at its `is`, and whatever follows is body content), and
+package declarations, package instantiations, and context clauses are passed through,
+so a malformed clause there is reported by the parser.
 
 Known limits (not supported; such input usually produces an error): PSL verification units (`vunit`, `vmode`, `vprop`),
 VHDL-AMS, VHDL-2019 additions (`view`, `'record`, conditional analysis; formal generic type definitions are

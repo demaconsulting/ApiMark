@@ -42,8 +42,21 @@ sections:
               the declaration parser must see every one of their tokens.
             tests:
               - VhdlBodySkipper_Collapse_EntityHeader_PassedThroughRestCollapsed
+              - VhdlBodySkipper_Collapse_EntityHeaderOptionalClauses_PassedThrough
               - VhdlBodySkipper_Collapse_PackageDeclarationAndInstantiation_PassedThrough
               - VhdlBodySkipper_Collapse_ArchitectureHeaderWithoutEntityName_PassedThrough
+          - id: ApiMarkVhdl-VhdlBodySkipper-ReportMalformedHeaderClauses
+            title: VhdlBodySkipper shall report an error with its line and column when a generic or port reserved word in an entity header is not followed by an opening parenthesis or starts a clause that is repeated or follows the port clause, and shall leave an entity header clause without its semicolon visible to the declaration parser.
+            justification: |
+              An entity declarative item never starts with generic or port, so such a word always
+              starts a header clause. If a malformed clause were taken as the start of the entity
+              body, it would be collapsed with the body and the file would be accepted without the
+              clause ever being checked. Reporting it, or leaving it in front of the body token
+              where the declaration parser checks it, makes a malformed entity header a syntax
+              error like any other malformed declaration.
+            tests:
+              - VhdlBodySkipper_Collapse_MalformedEntityHeaderClause_ReportsError
+              - VhdlBodySkipper_Collapse_EntityHeaderClauseWithoutSemicolonOrParenthesis_NotAccepted
           - id: ApiMarkVhdl-VhdlBodySkipper-ReportUnclosedBodies
             title: VhdlBodySkipper shall report an error with its line and column when a design unit is not closed before the end of the file, when the end clause of a design unit arrives while a nested construct is still open, or when an end clause in a body is not terminated by its semicolon.
             justification: |

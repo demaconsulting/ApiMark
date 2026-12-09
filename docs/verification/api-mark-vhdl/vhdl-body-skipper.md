@@ -23,6 +23,10 @@ configuration are required.
   `end` form in the scenarios below, with no errors.
 - Entity generic and port clauses, package declarations, package instantiations, and context references
   are passed through token by token.
+- A `generic` or `port` in an entity header that is not followed by `(`, or whose clause is repeated or
+  follows the port clause, is reported at its position instead of being collapsed with the body, and the
+  design units after it are still collapsed; a header clause without its `;` stays in front of the body
+  token for the parser, and a clause with unbalanced parentheses is reported as an unclosed entity.
 - A body token's start and stop indexes, line, and column match the collapsed source text.
 - Invalid characters anywhere in the file, unterminated block comments, unclosed units, unit ends with
   open constructs, end clauses without their semicolon, and excessive parenthesis nesting in the tokens
@@ -33,8 +37,9 @@ configuration are required.
   end-clause form ends exactly at its semicolon.
 - A stray closing parenthesis in a body does not change the parenthesis depth of the tokens after it,
   in the forward scan and in the decision of the kind of a generate.
-- Malformed headers and subprogram keywords that the skipper does not recognize are passed through or
-  ignored without errors and without changing how valid VHDL is collapsed.
+- Malformed headers that the skipper does not recognize (an architecture or configuration header with
+  anything but a name between `of` and `is`) and subprogram keywords without a specification are passed
+  through or ignored without errors and without changing how valid VHDL is collapsed.
 - End clauses that do not match the open constructs are tolerated without errors: a typed `end` closes
   the nearest matching construct and discards the constructs opened after it, a typed `end` with no
   matching construct is ignored, and a bare `end` closes the innermost construct.
@@ -101,6 +106,23 @@ reference is passed through. Tested by `VhdlBodySkipper_Collapse_ContextDeclarat
 **Entity header passed through**: Verifies that the generic and port clauses of an entity stay visible
 and only the rest of the entity is collapsed. Tested by
 `VhdlBodySkipper_Collapse_EntityHeader_PassedThroughRestCollapsed`.
+
+**Entity header optional clauses**: Verifies, for an entity with no clause (with and without `begin`),
+with only a generic clause, with only a port clause followed by a declaration, and with both clauses
+written in upper case, that the clauses present are passed through and the rest is collapsed into one
+body token without errors. Tested by `VhdlBodySkipper_Collapse_EntityHeaderOptionalClauses_PassedThrough`.
+
+**Malformed entity header clauses**: Verifies, for a `port` not followed by `(` (first in the header and
+after a generic clause), a `generic` not followed by `(`, a generic clause after the port clause, a second
+generic clause, and a second port clause, that exactly one error with the exact line and column is
+reported at the reserved word, and that the entity after it is still collapsed separately. Tested by
+`VhdlBodySkipper_Collapse_MalformedEntityHeaderClause_ReportsError`.
+
+**Entity header clause without its semicolon or closing parenthesis**: Verifies that generic and port
+clauses without the `;` after their `)` stay in front of the body token, where the parser reports the
+missing `;`, and that a port clause with an unbalanced `(` is reported as the single error "design unit
+'entity e' is not closed before end of file" without a body token. Tested by
+`VhdlBodySkipper_Collapse_EntityHeaderClauseWithoutSemicolonOrParenthesis_NotAccepted`.
 
 **Package declarations passed through**: Verifies that package declarations and instantiations are
 passed through token by token. Tested by
