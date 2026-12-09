@@ -12,6 +12,12 @@ the tool is installed, including the copy bundled in the `ApiMark.MSBuild` packa
 network connection. It is produced by another repository with its own requirements and release
 lifecycle, and ApiMark does not change it, so it is classified as an OTS software item.
 
+### License
+
+DemaConsulting.HelpCards 0.1.0 is licensed under the MIT License (SPDX expression `MIT` in the package
+nuspec), Copyright DEMA Consulting. The notice is recorded in `THIRD-PARTY-NOTICES.md`, which ships in
+both NuGet packages.
+
 ### Features Used
 
 | Feature | Usage in ApiMark |

@@ -1,5 +1,7 @@
 ---
 # ANTLR4 OTS requirements
+# Provenance and licenses: the vhdl2008 grammar is from antlr/grammars-v4 (GPL-3.0-or-later per its
+# file header); Antlr4.Runtime.Standard is BSD-3-Clause; see docs/design/ots/antlr4.md.
 sections:
   - title: OTS Software Requirements
     sections:

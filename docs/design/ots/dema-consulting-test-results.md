@@ -12,6 +12,12 @@ building a test results collection programmatically and writing it to TRX or JUn
 formats most widely consumed by CI pipelines and test dashboards. The library eliminates the need
 to hand-write XML serialization in the SelfTest subsystem while keeping the dependency surface small.
 
+### License
+
+DemaConsulting.TestResults 1.7.0 is licensed under the MIT License (SPDX expression `MIT` in the package
+nuspec), Copyright DEMA Consulting. The notice is recorded in `THIRD-PARTY-NOTICES.md`, which ships in
+both NuGet packages.
+
 ### Features Used
 
 - **`TestResults` container** — holds the test suite name (`Name`) and an ordered list of

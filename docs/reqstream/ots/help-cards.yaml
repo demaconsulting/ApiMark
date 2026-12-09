@@ -3,6 +3,7 @@
 #
 # Requirements for the DemaConsulting.HelpCards library, which serves the built-in help of
 # ApiMarkTool from Markdown help cards embedded in the tool assembly.
+# License: MIT (package nuspec), Copyright DEMA Consulting; see docs/design/ots/help-cards.md.
 sections:
   - title: OTS Software Requirements
     sections:

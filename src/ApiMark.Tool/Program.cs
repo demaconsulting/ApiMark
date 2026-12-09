@@ -570,7 +570,8 @@ internal static class Program
         context.WriteLine("  --log FILE                 Write all output to FILE");
         context.WriteLine("  --output DIR               Folder for the pages, required with a language");
         context.WriteLine("  --format VALUE             gradual (default) or single-file");
-        context.WriteLine("  --depth N                  Level of the first heading, 1 to 6 (default: 1)");
+        context.WriteLine("  --depth N                  Level of the first heading, 1 to 6 (default: 1);");
+        context.WriteLine("                             1 to 3 with --format single-file");
         context.WriteLine("  --visibility VALUE         Public, PublicAndProtected, or All (default per");
         context.WriteLine("                             language)");
         context.WriteLine("  --enforce-docs TIER        Report undocumented items at TIER: Public,");

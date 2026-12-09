@@ -21,8 +21,8 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>Icon.png</PackageIcon>
-    <PackageProjectUrl>https://github.com/DemaConsulting/ApiMark</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/DemaConsulting/ApiMark</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/demaconsulting/ApiMark</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/demaconsulting/ApiMark</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>apimark;tool;api;documentation;markdown;dotnet</PackageTags>
     <Title>ApiMark Tool</Title>
@@ -34,6 +34,12 @@
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <!-- SBOM Configuration -->
+    <GenerateSBOM>true</GenerateSBOM>
+    <SBOMPackageName>$(PackageId)</SBOMPackageName>
+    <SBOMPackageVersion>$(Version)</SBOMPackageVersion>
+    <SBOMPackageSupplier>Organization: $(Company)</SBOMPackageSupplier>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ApiMark.Tool.Tests" />
@@ -46,6 +52,7 @@
   <ItemGroup>
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.0" />
     <PackageReference Include="DemaConsulting.TestResults" Version="1.7.0" />
+    <PackageReference Include="Microsoft.Sbom.Targets" Version="4.1.13" PrivateAssets="All" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.401" PrivateAssets="All" />
   </ItemGroup>
   <ItemGroup>
@@ -64,5 +71,6 @@
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\Icon.png" Pack="true" PackagePath="\" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

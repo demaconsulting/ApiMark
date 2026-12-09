@@ -22,6 +22,26 @@ Regeneration would only be needed if ApiMark were extended to support a newer
 VHDL language standard (e.g., VHDL-2019) and a suitable updated grammar became
 available.
 
+### Provenance and License
+
+- **`vhdl2008.g4` grammar and the lexer, parser, and visitor generated from it**: from `antlr/grammars-v4`,
+  `vhdl/vhdl2008/vhdl2008.g4`; the file header names its author and the earlier grammar it is based on (see
+  `THIRD-PARTY-NOTICES.md`). License: GPL-3.0-or-later, as stated in the file header (Copyright (C) 2025 ANTLR
+  Grammars).
+- **`Antlr4.Runtime.Standard` 4.13.1**: <https://github.com/antlr/antlr4>. License: BSD-3-Clause (nuspec),
+  Copyright (c) 2012-2020 The ANTLR Project.
+
+The committed `vhdl2008.g4` is byte-identical to the file in `antlr/grammars-v4` at the time of this
+review. The upstream repository has no top-level license file; the per-file header is therefore the
+license statement. The generated C# files carry no license header of their own; they are derived from
+the grammar and are subject to the same terms.
+
+The grammar license is outside the permissive or weak-copyleft criterion in `docs/design/ots.md`, and its
+compatibility with the MIT license of the ApiMark packages has not been determined. This is an open
+item for the project owner. Until it is resolved, the grammar header and license pointer are shipped in
+`THIRD-PARTY-NOTICES.md`, which is packed at the root of both NuGet packages (the MSBuild package bundles
+the tool and therefore the parser).
+
 ### Features Used
 
 - **Code generation (one-time)** — ANTLR4 tool was invoked once to generate

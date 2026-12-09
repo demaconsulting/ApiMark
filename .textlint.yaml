@@ -60,9 +60,11 @@ words:
   - downcasting
   - DOWNTO
   - endcode
+  - Evain
   - fparse
   - fsyntax
   - funct
+  - Gavrish
   - gmock
   - headerless
   - hideable

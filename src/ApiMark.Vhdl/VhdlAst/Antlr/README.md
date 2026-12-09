@@ -12,6 +12,8 @@ folder. Regenerate them from `vhdl2008.g4` if the grammar changes.
 - **Grammar**: `vhdl2008.g4`
 - **Origin**: [antlr/grammars-v4](https://github.com/antlr/grammars-v4/tree/master/vhdl/vhdl2008)
   (commit pinned at time of generation — check for updates before regenerating)
+- **License**: GPL-3.0-or-later, as stated in the `vhdl2008.g4` file header (the upstream repository has no
+  top-level license file). See `THIRD-PARTY-NOTICES.md` at the repository root and `docs/design/ots/antlr4.md`.
 - **VHDL standard**: VHDL-2008
 
 ## Generated Files

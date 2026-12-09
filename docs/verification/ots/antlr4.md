@@ -13,6 +13,13 @@ or by a manual edit — would cause one or more of the VhdlAstParser tests to
 fail, making the test suite the effective acceptance gate for the generated
 output.
 
+### Provenance and License Evidence
+
+The grammar `vhdl2008.g4` originates from `antlr/grammars-v4` and carries a GPL-3.0-or-later header;
+the runtime package is BSD-3-Clause. This is verified by inspection of the grammar header and the
+package nuspec, and the notices are verified by the presence of `THIRD-PARTY-NOTICES.md` at the root of
+both packed NuGet packages. See `docs/design/ots/antlr4.md`.
+
 ### Test Scenarios
 
 **Entity declarations are parsed from VHDL-2008 source**: Verifies that the
