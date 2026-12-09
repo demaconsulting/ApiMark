@@ -21,7 +21,7 @@ jobs:
       # This section installs all required dependencies and tools for quality checks.
       # Downstream projects: Add any additional dependency installations here.
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Setup dotnet
         uses: actions/setup-dotnet@v6
         with:
@@ -105,7 +105,7 @@ jobs:
       # This section installs all required dependencies and tools for building the project.
       # Downstream projects: Add any additional dependency installations here.
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Setup dotnet
@@ -275,7 +275,7 @@ jobs:
       # This section installs all required dependencies and tools for CodeQL analysis.
       # Downstream projects: Add any additional dependency installations here.
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Initialize CodeQL
@@ -344,7 +344,7 @@ jobs:
       # This section installs all required dependencies and tools for integration testing.
       # Downstream projects: Add any additional dependency installations here.
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           sparse-checkout: |
             .versionmark.yaml
@@ -485,7 +485,7 @@ jobs:
       # This section retrieves the code and all necessary artifacts from previous jobs.
       # Downstream projects: Add any additional artifact downloads here.
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Download all job artifacts
         uses: actions/download-artifact@v8
         with:
