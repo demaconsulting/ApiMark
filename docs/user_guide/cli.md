@@ -16,10 +16,12 @@ Usage: apimark [OPTIONS] [LANGUAGE [LANGUAGE-OPTIONS]]
 | `--silent` | Suppress console output |
 | `--validate` | Run self-validation tests |
 | `--results <file>` | Write validation results to file (`.trx` or `.xml`); a missing folder is created |
-| `--depth <#>` | Set the top-level heading depth for generated Markdown output (default: `1`; see below) |
+| `--depth <#>` | Heading depth of the first heading, `1`–`6` (default: `1`; `1`–`3` for `single-file`; see below) |
 | `--log <file>` | Write all output to log file; a missing folder is created |
 
-The `--depth` value is restricted to `1`–`3` when `--format single-file` is used.
+The `--depth` value may be `1` to `6`, except that it is restricted to `1`–`3` when `--format single-file` is used
+(single-file output nests three more heading levels below the first, and Markdown has no heading deeper than level 6).
+A larger value with `single-file` exits with code `1` and the message `--depth must be 1-3 for single-file output`.
 
 An option that takes a value never takes another option of the tool as its value:
 `--log --silent` is an error, not a log file named `--silent`. Any other value, even one

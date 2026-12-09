@@ -27,7 +27,7 @@ apimark dotnet [options]
 | Option | Description |
 | --- | --- |
 | `--assembly <path>` | Path to the .NET assembly (required) |
-| `--xml-doc <path>` | Path to the XML documentation file |
+| `--xml-doc <path>` | Path to the XML documentation file (required; the tool exits with code `1` without it) |
 | `--output <dir>` | Output directory for Markdown files (required) |
 | `--format <value>` | Output format (default: `gradual`; see below) |
 | `--visibility <value>` | Visibility filter (default: `PublicAndProtected`; see below) |
