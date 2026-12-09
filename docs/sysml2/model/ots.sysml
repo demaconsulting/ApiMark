@@ -34,7 +34,7 @@ package OtsDependencies {
     }
 
     part def Antlr4RuntimeStandard {
-        doc /* OTS: Antlr4.Runtime.Standard with an ANTLR4 vhdl2008 grammar, used to parse VHDL source files. */
+        doc /* OTS: Antlr4.Runtime.Standard, the runtime that executes the VHDL lexer and declaration parser generated from ApiMark's own grammars. */
 
         metadata info : SoftwareInfo {
             designFiles = ("docs/design/ots/antlr4.md");

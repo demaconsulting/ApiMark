@@ -22,7 +22,8 @@ current scope, Mono.Cecil is exercised through ApiMark.DotNet integration tests 
 assemblies, enumerate metadata, and feed that metadata into Markdown generation.
 `Microsoft.Extensions.FileSystemGlobbing` is exercised through `GlobFileCollector` unit tests
 that match patterns against real temporary directories. The ANTLR4 runtime
-(`Antlr4.Runtime.Standard`) is exercised indirectly by every `VhdlAstParser` test.
+(`Antlr4.Runtime.Standard`) is exercised indirectly by every `VhdlLexer`, `VhdlBodySkipper`, and
+`VhdlAstParser` test.
 Local evidence is preferred because ApiMark depends on a specific subset of each OTS library's
 features that must remain stable across package upgrades.
 
@@ -91,10 +92,10 @@ See `docs/verification/ots/clang.md` for detailed test scenarios.
 
 ## ANTLR4
 
-The ANTLR4 runtime (`Antlr4.Runtime.Standard`) is verified indirectly through `VhdlAstParser` unit
-tests in `test/ApiMark.Vhdl.Tests/`. Because ANTLR4 was used once to generate committed C# source
-files, there is no ongoing tool dependency to verify. The runtime is exercised by every test that
-invokes the parser. See `docs/verification/ots/antlr4.md` for detailed test scenarios.
+The ANTLR4 runtime (`Antlr4.Runtime.Standard`) is verified indirectly through the `VhdlLexer`, `VhdlBodySkipper`, and
+`VhdlAstParser` unit tests in `test/ApiMark.Vhdl.Tests/`, which run the lexer and parser generated from ApiMark's own
+VHDL grammars. The ANTLR4 tool is used only on developer machines to generate committed C# source files, so there is no
+build-time tool dependency to verify. See `docs/verification/ots/antlr4.md` for detailed test scenarios.
 
 ## Microsoft.Extensions.FileSystemGlobbing
 
