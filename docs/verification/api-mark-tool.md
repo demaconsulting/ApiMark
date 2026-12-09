@@ -51,6 +51,8 @@ needed.
   code 1 and no `Unexpected error`.
 - An option of the tool given in place of the `--log` value is reported as a missing value with
   no parameter-name suffix, and no file is created.
+- The SBOM embedded in the packed tool package names a package for every third-party assembly the
+  package ships.
 
 ## Test Scenarios
 
@@ -142,3 +144,12 @@ the self-tests ran, that the output contains `Error: Failed to write results fil
 `Error: --log requires a filename argument but got another flag '--silent'` (no parameter-name
 suffix), and that no file is created. This scenario is tested by
 `ApiMarkTool_LogFlag_FollowedByOption_ReportsMissingValue`.
+
+**The embedded SBOM lists every bundled third-party library**: Opens the packed
+`DemaConsulting.ApiMark.Tool` `.nupkg`, lists the third-party assemblies it ships (every assembly that
+is not one of ApiMark's own `ApiMark.*` assemblies), and asserts that
+`_manifest/spdx_2.2/manifest.spdx.json` names a package for each of them, and that the package itself
+is recorded with the version it was packed with instead of the `0.0.0` placeholder. This scenario is
+tested by `ApiMarkTool_NuGetPackage_Sbom_ListsEveryBundledThirdPartyLibrary` in
+`test/ApiMark.MSBuild.PackageTests/`, which runs against the packages that `build.ps1` and CI pack into
+`test/packages`.

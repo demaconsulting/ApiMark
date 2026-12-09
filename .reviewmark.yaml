@@ -714,6 +714,7 @@ reviews:
       - docs/verification/api-mark-msbuild/api-mark-task.md
       - src/ApiMark.MSBuild/ApiMarkTask.cs
       - src/ApiMark.MSBuild/build/DemaConsulting.ApiMark.MSBuild.targets
+      - src/ApiMark.Sbom.targets
       - test/ApiMark.MSBuild.Tests/ApiMarkTaskTests.cs
       - test/ApiMark.MSBuild.Tests/FixturePaths.cs
       - test/ApiMark.MSBuild.PackageTests/**/*.cs
@@ -732,6 +733,7 @@ reviews:
       - docs/verification/api-mark-tool.md
       - test/ApiMark.Tool.Tests/IntegrationTests.cs
       - test/ApiMark.Tool.Tests/Runner.cs
+      - test/ApiMark.MSBuild.PackageTests/SbomCompletenessTests.cs
   - id: ApiMark-Tool-AllRequirements
     title: Review that All ApiMark Tool Requirements are Complete
     context:

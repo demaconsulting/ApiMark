@@ -1,0 +1,43 @@
+<Project>
+  <!--
+    Shared SBOM completeness settings for the packable projects (ApiMark.Tool and ApiMark.MSBuild).
+
+    Microsoft.Sbom.Targets generates the SBOM after Pack by running component detection over
+    $(SbomGenerationBuildComponentPath), which defaults to the packed project's own directory. Component
+    detection reads the NuGet restore graph (obj/project.assets.json) it finds there, so it only sees the
+    packed project's own package graph and misses libraries that reach the package through a
+    ProjectReference (Antlr4.Runtime.Standard, Microsoft.Extensions.FileSystemGlobbing, Mono.Cecil, ...).
+
+    Each importing project lists the projects whose output it bundles as <ApiMarkSbomProject> items. This
+    target stages a copy of the restore graph of the packed project and of every listed project into one
+    folder and points the SBOM scan at that folder. The package versions are read from the restore graphs,
+    so Dependabot bumps in the referenced projects flow into the SBOM with no further edits. The package
+    tests (SbomCompletenessTests) fail when a shipped DLL has no matching SBOM package, which catches a
+    bundled project that is missing from the <ApiMarkSbomProject> list.
+
+    The package version of the SBOM root package is taken from $(PackageVersion), which the release build
+    passes on the command line, instead of the default $(Version) (a 0.0.0 placeholder in the project file).
+  -->
+  <Target Name="ApiMarkPrepareSbomComponents"
+          BeforeTargets="GenerateSbomTarget"
+          Condition="'$(GenerateSBOM)' == 'true'">
+    <PropertyGroup>
+      <SbomGenerationPackageVersion Condition="'$(PackageVersion)' != ''">$(PackageVersion)</SbomGenerationPackageVersion>
+      <_ApiMarkSbomStageDir>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)sbom-components'))\</_ApiMarkSbomStageDir>
+    </PropertyGroup>
+
+    <RemoveDir Directories="$(_ApiMarkSbomStageDir)" />
+
+    <!-- The restore graph of the packed project itself -->
+    <Copy SourceFiles="$(ProjectAssetsFile)"
+          DestinationFiles="$(_ApiMarkSbomStageDir)$(MSBuildProjectName)\project.assets.json" />
+
+    <!-- The restore graph of each bundled project (the default obj/ folder of each project) -->
+    <Copy SourceFiles="@(ApiMarkSbomProject->'%(RootDir)%(Directory)obj\project.assets.json')"
+          DestinationFiles="@(ApiMarkSbomProject->'$(_ApiMarkSbomStageDir)%(Filename)\project.assets.json')" />
+
+    <PropertyGroup>
+      <SbomGenerationBuildComponentPath>$(_ApiMarkSbomStageDir)</SbomGenerationBuildComponentPath>
+    </PropertyGroup>
+  </Target>
+</Project>

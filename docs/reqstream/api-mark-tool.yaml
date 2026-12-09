@@ -99,3 +99,12 @@ sections:
           - HelpCards-Testing-ReportCardDefects
         tests:
           - ApiMarkTool_HelpExamples_AllCommandExamples_GiveStatedResults
+      - id: ApiMarkTool-PackageSbomCompleteness
+        title: ApiMarkTool shall embed in its NuGet package an SBOM that lists a package for every third-party assembly the package ships.
+        tags: [system]
+        justification: |
+          Users assess the tool package from its embedded SBOM. The tool bundles libraries that reach it
+          through project references (the language generators and their dependencies), so a shipped library
+          that the SBOM omits hides a component (and its license and vulnerabilities) from that assessment.
+        tests:
+          - ApiMarkTool_NuGetPackage_Sbom_ListsEveryBundledThirdPartyLibrary

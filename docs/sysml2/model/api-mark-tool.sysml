@@ -14,7 +14,7 @@ package ApiMarkTool {
         doc /* The ApiMarkTool system as a whole. */
 
         metadata info : SoftwareInfo {
-            testFiles = ("test/ApiMark.Tool.Tests/IntegrationTests.cs");
+            testFiles = ("test/ApiMark.Tool.Tests/IntegrationTests.cs", "test/ApiMark.MSBuild.PackageTests/SbomCompletenessTests.cs");
             designFiles = ("docs/design/api-mark-tool.md");
             verificationFiles = ("docs/verification/api-mark-tool.md");
             requirementFiles = ("docs/reqstream/api-mark-tool.yaml");

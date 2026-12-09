@@ -14,7 +14,7 @@ lifecycle, and ApiMark does not change it, so it is classified as an OTS softwar
 
 ### License
 
-DemaConsulting.HelpCards 0.1.0 is licensed under the MIT License (SPDX expression `MIT` in the package
+DemaConsulting.HelpCards is licensed under the MIT License (SPDX expression `MIT` in the package
 nuspec), Copyright DEMA Consulting. The notice is recorded in `THIRD-PARTY-NOTICES.md`, which ships in
 both NuGet packages.
 

@@ -45,6 +45,8 @@ on non-Windows environments.
 - A non-zero exit code from the spawned tool causes Execute to return false and log an MSBuild error.
 - When `ApiMarkPackDocs` is `true`, the generated `api/` folder is included in the
   NuGet package; when `false` or unset, the `api/` folder is not packaged.
+- The SBOM embedded in the packed package names a package for every third-party assembly the
+  package ships.
 - For C++ projects, when `ApiMarkIncludePaths` is not explicitly set, the task automatically
   populates it from `AdditionalIncludeDirectories` metadata on `ClCompile` items (Windows only).
 - For C++ projects, `ApiMarkLibraryName` is forwarded as `--library-name` when set.
@@ -190,3 +192,12 @@ are tested by
 `ApiMarkTask_Cpp_WithEnforceDocsOnly_OmitsSeverityArgument`. End-to-end `.targets` wiring is
 verified by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_EnforceDocs_FailsBuildOnUndocumentedApi`.
+
+**The embedded SBOM lists every bundled third-party library**: Opens the packed
+`DemaConsulting.ApiMark.MSBuild` `.nupkg`, lists the third-party assemblies under `tools/` (every
+assembly that is not one of ApiMark's own `ApiMark.*` assemblies), and asserts that
+`_manifest/spdx_2.2/manifest.spdx.json` names a package for each of them, and that the package itself
+is recorded with the version it was packed with instead of the `0.0.0` placeholder. An assembly maps to
+a package when its name equals the package name or continues it after a dot (`Mono.Cecil.Mdb` belongs
+to `Mono.Cecil`). This scenario is tested by
+`ApiMarkMsbuild_NuGetPackage_Sbom_ListsEveryBundledThirdPartyLibrary`.

@@ -38,9 +38,6 @@
 
     <!-- SBOM Configuration -->
     <GenerateSBOM>true</GenerateSBOM>
-    <SBOMPackageName>$(PackageId)</SBOMPackageName>
-    <SBOMPackageVersion>$(Version)</SBOMPackageVersion>
-    <SBOMPackageSupplier>Organization: $(Company)</SBOMPackageSupplier>
 
     <!-- NU5100/NU5128: expected for MSBuild-only packages with no lib/ folder -->
     <NoWarn>$(NoWarn);NU5100;NU5128</NoWarn>
@@ -106,4 +103,14 @@
       <None Include="@(_ToolPublishFiles)" Pack="true" PackagePath="tools/net10.0/%(RecursiveDir)%(Filename)%(Extension)" />
     </ItemGroup>
   </Target>
+
+  <!-- SBOM completeness: the published ApiMark.Tool and every library it bundles -->
+  <ItemGroup>
+    <ApiMarkSbomProject Include="..\ApiMark.Tool\ApiMark.Tool.csproj" />
+    <ApiMarkSbomProject Include="..\ApiMark.Core\ApiMark.Core.csproj" />
+    <ApiMarkSbomProject Include="..\ApiMark.Cpp\ApiMark.Cpp.csproj" />
+    <ApiMarkSbomProject Include="..\ApiMark.DotNet\ApiMark.DotNet.csproj" />
+    <ApiMarkSbomProject Include="..\ApiMark.Vhdl\ApiMark.Vhdl.csproj" />
+  </ItemGroup>
+  <Import Project="..\ApiMark.Sbom.targets" />
 </Project>

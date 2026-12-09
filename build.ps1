@@ -2,7 +2,7 @@
 #
 #
 # PURPOSE:
-#   Builds the ApiMark solution in Release configuration, packs ApiMark.MSBuild for the package
+#   Builds the ApiMark solution in Release configuration, packs ApiMark.MSBuild and ApiMark.Tool for the package
 #   integration tests, and runs the unit tests, either all of them
 #   (-All, the full local build and test run) or only the test projects a change affects
 #   (-Changed / -Project).
@@ -30,7 +30,8 @@
 #
 #   ApiMark specifics: ApiMark.MSBuild.PackageTests consume the packed DemaConsulting.ApiMark.MSBuild
 #   package, which bundles the tool and every library, so a change to any project under src/ also
-#   selects them and packs ApiMark.MSBuild into test/packages first. The sample projects under
+#   selects them and packs ApiMark.MSBuild and ApiMark.Tool into test/packages first (the SBOM completeness
+#   tests open both). The sample projects under
 #   test/*/Fixtures are inputs of the package tests, not part of the project graph.
 #
 #   The test platform is detected from global.json: "test": { "runner": "Microsoft.Testing.Platform" } runs
@@ -131,16 +132,20 @@ function Get-ApiMarkProjectGraph {
     return $graph
 }
 
-# [PROJECT-SPECIFIC] The package integration tests consume the packed ApiMark.MSBuild package; pack it into
-# test/packages and expose that folder to the tests.
+# [PROJECT-SPECIFIC] The package integration tests consume the packed ApiMark.MSBuild package (and the SBOM
+# completeness tests also the packed ApiMark.Tool package); pack both into test/packages and expose that folder
+# to the tests.
 function Invoke-PackageBuild {
     param([switch]$NoBuild)
 
-    Write-Host "Packing ApiMark.MSBuild..."
     $packArgs = @('--configuration', 'Release', '--output', "$PSScriptRoot/test/packages")
     if ($NoBuild) { $packArgs += '--no-build' }
-    dotnet pack src/ApiMark.MSBuild/ApiMark.MSBuild.csproj @packArgs @PropertyArgs
-    $packed = $LASTEXITCODE -eq 0
+    $packed = $true
+    foreach ($project in 'ApiMark.MSBuild', 'ApiMark.Tool') {
+        Write-Host "Packing $project..."
+        dotnet pack "src/$project/$project.csproj" @packArgs @PropertyArgs
+        if ($LASTEXITCODE -ne 0) { $packed = $false }
+    }
 
     # Expose the packages directory to the package integration tests
     $env:APIMARK_TEST_PACKAGES_DIR = "$PSScriptRoot/test/packages"

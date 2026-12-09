@@ -722,7 +722,7 @@ public class PackageIntegrationTests
     ///     to navigating from the test binary up to the repository <c>test/packages/</c> directory.
     /// </remarks>
     /// <returns>The absolute path to the packages directory (may or may not exist).</returns>
-    private static string ResolvePackagesDir()
+    internal static string ResolvePackagesDir()
     {
         var fromEnv = Environment.GetEnvironmentVariable("APIMARK_TEST_PACKAGES_DIR");
         if (!string.IsNullOrEmpty(fromEnv))
