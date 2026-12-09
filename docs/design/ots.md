@@ -38,6 +38,25 @@ evidence they produce in CI: their self-validation results (`--validate --result
 their output (Pandoc, WeasyPrint, SysML2Tools diagrams, and the SonarScanner analysis task), or, for xUnit,
 the test run itself.
 
+## Licenses of Runtime OTS Items
+
+Licenses are read from the package metadata (nuspec) of the referenced versions, or, for the grammar,
+from the file header.
+
+| OTS item | Version | License |
+| --- | --- | --- |
+| Mono.Cecil | 0.11.6 | MIT |
+| Antlr4.Runtime.Standard | 4.13.1 | BSD-3-Clause |
+| vhdl2008 grammar (`antlr/grammars-v4`) | see `antlr4.md` | GPL-3.0-or-later (file header) |
+| Microsoft.Extensions.FileSystemGlobbing | 8.0.0 | MIT |
+| DemaConsulting.TestResults | 1.7.0 | MIT |
+| DemaConsulting.HelpCards | 0.1.0 | MIT |
+| clang (LLVM) | user-installed | Apache-2.0 with LLVM exceptions; not redistributed |
+
+The third-party notices that these licenses require ship in `THIRD-PARTY-NOTICES.md` at the root of both
+NuGet packages. The grammar license does not meet the criterion below and is an open item; see
+`ots/antlr4.md`.
+
 ## Selection Criteria
 
 OTS items used in ApiMark are selected according to the following criteria:

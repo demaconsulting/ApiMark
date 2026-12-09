@@ -1,5 +1,7 @@
 ---
 # DemaConsulting.TestResults OTS requirements
+# License: MIT (package nuspec), Copyright DEMA Consulting;
+# see docs/design/ots/dema-consulting-test-results.md.
 sections:
   - title: OTS Software Requirements
     sections:
