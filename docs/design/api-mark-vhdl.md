@@ -198,10 +198,13 @@ N/A - not a safety-classified software item.
   reported as errors, so a hostile file is skipped instead of overflowing the call
   stack.
 - Error list limit: a parse-error message lists at most the first 100 errors of a
-  file, followed by the number of errors not listed.
+  file, followed by the number of errors not listed; only those first errors are
+  kept in memory and the rest are counted.
 - Unsupported language variants: PSL verification units (`vunit`, `vmode`,
   `vprop`), VHDL-AMS, VHDL-2019 additions (`view`, `'record`, conditional
-  analysis), and the VHDL-87 replacement characters.
+  analysis), and the VHDL-87 replacement characters. VHDL-2019 formal generic type
+  definitions (`type T is (<>)`, `type T is private`, ...) are accepted and not
+  documented.
 - VHDL identifiers are case-insensitive; entity and architecture names are preserved
   as-is from the source file for file naming.
 - v1 scope: entities, architectures, and packages are documented; package bodies,

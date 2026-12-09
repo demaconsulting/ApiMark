@@ -15,7 +15,9 @@ ApiMark reads VHDL-2008 source files. It documents the declarations that make up
 design: entity headers (generics and ports), architecture names, and package declarations. VHDL-2008
 forms are accepted, including generic types, generic subprograms, and generic packages in generic
 clauses, generic packages with a generic map, package and subprogram instantiations, subprogram generic
-lists, extended identifiers, and bit-string literals with a length or sign. Only constant generics are
+lists, extended identifiers, and bit-string literals with a length or sign. Generic types may also carry
+a VHDL-2019 formal type definition (such as `type T is (<>)`, `type T is range <>`, or
+`type T is private`); it is accepted and not documented. Only constant generics are
 listed in the generics table.
 
 The bodies of entities, architectures, package bodies, configurations, and contexts are only scanned to
@@ -51,6 +53,7 @@ The following are not supported; a file that uses them usually fails to parse:
 - PSL verification units (`vunit`, `vmode`, `vprop`)
 - VHDL-AMS (analog and mixed-signal extensions)
 - VHDL-2019 additions such as mode views (`view`), the `'record` attribute, and conditional analysis
+  (formal generic type definitions are the exception: they are accepted)
 - The VHDL-87 replacement characters `:` for `#` in based literals and `%` for `"` in strings
 
 ## CLI Options

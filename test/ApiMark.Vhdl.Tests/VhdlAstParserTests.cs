@@ -662,6 +662,73 @@ public class VhdlAstParserTests
         Assert.Null(generics[1].DefaultValue);
     }
 
+    /// <summary>
+    ///     Validates that VHDL-2019 formal generic type definitions are accepted in entity, generic package, and
+    ///     generic subprogram generic lists and not reported, while the constant generics around them are still
+    ///     extracted with their types and default values.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_FormalGenericTypeDefinitions_AcceptedNotReported()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  generic (",
+            "    constant A : natural := 1;",
+            "    type T is (<>);",
+            "    type U is range <>;",
+            "    B : integer := f(2, 3);",
+            "    type R is range <> . <>;",
+            "    type V is array (natural range <>) of type is private;",
+            "    type W is access type is private;",
+            "    type P is private;",
+            "    C : bit",
+            "  );",
+            "  port (x : in bit);",
+            "end entity e;",
+            "package g is",
+            "  generic (type E is (<>); D : positive := 8);",
+            "  procedure q generic (type M is mod <>) parameter (v : in M);",
+            "end package g;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.Equal(
+            [("A", "natural", "1"), ("B", "integer", "f(2, 3)"), ("C", "bit", null)],
+            entity.Generics.Select(g => (g.Name, g.TypeName, g.DefaultValue)));
+        Assert.Equal("x", Assert.Single(entity.Ports).Name);
+        var package = Assert.Single(model.Packages);
+        Assert.Equal("v", Assert.Single(Assert.Single(package.Subprograms).Parameters).Name);
+    }
+
+    /// <summary>
+    ///     Validates that a formal generic type definition does not swallow the end of its generic clause: a
+    ///     missing closing parenthesis is still reported.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_FormalGenericTypeWithoutClosingParenthesis_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  generic (type T is (<>);",
+            "  port (x : in bit);",
+            "end entity e;",
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+    }
+
     /// <summary>Validates the parameter mode strings for every class and direction combination.</summary>
     [Fact]
     public void VhdlAstParser_Parse_ParameterModes_CombineClassAndDirection()
@@ -1302,6 +1369,28 @@ public class VhdlAstParserTests
         {
             Assert.DoesNotContain("more error", message, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    ///     Validates that a file with 1,000,000 invalid characters lists the first
+    ///     <see cref="VhdlAstParser.MaxReportedErrors"/> errors and counts all the others.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_MillionInvalidCharacters_ListsFirstErrorsAndCountsRest()
+    {
+        // Arrange
+        const int count = 1_000_000;
+        var value = new string('$', count);
+
+        // Act
+        var message = ParseTextError("package p is", $"  constant c : integer := 1 {value} 2;", "end package p;");
+
+        // Assert
+        const string error = "unexpected character '$'";
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains($"': line 2:28 {error}", message, StringComparison.Ordinal);
+        Assert.Equal(VhdlAstParser.MaxReportedErrors, message.Split(error).Length - 1);
+        Assert.EndsWith($"; ... and {count - VhdlAstParser.MaxReportedErrors} more errors", message, StringComparison.Ordinal);
     }
 
     /// <summary>Validates that a block comment that is not closed before the end of the file throws.</summary>

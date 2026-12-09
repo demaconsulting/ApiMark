@@ -1,8 +1,9 @@
 // Copyright (c) DEMA Consulting
 // SPDX-License-Identifier: MIT
 //
-// Written independently by DEMA Consulting from the IEEE 1076-2008 language definition for ApiMark's API
-// extraction; not derived from any other VHDL grammar.
+// Written independently by DEMA Consulting from the IEEE 1076-2008 language definition (and, for the formal
+// type definitions of generic types, IEEE 1076-2019) for ApiMark's API extraction; not derived from any other
+// VHDL grammar.
 //
 // Declaration-level VHDL parser for ApiMark. It is not a general VHDL grammar: it only describes what
 // ApiMark documents (entity headers, architecture headers and package declarations) and the design-unit
@@ -151,9 +152,17 @@ modeKeyword
     | LINKAGE
     ;
 
-// Generic type (VHDL-2008).
+// Generic type (VHDL-2008), optionally with a formal type definition (VHDL-2019, as in 'type T is (<>)',
+// 'type T is range <>' or 'type T is array (natural range <>) of type is private'). The definition is
+// accepted as verbatim text up to the end of the interface element and is not documented.
 interfaceType
-    : TYPE identifier
+    : TYPE identifier (IS formalTypeText)?
+    ;
+
+// Formal type definition of a generic type, up to the semicolon or the closing parenthesis that ends the
+// interface element.
+formalTypeText
+    : (parenGroup | ~(SEMI | LPAREN | RPAREN | BODY_BLOB))+
     ;
 
 // Generic subprogram (VHDL-2008) with an optional default: 'is <>', 'is name' or 'is "op"'.

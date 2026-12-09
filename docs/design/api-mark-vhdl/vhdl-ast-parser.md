@@ -47,7 +47,10 @@ rules, in outline:
   item; `packageHeader` is a VHDL-2008 generic clause with an optional generic map.
 - `interfaceList` holds `interfaceObject` (optional class, identifier list, optional
   mode, subtype text, optional `bus`, optional default), `interfaceType`,
-  `interfaceSubprogram`, and `interfacePackage` (the VHDL-2008 generic forms). A
+  `interfaceSubprogram`, and `interfacePackage` (the VHDL-2008 generic forms). An
+  `interfaceType` may carry a VHDL-2019 formal type definition after `is` (for example
+  `type T is (<>)`, `type T is range <>`, or `type T is private`), matched as verbatim
+  `formalTypeText` up to the `;` or `)` that ends the element and not documented. A
   semicolon after the last element is a syntax error.
 - `packageItem` is one of `typeDecl` (full or incomplete), `subtypeDecl`,
   `constantDecl` (with or without a value), `componentDecl`, `subprogramDecl`,
@@ -197,12 +200,15 @@ the two parts of the mode string.
 that accumulates errors instead of writing them to `Console.Error`.
 
 - Implements both `IAntlrErrorListener<int>` (lexer) and `IAntlrErrorListener<IToken>`
-  (parser); each error is recorded as `line L:C message`.
-- **AddErrors**: adds the skipper's errors, which use the same format.
+  (parser); each error is recorded as `line L:C message`. Only the first
+  `MaxReportedErrors` (100) errors are kept; every error is counted, so the memory used
+  stays bounded however many errors a file has.
+- **AddErrors**: adds the errors the skipper kept, which use the same format, and the
+  number of further errors the skipper counted but did not keep.
 - **ThrowIfErrors**: throws `InvalidOperationException` with the message
   `VHDL syntax errors in '<file>': <error>; <error>; ...` when at least one error was
-  recorded, listing at most `MaxReportedErrors` (100) errors in the order recorded,
-  and then `; ... and N more errors` (`error` when N is 1) when more were recorded;
+  recorded, listing the kept errors (at most `MaxReportedErrors`) in the order recorded,
+  and then `; ... and N more errors` (`error` when N is 1) when more were counted;
   no-op otherwise.
 
 **Preceding doc comment extraction** (`ExtractPrecedingDocComment`): walk backward
@@ -231,12 +237,11 @@ language. The language is sanitized to letters, digits, and `+#-_` and defaults 
 
 ### Provenance
 
-`VhdlDeclParser.g4` was written by DEMA Consulting as a clean-room implementation and
-is licensed under the MIT License. It was written from knowledge of the VHDL-2008
-language and from ApiMark's own hand-written code, tests, and documentation, without
-access to the third-party grammar previously used by ApiMark (which was removed before
-the work began) or to any other published VHDL grammar. Its rules are structured for
-declaration extraction and named independently. The statement of sources is kept in
+`VhdlDeclParser.g4` was written by DEMA Consulting as a clean-room implementation and is licensed under the MIT License.
+It was written from knowledge of the VHDL-2008 language (and of the VHDL-2019 formal type definitions of generic types)
+and from ApiMark's own hand-written code, tests, and documentation, without access to the third-party grammar previously
+used by ApiMark (which was removed before the work began) or to any other published VHDL grammar. Its rules are
+structured for declaration extraction and named independently. The statement of sources is kept in
 `src/ApiMark.Vhdl/VhdlAst/Grammar/PROVENANCE.md`.
 
 ### Error Handling
@@ -245,7 +250,9 @@ declaration extraction and named independently. The statement of sources is kept
   together as one `InvalidOperationException` by `ThrowIfErrors` before the tree is
   walked, so a partially recovered parse tree never produces output. The message
   lists at most the first 100 errors, followed by `; ... and N more errors` when more
-  were recorded, so its size stays bounded:
+  were recorded. Only those first errors are kept (by the listener and by the
+  skipper) and the rest are counted, so the message size and the memory used stay
+  bounded:
   - parser syntax errors in the declaration structure of design-unit headers, entity
     generic and port clauses, package declarations, and context clauses (including a
     trailing semicolon in an interface list and an empty file; verbatim type and value

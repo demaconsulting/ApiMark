@@ -33,14 +33,16 @@ directory; each test deletes its file.
   the VhdlAstParser design.
 - VHDL-2008 declarations (generic types, subprograms, and packages; generic packages; package and
   subprogram instantiations; subprogram generic lists; extended identifiers; bit-string literals; block
-  comments; tool directives; VHDL-2008 generate statements) are accepted.
+  comments; tool directives; VHDL-2008 generate statements) and VHDL-2019 formal generic type
+  definitions are accepted.
 - Body contents (statements, local packages) are neither documented nor syntax-checked.
 - Syntax errors in the declaration structure of parsed declarations, invalid characters and
   unterminated block comments anywhere in the file, unclosed design units, end clauses without their
   semicolon, design-unit end clauses with a construct still open, and empty files throw
   `InvalidOperationException` with a message that starts with `VHDL syntax errors in '`. The verbatim
   type and value texts are not syntax-checked.
-- The error message lists at most 100 errors, followed by `... and N more errors` when more were found.
+- The error message lists at most 100 errors, followed by `... and N more errors` when more were found,
+  with the correct total for 1,000,000 errors.
 - Excessive nesting (more than 256 parenthesis levels outside a body in a package constant, an entity
   generic default, an entity port type, or an architecture header, or 10,000 nested package
   declarations) throws `InvalidOperationException` and never overflows the call stack; nesting at the
@@ -161,6 +163,20 @@ type, and inline doc comment. Tested by `VhdlAstParser_Parse_IdentifierListPorts
 packages and a `signal` generic are skipped while constant generics (with and without a default) are
 reported. Tested by `VhdlAstParser_Parse_NonConstantGenerics_NotReported`.
 
+**Formal generic type definitions**: Verifies that VHDL-2019 formal type definitions of generic types
+(`type T is (<>)`, `type U is range <>`, `type R is range <> . <>`,
+`type V is array (natural range <>) of type is private`, `type W is access type is private`,
+`type P is private`, and `type M is mod <>` in a subprogram generic list) are accepted in an entity, a
+generic package, and a generic subprogram and not reported, while the constant generics around them keep
+their names, types, and default values (including a default with a parenthesized argument list), and the
+entity port and the subprogram parameter are still extracted. Tested by
+`VhdlAstParser_Parse_FormalGenericTypeDefinitions_AcceptedNotReported`.
+
+**Formal generic type without the closing parenthesis**: Verifies that a generic clause ending in
+`type T is (<>);` with no closing `)` still throws `InvalidOperationException`, so the formal type text
+does not swallow the end of the generic clause. Tested by
+`VhdlAstParser_Parse_FormalGenericTypeWithoutClosingParenthesis_ThrowsInvalidOperationException`.
+
 **Parameter mode strings**: Verifies the mode string for each combination of class and direction
 (for example `SIGNAL IN`, `VARIABLE OUT`, `CONSTANT`, `IN`, and an empty mode), `SIGNAL` for a
 `linkage` parameter, and that a `file` parameter is not reported. Tested by
@@ -260,6 +276,11 @@ by `VhdlAstParser_Parse_InvalidCharacterOutsideBody_ThrowsInvalidOperationExcept
 the message lists `min(N, 100)` errors, starting with the first one found, and ends with
 `; ... and N-100 more error(s)` only when N > 100. Tested by
 `VhdlAstParser_Parse_ManyErrors_ListsAtMostMaxReportedErrors`.
+
+**Error list limit for a million errors**: Verifies that 1,000,000 invalid characters in a package
+constant give a message that lists exactly the first 100 errors, starting at the first `$`, and ends
+with `; ... and 999900 more errors`, so the total is still counted while only the first errors are kept.
+Tested by `VhdlAstParser_Parse_MillionInvalidCharacters_ListsFirstErrorsAndCountsRest`.
 
 **Unterminated block comment**: Verifies that a `/*` in a package declaration with no closing `*/`
 throws `InvalidOperationException` with the standard message prefix and the line and column of the

@@ -25,10 +25,13 @@ record `VhdlBodySkipResult`, both in `src/ApiMark.Vhdl/VhdlAst/VhdlBodySkipper.c
   collapsed body replaced by one `BODY_BLOB` token. Comments and whitespace inside a
   collapsed body are dropped with it; the end-of-file token, when present in the
   input, is copied.
-- `Errors` (`IReadOnlyList<string>`) — errors in the form `line L:C message` (1-based
-  line, 0-based column, the same form as ANTLR syntax errors): first the invalid tokens
-  of the file, then the structural errors; empty when the file has no invalid tokens and
-  the bodies are well formed.
+- `Errors` (`IReadOnlyList<string>`) — the first `VhdlAstParser.MaxReportedErrors` (100)
+  errors found, in the form `line L:C message` (1-based line, 0-based column, the same
+  form as ANTLR syntax errors): first the invalid tokens of the file, then the structural
+  errors; empty when the file has no invalid tokens and the bodies are well formed.
+- `ErrorCount` (`int`) — the total number of errors found, including those not kept in
+  `Errors`. Keeping only the first errors bounds the memory used by a file with an
+  error at almost every character.
 
 **Body token invariants**: a `BODY_BLOB` token is a `CommonToken` on the default
 channel whose token source and input stream are those of the first body token, whose
@@ -45,7 +48,8 @@ text is the placeholder `<design unit body>` so that parser messages stay short.
 - `BodyTokenText = "<design unit body>"` — text of a body token.
 
 **Scan state** (private nested `Scanner`, one per call): the input tokens, the list of
-default-channel tokens and their input indexes, the output list, the error list, and
+default-channel tokens and their input indexes, the output list, the error list (at
+most 100 entries, filled by `AddError`) and the error count, and
 the next input index to copy.
 Each body scan keeps a stack of `OpenConstruct(Kind, Line)` entries, where `Kind` is
 one of `If`, `Case`, `Loop`, `Process`, `Block`, `Generate`, `Record`, `Units`,
@@ -168,8 +172,10 @@ body nests and however many end clauses match nothing.
 
 ### Error Handling
 
-All errors are returned in `VhdlBodySkipResult.Errors` (never thrown, never written to
-the console); VhdlAstParser adds them to its error list and throws one
+All errors are returned in `VhdlBodySkipResult` (never thrown, never written to
+the console): the first 100 in `Errors`, all of them counted in `ErrorCount`, so the
+memory used does not grow with the number of errors; VhdlAstParser adds them to its
+error list and throws one
 `InvalidOperationException` for the file. Scanning continues after an error where
 possible, so that several errors in one file are reported together; a unit that is not
 closed consumes the rest of the file. The invalid-token errors (items 1 and 2) come
@@ -200,7 +206,8 @@ first, in source order, followed by the structural errors.
    it; real code nests far less than the limit.
 
 Known limits (not supported; such input usually produces an error): PSL verification units (`vunit`, `vmode`, `vprop`),
-VHDL-AMS, VHDL-2019 additions (`view`, `'record`, conditional analysis), and the VHDL-87 replacement characters.
+VHDL-AMS, VHDL-2019 additions (`view`, `'record`, conditional analysis; formal generic type definitions are
+accepted by the declaration parser), and the VHDL-87 replacement characters.
 
 ### Dependencies
 

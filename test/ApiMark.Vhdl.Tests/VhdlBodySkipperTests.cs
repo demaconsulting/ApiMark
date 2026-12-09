@@ -773,7 +773,7 @@ public class VhdlBodySkipperTests
     }
 
     /// <summary>
-    ///     Validates that 100,000 end clauses that each lack their semicolon are each reported, with a bounded
+    ///     Validates that 100,000 end clauses that each lack their semicolon are each counted, with a bounded
     ///     number of reads of each token's type.
     /// </summary>
     [Fact]
@@ -790,12 +790,55 @@ public class VhdlBodySkipperTests
         // Act
         var result = VhdlBodySkipper.Collapse(tokens);
 
-        // Assert: every 'end if x' is reported (at the next 'if', the last at 'end'), and the unit still ends at its own end clause
+        // Assert: every 'end if x' is counted (the kept ones are reported at the next 'if'), and the unit still
+        // ends at its own end clause
         Assert.InRange(budget.Reads, 1, budget.Limit);
-        Assert.Equal(count, result.Errors.Count);
-        Assert.All(result.Errors.Take(count - 1), e => Assert.EndsWith("(found 'if')", e, StringComparison.Ordinal));
+        Assert.Equal(count, result.ErrorCount);
+        Assert.Equal(VhdlAstParser.MaxReportedErrors, result.Errors.Count);
+        Assert.All(result.Errors, e => Assert.EndsWith("(found 'if')", e, StringComparison.Ordinal));
+        Assert.Equal(1, BodyCount(result));
+    }
+
+    /// <summary>
+    ///     Validates that the last of several end clauses without their semicolon, which runs into the unit's own
+    ///     end clause, is reported at that <c>end</c>.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_UnterminatedEndClauseBeforeUnitEnd_ReportsFoundEnd()
+    {
+        // Arrange
+        const string text = "architecture a of e is begin if c then end if x if c then end if x end architecture;";
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        Assert.Equal(2, result.ErrorCount);
+        Assert.EndsWith("(found 'if')", result.Errors[0], StringComparison.Ordinal);
         Assert.EndsWith("(found 'end')", result.Errors[^1], StringComparison.Ordinal);
         Assert.Equal(1, BodyCount(result));
+    }
+
+    /// <summary>
+    ///     Validates that, for 1,000,000 invalid characters, only the first
+    ///     <see cref="VhdlAstParser.MaxReportedErrors"/> errors are kept, in the order found, while all of them are
+    ///     counted.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_MillionInvalidCharacters_KeepsBoundedErrorList()
+    {
+        // Arrange
+        const int count = 1_000_000;
+        var text = "architecture a of e is begin " + new string('$', count) + " end architecture;";
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        Assert.Equal(count, result.ErrorCount);
+        Assert.Equal(VhdlAstParser.MaxReportedErrors, result.Errors.Count);
+        Assert.Equal("line 1:29 unexpected character '$'", result.Errors[0]);
+        Assert.Equal($"line 1:{29 + VhdlAstParser.MaxReportedErrors - 1} unexpected character '$'", result.Errors[^1]);
     }
 
     /// <summary>

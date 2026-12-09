@@ -21,7 +21,9 @@ them.
 
 Sources used:
 
-- Knowledge of the VHDL-2008 language as defined by IEEE Std 1076-2008 (its syntax, not its text).
+- Knowledge of the VHDL-2008 language as defined by IEEE Std 1076-2008 (its syntax, not its text), and of
+  the VHDL-2019 formal type definitions of generic types (IEEE Std 1076-2019), which the parser grammar accepts
+  as verbatim text.
 - ApiMark's own hand-written code, tests, and documentation, to learn which declarations ApiMark
   documents and how it reports them (`VhdlAstParser.cs`, `VhdlAstModel.cs`, the VHDL tests and test
   fixtures, and the VHDL design and user documentation).
@@ -48,7 +50,7 @@ Two limited contacts with the previous grammar are recorded here for completenes
 - ApiMark's previous hand-written `VhdlAstParser.cs`, which was consulted to learn what ApiMark
   documents, called the parser generated from the GPL grammar through its generated context types, so it
   referred to some of that grammar's rule names. The new grammars use rule names of their own: a
-  case-insensitive comparison of the 45 rule names of `VhdlDeclParser.g4` with the 13 rule names
+  case-insensitive comparison of the 47 rule names of `VhdlDeclParser.g4` with the 13 rule names
   referenced by the previous code finds no name in common.
 
 ## Design Consequences

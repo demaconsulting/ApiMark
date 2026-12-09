@@ -61,6 +61,7 @@ sections:
               - VhdlBodySkipper_Collapse_ManyUnmatchedTypedEnds_ReportsOpenConstruct
               - VhdlBodySkipper_Collapse_EndClauseWithoutSemicolon_ReportsError
               - VhdlBodySkipper_Collapse_ManyUnterminatedEndClauses_ReadsEachTokenBoundedTimes
+              - VhdlBodySkipper_Collapse_UnterminatedEndClauseBeforeUnitEnd_ReportsFoundEnd
               - VhdlBodySkipper_Collapse_StrayClosingParenthesis_ConstructsAfterItMatched
           - id: ApiMarkVhdl-VhdlBodySkipper-ReportInvalidCharacters
             title: VhdlBodySkipper shall report an error with its line and column for every character that is not valid VHDL, anywhere in the file.
@@ -74,6 +75,16 @@ sections:
               - VhdlBodySkipper_Collapse_InvalidCharacterInBody_ReportsError
               - VhdlBodySkipper_Collapse_InvalidCharacterOutsideBody_ReportsError
               - VhdlBodySkipper_Collapse_ErrorsListInvalidCharactersFirst
+          - id: ApiMarkVhdl-VhdlBodySkipper-LimitKeptErrors
+            title: VhdlBodySkipper shall keep at most the first 100 errors it finds, in the order found, and shall report the total number of errors found.
+            justification: |
+              A corrupted or hostile file can contain an error at almost every character, and
+              VhdlAstParser lists only the first 100 errors of a file. Keeping every error would
+              use memory in proportion to the file for errors that are never shown; the total
+              count still lets VhdlAstParser report how many errors were not listed.
+            tests:
+              - VhdlBodySkipper_Collapse_MillionInvalidCharacters_KeepsBoundedErrorList
+              - VhdlBodySkipper_Collapse_ManyUnterminatedEndClauses_ReadsEachTokenBoundedTimes
           - id: ApiMarkVhdl-VhdlBodySkipper-ReportUnterminatedComments
             title: VhdlBodySkipper shall report an error with its line and column for a block comment that is not closed before the end of the file.
             justification: |

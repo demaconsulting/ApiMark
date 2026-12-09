@@ -15,11 +15,16 @@ namespace ApiMark.Vhdl.VhdlAst;
 ///     <see cref="VhdlLexer.BODY_BLOB"/> token.
 /// </param>
 /// <param name="Errors">
-///     Errors in the form <c>line L:C message</c> (1-based line, 0-based column, the same form as ANTLR
-///     syntax errors): first every invalid character and unterminated block comment in the file, then the
-///     structural errors. Empty when the file has no invalid tokens and the bodies are well formed.
+///     The first <see cref="VhdlAstParser.MaxReportedErrors"/> errors found, in the form <c>line L:C message</c>
+///     (1-based line, 0-based column, the same form as ANTLR syntax errors): first every invalid character and
+///     unterminated block comment in the file, then the structural errors. Further errors are only counted in
+///     <paramref name="ErrorCount"/>, so that a file with an error at almost every character cannot make the
+///     list grow without bound. Empty when the file has no invalid tokens and the bodies are well formed.
 /// </param>
-internal sealed record VhdlBodySkipResult(IList<IToken> Tokens, IReadOnlyList<string> Errors);
+/// <param name="ErrorCount">
+///     The total number of errors found, including those not kept in <paramref name="Errors"/>.
+/// </param>
+internal sealed record VhdlBodySkipResult(IList<IToken> Tokens, IReadOnlyList<string> Errors, int ErrorCount);
 
 /// <summary>
 ///     Replaces the body of every entity, architecture, package body, configuration and context declaration
@@ -50,6 +55,8 @@ internal sealed record VhdlBodySkipResult(IList<IToken> Tokens, IReadOnlyList<st
 ///         in the file (reported first), and parentheses nested deeper than <see cref="MaxParenthesisDepth"/>
 ///         in the tokens passed to the parser (a guard for the recursive parser rule that matches
 ///         parenthesized text). <c>VhdlAstParser</c> does not run the parser when this class reports an error.
+///         Only the first <see cref="VhdlAstParser.MaxReportedErrors"/> errors are kept and the rest are counted,
+///         so memory use does not grow with the number of errors.
 ///         The forward scans visit each token a bounded number of times, and the stack of open constructs
 ///         visits each entry a bounded number of times, so the work is linear in the number of tokens.
 ///         Stateless and thread-safe.
@@ -151,7 +158,7 @@ internal static class VhdlBodySkipper
         ArgumentNullException.ThrowIfNull(tokens);
         var scanner = new Scanner(tokens);
         scanner.Run();
-        return new VhdlBodySkipResult(scanner.Output, scanner.Errors);
+        return new VhdlBodySkipResult(scanner.Output, scanner.Errors, scanner.ErrorCount);
     }
 
     /// <summary>
@@ -298,8 +305,28 @@ internal static class VhdlBodySkipper
         /// <summary>Gets the output token list.</summary>
         public List<IToken> Output { get; } = [];
 
-        /// <summary>Gets the errors found (invalid tokens first, then structural errors).</summary>
+        /// <summary>
+        ///     Gets the first <see cref="VhdlAstParser.MaxReportedErrors"/> errors found (invalid tokens first,
+        ///     then structural errors).
+        /// </summary>
         public List<string> Errors { get; } = [];
+
+        /// <summary>Gets the total number of errors found, including those not kept in <see cref="Errors"/>.</summary>
+        public int ErrorCount { get; private set; }
+
+        /// <summary>
+        ///     Records an error: keeps it when fewer than <see cref="VhdlAstParser.MaxReportedErrors"/> errors are
+        ///     kept, and counts it in every case, so that memory use stays bounded however many errors a file has.
+        /// </summary>
+        /// <param name="error">The error, formatted as <c>line L:C message</c>.</param>
+        private void AddError(string error)
+        {
+            ErrorCount++;
+            if (Errors.Count < VhdlAstParser.MaxReportedErrors)
+            {
+                Errors.Add(error);
+            }
+        }
 
         /// <summary>
         ///     Scans the file: passes through everything outside design-unit bodies and collapses each body.
@@ -357,7 +384,7 @@ internal static class VhdlBodySkipper
                 depth = NextDepth(token, depth);
                 if (depth > MaxParenthesisDepth)
                 {
-                    Errors.Add(
+                    AddError(
                         $"line {token.Line}:{token.Column} parentheses are nested deeper than {MaxParenthesisDepth} levels");
                     return;
                 }
@@ -492,7 +519,7 @@ internal static class VhdlBodySkipper
             if (bodyStart >= _code.Count)
             {
                 // Header without a body at the end of the file: nothing to collapse
-                Errors.Add($"line {header.Line}:{header.Column} design unit '{unit}' is not closed before end of file");
+                AddError($"line {header.Line}:{header.Column} design unit '{unit}' is not closed before end of file");
                 return _code.Count;
             }
 
@@ -583,7 +610,7 @@ internal static class VhdlBodySkipper
             var innermost = open is not null
                 ? $" ('{Describe(open.Kind)}' opened at line {open.Line} is still open)"
                 : string.Empty;
-            Errors.Add(
+            AddError(
                 $"line {header.Line}:{header.Column} design unit '{unit}' is not closed before end of file{innermost}");
             return _code.Count;
         }
@@ -750,7 +777,7 @@ internal static class VhdlBodySkipper
 
             var token = _code[p];
             var closerText = VhdlLexer.DefaultVocabulary.GetLiteralName(closer)?.Trim('\'') ?? "?";
-            Errors.Add(
+            AddError(
                 $"line {token.Line}:{token.Column} 'end {closerText}' closes design unit '{unit}' while " +
                 $"'{Describe(innermost.Kind)}' opened at line {innermost.Line} is still open");
         }
@@ -771,11 +798,11 @@ internal static class VhdlBodySkipper
             {
                 if (token.Type == VhdlLexer.ERROR_CHAR)
                 {
-                    Errors.Add($"line {token.Line}:{token.Column} unexpected character '{token.Text}'");
+                    AddError($"line {token.Line}:{token.Column} unexpected character '{token.Text}'");
                 }
                 else if (token.Type == VhdlLexer.UNTERMINATED_COMMENT)
                 {
-                    Errors.Add($"line {token.Line}:{token.Column} unterminated block comment");
+                    AddError($"line {token.Line}:{token.Column} unterminated block comment");
                 }
             }
         }
@@ -919,7 +946,7 @@ internal static class VhdlBodySkipper
 
             var end = _code[p];
             var found = k < _code.Count ? $"'{Abbreviate(_code[k].Text)}'" : "end of file";
-            Errors.Add($"line {end.Line}:{end.Column} end clause is not terminated by ';' (found {found})");
+            AddError($"line {end.Line}:{end.Column} end clause is not terminated by ';' (found {found})");
             return k;
         }
 

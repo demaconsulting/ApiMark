@@ -16,9 +16,9 @@ namespace ApiMark.Vhdl.VhdlAst;
 internal static partial class VhdlAstParser
 {
     /// <summary>
-    ///     The maximum number of errors listed in a parse-error message; further errors are only
-    ///     counted, so that a file with an error at almost every character cannot produce an unbounded
-    ///     message.
+    ///     The maximum number of errors kept and listed in a parse-error message, by this class and by
+    ///     <see cref="VhdlBodySkipper"/>; further errors are only counted, so that a file with an error at
+    ///     almost every character cannot produce an unbounded error list or message.
     /// </summary>
     internal const int MaxReportedErrors = 100;
 
@@ -173,11 +173,11 @@ internal static partial class VhdlAstParser
 
         // Replace each design-unit body with a single token and keep the structural errors
         var collapsed = VhdlBodySkipper.Collapse(tokens);
-        errorListener.AddErrors(collapsed.Errors);
+        errorListener.AddErrors(collapsed.Errors, collapsed.ErrorCount - collapsed.Errors.Count);
 
         // Never run the parser on a token list the skipper rejected: it may nest deeply enough to overflow
         // the recursive parser, and the file is invalid anyway
-        if (collapsed.Errors.Count > 0)
+        if (collapsed.ErrorCount > 0)
         {
             errorListener.ThrowIfErrors(filePath);
         }
@@ -820,11 +820,19 @@ internal static partial class VhdlAstParser
     ///     <see cref="InvalidOperationException"/>, preventing silent error recovery from
     ///     producing corrupt parse trees.
     /// </summary>
+    /// <remarks>
+    ///     Only the first <see cref="MaxReportedErrors"/> errors are kept; the rest are counted, so that
+    ///     memory use stays bounded however many errors a file has.
+    /// </remarks>
     private sealed class CollectingErrorListener : IAntlrErrorListener<int>, IAntlrErrorListener<IToken>
     {
+        /// <summary>The first <see cref="MaxReportedErrors"/> errors, in the order found.</summary>
         private readonly List<string> _errors = [];
 
-        /// <summary>Called by the ANTLR4 lexer when a syntax error is encountered; appends the error to the collected list.</summary>
+        /// <summary>The total number of errors, including those not kept in <see cref="_errors"/>.</summary>
+        private int _errorCount;
+
+        /// <summary>Called by the ANTLR4 lexer when a syntax error is encountered; records the error.</summary>
         public void SyntaxError(
             TextWriter output,
             IRecognizer recognizer,
@@ -833,9 +841,9 @@ internal static partial class VhdlAstParser
             int charPositionInLine,
             string msg,
             RecognitionException e) =>
-            _errors.Add($"line {line}:{charPositionInLine} {msg}");
+            AddError($"line {line}:{charPositionInLine} {msg}");
 
-        /// <summary>Called by the ANTLR4 parser when a syntax error is encountered; appends the error to the collected list.</summary>
+        /// <summary>Called by the ANTLR4 parser when a syntax error is encountered; records the error.</summary>
         public void SyntaxError(
             TextWriter output,
             IRecognizer recognizer,
@@ -844,12 +852,20 @@ internal static partial class VhdlAstParser
             int charPositionInLine,
             string msg,
             RecognitionException e) =>
-            _errors.Add($"line {line}:{charPositionInLine} {msg}");
+            AddError($"line {line}:{charPositionInLine} {msg}");
 
-        /// <summary>Adds errors found outside ANTLR (by the body skipper) to the collected list.</summary>
-        /// <param name="errors">Errors already formatted as <c>line L:C message</c>.</param>
-        public void AddErrors(IEnumerable<string> errors) =>
-            _errors.AddRange(errors);
+        /// <summary>Adds errors found outside ANTLR (by the body skipper) to the collected errors.</summary>
+        /// <param name="errors">The errors kept by the body skipper, formatted as <c>line L:C message</c>.</param>
+        /// <param name="omitted">The number of further errors the body skipper counted but did not keep.</param>
+        public void AddErrors(IEnumerable<string> errors, int omitted)
+        {
+            foreach (var error in errors)
+            {
+                AddError(error);
+            }
+
+            _errorCount += omitted;
+        }
 
         /// <summary>
         ///     Throws if any syntax errors were collected. The message lists at most
@@ -860,15 +876,29 @@ internal static partial class VhdlAstParser
         /// <exception cref="InvalidOperationException">Thrown when the file has syntax errors.</exception>
         public void ThrowIfErrors(string filePath)
         {
-            if (_errors.Count > 0)
+            if (_errorCount > 0)
             {
-                // List at most MaxReportedErrors errors so that a hostile file cannot produce an unbounded message
-                var listed = string.Join("; ", _errors.Take(MaxReportedErrors));
-                var omitted = _errors.Count - MaxReportedErrors;
+                // At most MaxReportedErrors errors are kept, so that a hostile file cannot produce an unbounded message
+                var listed = string.Join("; ", _errors);
+                var omitted = _errorCount - _errors.Count;
                 var noun = omitted == 1 ? "error" : "errors";
                 var summary = omitted > 0 ? $"; ... and {omitted} more {noun}" : string.Empty;
                 throw new InvalidOperationException(
                     $"VHDL syntax errors in '{filePath}': {listed}{summary}");
+            }
+        }
+
+        /// <summary>
+        ///     Records one error: keeps it while fewer than <see cref="MaxReportedErrors"/> errors are kept, and
+        ///     counts it in every case.
+        /// </summary>
+        /// <param name="error">The error, formatted as <c>line L:C message</c>.</param>
+        private void AddError(string error)
+        {
+            _errorCount++;
+            if (_errors.Count < MaxReportedErrors)
+            {
+                _errors.Add(error);
             }
         }
     }

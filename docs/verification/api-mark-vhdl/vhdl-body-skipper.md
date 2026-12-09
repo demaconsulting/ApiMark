@@ -42,6 +42,8 @@ configuration are required.
   100,000 open constructs followed by 100,000 unmatched typed ends, and 100,000 end clauses without
   their semicolon) are collapsed with the expected results, reading each token's type a bounded number
   of times.
+- Only the first 100 errors are kept, in the order found, while `ErrorCount` counts every error, even
+  for 1,000,000 invalid characters.
 
 ### Test Scenarios
 
@@ -174,9 +176,20 @@ tokens are wrapped to count the reads, and a budget overrun fails the test at on
 `VhdlBodySkipper_Collapse_ManyEndsBeforeSemicolon_ReadsEachTokenBoundedTimes`.
 
 **Many end clauses without their semicolon**: Verifies that 100,000 `if c then end if x` sequences,
-whose end clauses each lack their `;`, give exactly 100,000 errors and one body token ending at
-`end architecture;`, within the same budget of 16 type reads per token. Tested by
+whose end clauses each lack their `;`, are all counted (`ErrorCount` is 100,000) while only the first 100
+errors are kept, each reported at the next `if`, and that one body token ends at `end architecture;`,
+within the same budget of 16 type reads per token. Tested by
 `VhdlBodySkipper_Collapse_ManyUnterminatedEndClauses_ReadsEachTokenBoundedTimes`.
+
+**Unterminated end clause before the unit end**: Verifies that of two `end if x` clauses without their
+`;`, the first is reported at the next `if` and the last, which runs into `end architecture;`, at that
+`end`, and that one body token is produced. Tested by
+`VhdlBodySkipper_Collapse_UnterminatedEndClauseBeforeUnitEnd_ReportsFoundEnd`.
+
+**Bounded error list**: Verifies that 1,000,000 invalid characters in an architecture body give an
+`ErrorCount` of 1,000,000 while `Errors` keeps only the first 100, in the order found (the first at the
+first `$` and the last at the 100th). Tested by
+`VhdlBodySkipper_Collapse_MillionInvalidCharacters_KeepsBoundedErrorList`.
 
 **Valid end-clause forms**: Verifies, for `end postponed process p;`, `end protected body t;`,
 `end package body p;`, `end "+";`, `end function "and";`, an extended identifier (`end \a b\;`),

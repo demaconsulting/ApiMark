@@ -140,6 +140,7 @@ sections:
               - VhdlAstParser_Parse_InvalidCharacterOutsideBody_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_UnterminatedBlockComment_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_SyntaxErrorInPortClause_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_FormalGenericTypeWithoutClosingParenthesis_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_ReturnSubtypeMissingSemicolon_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_EmptyFile_ThrowsInvalidOperationException
           - id: ApiMarkVhdl-VhdlAstParser-RejectExcessiveNesting
@@ -157,14 +158,18 @@ sections:
               - VhdlAstParser_Parse_ExcessiveDeclarationNesting_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_NestedPackagesBelowLimit_Parsed
           - id: ApiMarkVhdl-VhdlAstParser-LimitReportedErrors
-            title: VhdlAstParser shall list at most the first 100 errors of a file, in the order found, in the InvalidOperationException message, followed by the number of errors not listed.
+            title: VhdlAstParser shall list at most the first 100 errors of a file, in the order found, in the InvalidOperationException message, followed by the number of errors not listed, and shall keep no more than those first 100 errors in memory.
             justification: |
               A corrupted or hostile file can contain an error at almost every character.
               Listing them all would make the message, and apimark's output, grow without
-              bound (about 40 MB for 1,000,000 invalid characters). The first errors locate
-              the problem, and the count shows how many more there are.
+              bound (about 40 MB for 1,000,000 invalid characters), and keeping them all before
+              the message is built would use memory in proportion to the file. The first errors
+              locate the problem, and the count shows how many more there are.
+            children:
+              - ApiMarkVhdl-VhdlBodySkipper-LimitKeptErrors
             tests:
               - VhdlAstParser_Parse_ManyErrors_ListsAtMostMaxReportedErrors
+              - VhdlAstParser_Parse_MillionInvalidCharacters_ListsFirstErrorsAndCountsRest
           - id: ApiMarkVhdl-VhdlAstParser-PreserveSourceText
             title: VhdlAstParser shall report type texts, default and constant values, type definitions, and subprogram signatures exactly as written in the source file, including case, spacing, and line breaks.
             justification: |
@@ -187,18 +192,21 @@ sections:
             tests:
               - VhdlAstParser_Parse_PortModes_DirectionMapped
           - id: ApiMarkVhdl-VhdlAstParser-AcceptVhdl2008Declarations
-            title: VhdlAstParser shall accept VHDL-2008 declarations, including generic types, subprograms, and packages, generic packages and package instantiations, subprogram generic lists and the parameter keyword, extended identifiers, bit-string literals with length and sign specifiers, block comments, tool directives, and VHDL-2008 generate statements, while documenting only constant generics.
+            title: VhdlAstParser shall accept VHDL-2008 declarations, including generic types, subprograms, and packages, generic packages and package instantiations, subprogram generic lists and the parameter keyword, extended identifiers, bit-string literals with length and sign specifiers, block comments, tool directives, and VHDL-2008 generate statements, and shall accept the VHDL-2019 formal type definitions of generic types, while documenting only constant generics.
             justification: |
               VHDL-2008 is the language revision in common use; rejecting a file because it
               uses a VHDL-2008 construct would leave the whole file undocumented. Generic
               types, subprograms, and packages have no type and default value in the sense
-              of a constant generic, so they are not listed as generics.
+              of a constant generic, so they are not listed as generics. VHDL-2019 formal
+              type definitions (such as 'type T is (<>)' or 'type T is private') only refine a
+              generic type, so they are accepted and ignored like the generic type itself.
             children:
               - ApiMarkVhdl-VhdlLexer-RecognizeVhdl2008Tokens
               - ApiMarkVhdl-VhdlLexer-DistinguishTickFromCharacterLiteral
               - ApiMarkVhdl-VhdlLexer-SeparateCommentsAndDirectives
             tests:
               - VhdlAstParser_Parse_NonConstantGenerics_NotReported
+              - VhdlAstParser_Parse_FormalGenericTypeDefinitions_AcceptedNotReported
               - VhdlAstParser_Parse_PackageGenericsAndInstantiations_Accepted
               - VhdlAstParser_Parse_SubprogramGenericAndParameterKeyword_ParametersExtracted
               - VhdlAstParser_Parse_ExtendedIdentifierEntity_NameKeepsBackslashes
