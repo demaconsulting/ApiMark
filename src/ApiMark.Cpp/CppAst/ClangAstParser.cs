@@ -452,13 +452,16 @@ internal sealed partial class ClangAstParser
     {
         try
         {
+            // Resolve xcrun to an absolute path first so the process is never started from an
+            // unqualified name; a missing xcrun means clang cannot be confirmed available
+            if (!TryFindOnPath("xcrun", out var xcrunPath))
+            {
+                return false;
+            }
+
             var psi = new ProcessStartInfo
             {
-                // NOSONAR: PATH-based invocation is intentional - the tool resolves whichever
-                // clang the user has installed; callers can override via APIMARK_CLANG_PATH or
-                // an absolute ClangPath option. xcrun is only used here to probe for macOS
-                // Command Line Tools availability and is always a fixed system utility on PATH.
-                FileName = "xcrun",
+                FileName = xcrunPath,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,

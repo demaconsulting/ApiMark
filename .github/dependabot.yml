@@ -12,6 +12,19 @@ updates:
       nuget-dependencies:
         patterns:
           - "*"
+    ignore:
+      # Microsoft.Build.* is a compile-only reference for the netstandard2.0 MSBuild task and for the
+      # net10.0 tests; 18.x ships runtime assemblies only for net11.0/net472, so stay on 17.x
+      - dependency-name: "Microsoft.Build.Framework"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Build.Utilities.Core"
+        update-types: ["version-update:semver-major"]
+      # xunit.v3 4.x runs on Microsoft.Testing.Platform only; migrate all test projects together
+      # (build.ps1 uses VSTest here) before accepting it
+      - dependency-name: "xunit.v3"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "xunit.runner.visualstudio"
+        update-types: ["version-update:semver-major"]
 
   # Maintain dependencies for GitHub Actions
   - package-ecosystem: "github-actions"
