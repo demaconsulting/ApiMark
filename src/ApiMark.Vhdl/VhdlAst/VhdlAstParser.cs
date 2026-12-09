@@ -1,15 +1,27 @@
+// Copyright (c) DEMA Consulting
+// SPDX-License-Identifier: MIT
+
 using System.Text;
 using System.Text.RegularExpressions;
 using Antlr4.Runtime;
-using ApiMark.Vhdl.VhdlAst.Antlr;
+using Antlr4.Runtime.Misc;
+using ApiMark.Vhdl.VhdlAst.Grammar;
 
 namespace ApiMark.Vhdl.VhdlAst;
 
 /// <summary>
-///     Parses a VHDL source file into a <see cref="VhdlFileModel"/> using the ANTLR4 vhdl2008 grammar.
+///     Parses a VHDL source file into a <see cref="VhdlFileModel"/> using ApiMark's VHDL lexer, body
+///     skipper, and declaration grammar.
 /// </summary>
 internal static partial class VhdlAstParser
 {
+    /// <summary>
+    ///     The maximum number of errors kept and listed in a parse-error message, by this class and by
+    ///     <see cref="VhdlBodySkipper"/>; further errors are only counted, so that a file with an error at
+    ///     almost every character cannot produce an unbounded error list or message.
+    /// </summary>
+    internal const int MaxReportedErrors = 100;
+
     /// <summary>Matches an inline Doxygen emphasis command (<c>@b</c>, <c>\em</c>, ...) and its one-word argument.</summary>
     /// <returns>The compiled regular expression.</returns>
     [GeneratedRegex(@"(?<![\w\\@])[@\\](b|em|e|a|c|p)[ \t]+(\S+)")]
@@ -112,12 +124,31 @@ internal static partial class VhdlAstParser
 
         return marker + core + marker + word[core.Length..];
     }
+
     /// <summary>
     ///     Parses the specified VHDL file and returns a <see cref="VhdlFileModel"/> containing
     ///     all entity, architecture, and package declarations found.
     /// </summary>
+    /// <remarks>
+    ///     The file is read in three steps: <see cref="VhdlLexer"/> splits it into tokens,
+    ///     <see cref="VhdlBodySkipper"/> collapses every design-unit body into one token, and the generated
+    ///     <see cref="VhdlDeclParser"/> parses the remaining design-unit headers, entity generic and port
+    ///     clauses, and package declarations. Statements inside bodies are not checked; only their
+    ///     structure (matching <c>end</c> clauses) and their characters are. The parser is not run when
+    ///     the body skipper reports an error, and <see cref="VhdlDeclParserBase"/> cancels the parse when
+    ///     rules nest deeper than <see cref="VhdlDeclParserBase.MaxRuleDepth"/>, so deeply nested input is
+    ///     reported as an error and can never overflow the call stack.
+    /// </remarks>
     /// <param name="filePath">Absolute path to the .vhd source file.</param>
     /// <returns>A <see cref="VhdlFileModel"/> with all declarations and associated doc comments.</returns>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the file has a syntax error in the declaration structure of a part that is parsed, an
+    ///     invalid character or an unterminated block comment, a design unit that is not closed, parentheses
+    ///     nested deeper than <see cref="VhdlBodySkipper.MaxParenthesisDepth"/> levels outside a body, or
+    ///     declarations nested deeper than the parser's limit; the message lists the first
+    ///     <see cref="MaxReportedErrors"/> errors in the order found, followed by the number of errors not
+    ///     listed.
+    /// </exception>
     internal static VhdlFileModel Parse(string filePath)
     {
         var sourceText = File.ReadAllText(filePath);
@@ -126,32 +157,67 @@ internal static partial class VhdlAstParser
         // file's original encoding
         var lines = sourceText.ReplaceLineEndings("\n").Split('\n');
 
-        var input = new AntlrInputStream(sourceText);
-        var lexer = new vhdl2008Lexer(input);
-        var stream = new CommonTokenStream(lexer);
-        var parser = new vhdl2008Parser(stream);
-
-        // Replace default ConsoleErrorListener with a collecting listener so that
-        // syntax errors are thrown as exceptions rather than written to Console.Error.
+        // Collect errors from every stage so that they are thrown as one exception rather than
+        // written to Console.Error by the default ANTLR listeners
         var errorListener = new CollectingErrorListener();
+
+        // Lex the whole file. AntlrInputStream indexes UTF-16 code units, which matches the string
+        // slicing done by GetSourceRange
+        var lexer = new VhdlLexer(new AntlrInputStream(sourceText));
         lexer.RemoveErrorListeners();
         lexer.AddErrorListener(errorListener);
+        var tokens = lexer.GetAllTokens();
+
+        // Keep the lexer's own end-of-file token so that errors at the end of the file show it as <EOF>
+        tokens.Add(lexer.NextToken());
+
+        // Replace each design-unit body with a single token and keep the structural errors
+        var collapsed = VhdlBodySkipper.Collapse(tokens);
+        errorListener.AddErrors(collapsed.Errors, collapsed.ErrorCount - collapsed.Errors.Count);
+
+        // Never run the parser on a token list the skipper rejected: it may nest deeply enough to overflow
+        // the recursive parser, and the file is invalid anyway
+        if (collapsed.ErrorCount > 0)
+        {
+            errorListener.ThrowIfErrors(filePath);
+        }
+
+        // Parse the declarations that remain
+        var parser = new VhdlDeclParser(new CommonTokenStream(new ListTokenSource(collapsed.Tokens)));
         parser.RemoveErrorListeners();
         parser.AddErrorListener(errorListener);
+        VhdlDeclParser.DesignFileContext tree;
+        try
+        {
+            tree = parser.designFile();
+        }
+        catch (ParseCanceledException)
+        {
+            // VhdlDeclParserBase reported the nesting error to the listener before canceling the parse
+            errorListener.ThrowIfErrors(filePath);
+            throw;
+        }
 
-        var tree = parser.design_file();
         errorListener.ThrowIfErrors(filePath);
 
         var visitor = new VhdlVisitor(sourceText, lines);
-        visitor.Visit(tree);
+        visitor.Walk(tree);
 
         return new VhdlFileModel(filePath, visitor.Entities, visitor.Architectures, visitor.Packages);
     }
 
     /// <summary>
-    ///     Visitor that walks the ANTLR4 parse tree to collect VHDL declarations.
+    ///     Walks the declaration parse tree produced by <see cref="VhdlDeclParser"/> to collect the
+    ///     documented VHDL declarations.
     /// </summary>
-    private sealed class VhdlVisitor : vhdl2008BaseVisitor<object?>
+    /// <remarks>
+    ///     Only top-level entities, architectures and package declarations are collected, in source order.
+    ///     Package bodies, package instantiations, configurations and contexts are accepted by the parser
+    ///     but not documented. Text that is reported verbatim (types, default values, type definitions and
+    ///     signatures) is copied from the source between the first and last token of a rule, so whitespace,
+    ///     case and line breaks are preserved.
+    /// </remarks>
+    private sealed class VhdlVisitor
     {
         private readonly string _sourceText;
         private readonly string[] _lines;
@@ -174,70 +240,88 @@ internal static partial class VhdlAstParser
             _lines = lines;
         }
 
-        /// <inheritdoc/>
-        public override object? VisitEntity_declaration(vhdl2008Parser.Entity_declarationContext context)
+        /// <summary>
+        ///     Collects the declarations of every design unit in the file.
+        /// </summary>
+        /// <param name="tree">The parse tree of the whole file (parsed without errors).</param>
+        public void Walk(VhdlDeclParser.DesignFileContext tree)
+        {
+            foreach (var unit in tree.designUnit())
+            {
+                var libraryUnit = unit.libraryUnit();
+                if (libraryUnit.entityDecl() is { } entity)
+                {
+                    VisitEntity(entity);
+                }
+                else if (libraryUnit.architectureDecl() is { } architecture)
+                {
+                    VisitArchitecture(architecture);
+                }
+                else if (libraryUnit.packageDecl() is { } package)
+                {
+                    VisitPackage(package);
+                }
+
+                // Package bodies, instantiations, configurations and contexts are not documented
+            }
+        }
+
+        /// <summary>
+        ///     Collects an entity declaration with its generics, ports and preceding doc comment.
+        /// </summary>
+        /// <param name="context">The entity declaration.</param>
+        private void VisitEntity(VhdlDeclParser.EntityDeclContext context)
         {
             // Extract entity name
-            var entityName = context.identifier(0).GetText();
+            var entityName = context.identifier().GetText();
 
             // Extract preceding doc comment
             var entityDoc = ExtractPrecedingDocComment(context.Start.Line);
 
             // Parse generics and ports via focused helpers to limit nesting depth
-            var generics = ParseEntityGenerics(context);
-            var ports = ParseEntityPorts(context);
+            var generics = ParseEntityGenerics(context.genericClause());
+            var ports = ParseEntityPorts(context.portClause());
 
             Entities.Add(new VhdlEntityDecl(entityName, generics, ports, entityDoc));
-
-            // Do not visit children of entity_declaration to avoid collecting nested declarations
-            return null;
         }
 
         /// <summary>
-        ///     Parses all generic interface declarations from an entity header into a list of
+        ///     Parses the constant generics of an entity header into a list of
         ///     <see cref="VhdlGenericDoc"/> records, one per identifier.
         /// </summary>
-        /// <param name="context">The entity declaration context whose generic clause to examine.</param>
+        /// <remarks>
+        ///     Only constant generics are documented: elements with the class <c>constant</c> or no class,
+        ///     and the mode <c>in</c> or no mode. VHDL-2008 generic types, subprograms and packages, and
+        ///     generics written with another class or mode, are skipped.
+        /// </remarks>
+        /// <param name="clause">The generic clause, or <see langword="null"/> when the entity has none.</param>
         /// <returns>
         ///     A list of <see cref="VhdlGenericDoc"/> records extracted from the generic clause,
         ///     or an empty list when no generic clause is present.
         /// </returns>
-        private List<VhdlGenericDoc> ParseEntityGenerics(vhdl2008Parser.Entity_declarationContext context)
+        private List<VhdlGenericDoc> ParseEntityGenerics(VhdlDeclParser.GenericClauseContext? clause)
         {
             var generics = new List<VhdlGenericDoc>();
-            var genericDecls = context.entity_header()
-                ?.generic_clause()
-                ?.generic_list()
-                ?.interface_list()
-                ?.interface_declaration();
-            if (genericDecls == null)
+            if (clause == null)
             {
                 return generics;
             }
 
-            foreach (var iface in genericDecls)
+            foreach (var element in clause.interfaceList().interfaceElement())
             {
-                var constDecl = iface.interface_object_declaration()?.interface_constant_declaration();
-                if (constDecl == null)
+                var declaration = element.interfaceObject();
+                if (declaration == null || !IsConstantGeneric(declaration))
                 {
                     continue;
                 }
 
-                var identifiers = constDecl.identifier_list()?.identifier();
-                if (identifiers == null)
-                {
-                    continue;
-                }
-
-                var typeName = GetSourceRange(constDecl.subtype_indication());
-                var defaultValue = constDecl.expression() != null
-                    ? GetSourceRange(constDecl.expression())
-                    : null;
+                var typeName = GetSourceRange(declaration.subtypeText());
+                var defaultValue = declaration.valueText() is { } value ? GetSourceRange(value) : null;
 
                 // Extract inline trailing comment from the line of the last token of this declaration
-                var inlineDoc = ExtractInlineTrailingComment(constDecl.Stop.Line);
+                var inlineDoc = ExtractInlineTrailingComment(declaration.Stop.Line);
 
-                foreach (var ident in identifiers)
+                foreach (var ident in declaration.identifierList().identifier())
                 {
                     generics.Add(new VhdlGenericDoc(ident.GetText(), typeName, defaultValue, inlineDoc));
                 }
@@ -246,86 +330,85 @@ internal static partial class VhdlAstParser
             return generics;
         }
 
+        /// <summary>Decides whether a generic interface object is a constant generic.</summary>
+        /// <param name="declaration">The interface object of a generic clause.</param>
+        /// <returns><see langword="true"/> for a constant generic.</returns>
+        private static bool IsConstantGeneric(VhdlDeclParser.InterfaceObjectContext declaration)
+        {
+            var objectClass = declaration.objectClass();
+            var mode = declaration.modeKeyword();
+            return (objectClass == null || objectClass.CONSTANT() != null)
+                   && (mode == null || mode.IN() != null)
+                   && declaration.BUS() == null;
+        }
+
         /// <summary>
         ///     Parses all port interface declarations from an entity header into a list of
         ///     <see cref="VhdlPortDoc"/> records, one per identifier.
         /// </summary>
-        /// <param name="context">The entity declaration context whose port clause to examine.</param>
+        /// <param name="clause">The port clause, or <see langword="null"/> when the entity has none.</param>
         /// <returns>
         ///     A list of <see cref="VhdlPortDoc"/> records extracted from the port clause,
         ///     or an empty list when no port clause is present.
         /// </returns>
-        private List<VhdlPortDoc> ParseEntityPorts(vhdl2008Parser.Entity_declarationContext context)
+        private List<VhdlPortDoc> ParseEntityPorts(VhdlDeclParser.PortClauseContext? clause)
         {
             var ports = new List<VhdlPortDoc>();
-            var portDecls = context.entity_header()
-                ?.port_clause()
-                ?.port_list()
-                ?.interface_list()
-                ?.interface_declaration();
-            if (portDecls == null)
+            if (clause == null)
             {
                 return ports;
             }
 
-            foreach (var iface in portDecls)
+            foreach (var element in clause.interfaceList().interfaceElement())
             {
-                ports.AddRange(ParsePortInterfaceDeclaration(iface));
+                ports.AddRange(ParsePortInterfaceDeclaration(element));
             }
 
             return ports;
         }
 
         /// <summary>
-        ///     Parses a single interface declaration from a port clause into zero or more
-        ///     <see cref="VhdlPortDoc"/> records, handling both the signal and the constant
-        ///     (fallback) declaration forms.
+        ///     Parses a single port interface element into zero or more <see cref="VhdlPortDoc"/> records.
         /// </summary>
         /// <remarks>
-        ///     ANTLR may parse a plain <c>name : IN type</c> port as an
-        ///     <c>interface_constant_declaration</c> rather than an
-        ///     <c>interface_signal_declaration</c>; the fallback branch handles that case and
-        ///     always assigns direction <c>IN</c>.
+        ///     A port is a signal: the class <c>signal</c> or no class, with the direction taken from the
+        ///     mode (no mode, <c>in</c> and <c>linkage</c> give <c>IN</c>). A port written with the class
+        ///     <c>constant</c> and the mode <c>in</c> or no mode is also reported with direction <c>IN</c>.
+        ///     Other forms are not valid ports and are skipped.
         /// </remarks>
-        /// <param name="iface">The interface declaration context to parse.</param>
+        /// <param name="element">The interface element to parse.</param>
         /// <returns>
-        ///     A sequence of <see cref="VhdlPortDoc"/> records — one per identifier — or an
-        ///     empty sequence when the declaration form is not recognized.
+        ///     A list of <see cref="VhdlPortDoc"/> records — one per identifier — or an
+        ///     empty list when the element is not a port.
         /// </returns>
-        private List<VhdlPortDoc> ParsePortInterfaceDeclaration(
-            vhdl2008Parser.Interface_declarationContext iface)
-        {
-            var signalDecl = iface.interface_object_declaration()?.interface_signal_declaration();
-            if (signalDecl != null)
-            {
-                return ParseSignalPortDeclaration(signalDecl);
-            }
-
-            // Fallback: ANTLR may parse `name : IN type` as interface_constant_declaration
-            var constDecl = iface.interface_object_declaration()?.interface_constant_declaration();
-            return constDecl != null ? ParseConstantPortDeclaration(constDecl) : [];
-        }
-
-        /// <summary>
-        ///     Parses an <c>interface_signal_declaration</c> port form into zero or more
-        ///     <see cref="VhdlPortDoc"/> records — one per identifier.
-        /// </summary>
-        /// <param name="signalDecl">The signal interface declaration context to parse.</param>
-        /// <returns>A sequence of <see cref="VhdlPortDoc"/> records, or an empty sequence when no identifiers are present.</returns>
-        private List<VhdlPortDoc> ParseSignalPortDeclaration(
-            vhdl2008Parser.Interface_signal_declarationContext signalDecl)
+        private List<VhdlPortDoc> ParsePortInterfaceDeclaration(VhdlDeclParser.InterfaceElementContext element)
         {
             var result = new List<VhdlPortDoc>();
-            var identifiers = signalDecl.identifier_list()?.identifier();
-            if (identifiers == null)
+            var declaration = element.interfaceObject();
+            if (declaration == null)
             {
                 return result;
             }
 
-            var direction = ExtractPortDirection(signalDecl.mode_rule());
-            var typeName = GetSourceRange(signalDecl.subtype_indication());
-            var inlineDoc = ExtractInlineTrailingComment(signalDecl.Stop.Line);
-            foreach (var ident in identifiers)
+            var objectClass = declaration.objectClass();
+            var mode = declaration.modeKeyword();
+            string direction;
+            if (objectClass == null || objectClass.SIGNAL() != null)
+            {
+                direction = ExtractPortDirection(mode);
+            }
+            else if (objectClass.CONSTANT() != null && (mode == null || mode.IN() != null) && declaration.BUS() == null)
+            {
+                direction = "IN";
+            }
+            else
+            {
+                return result;
+            }
+
+            var typeName = GetSourceRange(declaration.subtypeText());
+            var inlineDoc = ExtractInlineTrailingComment(declaration.Stop.Line);
+            foreach (var ident in declaration.identifierList().identifier())
             {
                 result.Add(new VhdlPortDoc(ident.GetText(), direction, typeName, inlineDoc));
             }
@@ -333,27 +416,22 @@ internal static partial class VhdlAstParser
             return result;
         }
 
-        /// <summary>Extracts the port direction from a mode rule context, defaulting to <c>IN</c> per VHDL-2008 §6.5.2.</summary>
-        /// <param name="modeCtx">The mode rule context, or <see langword="null"/> when no mode was specified.</param>
+        /// <summary>Extracts the port direction from a mode, defaulting to <c>IN</c> per VHDL-2008 §6.5.2.</summary>
+        /// <param name="mode">The mode, or <see langword="null"/> when no mode was specified.</param>
         /// <returns>One of <c>IN</c>, <c>OUT</c>, <c>INOUT</c>, or <c>BUFFER</c>.</returns>
-        private static string ExtractPortDirection(vhdl2008Parser.Mode_ruleContext? modeCtx)
+        private static string ExtractPortDirection(VhdlDeclParser.ModeKeywordContext? mode)
         {
-            if (modeCtx == null)
-            {
-                return "IN";
-            }
-
-            if (modeCtx.OUT() != null)
+            if (mode?.OUT() != null)
             {
                 return "OUT";
             }
 
-            if (modeCtx.INOUT() != null)
+            if (mode?.INOUT() != null)
             {
                 return "INOUT";
             }
 
-            if (modeCtx.BUFFER() != null)
+            if (mode?.BUFFER() != null)
             {
                 return "BUFFER";
             }
@@ -362,47 +440,27 @@ internal static partial class VhdlAstParser
         }
 
         /// <summary>
-        ///     Parses the fallback <c>interface_constant_declaration</c> port form into zero or
-        ///     more <see cref="VhdlPortDoc"/> records — one per identifier — always assigning
-        ///     direction <c>IN</c>.
+        ///     Collects an architecture declaration with its entity name and preceding doc comment.
         /// </summary>
-        /// <param name="constDecl">The constant interface declaration context to parse.</param>
-        /// <returns>A sequence of <see cref="VhdlPortDoc"/> records, or an empty sequence when no identifiers are present.</returns>
-        private List<VhdlPortDoc> ParseConstantPortDeclaration(
-            vhdl2008Parser.Interface_constant_declarationContext constDecl)
+        /// <param name="context">The architecture declaration.</param>
+        private void VisitArchitecture(VhdlDeclParser.ArchitectureDeclContext context)
         {
-            var result = new List<VhdlPortDoc>();
-            var constIdentifiers = constDecl.identifier_list()?.identifier();
-            if (constIdentifiers == null)
-            {
-                return result;
-            }
-
-            var constTypeName = GetSourceRange(constDecl.subtype_indication());
-            var constInlineDoc = ExtractInlineTrailingComment(constDecl.Stop.Line);
-            foreach (var ident in constIdentifiers)
-            {
-                result.Add(new VhdlPortDoc(ident.GetText(), "IN", constTypeName, constInlineDoc));
-            }
-
-            return result;
-        }
-
-        /// <inheritdoc/>
-        public override object? VisitArchitecture_body(vhdl2008Parser.Architecture_bodyContext context)
-        {
-            var archName = context.identifier(0).GetText();
-            var entityName = context.name().GetText();
+            var archName = context.identifier().GetText();
+            var entityName = context.entityRef().GetText();
             var doc = ExtractPrecedingDocComment(context.Start.Line);
 
             Architectures.Add(new VhdlArchitectureDecl(archName, entityName, doc));
-
-            // Do not visit children of architecture_body
-            return null;
         }
 
-        /// <inheritdoc/>
-        public override object? VisitPackage_declaration(vhdl2008Parser.Package_declarationContext context)
+        /// <summary>
+        ///     Collects a package declaration with its documented items and preceding doc comment.
+        /// </summary>
+        /// <remarks>
+        ///     Nested package declarations are package items but are not collected; only the items of the
+        ///     package itself are.
+        /// </remarks>
+        /// <param name="context">The package declaration.</param>
+        private void VisitPackage(VhdlDeclParser.PackageDeclContext context)
         {
             var pkgName = context.identifier(0).GetText();
             var doc = ExtractPrecedingDocComment(context.Start.Line);
@@ -412,217 +470,111 @@ internal static partial class VhdlAstParser
             var components = new List<VhdlComponentDecl>();
             var subprograms = new List<VhdlSubprogramDecl>();
 
-            var items = context.package_declarative_part()?.package_declarative_item();
-            if (items != null)
+            foreach (var item in context.packageItem())
             {
-                foreach (var item in items)
-                {
-                    ParsePackageDeclarativeItem(item, types, constants, components, subprograms);
-                }
+                ParsePackageItem(item, types, constants, components, subprograms);
             }
 
             Packages.Add(new VhdlPackageDecl(pkgName, doc, types, constants, components, subprograms));
-
-            // Do not visit children of package_declaration
-            return null;
         }
 
         /// <summary>
-        ///     Parses a single package declarative item and appends the resulting declaration to
+        ///     Parses a single package item and appends the resulting declaration to
         ///     whichever list matches the declaration form found (full type, subtype, constant,
         ///     component, or subprogram). Items matching no recognized form are ignored.
         /// </summary>
-        /// <param name="item">The package declarative item to parse.</param>
+        /// <param name="item">The package item to parse.</param>
         /// <param name="types">Collects type and subtype declarations found in the item.</param>
         /// <param name="constants">Collects constant declarations found in the item.</param>
         /// <param name="components">Collects component declarations found in the item.</param>
         /// <param name="subprograms">Collects subprogram declarations found in the item.</param>
-        private void ParsePackageDeclarativeItem(
-            vhdl2008Parser.Package_declarative_itemContext item,
+        private void ParsePackageItem(
+            VhdlDeclParser.PackageItemContext item,
             List<VhdlTypeDecl> types,
             List<VhdlConstantDecl> constants,
             List<VhdlComponentDecl> components,
             List<VhdlSubprogramDecl> subprograms)
         {
-            var fullTypeDecl = ParseFullTypeDeclaration(item);
-            if (fullTypeDecl != null)
+            if (item.typeDecl() is { } typeDecl)
             {
-                types.Add(fullTypeDecl);
-                return;
+                // An incomplete type declaration (no 'is') is not documented
+                if (typeDecl.typeDefinition() is { } definition)
+                {
+                    types.Add(new VhdlTypeDecl(
+                        typeDecl.identifier().GetText(),
+                        GetSourceRange(definition),
+                        ExtractPrecedingDocComment(item.Start.Line)));
+                }
             }
-
-            var subtypeDecl = ParseSubtypeDeclaration(item);
-            if (subtypeDecl != null)
+            else if (item.subtypeDecl() is { } subtypeDecl)
             {
-                types.Add(subtypeDecl);
-                return;
+                types.Add(new VhdlTypeDecl(
+                    subtypeDecl.identifier().GetText(),
+                    GetSourceRange(subtypeDecl.subtypeText()),
+                    ExtractPrecedingDocComment(item.Start.Line)));
             }
-
-            if (item.constant_declaration() != null)
+            else if (item.constantDecl() is { } constantDecl)
             {
-                ParseAndAddConstantDeclaration(item, constants);
-                return;
+                ParseConstantDeclaration(item, constantDecl, constants);
             }
-
-            if (item.component_declaration() != null)
+            else if (item.componentDecl() is { } componentDecl)
             {
-                ParseAndAddComponentDeclaration(item, components);
-                return;
+                components.Add(new VhdlComponentDecl(
+                    componentDecl.identifier(0).GetText(),
+                    ExtractPrecedingDocComment(item.Start.Line)));
             }
-
-            ParseAndAddSubprogramDeclaration(item, subprograms);
+            else if (item.subprogramDecl() is { } subprogramDecl)
+            {
+                subprograms.Add(ParseSubprogramDecl(item, subprogramDecl.subprogramSpec()));
+            }
         }
 
-        /// <summary>Parses a full type declaration (e.g. <c>type t is ...</c>) into a <see cref="VhdlTypeDecl"/>.</summary>
-        /// <param name="item">The package declarative item to parse.</param>
-        /// <returns>The parsed type declaration, or <see langword="null"/> when the item is not a full type declaration.</returns>
-        private VhdlTypeDecl? ParseFullTypeDeclaration(vhdl2008Parser.Package_declarative_itemContext item)
-        {
-            var fullTypeDecl = item.type_declaration()?.full_type_declaration();
-            if (fullTypeDecl == null)
-            {
-                return null;
-            }
-
-            var typeName = fullTypeDecl.identifier().GetText();
-            var definition = GetSourceRange(fullTypeDecl.type_definition());
-            var typeDoc = ExtractPrecedingDocComment(item.Start.Line);
-            return new VhdlTypeDecl(typeName, definition, typeDoc);
-        }
-
-        /// <summary>Parses a subtype declaration (e.g. <c>subtype t is ...</c>) into a <see cref="VhdlTypeDecl"/>.</summary>
-        /// <param name="item">The package declarative item to parse.</param>
-        /// <returns>The parsed type declaration, or <see langword="null"/> when the item is not a subtype declaration.</returns>
-        private VhdlTypeDecl? ParseSubtypeDeclaration(vhdl2008Parser.Package_declarative_itemContext item)
-        {
-            var subtypeDecl = item.subtype_declaration();
-            if (subtypeDecl == null)
-            {
-                return null;
-            }
-
-            var typeName = subtypeDecl.identifier().GetText();
-            var definition = GetSourceRange(subtypeDecl.subtype_indication());
-            var typeDoc = ExtractPrecedingDocComment(item.Start.Line);
-            return new VhdlTypeDecl(typeName, definition, typeDoc);
-        }
-
-        /// <summary>Parses a constant declaration item and appends one <see cref="VhdlConstantDecl"/> per identifier.</summary>
-        /// <param name="item">The package declarative item containing the constant declaration.</param>
+        /// <summary>Parses a constant declaration and appends one <see cref="VhdlConstantDecl"/> per identifier.</summary>
+        /// <param name="item">The package item that holds the declaration (its first line locates the doc comment).</param>
+        /// <param name="constDecl">The constant declaration.</param>
         /// <param name="constants">Collects the parsed constant declarations.</param>
-        private void ParseAndAddConstantDeclaration(
-            vhdl2008Parser.Package_declarative_itemContext item,
+        private void ParseConstantDeclaration(
+            VhdlDeclParser.PackageItemContext item,
+            VhdlDeclParser.ConstantDeclContext constDecl,
             List<VhdlConstantDecl> constants)
         {
-            var constDecl = item.constant_declaration();
-            if (constDecl == null)
-            {
-                return;
-            }
-
-            var constTypeName = GetSourceRange(constDecl.subtype_indication());
-            var value = constDecl.expression() != null ? GetSourceRange(constDecl.expression()) : null;
+            // A deferred constant (no value) is documented with a null value
+            var constTypeName = GetSourceRange(constDecl.subtypeText());
+            var value = constDecl.valueText() is { } valueText ? GetSourceRange(valueText) : null;
             var constDoc = ExtractPrecedingDocComment(item.Start.Line);
-            var identifiers = constDecl.identifier_list()?.identifier();
-            if (identifiers == null)
-            {
-                return;
-            }
-
-            foreach (var ident in identifiers)
+            foreach (var ident in constDecl.identifierList().identifier())
             {
                 constants.Add(new VhdlConstantDecl(ident.GetText(), constTypeName, value, constDoc));
             }
         }
 
-        /// <summary>Parses a component declaration item and appends the resulting <see cref="VhdlComponentDecl"/>.</summary>
-        /// <param name="item">The package declarative item containing the component declaration.</param>
-        /// <param name="components">Collects the parsed component declaration.</param>
-        private void ParseAndAddComponentDeclaration(
-            vhdl2008Parser.Package_declarative_itemContext item,
-            List<VhdlComponentDecl> components)
-        {
-            var compDecl = item.component_declaration();
-            if (compDecl == null)
-            {
-                return;
-            }
-
-            var compName = compDecl.identifier(0).GetText();
-            var compDoc = ExtractPrecedingDocComment(item.Start.Line);
-            components.Add(new VhdlComponentDecl(compName, compDoc));
-        }
-
-        /// <summary>Parses a subprogram declaration item and appends the resulting <see cref="VhdlSubprogramDecl"/>.</summary>
-        /// <param name="item">The package declarative item containing the subprogram declaration.</param>
-        /// <param name="subprograms">Collects the parsed subprogram declaration.</param>
-        private void ParseAndAddSubprogramDeclaration(
-            vhdl2008Parser.Package_declarative_itemContext item,
-            List<VhdlSubprogramDecl> subprograms)
-        {
-            var spec = item.subprogram_declaration()?.subprogram_specification();
-            if (spec == null)
-            {
-                return;
-            }
-
-            var decl = ParseSubprogramDecl(item, spec);
-            if (decl != null)
-            {
-                subprograms.Add(decl);
-            }
-        }
-
         /// <summary>
-        ///     Parses a subprogram specification context into a <see cref="VhdlSubprogramDecl"/>,
+        ///     Parses a subprogram specification into a <see cref="VhdlSubprogramDecl"/>,
         ///     handling both function and procedure forms.
         /// </summary>
         /// <remarks>
-        ///     Returns <see langword="null"/> when the specification context contains neither a
-        ///     function nor a procedure specification, which can occur with unusual grammar
-        ///     productions that do not map to either recognized form.
+        ///     The name of an operator function keeps its quotes (<c>"+"</c>); the signature is the source
+        ///     text of the whole specification (including <c>pure</c>/<c>impure</c>), and the return type is
+        ///     the source text of the return subtype indication (type mark, resolution and constraint).
         /// </remarks>
         /// <param name="item">
-        ///     The package declarative item that owns the subprogram; used to extract the
+        ///     The package item that owns the subprogram; used to extract the
         ///     preceding doc comment from the source line preceding the declaration.
         /// </param>
-        /// <param name="spec">The subprogram specification context to parse.</param>
-        /// <returns>
-        ///     A <see cref="VhdlSubprogramDecl"/> when the spec is a function or procedure;
-        ///     <see langword="null"/> otherwise.
-        /// </returns>
-        private VhdlSubprogramDecl? ParseSubprogramDecl(
-            vhdl2008Parser.Package_declarative_itemContext item,
-            vhdl2008Parser.Subprogram_specificationContext spec)
+        /// <param name="spec">The subprogram specification to parse.</param>
+        /// <returns>The parsed subprogram declaration.</returns>
+        private VhdlSubprogramDecl ParseSubprogramDecl(
+            VhdlDeclParser.PackageItemContext item,
+            VhdlDeclParser.SubprogramSpecContext spec)
         {
-            var funcSpec = spec.function_specification();
-            var procSpec = spec.procedure_specification();
+            var designator = spec.designator();
+            var subprogramName = designator.identifier()?.GetText() ?? designator.GetText();
+            var isFunction = spec.FUNCTION() != null;
+            var kind = isFunction ? VhdlSubprogramKind.Function : VhdlSubprogramKind.Procedure;
+            var parameters = ExtractFormalParameters(spec.parameterPart());
 
-            string subprogramName;
-            VhdlSubprogramKind kind;
-            IReadOnlyList<VhdlParamDecl> parameters;
-            string? returnType;
-
-            if (funcSpec != null)
-            {
-                subprogramName = funcSpec.designator().identifier()?.GetText() ?? funcSpec.designator().GetText();
-                kind = VhdlSubprogramKind.Function;
-                parameters = ExtractFormalParameters(funcSpec.formal_parameter_list());
-
-                // Extract return type: the name() rule holds the type_mark after RETURN
-                returnType = funcSpec.name()?.GetText();
-            }
-            else if (procSpec != null)
-            {
-                subprogramName = procSpec.designator().identifier()?.GetText() ?? procSpec.designator().GetText();
-                kind = VhdlSubprogramKind.Procedure;
-                parameters = ExtractFormalParameters(procSpec.formal_parameter_list());
-                returnType = null;
-            }
-            else
-            {
-                return null;
-            }
+            // The return subtype indication follows RETURN and is copied as written
+            var returnType = isFunction ? GetSourceRange(spec.returnText()) : null;
 
             var signature = GetSourceRange(spec);
             var subprogramDoc = ExtractPrecedingDocComment(item.Start.Line);
@@ -630,8 +582,8 @@ internal static partial class VhdlAstParser
         }
 
         /// <summary>
-        ///     Extracts the source text for an ANTLR parser rule context, preserving whitespace
-        ///     that the grammar's skip rules would otherwise discard.
+        ///     Extracts the source text for an ANTLR parser rule context, preserving the whitespace
+        ///     and comments that the lexer keeps off the default channel.
         /// </summary>
         /// <param name="ctx">The parser rule context whose source range to extract.</param>
         /// <returns>The raw source text spanning from the context's first to last token.</returns>
@@ -639,55 +591,44 @@ internal static partial class VhdlAstParser
             _sourceText[ctx.Start.StartIndex..(ctx.Stop.StopIndex + 1)];
 
         /// <summary>
-        ///     Extracts structured parameter declarations from a formal parameter list context,
-        ///     covering interface_signal_declaration, interface_variable_declaration, and
-        ///     interface_constant_declaration (the last also matches undecorated parameters).
+        ///     Extracts structured parameter declarations from a formal parameter list.
         /// </summary>
-        /// <param name="formalParams">The formal_parameter_list context, or null when there are no parameters.</param>
-        /// <returns>A read-only list of <see cref="VhdlParamDecl"/> records, one per identifier.</returns>
-        private List<VhdlParamDecl> ExtractFormalParameters(
-            vhdl2008Parser.Formal_parameter_listContext? formalParams)
+        /// <remarks>
+        ///     File parameters are not reported. The mode string joins the class keyword as written
+        ///     (<c>SIGNAL</c>, <c>VARIABLE</c> or <c>CONSTANT</c>) and the direction as written
+        ///     (<c>IN</c>, <c>OUT</c>, <c>INOUT</c> or <c>BUFFER</c>) with a space; each part is omitted when
+        ///     it is not written, and <c>linkage</c> gives no direction.
+        /// </remarks>
+        /// <param name="parameterPart">The formal parameter list, or null when there are no parameters.</param>
+        /// <returns>A list of <see cref="VhdlParamDecl"/> records, one per identifier.</returns>
+        private List<VhdlParamDecl> ExtractFormalParameters(VhdlDeclParser.ParameterPartContext? parameterPart)
         {
             var parameters = new List<VhdlParamDecl>();
-            if (formalParams == null)
+            if (parameterPart == null)
             {
                 return parameters;
             }
 
-            var ifaceDecls = formalParams.interface_list()?.interface_declaration();
-            if (ifaceDecls == null)
+            var declarations = parameterPart.interfaceList()
+                .interfaceElement()
+                .Select(element => element.interfaceObject())
+                .OfType<VhdlDeclParser.InterfaceObjectContext>();
+            foreach (var declaration in declarations)
             {
-                return parameters;
-            }
-
-            var objDecls = ifaceDecls
-                .Select(iface => iface.interface_object_declaration())
-                .OfType<vhdl2008Parser.Interface_object_declarationContext>();
-
-            foreach (var objDecl in objDecls)
-            {
-                // Try interface_signal_declaration first: `[SIGNAL] identifiers : [mode] subtype`
-                var signalDecl = objDecl.interface_signal_declaration();
-                if (signalDecl != null)
+                var objectClass = declaration.objectClass();
+                if (objectClass?.FILE() != null)
                 {
-                    parameters.AddRange(ExtractSignalParams(signalDecl));
                     continue;
                 }
 
-                // Try interface_variable_declaration: `[VARIABLE] identifiers : [mode] subtype`
-                var varDecl = objDecl.interface_variable_declaration();
-                if (varDecl != null)
-                {
-                    parameters.AddRange(ExtractVariableParams(varDecl));
-                    continue;
-                }
+                var classKeyword = ExtractClassText(objectClass);
+                var direction = ExtractModeText(declaration.modeKeyword());
+                var mode = string.Join(" ", new[] { classKeyword, direction }.Where(s => !string.IsNullOrEmpty(s)));
+                var typeName = GetSourceRange(declaration.subtypeText());
 
-                // Fall back to interface_constant_declaration: `[CONSTANT] identifiers : [IN] subtype`
-                // This also matches undecorated parameters such as `v : STD_LOGIC_VECTOR`
-                var constDecl = objDecl.interface_constant_declaration();
-                if (constDecl != null)
+                foreach (var ident in declaration.identifierList().identifier())
                 {
-                    parameters.AddRange(ExtractConstantParams(constDecl));
+                    parameters.Add(new VhdlParamDecl(ident.GetText(), mode, typeName));
                 }
             }
 
@@ -695,140 +636,51 @@ internal static partial class VhdlAstParser
         }
 
         /// <summary>
-        ///     Extracts <see cref="VhdlParamDecl"/> records from an interface signal declaration,
-        ///     preserving the optional SIGNAL class keyword and the port direction in the mode string.
+        ///     Converts an object class into its upper-case keyword (SIGNAL, VARIABLE or CONSTANT),
+        ///     returning an empty string when no class is written.
         /// </summary>
-        /// <param name="signalDecl">The interface signal declaration context to extract from.</param>
-        /// <returns>
-        ///     A sequence of <see cref="VhdlParamDecl"/> records — one per identifier — or an
-        ///     empty sequence when the identifier list is absent.
-        /// </returns>
-        private List<VhdlParamDecl> ExtractSignalParams(
-            vhdl2008Parser.Interface_signal_declarationContext signalDecl)
+        /// <param name="objectClass">The object class, or null when no class is written.</param>
+        /// <returns>Upper-case class keyword, or an empty string.</returns>
+        private static string ExtractClassText(VhdlDeclParser.ObjectClassContext? objectClass)
         {
-            var result = new List<VhdlParamDecl>();
-            var identifiers = signalDecl.identifier_list()?.identifier();
-            if (identifiers == null)
+            if (objectClass?.SIGNAL() != null)
             {
-                return result;
+                return "SIGNAL";
             }
 
-            // Collect class keyword and direction into a combined mode string
-            var classKeyword = signalDecl.SIGNAL() != null ? "SIGNAL" : string.Empty;
-            var direction = ExtractModeText(signalDecl.mode_rule());
-            var mode = string.Join(" ", new[] { classKeyword, direction }.Where(s => !string.IsNullOrEmpty(s)));
-            var typeName = GetSourceRange(signalDecl.subtype_indication());
-
-            foreach (var ident in identifiers)
+            if (objectClass?.VARIABLE() != null)
             {
-                result.Add(new VhdlParamDecl(ident.GetText(), mode, typeName));
+                return "VARIABLE";
             }
 
-            return result;
+            return objectClass?.CONSTANT() != null ? "CONSTANT" : string.Empty;
         }
 
         /// <summary>
-        ///     Extracts <see cref="VhdlParamDecl"/> records from an interface variable declaration,
-        ///     preserving the optional VARIABLE class keyword and the port direction in the mode string.
+        ///     Converts a mode into a direction string (IN, OUT, INOUT, or BUFFER),
+        ///     returning an empty string when no mode is written or the mode is <c>linkage</c>.
         /// </summary>
-        /// <param name="varDecl">The interface variable declaration context to extract from.</param>
-        /// <returns>
-        ///     A sequence of <see cref="VhdlParamDecl"/> records — one per identifier — or an
-        ///     empty sequence when the identifier list is absent.
-        /// </returns>
-        private List<VhdlParamDecl> ExtractVariableParams(
-            vhdl2008Parser.Interface_variable_declarationContext varDecl)
-        {
-            var result = new List<VhdlParamDecl>();
-            var identifiers = varDecl.identifier_list()?.identifier();
-            if (identifiers == null)
-            {
-                return result;
-            }
-
-            var classKeyword = varDecl.VARIABLE() != null ? "VARIABLE" : string.Empty;
-            var direction = ExtractModeText(varDecl.mode_rule());
-            var mode = string.Join(" ", new[] { classKeyword, direction }.Where(s => !string.IsNullOrEmpty(s)));
-            var typeName = GetSourceRange(varDecl.subtype_indication());
-
-            foreach (var ident in identifiers)
-            {
-                result.Add(new VhdlParamDecl(ident.GetText(), mode, typeName));
-            }
-
-            return result;
-        }
-
-        /// <summary>
-        ///     Extracts <see cref="VhdlParamDecl"/> records from an interface constant declaration,
-        ///     preserving the optional CONSTANT class keyword and the explicit IN direction when
-        ///     present. This form also matches undecorated parameters such as
-        ///     <c>v : STD_LOGIC_VECTOR</c>.
-        /// </summary>
-        /// <param name="constDecl">The interface constant declaration context to extract from.</param>
-        /// <returns>
-        ///     A sequence of <see cref="VhdlParamDecl"/> records — one per identifier — or an
-        ///     empty sequence when the identifier list is absent.
-        /// </returns>
-        private List<VhdlParamDecl> ExtractConstantParams(
-            vhdl2008Parser.Interface_constant_declarationContext constDecl)
-        {
-            var result = new List<VhdlParamDecl>();
-            var identifiers = constDecl.identifier_list()?.identifier();
-            if (identifiers == null)
-            {
-                return result;
-            }
-
-            // CONSTANT keyword is optional; direction for constants is always IN when explicit
-            var classKeyword = constDecl.CONSTANT() != null ? "CONSTANT" : string.Empty;
-            var direction = constDecl.IN() != null ? "IN" : string.Empty;
-            var mode = string.Join(" ", new[] { classKeyword, direction }.Where(s => !string.IsNullOrEmpty(s)));
-            var typeName = GetSourceRange(constDecl.subtype_indication());
-
-            foreach (var ident in identifiers)
-            {
-                result.Add(new VhdlParamDecl(ident.GetText(), mode, typeName));
-            }
-
-            return result;
-        }
-
-        /// <summary>
-        ///     Converts a mode_rule context into a direction string (IN, OUT, INOUT, or BUFFER),
-        ///     returning an empty string when the context is null.
-        /// </summary>
-        /// <param name="modeCtx">The mode_rule context, or null when no direction is specified.</param>
+        /// <param name="mode">The mode, or null when no direction is specified.</param>
         /// <returns>Upper-case direction text, or an empty string.</returns>
-        private static string ExtractModeText(vhdl2008Parser.Mode_ruleContext? modeCtx)
+        private static string ExtractModeText(VhdlDeclParser.ModeKeywordContext? mode)
         {
-            if (modeCtx == null)
-            {
-                return string.Empty;
-            }
-
-            if (modeCtx.OUT() != null)
+            if (mode?.OUT() != null)
             {
                 return "OUT";
             }
 
-            if (modeCtx.INOUT() != null)
+            if (mode?.INOUT() != null)
             {
                 return "INOUT";
             }
 
-            if (modeCtx.BUFFER() != null)
+            if (mode?.BUFFER() != null)
             {
                 return "BUFFER";
             }
 
             // IN is the default and seldom written explicitly; include it when present
-            if (modeCtx.IN() != null)
-            {
-                return "IN";
-            }
-
-            return string.Empty;
+            return mode?.IN() != null ? "IN" : string.Empty;
         }
 
         /// <summary>
@@ -968,11 +820,19 @@ internal static partial class VhdlAstParser
     ///     <see cref="InvalidOperationException"/>, preventing silent error recovery from
     ///     producing corrupt parse trees.
     /// </summary>
+    /// <remarks>
+    ///     Only the first <see cref="MaxReportedErrors"/> errors are kept; the rest are counted, so that
+    ///     memory use stays bounded however many errors a file has.
+    /// </remarks>
     private sealed class CollectingErrorListener : IAntlrErrorListener<int>, IAntlrErrorListener<IToken>
     {
+        /// <summary>The first <see cref="MaxReportedErrors"/> errors, in the order found.</summary>
         private readonly List<string> _errors = [];
 
-        /// <summary>Called by the ANTLR4 lexer when a syntax error is encountered; appends the error to the collected list.</summary>
+        /// <summary>The total number of errors, including those not kept in <see cref="_errors"/>.</summary>
+        private int _errorCount;
+
+        /// <summary>Called by the ANTLR4 lexer when a syntax error is encountered; records the error.</summary>
         public void SyntaxError(
             TextWriter output,
             IRecognizer recognizer,
@@ -981,9 +841,9 @@ internal static partial class VhdlAstParser
             int charPositionInLine,
             string msg,
             RecognitionException e) =>
-            _errors.Add($"line {line}:{charPositionInLine} {msg}");
+            AddError($"line {line}:{charPositionInLine} {msg}");
 
-        /// <summary>Called by the ANTLR4 parser when a syntax error is encountered; appends the error to the collected list.</summary>
+        /// <summary>Called by the ANTLR4 parser when a syntax error is encountered; records the error.</summary>
         public void SyntaxError(
             TextWriter output,
             IRecognizer recognizer,
@@ -992,17 +852,53 @@ internal static partial class VhdlAstParser
             int charPositionInLine,
             string msg,
             RecognitionException e) =>
-            _errors.Add($"line {line}:{charPositionInLine} {msg}");
+            AddError($"line {line}:{charPositionInLine} {msg}");
 
-        /// <summary>Throws if any syntax errors were collected.</summary>
+        /// <summary>Adds errors found outside ANTLR (by the body skipper) to the collected errors.</summary>
+        /// <param name="errors">The errors kept by the body skipper, formatted as <c>line L:C message</c>.</param>
+        /// <param name="omitted">The number of further errors the body skipper counted but did not keep.</param>
+        public void AddErrors(IEnumerable<string> errors, int omitted)
+        {
+            foreach (var error in errors)
+            {
+                AddError(error);
+            }
+
+            _errorCount += omitted;
+        }
+
+        /// <summary>
+        ///     Throws if any syntax errors were collected. The message lists at most
+        ///     <see cref="MaxReportedErrors"/> errors in the order found, followed by the number of
+        ///     errors not listed.
+        /// </summary>
         /// <param name="filePath">Source file path included in the exception message.</param>
         /// <exception cref="InvalidOperationException">Thrown when the file has syntax errors.</exception>
         public void ThrowIfErrors(string filePath)
         {
-            if (_errors.Count > 0)
+            if (_errorCount > 0)
             {
+                // At most MaxReportedErrors errors are kept, so that a hostile file cannot produce an unbounded message
+                var listed = string.Join("; ", _errors);
+                var omitted = _errorCount - _errors.Count;
+                var noun = omitted == 1 ? "error" : "errors";
+                var summary = omitted > 0 ? $"; ... and {omitted} more {noun}" : string.Empty;
                 throw new InvalidOperationException(
-                    $"VHDL syntax errors in '{filePath}': {string.Join("; ", _errors)}");
+                    $"VHDL syntax errors in '{filePath}': {listed}{summary}");
+            }
+        }
+
+        /// <summary>
+        ///     Records one error: keeps it while fewer than <see cref="MaxReportedErrors"/> errors are kept, and
+        ///     counts it in every case.
+        /// </summary>
+        /// <param name="error">The error, formatted as <c>line L:C message</c>.</param>
+        private void AddError(string error)
+        {
+            _errorCount++;
+            if (_errors.Count < MaxReportedErrors)
+            {
+                _errors.Add(error);
             }
         }
     }

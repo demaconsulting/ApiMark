@@ -1,0 +1,120 @@
+---
+# VhdlBodySkipper unit requirements
+sections:
+  - title: ApiMarkVhdl Requirements
+    sections:
+      - title: VhdlBodySkipper Requirements
+        requirements:
+          - id: ApiMarkVhdl-VhdlBodySkipper-SkipDesignUnitBodies
+            title: VhdlBodySkipper shall replace the body of every entity, architecture, package body, configuration, and context declaration with a single body token that covers the exact source range of the body, finding the end of the body by matching the end clauses of the nested constructs it contains.
+            justification: |
+              The statements and local declarations in design-unit bodies are not documented.
+              Replacing each body with one token lets the declaration parser accept any body
+              content, including VHDL-2008 statements, while the body's source range stays
+              available for error positions.
+            tests:
+              - VhdlBodySkipper_Collapse_ArchitectureWithStatements_CollapsesToOneBodyToken
+              - VhdlBodySkipper_Collapse_NestedSubprogramBodies_Collapsed
+              - VhdlBodySkipper_Collapse_ConstrainedReturnSubprograms_Collapsed
+              - VhdlBodySkipper_Collapse_SubprogramDeclarationsAndInstantiations_DoNotOpenScopes
+              - VhdlBodySkipper_Collapse_ProtectedTypeBody_Collapsed
+              - VhdlBodySkipper_Collapse_IfGenerateWithAlternativeEnds_Collapsed
+              - VhdlBodySkipper_Collapse_CaseGenerateWithAlternativeEnds_Collapsed
+              - VhdlBodySkipper_Collapse_ForGenerateWithBodyEnd_Collapsed
+              - VhdlBodySkipper_Collapse_ComponentDeclarationAndInstantiation_Collapsed
+              - VhdlBodySkipper_Collapse_RecordPhysicalTypeAndNestedPackage_Collapsed
+              - VhdlBodySkipper_Collapse_PackageBody_Collapsed
+              - VhdlBodySkipper_Collapse_ConfigurationWithBlockConfigurations_Collapsed
+              - VhdlBodySkipper_Collapse_ConfigurationSpecificationEndFor_Collapsed
+              - VhdlBodySkipper_Collapse_ContextDeclaration_Collapsed
+              - VhdlBodySkipper_Collapse_BodyToken_CoversExactSourceRange
+              - VhdlBodySkipper_Collapse_MultipleUnits_EachCollapsed
+              - VhdlBodySkipper_Collapse_KeywordsInsideParentheses_DoNotOpenScopes
+              - VhdlBodySkipper_Collapse_SubprogramKeywordWithoutSpecification_DoesNotOpenScope
+              - VhdlBodySkipper_Collapse_MismatchedNestedEnd_Tolerated
+              - VhdlBodySkipper_Collapse_ManyEndsBeforeSemicolon_ReadsEachTokenBoundedTimes
+              - VhdlBodySkipper_Collapse_ValidEndClauseForms_Collapsed
+              - VhdlBodySkipper_Collapse_StrayClosingParenthesisInGenerateCondition_IfGenerateMatched
+          - id: ApiMarkVhdl-VhdlBodySkipper-KeepDeclarations
+            title: VhdlBodySkipper shall pass design-unit headers, entity generic and port clauses, context clauses, package declarations, and package instantiations through unchanged.
+            justification: |
+              These are the parts of a VHDL file that ApiMark documents or must validate, so
+              the declaration parser must see every one of their tokens.
+            tests:
+              - VhdlBodySkipper_Collapse_EntityHeader_PassedThroughRestCollapsed
+              - VhdlBodySkipper_Collapse_EntityHeaderOptionalClauses_PassedThrough
+              - VhdlBodySkipper_Collapse_PackageDeclarationAndInstantiation_PassedThrough
+              - VhdlBodySkipper_Collapse_ArchitectureHeaderWithoutEntityName_PassedThrough
+          - id: ApiMarkVhdl-VhdlBodySkipper-ReportMalformedHeaderClauses
+            title: VhdlBodySkipper shall report an error with its line and column when a generic or port reserved word in an entity header is not followed by an opening parenthesis or starts a clause that is repeated or follows the port clause, and shall leave an entity header clause without its semicolon visible to the declaration parser.
+            justification: |
+              An entity declarative item never starts with generic or port, so such a word always
+              starts a header clause. If a malformed clause were taken as the start of the entity
+              body, it would be collapsed with the body and the file would be accepted without the
+              clause ever being checked. Reporting it, or leaving it in front of the body token
+              where the declaration parser checks it, makes a malformed entity header a syntax
+              error like any other malformed declaration.
+            tests:
+              - VhdlBodySkipper_Collapse_MalformedEntityHeaderClause_ReportsError
+              - VhdlBodySkipper_Collapse_EntityHeaderClauseWithoutSemicolonOrParenthesis_NotAccepted
+          - id: ApiMarkVhdl-VhdlBodySkipper-ReportUnclosedBodies
+            title: VhdlBodySkipper shall report an error with its line and column when a design unit is not closed before the end of the file, when the end clause of a design unit arrives while a nested construct is still open, or when an end clause in a body is not terminated by its semicolon.
+            justification: |
+              A truncated body, or a design-unit end clause that arrives while a construct is
+              still open, means the file is not valid VHDL and the end of the body cannot be
+              trusted; reporting the error prevents declarations after it from being silently
+              lost. An end clause without its semicolon would otherwise run on to the next
+              semicolon in the file and swallow the statements or design units after it, so
+              it is reported where it stops. Other mismatched end clauses inside a body are not
+              reported, because statements are not validated and they do not move the end of
+              the body.
+            tests:
+              - VhdlBodySkipper_Collapse_UnclosedArchitecture_ReportsErrorWithLine
+              - VhdlBodySkipper_Collapse_UnitEndWithOpenConstruct_ReportsError
+              - VhdlBodySkipper_Collapse_ManyUnmatchedTypedEnds_ReportsOpenConstruct
+              - VhdlBodySkipper_Collapse_EndClauseWithoutSemicolon_ReportsError
+              - VhdlBodySkipper_Collapse_ManyUnterminatedEndClauses_ReadsEachTokenBoundedTimes
+              - VhdlBodySkipper_Collapse_UnterminatedEndClauseBeforeUnitEnd_ReportsFoundEnd
+              - VhdlBodySkipper_Collapse_StrayClosingParenthesis_ConstructsAfterItMatched
+          - id: ApiMarkVhdl-VhdlBodySkipper-ReportInvalidCharacters
+            title: VhdlBodySkipper shall report an error with its line and column for every character that is not valid VHDL, anywhere in the file.
+            justification: |
+              VhdlAstParser does not run the declaration parser after a skipper error, so the
+              verbatim-text rules of the parser never document an invalid character as part of
+              a type or default value, and the content of collapsed bodies, which the parser
+              never sees, is covered too. Reporting these errors first puts the root cause
+              ahead of any structural error that follows from it.
+            tests:
+              - VhdlBodySkipper_Collapse_InvalidCharacterInBody_ReportsError
+              - VhdlBodySkipper_Collapse_InvalidCharacterOutsideBody_ReportsError
+              - VhdlBodySkipper_Collapse_ErrorsListInvalidCharactersFirst
+          - id: ApiMarkVhdl-VhdlBodySkipper-LimitKeptErrors
+            title: VhdlBodySkipper shall keep at most the first 100 errors it finds, in the order found, and shall report the total number of errors found.
+            justification: |
+              A corrupted or hostile file can contain an error at almost every character, and
+              VhdlAstParser lists only the first 100 errors of a file. Keeping every error would
+              use memory in proportion to the file for errors that are never shown; the total
+              count still lets VhdlAstParser report how many errors were not listed.
+            tests:
+              - VhdlBodySkipper_Collapse_ExcessiveInvalidCharacters_KeepsBoundedErrorList
+              - VhdlBodySkipper_Collapse_ManyUnterminatedEndClauses_ReadsEachTokenBoundedTimes
+          - id: ApiMarkVhdl-VhdlBodySkipper-ReportUnterminatedComments
+            title: VhdlBodySkipper shall report an error with its line and column for a block comment that is not closed before the end of the file.
+            justification: |
+              An unclosed block comment hides the rest of the file, so the declarations after
+              it would otherwise be lost or reported with a misleading error. Reporting the
+              comment itself gives the user the real cause and position.
+            tests:
+              - VhdlBodySkipper_Collapse_UnterminatedBlockComment_ReportsError
+              - VhdlBodySkipper_Collapse_UnterminatedBlockCommentInBody_ReportsError
+          - id: ApiMarkVhdl-VhdlBodySkipper-LimitNestingDepth
+            title: VhdlBodySkipper shall report an error when parentheses in the tokens it passes to the declaration parser are nested deeper than 256 levels.
+            justification: |
+              Parenthesized text is matched recursively by the declaration parser. VhdlAstParser
+              does not run the parser when the skipper reports an error, so the recursive rule
+              never sees nesting far beyond real code and the tool is protected from a stack
+              overflow on a malformed or hostile input file. Collapsed bodies never reach the
+              parser, so nesting inside them is not limited.
+            tests:
+              - VhdlBodySkipper_Collapse_ExcessiveParenthesisNesting_ReportsError
+              - VhdlBodySkipper_Collapse_DeepNestingInsideBody_NotReported

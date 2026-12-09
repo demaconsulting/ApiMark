@@ -29,10 +29,10 @@ query-filters:
   # code that cannot be modified and do not reflect hand-authored design decisions.
   - exclude:
       id: cs/virtual-call-in-constructor
-    paths: ['**/VhdlAst/Antlr/**']
+    paths: ['**/VhdlAst/Grammar/Antlr/**']
   - exclude:
       id: cs/missed-readonly-modifier
-    paths: ['**/VhdlAst/Antlr/**']
+    paths: ['**/VhdlAst/Grammar/Antlr/**']
   # Test fixtures deliberately model C# API shapes (explicit IEquatable without Equals(object),
   # `new` field hiding) so the emitters can be tested against them.
   - exclude:

@@ -7,16 +7,19 @@ the VHDL generation pipeline using three VHDL fixture files with --! doc comment
 located in `test/ApiMark.Vhdl.Tests/Fixtures/`: `counter.vhd` (entity with generics,
 ports, and inline doc comments), `mux.vhd` (entity with two architecture bodies), and
 `common_types.vhd` (package with types, constants, components, and subprograms). The
-ANTLR4 vhdl2008 parser is used as-is so verification proves the interaction between
-VHDL parsing, doc comment extraction, and Markdown emission. Emitter unit tests use
+VHDL front end (VhdlLexer, VhdlBodySkipper, and the generated declaration parser on the
+ANTLR4 runtime) is used as-is so verification proves the interaction between VHDL parsing,
+doc comment extraction, and Markdown emission. Parser, lexer, and body-skipper unit tests
+also parse short VHDL sources written inline by the tests. Emitter unit tests use
 in-memory data (no file I/O) to verify output structure without invoking the parser.
 Fixture files are located in the source tree via `[CallerFilePath]` resolution in
 `FixturePaths`.
 
 ## Test Environment
 
-Tests require a .NET runtime capable of running the `ApiMark.Vhdl` library. No
-additional toolchain dependency is required — the ANTLR4 runtime is a NuGet package.
+Tests require a .NET runtime capable of running the `ApiMark.Vhdl` library and write access
+to the temporary directory. No additional toolchain dependency is required — the ANTLR4
+runtime is a NuGet package, and the generated lexer and parser are committed source files.
 
 ## Acceptance Criteria
 
@@ -32,7 +35,12 @@ additional toolchain dependency is required — the ANTLR4 runtime is a NuGet pa
 - When an entity has associated architectures, the gradual-disclosure emitter renders them
   inline on the entity detail page (not as separate files), including source-filename attribution.
 - The single-file emitter creates exactly one file.
-- The parser throws `InvalidOperationException` when given a file with invalid VHDL syntax.
+- The parser throws `InvalidOperationException` when given a file with invalid VHDL syntax in the
+  structure of a parsed declaration, an invalid character or an unterminated block comment, or an
+  unclosed design unit, and accepts statement-level
+  errors inside design-unit bodies.
+- The parser reports declaration texts verbatim, maps port directions, and accepts VHDL-2008
+  declarations, documenting only constant generics.
 - `DocumentationCoverageChecker` scans entities, generics, ports, packages, and
   their exported members (the VHDL public interface) for a missing
   documentation summary, at the `--enforce-docs` visibility tier; see the
@@ -111,6 +119,14 @@ creates only the api.md file. Tested by
 `InvalidOperationException` when the source file contains invalid VHDL syntax, preventing
 silently corrupt output. Tested by
 `VhdlAstParser_Parse_InvalidVhdl_ThrowsInvalidOperationException`.
+
+**Parser language coverage**: Verifies source-text preservation, port-direction mapping, acceptance
+of VHDL-2008 declarations, and that body contents are neither documented nor syntax-checked. Tested
+by the VhdlAstParser, VhdlLexer, and VhdlBodySkipper unit tests listed in their verification documents
+under this subsystem, for example `VhdlAstParser_Parse_TypeAndValueText_PreservedVerbatim`,
+`VhdlAstParser_Parse_PortModes_DirectionMapped`,
+`VhdlAstParser_Parse_PackageGenericsAndInstantiations_Accepted`, and
+`VhdlAstParser_Parse_StatementErrorInBody_Accepted`.
 
 **Counter entity name is counter**: Verifies that `VhdlAstParser.Parse` returns the entity
 name `counter` from the counter fixture file, confirming that entity names are extracted

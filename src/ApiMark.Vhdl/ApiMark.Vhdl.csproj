@@ -12,23 +12,6 @@
     <Authors>DEMA Consulting</Authors>
     <Company>DEMA Consulting</Company>
   </PropertyGroup>
-  <PropertyGroup>
-    <!-- Suppress warnings from ANTLR4-generated files that cannot be avoided without
-         editing generated code. These diagnostics have no impact on hand-written code:
-         CS1041/CS1658 - grammar rule named 'base' conflicts with C# keyword
-         CS1584        - XML doc cref attribute references the same 'base' rule
-         CS3021        - CLSCompliant attributes without assembly-level attribute -->
-    <NoWarn>CS1041;CS1584;CS1658;CS3021</NoWarn>
-  </PropertyGroup>
-  <ItemGroup>
-    <EmbeddedResource Include="VhdlAst\Antlr\*.interp" />
-    <EmbeddedResource Include="VhdlAst\Antlr\*.tokens" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Update="VhdlAst\Antlr\*.cs">
-      <NoWarn>CS1041;CS1584;CS1658;CS3021</NoWarn>
-    </Compile>
-  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Antlr4.Runtime.Standard" Version="4.13.1" />
   </ItemGroup>

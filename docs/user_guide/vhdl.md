@@ -5,9 +5,57 @@
 ## Prerequisites
 
 VHDL documentation generation has no additional prerequisites beyond the .NET SDK.
-Parsing is done in-process using the ANTLR4 vhdl2008 grammar — no external tools or
+Parsing is done in-process by ApiMark's built-in VHDL parser — no external tools or
 runtimes are required. There is no MSBuild integration for VHDL projects; use the
 `apimark vhdl` CLI command directly.
+
+## Language Support
+
+ApiMark reads VHDL-2008 source files. It documents the declarations that make up the interface of a
+design: entity headers (generics and ports), architecture names, and package declarations. VHDL-2008
+forms are accepted, including generic types, generic subprograms, and generic packages in generic
+clauses, generic packages with a generic map, package and subprogram instantiations, subprogram generic
+lists, extended identifiers, and bit-string literals with a length or sign. Generic types may also carry
+a VHDL-2019 formal type definition (such as `type T is (<>)`, `type T is range <>`, or
+`type T is private`); it is accepted and not documented. Only constant generics are
+listed in the generics table.
+
+The bodies of entities, architectures, package bodies, configurations, and contexts are only scanned to
+find where each one ends, and every character in them must be valid VHDL. ApiMark follows the `end`
+clauses of the constructs nested in a body without checking that they match: a typed `end` (such as
+`end process`) closes the nearest open construct of that kind together with any construct opened inside
+it, and is ignored when none is open; a bare `end;` closes the innermost open construct. The only body
+structure errors reported are a design unit that is not closed before the end of the file, a design unit
+`end` (such as `end architecture`) that arrives while a construct is still open, and an `end` clause that
+is not terminated by its semicolon (an `end` clause holds only an optional closing word such as `process`
+or `package body`, an optional name, and the `;`). Statements inside a
+body are not syntax-checked, so a statement error that a simulator would report does not stop ApiMark
+from documenting the file. Declarations local to a body, such as a package declared inside a package
+body, are not documented.
+
+A file with a syntax error in the structure of a part that ApiMark reads (a design-unit header, an entity
+generic or port clause, or a package declaration, including a `generic`, `port`, `parameter` or
+`generic map` that is not followed by its parenthesized list), an invalid character, a block comment that is not
+closed, or a design unit that is not closed is reported as
+`Error: failed to parse <file> — VHDL syntax errors in '<file>': line L:C ...`
+and skipped; the remaining files are still documented. At most the first 100 errors of a file are listed,
+followed by `... and N more errors`. Nesting deeper than ApiMark accepts is reported and skipped the
+same way: parentheses nested more than 256 levels outside a body, or declarations (such as package
+declarations inside package declarations) nested beyond the parser's limit. Real code stays far below
+these limits.
+
+Types, default values, constant values and type definitions in the parsed parts are copied as written.
+Their characters are checked (as everywhere in the file), and so are their round parentheses, which must
+be balanced and nested at most 256 levels deep. They are not checked for expression syntax, so
+`constant c : integer := 1 ] 2;` is documented with the value `1 ] 2`.
+
+The following are not supported; a file that uses them usually fails to parse:
+
+- PSL verification units (`vunit`, `vmode`, `vprop`)
+- VHDL-AMS (analog and mixed-signal extensions)
+- VHDL-2019 additions such as mode views (`view`), the `'record` attribute, and conditional analysis
+  (formal generic type definitions are the exception: they are accepted)
+- The VHDL-87 replacement characters `:` for `#` in based literals and `%` for `"` in strings
 
 ## CLI Options
 

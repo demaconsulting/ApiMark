@@ -5,6 +5,7 @@ needs-review:
   - README.md  # Root README file
   - requirements.yaml  # Root requirements file
   - '**/*.cs'  # All C# source and test files
+  - '**/*.g4'  # ANTLR4 grammar files (hand-written VHDL lexer and parser grammars)
   - '**/*.targets'  # MSBuild targets files
   - docs/reqstream/**/*.yaml  # Requirements files
   - docs/sysml2/**/*.sysml  # SysML2 architecture model files
@@ -15,7 +16,7 @@ needs-review:
   - '!**/obj/**'  # Exclude build output
   - '!**/bin/**'  # Exclude build output
   - '!**/generated/**'  # Exclude generated output
-  - '!**/VhdlAst/Antlr/**'  # Exclude ANTLR4-generated lexer/parser files
+  - '!**/VhdlAst/Grammar/Antlr/**'  # Exclude ANTLR4-generated lexer/parser files
 # Source of review evidence
 evidence-source:
   type: none
@@ -629,8 +630,33 @@ reviews:
       - docs/design/api-mark-vhdl/vhdl-ast-parser.md
       - docs/verification/api-mark-vhdl/vhdl-ast-parser.md
       - src/ApiMark.Vhdl/VhdlAst/VhdlAstParser.cs
+      - src/ApiMark.Vhdl/VhdlAst/Grammar/VhdlDeclParser.g4
+      - src/ApiMark.Vhdl/VhdlAst/Grammar/VhdlDeclParserBase.cs
       - test/ApiMark.Vhdl.Tests/Fixtures/counter.vhd
       - test/ApiMark.Vhdl.Tests/VhdlAstParserTests.cs
+  - id: ApiMark-Vhdl-VhdlLexer
+    title: Review that ApiMark Vhdl VhdlLexer Implementation is Correct
+    context:
+      - docs/design/api-mark-vhdl.md
+      - docs/reqstream/api-mark-vhdl.yaml
+    paths:
+      - docs/reqstream/api-mark-vhdl/vhdl-lexer.yaml
+      - docs/design/api-mark-vhdl/vhdl-lexer.md
+      - docs/verification/api-mark-vhdl/vhdl-lexer.md
+      - src/ApiMark.Vhdl/VhdlAst/Grammar/VhdlLexer.g4
+      - src/ApiMark.Vhdl/VhdlAst/Grammar/VhdlLexerBase.cs
+      - test/ApiMark.Vhdl.Tests/VhdlLexerTests.cs
+  - id: ApiMark-Vhdl-VhdlBodySkipper
+    title: Review that ApiMark Vhdl VhdlBodySkipper Implementation is Correct
+    context:
+      - docs/design/api-mark-vhdl.md
+      - docs/reqstream/api-mark-vhdl.yaml
+    paths:
+      - docs/reqstream/api-mark-vhdl/vhdl-body-skipper.yaml
+      - docs/design/api-mark-vhdl/vhdl-body-skipper.md
+      - docs/verification/api-mark-vhdl/vhdl-body-skipper.md
+      - src/ApiMark.Vhdl/VhdlAst/VhdlBodySkipper.cs
+      - test/ApiMark.Vhdl.Tests/VhdlBodySkipperTests.cs
   - id: ApiMark-Vhdl-DocumentationCoverageChecker
     title: Review that ApiMark Vhdl DocumentationCoverageChecker Implementation is Correct
     context:

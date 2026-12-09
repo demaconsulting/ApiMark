@@ -10,7 +10,8 @@ sections:
             justification: |
               Entity declarations are the primary design unit in VHDL.
             children:
-              - Antlr4-GeneratedParser-ParseVhdl2008Entities
+              - ApiMarkVhdl-VhdlBodySkipper-KeepDeclarations
+              - Antlr4-GeneratedParser-ParseVhdlEntities
               - Antlr4-GeneratedParser-ExtractDocComments
             tests:
               - VhdlAstParser_Parse_FixtureFile_ReturnsEntity
@@ -20,6 +21,8 @@ sections:
               - VhdlAstParser_Parse_FixtureFile_PortsHaveInlineDocComments
               - VhdlAstParser_Parse_CounterFixture_EntityNameIsCounter
               - VhdlAstParser_Parse_CounterFixture_GenericsHaveInlineDocComments
+              - VhdlAstParser_Parse_IdentifierListPorts_OneRecordPerIdentifier
+              - VhdlAstParser_Parse_MultiLineGenericInlineDoc_TakenFromLastLine
           - id: ApiMarkVhdl-VhdlAstParser-ParseArchitecture
             title: VhdlAstParser shall parse architecture bodies from a .vhd file, capturing the architecture name and associated entity name.
             justification: |
@@ -33,6 +36,7 @@ sections:
               Packages are the primary reuse mechanism in VHDL. Capturing the package
               name is the entry point for all further package content parsing.
             children:
+              - ApiMarkVhdl-VhdlBodySkipper-KeepDeclarations
               - ApiMarkVhdl-VhdlAstParser-ParsePackageTypes
               - ApiMarkVhdl-VhdlAstParser-ParsePackageConstants
               - ApiMarkVhdl-VhdlAstParser-ParsePackageComponents
@@ -46,7 +50,10 @@ sections:
             justification: |
               Type declarations are a fundamental package member kind in VHDL and must
               be captured to generate complete package documentation.
-            tests: [VhdlAstParser_Parse_CommonTypesFixture_PackageHasTwoTypes]
+            tests:
+              - VhdlAstParser_Parse_CommonTypesFixture_PackageHasTwoTypes
+              - VhdlAstParser_Parse_IncompleteType_NotReported
+              - VhdlAstParser_Parse_ProtectedRecordPhysicalTypes_DefinitionIsRawText
           - id: ApiMarkVhdl-VhdlAstParser-ParsePackageConstants
             title: VhdlAstParser shall parse constant declarations within a package, including any associated doc comments.
             justification: |
@@ -56,12 +63,15 @@ sections:
             tests:
               - VhdlAstParser_Parse_CommonTypesFixture_PackageHasTwoConstants
               - VhdlAstParser_Parse_CommonTypesFixture_ConstantsHaveDocComments
+              - VhdlAstParser_Parse_DeferredConstant_ValueIsNull
           - id: ApiMarkVhdl-VhdlAstParser-ParsePackageComponents
             title: VhdlAstParser shall parse component declarations within a package.
             justification: |
               Component declarations identify reusable design units and must be
               captured to list available components in the generated documentation.
-            tests: [VhdlAstParser_Parse_CommonTypesFixture_PackageHasOneComponent]
+            tests:
+              - VhdlAstParser_Parse_CommonTypesFixture_PackageHasOneComponent
+              - VhdlAstParser_Parse_ComponentWithGenericsAndPorts_NameOnly
           - id: ApiMarkVhdl-VhdlAstParser-ParsePackageSubprograms
             title: VhdlAstParser shall parse subprogram declarations within a package, distinguishing functions from procedures.
             justification: |
@@ -75,6 +85,7 @@ sections:
               - VhdlAstParser_Parse_CommonTypesFixture_PackageHasTwoSubprograms
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalIsFunction
               - VhdlAstParser_Parse_CommonTypesFixture_ClearVectorIsProcedure
+              - VhdlAstParser_Parse_OperatorDesignator_NameKeepsQuotes
           - id: ApiMarkVhdl-VhdlAstParser-ParseSubprogramParameters
             title: VhdlAstParser shall parse formal parameters of subprogram declarations, capturing name, type, and mode.
             justification: |
@@ -83,6 +94,7 @@ sections:
             tests:
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalHasOneParameter
               - VhdlAstParser_Parse_CommonTypesFixture_ClearVectorHasOneParameter
+              - VhdlAstParser_Parse_ParameterModes_CombineClassAndDirection
           - id: ApiMarkVhdl-VhdlAstParser-ParseSubprogramReturnType
             title: VhdlAstParser shall parse the return type of function subprogram declarations, and record null for procedures.
             justification: |
@@ -91,6 +103,9 @@ sections:
             tests:
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalHasReturnTypeNatural
               - VhdlAstParser_Parse_CommonTypesFixture_ClearVectorHasNullReturnType
+              - VhdlAstParser_Parse_SelectedReturnType_CopiedVerbatim
+              - VhdlAstParser_Parse_ConstrainedReturnSubtype_ReturnTypeIsSourceText
+              - VhdlAstParser_Parse_GenericSubprogramConstrainedReturn_Accepted
           - id: ApiMarkVhdl-VhdlAstParser-ParseSubprogramDocComments
             title: VhdlAstParser shall parse --! doc comments on subprograms, capturing @param and @return entries.
             justification: |
@@ -101,11 +116,123 @@ sections:
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalDocHasParamEntry
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalDocHasReturnEntry
           - id: ApiMarkVhdl-VhdlAstParser-RejectInvalidSyntax
-            title: VhdlAstParser shall throw InvalidOperationException when the source file contains syntax errors that prevent the ANTLR4 parser from producing a valid parse tree.
+            title: VhdlAstParser shall throw InvalidOperationException when the declaration structure of a design-unit header, an entity generic or port clause, or a package declaration has a syntax error (including a generic, port, parameter, or generic map clause whose reserved word is not followed by its parenthesized list, in an entity or component header, a package header, a package or subprogram instantiation, a subprogram declaration, or a protected type declaration), when the file contains a character that is not valid VHDL or a block comment that is not closed, when a design unit is not closed, when an end clause in a body is not terminated by its semicolon, or when the file contains no design unit.
             justification: |
               Failing fast on syntax errors prevents silently emitting corrupt or empty
-              documentation from a file that could not be correctly parsed.
-            tests: [VhdlAstParser_Parse_InvalidVhdl_ThrowsInvalidOperationException]
+              documentation from a file that could not be correctly parsed. The check covers
+              the declaration structure of every documented part of the file, plus the
+              structure and characters of the design-unit bodies, so that a truncated or
+              corrupted file is never reported as parsed. Type, default-value and
+              constant-value texts are reported verbatim (PreserveSourceText); only their
+              characters and parentheses are checked, not their expression syntax. An optional
+              clause is either absent or checked: a malformed one is never skipped as part of a
+              body, an instantiation, or a protected type.
+            children:
+              - ApiMarkVhdl-VhdlLexer-ReproduceSourceText
+              - ApiMarkVhdl-VhdlBodySkipper-ReportUnclosedBodies
+              - ApiMarkVhdl-VhdlBodySkipper-ReportMalformedHeaderClauses
+              - ApiMarkVhdl-VhdlBodySkipper-ReportInvalidCharacters
+              - ApiMarkVhdl-VhdlBodySkipper-ReportUnterminatedComments
+              - ApiMarkVhdl-VhdlLexer-MarkUnterminatedComments
+            tests:
+              - VhdlAstParser_Parse_InvalidVhdl_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_UnclosedArchitecture_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_EndClauseWithoutSemicolon_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_StrayClosingParenthesisThenOpenProcess_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_InvalidCharacterInBody_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_InvalidCharacterOutsideBody_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_UnterminatedBlockComment_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_SyntaxErrorInPortClause_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_MalformedEntityHeaderClause_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_MalformedDeclarationClause_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_FormalGenericTypeWithoutClosingParenthesis_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_ReturnSubtypeMissingSemicolon_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_EmptyFile_ThrowsInvalidOperationException
+          - id: ApiMarkVhdl-VhdlAstParser-RejectExcessiveNesting
+            title: VhdlAstParser shall throw InvalidOperationException, without exhausting the call stack, when parentheses outside design-unit bodies are nested deeper than 256 levels or declarations are nested deeper than the declaration parser's limit of 1000 rule levels.
+            justification: |
+              A stack overflow cannot be caught in .NET and would end the whole apimark run. A
+              hostile or corrupted file must instead be reported and skipped like any other
+              invalid file. The limits are far above the nesting of real code, so valid files
+              are not affected.
+            children:
+              - ApiMarkVhdl-VhdlBodySkipper-LimitNestingDepth
+            tests:
+              - VhdlAstParser_Parse_ExcessiveParenthesisNesting_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_ParenthesisNestingAtLimit_Parsed
+              - VhdlAstParser_Parse_ExcessiveDeclarationNesting_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_NestedPackagesBelowLimit_Parsed
+          - id: ApiMarkVhdl-VhdlAstParser-LimitReportedErrors
+            title: VhdlAstParser shall list at most the first 100 errors of a file, in the order found, in the InvalidOperationException message, followed by the number of errors not listed, and shall keep no more than those first 100 errors in memory.
+            justification: |
+              A corrupted or hostile file can contain an error at almost every character.
+              Listing them all would make the message, and apimark's output, grow without
+              bound (about 40 MB for 1,000,000 invalid characters), and keeping them all before
+              the message is built would use memory in proportion to the file. The first errors
+              locate the problem, and the count shows how many more there are.
+            children:
+              - ApiMarkVhdl-VhdlBodySkipper-LimitKeptErrors
+            tests:
+              - VhdlAstParser_Parse_ManyErrors_ListsAtMostMaxReportedErrors
+              - VhdlAstParser_Parse_ExcessiveInvalidCharacters_ListsFirstErrorsAndCountsRest
+          - id: ApiMarkVhdl-VhdlAstParser-PreserveSourceText
+            title: VhdlAstParser shall report type texts, default and constant values, type definitions, and subprogram signatures exactly as written in the source file, including case, spacing, and line breaks.
+            justification: |
+              Readers of the generated documentation compare it with the source and with
+              simulator messages; rewriting or normalizing these texts would make the
+              documented interface differ from the code it describes.
+            children:
+              - ApiMarkVhdl-VhdlLexer-ReproduceSourceText
+            tests:
+              - VhdlAstParser_Parse_TypeAndValueText_PreservedVerbatim
+              - VhdlAstParser_Parse_PureImpureFunction_SignatureIncludesPurity
+              - VhdlAstParser_Parse_ProtectedRecordPhysicalTypes_DefinitionIsRawText
+              - VhdlAstParser_Parse_ConstrainedReturnSubtype_ReturnTypeIsSourceText
+          - id: ApiMarkVhdl-VhdlAstParser-ParsePortDirections
+            title: VhdlAstParser shall report the direction of each entity port as IN, OUT, INOUT, or BUFFER, using IN for ports written without a mode or with the mode linkage.
+            justification: |
+              The port direction is the most important part of an entity interface for a
+              user instantiating it; VHDL defaults an omitted mode to in, so the
+              documentation must show the effective direction rather than leave it blank.
+            tests:
+              - VhdlAstParser_Parse_PortModes_DirectionMapped
+          - id: ApiMarkVhdl-VhdlAstParser-AcceptVhdl2008Declarations
+            title: VhdlAstParser shall accept VHDL-2008 declarations, including generic types, subprograms, and packages, generic packages and package instantiations, subprogram generic lists and the parameter keyword, extended identifiers, bit-string literals with length and sign specifiers, block comments, tool directives, and VHDL-2008 generate statements, and shall accept the VHDL-2019 formal type definitions of generic types, while documenting only constant generics.
+            justification: |
+              VHDL-2008 is the language revision in common use; rejecting a file because it
+              uses a VHDL-2008 construct would leave the whole file undocumented. Generic
+              types, subprograms, and packages have no type and default value in the sense
+              of a constant generic, so they are not listed as generics. VHDL-2019 formal
+              type definitions (such as 'type T is (<>)' or 'type T is private') only refine a
+              generic type, so they are accepted and ignored like the generic type itself.
+            children:
+              - ApiMarkVhdl-VhdlLexer-RecognizeVhdl2008Tokens
+              - ApiMarkVhdl-VhdlLexer-DistinguishTickFromCharacterLiteral
+              - ApiMarkVhdl-VhdlLexer-SeparateCommentsAndDirectives
+            tests:
+              - VhdlAstParser_Parse_NonConstantGenerics_NotReported
+              - VhdlAstParser_Parse_FormalGenericTypeDefinitions_AcceptedNotReported
+              - VhdlAstParser_Parse_PackageGenericsAndInstantiations_Accepted
+              - VhdlAstParser_Parse_InstantiationsAndProtectedTypeItems_Accepted
+              - VhdlAstParser_Parse_SubprogramGenericAndParameterKeyword_ParametersExtracted
+              - VhdlAstParser_Parse_ExtendedIdentifierEntity_NameKeepsBackslashes
+              - VhdlAstParser_Parse_BitStringBlockCommentToolDirective_Accepted
+              - VhdlAstParser_Parse_ArchitectureWith2008Generates_Parsed
+          - id: ApiMarkVhdl-VhdlAstParser-IgnoreBodyContents
+            title: VhdlAstParser shall document only the declarations visible outside design-unit bodies, accepting the statements and local declarations of entity, architecture, package body, configuration, and context bodies without documenting or syntax-checking them.
+            justification: |
+              ApiMark documents the public interface of VHDL design units. Declarations local
+              to a body (for example a package declared inside a package body) are not part of
+              that interface, and the statements in a body do not affect the interface, so a
+              statement that only a simulator would reject must not stop the interface from
+              being documented.
+            children:
+              - ApiMarkVhdl-VhdlBodySkipper-SkipDesignUnitBodies
+            tests:
+              - VhdlAstParser_Parse_NestedPackageInPackageBody_NotReported
+              - VhdlAstParser_Parse_StatementErrorInBody_Accepted
+              - VhdlAstParser_Parse_EndClauseForms_Accepted
+              - VhdlAstParser_Parse_ConfigurationAndContext_AcceptedNotReported
           - id: ApiMarkVhdl-VhdlAstParser-RenderInlineEmphasis
             title: VhdlAstParser shall convert Doxygen inline commands (b, em, e, a, c, p) in doc comments to Markdown emphasis or code spans, except inside code spans and fenced blocks.
             justification: |

@@ -44,8 +44,11 @@ emitted:
 ## SystemVerilog / Verilog Document Generation
 
 Document modules, interfaces, and packages from SystemVerilog (or Verilog) source.
-An ANTLR4 SystemVerilog grammar exists in the grammars-v4 repository — the same
-in-process approach used for VHDL applies directly. Doc comments use the `//!` or
+ANTLR4 SystemVerilog grammars exist in the community grammars-v4 repository, but their licenses
+must be checked before use: the VHDL grammar there is GPL-licensed, so ApiMark does not use it.
+If no permissively licensed grammar fits, the scoped clean-room approach used for VHDL applies —
+a small lexer, a body skipper, and a declaration-only parser written by DEMA Consulting, run
+in-process on the ANTLR4 runtime. Doc comments use the `//!` or
 `/** */` Doxygen convention common in SystemVerilog codebases.
 
 Complements VHDL support for mixed-HDL projects.

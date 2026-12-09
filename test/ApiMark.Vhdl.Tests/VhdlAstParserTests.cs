@@ -516,4 +516,1229 @@ public class VhdlAstParserTests
             entity.Generics.Any(g => g.Doc != null && !string.IsNullOrEmpty(g.Doc.Summary)),
             "Expected at least one generic to have an inline --! doc comment");
     }
+
+    /// <summary>Writes VHDL text to a temporary file, parses it, and deletes the file.</summary>
+    /// <param name="lines">The lines of the VHDL file.</param>
+    /// <returns>The parsed model.</returns>
+    private static VhdlFileModel ParseText(params string[] lines)
+    {
+        var path = Path.Join(Path.GetTempPath(), $"parser-{Guid.NewGuid():N}.vhd");
+        File.WriteAllText(path, string.Join("\n", lines));
+        try
+        {
+            return VhdlAstParser.Parse(path);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>Asserts that parsing VHDL text throws and returns the exception message.</summary>
+    /// <param name="lines">The lines of the VHDL file.</param>
+    /// <returns>The exception message.</returns>
+    private static string ParseTextError(params string[] lines) =>
+        Assert.Throws<InvalidOperationException>(() => ParseText(lines)).Message;
+
+    /// <summary>Validates that type and value texts keep their case, inner spacing and line breaks.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_TypeAndValueText_PreservedVerbatim()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  generic (W : Integer   range 0 to 15 := 2 ** 3);",
+            "end;",
+            "package p is",
+            "  constant K : STD_LOGIC_VECTOR (7 downto 0) := X\"0F\" &",
+            "    x\"F\";",
+            "end package;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var generic = Assert.Single(Assert.Single(model.Entities).Generics);
+        Assert.Equal("Integer   range 0 to 15", generic.TypeName);
+        Assert.Equal("2 ** 3", generic.DefaultValue);
+        var constant = Assert.Single(Assert.Single(model.Packages).Constants);
+        Assert.Equal("STD_LOGIC_VECTOR (7 downto 0)", constant.TypeName);
+        Assert.Equal("X\"0F\" &\n    x\"F\"", constant.Value);
+    }
+
+    /// <summary>Validates that a port identifier list gives one port per identifier sharing type and inline doc.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_IdentifierListPorts_OneRecordPerIdentifier()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  port (a, b, c : out bit_vector(1 downto 0) --! Outputs",
+            "  );",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var ports = Assert.Single(model.Entities).Ports;
+        Assert.Equal(["a", "b", "c"], ports.Select(p => p.Name));
+        Assert.All(ports, p =>
+        {
+            Assert.Equal("OUT", p.Direction);
+            Assert.Equal("bit_vector(1 downto 0)", p.TypeName);
+            Assert.Equal("Outputs", p.Doc?.Summary);
+        });
+    }
+
+    /// <summary>Validates the port direction for every mode, class and bus form.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_PortModes_DirectionMapped()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  port (",
+            "    p_none : bit;",
+            "    p_in : in bit;",
+            "    p_link : linkage bit;",
+            "    p_out : out bit;",
+            "    p_inout : inout bit;",
+            "    p_buf : buffer bit;",
+            "    signal p_sig : out bit;",
+            "    p_bus : out bit bus;",
+            "    p_def : in bit := '1';",
+            "    constant p_const : in bit;",
+            "    variable p_var : inout bit",
+            "  );",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert: the variable port is not a valid port and is skipped
+        var ports = Assert.Single(model.Entities).Ports;
+        Assert.Equal(
+            [
+                ("p_none", "IN"), ("p_in", "IN"), ("p_link", "IN"), ("p_out", "OUT"), ("p_inout", "INOUT"),
+                ("p_buf", "BUFFER"), ("p_sig", "OUT"), ("p_bus", "OUT"), ("p_def", "IN"), ("p_const", "IN"),
+            ],
+            ports.Select(p => (p.Name, p.Direction)));
+        Assert.Equal("bit", ports.Single(p => p.Name == "p_bus").TypeName);
+    }
+
+    /// <summary>Validates that VHDL-2008 type, subprogram and package generics and signal generics are not reported.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_NonConstantGenerics_NotReported()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  generic (",
+            "    type T;",
+            "    function F (x : T) return T is <>;",
+            "    procedure P is work.pkg.p;",
+            "    package Q is new work.gen generic map (<>);",
+            "    signal S : bit;",
+            "    constant N : natural := 1;",
+            "    M : in integer",
+            "  );",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var generics = Assert.Single(model.Entities).Generics;
+        Assert.Equal(["N", "M"], generics.Select(g => g.Name));
+        Assert.Null(generics[1].DefaultValue);
+    }
+
+    /// <summary>
+    ///     Validates that VHDL-2019 formal generic type definitions are accepted in entity, generic package, and
+    ///     generic subprogram generic lists and not reported, while the constant generics around them are still
+    ///     extracted with their types and default values.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_FormalGenericTypeDefinitions_AcceptedNotReported()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  generic (",
+            "    constant A : natural := 1;",
+            "    type T is (<>);",
+            "    type U is range <>;",
+            "    B : integer := f(2, 3);",
+            "    type R is range <> . <>;",
+            "    type V is array (natural range <>) of type is private;",
+            "    type W is access type is private;",
+            "    type P is private;",
+            "    C : bit",
+            "  );",
+            "  port (x : in bit);",
+            "end entity e;",
+            "package g is",
+            "  generic (type E is (<>); D : positive := 8);",
+            "  procedure q generic (type M is mod <>) parameter (v : in M);",
+            "end package g;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.Equal(
+            [("A", "natural", "1"), ("B", "integer", "f(2, 3)"), ("C", "bit", null)],
+            entity.Generics.Select(g => (g.Name, g.TypeName, g.DefaultValue)));
+        Assert.Equal("x", Assert.Single(entity.Ports).Name);
+        var package = Assert.Single(model.Packages);
+        Assert.Equal("v", Assert.Single(Assert.Single(package.Subprograms).Parameters).Name);
+    }
+
+    /// <summary>
+    ///     Validates that a formal generic type definition does not swallow the end of its generic clause: a
+    ///     missing closing parenthesis is still reported.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_FormalGenericTypeWithoutClosingParenthesis_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  generic (type T is (<>);",
+            "  port (x : in bit);",
+            "end entity e;",
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates the parameter mode strings for every class and direction combination.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ParameterModes_CombineClassAndDirection()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  procedure q (signal a : in bit; variable b : out bit; constant c : integer;",
+            "               constant d : in integer; e : in bit; f : bit; signal g : linkage bit;",
+            "               file h : text; i : inout bit; j : buffer bit := '0');",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert: the file parameter is not reported
+        var parameters = Assert.Single(Assert.Single(model.Packages).Subprograms).Parameters;
+        Assert.Equal(
+            [
+                ("a", "SIGNAL IN"), ("b", "VARIABLE OUT"), ("c", "CONSTANT"), ("d", "CONSTANT IN"), ("e", "IN"),
+                ("f", string.Empty), ("g", "SIGNAL"), ("i", "INOUT"), ("j", "BUFFER"),
+            ],
+            parameters.Select(p => (p.Name, p.Mode)));
+        Assert.Equal("bit", parameters[^1].TypeName);
+    }
+
+    /// <summary>Validates that an operator function keeps the quotes of its designator.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_OperatorDesignator_NameKeepsQuotes()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  function \"+\" (l, r : t) return t;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var subprogram = Assert.Single(Assert.Single(model.Packages).Subprograms);
+        Assert.Equal("\"+\"", subprogram.Name);
+        Assert.Equal(["l", "r"], subprogram.Parameters.Select(p => p.Name));
+    }
+
+    /// <summary>Validates that the signature includes pure or impure and is copied verbatim.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_PureImpureFunction_SignatureIncludesPurity()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  pure function f return integer;",
+            "  impure function g (x : integer)",
+            "    return   integer;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var subprograms = Assert.Single(model.Packages).Subprograms;
+        Assert.Equal("pure function f return integer", subprograms[0].Signature);
+        Assert.Equal("impure function g (x : integer)\n    return   integer", subprograms[1].Signature);
+    }
+
+    /// <summary>Validates that a selected return type is copied as written, including its whitespace.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_SelectedReturnType_CopiedVerbatim()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  function f return ieee . std_logic_1164.std_logic;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var subprogram = Assert.Single(Assert.Single(model.Packages).Subprograms);
+        Assert.Equal("ieee . std_logic_1164.std_logic", subprogram.ReturnType);
+        Assert.Equal("function f return ieee . std_logic_1164.std_logic", subprogram.Signature);
+    }
+
+    /// <summary>
+    ///     Validates that a function return subtype with a constraint or a resolution indication is accepted and
+    ///     reported as written, in the return type and in the signature.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ConstrainedReturnSubtype_ReturnTypeIsSourceText()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  function f1 return std_logic_vector(7 downto 0);",
+            "  function f2 (x : integer) return integer range 0 to 7;",
+            "  function f3 return resolved bit;",
+            "  function f4 return (resolved) bit_matrix(0 to 3);",
+            "  function \"+\" (l, r : bit_vector) return bit_vector(0 to 1);",
+            "  impure function f5 (a : integer)",
+            "    return std_logic_vector(",
+            "      7 downto 0);",
+            "  procedure q;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var subprograms = Assert.Single(model.Packages).Subprograms;
+        Assert.Equal(
+            [
+                ("f1", "std_logic_vector(7 downto 0)"),
+                ("f2", "integer range 0 to 7"),
+                ("f3", "resolved bit"),
+                ("f4", "(resolved) bit_matrix(0 to 3)"),
+                ("\"+\"", "bit_vector(0 to 1)"),
+                ("f5", "std_logic_vector(\n      7 downto 0)"),
+                ("q", null),
+            ],
+            subprograms.Select(s => (s.Name, s.ReturnType)));
+        Assert.Equal("function f1 return std_logic_vector(7 downto 0)", subprograms[0].Signature);
+        Assert.Equal("function f2 (x : integer) return integer range 0 to 7", subprograms[1].Signature);
+        Assert.Equal(["x"], subprograms[1].Parameters.Select(p => p.Name));
+        Assert.Equal(
+            "impure function f5 (a : integer)\n    return std_logic_vector(\n      7 downto 0)",
+            subprograms[5].Signature);
+    }
+
+    /// <summary>
+    ///     Validates that a generic subprogram with a constrained return subtype and an 'is' default is accepted
+    ///     in an entity generic clause, and that the following constant generic is still reported.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_GenericSubprogramConstrainedReturn_Accepted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  generic (",
+            "    function gf (x : integer) return bit_vector(1 downto 0) is <>;",
+            "    function gg return integer range 0 to 3;",
+            "    N : natural := 2",
+            "  );",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var generic = Assert.Single(Assert.Single(model.Entities).Generics);
+        Assert.Equal("N", generic.Name);
+        Assert.Equal("2", generic.DefaultValue);
+    }
+
+    /// <summary>Validates that a deferred constant has a null value and one record per identifier.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_DeferredConstant_ValueIsNull()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  --! Deferred.",
+            "  constant A, B : integer;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var constants = Assert.Single(model.Packages).Constants;
+        Assert.Equal(["A", "B"], constants.Select(c => c.Name));
+        Assert.All(constants, c =>
+        {
+            Assert.Null(c.Value);
+            Assert.Equal("Deferred.", c.Doc?.Summary);
+        });
+    }
+
+    /// <summary>Validates that an incomplete type declaration is not reported.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_IncompleteType_NotReported()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  type node;",
+            "  type node_ptr is access node;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var type = Assert.Single(Assert.Single(model.Packages).Types);
+        Assert.Equal("node_ptr", type.Name);
+        Assert.Equal("access node", type.Definition);
+    }
+
+    /// <summary>Validates that protected, record, physical and enumeration type definitions are copied verbatim.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ProtectedRecordPhysicalTypes_DefinitionIsRawText()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  type counter is protected",
+            "    procedure inc;",
+            "  end protected counter;",
+            "  type pair is record",
+            "    a, b : integer;",
+            "  end record;",
+            "  type dist is range 0 to 1000 units",
+            "    mm;",
+            "    cm = 10 mm;",
+            "  end units dist;",
+            "  type state is (IDLE, 'x', RUN);",
+            "  subtype small is integer range 0 to 7;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var types = Assert.Single(model.Packages).Types;
+        Assert.Equal(
+            [
+                ("counter", "protected\n    procedure inc;\n  end protected counter"),
+                ("pair", "record\n    a, b : integer;\n  end record"),
+                ("dist", "range 0 to 1000 units\n    mm;\n    cm = 10 mm;\n  end units dist"),
+                ("state", "(IDLE, 'x', RUN)"),
+                ("small", "integer range 0 to 7"),
+            ],
+            types.Select(t => (t.Name, t.Definition)));
+    }
+
+    /// <summary>Validates that generic packages and package and subprogram instantiations are accepted, and nested packages are not reported.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_PackageGenericsAndInstantiations_Accepted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package gen is",
+            "  generic (type t; n : natural := 1);",
+            "  generic map (t => integer, n => 2);",
+            "  constant K : natural := n;",
+            "  package inner is",
+            "    constant hidden : natural := 0;",
+            "  end package inner;",
+            "  package inst is new work.other generic map (w => 8);",
+            "  function f2 is new work.f generic map (t => bit);",
+            "  alias a is K;",
+            "  attribute att : string;",
+            "  signal s : bit;",
+            "  shared variable v : counter;",
+            "end package gen;",
+            "package top_inst is new work.gen generic map (t => bit);",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var package = Assert.Single(model.Packages);
+        Assert.Equal("gen", package.Name);
+        Assert.Equal("K", Assert.Single(package.Constants).Name);
+        Assert.Empty(package.Subprograms);
+    }
+
+    /// <summary>Validates that a VHDL-2008 generic subprogram with the 'parameter' keyword reports its parameters.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_SubprogramGenericAndParameterKeyword_ParametersExtracted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  function f generic (type t) parameter (x : t; y : in t) return t;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var subprogram = Assert.Single(Assert.Single(model.Packages).Subprograms);
+        Assert.Equal(["x", "y"], subprogram.Parameters.Select(p => p.Name));
+        Assert.Equal("t", subprogram.ReturnType);
+        Assert.Equal("function f generic (type t) parameter (x : t; y : in t) return t", subprogram.Signature);
+    }
+
+    /// <summary>Validates that extended identifiers keep their backslashes in names.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ExtendedIdentifierEntity_NameKeepsBackslashes()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity \\my entity\\ is",
+            "  port (\\in\\ : in bit);",
+            "end;",
+            "architecture \\a b\\ of \\my entity\\ is begin end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.Equal("\\my entity\\", entity.Name);
+        Assert.Equal("\\in\\", Assert.Single(entity.Ports).Name);
+        Assert.Equal("\\my entity\\", Assert.Single(model.Architectures).EntityName);
+    }
+
+    /// <summary>Validates that bit-string literals, block comments and tool directives are accepted.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_BitStringBlockCommentToolDirective_Accepted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "`protect begin",
+            "/* block",
+            "   comment */",
+            "package p is",
+            "  constant K : std_logic_vector := 12UX\"F_F\"; /* trailing */",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal("12UX\"F_F\"", Assert.Single(Assert.Single(model.Packages).Constants).Value);
+    }
+
+    /// <summary>Validates that the inline doc of a multi-line generic comes from the line of its last token.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_MultiLineGenericInlineDoc_TakenFromLastLine()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  generic (W : integer --! Not this",
+            "    := 8 --! Width",
+            "  );",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var generic = Assert.Single(Assert.Single(model.Entities).Generics);
+        Assert.Equal("Width", generic.Doc?.Summary);
+    }
+
+    /// <summary>Validates that an architecture with VHDL-2008 generate statements is parsed.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ArchitectureWith2008Generates_Parsed()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end;",
+            "--! The architecture.",
+            "architecture rtl of e is",
+            "begin",
+            "  g : if a1 : c generate",
+            "  end a1;",
+            "  elsif a2 : d generate",
+            "  end;",
+            "  else generate",
+            "  end;",
+            "  end generate;",
+            "end architecture;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var architecture = Assert.Single(model.Architectures);
+        Assert.Equal("rtl", architecture.Name);
+        Assert.Equal("e", architecture.EntityName);
+        Assert.Equal("The architecture.", architecture.Doc?.Summary);
+    }
+
+    /// <summary>Validates that a package declared inside a package body is not reported as a package.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_NestedPackageInPackageBody_NotReported()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is end;",
+            "package body p is",
+            "  package local is",
+            "    constant k : integer := 1;",
+            "  end package;",
+            "end package body;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal("p", Assert.Single(model.Packages).Name);
+    }
+
+    /// <summary>Validates that a statement-level syntax error inside a body is not reported.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_StatementErrorInBody_Accepted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end;",
+            "architecture a of e is",
+            "begin",
+            "  y <= ;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Single(model.Architectures);
+    }
+
+    /// <summary>Validates that an architecture without its end clause throws.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_UnclosedArchitecture_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end;",
+            "architecture a of e is",
+            "begin",
+            "  process begin wait; end process;",
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.Contains("line 2:0 design unit 'architecture a' is not closed before end of file", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that an architecture end clause without its semicolon throws, instead of the body swallowing
+    ///     the entity that follows.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_EndClauseWithoutSemicolon_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end;",
+            "architecture a of e is",
+            "begin",
+            "end architecture",
+            "entity b is end;",
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.Contains("line 4:0 end clause is not terminated by ';' (found 'entity')", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that end clauses with closing words, labels, operator symbols and extended identifiers are
+    ///     accepted and the design units after them are documented.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_EndClauseForms_Accepted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is end package p;",
+            "package body p is",
+            "  type t is protected body end protected body t;",
+            "  function \"+\" (l, r : t) return t is begin return l; end \"+\";",
+            "end package body p;",
+            "entity \\e x\\ is end entity \\e x\\;",
+            "architecture a of \\e x\\ is",
+            "begin",
+            "  p1 : postponed process begin wait; end postponed process p1;",
+            "  g : if a1 : c generate end a1; else generate end; end generate g;",
+            "end architecture a;",
+            "entity last is end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal("p", Assert.Single(model.Packages).Name);
+        Assert.Equal(["\\e x\\", "last"], model.Entities.Select(e => e.Name));
+        Assert.Equal("a", Assert.Single(model.Architectures).Name);
+    }
+
+    /// <summary>
+    ///     Validates that a stray closing parenthesis in a body does not hide the constructs after it, so a process
+    ///     left open is still reported when the architecture ends.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_StrayClosingParenthesisThenOpenProcess_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end;",
+            "architecture a of e is",
+            "begin",
+            "  y <= );",
+            "  process begin wait;",
+            "end architecture;",
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.Contains(
+            "line 6:0 'end architecture' closes design unit 'architecture a' while 'process' opened at line 5 is still open",
+            message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that an invalid character inside a body throws.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_InvalidCharacterInBody_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end;",
+            "architecture a of e is",
+            "begin",
+            "  y <= $x;",
+            "end;",
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.Contains("line 4:7 unexpected character '$'", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that an invalid character outside a body (in a package constant, an entity generic default
+    ///     or port type, or the opening quote of an unterminated string) throws instead of being documented.
+    /// </summary>
+    /// <param name="first">The first line of the file.</param>
+    /// <param name="second">The second line of the file, which holds the invalid character.</param>
+    /// <param name="third">The third line of the file.</param>
+    /// <param name="expected">The expected error.</param>
+    [Theory]
+    [InlineData("package p is", "  constant c : integer := 1 $ 2;", "end package p;", "line 2:28 unexpected character '$'")]
+    [InlineData("entity e is", "  generic (g : integer := 1 $ 2);", "end entity e;", "line 2:28 unexpected character '$'")]
+    [InlineData("entity e is", "  port (a : in bit$);", "end entity e;", "line 2:18 unexpected character '$'")]
+    [InlineData("package p is", "  constant s : string := \"abc;", "end package p;", "line 2:25 unexpected character '\"'")]
+    public void VhdlAstParser_Parse_InvalidCharacterOutsideBody_ThrowsInvalidOperationException(
+        string first,
+        string second,
+        string third,
+        string expected)
+    {
+        // Arrange: inputs from InlineData
+
+        // Act
+        var message = ParseTextError(first, second, third);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains(expected, message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the error message lists at most <see cref="VhdlAstParser.MaxReportedErrors"/> errors,
+    ///     in the order found, and then the number of errors not listed.
+    /// </summary>
+    /// <param name="count">The number of invalid characters in the file.</param>
+    [Theory]
+    [InlineData(100)]
+    [InlineData(101)]
+    [InlineData(1000)]
+    public void VhdlAstParser_Parse_ManyErrors_ListsAtMostMaxReportedErrors(int count)
+    {
+        // Arrange
+        var value = string.Join(" ", Enumerable.Repeat("$", count));
+
+        // Act
+        var message = ParseTextError("package p is", $"  constant c : integer := 1 {value} 2;", "end package p;");
+
+        // Assert
+        const string error = "unexpected character '$'";
+        var listed = message.Split(error).Length - 1;
+        var omitted = count - VhdlAstParser.MaxReportedErrors;
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains($"': line 2:28 {error}", message, StringComparison.Ordinal);
+        Assert.Equal(Math.Min(count, VhdlAstParser.MaxReportedErrors), listed);
+        if (omitted > 0)
+        {
+            var noun = omitted == 1 ? "error" : "errors";
+            Assert.EndsWith($"; ... and {omitted} more {noun}", message, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.DoesNotContain("more error", message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a file with 20,000 invalid characters lists the first
+    ///     <see cref="VhdlAstParser.MaxReportedErrors"/> errors and counts all the others.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ExcessiveInvalidCharacters_ListsFirstErrorsAndCountsRest()
+    {
+        // Arrange
+        const int count = 20_000;
+        var value = new string('$', count);
+
+        // Act
+        var message = ParseTextError("package p is", $"  constant c : integer := 1 {value} 2;", "end package p;");
+
+        // Assert
+        const string error = "unexpected character '$'";
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains($"': line 2:28 {error}", message, StringComparison.Ordinal);
+        Assert.Equal(VhdlAstParser.MaxReportedErrors, message.Split(error).Length - 1);
+        Assert.EndsWith($"; ... and {count - VhdlAstParser.MaxReportedErrors} more errors", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that a block comment that is not closed before the end of the file throws.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_UnterminatedBlockComment_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  /* open",
+            "  constant c : integer := 1;",
+            "end package p;",
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains("line 2:2 unterminated block comment", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that a syntax error in a port clause throws with the standard message prefix.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_SyntaxErrorInPortClause_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  port (a : in bit;);",
+            "end;",
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains("line 2:19", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a malformed generic or port clause in an entity header (reserved word not followed by
+    ///     <c>(</c>, clause repeated or out of order, missing semicolon, unbalanced parentheses) throws instead of
+    ///     being accepted as part of the entity body.
+    /// </summary>
+    /// <param name="source">The VHDL text.</param>
+    /// <param name="expected">The expected error position and message.</param>
+    [Theory]
+    [InlineData(
+        "entity e is port a : bit; end;",
+        "line 1:12 'port' clause in the header of design unit 'entity e' is not followed by '('")]
+    [InlineData(
+        "entity e is generic g : integer; port (a : bit); end;",
+        "line 1:12 'generic' clause in the header of design unit 'entity e' is not followed by '('")]
+    [InlineData(
+        "entity e is port (a : bit); generic (g : integer); end;",
+        "line 1:28 'generic' clause in the header of design unit 'entity e' is repeated or follows the port clause")]
+    [InlineData(
+        "entity e is port (a : bit); port (b : bit); end;",
+        "line 1:28 'port' clause in the header of design unit 'entity e' is repeated")]
+    [InlineData("entity e is port (a : bit) end;", "line 1:27 missing ';' at '<design unit body>'")]
+    [InlineData("entity e is port (a : bit; end;", "line 1:0 design unit 'entity e' is not closed before end of file")]
+    public void VhdlAstParser_Parse_MalformedEntityHeaderClause_ThrowsInvalidOperationException(
+        string source,
+        string expected)
+    {
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains(expected, message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a malformed generic, port, parameter or generic map clause, or subprogram signature, in a
+    ///     component declaration, a package header, a package or subprogram instantiation, a subprogram
+    ///     declaration, a protected type declaration or an interface package throws.
+    /// </summary>
+    /// <param name="source">The VHDL text.</param>
+    /// <param name="expected">The expected error position and message.</param>
+    [Theory]
+    [InlineData("package p is component c port a : bit; end component; end package;", "line 1:30 missing '(' at 'a'")]
+    [InlineData(
+        "package p is component c is generic g : integer; end component c; end package;",
+        "line 1:36 missing '(' at 'g'")]
+    [InlineData("package p is generic g : integer; end package;", "line 1:21 missing '(' at 'g'")]
+    [InlineData(
+        "package p is generic (g : integer); generic map a => 1; end package;",
+        "line 1:48 missing '(' at 'a'")]
+    [InlineData("package p is new work.q generic map a => 1;", "line 1:36 missing '(' at 'a'")]
+    [InlineData("package p is new work.q generic map (a => 1) junk;", "line 1:45 extraneous input 'junk' expecting ';'")]
+    [InlineData("package p is new work.q generic (a => 1);", "line 1:32 missing 'map' at '('")]
+    [InlineData(
+        "package p is function f is new work.g generic map a => 1; end package;",
+        "line 1:50 missing '(' at 'a'")]
+    [InlineData(
+        "package p is function f is new work.g [integer return]; end package;",
+        "line 1:53 missing {IDENTIFIER, EXTENDED_IDENTIFIER} at ']'")]
+    [InlineData(
+        "package p is function f generic g : integer return bit; end package;",
+        "line 1:32 missing '(' at 'g'")]
+    [InlineData("package p is procedure q parameter a : bit; end package;", "line 1:35 missing '(' at 'a'")]
+    [InlineData(
+        "package p is type t is protected procedure q parameter a : bit; end protected; end package;",
+        "line 1:55 missing '(' at 'a'")]
+    [InlineData(
+        "package p is type t is protected generic n : integer; procedure q; end protected; end package;",
+        "line 1:41 missing '(' at 'n'")]
+    [InlineData(
+        "entity e is generic (package p is new work.q generic map a => 1); end;",
+        "line 1:57 missing '(' at 'a'")]
+    public void VhdlAstParser_Parse_MalformedDeclarationClause_ThrowsInvalidOperationException(
+        string source,
+        string expected)
+    {
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains(expected, message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that well-formed package and subprogram instantiations (with and without a signature and a
+    ///     generic map) and protected type items (a VHDL-2019 generic header, subprogram declarations and
+    ///     instantiations, attribute specifications, use clauses, and private variable and alias declarations)
+    ///     are accepted, the protected type definition is reported verbatim and instantiations are not reported.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_InstantiationsAndProtectedTypeItems_Accepted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  type t is protected",
+            "    generic (n : integer);",
+            "    generic map (n => 1);",
+            "    impure function f (x : integer) return integer;",
+            "    procedure q parameter (a : bit);",
+            "    function g is new work.h [integer return bit] generic map (w => 2);",
+            "    attribute att of q [bit] : procedure is 1;",
+            "    use work.x.all;",
+            "    private variable v : integer;",
+            "    alias w is v;",
+            "  end protected t;",
+            "  package i1 is new work.q;",
+            "  package i2 is new lib.q generic map (a => 1);",
+            "  function \"+\" is new work.pkg.\"+\" [integer, integer return integer];",
+            "  procedure r is new s;",
+            "end package;",
+            "package top is new work.q generic map (a => 1);",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var package = Assert.Single(model.Packages);
+        var type = Assert.Single(package.Types);
+        Assert.Equal("t", type.Name);
+        Assert.StartsWith("protected\n    generic (n : integer);", type.Definition, StringComparison.Ordinal);
+        Assert.EndsWith("alias w is v;\n  end protected t", type.Definition, StringComparison.Ordinal);
+        Assert.Empty(package.Subprograms);
+    }
+
+    /// <summary>
+    ///     Validates that a function declaration missing its semicolon before the next declaration or the end of
+    ///     the package throws at the reserved word, instead of joining it to the return subtype.
+    /// </summary>
+    /// <param name="rest">The lines that follow the function declaration.</param>
+    /// <param name="expected">The expected error position and message.</param>
+    [Theory]
+    [InlineData("  function g return bit;\nend;", "line 3:2 missing ';' at 'function'")]
+    [InlineData("  constant c : bit := '0';\nend;", "line 3:2 missing ';' at 'constant'")]
+    [InlineData("end package p;", "line 3:0 missing ';' at 'end'")]
+    public void VhdlAstParser_Parse_ReturnSubtypeMissingSemicolon_ThrowsInvalidOperationException(
+        string rest,
+        string expected)
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  function f return bit_vector(1 downto 0)",
+            rest,
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.Contains(expected, message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that an empty file throws because a design file needs at least one design unit.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_EmptyFile_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source = ["-- only a comment", string.Empty];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.Contains("<EOF>", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that configurations, contexts and package bodies are accepted but not reported.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ConfigurationAndContext_AcceptedNotReported()
+    {
+        // Arrange
+        string[] source =
+        [
+            "context ctx is",
+            "  library ieee;",
+            "end context;",
+            "library work;",
+            "context work.ctx;",
+            "configuration cfg of e is",
+            "  for rtl",
+            "  end for;",
+            "end configuration;",
+            "package body p is end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Empty(model.Entities);
+        Assert.Empty(model.Architectures);
+        Assert.Empty(model.Packages);
+    }
+
+    /// <summary>Validates that a component declaration with generics and ports reports its name and doc only.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ComponentWithGenericsAndPorts_NameOnly()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  --! A component.",
+            "  component c is",
+            "    generic (n : natural := 2);",
+            "    port (a : in bit; b : out bit);",
+            "  end component c;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var component = Assert.Single(Assert.Single(model.Packages).Components);
+        Assert.Equal("c", component.Name);
+        Assert.Equal("A component.", component.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that 10,000 nested parentheses in any region the parser reads are reported as an error
+    ///     instead of overflowing the call stack.
+    /// </summary>
+    /// <param name="template">VHDL text in which <c>NESTED</c> is replaced by the nested parentheses.</param>
+    [Theory]
+    [InlineData("package p is constant k : integer := NESTED; end package;")]
+    [InlineData("entity e is generic (g : integer := NESTED); end;")]
+    [InlineData("entity e is port (a : in bit_vector(NESTED downto 0)); end;")]
+    [InlineData("architecture a of NESTED is begin end;")]
+    public void VhdlAstParser_Parse_ExcessiveParenthesisNesting_ThrowsInvalidOperationException(string template)
+    {
+        // Arrange
+        const int depth = 10_000;
+        var nested = new string('(', depth) + "1" + new string(')', depth);
+        string[] source = [template.Replace("NESTED", nested, StringComparison.Ordinal)];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains("parentheses are nested deeper than 256 levels", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that parentheses nested exactly at the limit are parsed and reported verbatim.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ParenthesisNestingAtLimit_Parsed()
+    {
+        // Arrange
+        const int depth = 256;
+        var nested = new string('(', depth) + "1" + new string(')', depth);
+        string[] source = [$"package p is constant k : integer := {nested}; end package;"];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var constant = Assert.Single(Assert.Single(model.Packages).Constants);
+        Assert.Equal("k", constant.Name);
+        Assert.Equal(nested, constant.Value);
+    }
+
+    /// <summary>
+    ///     Validates that 10,000 nested package declarations are reported as an error by the parser's
+    ///     rule-depth guard instead of overflowing the call stack.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ExcessiveDeclarationNesting_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string[] source = NestedPackages(10_000);
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
+        Assert.Contains("declarations are nested too deeply", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that 300 nested package declarations stay below the parser's limit and are parsed.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_NestedPackagesBelowLimit_Parsed()
+    {
+        // Arrange
+        string[] source = NestedPackages(300);
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal("p0", Assert.Single(model.Packages).Name);
+    }
+
+    /// <summary>Builds the lines of a file with the specified number of nested package declarations.</summary>
+    /// <param name="count">Number of packages, the outermost named <c>p0</c>.</param>
+    /// <returns>The lines of the VHDL file.</returns>
+    private static string[] NestedPackages(int count) =>
+    [
+        .. Enumerable.Range(0, count).Select(i => $"package p{i} is"),
+        .. Enumerable.Repeat("end package;", count),
+    ];
 }

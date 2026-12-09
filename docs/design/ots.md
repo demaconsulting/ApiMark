@@ -40,22 +40,25 @@ the test run itself.
 
 ## Licenses of Runtime OTS Items
 
-Licenses are read from the package metadata (nuspec) of the referenced versions, or, for the grammar,
-from the file header.
+Licenses are read from the package metadata (nuspec) of the referenced versions.
 
 | OTS item | Version | License |
 | --- | --- | --- |
 | Mono.Cecil | 0.11.6 | MIT |
 | Antlr4.Runtime.Standard | 4.13.1 | BSD-3-Clause |
-| vhdl2008 grammar (`antlr/grammars-v4`) | see `antlr4.md` | GPL-3.0-or-later (file header) |
 | Microsoft.Extensions.FileSystemGlobbing | 8.0.0 | MIT |
 | DemaConsulting.TestResults | 1.7.0 | MIT |
 | DemaConsulting.HelpCards | 0.1.0 | MIT |
 | clang (LLVM) | user-installed | Apache-2.0 with LLVM exceptions; not redistributed |
 
 The third-party notices that these licenses require ship in `THIRD-PARTY-NOTICES.md` at the root of both
-NuGet packages. The grammar license does not meet the criterion below and is an open item; see
-`ots/antlr4.md`.
+NuGet packages.
+
+The VHDL grammars (`VhdlLexer.g4` and `VhdlDeclParser.g4`) and the C# code generated from them are not
+OTS: they were written by DEMA Consulting, are licensed under the MIT License with the rest of ApiMark,
+and are designed, reviewed, and verified as part of the ApiMarkVhdl system (units VhdlLexer and
+VhdlAstParser). Only the ANTLR4 runtime that executes the generated code, and the ANTLR4 tool used on
+developer machines to generate it, are OTS; see `ots/antlr4.md`.
 
 ## Selection Criteria
 
@@ -109,8 +112,9 @@ error-handling responsibility described above:
   assembly metadata reading; see the Mono.Cecil OTS design.
 - **clang**: consumed by ApiMarkCpp (`ClangAstParser`) for C++ AST extraction; see the clang OTS
   design.
-- **Antlr4.Runtime.Standard / ANTLR4 vhdl2008 grammar**: consumed by ApiMarkVhdl (`VhdlAstParser`)
-  for VHDL parsing; see the Antlr4 OTS design.
+- **Antlr4.Runtime.Standard**: consumed by ApiMarkVhdl (`VhdlLexer`, `VhdlBodySkipper`, and
+  `VhdlAstParser`) to execute the lexer and parser generated from ApiMark's own VHDL grammars; see the
+  Antlr4 OTS design.
 - **Microsoft.Extensions.FileSystemGlobbing**: consumed by ApiMarkCore (`GlobFileCollector`) for
   glob-based file discovery, shared by the VHDL generator; see the Microsoft.Extensions.FileSystemGlobbing
   OTS design.

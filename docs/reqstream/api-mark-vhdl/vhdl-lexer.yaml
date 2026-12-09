@@ -1,0 +1,59 @@
+---
+# VhdlLexer unit requirements
+sections:
+  - title: ApiMarkVhdl Requirements
+    sections:
+      - title: VhdlLexer Requirements
+        requirements:
+          - id: ApiMarkVhdl-VhdlLexer-RecognizeVhdl2008Tokens
+            title: VhdlLexer shall recognize the VHDL-2008 reserved words regardless of letter case, extended identifiers, decimal and based abstract literals, bit-string literals with length and sign specifiers, and the VHDL-2008 delimiters, and shall treat words reserved only by later revisions as identifiers.
+            justification: |
+              The declaration parser and the body skipper work on whole tokens. Every
+              VHDL-2008 lexical element must be recognized so that VHDL-2008 files are not
+              rejected, and words such as view or private, which VHDL-2008 code may use as
+              names, must stay identifiers.
+            tests:
+              - VhdlLexer_GetAllTokens_MixedCaseKeywords_ReturnsKeywordTokens
+              - VhdlLexer_GetAllTokens_ExtendedIdentifier_ReturnsSingleTokenWithBackslashes
+              - VhdlLexer_GetAllTokens_AbstractLiterals_ReturnsIntegerRealAndBasedTokens
+              - VhdlLexer_GetAllTokens_BitStringLiterals_ReturnsBitStringTokens
+              - VhdlLexer_GetAllTokens_Vhdl2008Delimiters_ReturnsOperatorTokens
+              - VhdlLexer_GetAllTokens_Vhdl2019Words_ReturnsIdentifiers
+          - id: ApiMarkVhdl-VhdlLexer-DistinguishTickFromCharacterLiteral
+            title: VhdlLexer shall lex an apostrophe that follows a name, a closing parenthesis or bracket, the reserved word all, or a string literal as an attribute tick, and any other apostrophe that encloses one character as a character literal.
+            justification: |
+              VHDL uses the apostrophe both for attribute names and qualified expressions and
+              for character literals. Misclassifying it would merge or split tokens and make
+              valid declarations, such as a default value of '0', fail to parse.
+            tests:
+              - VhdlLexer_GetAllTokens_ApostropheAfterName_ReturnsTick
+              - VhdlLexer_GetAllTokens_ApostropheAfterOperator_ReturnsCharacterLiteral
+          - id: ApiMarkVhdl-VhdlLexer-SeparateCommentsAndDirectives
+            title: VhdlLexer shall keep line comments, block comments, tool directives, and whitespace out of the tokens seen by the parser, with comments kept on a dedicated comment channel.
+            justification: |
+              Comments and tool directives may appear anywhere in a declaration and must not
+              cause syntax errors, while keeping comments on their own channel leaves them
+              available for documentation processing.
+            tests:
+              - VhdlLexer_GetAllTokens_LineAndBlockComments_UseCommentsChannel
+              - VhdlLexer_GetAllTokens_ToolDirective_UsesHiddenChannel
+          - id: ApiMarkVhdl-VhdlLexer-ReproduceSourceText
+            title: VhdlLexer shall produce a token stream whose token texts, concatenated in order, reproduce the source file exactly, representing each character that is not valid VHDL as a separate error token.
+            justification: |
+              A lossless token stream lets the parser report declaration texts exactly as
+              written, and turning invalid characters into tokens instead of dropping them
+              lets the later stages report them as errors with their position.
+            tests:
+              - VhdlLexer_GetAllTokens_InvalidCharacter_ReturnsErrorCharToken
+              - VhdlLexer_GetAllTokens_UnterminatedString_ReturnsErrorCharAtQuote
+              - VhdlLexer_GetAllTokens_FixtureFiles_ReproducesSourceText
+          - id: ApiMarkVhdl-VhdlLexer-MarkUnterminatedComments
+            title: VhdlLexer shall lex a block comment that is not closed before the end of the file as a single unterminated-comment token on the default channel.
+            justification: |
+              One token keeps the stream lossless and lets the body skipper report the comment
+              with its position. Without it the comment would dissolve into slash and star
+              tokens that give a misleading parser error, and each comment start would scan
+              the file to its end again.
+            tests:
+              - VhdlLexer_GetAllTokens_UnterminatedBlockComment_ReturnsUnterminatedCommentToken
+              - VhdlLexer_GetAllTokens_ClosedThenUnclosedBlockComment_ReturnsCommentThenUnterminated
