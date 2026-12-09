@@ -1,0 +1,62 @@
+# Security and Privacy
+
+This section describes what ApiMark does and does not do on a machine, for assessors who evaluate it as
+off-the-shelf software. The statements apply to the `apimark` tool and to the `DemaConsulting.ApiMark.MSBuild`
+package, which runs the same tool as part of a build.
+
+## Telemetry
+
+ApiMark collects no telemetry and sends no usage data. The tool has no analytics, crash reporting, or update check.
+
+## Network Access
+
+ApiMark makes no network connections. Its source code contains no HTTP client, socket, or other network API, and it
+downloads nothing at run time. Values that look like URLs are only text: the base URL of an `--external-link` is
+written into the generated links and is never fetched. (Installing the tool or the package with `dotnet tool install` or
+NuGet restore uses the network, but that is done by `dotnet`, not by ApiMark.)
+
+## What ApiMark Executes
+
+ApiMark starts a process in only these cases, always with an argument list (never through a shell):
+
+- **`clang`** (`apimark cpp` only): parses the C++ headers you name. The executable is resolved from `--clang-path`,
+  `APIMARK_CLANG_PATH`, `PATH`, `xcrun`, or the Visual Studio and LLVM install locations (see *C++ Documentation*).
+- **`xcrun -find clang`** (`apimark cpp` on macOS, during clang discovery): checks that the Xcode command-line tools
+  provide a clang.
+- **`vswhere.exe`** (`apimark cpp` on Windows, during clang discovery): finds a Visual Studio installation that
+  includes LLVM clang.
+- **`dotnet`** (MSBuild package only): runs the bundled `ApiMark.Tool.dll` as a child process of the build (see
+  *Installation*).
+
+No process is started for `apimark dotnet` or `apimark vhdl`, or for the built-in `help`, `--version`, and `--help`
+commands. The clang invocation is `clang -Xclang -ast-dump=json -fparse-all-comments -fsyntax-only -x c++
+-std=<standard>`, followed by `-I` and `-isystem` include paths, `-D` definitions from `--defines`, and the header
+files. `-fsyntax-only` parses and type-checks the headers and prints their syntax tree; it does not generate, link, or
+run any code. Clang still reads every file that your headers `#include` and evaluates templates and `constexpr` code
+at compile time, exactly as it would when compiling them. The tool does not pass any other user-supplied compiler
+arguments to clang.
+
+ApiMark reads the input files you name and writes the generated Markdown (and the optional `--log` and `--results`
+files) to the paths you name. It also writes two kinds of short-lived temporary files to the system temp folder and
+deletes them afterward: for `apimark cpp`, a combined header that `#include`s the selected headers, which is the file
+clang is given; and, when the MSBuild package passes a long reference-path list, a response file. It reads the `PATH`,
+`DOTNET_HOST_PATH`, `APIMARK_CLANG_PATH`, and `APIMARK_CLANG_TIMEOUT_MS` environment variables, and it does not modify
+the environment.
+
+## Inputs Are Parsed, Not Executed
+
+ApiMark never runs code from its inputs:
+
+- A .NET assembly is read as metadata with Mono.Cecil; it is not loaded into the process, so none of its code,
+  static constructors, or module initializers run.
+- VHDL source is parsed in-process by a generated ANTLR4 parser; it is never simulated or synthesized.
+- C++ headers are parsed (not compiled to object code, linked, or run) by the clang process described above.
+
+Treat the inputs and the include paths of a C++ run as you would for any build of that code: they are read by clang,
+and a malicious header can at most cause the expected compile-time work, not the execution of a program.
+
+## Build Provenance
+
+Each NuGet package contains a Software Bill of Materials in SPDX 2.2 format (`_manifest/spdx_2.2/manifest.spdx.json`),
+and a `THIRD-PARTY-NOTICES.md` file with the licenses of the third-party components it includes. Pin the version you
+have assessed as described in *Pinning the Tool Version*.
