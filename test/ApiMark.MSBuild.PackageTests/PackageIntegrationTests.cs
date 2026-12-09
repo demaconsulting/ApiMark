@@ -698,12 +698,19 @@ public class PackageIntegrationTests
     /// <summary>
     ///     Returns extra environment variables that redirect the NuGet global package cache into
     ///     the isolated work directory, preventing stale cached versions of the package under test
-    ///     from shadowing the freshly-packed <c>.nupkg</c>.
+    ///     from shadowing the freshly-packed <c>.nupkg</c>, and that stop MSBuild from leaving
+    ///     reusable worker nodes or a build server running after the build.
     /// </summary>
+    /// <remarks>
+    ///     A lingering MSBuild node keeps the packed <c>ApiMark.MSBuild.dll</c> task assembly loaded,
+    ///     and Windows then refuses to delete the work directory (access denied) when the test cleans up.
+    /// </remarks>
     private static Dictionary<string, string> IsolatedNuGetEnv(string workDir) =>
         new()
         {
-            ["NUGET_PACKAGES"] = Path.Join(workDir, "nuget-packages")
+            ["NUGET_PACKAGES"] = Path.Join(workDir, "nuget-packages"),
+            ["MSBUILDDISABLENODEREUSE"] = "1",
+            ["MSBUILDUSESERVER"] = "0"
         };
 
     /// <summary>

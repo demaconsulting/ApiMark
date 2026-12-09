@@ -184,7 +184,7 @@ jobs:
           /o:"demaconsulting"
           /d:sonar.token="${{ secrets.SONAR_TOKEN }}"
           /d:sonar.host.url="https://sonarcloud.io"
-          /d:sonar.cs.opencover.reportsPaths=**/*.opencover.xml
+          /d:sonar.cs.opencover.reportsPaths=**/coverage.opencover.*.xml
           /d:sonar.scanner.scanAll=false
       - name: Build
         env:
@@ -219,8 +219,10 @@ jobs:
           --no-build
           --configuration Release
           --property:Version=$env:VERSION
-          --collect "XPlat Code Coverage;Format=opencover"
-          --logger "trx;LogFilePrefix=${{ matrix.os }}"
+          --coverlet
+          --coverlet-output-format opencover
+          --report-trx
+          --report-trx-filename "${{ matrix.os }}_{asm}_{tfm}_{arch}.trx"
           --results-directory artifacts
       - name: End Sonar Scanner
         env:

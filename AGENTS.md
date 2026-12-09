@@ -13,7 +13,8 @@
 - **packages**: `DemaConsulting.ApiMark.Tool` → `apimark`; `DemaConsulting.ApiMark.MSBuild` (MSBuild integration)
 - **dotnet**: tool `net10.0;net11.0`, libraries `net10.0`, MSBuild task `netstandard2.0`; .NET 10 or later
   (`RollForward` `LatestMajor`)
-- **tests**: `xUnit v3`, VSTest (`Microsoft.NET.Test.Sdk`), `{Subsystem}/{Unit}Tests.cs`,
+- **tests**: `xUnit v3` 4.x on Microsoft.Testing.Platform (`global.json`; TRX via
+  `Microsoft.Testing.Extensions.TrxReport`, coverage via `coverlet.MTP`), `{Subsystem}/{Unit}Tests.cs`,
   `{Subsystem}/{Subsystem}SubsystemTests.cs`, `ProgramTests.cs`, `IntegrationTests.cs`
 - **naming**: `ApiMark{System}-{Subsystem}-{Unit}-{Feature}`; `{Class}_{Method}_{Scenario}_{Result}`
 

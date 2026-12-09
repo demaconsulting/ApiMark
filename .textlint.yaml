@@ -87,6 +87,8 @@ words:
   - metacharacter
   - misdescribes
   - modreq
+  - MSBUILDDISABLENODEREUSE
+  - MSBUILDUSESERVER
   - MYLIB
   - ncipollo
   - NDEBUG
