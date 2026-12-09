@@ -36,7 +36,7 @@ and give the resulting Markdown to an AI agent or ship it with your package.
 - 📝 **Documentation Coverage Enforcement** - opt-in `--enforce-docs` warns or fails the build on undocumented API
   surface (.NET, C++, VHDL)
 - ➕ **C++ Support** - `clang -ast-dump=json` + Doxygen-style comments
-- 🔶 **VHDL Support** - Entities, packages, and subprograms from ANTLR4 vhdl2008 grammar + `--!` doc comments
+- 🔶 **VHDL Support** - Entities, packages, and subprograms from a built-in VHDL-2008 parser + `--!` doc comments
 - 🔧 **MSBuild Integration** - Auto-documents `.csproj` and `.vcxproj` builds
 - 🖥️ **CLI Tool** - `apimark` dotnet tool covering all languages
 - 🤖 **AI-Optimized** - Minimal noise, explicit navigation links
@@ -73,7 +73,7 @@ variable.
 ### VHDL Support
 
 VHDL documentation generation has no additional prerequisites. Parsing is done
-in-process using the ANTLR4 vhdl2008 grammar — no external tools required.
+in-process by ApiMark's own VHDL-2008 declaration parser (on the ANTLR4 runtime) — no external tools required.
 
 .NET support has no additional prerequisites beyond the .NET SDK.
 

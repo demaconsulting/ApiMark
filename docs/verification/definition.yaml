@@ -41,6 +41,8 @@ input-files:
   - docs/verification/api-mark-vhdl/vhdl-generator.md
   - docs/verification/api-mark-vhdl/vhdl-ast-model.md
   - docs/verification/api-mark-vhdl/vhdl-ast-parser.md
+  - docs/verification/api-mark-vhdl/vhdl-lexer.md
+  - docs/verification/api-mark-vhdl/vhdl-body-skipper.md
   - docs/verification/api-mark-vhdl/vhdl-emitter.md
   - docs/verification/api-mark-vhdl/vhdl-emitter-gradual-disclosure.md
   - docs/verification/api-mark-vhdl/vhdl-emitter-single-file.md

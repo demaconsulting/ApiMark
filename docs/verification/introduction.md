@@ -67,8 +67,13 @@ Local items:
   extraction, and Markdown output generation.
 - **VhdlAstModel**: unit verification of the data types that represent parsed VHDL entity,
   architecture, and package declarations.
-- **VhdlAstParser**: unit verification that ANTLR4 vhdl2008 grammar parsing and `--!` doc-comment
-  extraction produce the expected structured AST.
+- **VhdlAstParser**: unit verification that declaration parsing (through the VHDL lexer, body skipper,
+  and declaration grammar) and `--!` doc-comment extraction produce the expected structured AST, and that
+  syntax errors are reported.
+- **VhdlLexer**: unit verification of the VHDL-2008 token stream, channels, tick handling, and lossless
+  tokenization.
+- **VhdlBodySkipper**: unit verification that design-unit bodies are collapsed into single tokens and that
+  structural errors are reported.
 - **VhdlEmitter**: unit verification of the dispatch logic that routes to the format-specific
   VHDL emitter.
 - **VhdlEmitterGradualDisclosure**: unit verification of multi-file gradual-disclosure VHDL output
@@ -117,9 +122,9 @@ OTS items:
 - **DemaConsulting.HelpCards**: integration verification that the help command, the card
   validator, and the example runner used by the Cli subsystem and its tests work with the shipped
   help cards.
-- **Antlr4.Runtime.Standard / ANTLR4 vhdl2008 grammar**: integration verification
-  that the committed generated parser code correctly parses VHDL-2008 source files,
-  verified indirectly through the VhdlAstParser test suite.
+- **Antlr4.Runtime.Standard**: integration verification that the ANTLR4 runtime correctly executes the
+  lexer and parser generated from ApiMark's own VHDL grammars, verified indirectly through the
+  VhdlLexer, VhdlBodySkipper, and VhdlAstParser test suites.
 - **Microsoft.Extensions.FileSystemGlobbing**: integration verification that the glob
   pattern matching APIs used by GlobFileCollector correctly match and exclude files,
   verified indirectly through the GlobFileCollector test suite.
@@ -164,6 +169,8 @@ Local items have parallel artifacts in:
   `docs/reqstream/api-mark-vhdl/vhdl-generator.yaml`,
   `docs/reqstream/api-mark-vhdl/vhdl-ast-model.yaml`,
   `docs/reqstream/api-mark-vhdl/vhdl-ast-parser.yaml`,
+  `docs/reqstream/api-mark-vhdl/vhdl-lexer.yaml`,
+  `docs/reqstream/api-mark-vhdl/vhdl-body-skipper.yaml`,
   `docs/reqstream/api-mark-vhdl/vhdl-emitter.yaml`,
   `docs/reqstream/api-mark-vhdl/vhdl-emitter-gradual-disclosure.yaml`,
   `docs/reqstream/api-mark-vhdl/vhdl-emitter-single-file.yaml`,
@@ -205,6 +212,8 @@ Local items have parallel artifacts in:
   `docs/design/api-mark-vhdl/vhdl-generator.md`,
   `docs/design/api-mark-vhdl/vhdl-ast-model.md`,
   `docs/design/api-mark-vhdl/vhdl-ast-parser.md`,
+  `docs/design/api-mark-vhdl/vhdl-lexer.md`,
+  `docs/design/api-mark-vhdl/vhdl-body-skipper.md`,
   `docs/design/api-mark-vhdl/vhdl-emitter.md`,
   `docs/design/api-mark-vhdl/vhdl-emitter-gradual-disclosure.md`,
   `docs/design/api-mark-vhdl/vhdl-emitter-single-file.md`,
@@ -246,6 +255,8 @@ Local items have parallel artifacts in:
   `docs/verification/api-mark-vhdl/vhdl-generator.md`,
   `docs/verification/api-mark-vhdl/vhdl-ast-model.md`,
   `docs/verification/api-mark-vhdl/vhdl-ast-parser.md`,
+  `docs/verification/api-mark-vhdl/vhdl-lexer.md`,
+  `docs/verification/api-mark-vhdl/vhdl-body-skipper.md`,
   `docs/verification/api-mark-vhdl/vhdl-emitter.md`,
   `docs/verification/api-mark-vhdl/vhdl-emitter-gradual-disclosure.md`,
   `docs/verification/api-mark-vhdl/vhdl-emitter-single-file.md`,

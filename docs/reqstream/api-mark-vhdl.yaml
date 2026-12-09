@@ -29,6 +29,12 @@ sections:
           - ApiMarkVhdl-VhdlGenerator-ValidatesLibraryName
           - ApiMarkVhdl-VhdlGenerator-ReportParseErrors
           - ApiMarkVhdl-VhdlAstParser-RejectInvalidSyntax
+          - ApiMarkVhdl-VhdlAstParser-RejectExcessiveNesting
+          - ApiMarkVhdl-VhdlAstParser-LimitReportedErrors
+          - ApiMarkVhdl-VhdlAstParser-PreserveSourceText
+          - ApiMarkVhdl-VhdlAstParser-ParsePortDirections
+          - ApiMarkVhdl-VhdlAstParser-AcceptVhdl2008Declarations
+          - ApiMarkVhdl-VhdlAstParser-IgnoreBodyContents
           - ApiMarkVhdl-VhdlAstParser-RenderInlineEmphasis
           - ApiMarkVhdl-VhdlAstParser-CodeBlockLanguage
         tests:

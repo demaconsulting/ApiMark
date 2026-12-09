@@ -1,0 +1,143 @@
+## VhdlBodySkipper
+
+### Verification Approach
+
+VhdlBodySkipper is verified with unit tests in `test/ApiMark.Vhdl.Tests/VhdlBodySkipperTests.cs`.
+Each test lexes a short VHDL string with the real `VhdlLexer` and passes all tokens to
+`VhdlBodySkipper.Collapse`. The lexer is used rather than hand-built token lists because the skipper's
+input contract is exactly the lexer's output (types, channels, and source indexes); the lexer has its
+own unit tests. The tests assert on the number of body tokens, on a compact rendering of the
+default-channel output (each body shown as its source text in brackets), on the source range of the
+body tokens, and on the error messages.
+
+### Test Environment
+
+Standard .NET test runner (`dotnet test`). No files, external tools, services, or privileged
+configuration are required.
+
+### Acceptance Criteria
+
+- The body of each entity, architecture, package body, configuration, and context declaration becomes
+  exactly one body token that ends at the semicolon closing the design unit, for every nesting and
+  `end` form in the scenarios below, with no errors.
+- Entity generic and port clauses, package declarations, package instantiations, and context references
+  are passed through token by token.
+- A body token's start and stop indexes, line, and column match the collapsed source text.
+- Invalid characters anywhere in the file, unterminated block comments, unclosed units, unit ends with
+  open constructs, and excessive parenthesis nesting in the tokens passed to the parser are reported
+  with their line and column; invalid-token errors are listed before structural errors, and nesting
+  inside a collapsed body is not limited.
+- Malformed headers and subprogram keywords that the skipper does not recognize are passed through or
+  ignored without errors and without changing how valid VHDL is collapsed.
+
+### Test Scenarios
+
+**Architecture with nested statements**: Verifies that processes, if, case, matching case, loop, and
+block statements, and an `end postponed process`, are skipped and the architecture becomes one body
+token. Tested by `VhdlBodySkipper_Collapse_ArchitectureWithStatements_CollapsesToOneBodyToken`.
+
+**Nested subprogram bodies**: Verifies subprogram bodies closed by `end;`, `end name;`, and
+`end function name;`, including a procedure inside a process. Tested by
+`VhdlBodySkipper_Collapse_NestedSubprogramBodies_Collapsed`.
+
+**Subprogram declarations do not open constructs**: Verifies that subprogram declarations,
+instantiations (`is new`), and attribute specifications naming the `function` entity class do not
+open constructs. Tested by `VhdlBodySkipper_Collapse_SubprogramDeclarationsAndInstantiations_DoNotOpenScopes`.
+
+**Protected types**: Verifies a protected type declaration and body inside a package body. Tested by
+`VhdlBodySkipper_Collapse_ProtectedTypeBody_Collapsed`.
+
+**If-generate alternatives**: Verifies a VHDL-2008 if-generate with labeled `elsif` and `else`
+alternatives ending in `end;` and `end label;`. Tested by
+`VhdlBodySkipper_Collapse_IfGenerateWithAlternativeEnds_Collapsed`.
+
+**Case-generate alternatives**: Verifies a VHDL-2008 case-generate with alternatives ending in `end;`.
+Tested by `VhdlBodySkipper_Collapse_CaseGenerateWithAlternativeEnds_Collapsed`.
+
+**For-generate body end**: Verifies a for-generate with a VHDL-2008 generate body end. Tested by
+`VhdlBodySkipper_Collapse_ForGenerateWithBodyEnd_Collapsed`.
+
+**Component declaration and instantiation**: Verifies that a component declaration opens a construct
+while a component instantiation does not. Tested by
+`VhdlBodySkipper_Collapse_ComponentDeclarationAndInstantiation_Collapsed`.
+
+**Record, physical type, and nested package**: Verifies record and physical type definitions and a
+nested package declaration in a body. Tested by
+`VhdlBodySkipper_Collapse_RecordPhysicalTypeAndNestedPackage_Collapsed`.
+
+**Package body**: Verifies that a package body becomes one body token. Tested by
+`VhdlBodySkipper_Collapse_PackageBody_Collapsed`.
+
+**Configuration**: Verifies a configuration with nested block and component configurations. Tested by
+`VhdlBodySkipper_Collapse_ConfigurationWithBlockConfigurations_Collapsed`.
+
+**Configuration specification end**: Verifies that a VHDL-2008 configuration specification ending in
+`end for;` inside an architecture is ignored as an unmatched typed end. Tested by
+`VhdlBodySkipper_Collapse_ConfigurationSpecificationEndFor_Collapsed`.
+
+**Context declaration**: Verifies that a context declaration body is collapsed while a context
+reference is passed through. Tested by `VhdlBodySkipper_Collapse_ContextDeclaration_Collapsed`.
+
+**Entity header passed through**: Verifies that the generic and port clauses of an entity stay visible
+and only the rest of the entity is collapsed. Tested by
+`VhdlBodySkipper_Collapse_EntityHeader_PassedThroughRestCollapsed`.
+
+**Package declarations passed through**: Verifies that package declarations and instantiations are
+passed through token by token. Tested by
+`VhdlBodySkipper_Collapse_PackageDeclarationAndInstantiation_PassedThrough`.
+
+**Body token source range**: Verifies that a body token carries the start and stop indexes, line, and
+column of the collapsed text. Tested by `VhdlBodySkipper_Collapse_BodyToken_CoversExactSourceRange`.
+
+**Multiple units**: Verifies that several design units in one file are each collapsed. Tested by
+`VhdlBodySkipper_Collapse_MultipleUnits_EachCollapsed`.
+
+**Keywords inside parentheses**: Verifies that reserved words inside parentheses (a group template and
+an interface subprogram in a component generic list) do not open constructs. Tested by
+`VhdlBodySkipper_Collapse_KeywordsInsideParentheses_DoNotOpenScopes`.
+
+**Unclosed architecture**: Verifies that an architecture not closed before the end of the file is
+reported with the line and column of its header. Tested by
+`VhdlBodySkipper_Collapse_UnclosedArchitecture_ReportsErrorWithLine`.
+
+**Unit end with open construct**: Verifies that `end architecture` arriving while a construct is still
+open is reported, naming the construct and its opening line. Tested by
+`VhdlBodySkipper_Collapse_UnitEndWithOpenConstruct_ReportsError`.
+
+**Invalid character in body**: Verifies that an invalid character inside a collapsed body is reported
+with its position. Tested by `VhdlBodySkipper_Collapse_InvalidCharacterInBody_ReportsError`.
+
+**Invalid character outside a body**: Verifies, for a `$` in a package constant value, an entity generic
+default, and an entity port type, and for the opening quote of an unterminated string in a package
+constant, that exactly one error with the exact line and column is reported. Tested by
+`VhdlBodySkipper_Collapse_InvalidCharacterOutsideBody_ReportsError`.
+
+**Unterminated block comment**: Verifies that a `/*` with no closing `*/` in a package declaration is
+reported as the single error `unterminated block comment` with its position. Tested by
+`VhdlBodySkipper_Collapse_UnterminatedBlockComment_ReportsError`.
+
+**Unterminated block comment in a body**: Verifies that a `/*` with no closing `*/` inside an
+architecture body is reported first, followed by the error for the body that it leaves unclosed. Tested
+by `VhdlBodySkipper_Collapse_UnterminatedBlockCommentInBody_ReportsError`.
+
+**Error order**: Verifies that an invalid character in an unclosed body is reported before the
+structural error for that body. Tested by `VhdlBodySkipper_Collapse_ErrorsListInvalidCharactersFirst`.
+
+**Excessive parenthesis nesting**: Verifies, for a package constant value, an entity generic default,
+and an architecture header, that parentheses nested deeper than 256 levels in the tokens passed to the
+parser are reported exactly once. Tested by
+`VhdlBodySkipper_Collapse_ExcessiveParenthesisNesting_ReportsError`.
+
+**Deep nesting inside a body**: Verifies that 1,000 nested parentheses inside an architecture body give
+one body token and no error, because the parser never sees the body. Tested by
+`VhdlBodySkipper_Collapse_DeepNestingInsideBody_NotReported`.
+
+**Architecture header without an entity name**: Verifies that `architecture a of (e) is ...` is not
+recognized as a header (only a name may stand between `of` and `is`): no body token is produced, no
+skipper error is reported, and the tokens are passed through for the parser to report. Tested by
+`VhdlBodySkipper_Collapse_ArchitectureHeaderWithoutEntityName_PassedThrough`.
+
+**Subprogram keyword without a specification**: Verifies that a `function` directly followed by another
+`function` does not open a subprogram construct, so the architecture still collapses into one body
+token without errors. Tested by
+`VhdlBodySkipper_Collapse_SubprogramKeywordWithoutSpecification_DoesNotOpenScope`.

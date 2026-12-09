@@ -1,0 +1,181 @@
+## VhdlBodySkipper
+
+![VhdlBodySkipper Structure](ApiMarkVhdlView.svg)
+
+<!-- All sections below are MANDATORY. If a section does not apply, write
+     "N/A - {justification}" rather than removing it. -->
+
+### Purpose
+
+VhdlBodySkipper replaces the body of every entity, architecture, package body,
+configuration, and context declaration in a VHDL token stream with a single
+`BODY_BLOB` token, and reports the invalid tokens and structural errors it finds. The declaration
+parser therefore only has to describe design-unit headers, entity generic and port
+clauses, and package declarations, and never sees VHDL statements or local
+declarations.
+
+The unit is the hand-written internal static class `VhdlBodySkipper` with its result
+record `VhdlBodySkipResult`, both in `src/ApiMark.Vhdl/VhdlAst/VhdlBodySkipper.cs`.
+
+### Data Model
+
+**VhdlBodySkipResult** (internal sealed record):
+
+- `Tokens` (`IList<IToken>`) — the input tokens of all channels, in order, with each
+  collapsed body replaced by one `BODY_BLOB` token. Comments and whitespace inside a
+  collapsed body are dropped with it; the end-of-file token, when present in the
+  input, is copied.
+- `Errors` (`IReadOnlyList<string>`) — errors in the form `line L:C message` (1-based
+  line, 0-based column, the same form as ANTLR syntax errors): first the invalid tokens
+  of the file, then the structural errors; empty when the file has no invalid tokens and
+  the bodies are well formed.
+
+**Body token invariants**: a `BODY_BLOB` token is a `CommonToken` on the default
+channel whose token source and input stream are those of the first body token, whose
+`StartIndex`, `Line`, and `Column` are those of the first default-channel token of the
+body, and whose `StopIndex` is that of the semicolon that ends the design unit. Its
+text is the placeholder `<design unit body>` so that parser messages stay short.
+
+**Constants**:
+
+- `MaxParenthesisDepth = 256` — deepest parenthesis nesting accepted in the tokens
+  passed to the parser.
+- `BodyTokenText = "<design unit body>"` — text of a body token.
+
+**Scan state** (private nested `Scanner`, one per call): the input tokens, the list of
+default-channel tokens and their input indexes, the output list, the error list, and
+the next input index to copy.
+Each body scan keeps a stack of `OpenConstruct(Kind, Line)` entries, where `Kind` is
+one of `If`, `Case`, `Loop`, `Process`, `Block`, `Generate`, `Record`, `Units`,
+`Protected`, `Component`, `Subprogram`, `Package`, or `ForConfiguration`, and an `If`
+or `Case` entry can be marked `IsGenerate`.
+
+### Key Methods
+
+**VhdlBodySkipper.Collapse** (internal static): Collapses the design-unit bodies of
+one lexed file.
+
+- *Parameters*: `IList<IToken> tokens` — all tokens produced by VhdlLexer for one file,
+  in order, optionally followed by the end-of-file token.
+- *Returns*: `VhdlBodySkipResult`.
+- *Preconditions*: `tokens` is not null (`ArgumentNullException` otherwise).
+- *Postconditions*: the input is not modified; tokens outside collapsed bodies appear
+  in the result unchanged and in order.
+- *Algorithm* (top level, default-channel tokens only, parenthesis depth tracked):
+  0. Invalid tokens (`ReportInvalidTokens`): one pass over the default-channel tokens
+     of the whole file, before scanning, reports every `ERROR_CHAR` and every
+     `UNTERMINATED_COMMENT` token, inside and outside bodies. These errors come first
+     because they are the root cause of any structural error that follows. This pass
+     is the single place where invalid lexer tokens are reported.
+  1. At parenthesis depth 0, test for a design-unit header:
+     - `entity name is`: pass the header, then a `generic ( ... )` clause and its `;`,
+       then a `port ( ... )` clause and its `;`; collapse the rest.
+     - `architecture name of entity is`: pass the header; collapse the rest. Only a
+       name (identifiers separated by dots) may stand between `of` and `is`; any other
+       token means the header is not recognized and its tokens are passed through for
+       the parser to report.
+     - `package body name is`: pass the header; collapse the rest.
+     - `configuration name of entity is`: pass the header (same name rule as for an
+       architecture); collapse the rest in configuration mode.
+     - `context name is`: pass the header; collapse the rest.
+  2. Anything else (context clauses, package declarations, package instantiations,
+     `end` clauses of packages, unexpected tokens) is passed through unchanged, so the
+     parser validates it. Parenthesis depth is tracked only to decide where headers can
+     start (never below 0); nothing is reported in this step.
+  3. After the last token, copy the remaining tokens (trailing comments and whitespace).
+  4. Nesting check (`CheckNesting`): walk the default-channel tokens of the finished
+     output, which are exactly the tokens the parser reads, and report an error at the
+     first `(` that takes the depth above `MaxParenthesisDepth`. Running over the output
+     covers every region the parser sees (headers, generic and port clauses, package
+     declarations, unrecognized text) independently of how the regions were found.
+
+**Body scan** (`SkipBody`): finds the semicolon that ends the design unit by
+matching `end` clauses against a stack of open constructs. Constructs open only at
+parenthesis depth 0 inside the body, so keywords in generic lists, group templates,
+and similar parenthesized text do not open scopes.
+
+- *Openers*: `if`, `case`, `loop`, `process`, `block`, `protected`; `record` (not
+  after a tick, which would be the VHDL-2019 `'record` attribute); `units` and
+  `component` (not after `:`, where they are an entity class or an instantiation);
+  `function` and `procedure` (not after `:`) when a forward scan finds `is` (not
+  followed by `new`) at depth 0, which identifies a body rather than a declaration or
+  instantiation; the scan gives up (no body) at a `;`, `function`, or `procedure` at
+  depth 0, at `begin` or `end` at any depth, and at a `)` that closes a parenthesis
+  opened before the keyword, none of which can occur inside a subprogram
+  specification; a nested `package name is` or
+  `package body name is` (not `is new`, not after `:`); in configuration mode, every
+  `for`.
+- *Generate*: on `generate`, scan backward, skipping parenthesized conditions, until
+  `;`, `begin`, or another `generate` (at any depth, because none can occur inside a
+  generate condition) or a `for`, `if`, `elsif`, `else`, or `case` outside parentheses.
+  If the nearest keyword is `if`, `elsif`, `else`, or
+  `case` and an `If` or `Case` entry is on top, mark that entry `IsGenerate`;
+  otherwise push a `Generate` entry (for-generate).
+- *End clauses* (consumed through their `;`; a `postponed` after `end` is skipped):
+  - typed `end if` / `end case` pop to the nearest non-generate `If` / `Case`;
+    `end generate` pops to the nearest generate entry; `end loop`, `process`,
+    `block`, `record`, `units`, `protected`, `component`, `function`, `procedure`,
+    and `for` pop to the nearest entry of that kind; a typed end with no matching
+    entry is ignored (this covers the VHDL-2008 `end for;` of a configuration
+    specification in an architecture);
+  - `end package` pops a nested package when one is open, otherwise it ends the unit;
+  - `end architecture`, `end entity`, `end configuration`, `end context`, and an
+    unmatched `end package` end the unit, with an error when constructs are still
+    open;
+  - a bare `end;` or `end name;` is ignored when a generate entry is on top (it ends a
+    VHDL-2008 generate alternative or body), ends the unit when the stack is empty,
+    and otherwise pops the top entry.
+- *Collapse* (`CollapseBody`): copy the tokens before the body and append one body
+  token spanning the body.
+
+**Complexity**: every forward and backward scan has a stop rule that keeps scans
+started from different tokens from overlapping (the header-name scan is bounded by the
+length of the name, subprogram scans stop at the next subprogram keyword or `end`,
+generate scans stop at the previous `generate`, and end-clause scans jump past their
+semicolon). Each default-channel token is therefore visited by a bounded number of
+scans, and `Collapse` is linear in the number of tokens apart from the work on the
+stack of open constructs, which is bounded by the nesting of the body.
+
+### Error Handling
+
+All errors are returned in `VhdlBodySkipResult.Errors` (never thrown, never written to
+the console); VhdlAstParser adds them to its error list and throws one
+`InvalidOperationException` for the file. Scanning continues after an error where
+possible, so that several errors in one file are reported together; a unit that is not
+closed consumes the rest of the file. The invalid-token errors (items 1 and 2) come
+first, in source order, followed by the structural errors.
+
+1. An invalid character anywhere in the file: `line L:C unexpected character 'x'`. This
+   includes the opening quote of an unterminated string or bit-string literal, which
+   VhdlLexer lexes as an `ERROR_CHAR`.
+2. A block comment that is not closed before the end of the file:
+   `line L:C unterminated block comment`. Inside a body it is followed by the "not
+   closed" error for that body, because the comment consumes the rest of the file.
+3. A design unit not closed before the end of the file:
+   `line L:C design unit '<kind> <name>' is not closed before end of file`, with the
+   innermost open construct and its opening line appended when the stack is not empty.
+4. A design-unit `end` while a construct is still open:
+   `line L:C 'end <word>' closes design unit '<kind> <name>' while '<construct>' opened at line N is still open`.
+5. Parentheses nested deeper than 256 levels in the tokens passed to the parser:
+   `line L:C parentheses are nested deeper than 256 levels`, reported once per file at
+   the first `(` beyond the limit by the final nesting check over the output.
+   VhdlAstParser does not run the parser when any skipper error is reported, so the
+   recursive `parenGroup` parser rule never sees deeper nesting and cannot overflow the
+   stack. Nesting inside a collapsed body is not limited, because the parser never sees
+   it; real code nests far less than the limit.
+
+Known limits (not supported; such input usually produces an error): PSL verification units (`vunit`, `vmode`, `vprop`),
+VHDL-AMS, VHDL-2019 additions (`view`, `'record`, conditional analysis), and the VHDL-87 replacement characters.
+
+### Dependencies
+
+- **VhdlLexer** (unit) — token type constants (`VhdlLexer.ENTITY`, `VhdlLexer.END`,
+  `VhdlLexer.BODY_BLOB`, `VhdlLexer.ERROR_CHAR`, `VhdlLexer.UNTERMINATED_COMMENT`, and
+  so on) and the vocabulary used for error messages.
+- **Antlr4.Runtime.Standard** (NuGet OTS) — `IToken`, `CommonToken`, and
+  `TokenConstants`.
+
+### Callers
+
+- **VhdlAstParser** — calls `VhdlBodySkipper.Collapse` once per file, between lexing
+  and parsing.

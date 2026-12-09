@@ -5,9 +5,46 @@
 ## Prerequisites
 
 VHDL documentation generation has no additional prerequisites beyond the .NET SDK.
-Parsing is done in-process using the ANTLR4 vhdl2008 grammar — no external tools or
+Parsing is done in-process by ApiMark's built-in VHDL parser — no external tools or
 runtimes are required. There is no MSBuild integration for VHDL projects; use the
 `apimark vhdl` CLI command directly.
+
+## Language Support
+
+ApiMark reads VHDL-2008 source files. It documents the declarations that make up the interface of a
+design: entity headers (generics and ports), architecture names, and package declarations. VHDL-2008
+forms are accepted, including generic types, generic subprograms, and generic packages in generic
+clauses, generic packages with a generic map, package and subprogram instantiations, subprogram generic
+lists, extended identifiers, and bit-string literals with a length or sign. Only constant generics are
+listed in the generics table.
+
+The bodies of entities, architectures, package bodies, configurations, and contexts are only checked
+for structure: every construct must be closed by its matching `end` and every character must be valid
+VHDL. Statements inside a body are not syntax-checked, so a statement error that a simulator would
+report does not stop ApiMark from documenting the file. Declarations local to a body, such as a package
+declared inside a package body, are not documented.
+
+A file with a syntax error in the structure of a part that ApiMark reads (a design-unit header, an entity
+generic or port clause, or a package declaration), an invalid character, a block comment that is not
+closed, or a design unit that is not closed is reported as
+`Error: failed to parse <file> — VHDL syntax errors in '<file>': line L:C ...`
+and skipped; the remaining files are still documented. At most the first 100 errors of a file are listed,
+followed by `... and N more errors`. Nesting deeper than ApiMark accepts is reported and skipped the
+same way: parentheses nested more than 256 levels outside a body, or declarations (such as package
+declarations inside package declarations) nested beyond the parser's limit. Real code stays far below
+these limits.
+
+Types, default values, constant values and type definitions in the parsed parts are copied as written.
+Their characters are checked (as everywhere in the file), and so are their round parentheses, which must
+be balanced and nested at most 256 levels deep. They are not checked for expression syntax, so
+`constant c : integer := 1 ] 2;` is documented with the value `1 ] 2`.
+
+The following are not supported; a file that uses them usually fails to parse:
+
+- PSL verification units (`vunit`, `vmode`, `vprop`)
+- VHDL-AMS (analog and mixed-signal extensions)
+- VHDL-2019 additions such as mode views (`view`), the `'record` attribute, and conditional analysis
+- The VHDL-87 replacement characters `:` for `#` in based literals and `%` for `"` in strings
 
 ## CLI Options
 

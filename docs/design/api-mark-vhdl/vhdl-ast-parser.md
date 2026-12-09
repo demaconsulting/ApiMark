@@ -8,13 +8,91 @@
 ### Purpose
 
 VhdlAstParser reads a VHDL source file, pre-processes its lines to extract `--!`
-doc comments, invokes the ANTLR4 vhdl2008 grammar to parse the file, and walks
-the resulting parse tree to produce a `VhdlFileModel`.
+doc comments, parses the file with ApiMark's VHDL front end (VhdlLexer,
+VhdlBodySkipper, and the declaration parser generated from `VhdlDeclParser.g4`),
+and walks the resulting parse tree to produce a `VhdlFileModel`.
+
+The unit consists of `VhdlAstParser.cs` (pipeline, tree walk, and doc-comment
+handling), the hand-written parser grammar
+`src/ApiMark.Vhdl/VhdlAst/Grammar/VhdlDeclParser.g4`, and the hand-written base
+class of the generated parser, `src/ApiMark.Vhdl/VhdlAst/Grammar/VhdlDeclParserBase.cs`
+(a rule-depth guard). The C# parser generated from
+the grammar (`Grammar/Antlr/VhdlDeclParser.cs`) is never edited by hand.
 
 ### Data Model
 
 N/A - VhdlAstParser is a stateless static class; all state is local to each `Parse`
 call and returned as a `VhdlFileModel`.
+
+### Declaration Grammar
+
+`VhdlDeclParser.g4` is a declaration-level grammar, not a general VHDL grammar. It
+uses the token types of VhdlLexer (`tokenVocab`) and sees the token stream after
+VhdlBodySkipper has replaced every design-unit body with one `BODY_BLOB` token. The
+generated parser derives from the hand-written `VhdlDeclParserBase`
+(`superClass = VhdlDeclParserBase`), which limits how deeply rules can nest. Its
+rules, in outline:
+
+- `designFile : designUnit+ EOF` — a file needs at least one design unit, so an
+  empty or comment-only file is a syntax error.
+- `designUnit : contextItem* libraryUnit` — `library`, `use`, and `context`
+  clauses, then one of `entityDecl`, `architectureDecl`, `packageDecl`,
+  `packageInstDecl`, `packageBodyDecl`, `configurationDecl`, or `contextDecl`.
+- `entityDecl : ENTITY identifier IS genericClause? portClause? BODY_BLOB` — the
+  generic and port clauses are parsed; the rest of the entity is the body token.
+  Architecture, package body, configuration, and context declarations are a
+  header followed by `BODY_BLOB`.
+- `packageDecl : PACKAGE identifier IS packageHeader? packageItem* END PACKAGE? identifier? SEMI`
+  — package declarations are passed through by the skipper and parsed item by
+  item; `packageHeader` is a VHDL-2008 generic clause with an optional generic map.
+- `interfaceList` holds `interfaceObject` (optional class, identifier list, optional
+  mode, subtype text, optional `bus`, optional default), `interfaceType`,
+  `interfaceSubprogram`, and `interfacePackage` (the VHDL-2008 generic forms). A
+  semicolon after the last element is a syntax error.
+- `packageItem` is one of `typeDecl` (full or incomplete), `subtypeDecl`,
+  `constantDecl` (with or without a value), `componentDecl`, `subprogramDecl`,
+  `subprogramInstDecl`, a nested `packageDecl` or `packageInstDecl`, or `otherDecl`
+  (signal, shared variable, file, alias, attribute, disconnect, use, and group
+  declarations, accepted but not documented).
+- `subprogramSpec` covers `pure`/`impure` functions and procedures with an optional
+  VHDL-2008 generic list (`subprogramHeader`) and an optional `parameter` keyword
+  before the parameter list.
+- Text that is reported verbatim is matched as a run of tokens with balanced
+  parentheses instead of being parsed: `subtypeText`, `valueText`, `typeDefinition`
+  (record, physical, and protected definitions run to their typed `end`), and
+  `skipToSemi`. No such run can match `BODY_BLOB`, so a declaration can never
+  swallow a collapsed body. As a consequence, these texts are not checked for
+  expression syntax. Only the tokens are checked, as valid characters by
+  VhdlBodySkipper, and the round parentheses, which must be balanced and nested at
+  most 256 levels deep.
+
+### Extraction Semantics
+
+The tree walk reproduces the following rules for each model field:
+
+- **Entity name and doc**: `identifier` text; preceding doc comment of the `entity` line.
+- **Generic**: an `interfaceObject` with no class or `constant`, no mode or `in`, and no `bus`; one
+  record per identifier; type and default are source text; inline doc from the line of the last token.
+- **Port**: class absent or `signal` gives the direction from the mode (none, `in`, and `linkage` give
+  `IN`); class `constant` with mode none or `in` gives `IN`; `variable` and `file` ports are dropped.
+- **Architecture**: `identifier` text; the entity name is the entity reference with its tokens joined
+  (no whitespace).
+- **Package**: name and doc, then each top-level `packageItem`; nested packages are not visited.
+- **Type**: `typeDecl` with `IS typeDefinition`; the definition is source text; incomplete types are
+  ignored.
+- **Subtype**: `subtypeText` source text.
+- **Constant**: type and value are source text; the value is null for a deferred constant; one record
+  per identifier.
+- **Component**: name and doc only; its clauses are checked but not documented.
+- **Subprogram**: the name is the identifier, or the operator symbol with its quotes; the signature is
+  the source text of `subprogramSpec` (including `pure`/`impure`); the return type is the type mark with
+  whitespace removed.
+- **Parameter mode**: the class keyword (`SIGNAL`, `VARIABLE`, `CONSTANT`, as written) and the direction
+  (`IN`, `OUT`, `INOUT`, `BUFFER`, as written; `linkage` gives none) joined with a space; `file`
+  parameters are dropped.
+
+"Source text" means the characters of the original file from the start of the rule's
+first token to the end of its last token, so case, spacing, and line breaks are kept.
 
 ### Key Methods
 
@@ -26,129 +104,106 @@ returns its declaration model.
 - *Returns*: `VhdlFileModel` — all entities, architectures, and packages found in the
   file.
 - *Preconditions*: `filePath` is not null and refers to a readable file.
-- *Postconditions*: the returned `VhdlFileModel` contains all top-level declarations
-  found in the file with associated doc comments; never returns null.
+- *Postconditions*: the returned `VhdlFileModel` contains all top-level entity,
+  architecture, and package declarations found in the file, in source order, with
+  associated doc comments; never returns null.
 - *Algorithm*:
-  1. Read the file content as `string sourceText`; split into `string[] lines`.
-  2. Create the ANTLR4 pipeline: `AntlrInputStream` → `vhdl2008Lexer` →
-     `CommonTokenStream` → `vhdl2008Parser`.
-  2a. Replace the default `ConsoleErrorListener` on both the lexer and the parser
-      with a `CollectingErrorListener`; call `ThrowIfErrors(filePath)` after
-      `parser.design_file()` returns so that any syntax error throws an
-      `InvalidOperationException` instead of silently producing a corrupt parse tree.
-  3. Call `parser.design_file()` to obtain the root `Design_fileContext`.
-  4. Walk the tree using a `private sealed class VhdlVisitor : vhdl2008BaseVisitor<object?>`.
-  5. **VisitEntity_declaration**: extract name via `context.identifier(0).GetText()`;
-     extract preceding doc comment; delegate generic parsing to `ParseEntityGenerics`
-     and port parsing to `ParseEntityPorts`.
-  6. **VisitArchitecture_body**: extract arch name via `context.identifier(0).GetText()`;
-     extract entity name via `context.name().GetText()`; extract preceding doc comment.
-  7. **VisitPackage_declaration**: extract name via `context.identifier(0).GetText()`
-     and preceding doc comment. Iterates every `package_declarative_item` and
-     dispatches by declaration type:
-     - `full_type_declaration` / `subtype_declaration` → `VhdlTypeDecl(name, definition, doc)`.
-     - `constant_declaration` → `VhdlConstantDecl(name, typeName, value?, doc)`.
-     - `component_declaration` → `VhdlComponentDecl(name, doc)`.
-     - `subprogram_declaration` — delegates to `ParseSubprogramDecl` to resolve
-       the spec as a function or procedure, extract name, kind, formal parameters,
-       return type, and signature, then appends a `VhdlSubprogramDecl`. Does not
-       recurse into child contexts (returns null).
-  8. **Preceding doc comment extraction**: walk backward from `declarationLine - 1`,
-     collecting consecutive lines that begin with `--!` after trimming; reverse and
-     parse with `ParseDocCommentLines`.
-  9. **Inline trailing comment extraction**: scan the raw line at the port/generic
-     line number for the last `--!` occurrence; extract text after the marker.
-  10. **Identifier list expansion**: when `identifier_list` contains multiple
-      identifiers, create one `VhdlPortDoc` or `VhdlGenericDoc` per identifier with
-      the same type, direction, and default value.
-  11. **Type text extraction**: use
-      `sourceText[ctx.Start.StartIndex..(ctx.Stop.StopIndex + 1)]` to recover the
-      full type text including whitespace (which ANTLR's skip rules strip from
-      `ctx.GetText()`).
+  1. Read the file content as `string sourceText`; split it into `string[] lines`
+     after normalizing line endings to LF.
+  2. Create one `CollectingErrorListener` that collects the errors of every stage.
+  3. Lex: create a `VhdlLexer` over `new AntlrInputStream(sourceText)` (UTF-16
+     indexes, matching the string slicing of `GetSourceRange`), replace its error
+     listeners with the collecting listener, call `GetAllTokens()`, and append the
+     lexer's end-of-file token so that errors at the end of the file show `<EOF>`.
+  4. Collapse: call `VhdlBodySkipper.Collapse(tokens)` and add its structural errors
+     to the collecting listener. When the skipper reported any error, call
+     `ThrowIfErrors(filePath)` now: the parser is never run on a token list the
+     skipper rejected, because it may nest deeply enough to overflow the recursive
+     parser.
+  5. Parse: create a `VhdlDeclParser` over
+     `new CommonTokenStream(new ListTokenSource(collapsed.Tokens))`, replace its
+     error listeners with the collecting listener, and call `designFile()`. When
+     `VhdlDeclParserBase` cancels the parse with a `ParseCanceledException` (rules
+     nested too deeply), it has already reported the error to the listener, so
+     `ThrowIfErrors(filePath)` turns it into the usual `InvalidOperationException`.
+  6. Call `ThrowIfErrors(filePath)` so that any lexer or parser error throws
+     before the tree is walked.
+  7. Create a `VhdlVisitor` with the source text and lines and call `Walk(tree)`;
+     return a `VhdlFileModel` built from its collected lists.
 
-**VhdlAstParser.ParseEntityGenerics** (private): Extracts generic declarations
-from an entity header context into a list of `VhdlGenericDoc` records.
+**VhdlDeclParserBase** (public abstract class in
+`src/ApiMark.Vhdl/VhdlAst/Grammar/VhdlDeclParserBase.cs`, base class of the generated
+`VhdlDeclParser`): Guards the recursive-descent parser against stack exhaustion. Every
+recursive rule is covered, for example nested package declarations (`packageDecl`
+inside `packageItem`), parenthesized text (`parenGroup`), and the interface lists of
+generic subprograms.
 
-- *Parameters*: `Entity_declarationContext context`.
-- *Returns*: `List<VhdlGenericDoc>` — empty when no generic clause is present.
-- *Algorithm*: navigates `entity_header → generic_clause → generic_list →
-  interface_list → interface_declaration`; for each `interface_constant_declaration`
-  expands the identifier list and records name, type, optional default value, and
-  inline trailing doc comment.
+- `MaxRuleDepth = 1000` (internal constant) — deepest rule nesting accepted. Legitimate
+  code needs about 270 levels at the skipper's limit of 256 parentheses; the parser was
+  measured to overflow a 1 MB stack at about 4,400 levels.
+- `EnterRule` override: when 1000 rules are already entered, reports
+  `declarations are nested too deeply (parser limit of 1000 levels)` to the error
+  listeners at the current token and throws `ParseCanceledException` (which the
+  generated `catch (RecognitionException)` blocks do not catch); otherwise counts the
+  rule and calls the base method.
+- `ExitRule` override: calls the base method and decrements the count. `Reset` override:
+  clears the count.
+- Public only because the ANTLR C# target generates a public parser; not thread-safe
+  (one parser per input).
 
-**VhdlAstParser.ParseEntityPorts** (private): Extracts port declarations from an
-entity header context into a list of `VhdlPortDoc` records.
+**VhdlAstParser.VhdlVisitor** (private sealed nested class): Walks the declaration
+parse tree explicitly (it does not derive from a generated visitor; no visitor or
+listener classes are generated). `Walk` iterates `designUnit().libraryUnit()` and
+dispatches entity, architecture, and package declarations to `VisitEntity`,
+`VisitArchitecture`, and `VisitPackage`. Package bodies, package instantiations,
+configurations, and contexts are ignored.
 
-- *Parameters*: `Entity_declarationContext context`.
-- *Returns*: `List<VhdlPortDoc>` — empty when no port clause is present.
-- *Algorithm*: navigates `entity_header → port_clause → port_list →
-  interface_list → interface_declaration`; for each declaration delegates to
-  `ParsePortInterfaceDeclaration` and appends the results.
+**VhdlVisitor.VisitEntity / VisitArchitecture / VisitPackage** (private): Collect one
+declaration each, following the Extraction Semantics table. `VisitPackage` calls
+`ParsePackageItem` for each top-level item, which dispatches type, subtype,
+constant (`ParseConstantDeclaration`), component, and subprogram
+(`ParseSubprogramDecl`) declarations; all other items are ignored.
 
-**VhdlAstParser.ParsePortInterfaceDeclaration** (private): Converts a single
-`Interface_declarationContext` into zero or more `VhdlPortDoc` records.
+**VhdlVisitor.ParseEntityGenerics** (private): Converts a `GenericClauseContext`
+(or null) into `List<VhdlGenericDoc>`; skips elements that `IsConstantGeneric`
+rejects and expands identifier lists.
 
-- *Parameters*: `Interface_declarationContext iface`.
-- *Returns*: `IEnumerable<VhdlPortDoc>`.
-- *Algorithm*: tries `interface_signal_declaration` first (explicit port); falls
-  back to `interface_constant_declaration` (ANTLR may parse bare `name : IN type`
-  as a constant). Both branches expand the identifier list and emit one record per
-  identifier with direction (uppercase `IN`/`OUT`/`INOUT`/`BUFFER`) and type name.
+**VhdlVisitor.ParseEntityPorts / ParsePortInterfaceDeclaration** (private): Convert a
+`PortClauseContext` (or null) into `List<VhdlPortDoc>`; each `InterfaceElementContext`
+yields zero or more records with the direction from `ExtractPortDirection` (`IN`,
+`OUT`, `INOUT`, or `BUFFER`).
 
-**VhdlAstParser.ParseSubprogramDecl** (private): Resolves a
-`Subprogram_declarationContext` into a `VhdlSubprogramDecl` record or returns null.
+**VhdlVisitor.ParseSubprogramDecl** (private): Converts a `SubprogramSpecContext`
+into a `VhdlSubprogramDecl` (name, kind, signature, parameters from
+`ExtractFormalParameters`, return type for functions, and the preceding doc comment).
 
-- *Parameters*: `Package_declarative_itemContext item`, `Subprogram_specificationContext spec`.
-- *Returns*: `VhdlSubprogramDecl?` — null when the spec cannot be resolved.
-- *Algorithm*: checks `subprogram_specification` for either a
-  `function_specification` or `procedure_specification`; extracts name, kind,
-  formal parameters via `ExtractFormalParameters`, return type (functions only),
-  source-range signature text, and preceding doc comment.
+**VhdlVisitor.ExtractFormalParameters** (private): Converts a `ParameterPartContext`
+(or null) into `List<VhdlParamDecl>`; `ExtractClassText` and `ExtractModeText` give
+the two parts of the mode string.
 
-**VhdlAstParser.ExtractFormalParameters** (private): Converts a
-`Formal_parameter_listContext` into a list of `VhdlParamDecl` records.
+**VhdlVisitor.GetSourceRange** (private): Returns
+`sourceText[ctx.Start.StartIndex..(ctx.Stop.StopIndex + 1)]` for a
+`ParserRuleContext`, recovering the verbatim text of a rule.
 
-- *Parameters*: `Formal_parameter_listContext? formalParams` — may be null.
-- *Returns*: `List<VhdlParamDecl>` — empty list when `formalParams` is null
-  or contains no interface declarations.
-- *Algorithm*: iterates each `interface_object_declaration` (via LINQ
-  `Select`/`Where` to skip nulls); tries three variants in order by delegating
-  to extraction helpers:
-  1. `ExtractSignalParams` — `interface_signal_declaration`.
-  2. `ExtractVariableParams` — `interface_variable_declaration`.
-  3. `ExtractConstantParams` — `interface_constant_declaration` (also matches
-     undecorated parameters).
-
-**VhdlAstParser.ExtractSignalParams** (private): Extracts `VhdlParamDecl` records
-from an `Interface_signal_declarationContext`.
-
-- Class keyword `SIGNAL` (optional) + direction from `mode_rule`; one record per identifier.
-
-**VhdlAstParser.ExtractVariableParams** (private): Extracts `VhdlParamDecl` records
-from an `Interface_variable_declarationContext`.
-
-- Class keyword `VARIABLE` (optional) + direction from `mode_rule`; one record per identifier.
-
-**VhdlAstParser.ExtractConstantParams** (private): Extracts `VhdlParamDecl` records
-from an `Interface_constant_declarationContext`.
-
-- Class keyword `CONSTANT` (optional) + direction `IN` when explicitly present; one record per identifier.
-
-**VhdlAstParser.ExtractModeText** (private static): Converts a `Mode_ruleContext`
-into an upper-case direction string.
-
-- *Parameters*: `Mode_ruleContext? modeCtx` — may be null.
-- *Returns*: `string` — one of `"OUT"`, `"INOUT"`, `"BUFFER"`, `"IN"`, or `""` when
-  the context is null or specifies no explicit mode.
-
-**VhdlAstParser.CollectingErrorListener** (private sealed class): ANTLR4 error
-listener that accumulates syntax errors and throws rather than writing to
-`Console.Error`.
+**VhdlAstParser.CollectingErrorListener** (private sealed class): Error listener
+that accumulates errors instead of writing them to `Console.Error`.
 
 - Implements both `IAntlrErrorListener<int>` (lexer) and `IAntlrErrorListener<IToken>`
-  (parser).
-- **ThrowIfErrors**: throws `InvalidOperationException` with all collected messages
-  when at least one error was recorded; no-op otherwise.
+  (parser); each error is recorded as `line L:C message`.
+- **AddErrors**: adds the skipper's errors, which use the same format.
+- **ThrowIfErrors**: throws `InvalidOperationException` with the message
+  `VHDL syntax errors in '<file>': <error>; <error>; ...` when at least one error was
+  recorded, listing at most `MaxReportedErrors` (100) errors in the order recorded,
+  and then `; ... and N more errors` (`error` when N is 1) when more were recorded;
+  no-op otherwise.
+
+**Preceding doc comment extraction** (`ExtractPrecedingDocComment`): walk backward
+from `declarationLine - 1`, collecting consecutive lines that begin with `--!` after
+trimming; reverse them and parse with `ParseDocCommentLines`.
+
+**Inline trailing comment extraction** (`ExtractInlineTrailingComment`): scan the
+raw line at the given line number for the last `--!` occurrence and use the text
+after the marker as the summary.
 
 **VhdlAstParser.ParseDocCommentLines** (private static): Parses a list of `--!` comment
 lines into a `VhdlDocComment`, recognizing `@brief`, `@param`, and `@return` tags.
@@ -166,12 +221,40 @@ spans and fenced blocks and commands preceded by a word character (e-mail addres
 In details, `@code` / `@code{.lang}` … `@endcode` become fenced blocks and a bare opening fence gets a
 language. The language is sanitized to letters, digits, and `+#-_` and defaults to `vhdl`.
 
+### Provenance
+
+`VhdlDeclParser.g4` was written by DEMA Consulting as a clean-room implementation and
+is licensed under the MIT License. It was written from knowledge of the VHDL-2008
+language and from ApiMark's own hand-written code, tests, and documentation, without
+access to the third-party grammar previously used by ApiMark (which was removed before
+the work began) or to any other published VHDL grammar. Its rules are structured for
+declaration extraction and named independently. The statement of sources is kept in
+`src/ApiMark.Vhdl/VhdlAst/Grammar/PROVENANCE.md`.
+
 ### Error Handling
 
-- Parse errors from the ANTLR4 lexer or parser are collected by
-  `CollectingErrorListener` and thrown as `InvalidOperationException` via
-  `ThrowIfErrors` after `parser.design_file()` returns. This prevents silently
-  producing corrupt output from partially recovered parse trees.
+- Errors from all three stages are collected by `CollectingErrorListener` and thrown
+  together as one `InvalidOperationException` by `ThrowIfErrors` before the tree is
+  walked, so a partially recovered parse tree never produces output. The message
+  lists at most the first 100 errors, followed by `; ... and N more errors` when more
+  were recorded, so its size stays bounded:
+  - parser syntax errors in the declaration structure of design-unit headers, entity
+    generic and port clauses, package declarations, and context clauses (including a
+    trailing semicolon in an interface list and an empty file; verbatim type and value
+    texts are not parsed);
+  - VhdlBodySkipper errors: an invalid character or an unterminated block comment
+    anywhere in the file (listed first), a design unit not closed before the end of
+    the file, a design-unit `end` while a construct is still open, and parentheses
+    nested deeper than 256 levels in the tokens passed to the parser. These are
+    thrown right after the collapse step, before the parser runs,
+    so parser errors for such a file are not listed (the file is already invalid,
+    and parser errors after a broken body would be noise);
+  - the `VhdlDeclParserBase` nesting error when parser rules nest deeper than 1000
+    levels (for example thousands of nested package declarations).
+- Deeply nested input therefore always ends in an `InvalidOperationException` and can
+  never overflow the call stack, which in .NET would end the whole process.
+- Statements inside design-unit bodies are not parsed, so statement-level syntax
+  errors there are not reported.
 - File I/O exceptions (e.g., `FileNotFoundException`, `IOException`) are not caught
   by `VhdlAstParser` and propagate to `VhdlGenerator`, which logs them via
   `context.WriteError` and skips the file.
@@ -181,12 +264,17 @@ language. The language is sanitized to letters, digits, and `+#-_` and defaults 
 ### Dependencies
 
 - **VhdlAstModel** (internal) — produces record instances (`VhdlFileModel`,
-  `VhdlEntityDecl`, `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlPortDoc`,
-  `VhdlGenericDoc`, `VhdlDocComment`, `VhdlParamDoc`) defined there.
-- **ANTLR4 Runtime** (NuGet OTS) — provides `AntlrInputStream`, `CommonTokenStream`,
-  and the visitor base class.
-- **vhdl2008 grammar** (generated) — `vhdl2008Lexer`, `vhdl2008Parser`,
-  `vhdl2008BaseVisitor<T>`, and associated context types.
+  `VhdlEntityDecl`, `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlTypeDecl`,
+  `VhdlConstantDecl`, `VhdlComponentDecl`, `VhdlSubprogramDecl`, `VhdlParamDecl`,
+  `VhdlPortDoc`, `VhdlGenericDoc`, `VhdlDocComment`, `VhdlParamDoc`) defined there.
+- **VhdlLexer** (unit) — the generated `VhdlLexer` class that tokenizes the file.
+- **VhdlBodySkipper** (unit) — `VhdlBodySkipper.Collapse`, which replaces design-unit
+  bodies with body tokens and reports structural errors.
+- **VhdlDeclParser** (generated from this unit's grammar) — the `VhdlDeclParser`
+  class and its context types, derived from this unit's `VhdlDeclParserBase`.
+- **Antlr4.Runtime.Standard** (NuGet OTS) — provides `AntlrInputStream`,
+  `ListTokenSource`, `CommonTokenStream`, `Parser`, `ParserRuleContext`,
+  `ParseCanceledException`, and the error listener interfaces.
 
 ### Callers
 

@@ -8,9 +8,11 @@
 ## Architecture
 
 ApiMarkVhdl provides VHDL language support. It reads a set of VHDL source
-files, parses them using the ANTLR4 vhdl2008 grammar, pre-processes source
-lines to extract --! doc comments, and produces the Markdown output defined
-by the Core interfaces. The system contains the following units:
+files, parses their declarations with ApiMark's own VHDL front end (a lexer,
+a body skipper, and a declaration-level parser running on the ANTLR4 runtime),
+pre-processes source lines to extract --! doc comments, and produces the
+Markdown output defined by the Core interfaces. The system contains the
+following units:
 
 - **VhdlGenerator** — accepts `VhdlGeneratorOptions` specifying source file glob
   patterns, invokes `GlobFileCollector` to enumerate VHDL source files, delegates
@@ -22,9 +24,20 @@ by the Core interfaces. The system contains the following units:
   `VhdlPortDoc`, `VhdlGenericDoc`, `VhdlDocComment`, and the `VhdlSubprogramKind`
   enum) that represent the parsed VHDL AST.
 - **VhdlAstParser** — internal parser that pre-processes source lines to
-  extract --! doc comments, invokes the ANTLR4 vhdl2008 grammar to parse the
-  file, walks the parse tree to collect entity, architecture, and package
-  declarations, and returns a `VhdlFileModel`.
+  extract --! doc comments, runs the VhdlLexer and VhdlBodySkipper over the
+  file, parses the remaining declarations with the generated `VhdlDeclParser`
+  (from the hand-written grammar `VhdlDeclParser.g4`), walks the parse tree to
+  collect entity, architecture, and package declarations, and returns a
+  `VhdlFileModel`.
+- **VhdlLexer** — the hand-written ANTLR4 lexer grammar `VhdlLexer.g4` and its
+  base class `VhdlLexerBase`; splits a VHDL-2008 source file into a lossless
+  token stream, with comments, whitespace, and tool directives on channels the
+  parser does not see.
+- **VhdlBodySkipper** — internal static class that replaces the body of every
+  entity, architecture, package body, configuration, and context declaration
+  in the token stream with a single body token, and reports invalid characters
+  and unterminated block comments anywhere in the file, as well as structural
+  errors (unclosed bodies, excessive parenthesis nesting).
 - **VhdlEmitter** — `IApiEmitter` implementation that validates the mandatory
   factory argument and dispatches to the appropriate format-specific emitter.
 - **VhdlEmitterGradualDisclosure** — writes one file per entity and package, with architectures
@@ -46,7 +59,12 @@ by the Core interfaces. The system contains the following units:
 flowchart TD
     VhdlGenerator --> VhdlAstParser["VhdlAstParser (internal)"]
     VhdlGenerator --> VhdlEmitter
-    VhdlAstParser --> vhdl2008Parser["vhdl2008Parser (ANTLR4, OTS)"]
+    VhdlAstParser --> VhdlLexer["VhdlLexer (generated from VhdlLexer.g4)"]
+    VhdlAstParser --> VhdlBodySkipper
+    VhdlAstParser --> VhdlDeclParser["VhdlDeclParser (generated from VhdlDeclParser.g4)"]
+    VhdlLexer --> Antlr4Runtime["Antlr4.Runtime.Standard (OTS)"]
+    VhdlBodySkipper --> Antlr4Runtime
+    VhdlDeclParser --> Antlr4Runtime
     VhdlAstParser --> VhdlAstModel["VhdlAstModel (records)"]
     VhdlEmitter --> VhdlEmitterGradualDisclosure
     VhdlEmitter --> VhdlEmitterSingleFile
@@ -55,8 +73,10 @@ flowchart TD
 ```
 
 VhdlGenerator depends on VhdlAstParser and the ApiMarkCore interfaces.
-VhdlAstParser invokes the ANTLR4 vhdl2008 parser to produce a concrete
-syntax tree, then walks it to produce the VhdlFileModel.
+VhdlAstParser runs a three-stage pipeline: VhdlLexer tokenizes the file,
+VhdlBodySkipper collapses each design-unit body into one token, and the
+generated VhdlDeclParser parses the remaining declarations into a parse tree,
+which VhdlAstParser walks to produce the VhdlFileModel.
 
 ## External Interfaces
 
@@ -76,17 +96,23 @@ from ApiMarkCore; parsing is separated from emit via the two-stage pipeline.
   Parse; Sources glob patterns must match at least one `.vhd` or `.vhdl` file at
   parse time — if no files are matched, an error is emitted via `context.WriteError`.
 
-**ANTLR4 vhdl2008 grammar (consumed)**: VhdlAstParser uses the pre-generated
-ANTLR4 parser to parse VHDL-2008 source files.
+**ANTLR4 runtime (consumed)**: the VHDL front end runs on the
+`Antlr4.Runtime.Standard` library.
 
-- *Type*: In-process .NET library (Antlr4.Runtime.Standard NuGet package, generated parser classes).
+- *Type*: In-process .NET library (Antlr4.Runtime.Standard NuGet package) executing
+  the lexer and parser classes generated from ApiMark's own grammars.
 - *Role*: Consumer — `VhdlAstParser` creates an `AntlrInputStream` from the source
-  text, runs the `vhdl2008Lexer` and `vhdl2008Parser`, and walks the resulting
-  parse tree using a `vhdl2008BaseVisitor<object?>` subclass.
-- *Contract*: The parser handles VHDL-2008 syntax as defined by the vhdl2008.g4 grammar.
-  Comments and whitespace are discarded via `-> skip` rules; doc comments are
-  extracted by pre-processing source lines before parsing.
-- *Constraints*: The ANTLR-generated files in `VhdlAst/Antlr/` must not be modified.
+  text, runs the generated `VhdlLexer`, passes the tokens through `VhdlBodySkipper`,
+  feeds the result to the generated `VhdlDeclParser` through a `ListTokenSource` and
+  `CommonTokenStream`, and walks the resulting parse tree explicitly.
+- *Contract*: The lexer accepts any input and never raises a lexer error (invalid
+  characters become error tokens); the parser accepts VHDL-2008 design-unit headers,
+  entity generic and port clauses, and package declarations as defined by
+  `VhdlDeclParser.g4`. Comments are kept on a separate channel, so doc comments are
+  extracted by pre-processing source lines rather than from the parse tree.
+- *Constraints*: The files in `VhdlAst/Grammar/Antlr/` are generated from the
+  grammars and must not be modified by hand; the ANTLR4 tool version used to
+  generate them must equal the runtime package version.
 
 **IDocumentationCoverageCapable (provided)**: VhdlGenerator implements
 IDocumentationCoverageCapable from ApiMarkCore.
@@ -105,8 +131,10 @@ IDocumentationCoverageCapable from ApiMarkCore.
 
 ## Dependencies
 
-- **Antlr4.Runtime.Standard**: NuGet package providing the ANTLR4 runtime for parsing
-  VHDL source files using the pre-generated vhdl2008 grammar; see the ANTLR4 OTS design
+- **Antlr4.Runtime.Standard**: NuGet package providing the ANTLR4 runtime that
+  executes the lexer and parser generated from ApiMark's own VHDL grammars
+  (`VhdlLexer.g4`, `VhdlDeclParser.g4`, written by DEMA Consulting, MIT license);
+  used by VhdlLexer, VhdlBodySkipper, and VhdlAstParser. See the ANTLR4 OTS design
   document.
 
 ## Risk Control Measures
@@ -125,9 +153,10 @@ N/A - not a safety-classified software item.
    `context.WriteError` and an empty `VhdlEmitter` is returned.
 3. VhdlGenerator calls `VhdlAstParser.Parse(filePath)` for each file.
    `VhdlAstParser` reads the file as text, pre-processes source lines to build
-   a line-number-to-comment mapping, creates an ANTLR4 pipeline, parses the
-   file using the vhdl2008 grammar, and walks the parse tree to collect
-   `VhdlEntityDecl`, `VhdlArchitectureDecl`, and `VhdlPackageDecl` records.
+   a line-number-to-comment mapping, tokenizes the file with VhdlLexer,
+   collapses the design-unit bodies with VhdlBodySkipper, parses the remaining
+   declarations with the generated VhdlDeclParser, and walks the parse tree to
+   collect `VhdlEntityDecl`, `VhdlArchitectureDecl`, and `VhdlPackageDecl` records.
 4. `VhdlAstParser` returns a `VhdlFileModel` containing all declarations
    found in the file, with associated doc comments extracted from --! annotations.
    When the file contains syntax errors, `VhdlAstParser.Parse` throws
@@ -147,10 +176,29 @@ N/A - not a safety-classified software item.
 ## Design Constraints
 
 - Platform: .NET class library.
-- Parse environment: ANTLR4 vhdl2008 grammar discards all comments via skip rules;
-  doc comment extraction is performed by pre-processing source lines independently
-  of the ANTLR parse step.
-- The ANTLR-generated files in `VhdlAst/Antlr/` are off-limits for modification.
+- Parse environment: VhdlLexer keeps comments on a separate channel that the
+  parser does not see; doc comment extraction is performed by pre-processing
+  source lines independently of the parse step.
+- The files generated by ANTLR4 in `VhdlAst/Grammar/Antlr/` are never edited
+  by hand; they are regenerated from `VhdlLexer.g4` and `VhdlDeclParser.g4` with the
+  command in `VhdlAst/Grammar/README.md`.
+- Syntax-error scope: design-unit headers, entity generic and port clauses, and
+  package declarations are parsed and errors in their declaration structure are
+  reported; type and value texts are matched as verbatim token runs and are checked
+  only for valid characters and balanced parentheses.
+  Design-unit bodies are checked only for structure (matching `end` clauses).
+  Invalid characters and unterminated block comments are reported anywhere in the
+  file; statement-level errors inside bodies are not reported.
+- Nesting limits: parentheses nested more than 256 levels outside design-unit
+  bodies (VhdlBodySkipper) and parser rules nested more than 1,000 levels
+  (`VhdlDeclParserBase`, for example deeply nested package declarations) are
+  reported as errors, so a hostile file is skipped instead of overflowing the call
+  stack.
+- Error list limit: a parse-error message lists at most the first 100 errors of a
+  file, followed by the number of errors not listed.
+- Unsupported language variants: PSL verification units (`vunit`, `vmode`,
+  `vprop`), VHDL-AMS, VHDL-2019 additions (`view`, `'record`, conditional
+  analysis), and the VHDL-87 replacement characters.
 - VHDL identifiers are case-insensitive; entity and architecture names are preserved
   as-is from the source file for file naming.
 - v1 scope: entities, architectures, and packages are documented; package bodies,

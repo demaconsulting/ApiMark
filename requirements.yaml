@@ -56,6 +56,8 @@ includes:
   - docs/reqstream/api-mark-vhdl/vhdl-generator.yaml
   - docs/reqstream/api-mark-vhdl/vhdl-ast-model.yaml
   - docs/reqstream/api-mark-vhdl/vhdl-ast-parser.yaml
+  - docs/reqstream/api-mark-vhdl/vhdl-lexer.yaml
+  - docs/reqstream/api-mark-vhdl/vhdl-body-skipper.yaml
   - docs/reqstream/api-mark-vhdl/vhdl-emitter.yaml
   - docs/reqstream/api-mark-vhdl/vhdl-emitter-gradual-disclosure.yaml
   - docs/reqstream/api-mark-vhdl/vhdl-emitter-single-file.yaml

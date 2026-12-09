@@ -43,6 +43,8 @@ input-files:
   - docs/design/api-mark-vhdl/vhdl-generator.md
   - docs/design/api-mark-vhdl/vhdl-ast-model.md
   - docs/design/api-mark-vhdl/vhdl-ast-parser.md
+  - docs/design/api-mark-vhdl/vhdl-lexer.md
+  - docs/design/api-mark-vhdl/vhdl-body-skipper.md
   - docs/design/api-mark-vhdl/vhdl-emitter.md
   - docs/design/api-mark-vhdl/vhdl-emitter-gradual-disclosure.md
   - docs/design/api-mark-vhdl/vhdl-emitter-single-file.md

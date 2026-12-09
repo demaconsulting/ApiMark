@@ -46,7 +46,7 @@ headers of your toolchain parse.
 ### VHDL
 
 VHDL documentation generation has no additional prerequisites — parsing is done
-in-process using the ANTLR4 vhdl2008 grammar.
+in-process by ApiMark's built-in VHDL parser.
 
 ### Supported Platforms and Hardware
 

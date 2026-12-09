@@ -209,5 +209,5 @@ immediately before the construct they describe.
 
 ### Does VHDL support require any additional tools?
 
-No. VHDL parsing is done in-process using the ANTLR4 vhdl2008 grammar —
+No. VHDL parsing is done in-process by ApiMark's built-in VHDL parser —
 no external tools or runtimes are required beyond the .NET SDK.
