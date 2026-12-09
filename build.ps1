@@ -34,7 +34,7 @@
 #   test/*/Fixtures are inputs of the package tests, not part of the project graph.
 #
 #   The test platform is detected from global.json: "test": { "runner": "Microsoft.Testing.Platform" } runs
-#   'dotnet test --project <path> --report-trx', anything else (this repository, which has no global.json) runs
+#   'dotnet test --project <path> --report-trx', anything else runs
 #   VSTest 'dotnet test <path> --logger trx'; results go to artifacts/tests either way.
 #
 # EXTENSION POINTS:
