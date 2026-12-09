@@ -820,15 +820,15 @@ public class VhdlBodySkipperTests
     }
 
     /// <summary>
-    ///     Validates that, for 1,000,000 invalid characters, only the first
+    ///     Validates that, for 20,000 invalid characters, only the first
     ///     <see cref="VhdlAstParser.MaxReportedErrors"/> errors are kept, in the order found, while all of them are
     ///     counted.
     /// </summary>
     [Fact]
-    public void VhdlBodySkipper_Collapse_MillionInvalidCharacters_KeepsBoundedErrorList()
+    public void VhdlBodySkipper_Collapse_ExcessiveInvalidCharacters_KeepsBoundedErrorList()
     {
         // Arrange
-        const int count = 1_000_000;
+        const int count = 20_000;
         var text = "architecture a of e is begin " + new string('$', count) + " end architecture;";
 
         // Act

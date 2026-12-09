@@ -43,7 +43,7 @@ configuration are required.
   their semicolon) are collapsed with the expected results, reading each token's type a bounded number
   of times.
 - Only the first 100 errors are kept, in the order found, while `ErrorCount` counts every error, even
-  for 1,000,000 invalid characters.
+  for 20,000 invalid characters.
 
 ### Test Scenarios
 
@@ -186,10 +186,10 @@ within the same budget of 16 type reads per token. Tested by
 `end`, and that one body token is produced. Tested by
 `VhdlBodySkipper_Collapse_UnterminatedEndClauseBeforeUnitEnd_ReportsFoundEnd`.
 
-**Bounded error list**: Verifies that 1,000,000 invalid characters in an architecture body give an
-`ErrorCount` of 1,000,000 while `Errors` keeps only the first 100, in the order found (the first at the
+**Bounded error list**: Verifies that 20,000 invalid characters in an architecture body give an
+`ErrorCount` of 20,000 while `Errors` keeps only the first 100, in the order found (the first at the
 first `$` and the last at the 100th). Tested by
-`VhdlBodySkipper_Collapse_MillionInvalidCharacters_KeepsBoundedErrorList`.
+`VhdlBodySkipper_Collapse_ExcessiveInvalidCharacters_KeepsBoundedErrorList`.
 
 **Valid end-clause forms**: Verifies, for `end postponed process p;`, `end protected body t;`,
 `end package body p;`, `end "+";`, `end function "and";`, an extended identifier (`end \a b\;`),

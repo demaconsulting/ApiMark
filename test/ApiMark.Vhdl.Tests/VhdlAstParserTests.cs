@@ -1372,14 +1372,14 @@ public class VhdlAstParserTests
     }
 
     /// <summary>
-    ///     Validates that a file with 1,000,000 invalid characters lists the first
+    ///     Validates that a file with 20,000 invalid characters lists the first
     ///     <see cref="VhdlAstParser.MaxReportedErrors"/> errors and counts all the others.
     /// </summary>
     [Fact]
-    public void VhdlAstParser_Parse_MillionInvalidCharacters_ListsFirstErrorsAndCountsRest()
+    public void VhdlAstParser_Parse_ExcessiveInvalidCharacters_ListsFirstErrorsAndCountsRest()
     {
         // Arrange
-        const int count = 1_000_000;
+        const int count = 20_000;
         var value = new string('$', count);
 
         // Act

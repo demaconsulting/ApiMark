@@ -83,7 +83,7 @@ sections:
               use memory in proportion to the file for errors that are never shown; the total
               count still lets VhdlAstParser report how many errors were not listed.
             tests:
-              - VhdlBodySkipper_Collapse_MillionInvalidCharacters_KeepsBoundedErrorList
+              - VhdlBodySkipper_Collapse_ExcessiveInvalidCharacters_KeepsBoundedErrorList
               - VhdlBodySkipper_Collapse_ManyUnterminatedEndClauses_ReadsEachTokenBoundedTimes
           - id: ApiMarkVhdl-VhdlBodySkipper-ReportUnterminatedComments
             title: VhdlBodySkipper shall report an error with its line and column for a block comment that is not closed before the end of the file.

@@ -42,7 +42,7 @@ directory; each test deletes its file.
   `InvalidOperationException` with a message that starts with `VHDL syntax errors in '`. The verbatim
   type and value texts are not syntax-checked.
 - The error message lists at most 100 errors, followed by `... and N more errors` when more were found,
-  with the correct total for 1,000,000 errors.
+  with the correct total for 20,000 errors.
 - Excessive nesting (more than 256 parenthesis levels outside a body in a package constant, an entity
   generic default, an entity port type, or an architecture header, or 10,000 nested package
   declarations) throws `InvalidOperationException` and never overflows the call stack; nesting at the
@@ -277,10 +277,10 @@ the message lists `min(N, 100)` errors, starting with the first one found, and e
 `; ... and N-100 more error(s)` only when N > 100. Tested by
 `VhdlAstParser_Parse_ManyErrors_ListsAtMostMaxReportedErrors`.
 
-**Error list limit for a million errors**: Verifies that 1,000,000 invalid characters in a package
+**Error list limit for many errors**: Verifies that 20,000 invalid characters in a package
 constant give a message that lists exactly the first 100 errors, starting at the first `$`, and ends
-with `; ... and 999900 more errors`, so the total is still counted while only the first errors are kept.
-Tested by `VhdlAstParser_Parse_MillionInvalidCharacters_ListsFirstErrorsAndCountsRest`.
+with `; ... and 19900 more errors`, so the total is still counted while only the first errors are kept.
+Tested by `VhdlAstParser_Parse_ExcessiveInvalidCharacters_ListsFirstErrorsAndCountsRest`.
 
 **Unterminated block comment**: Verifies that a `/*` in a package declaration with no closing `*/`
 throws `InvalidOperationException` with the standard message prefix and the line and column of the

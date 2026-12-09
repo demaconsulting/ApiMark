@@ -169,7 +169,7 @@ sections:
               - ApiMarkVhdl-VhdlBodySkipper-LimitKeptErrors
             tests:
               - VhdlAstParser_Parse_ManyErrors_ListsAtMostMaxReportedErrors
-              - VhdlAstParser_Parse_MillionInvalidCharacters_ListsFirstErrorsAndCountsRest
+              - VhdlAstParser_Parse_ExcessiveInvalidCharacters_ListsFirstErrorsAndCountsRest
           - id: ApiMarkVhdl-VhdlAstParser-PreserveSourceText
             title: VhdlAstParser shall report type texts, default and constant values, type definitions, and subprogram signatures exactly as written in the source file, including case, spacing, and line breaks.
             justification: |
