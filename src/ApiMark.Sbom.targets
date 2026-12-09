@@ -23,18 +23,18 @@
           Condition="'$(GenerateSBOM)' == 'true'">
     <PropertyGroup>
       <SbomGenerationPackageVersion Condition="'$(PackageVersion)' != ''">$(PackageVersion)</SbomGenerationPackageVersion>
-      <_ApiMarkSbomStageDir>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)sbom-components'))\</_ApiMarkSbomStageDir>
+      <_ApiMarkSbomStageDir>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)sbom-components'))$([System.IO.Path]::DirectorySeparatorChar)</_ApiMarkSbomStageDir>
     </PropertyGroup>
 
     <RemoveDir Directories="$(_ApiMarkSbomStageDir)" />
 
-    <!-- The restore graph of the packed project itself -->
+    <!-- The restore graph of the packed project itself (forward slashes work on every platform) -->
     <Copy SourceFiles="$(ProjectAssetsFile)"
-          DestinationFiles="$(_ApiMarkSbomStageDir)$(MSBuildProjectName)\project.assets.json" />
+          DestinationFiles="$(_ApiMarkSbomStageDir)$(MSBuildProjectName)/project.assets.json" />
 
     <!-- The restore graph of each bundled project (the default obj/ folder of each project) -->
-    <Copy SourceFiles="@(ApiMarkSbomProject->'%(RootDir)%(Directory)obj\project.assets.json')"
-          DestinationFiles="@(ApiMarkSbomProject->'$(_ApiMarkSbomStageDir)%(Filename)\project.assets.json')" />
+    <Copy SourceFiles="@(ApiMarkSbomProject->'%(RootDir)%(Directory)obj/project.assets.json')"
+          DestinationFiles="@(ApiMarkSbomProject->'$(_ApiMarkSbomStageDir)%(Filename)/project.assets.json')" />
 
     <PropertyGroup>
       <SbomGenerationBuildComponentPath>$(_ApiMarkSbomStageDir)</SbomGenerationBuildComponentPath>
