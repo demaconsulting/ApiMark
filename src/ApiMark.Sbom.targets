@@ -15,8 +15,12 @@
     tests (SbomCompletenessTests) fail when a shipped DLL has no matching SBOM package, which catches a
     bundled project that is missing from the <ApiMarkSbomProject> list.
 
-    The package version of the SBOM root package is taken from $(PackageVersion), which the release build
-    passes on the command line, instead of the default $(Version) (a 0.0.0 placeholder in the project file).
+    The root package of the SBOM is described by the properties Microsoft.Sbom.Targets 4.1.13 actually reads
+    (build/Microsoft.Sbom.Targets.targets): SbomGenerationPackageName (default $(PackageId)),
+    SbomGenerationPackageVersion (default $(Version), a 0.0.0 placeholder in the project files) and
+    SbomGenerationPackageSupplier (default $(Authors)). Only the version needs overriding: it is set below from
+    $(PackageVersion), which the release build passes on the command line. SbomPackageName, SbomPackageVersion
+    and SBOMPackageVersion are not read by these targets.
   -->
   <Target Name="ApiMarkPrepareSbomComponents"
           BeforeTargets="GenerateSbomTarget"

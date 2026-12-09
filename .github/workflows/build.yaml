@@ -172,14 +172,8 @@ jobs:
       # This section builds and tests the project.
       # Downstream projects: Add any additional build or test steps here.
       - name: Restore Dependencies
-        # The restore graph (obj/project.assets.json) records the project version, and the SBOM generated at
-        # pack time lists the packed project under it, so restore with the version being built.
-        env:
-          VERSION: ${{ inputs.version }}
-        shell: bash
         run: >
           dotnet restore
-          --property:Version="$VERSION"
       - name: Start Sonar Scanner
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

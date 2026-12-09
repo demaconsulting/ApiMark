@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
 using Xunit;
@@ -74,12 +75,9 @@ public class SbomCompletenessTests
 
         // Act: list the third-party assemblies and the SBOM packages
         using var zip = ZipFile.OpenRead(nupkg);
-        var thirdPartyAssemblies = zip.Entries
+        var thirdPartyEntries = zip.Entries
             .Where(e => e.FullName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-            .Select(e => Path.GetFileNameWithoutExtension(e.Name))
-            .Where(name => !name.StartsWith("ApiMark.", StringComparison.OrdinalIgnoreCase))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Order(StringComparer.OrdinalIgnoreCase)
+            .Where(e => !e.Name.StartsWith("ApiMark.", StringComparison.OrdinalIgnoreCase))
             .ToList();
 
         var sbomEntry = zip.GetEntry(SbomEntryName);
@@ -96,22 +94,61 @@ public class SbomCompletenessTests
         // Assert: every third-party assembly is part of a package named in the SBOM. An assembly may be
         // one of several shipped by a package (Mono.Cecil.Mdb.dll belongs to Mono.Cecil), so an assembly
         // maps to a package when its name equals the package name or starts with the name and a dot.
-        Assert.NotEmpty(thirdPartyAssemblies);
-        var sbomNames = sbomPackages
-            .Select(p => p.Name)
-            .Where(name => !string.Equals(name, packageId, StringComparison.OrdinalIgnoreCase))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+        // Each package entry that maps to an assembly must also carry a non-empty version, and that version
+        // must agree with the version stamped in the DLL, so an SBOM entry that lost or misstates its
+        // version does not satisfy the check.
+        Assert.NotEmpty(thirdPartyEntries);
+        var candidates = sbomPackages
+            .Where(p => !string.Equals(p.Name, packageId, StringComparison.OrdinalIgnoreCase))
             .ToList();
-        var unlisted = thirdPartyAssemblies
-            .Where(dll => !sbomNames.Any(name =>
-                dll.Equals(name, StringComparison.OrdinalIgnoreCase) ||
-                dll.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase)))
-            .ToList();
+        var unlisted = new List<string>();
+        var unversioned = new List<string>();
+        var mismatched = new List<string>();
+        foreach (var dllEntry in thirdPartyEntries)
+        {
+            var dll = Path.GetFileNameWithoutExtension(dllEntry.Name);
+
+            // An assembly may be one of several shipped by a package (Mono.Cecil.Mdb.dll belongs to
+            // Mono.Cecil): it maps to a package whose name equals the assembly name or continues it after a dot
+            var matches = candidates
+                .Where(p => dll.Equals(p.Name, StringComparison.OrdinalIgnoreCase) ||
+                            dll.StartsWith(p.Name + ".", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (matches.Count == 0)
+            {
+                unlisted.Add(dllEntry.FullName);
+                continue;
+            }
+
+            var versioned = matches.Where(p => !string.IsNullOrWhiteSpace(p.Version)).ToList();
+            if (versioned.Count == 0)
+            {
+                unversioned.Add($"{dllEntry.FullName} (package {matches[0].Name})");
+                continue;
+            }
+
+            var dllVersion = ReadDllVersion(dllEntry);
+            if (dllVersion is not null &&
+                !versioned.Any(p => SameVersion(p.Version!, dllVersion)))
+            {
+                mismatched.Add(
+                    $"{dllEntry.FullName}: DLL {dllVersion}, SBOM {string.Join("/", versioned.Select(p => p.Version))}");
+            }
+        }
+
         Assert.True(
             unlisted.Count == 0,
             $"The SBOM of {Path.GetFileName(nupkg)} lists no package for these shipped assemblies: " +
             $"{string.Join(", ", unlisted)}. Add the project that brings them in to the ApiMarkSbomProject " +
             "items of the packed project (see src/ApiMark.Sbom.targets).");
+        Assert.True(
+            unversioned.Count == 0,
+            $"The SBOM of {Path.GetFileName(nupkg)} names these packages without a version: " +
+            $"{string.Join(", ", unversioned)}.");
+        Assert.True(
+            mismatched.Count == 0,
+            $"The SBOM of {Path.GetFileName(nupkg)} records versions that differ from the shipped assemblies: " +
+            $"{string.Join("; ", mismatched)}.");
 
         // Assert: the package itself is described with the version it is packed with, not the 0.0.0
         // placeholder of the project file
@@ -120,5 +157,46 @@ public class SbomCompletenessTests
             .ToList();
         Assert.NotEmpty(ownEntries);
         Assert.All(ownEntries, p => Assert.Equal(packageVersion, p.Version));
+    }
+
+    /// <summary>
+    ///     Reads the product (informational) version stamped in a packed assembly, without any build
+    ///     metadata suffix.
+    /// </summary>
+    /// <param name="entry">The DLL entry of the package.</param>
+    /// <returns>The version text, or <c>null</c> when the assembly carries none.</returns>
+    private static string? ReadDllVersion(ZipArchiveEntry entry)
+    {
+        var temp = Path.Join(Path.GetTempPath(), $"apimark-sbom-{Guid.NewGuid():N}.dll");
+        try
+        {
+            entry.ExtractToFile(temp);
+            var product = FileVersionInfo.GetVersionInfo(temp).ProductVersion;
+            return string.IsNullOrWhiteSpace(product) ? null : product.Split('+')[0];
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    /// <summary>
+    ///     Compares an SBOM package version with an assembly version on major, minor and patch, so that
+    ///     <c>0.11.6</c> equals <c>0.11.6.0</c>; versions that are not numeric must match exactly.
+    /// </summary>
+    /// <param name="sbomVersion">The version recorded in the SBOM.</param>
+    /// <param name="dllVersion">The version stamped in the assembly.</param>
+    /// <returns><c>true</c> when the versions agree.</returns>
+    private static bool SameVersion(string sbomVersion, string dllVersion)
+    {
+        static bool TryParse(string text, out Version version) =>
+            Version.TryParse(text.Split('-')[0], out version!);
+
+        if (TryParse(sbomVersion, out var a) && TryParse(dllVersion, out var b))
+        {
+            return a.Major == b.Major && a.Minor == b.Minor && Math.Max(a.Build, 0) == Math.Max(b.Build, 0);
+        }
+
+        return string.Equals(sbomVersion, dllVersion, StringComparison.OrdinalIgnoreCase);
     }
 }
