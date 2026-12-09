@@ -47,6 +47,11 @@ token. Tested by `VhdlBodySkipper_Collapse_ArchitectureWithStatements_CollapsesT
 `end function name;`, including a procedure inside a process. Tested by
 `VhdlBodySkipper_Collapse_NestedSubprogramBodies_Collapsed`.
 
+**Subprograms with a constrained return subtype**: Verifies that function bodies whose return subtype has an
+index or range constraint (with and without parameters, an operator designator, and a constraint over several
+lines) open a construct in a package body and an architecture, while a declaration with a constrained return
+does not. Tested by `VhdlBodySkipper_Collapse_ConstrainedReturnSubprograms_Collapsed`.
+
 **Subprogram declarations do not open constructs**: Verifies that subprogram declarations,
 instantiations (`is new`), and attribute specifications naming the `function` entity class do not
 open constructs. Tested by `VhdlBodySkipper_Collapse_SubprogramDeclarationsAndInstantiations_DoNotOpenScopes`.

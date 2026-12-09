@@ -171,8 +171,17 @@ Tested by `VhdlAstParser_Parse_OperatorDesignator_NameKeepsQuotes`.
 **Pure and impure signatures**: Verifies that the signature includes `pure` or `impure` and keeps line
 breaks and spacing. Tested by `VhdlAstParser_Parse_PureImpureFunction_SignatureIncludesPurity`.
 
-**Selected return type**: Verifies that a selected return type written with spaces is reported without
-whitespace while the signature keeps it. Tested by `VhdlAstParser_Parse_SelectedReturnType_WhitespaceRemoved`.
+**Selected return type**: Verifies that a selected return type written with spaces is reported as written,
+in the return type and in the signature. Tested by `VhdlAstParser_Parse_SelectedReturnType_CopiedVerbatim`.
+
+**Constrained and resolved return subtypes**: Verifies that function return subtypes with an index
+constraint, a range constraint, a resolution function, an element resolution, an operator designator, and a
+constraint split over several lines are accepted, and that the return type and the signature are the source
+text, with null for a procedure. Tested by `VhdlAstParser_Parse_ConstrainedReturnSubtype_ReturnTypeIsSourceText`.
+
+**Generic subprogram with a constrained return**: Verifies that generic functions with a constrained return
+subtype, with and without an `is <>` default, are accepted in an entity generic clause and that the constant
+generic after them is reported. Tested by `VhdlAstParser_Parse_GenericSubprogramConstrainedReturn_Accepted`.
 
 **Deferred constant**: Verifies that a deferred constant list gives one record per identifier with a
 null value and the shared doc comment. Tested by `VhdlAstParser_Parse_DeferredConstant_ValueIsNull`.
@@ -243,6 +252,12 @@ comment. Tested by `VhdlAstParser_Parse_UnterminatedBlockComment_ThrowsInvalidOp
 **Syntax error in port clause**: Verifies that a syntax error in a port clause throws
 `InvalidOperationException` whose message starts with `VHDL syntax errors in '` and gives the error
 position. Tested by `VhdlAstParser_Parse_SyntaxErrorInPortClause_ThrowsInvalidOperationException`.
+
+**Missing semicolon after a return subtype**: Verifies that a function declaration with a constrained
+return subtype and no semicolon, followed by a function declaration, a constant declaration, or the `end`
+of the package, throws `InvalidOperationException` reporting `missing ';'` at that reserved word, instead
+of joining the next declaration to the return subtype. Tested by
+`VhdlAstParser_Parse_ReturnSubtypeMissingSemicolon_ThrowsInvalidOperationException`.
 
 **Empty file**: Verifies that a file without any design unit throws `InvalidOperationException`
 reporting `<EOF>`. Tested by `VhdlAstParser_Parse_EmptyFile_ThrowsInvalidOperationException`.

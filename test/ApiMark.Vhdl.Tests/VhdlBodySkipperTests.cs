@@ -115,6 +115,41 @@ public class VhdlBodySkipperTests
         Assert.EndsWith("end package body p;] entity e is [end;]", Shape(text, result), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     Validates that subprogram bodies and declarations whose return subtype has a constraint (with or without
+    ///     parameters, over several lines) are told apart in a package body and an architecture.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ConstrainedReturnSubprograms_Collapsed()
+    {
+        // Arrange
+        const string text = """
+            package body p is
+              function f1 return t(7 downto 0) is begin return x"00"; end;
+              function f2 (a : integer) return integer range 0 to 7 is begin return a; end function f2;
+              function "+" (l, r : t) return t(0 to 1) is begin return l; end "+";
+            end package body p;
+            architecture a of e is
+              function g1 return bit_vector(7 downto 0);
+              impure function g1 return bit_vector(
+                7 downto 0) is
+              begin
+                return x"00";
+              end function g1;
+            begin
+            end architecture a;
+            entity e2 is end;
+            """;
+
+        // Act
+        var result = AssertCollapsed(text, 3);
+
+        // Assert: each unit ends at its own final end clause
+        var shape = Shape(text, result);
+        Assert.Contains("end package body p;] architecture a of e is [function g1", shape, StringComparison.Ordinal);
+        Assert.EndsWith("end architecture a;] entity e2 is [end;]", shape, StringComparison.Ordinal);
+    }
+
     /// <summary>Validates that subprogram declarations, instantiations and attribute specifications do not open constructs.</summary>
     [Fact]
     public void VhdlBodySkipper_Collapse_SubprogramDeclarationsAndInstantiations_DoNotOpenScopes()

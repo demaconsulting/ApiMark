@@ -56,12 +56,20 @@ rules, in outline:
   declarations, accepted but not documented).
 - `subprogramSpec` covers `pure`/`impure` functions and procedures with an optional
   VHDL-2008 generic list (`subprogramHeader`) and an optional `parameter` keyword
-  before the parameter list.
+  before the parameter list. The return part of a function is `returnText`: the
+  return subtype indication (type mark, resolution indication, and constraint, for
+  example `std_logic_vector(7 downto 0)`, `integer range 0 to 7`, or
+  `resolved bit`). It runs to the `;` of a declaration, the `)` that closes an
+  interface list, or the `is` of a generic subprogram default. Outside parentheses it
+  also stops at the reserved words that begin a declaration or end a construct
+  (for example `function`, `constant`, `signal`, `begin`, and `end`), which cannot
+  occur in a subtype indication, so that a missing semicolon is reported as a syntax
+  error instead of joining the next declaration to the return subtype.
 - Text that is reported verbatim is matched as a run of tokens with balanced
-  parentheses instead of being parsed: `subtypeText`, `valueText`, `typeDefinition`
-  (record, physical, and protected definitions run to their typed `end`), and
-  `skipToSemi`. No such run can match `BODY_BLOB`, so a declaration can never
-  swallow a collapsed body. As a consequence, these texts are not checked for
+  parentheses instead of being parsed: `subtypeText`, `returnText`, `valueText`,
+  `typeDefinition` (record, physical, and protected definitions run to their typed
+  `end`), and `skipToSemi`. No such run can match `BODY_BLOB`, so a declaration can
+  never swallow a collapsed body. As a consequence, these texts are not checked for
   expression syntax. Only the tokens are checked, as valid characters by
   VhdlBodySkipper, and the round parentheses, which must be balanced and nested at
   most 256 levels deep.
@@ -85,8 +93,8 @@ The tree walk reproduces the following rules for each model field:
   per identifier.
 - **Component**: name and doc only; its clauses are checked but not documented.
 - **Subprogram**: the name is the identifier, or the operator symbol with its quotes; the signature is
-  the source text of `subprogramSpec` (including `pure`/`impure`); the return type is the type mark with
-  whitespace removed.
+  the source text of `subprogramSpec` (including `pure`/`impure`); the return type is the source text of
+  `returnText`.
 - **Parameter mode**: the class keyword (`SIGNAL`, `VARIABLE`, `CONSTANT`, as written) and the direction
   (`IN`, `OUT`, `INOUT`, `BUFFER`, as written; `linkage` gives none) joined with a space; `file`
   parameters are dropped.

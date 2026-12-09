@@ -734,9 +734,9 @@ public class VhdlAstParserTests
         Assert.Equal("impure function g (x : integer)\n    return   integer", subprograms[1].Signature);
     }
 
-    /// <summary>Validates that a selected return type has its whitespace removed.</summary>
+    /// <summary>Validates that a selected return type is copied as written, including its whitespace.</summary>
     [Fact]
-    public void VhdlAstParser_Parse_SelectedReturnType_WhitespaceRemoved()
+    public void VhdlAstParser_Parse_SelectedReturnType_CopiedVerbatim()
     {
         // Arrange
         string[] source =
@@ -751,8 +751,83 @@ public class VhdlAstParserTests
 
         // Assert
         var subprogram = Assert.Single(Assert.Single(model.Packages).Subprograms);
-        Assert.Equal("ieee.std_logic_1164.std_logic", subprogram.ReturnType);
+        Assert.Equal("ieee . std_logic_1164.std_logic", subprogram.ReturnType);
         Assert.Equal("function f return ieee . std_logic_1164.std_logic", subprogram.Signature);
+    }
+
+    /// <summary>
+    ///     Validates that a function return subtype with a constraint or a resolution indication is accepted and
+    ///     reported as written, in the return type and in the signature.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ConstrainedReturnSubtype_ReturnTypeIsSourceText()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  function f1 return std_logic_vector(7 downto 0);",
+            "  function f2 (x : integer) return integer range 0 to 7;",
+            "  function f3 return resolved bit;",
+            "  function f4 return (resolved) bit_matrix(0 to 3);",
+            "  function \"+\" (l, r : bit_vector) return bit_vector(0 to 1);",
+            "  impure function f5 (a : integer)",
+            "    return std_logic_vector(",
+            "      7 downto 0);",
+            "  procedure q;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var subprograms = Assert.Single(model.Packages).Subprograms;
+        Assert.Equal(
+            [
+                ("f1", "std_logic_vector(7 downto 0)"),
+                ("f2", "integer range 0 to 7"),
+                ("f3", "resolved bit"),
+                ("f4", "(resolved) bit_matrix(0 to 3)"),
+                ("\"+\"", "bit_vector(0 to 1)"),
+                ("f5", "std_logic_vector(\n      7 downto 0)"),
+                ("q", null),
+            ],
+            subprograms.Select(s => (s.Name, s.ReturnType)));
+        Assert.Equal("function f1 return std_logic_vector(7 downto 0)", subprograms[0].Signature);
+        Assert.Equal("function f2 (x : integer) return integer range 0 to 7", subprograms[1].Signature);
+        Assert.Equal(["x"], subprograms[1].Parameters.Select(p => p.Name));
+        Assert.Equal(
+            "impure function f5 (a : integer)\n    return std_logic_vector(\n      7 downto 0)",
+            subprograms[5].Signature);
+    }
+
+    /// <summary>
+    ///     Validates that a generic subprogram with a constrained return subtype and an 'is' default is accepted
+    ///     in an entity generic clause, and that the following constant generic is still reported.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_GenericSubprogramConstrainedReturn_Accepted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is",
+            "  generic (",
+            "    function gf (x : integer) return bit_vector(1 downto 0) is <>;",
+            "    function gg return integer range 0 to 3;",
+            "    N : natural := 2",
+            "  );",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var generic = Assert.Single(Assert.Single(model.Entities).Generics);
+        Assert.Equal("N", generic.Name);
+        Assert.Equal("2", generic.DefaultValue);
     }
 
     /// <summary>Validates that a deferred constant has a null value and one record per identifier.</summary>
@@ -1183,6 +1258,35 @@ public class VhdlAstParserTests
         // Assert
         Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
         Assert.Contains("line 2:19", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a function declaration missing its semicolon before the next declaration or the end of
+    ///     the package throws at the reserved word, instead of joining it to the return subtype.
+    /// </summary>
+    /// <param name="rest">The lines that follow the function declaration.</param>
+    /// <param name="expected">The expected error position and message.</param>
+    [Theory]
+    [InlineData("  function g return bit;\nend;", "line 3:2 missing ';' at 'function'")]
+    [InlineData("  constant c : bit := '0';\nend;", "line 3:2 missing ';' at 'constant'")]
+    [InlineData("end package p;", "line 3:0 missing ';' at 'end'")]
+    public void VhdlAstParser_Parse_ReturnSubtypeMissingSemicolon_ThrowsInvalidOperationException(
+        string rest,
+        string expected)
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  function f return bit_vector(1 downto 0)",
+            rest,
+        ];
+
+        // Act
+        var message = ParseTextError(source);
+
+        // Assert
+        Assert.Contains(expected, message, StringComparison.Ordinal);
     }
 
     /// <summary>Validates that an empty file throws because a design file needs at least one design unit.</summary>

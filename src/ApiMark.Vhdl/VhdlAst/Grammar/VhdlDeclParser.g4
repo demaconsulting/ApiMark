@@ -217,7 +217,7 @@ subprogramDecl
     ;
 
 subprogramSpec
-    : (PURE | IMPURE)? FUNCTION designator subprogramHeader? parameterPart? RETURN typeMark
+    : (PURE | IMPURE)? FUNCTION designator subprogramHeader? parameterPart? RETURN returnText
     | PROCEDURE designator subprogramHeader? parameterPart?
     ;
 
@@ -268,6 +268,20 @@ identifier
 // the declaration.
 subtypeText
     : (parenGroup | ~(SEMI | LPAREN | RPAREN | VAR_ASSIGN | BUS | BODY_BLOB))+
+    ;
+
+// Return subtype of a function (type mark, resolution and constraint, as in
+// 'std_logic_vector(7 downto 0)'), up to the end of the declaration, the closing parenthesis of an interface
+// list, or the 'is' of a generic subprogram default. Outside parentheses it stops at the reserved words that
+// begin a declaration or end a construct, which cannot occur in a subtype indication, so that a missing
+// semicolon is reported instead of joining two declarations into one signature.
+returnText
+    : ( parenGroup
+      | ~( SEMI | LPAREN | RPAREN | IS | BODY_BLOB | VAR_ASSIGN | COLON | BEGIN | END | FUNCTION | PROCEDURE
+         | PURE | IMPURE | TYPE | CONSTANT | SIGNAL | VARIABLE | SHARED | FILE | ALIAS | ATTRIBUTE | COMPONENT
+         | PACKAGE | DISCONNECT | USE | GROUP | GENERIC | PORT
+         )
+      )+
     ;
 
 // Expression after ':=', up to the end of the declaration.

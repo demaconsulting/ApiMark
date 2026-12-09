@@ -103,7 +103,9 @@ sections:
             tests:
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalHasReturnTypeNatural
               - VhdlAstParser_Parse_CommonTypesFixture_ClearVectorHasNullReturnType
-              - VhdlAstParser_Parse_SelectedReturnType_WhitespaceRemoved
+              - VhdlAstParser_Parse_SelectedReturnType_CopiedVerbatim
+              - VhdlAstParser_Parse_ConstrainedReturnSubtype_ReturnTypeIsSourceText
+              - VhdlAstParser_Parse_GenericSubprogramConstrainedReturn_Accepted
           - id: ApiMarkVhdl-VhdlAstParser-ParseSubprogramDocComments
             title: VhdlAstParser shall parse --! doc comments on subprograms, capturing @param and @return entries.
             justification: |
@@ -136,6 +138,7 @@ sections:
               - VhdlAstParser_Parse_InvalidCharacterOutsideBody_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_UnterminatedBlockComment_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_SyntaxErrorInPortClause_ThrowsInvalidOperationException
+              - VhdlAstParser_Parse_ReturnSubtypeMissingSemicolon_ThrowsInvalidOperationException
               - VhdlAstParser_Parse_EmptyFile_ThrowsInvalidOperationException
           - id: ApiMarkVhdl-VhdlAstParser-RejectExcessiveNesting
             title: VhdlAstParser shall throw InvalidOperationException, without exhausting the call stack, when parentheses outside design-unit bodies are nested deeper than 256 levels or declarations are nested deeper than the declaration parser's limit of 1000 rule levels.
@@ -172,6 +175,7 @@ sections:
               - VhdlAstParser_Parse_TypeAndValueText_PreservedVerbatim
               - VhdlAstParser_Parse_PureImpureFunction_SignatureIncludesPurity
               - VhdlAstParser_Parse_ProtectedRecordPhysicalTypes_DefinitionIsRawText
+              - VhdlAstParser_Parse_ConstrainedReturnSubtype_ReturnTypeIsSourceText
           - id: ApiMarkVhdl-VhdlAstParser-ParsePortDirections
             title: VhdlAstParser shall report the direction of each entity port as IN, OUT, INOUT, or BUFFER, using IN for ports written without a mode or with the mode linkage.
             justification: |

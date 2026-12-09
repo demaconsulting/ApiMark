@@ -555,7 +555,7 @@ internal static partial class VhdlAstParser
         /// <remarks>
         ///     The name of an operator function keeps its quotes (<c>"+"</c>); the signature is the source
         ///     text of the whole specification (including <c>pure</c>/<c>impure</c>), and the return type is
-        ///     the type mark with whitespace removed.
+        ///     the source text of the return subtype indication (type mark, resolution and constraint).
         /// </remarks>
         /// <param name="item">
         ///     The package item that owns the subprogram; used to extract the
@@ -573,8 +573,8 @@ internal static partial class VhdlAstParser
             var kind = isFunction ? VhdlSubprogramKind.Function : VhdlSubprogramKind.Procedure;
             var parameters = ExtractFormalParameters(spec.parameterPart());
 
-            // The return type mark follows RETURN; GetText joins its tokens without whitespace
-            var returnType = isFunction ? spec.typeMark().GetText() : null;
+            // The return subtype indication follows RETURN and is copied as written
+            var returnType = isFunction ? GetSourceRange(spec.returnText()) : null;
 
             var signature = GetSourceRange(spec);
             var subprogramDoc = ExtractPrecedingDocComment(item.Start.Line);

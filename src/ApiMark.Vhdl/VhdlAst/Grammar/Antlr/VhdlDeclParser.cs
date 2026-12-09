@@ -80,8 +80,8 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		RULE_componentDecl = 29, RULE_subprogramDecl = 30, RULE_subprogramSpec = 31, 
 		RULE_subprogramHeader = 32, RULE_parameterPart = 33, RULE_subprogramInstDecl = 34, 
 		RULE_otherDecl = 35, RULE_typeMark = 36, RULE_designator = 37, RULE_identifierList = 38, 
-		RULE_identifier = 39, RULE_subtypeText = 40, RULE_valueText = 41, RULE_skipToSemi = 42, 
-		RULE_parenGroup = 43, RULE_notEnd = 44;
+		RULE_identifier = 39, RULE_subtypeText = 40, RULE_returnText = 41, RULE_valueText = 42, 
+		RULE_skipToSemi = 43, RULE_parenGroup = 44, RULE_notEnd = 45;
 	public static readonly string[] ruleNames = {
 		"designFile", "designUnit", "contextItem", "selectedName", "libraryUnit", 
 		"entityDecl", "architectureDecl", "packageBodyDecl", "configurationDecl", 
@@ -91,8 +91,8 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		"interfacePackage", "packageItem", "typeDecl", "typeDefinition", "subtypeDecl", 
 		"constantDecl", "componentDecl", "subprogramDecl", "subprogramSpec", "subprogramHeader", 
 		"parameterPart", "subprogramInstDecl", "otherDecl", "typeMark", "designator", 
-		"identifierList", "identifier", "subtypeText", "valueText", "skipToSemi", 
-		"parenGroup", "notEnd"
+		"identifierList", "identifier", "subtypeText", "returnText", "valueText", 
+		"skipToSemi", "parenGroup", "notEnd"
 	};
 
 	private static readonly string[] _LiteralNames = {
@@ -199,21 +199,21 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 91;
+			State = 93;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			do {
 				{
 				{
-				State = 90;
+				State = 92;
 				designUnit();
 				}
 				}
-				State = 93;
+				State = 95;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			} while ( (((_la) & ~0x3f) == 0 && ((1L << _la) & 562952111390976L) != 0) || _la==PACKAGE || _la==USE );
-			State = 95;
+			State = 97;
 			Match(Eof);
 			}
 		}
@@ -253,23 +253,23 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 			int _alt;
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 100;
+			State = 102;
 			ErrorHandler.Sync(this);
 			_alt = Interpreter.AdaptivePredict(TokenStream,1,Context);
 			while ( _alt!=2 && _alt!=global::Antlr4.Runtime.Atn.ATN.INVALID_ALT_NUMBER ) {
 				if ( _alt==1 ) {
 					{
 					{
-					State = 97;
+					State = 99;
 					contextItem();
 					}
 					} 
 				}
-				State = 102;
+				State = 104;
 				ErrorHandler.Sync(this);
 				_alt = Interpreter.AdaptivePredict(TokenStream,1,Context);
 			}
-			State = 103;
+			State = 105;
 			libraryUnit();
 			}
 		}
@@ -315,71 +315,71 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		EnterRule(_localctx, 4, RULE_contextItem);
 		int _la;
 		try {
-			State = 131;
+			State = 133;
 			ErrorHandler.Sync(this);
 			switch (TokenStream.LA(1)) {
 			case LIBRARY:
 				EnterOuterAlt(_localctx, 1);
 				{
-				State = 105;
-				Match(LIBRARY);
-				State = 106;
-				identifierList();
 				State = 107;
+				Match(LIBRARY);
+				State = 108;
+				identifierList();
+				State = 109;
 				Match(SEMI);
 				}
 				break;
 			case USE:
 				EnterOuterAlt(_localctx, 2);
 				{
-				State = 109;
+				State = 111;
 				Match(USE);
-				State = 110;
+				State = 112;
 				selectedName();
-				State = 115;
+				State = 117;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 				while (_la==COMMA) {
 					{
 					{
-					State = 111;
+					State = 113;
 					Match(COMMA);
-					State = 112;
+					State = 114;
 					selectedName();
 					}
 					}
-					State = 117;
+					State = 119;
 					ErrorHandler.Sync(this);
 					_la = TokenStream.LA(1);
 				}
-				State = 118;
+				State = 120;
 				Match(SEMI);
 				}
 				break;
 			case CONTEXT:
 				EnterOuterAlt(_localctx, 3);
 				{
-				State = 120;
+				State = 122;
 				Match(CONTEXT);
-				State = 121;
+				State = 123;
 				selectedName();
-				State = 126;
+				State = 128;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 				while (_la==COMMA) {
 					{
 					{
-					State = 122;
+					State = 124;
 					Match(COMMA);
-					State = 123;
+					State = 125;
 					selectedName();
 					}
 					}
-					State = 128;
+					State = 130;
 					ErrorHandler.Sync(this);
 					_la = TokenStream.LA(1);
 				}
-				State = 129;
+				State = 131;
 				Match(SEMI);
 				}
 				break;
@@ -432,35 +432,35 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 133;
+			State = 135;
 			identifier();
-			State = 142;
+			State = 144;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while (_la==DOT) {
 				{
 				{
-				State = 134;
+				State = 136;
 				Match(DOT);
-				State = 138;
+				State = 140;
 				ErrorHandler.Sync(this);
 				switch (TokenStream.LA(1)) {
 				case IDENTIFIER:
 				case EXTENDED_IDENTIFIER:
 					{
-					State = 135;
+					State = 137;
 					identifier();
 					}
 					break;
 				case ALL:
 					{
-					State = 136;
+					State = 138;
 					Match(ALL);
 					}
 					break;
 				case STRING:
 					{
-					State = 137;
+					State = 139;
 					Match(STRING);
 					}
 					break;
@@ -469,7 +469,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 				}
 				}
 				}
-				State = 144;
+				State = 146;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
@@ -520,55 +520,55 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		LibraryUnitContext _localctx = new LibraryUnitContext(Context, State);
 		EnterRule(_localctx, 8, RULE_libraryUnit);
 		try {
-			State = 152;
+			State = 154;
 			ErrorHandler.Sync(this);
 			switch ( Interpreter.AdaptivePredict(TokenStream,7,Context) ) {
 			case 1:
 				EnterOuterAlt(_localctx, 1);
 				{
-				State = 145;
+				State = 147;
 				entityDecl();
 				}
 				break;
 			case 2:
 				EnterOuterAlt(_localctx, 2);
 				{
-				State = 146;
+				State = 148;
 				architectureDecl();
 				}
 				break;
 			case 3:
 				EnterOuterAlt(_localctx, 3);
 				{
-				State = 147;
+				State = 149;
 				packageDecl();
 				}
 				break;
 			case 4:
 				EnterOuterAlt(_localctx, 4);
 				{
-				State = 148;
+				State = 150;
 				packageInstDecl();
 				}
 				break;
 			case 5:
 				EnterOuterAlt(_localctx, 5);
 				{
-				State = 149;
+				State = 151;
 				packageBodyDecl();
 				}
 				break;
 			case 6:
 				EnterOuterAlt(_localctx, 6);
 				{
-				State = 150;
+				State = 152;
 				configurationDecl();
 				}
 				break;
 			case 7:
 				EnterOuterAlt(_localctx, 7);
 				{
-				State = 151;
+				State = 153;
 				contextDecl();
 				}
 				break;
@@ -613,33 +613,33 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 154;
-			Match(ENTITY);
-			State = 155;
-			identifier();
 			State = 156;
-			Match(IS);
+			Match(ENTITY);
+			State = 157;
+			identifier();
 			State = 158;
+			Match(IS);
+			State = 160;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==GENERIC) {
 				{
-				State = 157;
+				State = 159;
 				genericClause();
 				}
 			}
 
-			State = 161;
+			State = 163;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==PORT) {
 				{
-				State = 160;
+				State = 162;
 				portClause();
 				}
 			}
 
-			State = 163;
+			State = 165;
 			Match(BODY_BLOB);
 			}
 		}
@@ -679,17 +679,17 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 165;
-			Match(ARCHITECTURE);
-			State = 166;
-			identifier();
 			State = 167;
-			Match(OF);
+			Match(ARCHITECTURE);
 			State = 168;
-			entityRef();
+			identifier();
 			State = 169;
-			Match(IS);
+			Match(OF);
 			State = 170;
+			entityRef();
+			State = 171;
+			Match(IS);
+			State = 172;
 			Match(BODY_BLOB);
 			}
 		}
@@ -726,15 +726,15 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 172;
-			Match(PACKAGE);
-			State = 173;
-			Match(BODY);
 			State = 174;
-			identifier();
+			Match(PACKAGE);
 			State = 175;
-			Match(IS);
+			Match(BODY);
 			State = 176;
+			identifier();
+			State = 177;
+			Match(IS);
+			State = 178;
 			Match(BODY_BLOB);
 			}
 		}
@@ -774,17 +774,17 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 178;
-			Match(CONFIGURATION);
-			State = 179;
-			identifier();
 			State = 180;
-			Match(OF);
+			Match(CONFIGURATION);
 			State = 181;
-			entityRef();
+			identifier();
 			State = 182;
-			Match(IS);
+			Match(OF);
 			State = 183;
+			entityRef();
+			State = 184;
+			Match(IS);
+			State = 185;
 			Match(BODY_BLOB);
 			}
 		}
@@ -820,13 +820,13 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 185;
-			Match(CONTEXT);
-			State = 186;
-			identifier();
 			State = 187;
-			Match(IS);
+			Match(CONTEXT);
 			State = 188;
+			identifier();
+			State = 189;
+			Match(IS);
+			State = 190;
 			Match(BODY_BLOB);
 			}
 		}
@@ -866,17 +866,17 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 190;
-			Match(PACKAGE);
-			State = 191;
-			identifier();
 			State = 192;
-			Match(IS);
+			Match(PACKAGE);
 			State = 193;
-			Match(NEW);
+			identifier();
 			State = 194;
-			skipToSemi();
+			Match(IS);
 			State = 195;
+			Match(NEW);
+			State = 196;
+			skipToSemi();
+			State = 197;
 			Match(SEMI);
 			}
 		}
@@ -929,59 +929,59 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 197;
-			Match(PACKAGE);
-			State = 198;
-			identifier();
 			State = 199;
-			Match(IS);
+			Match(PACKAGE);
+			State = 200;
+			identifier();
 			State = 201;
+			Match(IS);
+			State = 203;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==GENERIC) {
 				{
-				State = 200;
+				State = 202;
 				packageHeader();
 				}
 			}
 
-			State = 206;
+			State = 208;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while ((((_la) & ~0x3f) == 0 && ((1L << _la) & 10050295832608L) != 0) || ((((_la - 67)) & ~0x3f) == 0 && ((1L << (_la - 67)) & 1685824995601L) != 0)) {
 				{
 				{
-				State = 203;
+				State = 205;
 				packageItem();
 				}
 				}
-				State = 208;
+				State = 210;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
-			State = 209;
-			Match(END);
 			State = 211;
+			Match(END);
+			State = 213;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==PACKAGE) {
 				{
-				State = 210;
+				State = 212;
 				Match(PACKAGE);
 				}
 			}
 
-			State = 214;
+			State = 216;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==IDENTIFIER || _la==EXTENDED_IDENTIFIER) {
 				{
-				State = 213;
+				State = 215;
 				identifier();
 				}
 			}
 
-			State = 216;
+			State = 218;
 			Match(SEMI);
 			}
 		}
@@ -1021,20 +1021,20 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 218;
+			State = 220;
 			genericClause();
-			State = 224;
+			State = 226;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==GENERIC) {
 				{
-				State = 219;
-				Match(GENERIC);
-				State = 220;
-				Match(MAP);
 				State = 221;
-				parenGroup();
+				Match(GENERIC);
 				State = 222;
+				Match(MAP);
+				State = 223;
+				parenGroup();
+				State = 224;
 				Match(SEMI);
 				}
 			}
@@ -1078,21 +1078,21 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 226;
+			State = 228;
 			identifier();
-			State = 231;
+			State = 233;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while (_la==DOT) {
 				{
 				{
-				State = 227;
+				State = 229;
 				Match(DOT);
-				State = 228;
+				State = 230;
 				identifier();
 				}
 				}
-				State = 233;
+				State = 235;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
@@ -1131,15 +1131,15 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 234;
-			Match(GENERIC);
-			State = 235;
-			Match(LPAREN);
 			State = 236;
-			interfaceList();
+			Match(GENERIC);
 			State = 237;
-			Match(RPAREN);
+			Match(LPAREN);
 			State = 238;
+			interfaceList();
+			State = 239;
+			Match(RPAREN);
+			State = 240;
 			Match(SEMI);
 			}
 		}
@@ -1176,15 +1176,15 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 240;
-			Match(PORT);
-			State = 241;
-			Match(LPAREN);
 			State = 242;
-			interfaceList();
+			Match(PORT);
 			State = 243;
-			Match(RPAREN);
+			Match(LPAREN);
 			State = 244;
+			interfaceList();
+			State = 245;
+			Match(RPAREN);
+			State = 246;
 			Match(SEMI);
 			}
 		}
@@ -1225,21 +1225,21 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 246;
+			State = 248;
 			interfaceElement();
-			State = 251;
+			State = 253;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while (_la==SEMI) {
 				{
 				{
-				State = 247;
+				State = 249;
 				Match(SEMI);
-				State = 248;
+				State = 250;
 				interfaceElement();
 				}
 				}
-				State = 253;
+				State = 255;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
@@ -1281,7 +1281,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		InterfaceElementContext _localctx = new InterfaceElementContext(Context, State);
 		EnterRule(_localctx, 34, RULE_interfaceElement);
 		try {
-			State = 258;
+			State = 260;
 			ErrorHandler.Sync(this);
 			switch (TokenStream.LA(1)) {
 			case CONSTANT:
@@ -1292,14 +1292,14 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 			case EXTENDED_IDENTIFIER:
 				EnterOuterAlt(_localctx, 1);
 				{
-				State = 254;
+				State = 256;
 				interfaceObject();
 				}
 				break;
 			case TYPE:
 				EnterOuterAlt(_localctx, 2);
 				{
-				State = 255;
+				State = 257;
 				interfaceType();
 				}
 				break;
@@ -1309,14 +1309,14 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 			case PURE:
 				EnterOuterAlt(_localctx, 3);
 				{
-				State = 256;
+				State = 258;
 				interfaceSubprogram();
 				}
 				break;
 			case PACKAGE:
 				EnterOuterAlt(_localctx, 4);
 				{
-				State = 257;
+				State = 259;
 				interfacePackage();
 				}
 				break;
@@ -1369,50 +1369,50 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 261;
+			State = 263;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==CONSTANT || _la==FILE || _la==SIGNAL || _la==VARIABLE) {
 				{
-				State = 260;
+				State = 262;
 				objectClass();
 				}
 			}
 
-			State = 263;
+			State = 265;
 			identifierList();
-			State = 264;
-			Match(COLON);
 			State = 266;
+			Match(COLON);
+			State = 268;
 			ErrorHandler.Sync(this);
 			switch ( Interpreter.AdaptivePredict(TokenStream,19,Context) ) {
 			case 1:
 				{
-				State = 265;
+				State = 267;
 				modeKeyword();
 				}
 				break;
 			}
-			State = 268;
-			subtypeText();
 			State = 270;
+			subtypeText();
+			State = 272;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==BUS) {
 				{
-				State = 269;
+				State = 271;
 				Match(BUS);
 				}
 			}
 
-			State = 274;
+			State = 276;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==VAR_ASSIGN) {
 				{
-				State = 272;
+				State = 274;
 				Match(VAR_ASSIGN);
-				State = 273;
+				State = 275;
 				valueText();
 				}
 			}
@@ -1450,7 +1450,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 276;
+			State = 278;
 			_la = TokenStream.LA(1);
 			if ( !(_la==CONSTANT || _la==FILE || _la==SIGNAL || _la==VARIABLE) ) {
 			ErrorHandler.RecoverInline(this);
@@ -1493,7 +1493,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 278;
+			State = 280;
 			_la = TokenStream.LA(1);
 			if ( !(((((_la - 17)) & ~0x3f) == 0 && ((1L << (_la - 17)) & 562959214444545L) != 0)) ) {
 			ErrorHandler.RecoverInline(this);
@@ -1534,9 +1534,9 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 280;
+			State = 282;
 			Match(TYPE);
-			State = 281;
+			State = 283;
 			identifier();
 			}
 		}
@@ -1576,34 +1576,34 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 283;
+			State = 285;
 			subprogramSpec();
-			State = 290;
+			State = 292;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==IS) {
 				{
-				State = 284;
+				State = 286;
 				Match(IS);
-				State = 288;
+				State = 290;
 				ErrorHandler.Sync(this);
 				switch (TokenStream.LA(1)) {
 				case BOX:
 					{
-					State = 285;
+					State = 287;
 					Match(BOX);
 					}
 					break;
 				case IDENTIFIER:
 				case EXTENDED_IDENTIFIER:
 					{
-					State = 286;
+					State = 288;
 					typeMark();
 					}
 					break;
 				case STRING:
 					{
-					State = 287;
+					State = 289;
 					Match(STRING);
 					}
 					break;
@@ -1655,21 +1655,21 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 292;
-			Match(PACKAGE);
-			State = 293;
-			identifier();
 			State = 294;
-			Match(IS);
+			Match(PACKAGE);
 			State = 295;
-			Match(NEW);
+			identifier();
 			State = 296;
-			typeMark();
+			Match(IS);
 			State = 297;
-			Match(GENERIC);
+			Match(NEW);
 			State = 298;
-			Match(MAP);
+			typeMark();
 			State = 299;
+			Match(GENERIC);
+			State = 300;
+			Match(MAP);
+			State = 301;
 			parenGroup();
 			}
 		}
@@ -1724,69 +1724,69 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		PackageItemContext _localctx = new PackageItemContext(Context, State);
 		EnterRule(_localctx, 48, RULE_packageItem);
 		try {
-			State = 310;
+			State = 312;
 			ErrorHandler.Sync(this);
 			switch ( Interpreter.AdaptivePredict(TokenStream,24,Context) ) {
 			case 1:
 				EnterOuterAlt(_localctx, 1);
 				{
-				State = 301;
+				State = 303;
 				typeDecl();
 				}
 				break;
 			case 2:
 				EnterOuterAlt(_localctx, 2);
 				{
-				State = 302;
+				State = 304;
 				subtypeDecl();
 				}
 				break;
 			case 3:
 				EnterOuterAlt(_localctx, 3);
 				{
-				State = 303;
+				State = 305;
 				constantDecl();
 				}
 				break;
 			case 4:
 				EnterOuterAlt(_localctx, 4);
 				{
-				State = 304;
+				State = 306;
 				componentDecl();
 				}
 				break;
 			case 5:
 				EnterOuterAlt(_localctx, 5);
 				{
-				State = 305;
+				State = 307;
 				subprogramDecl();
 				}
 				break;
 			case 6:
 				EnterOuterAlt(_localctx, 6);
 				{
-				State = 306;
+				State = 308;
 				subprogramInstDecl();
 				}
 				break;
 			case 7:
 				EnterOuterAlt(_localctx, 7);
 				{
-				State = 307;
+				State = 309;
 				packageDecl();
 				}
 				break;
 			case 8:
 				EnterOuterAlt(_localctx, 8);
 				{
-				State = 308;
+				State = 310;
 				packageInstDecl();
 				}
 				break;
 			case 9:
 				EnterOuterAlt(_localctx, 9);
 				{
-				State = 309;
+				State = 311;
 				otherDecl();
 				}
 				break;
@@ -1828,23 +1828,23 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 312;
+			State = 314;
 			Match(TYPE);
-			State = 313;
+			State = 315;
 			identifier();
-			State = 316;
+			State = 318;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==IS) {
 				{
-				State = 314;
+				State = 316;
 				Match(IS);
-				State = 315;
+				State = 317;
 				typeDefinition();
 				}
 			}
 
-			State = 318;
+			State = 320;
 			Match(SEMI);
 			}
 		}
@@ -1925,42 +1925,42 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 358;
+			State = 360;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			do {
 				{
-				State = 358;
+				State = 360;
 				ErrorHandler.Sync(this);
 				switch (TokenStream.LA(1)) {
 				case RECORD:
 					{
-					State = 320;
+					State = 322;
 					Match(RECORD);
-					State = 324;
+					State = 326;
 					ErrorHandler.Sync(this);
 					_la = TokenStream.LA(1);
 					while ((((_la) & ~0x3f) == 0 && ((1L << _la) & -1073741828L) != 0) || ((((_la - 64)) & ~0x3f) == 0 && ((1L << (_la - 64)) & -1L) != 0) || ((((_la - 128)) & ~0x3f) == 0 && ((1L << (_la - 128)) & 17592186044415L) != 0)) {
 						{
 						{
-						State = 321;
+						State = 323;
 						notEnd();
 						}
 						}
-						State = 326;
+						State = 328;
 						ErrorHandler.Sync(this);
 						_la = TokenStream.LA(1);
 					}
-					State = 327;
+					State = 329;
 					Match(END);
-					State = 328;
-					Match(RECORD);
 					State = 330;
+					Match(RECORD);
+					State = 332;
 					ErrorHandler.Sync(this);
 					switch ( Interpreter.AdaptivePredict(TokenStream,27,Context) ) {
 					case 1:
 						{
-						State = 329;
+						State = 331;
 						identifier();
 						}
 						break;
@@ -1969,32 +1969,32 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 					break;
 				case UNITS:
 					{
-					State = 332;
+					State = 334;
 					Match(UNITS);
-					State = 336;
+					State = 338;
 					ErrorHandler.Sync(this);
 					_la = TokenStream.LA(1);
 					while ((((_la) & ~0x3f) == 0 && ((1L << _la) & -1073741828L) != 0) || ((((_la - 64)) & ~0x3f) == 0 && ((1L << (_la - 64)) & -1L) != 0) || ((((_la - 128)) & ~0x3f) == 0 && ((1L << (_la - 128)) & 17592186044415L) != 0)) {
 						{
 						{
-						State = 333;
+						State = 335;
 						notEnd();
 						}
 						}
-						State = 338;
+						State = 340;
 						ErrorHandler.Sync(this);
 						_la = TokenStream.LA(1);
 					}
-					State = 339;
+					State = 341;
 					Match(END);
-					State = 340;
-					Match(UNITS);
 					State = 342;
+					Match(UNITS);
+					State = 344;
 					ErrorHandler.Sync(this);
 					switch ( Interpreter.AdaptivePredict(TokenStream,29,Context) ) {
 					case 1:
 						{
-						State = 341;
+						State = 343;
 						identifier();
 						}
 						break;
@@ -2003,32 +2003,32 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 					break;
 				case PROTECTED:
 					{
-					State = 344;
+					State = 346;
 					Match(PROTECTED);
-					State = 348;
+					State = 350;
 					ErrorHandler.Sync(this);
 					_la = TokenStream.LA(1);
 					while ((((_la) & ~0x3f) == 0 && ((1L << _la) & -1073741828L) != 0) || ((((_la - 64)) & ~0x3f) == 0 && ((1L << (_la - 64)) & -1L) != 0) || ((((_la - 128)) & ~0x3f) == 0 && ((1L << (_la - 128)) & 17592186044415L) != 0)) {
 						{
 						{
-						State = 345;
+						State = 347;
 						notEnd();
 						}
 						}
-						State = 350;
+						State = 352;
 						ErrorHandler.Sync(this);
 						_la = TokenStream.LA(1);
 					}
-					State = 351;
+					State = 353;
 					Match(END);
-					State = 352;
-					Match(PROTECTED);
 					State = 354;
+					Match(PROTECTED);
+					State = 356;
 					ErrorHandler.Sync(this);
 					switch ( Interpreter.AdaptivePredict(TokenStream,31,Context) ) {
 					case 1:
 						{
-						State = 353;
+						State = 355;
 						identifier();
 						}
 						break;
@@ -2037,7 +2037,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 					break;
 				case LPAREN:
 					{
-					State = 356;
+					State = 358;
 					parenGroup();
 					}
 					break;
@@ -2205,7 +2205,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 				case WS:
 				case ERROR_CHAR:
 					{
-					State = 357;
+					State = 359;
 					_la = TokenStream.LA(1);
 					if ( _la <= 0 || (_la==BODY_BLOB || _la==END || ((((_la - 74)) & ~0x3f) == 0 && ((1L << (_la - 74)) & 6917529028714823689L) != 0) || _la==SEMI) ) {
 					ErrorHandler.RecoverInline(this);
@@ -2220,7 +2220,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 					throw new NoViableAltException(this);
 				}
 				}
-				State = 360;
+				State = 362;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			} while ( (((_la) & ~0x3f) == 0 && ((1L << _la) & -1073741828L) != 0) || ((((_la - 64)) & ~0x3f) == 0 && ((1L << (_la - 64)) & -1L) != 0) || ((((_la - 128)) & ~0x3f) == 0 && ((1L << (_la - 128)) & 17592185978623L) != 0) );
@@ -2261,15 +2261,15 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 362;
-			Match(SUBTYPE);
-			State = 363;
-			identifier();
 			State = 364;
-			Match(IS);
+			Match(SUBTYPE);
 			State = 365;
-			subtypeText();
+			identifier();
 			State = 366;
+			Match(IS);
+			State = 367;
+			subtypeText();
+			State = 368;
 			Match(SEMI);
 			}
 		}
@@ -2313,27 +2313,27 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 368;
-			Match(CONSTANT);
-			State = 369;
-			identifierList();
 			State = 370;
-			Match(COLON);
+			Match(CONSTANT);
 			State = 371;
+			identifierList();
+			State = 372;
+			Match(COLON);
+			State = 373;
 			subtypeText();
-			State = 374;
+			State = 376;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==VAR_ASSIGN) {
 				{
-				State = 372;
+				State = 374;
 				Match(VAR_ASSIGN);
-				State = 373;
+				State = 375;
 				valueText();
 				}
 			}
 
-			State = 376;
+			State = 378;
 			Match(SEMI);
 			}
 		}
@@ -2383,55 +2383,55 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 378;
+			State = 380;
 			Match(COMPONENT);
-			State = 379;
-			identifier();
 			State = 381;
+			identifier();
+			State = 383;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==IS) {
 				{
-				State = 380;
+				State = 382;
 				Match(IS);
 				}
 			}
 
-			State = 384;
+			State = 386;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==GENERIC) {
 				{
-				State = 383;
+				State = 385;
 				genericClause();
 				}
 			}
 
-			State = 387;
+			State = 389;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==PORT) {
 				{
-				State = 386;
+				State = 388;
 				portClause();
 				}
 			}
 
-			State = 389;
+			State = 391;
 			Match(END);
-			State = 390;
-			Match(COMPONENT);
 			State = 392;
+			Match(COMPONENT);
+			State = 394;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==IDENTIFIER || _la==EXTENDED_IDENTIFIER) {
 				{
-				State = 391;
+				State = 393;
 				identifier();
 				}
 			}
 
-			State = 394;
+			State = 396;
 			Match(SEMI);
 			}
 		}
@@ -2465,9 +2465,9 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 396;
+			State = 398;
 			subprogramSpec();
-			State = 397;
+			State = 399;
 			Match(SEMI);
 			}
 		}
@@ -2488,8 +2488,8 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 			return GetRuleContext<DesignatorContext>(0);
 		}
 		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode RETURN() { return GetToken(VhdlDeclParser.RETURN, 0); }
-		[System.Diagnostics.DebuggerNonUserCode] public TypeMarkContext typeMark() {
-			return GetRuleContext<TypeMarkContext>(0);
+		[System.Diagnostics.DebuggerNonUserCode] public ReturnTextContext returnText() {
+			return GetRuleContext<ReturnTextContext>(0);
 		}
 		[System.Diagnostics.DebuggerNonUserCode] public SubprogramHeaderContext subprogramHeader() {
 			return GetRuleContext<SubprogramHeaderContext>(0);
@@ -2513,7 +2513,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		EnterRule(_localctx, 62, RULE_subprogramSpec);
 		int _la;
 		try {
-			State = 421;
+			State = 423;
 			ErrorHandler.Sync(this);
 			switch (TokenStream.LA(1)) {
 			case FUNCTION:
@@ -2521,12 +2521,12 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 			case PURE:
 				EnterOuterAlt(_localctx, 1);
 				{
-				State = 400;
+				State = 402;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 				if (_la==IMPURE || _la==PURE) {
 					{
-					State = 399;
+					State = 401;
 					_la = TokenStream.LA(1);
 					if ( !(_la==IMPURE || _la==PURE) ) {
 					ErrorHandler.RecoverInline(this);
@@ -2538,59 +2538,59 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 					}
 				}
 
-				State = 402;
+				State = 404;
 				Match(FUNCTION);
-				State = 403;
-				designator();
 				State = 405;
+				designator();
+				State = 407;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 				if (_la==GENERIC) {
 					{
-					State = 404;
+					State = 406;
 					subprogramHeader();
 					}
 				}
 
-				State = 408;
+				State = 410;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 				if (_la==PARAMETER || _la==LPAREN) {
 					{
-					State = 407;
+					State = 409;
 					parameterPart();
 					}
 				}
 
-				State = 410;
+				State = 412;
 				Match(RETURN);
-				State = 411;
-				typeMark();
+				State = 413;
+				returnText();
 				}
 				break;
 			case PROCEDURE:
 				EnterOuterAlt(_localctx, 2);
 				{
-				State = 413;
+				State = 415;
 				Match(PROCEDURE);
-				State = 414;
-				designator();
 				State = 416;
+				designator();
+				State = 418;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 				if (_la==GENERIC) {
 					{
-					State = 415;
+					State = 417;
 					subprogramHeader();
 					}
 				}
 
-				State = 419;
+				State = 421;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 				if (_la==PARAMETER || _la==LPAREN) {
 					{
-					State = 418;
+					State = 420;
 					parameterPart();
 					}
 				}
@@ -2641,24 +2641,24 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 423;
-			Match(GENERIC);
-			State = 424;
-			Match(LPAREN);
 			State = 425;
-			interfaceList();
+			Match(GENERIC);
 			State = 426;
+			Match(LPAREN);
+			State = 427;
+			interfaceList();
+			State = 428;
 			Match(RPAREN);
-			State = 430;
+			State = 432;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==GENERIC) {
 				{
-				State = 427;
-				Match(GENERIC);
-				State = 428;
-				Match(MAP);
 				State = 429;
+				Match(GENERIC);
+				State = 430;
+				Match(MAP);
+				State = 431;
 				parenGroup();
 				}
 			}
@@ -2698,21 +2698,21 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 433;
+			State = 435;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==PARAMETER) {
 				{
-				State = 432;
+				State = 434;
 				Match(PARAMETER);
 				}
 			}
 
-			State = 435;
-			Match(LPAREN);
-			State = 436;
-			interfaceList();
 			State = 437;
+			Match(LPAREN);
+			State = 438;
+			interfaceList();
+			State = 439;
 			Match(RPAREN);
 			}
 		}
@@ -2754,7 +2754,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 439;
+			State = 441;
 			_la = TokenStream.LA(1);
 			if ( !(_la==FUNCTION || _la==PROCEDURE) ) {
 			ErrorHandler.RecoverInline(this);
@@ -2763,15 +2763,15 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 				ErrorHandler.ReportMatch(this);
 			    Consume();
 			}
-			State = 440;
-			designator();
-			State = 441;
-			Match(IS);
 			State = 442;
-			Match(NEW);
+			designator();
 			State = 443;
-			skipToSemi();
+			Match(IS);
 			State = 444;
+			Match(NEW);
+			State = 445;
+			skipToSemi();
+			State = 446;
 			Match(SEMI);
 			}
 		}
@@ -2815,7 +2815,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 446;
+			State = 448;
 			_la = TokenStream.LA(1);
 			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 1116758614048L) != 0) || ((((_la - 91)) & ~0x3f) == 0 && ((1L << (_la - 91)) & 98307L) != 0)) ) {
 			ErrorHandler.RecoverInline(this);
@@ -2824,9 +2824,9 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 				ErrorHandler.ReportMatch(this);
 			    Consume();
 			}
-			State = 447;
+			State = 449;
 			skipToSemi();
-			State = 448;
+			State = 450;
 			Match(SEMI);
 			}
 		}
@@ -2867,21 +2867,21 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 450;
+			State = 452;
 			identifier();
-			State = 455;
+			State = 457;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while (_la==DOT) {
 				{
 				{
-				State = 451;
+				State = 453;
 				Match(DOT);
-				State = 452;
+				State = 454;
 				identifier();
 				}
 				}
-				State = 457;
+				State = 459;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
@@ -2915,21 +2915,21 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		DesignatorContext _localctx = new DesignatorContext(Context, State);
 		EnterRule(_localctx, 74, RULE_designator);
 		try {
-			State = 460;
+			State = 462;
 			ErrorHandler.Sync(this);
 			switch (TokenStream.LA(1)) {
 			case IDENTIFIER:
 			case EXTENDED_IDENTIFIER:
 				EnterOuterAlt(_localctx, 1);
 				{
-				State = 458;
+				State = 460;
 				identifier();
 				}
 				break;
 			case STRING:
 				EnterOuterAlt(_localctx, 2);
 				{
-				State = 459;
+				State = 461;
 				Match(STRING);
 				}
 				break;
@@ -2974,21 +2974,21 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 462;
+			State = 464;
 			identifier();
-			State = 467;
+			State = 469;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while (_la==COMMA) {
 				{
 				{
-				State = 463;
+				State = 465;
 				Match(COMMA);
-				State = 464;
+				State = 466;
 				identifier();
 				}
 				}
-				State = 469;
+				State = 471;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
@@ -3023,7 +3023,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 470;
+			State = 472;
 			_la = TokenStream.LA(1);
 			if ( !(_la==IDENTIFIER || _la==EXTENDED_IDENTIFIER) ) {
 			ErrorHandler.RecoverInline(this);
@@ -3091,17 +3091,17 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 474;
+			State = 476;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			do {
 				{
-				State = 474;
+				State = 476;
 				ErrorHandler.Sync(this);
 				switch (TokenStream.LA(1)) {
 				case LPAREN:
 					{
-					State = 472;
+					State = 474;
 					parenGroup();
 					}
 					break;
@@ -3271,7 +3271,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 				case WS:
 				case ERROR_CHAR:
 					{
-					State = 473;
+					State = 475;
 					_la = TokenStream.LA(1);
 					if ( _la <= 0 || (_la==BODY_BLOB || _la==BUS || ((((_la - 119)) & ~0x3f) == 0 && ((1L << (_la - 119)) & 33751041L) != 0)) ) {
 					ErrorHandler.RecoverInline(this);
@@ -3286,10 +3286,334 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 					throw new NoViableAltException(this);
 				}
 				}
-				State = 476;
+				State = 478;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			} while ( (((_la) & ~0x3f) == 0 && ((1L << _la) & -262148L) != 0) || ((((_la - 64)) & ~0x3f) == 0 && ((1L << (_la - 64)) & -36028797018963969L) != 0) || ((((_la - 128)) & ~0x3f) == 0 && ((1L << (_la - 128)) & 17592185978623L) != 0) );
+			}
+		}
+		catch (RecognitionException re) {
+			_localctx.exception = re;
+			ErrorHandler.ReportError(this, re);
+			ErrorHandler.Recover(this, re);
+		}
+		finally {
+			ExitRule();
+		}
+		return _localctx;
+	}
+
+	public partial class ReturnTextContext : ParserRuleContext {
+		[System.Diagnostics.DebuggerNonUserCode] public ParenGroupContext[] parenGroup() {
+			return GetRuleContexts<ParenGroupContext>();
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ParenGroupContext parenGroup(int i) {
+			return GetRuleContext<ParenGroupContext>(i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] SEMI() { return GetTokens(VhdlDeclParser.SEMI); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode SEMI(int i) {
+			return GetToken(VhdlDeclParser.SEMI, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] LPAREN() { return GetTokens(VhdlDeclParser.LPAREN); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode LPAREN(int i) {
+			return GetToken(VhdlDeclParser.LPAREN, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] RPAREN() { return GetTokens(VhdlDeclParser.RPAREN); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode RPAREN(int i) {
+			return GetToken(VhdlDeclParser.RPAREN, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] IS() { return GetTokens(VhdlDeclParser.IS); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode IS(int i) {
+			return GetToken(VhdlDeclParser.IS, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] BODY_BLOB() { return GetTokens(VhdlDeclParser.BODY_BLOB); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode BODY_BLOB(int i) {
+			return GetToken(VhdlDeclParser.BODY_BLOB, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] VAR_ASSIGN() { return GetTokens(VhdlDeclParser.VAR_ASSIGN); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode VAR_ASSIGN(int i) {
+			return GetToken(VhdlDeclParser.VAR_ASSIGN, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] COLON() { return GetTokens(VhdlDeclParser.COLON); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode COLON(int i) {
+			return GetToken(VhdlDeclParser.COLON, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] BEGIN() { return GetTokens(VhdlDeclParser.BEGIN); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode BEGIN(int i) {
+			return GetToken(VhdlDeclParser.BEGIN, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] END() { return GetTokens(VhdlDeclParser.END); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode END(int i) {
+			return GetToken(VhdlDeclParser.END, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] FUNCTION() { return GetTokens(VhdlDeclParser.FUNCTION); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode FUNCTION(int i) {
+			return GetToken(VhdlDeclParser.FUNCTION, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] PROCEDURE() { return GetTokens(VhdlDeclParser.PROCEDURE); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode PROCEDURE(int i) {
+			return GetToken(VhdlDeclParser.PROCEDURE, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] PURE() { return GetTokens(VhdlDeclParser.PURE); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode PURE(int i) {
+			return GetToken(VhdlDeclParser.PURE, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] IMPURE() { return GetTokens(VhdlDeclParser.IMPURE); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode IMPURE(int i) {
+			return GetToken(VhdlDeclParser.IMPURE, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] TYPE() { return GetTokens(VhdlDeclParser.TYPE); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode TYPE(int i) {
+			return GetToken(VhdlDeclParser.TYPE, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] CONSTANT() { return GetTokens(VhdlDeclParser.CONSTANT); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode CONSTANT(int i) {
+			return GetToken(VhdlDeclParser.CONSTANT, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] SIGNAL() { return GetTokens(VhdlDeclParser.SIGNAL); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode SIGNAL(int i) {
+			return GetToken(VhdlDeclParser.SIGNAL, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] VARIABLE() { return GetTokens(VhdlDeclParser.VARIABLE); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode VARIABLE(int i) {
+			return GetToken(VhdlDeclParser.VARIABLE, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] SHARED() { return GetTokens(VhdlDeclParser.SHARED); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode SHARED(int i) {
+			return GetToken(VhdlDeclParser.SHARED, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] FILE() { return GetTokens(VhdlDeclParser.FILE); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode FILE(int i) {
+			return GetToken(VhdlDeclParser.FILE, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] ALIAS() { return GetTokens(VhdlDeclParser.ALIAS); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode ALIAS(int i) {
+			return GetToken(VhdlDeclParser.ALIAS, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] ATTRIBUTE() { return GetTokens(VhdlDeclParser.ATTRIBUTE); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode ATTRIBUTE(int i) {
+			return GetToken(VhdlDeclParser.ATTRIBUTE, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] COMPONENT() { return GetTokens(VhdlDeclParser.COMPONENT); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode COMPONENT(int i) {
+			return GetToken(VhdlDeclParser.COMPONENT, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] PACKAGE() { return GetTokens(VhdlDeclParser.PACKAGE); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode PACKAGE(int i) {
+			return GetToken(VhdlDeclParser.PACKAGE, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] DISCONNECT() { return GetTokens(VhdlDeclParser.DISCONNECT); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode DISCONNECT(int i) {
+			return GetToken(VhdlDeclParser.DISCONNECT, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] USE() { return GetTokens(VhdlDeclParser.USE); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode USE(int i) {
+			return GetToken(VhdlDeclParser.USE, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] GROUP() { return GetTokens(VhdlDeclParser.GROUP); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode GROUP(int i) {
+			return GetToken(VhdlDeclParser.GROUP, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] GENERIC() { return GetTokens(VhdlDeclParser.GENERIC); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode GENERIC(int i) {
+			return GetToken(VhdlDeclParser.GENERIC, i);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] PORT() { return GetTokens(VhdlDeclParser.PORT); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode PORT(int i) {
+			return GetToken(VhdlDeclParser.PORT, i);
+		}
+		public ReturnTextContext(ParserRuleContext parent, int invokingState)
+			: base(parent, invokingState)
+		{
+		}
+		public override int RuleIndex { get { return RULE_returnText; } }
+	}
+
+	[RuleVersion(0)]
+	public ReturnTextContext returnText() {
+		ReturnTextContext _localctx = new ReturnTextContext(Context, State);
+		EnterRule(_localctx, 82, RULE_returnText);
+		int _la;
+		try {
+			EnterOuterAlt(_localctx, 1);
+			{
+			State = 482;
+			ErrorHandler.Sync(this);
+			_la = TokenStream.LA(1);
+			do {
+				{
+				State = 482;
+				ErrorHandler.Sync(this);
+				switch (TokenStream.LA(1)) {
+				case LPAREN:
+					{
+					State = 480;
+					parenGroup();
+					}
+					break;
+				case ABS:
+				case ACCESS:
+				case AFTER:
+				case ALL:
+				case AND:
+				case ARCHITECTURE:
+				case ARRAY:
+				case ASSERT:
+				case ASSUME:
+				case ASSUME_GUARANTEE:
+				case BLOCK:
+				case BODY:
+				case BUFFER:
+				case BUS:
+				case CASE:
+				case CONFIGURATION:
+				case CONTEXT:
+				case COVER:
+				case DEFAULT:
+				case DOWNTO:
+				case ELSE:
+				case ELSIF:
+				case ENTITY:
+				case EXIT:
+				case FAIRNESS:
+				case FOR:
+				case FORCE:
+				case GENERATE:
+				case GUARDED:
+				case IF:
+				case IN:
+				case INERTIAL:
+				case INOUT:
+				case LABEL:
+				case LIBRARY:
+				case LINKAGE:
+				case LITERAL:
+				case LOOP:
+				case MAP:
+				case MOD:
+				case NAND:
+				case NEW:
+				case NEXT:
+				case NOR:
+				case NOT:
+				case NULL_:
+				case OF:
+				case ON:
+				case OPEN:
+				case OR:
+				case OTHERS:
+				case OUT:
+				case PARAMETER:
+				case POSTPONED:
+				case PROCESS:
+				case PROPERTY:
+				case PROTECTED:
+				case RANGE:
+				case RECORD:
+				case REGISTER:
+				case REJECT:
+				case RELEASE:
+				case REM:
+				case REPORT:
+				case RESTRICT:
+				case RESTRICT_GUARANTEE:
+				case RETURN:
+				case ROL:
+				case ROR:
+				case SELECT:
+				case SEQUENCE:
+				case SEVERITY:
+				case SLA:
+				case SLL:
+				case SRA:
+				case SRL:
+				case STRONG:
+				case SUBTYPE:
+				case THEN:
+				case TO:
+				case TRANSPORT:
+				case UNAFFECTED:
+				case UNITS:
+				case UNTIL:
+				case VMODE:
+				case VPROP:
+				case VUNIT:
+				case WAIT:
+				case WHEN:
+				case WHILE:
+				case WITH:
+				case XNOR:
+				case XOR:
+				case ARROW:
+				case EXPONENT_OP:
+				case NEQ:
+				case GE:
+				case LE:
+				case BOX:
+				case DOUBLE_LT:
+				case DOUBLE_GT:
+				case COND_OP:
+				case MATCH_EQ:
+				case MATCH_NEQ:
+				case MATCH_LT:
+				case MATCH_LE:
+				case MATCH_GT:
+				case MATCH_GE:
+				case AMP:
+				case TICK:
+				case STAR:
+				case PLUS:
+				case COMMA:
+				case MINUS:
+				case DOT:
+				case SLASH:
+				case LT:
+				case EQ:
+				case GT:
+				case BAR:
+				case LBRACKET:
+				case RBRACKET:
+				case LBRACE:
+				case RBRACE:
+				case AT:
+				case CARET:
+				case HASH:
+				case QUESTION:
+				case INTEGER:
+				case REAL:
+				case BASED_INTEGER:
+				case BASED_REAL:
+				case BIT_STRING:
+				case STRING:
+				case CHARACTER:
+				case IDENTIFIER:
+				case EXTENDED_IDENTIFIER:
+				case LINE_COMMENT:
+				case BLOCK_COMMENT:
+				case UNTERMINATED_COMMENT:
+				case TOOL_DIRECTIVE:
+				case WS:
+				case ERROR_CHAR:
+					{
+					State = 481;
+					_la = TokenStream.LA(1);
+					if ( _la <= 0 || ((((_la) & ~0x3f) == 0 && ((1L << _la) & 151338613760034L) != 0) || ((((_la - 67)) & ~0x3f) == 0 && ((1L << (_la - 67)) & 4505283304882453L) != 0) || ((((_la - 135)) & ~0x3f) == 0 && ((1L << (_la - 135)) & 771L) != 0)) ) {
+					ErrorHandler.RecoverInline(this);
+					}
+					else {
+						ErrorHandler.ReportMatch(this);
+					    Consume();
+					}
+					}
+					break;
+				default:
+					throw new NoViableAltException(this);
+				}
+				}
+				State = 484;
+				ErrorHandler.Sync(this);
+				_la = TokenStream.LA(1);
+			} while ( (((_la) & ~0x3f) == 0 && ((1L << _la) & -151338613760036L) != 0) || ((((_la - 64)) & ~0x3f) == 0 && ((1L << (_la - 64)) & -36042266439059625L) != 0) || ((((_la - 128)) & ~0x3f) == 0 && ((1L << (_la - 128)) & 17592185945855L) != 0) );
 			}
 		}
 		catch (RecognitionException re) {
@@ -3336,22 +3660,22 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 	[RuleVersion(0)]
 	public ValueTextContext valueText() {
 		ValueTextContext _localctx = new ValueTextContext(Context, State);
-		EnterRule(_localctx, 82, RULE_valueText);
+		EnterRule(_localctx, 84, RULE_valueText);
 		int _la;
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 480;
+			State = 488;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			do {
 				{
-				State = 480;
+				State = 488;
 				ErrorHandler.Sync(this);
 				switch (TokenStream.LA(1)) {
 				case LPAREN:
 					{
-					State = 478;
+					State = 486;
 					parenGroup();
 					}
 					break;
@@ -3523,7 +3847,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 				case WS:
 				case ERROR_CHAR:
 					{
-					State = 479;
+					State = 487;
 					_la = TokenStream.LA(1);
 					if ( _la <= 0 || (_la==BODY_BLOB || ((((_la - 135)) & ~0x3f) == 0 && ((1L << (_la - 135)) & 515L) != 0)) ) {
 					ErrorHandler.RecoverInline(this);
@@ -3538,7 +3862,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 					throw new NoViableAltException(this);
 				}
 				}
-				State = 482;
+				State = 490;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			} while ( (((_la) & ~0x3f) == 0 && ((1L << _la) & -4L) != 0) || ((((_la - 64)) & ~0x3f) == 0 && ((1L << (_la - 64)) & -1L) != 0) || ((((_la - 128)) & ~0x3f) == 0 && ((1L << (_la - 128)) & 17592185978623L) != 0) );
@@ -3588,22 +3912,22 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 	[RuleVersion(0)]
 	public SkipToSemiContext skipToSemi() {
 		SkipToSemiContext _localctx = new SkipToSemiContext(Context, State);
-		EnterRule(_localctx, 84, RULE_skipToSemi);
+		EnterRule(_localctx, 86, RULE_skipToSemi);
 		int _la;
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 488;
+			State = 496;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while ((((_la) & ~0x3f) == 0 && ((1L << _la) & -4L) != 0) || ((((_la - 64)) & ~0x3f) == 0 && ((1L << (_la - 64)) & -1L) != 0) || ((((_la - 128)) & ~0x3f) == 0 && ((1L << (_la - 128)) & 17592185978623L) != 0)) {
 				{
-				State = 486;
+				State = 494;
 				ErrorHandler.Sync(this);
 				switch (TokenStream.LA(1)) {
 				case LPAREN:
 					{
-					State = 484;
+					State = 492;
 					parenGroup();
 					}
 					break;
@@ -3775,7 +4099,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 				case WS:
 				case ERROR_CHAR:
 					{
-					State = 485;
+					State = 493;
 					_la = TokenStream.LA(1);
 					if ( _la <= 0 || (_la==BODY_BLOB || ((((_la - 135)) & ~0x3f) == 0 && ((1L << (_la - 135)) & 515L) != 0)) ) {
 					ErrorHandler.RecoverInline(this);
@@ -3790,7 +4114,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 					throw new NoViableAltException(this);
 				}
 				}
-				State = 490;
+				State = 498;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
@@ -3836,24 +4160,24 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 	[RuleVersion(0)]
 	public ParenGroupContext parenGroup() {
 		ParenGroupContext _localctx = new ParenGroupContext(Context, State);
-		EnterRule(_localctx, 86, RULE_parenGroup);
+		EnterRule(_localctx, 88, RULE_parenGroup);
 		int _la;
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 491;
+			State = 499;
 			Match(LPAREN);
-			State = 496;
+			State = 504;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while ((((_la) & ~0x3f) == 0 && ((1L << _la) & -4L) != 0) || ((((_la - 64)) & ~0x3f) == 0 && ((1L << (_la - 64)) & -1L) != 0) || ((((_la - 128)) & ~0x3f) == 0 && ((1L << (_la - 128)) & 17592186044159L) != 0)) {
 				{
-				State = 494;
+				State = 502;
 				ErrorHandler.Sync(this);
 				switch (TokenStream.LA(1)) {
 				case LPAREN:
 					{
-					State = 492;
+					State = 500;
 					parenGroup();
 					}
 					break;
@@ -4026,7 +4350,7 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 				case WS:
 				case ERROR_CHAR:
 					{
-					State = 493;
+					State = 501;
 					_la = TokenStream.LA(1);
 					if ( _la <= 0 || (_la==BODY_BLOB || _la==LPAREN || _la==RPAREN) ) {
 					ErrorHandler.RecoverInline(this);
@@ -4041,11 +4365,11 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 					throw new NoViableAltException(this);
 				}
 				}
-				State = 498;
+				State = 506;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
-			State = 499;
+			State = 507;
 			Match(RPAREN);
 			}
 		}
@@ -4073,12 +4397,12 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 	[RuleVersion(0)]
 	public NotEndContext notEnd() {
 		NotEndContext _localctx = new NotEndContext(Context, State);
-		EnterRule(_localctx, 88, RULE_notEnd);
+		EnterRule(_localctx, 90, RULE_notEnd);
 		int _la;
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 501;
+			State = 509;
 			_la = TokenStream.LA(1);
 			if ( _la <= 0 || (_la==BODY_BLOB || _la==END) ) {
 			ErrorHandler.RecoverInline(this);
@@ -4101,178 +4425,184 @@ public partial class VhdlDeclParser : VhdlDeclParserBase {
 	}
 
 	private static int[] _serializedATN = {
-		4,1,171,504,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,
+		4,1,171,512,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,
 		7,7,7,2,8,7,8,2,9,7,9,2,10,7,10,2,11,7,11,2,12,7,12,2,13,7,13,2,14,7,14,
 		2,15,7,15,2,16,7,16,2,17,7,17,2,18,7,18,2,19,7,19,2,20,7,20,2,21,7,21,
 		2,22,7,22,2,23,7,23,2,24,7,24,2,25,7,25,2,26,7,26,2,27,7,27,2,28,7,28,
 		2,29,7,29,2,30,7,30,2,31,7,31,2,32,7,32,2,33,7,33,2,34,7,34,2,35,7,35,
 		2,36,7,36,2,37,7,37,2,38,7,38,2,39,7,39,2,40,7,40,2,41,7,41,2,42,7,42,
-		2,43,7,43,2,44,7,44,1,0,4,0,92,8,0,11,0,12,0,93,1,0,1,0,1,1,5,1,99,8,1,
-		10,1,12,1,102,9,1,1,1,1,1,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,5,2,114,8,2,
-		10,2,12,2,117,9,2,1,2,1,2,1,2,1,2,1,2,1,2,5,2,125,8,2,10,2,12,2,128,9,
-		2,1,2,1,2,3,2,132,8,2,1,3,1,3,1,3,1,3,1,3,3,3,139,8,3,5,3,141,8,3,10,3,
-		12,3,144,9,3,1,4,1,4,1,4,1,4,1,4,1,4,1,4,3,4,153,8,4,1,5,1,5,1,5,1,5,3,
-		5,159,8,5,1,5,3,5,162,8,5,1,5,1,5,1,6,1,6,1,6,1,6,1,6,1,6,1,6,1,7,1,7,
-		1,7,1,7,1,7,1,7,1,8,1,8,1,8,1,8,1,8,1,8,1,8,1,9,1,9,1,9,1,9,1,9,1,10,1,
-		10,1,10,1,10,1,10,1,10,1,10,1,11,1,11,1,11,1,11,3,11,202,8,11,1,11,5,11,
-		205,8,11,10,11,12,11,208,9,11,1,11,1,11,3,11,212,8,11,1,11,3,11,215,8,
-		11,1,11,1,11,1,12,1,12,1,12,1,12,1,12,1,12,3,12,225,8,12,1,13,1,13,1,13,
-		5,13,230,8,13,10,13,12,13,233,9,13,1,14,1,14,1,14,1,14,1,14,1,14,1,15,
-		1,15,1,15,1,15,1,15,1,15,1,16,1,16,1,16,5,16,250,8,16,10,16,12,16,253,
-		9,16,1,17,1,17,1,17,1,17,3,17,259,8,17,1,18,3,18,262,8,18,1,18,1,18,1,
-		18,3,18,267,8,18,1,18,1,18,3,18,271,8,18,1,18,1,18,3,18,275,8,18,1,19,
-		1,19,1,20,1,20,1,21,1,21,1,21,1,22,1,22,1,22,1,22,1,22,3,22,289,8,22,3,
-		22,291,8,22,1,23,1,23,1,23,1,23,1,23,1,23,1,23,1,23,1,23,1,24,1,24,1,24,
-		1,24,1,24,1,24,1,24,1,24,1,24,3,24,311,8,24,1,25,1,25,1,25,1,25,3,25,317,
-		8,25,1,25,1,25,1,26,1,26,5,26,323,8,26,10,26,12,26,326,9,26,1,26,1,26,
-		1,26,3,26,331,8,26,1,26,1,26,5,26,335,8,26,10,26,12,26,338,9,26,1,26,1,
-		26,1,26,3,26,343,8,26,1,26,1,26,5,26,347,8,26,10,26,12,26,350,9,26,1,26,
-		1,26,1,26,3,26,355,8,26,1,26,1,26,4,26,359,8,26,11,26,12,26,360,1,27,1,
-		27,1,27,1,27,1,27,1,27,1,28,1,28,1,28,1,28,1,28,1,28,3,28,375,8,28,1,28,
-		1,28,1,29,1,29,1,29,3,29,382,8,29,1,29,3,29,385,8,29,1,29,3,29,388,8,29,
-		1,29,1,29,1,29,3,29,393,8,29,1,29,1,29,1,30,1,30,1,30,1,31,3,31,401,8,
-		31,1,31,1,31,1,31,3,31,406,8,31,1,31,3,31,409,8,31,1,31,1,31,1,31,1,31,
-		1,31,1,31,3,31,417,8,31,1,31,3,31,420,8,31,3,31,422,8,31,1,32,1,32,1,32,
-		1,32,1,32,1,32,1,32,3,32,431,8,32,1,33,3,33,434,8,33,1,33,1,33,1,33,1,
-		33,1,34,1,34,1,34,1,34,1,34,1,34,1,34,1,35,1,35,1,35,1,35,1,36,1,36,1,
-		36,5,36,454,8,36,10,36,12,36,457,9,36,1,37,1,37,3,37,461,8,37,1,38,1,38,
-		1,38,5,38,466,8,38,10,38,12,38,469,9,38,1,39,1,39,1,40,1,40,4,40,475,8,
-		40,11,40,12,40,476,1,41,1,41,4,41,481,8,41,11,41,12,41,482,1,42,1,42,5,
-		42,487,8,42,10,42,12,42,490,9,42,1,43,1,43,1,43,5,43,495,8,43,10,43,12,
-		43,498,9,43,1,43,1,43,1,44,1,44,1,44,0,0,45,0,2,4,6,8,10,12,14,16,18,20,
-		22,24,26,28,30,32,34,36,38,40,42,44,46,48,50,52,54,56,58,60,62,64,66,68,
-		70,72,74,76,78,80,82,84,86,88,0,11,4,0,22,22,34,34,92,92,107,107,5,0,17,
-		17,44,44,46,46,50,50,66,66,7,0,1,1,30,30,74,74,77,77,104,104,135,136,144,
-		144,2,0,43,43,75,75,2,0,37,37,71,71,7,0,5,5,13,13,26,26,34,34,40,40,91,
-		92,106,107,1,0,164,165,5,0,1,1,18,18,119,119,135,136,144,144,3,0,1,1,135,
-		136,144,144,2,0,1,1,135,136,2,0,1,1,30,30,536,0,91,1,0,0,0,2,100,1,0,0,
-		0,4,131,1,0,0,0,6,133,1,0,0,0,8,152,1,0,0,0,10,154,1,0,0,0,12,165,1,0,
-		0,0,14,172,1,0,0,0,16,178,1,0,0,0,18,185,1,0,0,0,20,190,1,0,0,0,22,197,
-		1,0,0,0,24,218,1,0,0,0,26,226,1,0,0,0,28,234,1,0,0,0,30,240,1,0,0,0,32,
-		246,1,0,0,0,34,258,1,0,0,0,36,261,1,0,0,0,38,276,1,0,0,0,40,278,1,0,0,
-		0,42,280,1,0,0,0,44,283,1,0,0,0,46,292,1,0,0,0,48,310,1,0,0,0,50,312,1,
-		0,0,0,52,358,1,0,0,0,54,362,1,0,0,0,56,368,1,0,0,0,58,378,1,0,0,0,60,396,
-		1,0,0,0,62,421,1,0,0,0,64,423,1,0,0,0,66,433,1,0,0,0,68,439,1,0,0,0,70,
-		446,1,0,0,0,72,450,1,0,0,0,74,460,1,0,0,0,76,462,1,0,0,0,78,470,1,0,0,
-		0,80,474,1,0,0,0,82,480,1,0,0,0,84,488,1,0,0,0,86,491,1,0,0,0,88,501,1,
-		0,0,0,90,92,3,2,1,0,91,90,1,0,0,0,92,93,1,0,0,0,93,91,1,0,0,0,93,94,1,
-		0,0,0,94,95,1,0,0,0,95,96,5,0,0,1,96,1,1,0,0,0,97,99,3,4,2,0,98,97,1,0,
-		0,0,99,102,1,0,0,0,100,98,1,0,0,0,100,101,1,0,0,0,101,103,1,0,0,0,102,
-		100,1,0,0,0,103,104,3,8,4,0,104,3,1,0,0,0,105,106,5,49,0,0,106,107,3,76,
-		38,0,107,108,5,144,0,0,108,132,1,0,0,0,109,110,5,106,0,0,110,115,3,6,3,
-		0,111,112,5,139,0,0,112,114,3,6,3,0,113,111,1,0,0,0,114,117,1,0,0,0,115,
-		113,1,0,0,0,115,116,1,0,0,0,116,118,1,0,0,0,117,115,1,0,0,0,118,119,5,
-		144,0,0,119,132,1,0,0,0,120,121,5,23,0,0,121,126,3,6,3,0,122,123,5,139,
-		0,0,123,125,3,6,3,0,124,122,1,0,0,0,125,128,1,0,0,0,126,124,1,0,0,0,126,
-		127,1,0,0,0,127,129,1,0,0,0,128,126,1,0,0,0,129,130,5,144,0,0,130,132,
-		1,0,0,0,131,105,1,0,0,0,131,109,1,0,0,0,131,120,1,0,0,0,132,5,1,0,0,0,
-		133,142,3,78,39,0,134,138,5,141,0,0,135,139,3,78,39,0,136,139,5,6,0,0,
-		137,139,5,162,0,0,138,135,1,0,0,0,138,136,1,0,0,0,138,137,1,0,0,0,139,
-		141,1,0,0,0,140,134,1,0,0,0,141,144,1,0,0,0,142,140,1,0,0,0,142,143,1,
-		0,0,0,143,7,1,0,0,0,144,142,1,0,0,0,145,153,3,10,5,0,146,153,3,12,6,0,
-		147,153,3,22,11,0,148,153,3,20,10,0,149,153,3,14,7,0,150,153,3,16,8,0,
-		151,153,3,18,9,0,152,145,1,0,0,0,152,146,1,0,0,0,152,147,1,0,0,0,152,148,
-		1,0,0,0,152,149,1,0,0,0,152,150,1,0,0,0,152,151,1,0,0,0,153,9,1,0,0,0,
-		154,155,5,31,0,0,155,156,3,78,39,0,156,158,5,47,0,0,157,159,3,28,14,0,
-		158,157,1,0,0,0,158,159,1,0,0,0,159,161,1,0,0,0,160,162,3,30,15,0,161,
-		160,1,0,0,0,161,162,1,0,0,0,162,163,1,0,0,0,163,164,5,1,0,0,164,11,1,0,
-		0,0,165,166,5,8,0,0,166,167,3,78,39,0,167,168,5,61,0,0,168,169,3,26,13,
-		0,169,170,5,47,0,0,170,171,5,1,0,0,171,13,1,0,0,0,172,173,5,67,0,0,173,
-		174,5,16,0,0,174,175,3,78,39,0,175,176,5,47,0,0,176,177,5,1,0,0,177,15,
-		1,0,0,0,178,179,5,21,0,0,179,180,3,78,39,0,180,181,5,61,0,0,181,182,3,
-		26,13,0,182,183,5,47,0,0,183,184,5,1,0,0,184,17,1,0,0,0,185,186,5,23,0,
-		0,186,187,3,78,39,0,187,188,5,47,0,0,188,189,5,1,0,0,189,19,1,0,0,0,190,
-		191,5,67,0,0,191,192,3,78,39,0,192,193,5,47,0,0,193,194,5,56,0,0,194,195,
-		3,84,42,0,195,196,5,144,0,0,196,21,1,0,0,0,197,198,5,67,0,0,198,199,3,
-		78,39,0,199,201,5,47,0,0,200,202,3,24,12,0,201,200,1,0,0,0,201,202,1,0,
-		0,0,202,206,1,0,0,0,203,205,3,48,24,0,204,203,1,0,0,0,205,208,1,0,0,0,
-		206,204,1,0,0,0,206,207,1,0,0,0,207,209,1,0,0,0,208,206,1,0,0,0,209,211,
-		5,30,0,0,210,212,5,67,0,0,211,210,1,0,0,0,211,212,1,0,0,0,212,214,1,0,
-		0,0,213,215,3,78,39,0,214,213,1,0,0,0,214,215,1,0,0,0,215,216,1,0,0,0,
-		216,217,5,144,0,0,217,23,1,0,0,0,218,224,3,28,14,0,219,220,5,39,0,0,220,
-		221,5,53,0,0,221,222,3,86,43,0,222,223,5,144,0,0,223,225,1,0,0,0,224,219,
-		1,0,0,0,224,225,1,0,0,0,225,25,1,0,0,0,226,231,3,78,39,0,227,228,5,141,
-		0,0,228,230,3,78,39,0,229,227,1,0,0,0,230,233,1,0,0,0,231,229,1,0,0,0,
-		231,232,1,0,0,0,232,27,1,0,0,0,233,231,1,0,0,0,234,235,5,39,0,0,235,236,
-		5,135,0,0,236,237,3,32,16,0,237,238,5,136,0,0,238,239,5,144,0,0,239,29,
-		1,0,0,0,240,241,5,69,0,0,241,242,5,135,0,0,242,243,3,32,16,0,243,244,5,
-		136,0,0,244,245,5,144,0,0,245,31,1,0,0,0,246,251,3,34,17,0,247,248,5,144,
-		0,0,248,250,3,34,17,0,249,247,1,0,0,0,250,253,1,0,0,0,251,249,1,0,0,0,
-		251,252,1,0,0,0,252,33,1,0,0,0,253,251,1,0,0,0,254,259,3,36,18,0,255,259,
-		3,42,21,0,256,259,3,44,22,0,257,259,3,46,23,0,258,254,1,0,0,0,258,255,
-		1,0,0,0,258,256,1,0,0,0,258,257,1,0,0,0,259,35,1,0,0,0,260,262,3,38,19,
-		0,261,260,1,0,0,0,261,262,1,0,0,0,262,263,1,0,0,0,263,264,3,76,38,0,264,
-		266,5,143,0,0,265,267,3,40,20,0,266,265,1,0,0,0,266,267,1,0,0,0,267,268,
-		1,0,0,0,268,270,3,80,40,0,269,271,5,18,0,0,270,269,1,0,0,0,270,271,1,0,
-		0,0,271,274,1,0,0,0,272,273,5,119,0,0,273,275,3,82,41,0,274,272,1,0,0,
-		0,274,275,1,0,0,0,275,37,1,0,0,0,276,277,7,0,0,0,277,39,1,0,0,0,278,279,
-		7,1,0,0,279,41,1,0,0,0,280,281,5,102,0,0,281,282,3,78,39,0,282,43,1,0,
-		0,0,283,290,3,62,31,0,284,288,5,47,0,0,285,289,5,123,0,0,286,289,3,72,
-		36,0,287,289,5,162,0,0,288,285,1,0,0,0,288,286,1,0,0,0,288,287,1,0,0,0,
-		289,291,1,0,0,0,290,284,1,0,0,0,290,291,1,0,0,0,291,45,1,0,0,0,292,293,
-		5,67,0,0,293,294,3,78,39,0,294,295,5,47,0,0,295,296,5,56,0,0,296,297,3,
-		72,36,0,297,298,5,39,0,0,298,299,5,53,0,0,299,300,3,86,43,0,300,47,1,0,
-		0,0,301,311,3,50,25,0,302,311,3,54,27,0,303,311,3,56,28,0,304,311,3,58,
-		29,0,305,311,3,60,30,0,306,311,3,68,34,0,307,311,3,22,11,0,308,311,3,20,
-		10,0,309,311,3,70,35,0,310,301,1,0,0,0,310,302,1,0,0,0,310,303,1,0,0,0,
-		310,304,1,0,0,0,310,305,1,0,0,0,310,306,1,0,0,0,310,307,1,0,0,0,310,308,
-		1,0,0,0,310,309,1,0,0,0,311,49,1,0,0,0,312,313,5,102,0,0,313,316,3,78,
-		39,0,314,315,5,47,0,0,315,317,3,52,26,0,316,314,1,0,0,0,316,317,1,0,0,
-		0,317,318,1,0,0,0,318,319,5,144,0,0,319,51,1,0,0,0,320,324,5,77,0,0,321,
-		323,3,88,44,0,322,321,1,0,0,0,323,326,1,0,0,0,324,322,1,0,0,0,324,325,
-		1,0,0,0,325,327,1,0,0,0,326,324,1,0,0,0,327,328,5,30,0,0,328,330,5,77,
-		0,0,329,331,3,78,39,0,330,329,1,0,0,0,330,331,1,0,0,0,331,359,1,0,0,0,
-		332,336,5,104,0,0,333,335,3,88,44,0,334,333,1,0,0,0,335,338,1,0,0,0,336,
-		334,1,0,0,0,336,337,1,0,0,0,337,339,1,0,0,0,338,336,1,0,0,0,339,340,5,
-		30,0,0,340,342,5,104,0,0,341,343,3,78,39,0,342,341,1,0,0,0,342,343,1,0,
-		0,0,343,359,1,0,0,0,344,348,5,74,0,0,345,347,3,88,44,0,346,345,1,0,0,0,
-		347,350,1,0,0,0,348,346,1,0,0,0,348,349,1,0,0,0,349,351,1,0,0,0,350,348,
-		1,0,0,0,351,352,5,30,0,0,352,354,5,74,0,0,353,355,3,78,39,0,354,353,1,
-		0,0,0,354,355,1,0,0,0,355,359,1,0,0,0,356,359,3,86,43,0,357,359,8,2,0,
-		0,358,320,1,0,0,0,358,332,1,0,0,0,358,344,1,0,0,0,358,356,1,0,0,0,358,
-		357,1,0,0,0,359,360,1,0,0,0,360,358,1,0,0,0,360,361,1,0,0,0,361,53,1,0,
-		0,0,362,363,5,98,0,0,363,364,3,78,39,0,364,365,5,47,0,0,365,366,3,80,40,
-		0,366,367,5,144,0,0,367,55,1,0,0,0,368,369,5,22,0,0,369,370,3,76,38,0,
-		370,371,5,143,0,0,371,374,3,80,40,0,372,373,5,119,0,0,373,375,3,82,41,
-		0,374,372,1,0,0,0,374,375,1,0,0,0,375,376,1,0,0,0,376,377,5,144,0,0,377,
-		57,1,0,0,0,378,379,5,20,0,0,379,381,3,78,39,0,380,382,5,47,0,0,381,380,
-		1,0,0,0,381,382,1,0,0,0,382,384,1,0,0,0,383,385,3,28,14,0,384,383,1,0,
-		0,0,384,385,1,0,0,0,385,387,1,0,0,0,386,388,3,30,15,0,387,386,1,0,0,0,
-		387,388,1,0,0,0,388,389,1,0,0,0,389,390,5,30,0,0,390,392,5,20,0,0,391,
-		393,3,78,39,0,392,391,1,0,0,0,392,393,1,0,0,0,393,394,1,0,0,0,394,395,
-		5,144,0,0,395,59,1,0,0,0,396,397,3,62,31,0,397,398,5,144,0,0,398,61,1,
-		0,0,0,399,401,7,3,0,0,400,399,1,0,0,0,400,401,1,0,0,0,401,402,1,0,0,0,
-		402,403,5,37,0,0,403,405,3,74,37,0,404,406,3,64,32,0,405,404,1,0,0,0,405,
-		406,1,0,0,0,406,408,1,0,0,0,407,409,3,66,33,0,408,407,1,0,0,0,408,409,
-		1,0,0,0,409,410,1,0,0,0,410,411,5,85,0,0,411,412,3,72,36,0,412,422,1,0,
-		0,0,413,414,5,71,0,0,414,416,3,74,37,0,415,417,3,64,32,0,416,415,1,0,0,
-		0,416,417,1,0,0,0,417,419,1,0,0,0,418,420,3,66,33,0,419,418,1,0,0,0,419,
-		420,1,0,0,0,420,422,1,0,0,0,421,400,1,0,0,0,421,413,1,0,0,0,422,63,1,0,
-		0,0,423,424,5,39,0,0,424,425,5,135,0,0,425,426,3,32,16,0,426,430,5,136,
-		0,0,427,428,5,39,0,0,428,429,5,53,0,0,429,431,3,86,43,0,430,427,1,0,0,
-		0,430,431,1,0,0,0,431,65,1,0,0,0,432,434,5,68,0,0,433,432,1,0,0,0,433,
-		434,1,0,0,0,434,435,1,0,0,0,435,436,5,135,0,0,436,437,3,32,16,0,437,438,
-		5,136,0,0,438,67,1,0,0,0,439,440,7,4,0,0,440,441,3,74,37,0,441,442,5,47,
-		0,0,442,443,5,56,0,0,443,444,3,84,42,0,444,445,5,144,0,0,445,69,1,0,0,
-		0,446,447,7,5,0,0,447,448,3,84,42,0,448,449,5,144,0,0,449,71,1,0,0,0,450,
-		455,3,78,39,0,451,452,5,141,0,0,452,454,3,78,39,0,453,451,1,0,0,0,454,
-		457,1,0,0,0,455,453,1,0,0,0,455,456,1,0,0,0,456,73,1,0,0,0,457,455,1,0,
-		0,0,458,461,3,78,39,0,459,461,5,162,0,0,460,458,1,0,0,0,460,459,1,0,0,
-		0,461,75,1,0,0,0,462,467,3,78,39,0,463,464,5,139,0,0,464,466,3,78,39,0,
-		465,463,1,0,0,0,466,469,1,0,0,0,467,465,1,0,0,0,467,468,1,0,0,0,468,77,
-		1,0,0,0,469,467,1,0,0,0,470,471,7,6,0,0,471,79,1,0,0,0,472,475,3,86,43,
-		0,473,475,8,7,0,0,474,472,1,0,0,0,474,473,1,0,0,0,475,476,1,0,0,0,476,
-		474,1,0,0,0,476,477,1,0,0,0,477,81,1,0,0,0,478,481,3,86,43,0,479,481,8,
-		8,0,0,480,478,1,0,0,0,480,479,1,0,0,0,481,482,1,0,0,0,482,480,1,0,0,0,
-		482,483,1,0,0,0,483,83,1,0,0,0,484,487,3,86,43,0,485,487,8,8,0,0,486,484,
-		1,0,0,0,486,485,1,0,0,0,487,490,1,0,0,0,488,486,1,0,0,0,488,489,1,0,0,
-		0,489,85,1,0,0,0,490,488,1,0,0,0,491,496,5,135,0,0,492,495,3,86,43,0,493,
-		495,8,9,0,0,494,492,1,0,0,0,494,493,1,0,0,0,495,498,1,0,0,0,496,494,1,
-		0,0,0,496,497,1,0,0,0,497,499,1,0,0,0,498,496,1,0,0,0,499,500,5,136,0,
-		0,500,87,1,0,0,0,501,502,8,10,0,0,502,89,1,0,0,0,58,93,100,115,126,131,
-		138,142,152,158,161,201,206,211,214,224,231,251,258,261,266,270,274,288,
-		290,310,316,324,330,336,342,348,354,358,360,374,381,384,387,392,400,405,
-		408,416,419,421,430,433,455,460,467,474,476,480,482,486,488,494,496
+		2,43,7,43,2,44,7,44,2,45,7,45,1,0,4,0,94,8,0,11,0,12,0,95,1,0,1,0,1,1,
+		5,1,101,8,1,10,1,12,1,104,9,1,1,1,1,1,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,
+		5,2,116,8,2,10,2,12,2,119,9,2,1,2,1,2,1,2,1,2,1,2,1,2,5,2,127,8,2,10,2,
+		12,2,130,9,2,1,2,1,2,3,2,134,8,2,1,3,1,3,1,3,1,3,1,3,3,3,141,8,3,5,3,143,
+		8,3,10,3,12,3,146,9,3,1,4,1,4,1,4,1,4,1,4,1,4,1,4,3,4,155,8,4,1,5,1,5,
+		1,5,1,5,3,5,161,8,5,1,5,3,5,164,8,5,1,5,1,5,1,6,1,6,1,6,1,6,1,6,1,6,1,
+		6,1,7,1,7,1,7,1,7,1,7,1,7,1,8,1,8,1,8,1,8,1,8,1,8,1,8,1,9,1,9,1,9,1,9,
+		1,9,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,11,1,11,1,11,1,11,3,11,204,8,
+		11,1,11,5,11,207,8,11,10,11,12,11,210,9,11,1,11,1,11,3,11,214,8,11,1,11,
+		3,11,217,8,11,1,11,1,11,1,12,1,12,1,12,1,12,1,12,1,12,3,12,227,8,12,1,
+		13,1,13,1,13,5,13,232,8,13,10,13,12,13,235,9,13,1,14,1,14,1,14,1,14,1,
+		14,1,14,1,15,1,15,1,15,1,15,1,15,1,15,1,16,1,16,1,16,5,16,252,8,16,10,
+		16,12,16,255,9,16,1,17,1,17,1,17,1,17,3,17,261,8,17,1,18,3,18,264,8,18,
+		1,18,1,18,1,18,3,18,269,8,18,1,18,1,18,3,18,273,8,18,1,18,1,18,3,18,277,
+		8,18,1,19,1,19,1,20,1,20,1,21,1,21,1,21,1,22,1,22,1,22,1,22,1,22,3,22,
+		291,8,22,3,22,293,8,22,1,23,1,23,1,23,1,23,1,23,1,23,1,23,1,23,1,23,1,
+		24,1,24,1,24,1,24,1,24,1,24,1,24,1,24,1,24,3,24,313,8,24,1,25,1,25,1,25,
+		1,25,3,25,319,8,25,1,25,1,25,1,26,1,26,5,26,325,8,26,10,26,12,26,328,9,
+		26,1,26,1,26,1,26,3,26,333,8,26,1,26,1,26,5,26,337,8,26,10,26,12,26,340,
+		9,26,1,26,1,26,1,26,3,26,345,8,26,1,26,1,26,5,26,349,8,26,10,26,12,26,
+		352,9,26,1,26,1,26,1,26,3,26,357,8,26,1,26,1,26,4,26,361,8,26,11,26,12,
+		26,362,1,27,1,27,1,27,1,27,1,27,1,27,1,28,1,28,1,28,1,28,1,28,1,28,3,28,
+		377,8,28,1,28,1,28,1,29,1,29,1,29,3,29,384,8,29,1,29,3,29,387,8,29,1,29,
+		3,29,390,8,29,1,29,1,29,1,29,3,29,395,8,29,1,29,1,29,1,30,1,30,1,30,1,
+		31,3,31,403,8,31,1,31,1,31,1,31,3,31,408,8,31,1,31,3,31,411,8,31,1,31,
+		1,31,1,31,1,31,1,31,1,31,3,31,419,8,31,1,31,3,31,422,8,31,3,31,424,8,31,
+		1,32,1,32,1,32,1,32,1,32,1,32,1,32,3,32,433,8,32,1,33,3,33,436,8,33,1,
+		33,1,33,1,33,1,33,1,34,1,34,1,34,1,34,1,34,1,34,1,34,1,35,1,35,1,35,1,
+		35,1,36,1,36,1,36,5,36,456,8,36,10,36,12,36,459,9,36,1,37,1,37,3,37,463,
+		8,37,1,38,1,38,1,38,5,38,468,8,38,10,38,12,38,471,9,38,1,39,1,39,1,40,
+		1,40,4,40,477,8,40,11,40,12,40,478,1,41,1,41,4,41,483,8,41,11,41,12,41,
+		484,1,42,1,42,4,42,489,8,42,11,42,12,42,490,1,43,1,43,5,43,495,8,43,10,
+		43,12,43,498,9,43,1,44,1,44,1,44,5,44,503,8,44,10,44,12,44,506,9,44,1,
+		44,1,44,1,45,1,45,1,45,0,0,46,0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,
+		30,32,34,36,38,40,42,44,46,48,50,52,54,56,58,60,62,64,66,68,70,72,74,76,
+		78,80,82,84,86,88,90,0,12,4,0,22,22,34,34,92,92,107,107,5,0,17,17,44,44,
+		46,46,50,50,66,66,7,0,1,1,30,30,74,74,77,77,104,104,135,136,144,144,2,
+		0,43,43,75,75,2,0,37,37,71,71,7,0,5,5,13,13,26,26,34,34,40,40,91,92,106,
+		107,1,0,164,165,5,0,1,1,18,18,119,119,135,136,144,144,22,0,1,1,5,5,13,
+		14,20,20,22,22,26,26,30,30,34,34,37,37,39,40,43,43,47,47,67,67,69,69,71,
+		71,75,75,91,92,102,102,106,107,119,119,135,136,143,144,3,0,1,1,135,136,
+		144,144,2,0,1,1,135,136,2,0,1,1,30,30,545,0,93,1,0,0,0,2,102,1,0,0,0,4,
+		133,1,0,0,0,6,135,1,0,0,0,8,154,1,0,0,0,10,156,1,0,0,0,12,167,1,0,0,0,
+		14,174,1,0,0,0,16,180,1,0,0,0,18,187,1,0,0,0,20,192,1,0,0,0,22,199,1,0,
+		0,0,24,220,1,0,0,0,26,228,1,0,0,0,28,236,1,0,0,0,30,242,1,0,0,0,32,248,
+		1,0,0,0,34,260,1,0,0,0,36,263,1,0,0,0,38,278,1,0,0,0,40,280,1,0,0,0,42,
+		282,1,0,0,0,44,285,1,0,0,0,46,294,1,0,0,0,48,312,1,0,0,0,50,314,1,0,0,
+		0,52,360,1,0,0,0,54,364,1,0,0,0,56,370,1,0,0,0,58,380,1,0,0,0,60,398,1,
+		0,0,0,62,423,1,0,0,0,64,425,1,0,0,0,66,435,1,0,0,0,68,441,1,0,0,0,70,448,
+		1,0,0,0,72,452,1,0,0,0,74,462,1,0,0,0,76,464,1,0,0,0,78,472,1,0,0,0,80,
+		476,1,0,0,0,82,482,1,0,0,0,84,488,1,0,0,0,86,496,1,0,0,0,88,499,1,0,0,
+		0,90,509,1,0,0,0,92,94,3,2,1,0,93,92,1,0,0,0,94,95,1,0,0,0,95,93,1,0,0,
+		0,95,96,1,0,0,0,96,97,1,0,0,0,97,98,5,0,0,1,98,1,1,0,0,0,99,101,3,4,2,
+		0,100,99,1,0,0,0,101,104,1,0,0,0,102,100,1,0,0,0,102,103,1,0,0,0,103,105,
+		1,0,0,0,104,102,1,0,0,0,105,106,3,8,4,0,106,3,1,0,0,0,107,108,5,49,0,0,
+		108,109,3,76,38,0,109,110,5,144,0,0,110,134,1,0,0,0,111,112,5,106,0,0,
+		112,117,3,6,3,0,113,114,5,139,0,0,114,116,3,6,3,0,115,113,1,0,0,0,116,
+		119,1,0,0,0,117,115,1,0,0,0,117,118,1,0,0,0,118,120,1,0,0,0,119,117,1,
+		0,0,0,120,121,5,144,0,0,121,134,1,0,0,0,122,123,5,23,0,0,123,128,3,6,3,
+		0,124,125,5,139,0,0,125,127,3,6,3,0,126,124,1,0,0,0,127,130,1,0,0,0,128,
+		126,1,0,0,0,128,129,1,0,0,0,129,131,1,0,0,0,130,128,1,0,0,0,131,132,5,
+		144,0,0,132,134,1,0,0,0,133,107,1,0,0,0,133,111,1,0,0,0,133,122,1,0,0,
+		0,134,5,1,0,0,0,135,144,3,78,39,0,136,140,5,141,0,0,137,141,3,78,39,0,
+		138,141,5,6,0,0,139,141,5,162,0,0,140,137,1,0,0,0,140,138,1,0,0,0,140,
+		139,1,0,0,0,141,143,1,0,0,0,142,136,1,0,0,0,143,146,1,0,0,0,144,142,1,
+		0,0,0,144,145,1,0,0,0,145,7,1,0,0,0,146,144,1,0,0,0,147,155,3,10,5,0,148,
+		155,3,12,6,0,149,155,3,22,11,0,150,155,3,20,10,0,151,155,3,14,7,0,152,
+		155,3,16,8,0,153,155,3,18,9,0,154,147,1,0,0,0,154,148,1,0,0,0,154,149,
+		1,0,0,0,154,150,1,0,0,0,154,151,1,0,0,0,154,152,1,0,0,0,154,153,1,0,0,
+		0,155,9,1,0,0,0,156,157,5,31,0,0,157,158,3,78,39,0,158,160,5,47,0,0,159,
+		161,3,28,14,0,160,159,1,0,0,0,160,161,1,0,0,0,161,163,1,0,0,0,162,164,
+		3,30,15,0,163,162,1,0,0,0,163,164,1,0,0,0,164,165,1,0,0,0,165,166,5,1,
+		0,0,166,11,1,0,0,0,167,168,5,8,0,0,168,169,3,78,39,0,169,170,5,61,0,0,
+		170,171,3,26,13,0,171,172,5,47,0,0,172,173,5,1,0,0,173,13,1,0,0,0,174,
+		175,5,67,0,0,175,176,5,16,0,0,176,177,3,78,39,0,177,178,5,47,0,0,178,179,
+		5,1,0,0,179,15,1,0,0,0,180,181,5,21,0,0,181,182,3,78,39,0,182,183,5,61,
+		0,0,183,184,3,26,13,0,184,185,5,47,0,0,185,186,5,1,0,0,186,17,1,0,0,0,
+		187,188,5,23,0,0,188,189,3,78,39,0,189,190,5,47,0,0,190,191,5,1,0,0,191,
+		19,1,0,0,0,192,193,5,67,0,0,193,194,3,78,39,0,194,195,5,47,0,0,195,196,
+		5,56,0,0,196,197,3,86,43,0,197,198,5,144,0,0,198,21,1,0,0,0,199,200,5,
+		67,0,0,200,201,3,78,39,0,201,203,5,47,0,0,202,204,3,24,12,0,203,202,1,
+		0,0,0,203,204,1,0,0,0,204,208,1,0,0,0,205,207,3,48,24,0,206,205,1,0,0,
+		0,207,210,1,0,0,0,208,206,1,0,0,0,208,209,1,0,0,0,209,211,1,0,0,0,210,
+		208,1,0,0,0,211,213,5,30,0,0,212,214,5,67,0,0,213,212,1,0,0,0,213,214,
+		1,0,0,0,214,216,1,0,0,0,215,217,3,78,39,0,216,215,1,0,0,0,216,217,1,0,
+		0,0,217,218,1,0,0,0,218,219,5,144,0,0,219,23,1,0,0,0,220,226,3,28,14,0,
+		221,222,5,39,0,0,222,223,5,53,0,0,223,224,3,88,44,0,224,225,5,144,0,0,
+		225,227,1,0,0,0,226,221,1,0,0,0,226,227,1,0,0,0,227,25,1,0,0,0,228,233,
+		3,78,39,0,229,230,5,141,0,0,230,232,3,78,39,0,231,229,1,0,0,0,232,235,
+		1,0,0,0,233,231,1,0,0,0,233,234,1,0,0,0,234,27,1,0,0,0,235,233,1,0,0,0,
+		236,237,5,39,0,0,237,238,5,135,0,0,238,239,3,32,16,0,239,240,5,136,0,0,
+		240,241,5,144,0,0,241,29,1,0,0,0,242,243,5,69,0,0,243,244,5,135,0,0,244,
+		245,3,32,16,0,245,246,5,136,0,0,246,247,5,144,0,0,247,31,1,0,0,0,248,253,
+		3,34,17,0,249,250,5,144,0,0,250,252,3,34,17,0,251,249,1,0,0,0,252,255,
+		1,0,0,0,253,251,1,0,0,0,253,254,1,0,0,0,254,33,1,0,0,0,255,253,1,0,0,0,
+		256,261,3,36,18,0,257,261,3,42,21,0,258,261,3,44,22,0,259,261,3,46,23,
+		0,260,256,1,0,0,0,260,257,1,0,0,0,260,258,1,0,0,0,260,259,1,0,0,0,261,
+		35,1,0,0,0,262,264,3,38,19,0,263,262,1,0,0,0,263,264,1,0,0,0,264,265,1,
+		0,0,0,265,266,3,76,38,0,266,268,5,143,0,0,267,269,3,40,20,0,268,267,1,
+		0,0,0,268,269,1,0,0,0,269,270,1,0,0,0,270,272,3,80,40,0,271,273,5,18,0,
+		0,272,271,1,0,0,0,272,273,1,0,0,0,273,276,1,0,0,0,274,275,5,119,0,0,275,
+		277,3,84,42,0,276,274,1,0,0,0,276,277,1,0,0,0,277,37,1,0,0,0,278,279,7,
+		0,0,0,279,39,1,0,0,0,280,281,7,1,0,0,281,41,1,0,0,0,282,283,5,102,0,0,
+		283,284,3,78,39,0,284,43,1,0,0,0,285,292,3,62,31,0,286,290,5,47,0,0,287,
+		291,5,123,0,0,288,291,3,72,36,0,289,291,5,162,0,0,290,287,1,0,0,0,290,
+		288,1,0,0,0,290,289,1,0,0,0,291,293,1,0,0,0,292,286,1,0,0,0,292,293,1,
+		0,0,0,293,45,1,0,0,0,294,295,5,67,0,0,295,296,3,78,39,0,296,297,5,47,0,
+		0,297,298,5,56,0,0,298,299,3,72,36,0,299,300,5,39,0,0,300,301,5,53,0,0,
+		301,302,3,88,44,0,302,47,1,0,0,0,303,313,3,50,25,0,304,313,3,54,27,0,305,
+		313,3,56,28,0,306,313,3,58,29,0,307,313,3,60,30,0,308,313,3,68,34,0,309,
+		313,3,22,11,0,310,313,3,20,10,0,311,313,3,70,35,0,312,303,1,0,0,0,312,
+		304,1,0,0,0,312,305,1,0,0,0,312,306,1,0,0,0,312,307,1,0,0,0,312,308,1,
+		0,0,0,312,309,1,0,0,0,312,310,1,0,0,0,312,311,1,0,0,0,313,49,1,0,0,0,314,
+		315,5,102,0,0,315,318,3,78,39,0,316,317,5,47,0,0,317,319,3,52,26,0,318,
+		316,1,0,0,0,318,319,1,0,0,0,319,320,1,0,0,0,320,321,5,144,0,0,321,51,1,
+		0,0,0,322,326,5,77,0,0,323,325,3,90,45,0,324,323,1,0,0,0,325,328,1,0,0,
+		0,326,324,1,0,0,0,326,327,1,0,0,0,327,329,1,0,0,0,328,326,1,0,0,0,329,
+		330,5,30,0,0,330,332,5,77,0,0,331,333,3,78,39,0,332,331,1,0,0,0,332,333,
+		1,0,0,0,333,361,1,0,0,0,334,338,5,104,0,0,335,337,3,90,45,0,336,335,1,
+		0,0,0,337,340,1,0,0,0,338,336,1,0,0,0,338,339,1,0,0,0,339,341,1,0,0,0,
+		340,338,1,0,0,0,341,342,5,30,0,0,342,344,5,104,0,0,343,345,3,78,39,0,344,
+		343,1,0,0,0,344,345,1,0,0,0,345,361,1,0,0,0,346,350,5,74,0,0,347,349,3,
+		90,45,0,348,347,1,0,0,0,349,352,1,0,0,0,350,348,1,0,0,0,350,351,1,0,0,
+		0,351,353,1,0,0,0,352,350,1,0,0,0,353,354,5,30,0,0,354,356,5,74,0,0,355,
+		357,3,78,39,0,356,355,1,0,0,0,356,357,1,0,0,0,357,361,1,0,0,0,358,361,
+		3,88,44,0,359,361,8,2,0,0,360,322,1,0,0,0,360,334,1,0,0,0,360,346,1,0,
+		0,0,360,358,1,0,0,0,360,359,1,0,0,0,361,362,1,0,0,0,362,360,1,0,0,0,362,
+		363,1,0,0,0,363,53,1,0,0,0,364,365,5,98,0,0,365,366,3,78,39,0,366,367,
+		5,47,0,0,367,368,3,80,40,0,368,369,5,144,0,0,369,55,1,0,0,0,370,371,5,
+		22,0,0,371,372,3,76,38,0,372,373,5,143,0,0,373,376,3,80,40,0,374,375,5,
+		119,0,0,375,377,3,84,42,0,376,374,1,0,0,0,376,377,1,0,0,0,377,378,1,0,
+		0,0,378,379,5,144,0,0,379,57,1,0,0,0,380,381,5,20,0,0,381,383,3,78,39,
+		0,382,384,5,47,0,0,383,382,1,0,0,0,383,384,1,0,0,0,384,386,1,0,0,0,385,
+		387,3,28,14,0,386,385,1,0,0,0,386,387,1,0,0,0,387,389,1,0,0,0,388,390,
+		3,30,15,0,389,388,1,0,0,0,389,390,1,0,0,0,390,391,1,0,0,0,391,392,5,30,
+		0,0,392,394,5,20,0,0,393,395,3,78,39,0,394,393,1,0,0,0,394,395,1,0,0,0,
+		395,396,1,0,0,0,396,397,5,144,0,0,397,59,1,0,0,0,398,399,3,62,31,0,399,
+		400,5,144,0,0,400,61,1,0,0,0,401,403,7,3,0,0,402,401,1,0,0,0,402,403,1,
+		0,0,0,403,404,1,0,0,0,404,405,5,37,0,0,405,407,3,74,37,0,406,408,3,64,
+		32,0,407,406,1,0,0,0,407,408,1,0,0,0,408,410,1,0,0,0,409,411,3,66,33,0,
+		410,409,1,0,0,0,410,411,1,0,0,0,411,412,1,0,0,0,412,413,5,85,0,0,413,414,
+		3,82,41,0,414,424,1,0,0,0,415,416,5,71,0,0,416,418,3,74,37,0,417,419,3,
+		64,32,0,418,417,1,0,0,0,418,419,1,0,0,0,419,421,1,0,0,0,420,422,3,66,33,
+		0,421,420,1,0,0,0,421,422,1,0,0,0,422,424,1,0,0,0,423,402,1,0,0,0,423,
+		415,1,0,0,0,424,63,1,0,0,0,425,426,5,39,0,0,426,427,5,135,0,0,427,428,
+		3,32,16,0,428,432,5,136,0,0,429,430,5,39,0,0,430,431,5,53,0,0,431,433,
+		3,88,44,0,432,429,1,0,0,0,432,433,1,0,0,0,433,65,1,0,0,0,434,436,5,68,
+		0,0,435,434,1,0,0,0,435,436,1,0,0,0,436,437,1,0,0,0,437,438,5,135,0,0,
+		438,439,3,32,16,0,439,440,5,136,0,0,440,67,1,0,0,0,441,442,7,4,0,0,442,
+		443,3,74,37,0,443,444,5,47,0,0,444,445,5,56,0,0,445,446,3,86,43,0,446,
+		447,5,144,0,0,447,69,1,0,0,0,448,449,7,5,0,0,449,450,3,86,43,0,450,451,
+		5,144,0,0,451,71,1,0,0,0,452,457,3,78,39,0,453,454,5,141,0,0,454,456,3,
+		78,39,0,455,453,1,0,0,0,456,459,1,0,0,0,457,455,1,0,0,0,457,458,1,0,0,
+		0,458,73,1,0,0,0,459,457,1,0,0,0,460,463,3,78,39,0,461,463,5,162,0,0,462,
+		460,1,0,0,0,462,461,1,0,0,0,463,75,1,0,0,0,464,469,3,78,39,0,465,466,5,
+		139,0,0,466,468,3,78,39,0,467,465,1,0,0,0,468,471,1,0,0,0,469,467,1,0,
+		0,0,469,470,1,0,0,0,470,77,1,0,0,0,471,469,1,0,0,0,472,473,7,6,0,0,473,
+		79,1,0,0,0,474,477,3,88,44,0,475,477,8,7,0,0,476,474,1,0,0,0,476,475,1,
+		0,0,0,477,478,1,0,0,0,478,476,1,0,0,0,478,479,1,0,0,0,479,81,1,0,0,0,480,
+		483,3,88,44,0,481,483,8,8,0,0,482,480,1,0,0,0,482,481,1,0,0,0,483,484,
+		1,0,0,0,484,482,1,0,0,0,484,485,1,0,0,0,485,83,1,0,0,0,486,489,3,88,44,
+		0,487,489,8,9,0,0,488,486,1,0,0,0,488,487,1,0,0,0,489,490,1,0,0,0,490,
+		488,1,0,0,0,490,491,1,0,0,0,491,85,1,0,0,0,492,495,3,88,44,0,493,495,8,
+		9,0,0,494,492,1,0,0,0,494,493,1,0,0,0,495,498,1,0,0,0,496,494,1,0,0,0,
+		496,497,1,0,0,0,497,87,1,0,0,0,498,496,1,0,0,0,499,504,5,135,0,0,500,503,
+		3,88,44,0,501,503,8,10,0,0,502,500,1,0,0,0,502,501,1,0,0,0,503,506,1,0,
+		0,0,504,502,1,0,0,0,504,505,1,0,0,0,505,507,1,0,0,0,506,504,1,0,0,0,507,
+		508,5,136,0,0,508,89,1,0,0,0,509,510,8,11,0,0,510,91,1,0,0,0,60,95,102,
+		117,128,133,140,144,154,160,163,203,208,213,216,226,233,253,260,263,268,
+		272,276,290,292,312,318,326,332,338,344,350,356,360,362,376,383,386,389,
+		394,402,407,410,418,421,423,432,435,457,462,469,476,478,482,484,488,490,
+		494,496,502,504
 	};
 
 	public static readonly ATN _ATN =

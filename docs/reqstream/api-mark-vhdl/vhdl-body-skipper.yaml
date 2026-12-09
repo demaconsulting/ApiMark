@@ -15,6 +15,7 @@ sections:
             tests:
               - VhdlBodySkipper_Collapse_ArchitectureWithStatements_CollapsesToOneBodyToken
               - VhdlBodySkipper_Collapse_NestedSubprogramBodies_Collapsed
+              - VhdlBodySkipper_Collapse_ConstrainedReturnSubprograms_Collapsed
               - VhdlBodySkipper_Collapse_SubprogramDeclarationsAndInstantiations_DoNotOpenScopes
               - VhdlBodySkipper_Collapse_ProtectedTypeBody_Collapsed
               - VhdlBodySkipper_Collapse_IfGenerateWithAlternativeEnds_Collapsed
