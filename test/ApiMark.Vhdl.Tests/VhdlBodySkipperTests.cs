@@ -1,0 +1,653 @@
+// Copyright (c) DEMA Consulting
+// SPDX-License-Identifier: MIT
+
+using Antlr4.Runtime;
+using ApiMark.Vhdl.VhdlAst;
+using ApiMark.Vhdl.VhdlAst.Grammar;
+using Xunit;
+
+namespace ApiMark.Vhdl.Tests;
+
+/// <summary>Unit tests for <see cref="VhdlBodySkipper"/>.</summary>
+public class VhdlBodySkipperTests
+{
+    /// <summary>Lexes a text with <see cref="VhdlLexer"/> and collapses its bodies.</summary>
+    /// <param name="text">The VHDL text.</param>
+    /// <returns>The collapse result.</returns>
+    private static VhdlBodySkipResult Collapse(string text) =>
+        VhdlBodySkipper.Collapse(new VhdlLexer(new AntlrInputStream(text)).GetAllTokens());
+
+    /// <summary>
+    ///     Renders the default-channel tokens of a result as text, each collapsed body shown as its source
+    ///     text in square brackets, so a test can compare the structure with one string.
+    /// </summary>
+    /// <param name="text">The VHDL text that was collapsed.</param>
+    /// <param name="result">The collapse result.</param>
+    /// <returns>The tokens joined with single spaces.</returns>
+    private static string Shape(string text, VhdlBodySkipResult result) =>
+        string.Join(
+            " ",
+            result.Tokens
+                .Where(t => t.Channel == TokenConstants.DefaultChannel)
+                .Select(t => t.Type == VhdlLexer.BODY_BLOB
+                    ? "[" + text[t.StartIndex..(t.StopIndex + 1)] + "]"
+                    : t.Text));
+
+    /// <summary>Gets the number of body tokens in a result.</summary>
+    /// <param name="result">The collapse result.</param>
+    /// <returns>The number of body tokens.</returns>
+    private static int BodyCount(VhdlBodySkipResult result) =>
+        result.Tokens.Count(t => t.Type == VhdlLexer.BODY_BLOB);
+
+    /// <summary>Asserts that a text collapses without errors into the given number of bodies and returns the result.</summary>
+    /// <param name="text">The VHDL text.</param>
+    /// <param name="bodies">The expected number of bodies.</param>
+    /// <returns>The collapse result.</returns>
+    private static VhdlBodySkipResult AssertCollapsed(string text, int bodies)
+    {
+        var result = Collapse(text);
+        Assert.Empty(result.Errors);
+        Assert.Equal(bodies, BodyCount(result));
+        return result;
+    }
+
+    /// <summary>Validates that an architecture full of nested statements becomes one body token ending at its final end.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ArchitectureWithStatements_CollapsesToOneBodyToken()
+    {
+        // Arrange
+        const string text = """
+            architecture rtl of e is
+              signal s : bit;
+            begin
+              p : postponed process (clk) is
+              begin
+                if rising_edge(clk) then
+                  case sel is
+                    when "00" => s <= '0';
+                    when others => null;
+                  end case;
+                elsif clk'event then
+                  case? sel is when "1-" => null; when others => null; end case?;
+                end if;
+                for i in 0 to 3 loop
+                  while c loop exit; end loop;
+                end loop;
+              end postponed process p;
+              b : block is begin end block b;
+            end architecture rtl;
+            """;
+
+        // Act
+        var result = AssertCollapsed(text, 1);
+
+        // Assert: only the header remains outside the body, and the body runs to the last semicolon
+        Assert.StartsWith("architecture rtl of e is [signal s", Shape(text, result), StringComparison.Ordinal);
+        Assert.EndsWith("end architecture rtl;]", Shape(text, result), StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that subprogram bodies closed in every end form are skipped.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_NestedSubprogramBodies_Collapsed()
+    {
+        // Arrange
+        const string text = """
+            package body p is
+              function f1 return integer is begin return 1; end;
+              function f2 (a : integer) return integer is begin return a; end f2;
+              impure function f3 return integer is begin return 3; end function f3;
+              procedure q is
+                procedure inner is begin null; end procedure;
+              begin
+                inner;
+              end procedure q;
+            end package body p;
+            entity e is end;
+            """;
+
+        // Act
+        var result = AssertCollapsed(text, 2);
+
+        // Assert
+        Assert.EndsWith("end package body p;] entity e is [end;]", Shape(text, result), StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that subprogram declarations, instantiations and attribute specifications do not open constructs.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_SubprogramDeclarationsAndInstantiations_DoNotOpenScopes()
+    {
+        // Arrange
+        const string text = """
+            architecture a of e is
+              function f (x : integer) return integer;
+              procedure p;
+              function g is new work.gen generic map (t => integer);
+              attribute foreign of f : function is "f";
+              attribute foreign of p : procedure is "p";
+            begin
+            end;
+            entity e2 is end;
+            """;
+
+        // Act
+        var result = AssertCollapsed(text, 2);
+
+        // Assert
+        Assert.EndsWith("begin\nend;] entity e2 is [end;]", Shape(text, result), StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that a protected type declaration and body inside a package body are skipped.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ProtectedTypeBody_Collapsed()
+    {
+        // Arrange
+        const string text = """
+            package body p is
+              type t is protected
+                procedure inc;
+              end protected t;
+              type t is protected body
+                variable n : integer := 0;
+                procedure inc is begin n := n + 1; end procedure;
+              end protected body t;
+            end;
+            entity e is end;
+            """;
+
+        // Act / Assert
+        AssertCollapsed(text, 2);
+    }
+
+    /// <summary>Validates that a VHDL-2008 if-generate with labeled alternatives ending in 'end;' is skipped.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_IfGenerateWithAlternativeEnds_Collapsed()
+    {
+        // Arrange
+        const string text = """
+            architecture a of e is
+            begin
+              g : if a1 : (w = 8) generate
+                signal s : bit;
+              begin
+                s <= '1';
+              end a1;
+              elsif a2 : w = 16 generate
+                process begin if c then null; end if; wait; end process;
+              end;
+              else a3 : generate
+              end;
+              end generate g;
+            end architecture;
+            entity e2 is end;
+            """;
+
+        // Act / Assert
+        AssertCollapsed(text, 2);
+    }
+
+    /// <summary>Validates that a VHDL-2008 case-generate with alternatives ending in 'end;' is skipped.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_CaseGenerateWithAlternativeEnds_Collapsed()
+    {
+        // Arrange
+        const string text = """
+            architecture a of e is
+            begin
+              g : case sel generate
+                when c1 : "00" =>
+                  signal s : bit;
+                begin
+                  s <= '0';
+                end c1;
+                when others =>
+                  x <= '1';
+              end generate g;
+            end;
+            entity e2 is end;
+            """;
+
+        // Act / Assert
+        AssertCollapsed(text, 2);
+    }
+
+    /// <summary>Validates that a for-generate with a VHDL-2008 body end is skipped.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ForGenerateWithBodyEnd_Collapsed()
+    {
+        // Arrange
+        const string text = """
+            architecture a of e is
+            begin
+              g : for i in 0 to 3 generate
+                signal s : bit;
+              begin
+                s <= x(i);
+              end;
+              end generate;
+              h : for i in x'range generate
+                y(i) <= x(i);
+              end generate h;
+            end;
+            entity e2 is end;
+            """;
+
+        // Act / Assert
+        AssertCollapsed(text, 2);
+    }
+
+    /// <summary>Validates that component declarations open a construct while component instantiations do not.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ComponentDeclarationAndInstantiation_Collapsed()
+    {
+        // Arrange
+        const string text = """
+            architecture a of e is
+              component c is
+                port (x : in bit);
+              end component c;
+            begin
+              u1 : component c port map (x => s);
+              u2 : c port map (x => s);
+              u3 : entity work.c port map (x => s);
+            end;
+            entity e2 is end;
+            """;
+
+        // Act / Assert
+        AssertCollapsed(text, 2);
+    }
+
+    /// <summary>Validates that record and physical types and a nested package in a body are skipped.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_RecordPhysicalTypeAndNestedPackage_Collapsed()
+    {
+        // Arrange
+        const string text = """
+            architecture a of e is
+              type r is record
+                f : bit;
+              end record;
+              type dist is range 0 to 1000 units
+                mm;
+                cm = 10 mm;
+              end units dist;
+              package inner is
+                constant k : integer := 1;
+              end package inner;
+              package body inner is
+              end package body;
+              package inst is new work.g;
+            begin
+            end;
+            entity e2 is end;
+            """;
+
+        // Act / Assert
+        AssertCollapsed(text, 2);
+    }
+
+    /// <summary>Validates that a package body becomes one body token.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_PackageBody_Collapsed()
+    {
+        // Arrange
+        const string text = "package body p is\n  constant k : integer := 1;\nend package body;\n";
+
+        // Act
+        var result = AssertCollapsed(text, 1);
+
+        // Assert
+        Assert.Equal("package body p is [constant k : integer := 1;\nend package body;]", Shape(text, result));
+    }
+
+    /// <summary>Validates that a configuration with nested block and component configurations is skipped.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ConfigurationWithBlockConfigurations_Collapsed()
+    {
+        // Arrange
+        const string text = """
+            configuration cfg of e is
+              for rtl
+                for g(0)
+                  for u1 : c use entity work.c(rtl);
+                  end for;
+                end for;
+                for all : c
+                  use configuration work.c_cfg;
+                end for;
+              end for;
+            end configuration cfg;
+            entity e2 is end;
+            """;
+
+        // Act / Assert
+        AssertCollapsed(text, 2);
+    }
+
+    /// <summary>Validates that a VHDL-2008 configuration specification ending in 'end for;' inside an architecture is skipped.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ConfigurationSpecificationEndFor_Collapsed()
+    {
+        // Arrange
+        const string text = """
+            architecture a of e is
+              for all : c use entity work.c;
+              end for;
+              for u2 : c use entity work.c;
+            begin
+            end;
+            entity e2 is end;
+            """;
+
+        // Act / Assert
+        AssertCollapsed(text, 2);
+    }
+
+    /// <summary>Validates that a context declaration body is collapsed while a context reference is passed through.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ContextDeclaration_Collapsed()
+    {
+        // Arrange
+        const string text = "context ctx is library ieee; use ieee.std_logic_1164.all; end context;\ncontext work.ctx;\nentity e is end;";
+
+        // Act
+        var result = AssertCollapsed(text, 2);
+
+        // Assert
+        Assert.Equal(
+            "context ctx is [library ieee; use ieee.std_logic_1164.all; end context;] context work . ctx ; entity e is [end;]",
+            Shape(text, result));
+    }
+
+    /// <summary>Validates that the generic and port clauses of an entity stay visible and only the rest is collapsed.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_EntityHeader_PassedThroughRestCollapsed()
+    {
+        // Arrange
+        const string text = "entity e is generic (n : integer := 4); port (a : in bit); begin assert true; end entity;";
+
+        // Act
+        var result = AssertCollapsed(text, 1);
+
+        // Assert
+        Assert.Equal(
+            "entity e is generic ( n : integer := 4 ) ; port ( a : in bit ) ; [begin assert true; end entity;]",
+            Shape(text, result));
+    }
+
+    /// <summary>Validates that package declarations and instantiations are passed through token by token.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_PackageDeclarationAndInstantiation_PassedThrough()
+    {
+        // Arrange
+        const string text = "library ieee;\npackage p is\n  function f return bit;\nend package;\npackage q is new work.g;\n";
+
+        // Act
+        var result = AssertCollapsed(text, 0);
+
+        // Assert
+        Assert.Equal(
+            "library ieee ; package p is function f return bit ; end package ; package q is new work . g ;",
+            Shape(text, result));
+    }
+
+    /// <summary>Validates that a body token carries the exact source range, line and column of the collapsed text.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_BodyToken_CoversExactSourceRange()
+    {
+        // Arrange
+        const string text = "architecture a of e is -- c\n  signal s : bit;\nbegin\nend a; -- tail\n";
+
+        // Act
+        var result = AssertCollapsed(text, 1);
+
+        // Assert: the comment in front of the body and the trailing comment are kept, the body spans its text
+        var body = Assert.Single(result.Tokens, t => t.Type == VhdlLexer.BODY_BLOB);
+        Assert.Equal("signal s : bit;\nbegin\nend a;", text[body.StartIndex..(body.StopIndex + 1)]);
+        Assert.Equal(2, body.Line);
+        Assert.Equal(2, body.Column);
+        Assert.Equal(VhdlBodySkipper.BodyTokenText, body.Text);
+        Assert.Contains(result.Tokens, t => t.Text == "-- c");
+        Assert.Contains(result.Tokens, t => t.Text == "-- tail");
+    }
+
+    /// <summary>Validates that several design units in one file are each collapsed.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_MultipleUnits_EachCollapsed()
+    {
+        // Arrange
+        const string text = """
+            entity e is end;
+            architecture a of e is begin end;
+            architecture b of work.e is begin end architecture;
+            package body p is end;
+            configuration c of e is for a end for; end;
+            """;
+
+        // Act
+        var result = AssertCollapsed(text, 5);
+
+        // Assert
+        Assert.Contains("architecture b of work . e is [begin end architecture;]", Shape(text, result), StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that reserved words inside parentheses (group templates, interface subprograms) do not open constructs.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_KeywordsInsideParentheses_DoNotOpenScopes()
+    {
+        // Arrange
+        const string text = """
+            architecture a of e is
+              group pair is (signal, function <>);
+              component c is
+                generic (function f (x : integer) return integer is <>; package p is new work.g generic map (<>));
+              end component;
+            begin
+              u : block (guard_cond) is begin end block;
+            end;
+            entity e2 is end;
+            """;
+
+        // Act / Assert
+        AssertCollapsed(text, 2);
+    }
+
+    /// <summary>Validates that an architecture that is not closed before the end of the file is reported with its line.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_UnclosedArchitecture_ReportsErrorWithLine()
+    {
+        // Arrange
+        const string text = "entity e is end;\narchitecture rtl of e is\nbegin\n  process begin wait; end process;\n";
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("line 2:0 design unit 'architecture rtl' is not closed before end of file", error);
+    }
+
+    /// <summary>Validates that a design-unit end clause arriving while a construct is still open is reported.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_UnitEndWithOpenConstruct_ReportsError()
+    {
+        // Arrange
+        const string text = "architecture rtl of e is\nbegin\n  process begin\n    wait;\nend architecture;\n";
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(
+            "line 5:0 'end architecture' closes design unit 'architecture rtl' while 'process' opened at line 3 is still open",
+            error);
+    }
+
+    /// <summary>Validates that an invalid character inside a collapsed body is reported.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_InvalidCharacterInBody_ReportsError()
+    {
+        // Arrange
+        const string text = "architecture rtl of e is\nbegin\n  y <= $x;\nend;\n";
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("line 3:7 unexpected character '$'", error);
+    }
+
+    /// <summary>
+    ///     Validates that an invalid character outside a body (in a package declaration or an entity header,
+    ///     including the opening quote of an unterminated string) is reported with its line and column.
+    /// </summary>
+    /// <param name="text">The VHDL text.</param>
+    /// <param name="expected">The expected error.</param>
+    [Theory]
+    [InlineData("package p is\n  constant c : integer := 1 $ 2;\nend package p;\n", "line 2:28 unexpected character '$'")]
+    [InlineData("entity e is\n  generic (g : integer := 1 $ 2);\nend entity e;\n", "line 2:28 unexpected character '$'")]
+    [InlineData("entity e is\n  port (a : in bit$);\nend entity e;\n", "line 2:18 unexpected character '$'")]
+    [InlineData("package p is\n  constant s : string := \"abc;\nend package p;\n", "line 2:25 unexpected character '\"'")]
+    public void VhdlBodySkipper_Collapse_InvalidCharacterOutsideBody_ReportsError(string text, string expected)
+    {
+        // Arrange: inputs from InlineData
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(expected, error);
+    }
+
+    /// <summary>Validates that a block comment that is not closed before the end of the file is reported.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_UnterminatedBlockComment_ReportsError()
+    {
+        // Arrange
+        const string text = "package p is\n  /* open\n  constant c : integer := 1;\nend package p;\n";
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("line 2:2 unterminated block comment", error);
+    }
+
+    /// <summary>
+    ///     Validates that an unterminated block comment inside a body is reported first, followed by the
+    ///     error for the body that the comment leaves unclosed.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_UnterminatedBlockCommentInBody_ReportsError()
+    {
+        // Arrange
+        const string text = "architecture rtl of e is\nbegin\n  /* x\nend;\n";
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        Assert.Equal(
+            [
+                "line 3:2 unterminated block comment",
+                "line 1:0 design unit 'architecture rtl' is not closed before end of file",
+            ],
+            result.Errors);
+    }
+
+    /// <summary>Validates that invalid characters are reported before the structural errors they may cause.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ErrorsListInvalidCharactersFirst()
+    {
+        // Arrange
+        const string text = "architecture rtl of e is\nbegin\n  process begin wait; end process;\n  y <= $x;\n";
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        Assert.Equal(
+            [
+                "line 4:7 unexpected character '$'",
+                "line 1:0 design unit 'architecture rtl' is not closed before end of file",
+            ],
+            result.Errors);
+    }
+
+    /// <summary>
+    ///     Validates that parentheses nested deeper than the limit in any text passed to the parser are reported
+    ///     once.
+    /// </summary>
+    /// <param name="template">VHDL text in which <c>NESTED</c> is replaced by the nested parentheses.</param>
+    [Theory]
+    [InlineData("package p is constant k : integer := NESTED; end;")]
+    [InlineData("entity e is generic (g : integer := NESTED); end;")]
+    [InlineData("architecture a of NESTED is begin end;")]
+    public void VhdlBodySkipper_Collapse_ExcessiveParenthesisNesting_ReportsError(string template)
+    {
+        // Arrange
+        var depth = VhdlBodySkipper.MaxParenthesisDepth + 10;
+        var nested = new string('(', depth) + "1" + new string(')', depth);
+        var text = template.Replace("NESTED", nested, StringComparison.Ordinal);
+
+        // Act
+        var result = Collapse(text);
+
+        // Assert
+        var error = Assert.Single(result.Errors);
+        Assert.Contains($"parentheses are nested deeper than {VhdlBodySkipper.MaxParenthesisDepth} levels", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that deep nesting inside a collapsed body is not limited, because the parser never sees it.</summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_DeepNestingInsideBody_NotReported()
+    {
+        // Arrange
+        const int depth = 1000;
+        var text = "architecture a of e is begin y <= " + new string('(', depth) + "x" + new string(')', depth) +
+                   "; end;";
+
+        // Act / Assert
+        AssertCollapsed(text, 1);
+    }
+
+    /// <summary>
+    ///     Validates that an architecture header with something other than a name between <c>of</c> and
+    ///     <c>is</c> is not recognized and is passed through for the parser to report.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ArchitectureHeaderWithoutEntityName_PassedThrough()
+    {
+        // Arrange
+        const string text = "architecture a of (e) is begin end;";
+
+        // Act
+        var result = AssertCollapsed(text, 0);
+
+        // Assert
+        Assert.Equal("architecture a of ( e ) is begin end ;", Shape(text, result));
+    }
+
+    /// <summary>
+    ///     Validates that a <c>function</c> directly followed by another subprogram keyword does not open a
+    ///     subprogram construct.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_SubprogramKeywordWithoutSpecification_DoesNotOpenScope()
+    {
+        // Arrange
+        const string text = "architecture a of e is function function f return t is begin end; begin end;";
+
+        // Act
+        var result = AssertCollapsed(text, 1);
+
+        // Assert
+        Assert.Equal(
+            "architecture a of e is [function function f return t is begin end; begin end;]",
+            Shape(text, result));
+    }
+}

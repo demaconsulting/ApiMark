@@ -1,0 +1,881 @@
+// Copyright (c) DEMA Consulting
+// SPDX-License-Identifier: MIT
+
+using Antlr4.Runtime;
+using ApiMark.Vhdl.VhdlAst.Grammar;
+
+namespace ApiMark.Vhdl.VhdlAst;
+
+/// <summary>
+///     Result of <see cref="VhdlBodySkipper.Collapse"/>: the token list for the declaration parser and the
+///     errors found while collapsing.
+/// </summary>
+/// <param name="Tokens">
+///     The input tokens of all channels, in order, with every collapsed design-unit body replaced by one
+///     <see cref="VhdlLexer.BODY_BLOB"/> token.
+/// </param>
+/// <param name="Errors">
+///     Errors in the form <c>line L:C message</c> (1-based line, 0-based column, the same form as ANTLR
+///     syntax errors): first every invalid character and unterminated block comment in the file, then the
+///     structural errors. Empty when the file has no invalid tokens and the bodies are well formed.
+/// </param>
+internal sealed record VhdlBodySkipResult(IList<IToken> Tokens, IReadOnlyList<string> Errors);
+
+/// <summary>
+///     Replaces the body of every entity, architecture, package body, configuration and context declaration
+///     in a VHDL token stream with a single <see cref="VhdlLexer.BODY_BLOB"/> token.
+/// </summary>
+/// <remarks>
+///     <para>
+///         ApiMark documents declarations, not behavior. The statements and expressions in design-unit bodies
+///         are the largest and most ambiguous part of VHDL, so instead of parsing them this class finds where
+///         each body ends by matching its <c>end</c> clauses with a stack of the constructs that an
+///         <c>end</c> can close (if, case, loop, process, block, generate, record, physical units, protected
+///         types, components, subprogram bodies, nested packages and block configurations). The declaration
+///         parser (<c>VhdlDeclParser.g4</c>) then only has to describe design-unit headers, entity generic and
+///         port clauses, and package declarations.
+///     </para>
+///     <para>
+///         Entity headers (the generic and port clauses) and package declarations are passed through
+///         unchanged because their content is documented. Everything outside a recognized design-unit header
+///         (context clauses, package declarations and instantiations, and anything unexpected) is also passed
+///         through, so the parser reports it when it is not valid.
+///     </para>
+///     <para>
+///         The class reports, rather than silently recovers from, a body that is not closed before the end of
+///         the file, a design-unit <c>end</c> that arrives while a construct is still open, an invalid
+///         character or an unterminated block comment anywhere in the file (reported first), and parentheses
+///         nested deeper than <see cref="MaxParenthesisDepth"/> in the tokens passed to the parser (a guard for
+///         the recursive parser rule that matches parenthesized text). <c>VhdlAstParser</c> does not run the
+///         parser when this class reports an error. The forward
+///         and backward scans visit each token a bounded number of times. Stateless and thread-safe.
+///     </para>
+/// </remarks>
+internal static class VhdlBodySkipper
+{
+    /// <summary>
+    ///     Deepest parenthesis nesting accepted in text that is passed to the parser.
+    /// </summary>
+    /// <remarks>
+    ///     The parser matches parenthesized text with a recursive rule; a limit far above real code (which
+    ///     rarely nests more than ten levels) keeps a hostile input from overflowing the stack. The limit
+    ///     applies to the default-channel tokens passed to the parser (collapsed bodies are not limited), and
+    ///     <c>VhdlAstParser</c> does not run the parser when <see cref="Collapse"/> reports errors.
+    /// </remarks>
+    internal const int MaxParenthesisDepth = 256;
+
+    /// <summary>
+    ///     Text of a <see cref="VhdlLexer.BODY_BLOB"/> token as shown in parser error messages.
+    /// </summary>
+    /// <remarks>
+    ///     A placeholder keeps error messages short; the token's start and stop indexes still give the exact
+    ///     source range of the collapsed body.
+    /// </remarks>
+    internal const string BodyTokenText = "<design unit body>";
+
+    /// <summary>Constructs that an <c>end</c> clause can close.</summary>
+    private enum ConstructKind
+    {
+        /// <summary>An <c>if</c> statement or an if-generate statement.</summary>
+        If,
+
+        /// <summary>A <c>case</c> statement or a case-generate statement.</summary>
+        Case,
+
+        /// <summary>A loop statement.</summary>
+        Loop,
+
+        /// <summary>A process statement.</summary>
+        Process,
+
+        /// <summary>A block statement.</summary>
+        Block,
+
+        /// <summary>A for-generate statement (or a generate whose kind was not recognized).</summary>
+        Generate,
+
+        /// <summary>A record type definition.</summary>
+        Record,
+
+        /// <summary>A physical type definition.</summary>
+        Units,
+
+        /// <summary>A protected type declaration or body.</summary>
+        Protected,
+
+        /// <summary>A component declaration.</summary>
+        Component,
+
+        /// <summary>A subprogram body.</summary>
+        Subprogram,
+
+        /// <summary>A nested package declaration or package body.</summary>
+        Package,
+
+        /// <summary>A block or component configuration inside a configuration declaration.</summary>
+        ForConfiguration,
+    }
+
+    /// <summary>How the body of a design unit is scanned.</summary>
+    private enum BodyMode
+    {
+        /// <summary>Entity, architecture, package body and context bodies.</summary>
+        Normal,
+
+        /// <summary>Configuration bodies, where every <c>for</c> opens a block or component configuration.</summary>
+        Configuration,
+    }
+
+    /// <summary>
+    ///     Collapses the design-unit bodies in a lexed VHDL file.
+    /// </summary>
+    /// <remarks>
+    ///     The input is not modified. Tokens outside the collapsed bodies (on all channels) are copied to the
+    ///     result in order; the comments and whitespace inside a collapsed body are dropped with it. Each body
+    ///     token has the start index, line and column of the first default-channel token of the body and the
+    ///     stop index of the semicolon that ends the design unit.
+    /// </remarks>
+    /// <param name="tokens">
+    ///     All tokens produced by <see cref="VhdlLexer"/> for one file, in order (as returned by
+    ///     <c>Lexer.GetAllTokens</c>, optionally followed by the end-of-file token, which is copied to the
+    ///     result). Must not be null.
+    /// </param>
+    /// <returns>The collapsed token list and the errors found.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="tokens"/> is null.</exception>
+    internal static VhdlBodySkipResult Collapse(IList<IToken> tokens)
+    {
+        ArgumentNullException.ThrowIfNull(tokens);
+        var scanner = new Scanner(tokens);
+        scanner.Run();
+        return new VhdlBodySkipResult(scanner.Output, scanner.Errors);
+    }
+
+    /// <summary>
+    ///     An open construct on the stack of <see cref="Scanner.SkipBody"/>.
+    /// </summary>
+    /// <param name="Kind">The kind of construct.</param>
+    /// <param name="Line">Line of the token that opened the construct, for error messages.</param>
+    private sealed record OpenConstruct(ConstructKind Kind, int Line)
+    {
+        /// <summary>
+        ///     Gets or sets a value indicating whether an <see cref="ConstructKind.If"/> or
+        ///     <see cref="ConstructKind.Case"/> entry is a generate statement rather than a sequential
+        ///     statement.
+        /// </summary>
+        public bool IsGenerate { get; set; }
+
+        /// <summary>Gets a value indicating whether the construct is any kind of generate statement.</summary>
+        public bool IsAnyGenerate => IsGenerate || Kind == ConstructKind.Generate;
+    }
+
+    /// <summary>
+    ///     Single-use worker holding the state of one <see cref="Collapse"/> call.
+    /// </summary>
+    private sealed class Scanner
+    {
+        /// <summary>All input tokens, on all channels.</summary>
+        private readonly IList<IToken> _tokens;
+
+        /// <summary>The default-channel tokens, which are the only ones that carry structure.</summary>
+        private readonly List<IToken> _code;
+
+        /// <summary>For each entry of <see cref="_code"/>, its index in <see cref="_tokens"/>.</summary>
+        private readonly List<int> _codeIndex;
+
+        /// <summary>Index in <see cref="_tokens"/> of the next token to copy to the output.</summary>
+        private int _nextToCopy;
+
+        /// <summary>
+        ///     Initializes a scanner over the specified tokens.
+        /// </summary>
+        /// <param name="tokens">
+        ///     All tokens of the file, in order, optionally followed by the end-of-file token (which is not
+        ///     scanned and is copied to the output).
+        /// </param>
+        public Scanner(IList<IToken> tokens)
+        {
+            _tokens = tokens;
+            _code = [];
+            _codeIndex = [];
+            for (var i = 0; i < tokens.Count; i++)
+            {
+                if (tokens[i].Channel == TokenConstants.DefaultChannel && tokens[i].Type != TokenConstants.EOF)
+                {
+                    _code.Add(tokens[i]);
+                    _codeIndex.Add(i);
+                }
+            }
+        }
+
+        /// <summary>Gets the output token list.</summary>
+        public List<IToken> Output { get; } = [];
+
+        /// <summary>Gets the errors found (invalid tokens first, then structural errors).</summary>
+        public List<string> Errors { get; } = [];
+
+        /// <summary>
+        ///     Scans the file: passes through everything outside design-unit bodies and collapses each body.
+        /// </summary>
+        public void Run()
+        {
+            // Invalid tokens are the root cause of any later structural error, so they are reported first
+            ReportInvalidTokens();
+
+            var depth = 0;
+            var position = 0;
+            while (position < _code.Count)
+            {
+                // Design-unit headers are only recognized outside parentheses
+                if (depth == 0)
+                {
+                    var bodyStart = MatchUnitHeader(position, out var unit, out var mode);
+                    if (bodyStart >= 0)
+                    {
+                        position = CollapseBody(_code[position], bodyStart, unit!, mode);
+                        continue;
+                    }
+                }
+
+                depth = NextDepth(_code[position], depth);
+                position++;
+            }
+
+            // Copy whatever follows the last body (trailing comments and whitespace included)
+            CopyUpTo(_tokens.Count);
+            CheckNesting();
+        }
+
+        /// <summary>
+        ///     Reports, once, parentheses nested deeper than <see cref="MaxParenthesisDepth"/> in the tokens
+        ///     passed to the parser.
+        /// </summary>
+        /// <remarks>
+        ///     The check runs over the finished output rather than while scanning, so it covers every region
+        ///     the parser sees (context clauses, design-unit headers, entity generic and port clauses, package
+        ///     declarations and any unrecognized text) independently of how the regions were found. Only
+        ///     default-channel tokens are considered, which are exactly the tokens the parser reads; collapsed
+        ///     bodies are single tokens and contain no parentheses.
+        /// </remarks>
+        private void CheckNesting()
+        {
+            var depth = 0;
+            foreach (var token in Output)
+            {
+                if (token.Channel != TokenConstants.DefaultChannel)
+                {
+                    continue;
+                }
+
+                depth = NextDepth(token, depth);
+                if (depth > MaxParenthesisDepth)
+                {
+                    Errors.Add(
+                        $"line {token.Line}:{token.Column} parentheses are nested deeper than {MaxParenthesisDepth} levels");
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        ///     Recognizes a design-unit header whose body is collapsed and finds where the body starts.
+        /// </summary>
+        /// <remarks>
+        ///     The entity generic and port clauses are part of the header (they are documented). Package
+        ///     declarations and instantiations are not matched: they are passed through.
+        /// </remarks>
+        /// <param name="position">Position in the default-channel tokens to test.</param>
+        /// <param name="unit">The unit kind and name for messages (for example <c>architecture rtl</c>).</param>
+        /// <param name="mode">How the body is scanned.</param>
+        /// <returns>The position of the first body token, or <c>-1</c> when no header starts here.</returns>
+        private int MatchUnitHeader(int position, out string? unit, out BodyMode mode)
+        {
+            unit = null;
+            mode = BodyMode.Normal;
+            var type = TypeAt(position);
+            switch (type)
+            {
+                case VhdlLexer.ENTITY when IsName(position + 1) && TypeAt(position + 2) == VhdlLexer.IS:
+                    unit = $"entity {_code[position + 1].Text}";
+                    return SkipEntityHeaderClauses(position + 3);
+
+                case VhdlLexer.ARCHITECTURE when IsName(position + 1) && TypeAt(position + 2) == VhdlLexer.OF:
+                    unit = $"architecture {_code[position + 1].Text}";
+                    return FindHeaderIs(position + 3);
+
+                case VhdlLexer.CONFIGURATION when IsName(position + 1) && TypeAt(position + 2) == VhdlLexer.OF:
+                    unit = $"configuration {_code[position + 1].Text}";
+                    mode = BodyMode.Configuration;
+                    return FindHeaderIs(position + 3);
+
+                case VhdlLexer.PACKAGE when TypeAt(position + 1) == VhdlLexer.BODY
+                                            && IsName(position + 2)
+                                            && TypeAt(position + 3) == VhdlLexer.IS:
+                    unit = $"package body {_code[position + 2].Text}";
+                    return position + 4;
+
+                case VhdlLexer.CONTEXT when IsName(position + 1) && TypeAt(position + 2) == VhdlLexer.IS:
+                    unit = $"context {_code[position + 1].Text}";
+                    return position + 3;
+
+                default:
+                    return -1;
+            }
+        }
+
+        /// <summary>
+        ///     Finds the <c>is</c> that ends an architecture or configuration header (after the entity name).
+        /// </summary>
+        /// <remarks>
+        ///     Only a name (identifiers separated by dots) may stand between <c>of</c> and <c>is</c>, as in the
+        ///     parser's <c>entityRef</c> rule. Any other token ends the search, so the scan is bounded by the
+        ///     length of the name; an unrecognized header is passed through and the parser reports it.
+        /// </remarks>
+        /// <param name="position">Position just after the reserved word <c>of</c>.</param>
+        /// <returns>The position after <c>is</c>, or <c>-1</c> when the header is not recognized.</returns>
+        private int FindHeaderIs(int position)
+        {
+            for (var p = position; p < _code.Count; p++)
+            {
+                var type = _code[p].Type;
+                if (type == VhdlLexer.IS)
+                {
+                    return p + 1;
+                }
+
+                if (type is not (VhdlLexer.IDENTIFIER or VhdlLexer.EXTENDED_IDENTIFIER or VhdlLexer.DOT))
+                {
+                    return -1;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        ///     Skips the optional generic and port clauses of an entity header, which stay visible to the parser.
+        /// </summary>
+        /// <param name="position">Position just after <c>entity name is</c>.</param>
+        /// <returns>The position of the first token of the entity body.</returns>
+        private int SkipEntityHeaderClauses(int position)
+        {
+            position = SkipClause(position, VhdlLexer.GENERIC);
+            return SkipClause(position, VhdlLexer.PORT);
+        }
+
+        /// <summary>
+        ///     Skips one <c>generic (...);</c> or <c>port (...);</c> clause when it starts at the position.
+        /// </summary>
+        /// <param name="position">Position to test.</param>
+        /// <param name="keyword">The reserved word that starts the clause.</param>
+        /// <returns>The position after the clause, or <paramref name="position"/> when it is absent.</returns>
+        private int SkipClause(int position, int keyword)
+        {
+            if (TypeAt(position) != keyword || TypeAt(position + 1) != VhdlLexer.LPAREN)
+            {
+                return position;
+            }
+
+            // Find the matching closing parenthesis; an unbalanced clause runs to the end of the file
+            var depth = 0;
+            var p = position + 1;
+            for (; p < _code.Count; p++)
+            {
+                depth = NextDepth(_code[p], depth);
+                if (depth == 0)
+                {
+                    break;
+                }
+            }
+
+            p++;
+            return TypeAt(p) == VhdlLexer.SEMI ? p + 1 : p;
+        }
+
+        /// <summary>
+        ///     Collapses one design-unit body into a body token and copies the tokens in front of it.
+        /// </summary>
+        /// <param name="header">First token of the design-unit header, for error messages.</param>
+        /// <param name="bodyStart">Position of the first body token.</param>
+        /// <param name="unit">The unit kind and name for messages.</param>
+        /// <param name="mode">How the body is scanned.</param>
+        /// <returns>The position after the body.</returns>
+        private int CollapseBody(IToken header, int bodyStart, string unit, BodyMode mode)
+        {
+            if (bodyStart >= _code.Count)
+            {
+                // Header without a body at the end of the file: nothing to collapse
+                Errors.Add($"line {header.Line}:{header.Column} design unit '{unit}' is not closed before end of file");
+                return _code.Count;
+            }
+
+            var bodyEnd = SkipBody(header, bodyStart, unit, mode);
+
+            // Copy everything before the body, then add one token spanning the body
+            CopyUpTo(_codeIndex[bodyStart]);
+            var first = _code[bodyStart];
+            var last = _code[bodyEnd - 1];
+            var blob = new CommonToken(
+                Tuple.Create(first.TokenSource, first.InputStream),
+                VhdlLexer.BODY_BLOB,
+                TokenConstants.DefaultChannel,
+                first.StartIndex,
+                last.StopIndex)
+            {
+                Line = first.Line,
+                Column = first.Column,
+                Text = BodyTokenText,
+            };
+            Output.Add(blob);
+            _nextToCopy = _codeIndex[bodyEnd - 1] + 1;
+            return bodyEnd;
+        }
+
+        /// <summary>
+        ///     Finds the end of a design-unit body by matching <c>end</c> clauses against open constructs.
+        /// </summary>
+        /// <param name="header">First token of the design-unit header, for error messages.</param>
+        /// <param name="start">Position of the first body token.</param>
+        /// <param name="unit">The unit kind and name for messages.</param>
+        /// <param name="mode">How the body is scanned.</param>
+        /// <returns>
+        ///     The position after the semicolon that ends the unit, or the number of default-channel tokens
+        ///     when the body is not closed (an error is then reported).
+        /// </returns>
+        private int SkipBody(IToken header, int start, string unit, BodyMode mode)
+        {
+            var stack = new List<OpenConstruct>();
+            var depth = 0;
+            var p = start;
+            while (p < _code.Count)
+            {
+                var token = _code[p];
+                var type = token.Type;
+                if (type == VhdlLexer.END)
+                {
+                    // An end clause is consumed through its semicolon
+                    var semicolon = FindSemicolon(p);
+                    if (semicolon < 0)
+                    {
+                        break;
+                    }
+
+                    if (ApplyEnd(stack, p, unit))
+                    {
+                        return semicolon + 1;
+                    }
+
+                    p = semicolon + 1;
+                    continue;
+                }
+
+                depth = type switch
+                {
+                    VhdlLexer.LPAREN => depth + 1,
+                    VhdlLexer.RPAREN => Math.Max(0, depth - 1),
+                    _ => depth,
+                };
+
+                // Constructs only open outside parentheses (generic lists can hold subprogram specifications)
+                if (depth == 0)
+                {
+                    OpenConstructAt(stack, p, start, mode);
+                }
+
+                p++;
+            }
+
+            var innermost = stack.Count > 0
+                ? $" ('{Describe(stack[^1].Kind)}' opened at line {stack[^1].Line} is still open)"
+                : string.Empty;
+            Errors.Add(
+                $"line {header.Line}:{header.Column} design unit '{unit}' is not closed before end of file{innermost}");
+            return _code.Count;
+        }
+
+        /// <summary>
+        ///     Pushes a construct onto the stack when the token at the position opens one.
+        /// </summary>
+        /// <param name="stack">The open constructs.</param>
+        /// <param name="p">Position of the token (outside parentheses).</param>
+        /// <param name="start">Position of the first body token (the backward-scan limit).</param>
+        /// <param name="mode">How the body is scanned.</param>
+        private void OpenConstructAt(List<OpenConstruct> stack, int p, int start, BodyMode mode)
+        {
+            var type = TypeAt(p);
+            var previous = p > start ? TypeAt(p - 1) : TokenConstants.InvalidType;
+            var line = _code[p].Line;
+            ConstructKind? kind = type switch
+            {
+                VhdlLexer.IF => ConstructKind.If,
+                VhdlLexer.CASE => ConstructKind.Case,
+                VhdlLexer.LOOP => ConstructKind.Loop,
+                VhdlLexer.PROCESS => ConstructKind.Process,
+                VhdlLexer.BLOCK => ConstructKind.Block,
+                VhdlLexer.PROTECTED => ConstructKind.Protected,
+
+                // 'record is the VHDL-2019 attribute, not a record type
+                VhdlLexer.RECORD when previous != VhdlLexer.TICK => ConstructKind.Record,
+
+                // After a colon these words name an entity class (attribute specification) or start an
+                // instantiation ('u : component c'), neither of which has an end clause
+                VhdlLexer.UNITS when previous != VhdlLexer.COLON => ConstructKind.Units,
+                VhdlLexer.COMPONENT when previous != VhdlLexer.COLON => ConstructKind.Component,
+                VhdlLexer.FUNCTION or VhdlLexer.PROCEDURE
+                    when previous != VhdlLexer.COLON && IsSubprogramBody(p) => ConstructKind.Subprogram,
+                VhdlLexer.PACKAGE when previous != VhdlLexer.COLON && IsNestedPackage(p) => ConstructKind.Package,
+                VhdlLexer.FOR when mode == BodyMode.Configuration => ConstructKind.ForConfiguration,
+                _ => null,
+            };
+
+            if (kind.HasValue)
+            {
+                stack.Add(new OpenConstruct(kind.Value, line));
+            }
+            else if (type == VhdlLexer.GENERATE)
+            {
+                OpenGenerate(stack, p, start, line);
+            }
+        }
+
+        /// <summary>
+        ///     Records a generate statement: an if- or case-generate marks the if/case entry that is already on
+        ///     the stack, any other generate pushes a new entry.
+        /// </summary>
+        /// <param name="stack">The open constructs.</param>
+        /// <param name="p">Position of the reserved word <c>generate</c>.</param>
+        /// <param name="start">Position of the first body token (the backward-scan limit).</param>
+        /// <param name="line">Line of the reserved word <c>generate</c>.</param>
+        private void OpenGenerate(List<OpenConstruct> stack, int p, int start, int line)
+        {
+            // Find the reserved word that introduced this generate, skipping parenthesized conditions. A
+            // semicolon, begin or generate cannot appear inside a generate condition, so they end the search
+            // at any depth (this also keeps stray parentheses from extending the search to the body start)
+            var depth = 0;
+            for (var b = p - 1; b >= start; b--)
+            {
+                var type = TypeAt(b);
+                if (type is VhdlLexer.SEMI or VhdlLexer.BEGIN or VhdlLexer.GENERATE)
+                {
+                    break;
+                }
+
+                if (type == VhdlLexer.RPAREN)
+                {
+                    depth++;
+                    continue;
+                }
+
+                if (type == VhdlLexer.LPAREN)
+                {
+                    depth--;
+                    continue;
+                }
+
+                if (depth != 0)
+                {
+                    continue;
+                }
+
+                if (type is VhdlLexer.IF or VhdlLexer.ELSIF or VhdlLexer.ELSE or VhdlLexer.CASE
+                    && stack.Count > 0
+                    && stack[^1].Kind is ConstructKind.If or ConstructKind.Case)
+                {
+                    stack[^1].IsGenerate = true;
+                    return;
+                }
+
+                if (type is VhdlLexer.FOR or VhdlLexer.IF or VhdlLexer.ELSIF or VhdlLexer.ELSE or VhdlLexer.CASE)
+                {
+                    break;
+                }
+            }
+
+            stack.Add(new OpenConstruct(ConstructKind.Generate, line));
+        }
+
+        /// <summary>
+        ///     Applies an <c>end</c> clause to the stack of open constructs.
+        /// </summary>
+        /// <remarks>
+        ///     A typed end (<c>end process</c>, <c>end generate</c>, ...) closes the nearest matching construct
+        ///     and is ignored when there is none, which covers the VHDL-2008 <c>end for;</c> of a configuration
+        ///     specification in an architecture. A bare end (<c>end;</c> or <c>end name;</c>) is ignored when a
+        ///     generate is on top (it ends a VHDL-2008 generate alternative), closes the unit when the stack is
+        ///     empty, and otherwise closes the construct on top.
+        /// </remarks>
+        /// <param name="stack">The open constructs.</param>
+        /// <param name="p">Position of the reserved word <c>end</c>.</param>
+        /// <param name="unit">The unit kind and name for messages.</param>
+        /// <returns><see langword="true"/> when the clause closes the design unit.</returns>
+        private bool ApplyEnd(List<OpenConstruct> stack, int p, string unit)
+        {
+            var closerPosition = TypeAt(p + 1) == VhdlLexer.POSTPONED ? p + 2 : p + 1;
+            var closer = TypeAt(closerPosition);
+            switch (closer)
+            {
+                case VhdlLexer.IF:
+                    PopTo(stack, c => c.Kind == ConstructKind.If && !c.IsGenerate);
+                    return false;
+                case VhdlLexer.CASE:
+                    PopTo(stack, c => c.Kind == ConstructKind.Case && !c.IsGenerate);
+                    return false;
+                case VhdlLexer.GENERATE:
+                    PopTo(stack, c => c.IsAnyGenerate);
+                    return false;
+                case VhdlLexer.LOOP:
+                case VhdlLexer.PROCESS:
+                case VhdlLexer.BLOCK:
+                case VhdlLexer.RECORD:
+                case VhdlLexer.UNITS:
+                case VhdlLexer.PROTECTED:
+                case VhdlLexer.COMPONENT:
+                case VhdlLexer.FUNCTION:
+                case VhdlLexer.PROCEDURE:
+                case VhdlLexer.FOR:
+                    var kind = KindClosedBy(closer);
+                    PopTo(stack, c => c.Kind == kind);
+                    return false;
+                case VhdlLexer.PACKAGE when stack.Exists(c => c.Kind == ConstructKind.Package):
+                    PopTo(stack, c => c.Kind == ConstructKind.Package);
+                    return false;
+                case VhdlLexer.PACKAGE:
+                case VhdlLexer.ARCHITECTURE:
+                case VhdlLexer.ENTITY:
+                case VhdlLexer.CONFIGURATION:
+                case VhdlLexer.CONTEXT:
+                    ReportOpenConstructs(stack, p, closer, unit);
+                    return true;
+                default:
+                    if (stack.Count == 0)
+                    {
+                        return true;
+                    }
+
+                    if (!stack[^1].IsAnyGenerate)
+                    {
+                        stack.RemoveAt(stack.Count - 1);
+                    }
+
+                    return false;
+            }
+        }
+
+        /// <summary>
+        ///     Reports a design-unit end clause that arrives while constructs are still open.
+        /// </summary>
+        /// <param name="stack">The open constructs.</param>
+        /// <param name="p">Position of the reserved word <c>end</c>.</param>
+        /// <param name="closer">Token type of the word after <c>end</c>.</param>
+        /// <param name="unit">The unit kind and name for messages.</param>
+        private void ReportOpenConstructs(List<OpenConstruct> stack, int p, int closer, string unit)
+        {
+            if (stack.Count == 0)
+            {
+                return;
+            }
+
+            var token = _code[p];
+            var innermost = stack[^1];
+            var closerText = VhdlLexer.DefaultVocabulary.GetLiteralName(closer)?.Trim('\'') ?? "?";
+            Errors.Add(
+                $"line {token.Line}:{token.Column} 'end {closerText}' closes design unit '{unit}' while " +
+                $"'{Describe(innermost.Kind)}' opened at line {innermost.Line} is still open");
+        }
+
+        /// <summary>
+        ///     Reports every invalid character and every unterminated block comment in the file.
+        /// </summary>
+        /// <remarks>
+        ///     This is the single place where invalid lexer tokens are reported. It covers every
+        ///     default-channel token of the file, inside and outside design-unit bodies, so the parser (which
+        ///     <c>VhdlAstParser</c> does not run after an error here) never has to recognize these tokens. An
+        ///     unterminated string lexes to an <see cref="VhdlLexer.ERROR_CHAR"/> at its opening quote and is
+        ///     reported as such.
+        /// </remarks>
+        private void ReportInvalidTokens()
+        {
+            foreach (var token in _code)
+            {
+                if (token.Type == VhdlLexer.ERROR_CHAR)
+                {
+                    Errors.Add($"line {token.Line}:{token.Column} unexpected character '{token.Text}'");
+                }
+                else if (token.Type == VhdlLexer.UNTERMINATED_COMMENT)
+                {
+                    Errors.Add($"line {token.Line}:{token.Column} unterminated block comment");
+                }
+            }
+        }
+
+        /// <summary>
+        ///     Decides whether a <c>function</c> or <c>procedure</c> starts a subprogram body.
+        /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         A body has an <c>is</c> outside parentheses before its first semicolon; a declaration ends at
+        ///         the semicolon, and an instantiation has <c>is new</c>.
+        ///     </para>
+        ///     <para>
+        ///         The scan also stops (no body) at <c>begin</c> or <c>end</c> at any depth, at a second
+        ///         <c>function</c> or <c>procedure</c> outside parentheses, and at a <c>)</c> that closes a
+        ///         parenthesis opened before the reserved word. None of these can occur inside a subprogram
+        ///         specification (generic subprograms are inside parentheses), so valid VHDL is unaffected,
+        ///         and scans started from different reserved words never overlap, which keeps the skipper
+        ///         linear in the number of tokens.
+        ///     </para>
+        /// </remarks>
+        /// <param name="p">Position of the reserved word.</param>
+        /// <returns><see langword="true"/> for a subprogram body.</returns>
+        private bool IsSubprogramBody(int p)
+        {
+            var depth = 0;
+            for (var k = p + 1; k < _code.Count; k++)
+            {
+                var type = _code[k].Type;
+                depth = type switch
+                {
+                    VhdlLexer.LPAREN => depth + 1,
+                    VhdlLexer.RPAREN => depth - 1,
+                    _ => depth,
+                };
+
+                if (depth < 0 || type is VhdlLexer.BEGIN or VhdlLexer.END)
+                {
+                    return false;
+                }
+
+                if (depth != 0)
+                {
+                    continue;
+                }
+
+                if (type == VhdlLexer.IS)
+                {
+                    return TypeAt(k + 1) != VhdlLexer.NEW;
+                }
+
+                if (type is VhdlLexer.SEMI or VhdlLexer.FUNCTION or VhdlLexer.PROCEDURE)
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        ///     Decides whether a <c>package</c> starts a nested package declaration or body (not an
+        ///     instantiation).
+        /// </summary>
+        /// <param name="p">Position of the reserved word <c>package</c>.</param>
+        /// <returns><see langword="true"/> for a nested package declaration or body.</returns>
+        private bool IsNestedPackage(int p)
+        {
+            if (TypeAt(p + 1) == VhdlLexer.BODY)
+            {
+                return IsName(p + 2) && TypeAt(p + 3) == VhdlLexer.IS;
+            }
+
+            return IsName(p + 1) && TypeAt(p + 2) == VhdlLexer.IS && TypeAt(p + 3) != VhdlLexer.NEW;
+        }
+
+        /// <summary>
+        ///     Finds the semicolon that ends an end clause.
+        /// </summary>
+        /// <param name="p">Position of the reserved word <c>end</c>.</param>
+        /// <returns>The position of the semicolon, or <c>-1</c> at the end of the file.</returns>
+        private int FindSemicolon(int p)
+        {
+            for (var k = p + 1; k < _code.Count; k++)
+            {
+                if (_code[k].Type == VhdlLexer.SEMI)
+                {
+                    return k;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        ///     Computes the parenthesis depth after a token.
+        /// </summary>
+        /// <remarks>
+        ///     A closing parenthesis never takes the depth below zero, so a stray <c>)</c> does not hide the
+        ///     tokens that follow it.
+        /// </remarks>
+        /// <param name="token">The token.</param>
+        /// <param name="depth">The depth before the token.</param>
+        /// <returns>The depth after the token.</returns>
+        private static int NextDepth(IToken token, int depth) => token.Type switch
+        {
+            VhdlLexer.LPAREN => depth + 1,
+            VhdlLexer.RPAREN => Math.Max(0, depth - 1),
+            _ => depth,
+        };
+
+        /// <summary>
+        ///     Copies the input tokens from the last copy point up to (not including) an index.
+        /// </summary>
+        /// <param name="tokenIndex">Index in the input tokens to stop at.</param>
+        private void CopyUpTo(int tokenIndex)
+        {
+            for (; _nextToCopy < tokenIndex; _nextToCopy++)
+            {
+                Output.Add(_tokens[_nextToCopy]);
+            }
+        }
+
+        /// <summary>Gets the type of a default-channel token, or end-of-file past the end.</summary>
+        /// <param name="p">Position in the default-channel tokens.</param>
+        /// <returns>The token type.</returns>
+        private int TypeAt(int p) =>
+            p >= 0 && p < _code.Count ? _code[p].Type : TokenConstants.EOF;
+
+        /// <summary>Gets a value indicating whether the token at the position is a basic or extended identifier.</summary>
+        /// <param name="p">Position in the default-channel tokens.</param>
+        /// <returns><see langword="true"/> for an identifier.</returns>
+        private bool IsName(int p) =>
+            TypeAt(p) is VhdlLexer.IDENTIFIER or VhdlLexer.EXTENDED_IDENTIFIER;
+
+        /// <summary>
+        ///     Removes the nearest construct that matches, together with everything opened after it.
+        /// </summary>
+        /// <param name="stack">The open constructs.</param>
+        /// <param name="match">Selects the construct being closed.</param>
+        private static void PopTo(List<OpenConstruct> stack, Predicate<OpenConstruct> match)
+        {
+            var index = stack.FindLastIndex(match);
+            if (index >= 0)
+            {
+                stack.RemoveRange(index, stack.Count - index);
+            }
+        }
+
+        /// <summary>Maps the reserved word of a typed end clause to the construct it closes.</summary>
+        /// <param name="closer">Token type of the word after <c>end</c>.</param>
+        /// <returns>The construct kind.</returns>
+        private static ConstructKind KindClosedBy(int closer) => closer switch
+        {
+            VhdlLexer.LOOP => ConstructKind.Loop,
+            VhdlLexer.PROCESS => ConstructKind.Process,
+            VhdlLexer.BLOCK => ConstructKind.Block,
+            VhdlLexer.RECORD => ConstructKind.Record,
+            VhdlLexer.UNITS => ConstructKind.Units,
+            VhdlLexer.PROTECTED => ConstructKind.Protected,
+            VhdlLexer.COMPONENT => ConstructKind.Component,
+            VhdlLexer.FOR => ConstructKind.ForConfiguration,
+            _ => ConstructKind.Subprogram,
+        };
+
+        /// <summary>Gets the VHDL wording of a construct kind for error messages.</summary>
+        /// <param name="kind">The construct kind.</param>
+        /// <returns>The reserved word that opens the construct.</returns>
+        private static string Describe(ConstructKind kind) => kind switch
+        {
+            ConstructKind.Subprogram => "subprogram",
+            ConstructKind.ForConfiguration => "for",
+            _ => kind.ToString().ToLowerInvariant(),
+        };
+    }
+}
