@@ -90,10 +90,47 @@ public class HelpCommandTests
         // Act: print the language topic
         var answered = command.TryRun(["help", topic], out var exitCode);
 
-        // Assert: the topic was answered and mentions --enforce-docs
+        // Assert: the topic was answered and --enforce-docs is an entry of its Options list, not only a mention
+        // in prose or a link
         Assert.True(answered);
         Assert.Equal(0, exitCode);
-        Assert.Contains("--enforce-docs", output.ToString());
+        Assert.Contains("--enforce-docs", ParseOptionEntries(output.ToString()));
+    }
+
+    /// <summary>
+    ///     Parses the entries of the Options list of a printed language topic. The list starts after the
+    ///     "## Options" heading; an entry is a line that begins with "- " followed by the option name, indented
+    ///     lines continue the previous entry, and the list ends at the first line of prose after it.
+    /// </summary>
+    /// <param name="output">The text printed for the language topic.</param>
+    /// <returns>The option name of each entry, in listed order.</returns>
+    private static IReadOnlyList<string> ParseOptionEntries(string output)
+    {
+        var options = new List<string>();
+        var inSection = false;
+        foreach (var line in output.Split('\n').Select(l => l.TrimEnd('\r')))
+        {
+            if (!inSection)
+            {
+                inSection = line.TrimStart('>', ' ').StartsWith("## Options", StringComparison.Ordinal);
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(line) || char.IsWhiteSpace(line[0]))
+            {
+                continue;
+            }
+
+            var match = Regex.Match(line, @"^- (-{1,2}[\w-]+)");
+            if (!match.Success)
+            {
+                break;
+            }
+
+            options.Add(match.Groups[1].Value);
+        }
+
+        return options;
     }
 
     /// <summary>
