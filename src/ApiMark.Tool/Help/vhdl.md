@@ -64,6 +64,7 @@ matches (example: [[#no-match]]).
 - --output DIR: The folder for the pages. Required.
 - --library-name NAME: The top heading; default: the output folder name.
 - --library-description TEXT: The text at the top of api.md.
+- --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
 --source may be repeated. Globs are relative to the current folder, and a
 `!` pattern removes files from those that the other patterns select. A glob

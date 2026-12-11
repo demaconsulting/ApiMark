@@ -120,6 +120,7 @@ include folder is documented, and each folder must exist (example:
 - --include-obsolete: Also document deprecated items.
 - --clang-path PATH: The clang to run.
 - --clang-timeout-ms MS: Time limit for clang, at least 1000.
+- --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
 --includes and --api-headers may be repeated. --api-headers globs are
 relative to the current folder; a `!` pattern removes files from those that

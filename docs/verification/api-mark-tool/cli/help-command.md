@@ -18,7 +18,7 @@ from the tool assembly.
 - All tests in `HelpCommandTests.cs` pass with zero failures.
 - The help verb prints the topic index, the shipped catalog passes validation with warnings
   treated as errors, every card prints in lines of at most 120 characters, and the prose of every card printed
-  at width 80 fits 80 characters.
+  at width 80 fits 80 characters, and the dotnet, cpp, and vhdl topics each list `--enforce-docs`.
 
 #### Test Scenarios
 
@@ -42,3 +42,7 @@ scenario is tested by `HelpCommand_TryRun_EveryCard_FitsMaximumLineWidth`.
 printed in text format with `--width 80` and the same fixed version, is answered with exit code 0
 and has no line outside a fenced code block longer than 80 characters. This scenario is tested by
 `HelpCommand_TryRun_EveryCardAtTerminalWidth_ProseFitsTerminalWidth`.
+
+**Language topics list --enforce-docs**: Verifies that `TryRun` with `["help", "dotnet"]`, `["help", "cpp"]`, and
+`["help", "vhdl"]` answers with exit code 0 and that each output mentions `--enforce-docs`, because the option works
+for all three languages. This scenario is tested by `HelpCommand_TryRun_LanguageTopic_ListsEnforceDocsOption`.

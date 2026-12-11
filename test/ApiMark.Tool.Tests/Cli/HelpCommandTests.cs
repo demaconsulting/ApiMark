@@ -73,6 +73,30 @@ public class HelpCommandTests
     }
 
     /// <summary>
+    ///     Test that the topic of every language that honors <c>--enforce-docs</c> lists the option.
+    /// </summary>
+    /// <param name="topic">The language help topic.</param>
+    [Theory]
+    [InlineData("dotnet")]
+    [InlineData("cpp")]
+    [InlineData("vhdl")]
+    public void HelpCommand_TryRun_LanguageTopic_ListsEnforceDocsOption(string topic)
+    {
+        // Arrange: a help command that writes to memory
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var command = HelpCommand.Create(output, error);
+
+        // Act: print the language topic
+        var answered = command.TryRun(["help", topic], out var exitCode);
+
+        // Assert: the topic was answered and mentions --enforce-docs
+        Assert.True(answered);
+        Assert.Equal(0, exitCode);
+        Assert.Contains("--enforce-docs", output.ToString());
+    }
+
+    /// <summary>
     ///     Test that every card prints in lines no wider than the maximum line width.
     /// </summary>
     [Fact]
