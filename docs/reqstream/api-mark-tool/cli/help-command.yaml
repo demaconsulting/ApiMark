@@ -47,3 +47,10 @@ sections:
                   instead.
                 tests:
                   - HelpCommand_TryRun_EveryCardAtTerminalWidth_ProseFitsTerminalWidth
+              - id: ApiMarkTool-Cli-HelpCommand-ListEnforceDocs
+                title: HelpCommand shall list the --enforce-docs option in the help topic of every language that supports it, namely dotnet, cpp, and vhdl.
+                justification: |
+                  --enforce-docs works for all three languages. A language topic that omits it, or lists
+                  it for one language only, leads users to believe the check is unavailable for the others.
+                tests:
+                  - HelpCommand_TryRun_LanguageTopic_ListsEnforceDocsOption

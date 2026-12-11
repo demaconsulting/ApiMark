@@ -71,6 +71,7 @@ namespaces it found.
 - --reference-paths DLL: A referenced assembly, for `<inheritdoc/>`.
 - --external-link ASSEMBLY=PATH: Link the types of ASSEMBLY to its pages.
 - --library-description TEXT: The text at the top of api.md.
+- --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
 --exclude, --reference-paths, and --external-link may be repeated. The
 value of --external-link always has the form ASSEMBLY=PATH; a PATH alone is
