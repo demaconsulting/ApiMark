@@ -231,9 +231,8 @@ public class HelpCommandTests
     {
         var wideLines = new List<string>();
         var inFence = false;
-        foreach (var rawLine in text.Split('\n'))
+        foreach (var line in text.Split('\n').Select(rawLine => rawLine.TrimEnd('\r')))
         {
-            var line = rawLine.TrimEnd('\r');
             if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
             {
                 inFence = !inFence;

@@ -246,9 +246,8 @@ internal static partial class VhdlAstParser
         /// <param name="tree">The parse tree of the whole file (parsed without errors).</param>
         public void Walk(VhdlDeclParser.DesignFileContext tree)
         {
-            foreach (var unit in tree.designUnit())
+            foreach (var libraryUnit in tree.designUnit().Select(unit => unit.libraryUnit()))
             {
-                var libraryUnit = unit.libraryUnit();
                 if (libraryUnit.entityDecl() is { } entity)
                 {
                     VisitEntity(entity);
@@ -307,9 +306,8 @@ internal static partial class VhdlAstParser
                 return generics;
             }
 
-            foreach (var element in clause.interfaceList().interfaceElement())
+            foreach (var declaration in clause.interfaceList().interfaceElement().Select(element => element.interfaceObject()))
             {
-                var declaration = element.interfaceObject();
                 if (declaration == null || !IsConstantGeneric(declaration))
                 {
                     continue;
