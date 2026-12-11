@@ -93,10 +93,38 @@ jobs:
         uses: NuGet/login@v1
         with:
           user: ${{ secrets.NUGET_USER }}  # your nuget.org profile name, not your email address
-      - name: Publish to NuGet.org
+      # The MSBuild package bundles the tool of the same version, so the tool
+      # must reach nuget.org first; consumers (and Dependabot) that bump both
+      # must never see the MSBuild package before its tool.
+      - name: Publish tool package to NuGet.org
         run: |-
           set -e
-          dotnet nuget push artifacts/*.nupkg \
+          dotnet nuget push artifacts/DemaConsulting.ApiMark.Tool.*.nupkg \
+            --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+      - name: Wait for tool package to be visible on NuGet.org
+        run: |-
+          set -e
+          file=$(basename artifacts/DemaConsulting.ApiMark.Tool.*.nupkg)
+          version=${file#DemaConsulting.ApiMark.Tool.}
+          version=${version%.nupkg}
+          version=${version,,}
+          url=https://api.nuget.org/v3-flatcontainer/demaconsulting.apimark.tool/index.json
+          for attempt in $(seq 1 30); do
+            if curl -fsS "$url" | jq -e --arg v "$version" '.versions | index($v)' > /dev/null; then
+              echo "DemaConsulting.ApiMark.Tool $version is visible on nuget.org"
+              exit 0
+            fi
+            echo "Waiting for DemaConsulting.ApiMark.Tool $version (attempt $attempt of 30)"
+            sleep 20
+          done
+          echo "::error::DemaConsulting.ApiMark.Tool $version not visible on nuget.org after 10 minutes"
+          exit 1
+      - name: Publish MSBuild package to NuGet.org
+        run: |-
+          set -e
+          dotnet nuget push artifacts/DemaConsulting.ApiMark.MSBuild.*.nupkg \
             --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
             --source https://api.nuget.org/v3/index.json \
             --skip-duplicate
