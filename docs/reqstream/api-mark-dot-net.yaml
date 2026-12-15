@@ -38,6 +38,7 @@ sections:
           - ApiMarkDotNet-DotNetGenerator-FallBackToExternalTypesTableForUnusableMapping
           - ApiMarkDotNet-DotNetGenerator-RejectUnsafeExternalLinkValues
           - ApiMarkDotNet-DotNetGenerator-TreatGlobalNamespaceAsRoot
+          - ApiMarkDotNet-DotNetGenerator-ExcludeGeneratedTypes
           - ApiMarkDotNet-DotNetAstModel-HoldParsedAssemblyData
           - ApiMarkDotNet-DotNetEmitter-DispatchToFormatSpecificEmitter
           - ApiMarkDotNet-DotNetEmitter-RejectNullArguments
@@ -72,6 +73,9 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-ExternalInheritDocEndToEnd
           - ApiMarkDotNet-DotNetEmitter-NewModifierAllMemberKinds
           - ApiMarkDotNet-DotNetEmitter-RecoverableConstraints
+          - ApiMarkDotNet-DotNetEmitter-RenderReferenceKindKeywords
+          - ApiMarkDotNet-DotNetEmitter-MatchCompilerXmlDocIds
+          - ApiMarkDotNet-DotNetEmitter-RecognizeGeneratedTypes
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitApiIndexPage
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespacePages
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespaceDocRemarksAndExamples
@@ -143,6 +147,7 @@ sections:
           - ApiMarkDotNet-TypeLinkResolver-EscapeExternalLinkTargets
           - ApiMarkDotNet-TypeLinkResolver-ApplyNullabilityPerTypePosition
           - ApiMarkDotNet-TypeLinkResolver-UnwrapByReferenceTypes
+          - ApiMarkDotNet-TypeLinkResolver-UnwrapCustomModifiers
           - ApiMarkDotNet-TypeLinkResolver-LinkGlobalNamespaceTypes
           - ApiMarkDotNet-TypeLinkResolver-LinkifyTuplesAndNullableFlags
           - ApiMarkDotNet-TypeLinkResolver-ExternalGenericTypes
@@ -203,6 +208,7 @@ sections:
           - ApiMarkDotNet-TypeNameSimplifier-PerTypeNullability
           - ApiMarkDotNet-TypeNameSimplifier-PerTypeNullabilityArrays
           - ApiMarkDotNet-TypeNameSimplifier-UnwrapByReferenceTypes
+          - ApiMarkDotNet-TypeNameSimplifier-UnwrapCustomModifiers
           - ApiMarkDotNet-TypeNameSimplifier-InheritNullableContext
           - ApiMarkDotNet-TypeNameSimplifier-NeverAnnotateVoid
           - ApiMarkDotNet-TypeNameSimplifier-RenderTuples

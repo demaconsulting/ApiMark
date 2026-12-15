@@ -118,7 +118,10 @@ and generic arguments. This is the overload the emitters call.
 - *Algorithm*:
   1. Null `typeRef` → return `string.Empty`.
   2. `ByReferenceType` (`ref`/`out`/`in`) → recurse on the element type. The
-     keyword is the caller's responsibility; the wrapper consumes **no** flag.
+     keyword is the caller's responsibility; the wrapper consumes **no** flag. A
+     custom modifier wrapper (`IModifierType`: `modreq`/`modopt`, e.g. the
+     `modreq(InAttribute)` around an `in` parameter of a virtual member) is unwrapped
+     the same way, consumes no flag, and is never recorded as an external type.
   3. Every other position consumes exactly one flag from the cursor, in pre-order
      (outer type first, then array element or generic arguments left to right).
      When the cursor is null or its flags are exhausted, the cursor's default

@@ -604,10 +604,204 @@ public class DotNetEmitterTests
         var method = type.Methods.Single(m => m.Name == "TryResolve");
 
         // Act
-        var keyword = DotNetEmitter.GetReturnRefKeyword(method.ReturnType);
+        var keyword = DotNetEmitter.GetReturnRefKeyword(method.MethodReturnType);
 
         // Assert
         Assert.Equal(string.Empty, keyword);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMethodSignature"/> renders an <c>in</c>
+    ///     parameter of a virtual method — which the compiler wraps in a
+    ///     <c>modreq(InAttribute)</c> custom modifier — with the <c>in</c> keyword and the plain
+    ///     element type name, never the raw IL text (regression for issue #98).
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMethodSignature_VirtualInParameter_RendersInKeywordWithoutModifier()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.First(t => t.Name == "InParameterDevice");
+        var method = type.Methods.Single(m => m.Name == "BeginContent");
+
+        // Act
+        var signature = DotNetEmitter.BuildMethodSignature(method, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("public virtual void BeginContent(in InParameterEvent e)", signature);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMethodSignature"/> renders a <c>ref readonly</c>
+    ///     parameter of a virtual method with the <c>ref readonly</c> keyword pair and no custom modifier.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMethodSignature_VirtualRefReadonlyParameter_RendersRefReadonlyKeyword()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.First(t => t.Name == "InParameterDevice");
+        var method = type.Methods.Single(m => m.Name == "Observe");
+
+        // Act
+        var signature = DotNetEmitter.BuildMethodSignature(method, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("public virtual void Observe(ref readonly InParameterEvent e)", signature);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMethodSignature"/> renders a <c>ref readonly</c>
+    ///     return of a virtual method with the <c>ref readonly</c> keyword pair and no custom modifier.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMethodSignature_VirtualRefReadonlyReturn_RendersRefReadonlyKeyword()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.First(t => t.Name == "InParameterDevice");
+        var method = type.Methods.Single(m => m.Name == "GetCurrent");
+
+        // Act
+        var signature = DotNetEmitter.BuildMethodSignature(method, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("public virtual ref readonly InParameterEvent GetCurrent()", signature);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMethodDisplayName"/> (the overload heading and
+    ///     anchor source) renders an <c>in</c> parameter of an interface member with the <c>in</c>
+    ///     keyword and no custom-modifier text.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMethodDisplayName_InterfaceInParameter_RendersInKeywordWithoutModifier()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.First(t => t.Name == "IInParameterHandler");
+        var method = type.Methods.Single(m => m.Name == "Handle");
+
+        // Act
+        var displayName = DotNetEmitter.BuildMethodDisplayName(method);
+
+        // Assert
+        Assert.Equal("Handle(in InParameterEvent)", displayName);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMethodId"/> encodes an <c>in</c> parameter of a
+    ///     virtual method with the standard <c>@</c> by-reference marker and drops the
+    ///     <c>modreq(InAttribute)</c> custom modifier, matching the member ID the compiler writes to
+    ///     the XML documentation file (regression for issue #98).
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMethodId_VirtualInParameter_MatchesCompilerXmlDocId()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.First(t => t.Name == "InParameterDevice");
+        var method = type.Methods.Single(m => m.Name == "BeginContent");
+
+        // Act
+        var id = DotNetEmitter.BuildMethodId(method);
+
+        // Assert
+        Assert.Equal("M:ApiMark.DotNet.Fixtures.InParameterDevice.BeginContent(ApiMark.DotNet.Fixtures.InParameterEvent@)", id);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsCompilerGenerated(TypeDefinition)"/> treats a
+    ///     top-level type carrying <c>CompilerGeneratedAttribute</c> as compiler-generated.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsCompilerGenerated_TypeWithCompilerGeneratedAttribute_ReturnsTrue()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == "CompilerGeneratedMarkedClass");
+
+        // Act
+        var result = DotNetEmitter.IsCompilerGenerated(type);
+
+        // Assert
+        Assert.True(result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsCompilerGenerated(TypeDefinition)"/> treats the
+    ///     Test SDK's global-namespace <c>AutoGeneratedProgram</c> entry-point class as generated,
+    ///     even though it carries neither <c>CompilerGeneratedAttribute</c> nor
+    ///     <c>GeneratedCodeAttribute</c> (regression for issue #113).
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsCompilerGenerated_TestSdkAutoGeneratedProgramEntryPoint_ReturnsTrue()
+    {
+        // Arrange: an executable module whose entry point is the Test SDK's AutoGeneratedProgram
+        using var module = EntryPointModuleBuilder.Create(string.Empty, "AutoGeneratedProgram");
+        var type = module.Types.Single(t => t.Name == "AutoGeneratedProgram");
+
+        // Act
+        var result = DotNetEmitter.IsCompilerGenerated(type);
+
+        // Assert
+        Assert.True(result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsCompilerGenerated(TypeDefinition)"/> treats an
+    ///     entry-point type carrying <c>GeneratedCodeAttribute</c> as generated.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsCompilerGenerated_GeneratedCodeEntryPoint_ReturnsTrue()
+    {
+        // Arrange: an executable module whose entry-point type is marked as tool-generated
+        using var module = EntryPointModuleBuilder.Create("Sample.App", "GeneratedEntryPoint", markGeneratedCode: true);
+        var type = module.Types.Single(t => t.Name == "GeneratedEntryPoint");
+
+        // Act
+        var result = DotNetEmitter.IsCompilerGenerated(type);
+
+        // Assert
+        Assert.True(result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsCompilerGenerated(TypeDefinition)"/> does not treat
+    ///     a developer's own, unmarked <c>Program</c> entry-point class as generated — the entry-point
+    ///     rule must not hide ordinary user types.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsCompilerGenerated_UserProgramEntryPoint_ReturnsFalse()
+    {
+        // Arrange: an executable module whose entry point is an ordinary global-namespace Program
+        using var module = EntryPointModuleBuilder.Create(string.Empty, "Program");
+        var type = module.Types.Single(t => t.Name == "Program");
+
+        // Act
+        var result = DotNetEmitter.IsCompilerGenerated(type);
+
+        // Assert
+        Assert.False(result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsCompilerGenerated(TypeDefinition)"/> does not treat
+    ///     a type named <c>AutoGeneratedProgram</c> as generated when it does not hold the module entry
+    ///     point (for example in a library), so the name alone never hides a user type.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsCompilerGenerated_AutoGeneratedProgramWithoutEntryPoint_ReturnsFalse()
+    {
+        // Arrange: the same shape as the Test SDK program, but the module has no entry point
+        using var module = EntryPointModuleBuilder.Create(string.Empty, "AutoGeneratedProgram", setEntryPoint: false);
+        var type = module.Types.Single(t => t.Name == "AutoGeneratedProgram");
+
+        // Act
+        var result = DotNetEmitter.IsCompilerGenerated(type);
+
+        // Assert
+        Assert.False(result);
     }
 
     /// <summary>

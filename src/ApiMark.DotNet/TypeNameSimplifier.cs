@@ -193,9 +193,9 @@ public static class TypeNameSimplifier
     /// <summary>Applies Rules 0–7 to produce a simplified type name.</summary>
     /// <remarks>
     ///     Shared implementation behind both public/internal <c>Simplify</c> overloads. It recurses
-    ///     through the type tree; every position other than a by-reference wrapper consumes exactly one
-    ///     flag from <paramref name="nullability"/> in pre-order (Rule 7), so the <c>?</c> suffix is
-    ///     applied per position rather than as a post-processing step.
+    ///     through the type tree; every position other than a by-reference or custom-modifier wrapper
+    ///     consumes exactly one flag from <paramref name="nullability"/> in pre-order (Rule 7), so the
+    ///     <c>?</c> suffix is applied per position rather than as a post-processing step.
     ///     The switch-expression arms are ordered by structural specificity: composite types (array,
     ///     nullable generic, generic instance) are tested before primitive aliases and plain types to
     ///     ensure that, for example, <c>int?</c> (Nullable&lt;int&gt;) is handled by Rule 3 rather than
@@ -209,11 +209,19 @@ public static class TypeNameSimplifier
     {
         // Rule 0: byref parameter types (ref/out/in) — Cecil marks these with a trailing "&"
         // on the type name; the caller is responsible for rendering the ref/out/in keyword,
-        // this rule only unwraps to the underlying element type for display purposes. The
-        // byref wrapper itself consumes no nullable flag.
+        // this rule only unwraps to the underlying element type for display purposes. Custom
+        // modifiers (modreq/modopt, e.g. the modreq(InAttribute) wrapped around an `in`
+        // parameter of a virtual member, or modreq(IsVolatile) on a volatile field) carry no
+        // meaning for a reader and are unwrapped the same way. Neither wrapper consumes a
+        // nullable flag.
         if (typeRef is ByReferenceType byRef)
         {
             return SimplifyCore(byRef.ElementType, contextNamespace, nullability);
+        }
+
+        if (typeRef is IModifierType modified)
+        {
+            return SimplifyCore(modified.ElementType, contextNamespace, nullability);
         }
 
         // Every other type position consumes exactly one nullable flag, in pre-order, except

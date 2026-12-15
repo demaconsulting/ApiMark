@@ -91,6 +91,15 @@ sections:
             tests:
               - TypeNameSimplifier_Simplify_ByReferenceType_UnwrapsToElementTypeName
               - TypeNameSimplifier_Simplify_ByReferenceWithNullability_AnnotatesElementType
+          - id: ApiMarkDotNet-TypeNameSimplifier-UnwrapCustomModifiers
+            title: TypeNameSimplifier shall render a type wrapped in compiler custom modifiers (modreq/modopt) as the name of the modified type, without the modifier text and without consuming a nullable flag.
+            justification: |
+              The compiler wraps in and ref readonly parameters of virtual, abstract, and interface
+              members, and volatile fields, in custom modifiers that carry no meaning for a reader;
+              raw IL text such as modreq(System.Runtime.InteropServices.InAttribute) must never
+              appear in documentation.
+            tests:
+              - TypeNameSimplifier_Simplify_RequiredModifierAroundByReference_UnwrapsToElementTypeName
           - id: ApiMarkDotNet-TypeNameSimplifier-InheritNullableContext
             title: TypeNameSimplifier shall use the inherited NullableContext as the nullable flag for positions without an explicit NullableAttribute.
             justification: |
