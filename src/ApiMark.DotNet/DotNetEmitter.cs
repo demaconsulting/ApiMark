@@ -636,7 +636,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <param name="member">The member.</param>
     /// <returns>Name plus parameter types for methods; the bare name for properties, fields and events.</returns>
     private static string GetMemberSignatureKey(IMemberDefinition member) => member is MethodDefinition method
-        ? $"M:{method.Name}({string.Join(",", method.Parameters.Select(p => p.ParameterType.FullName))})"
+        ? $"M:{method.Name}({string.Join(",", method.Parameters.Select(p => GetSignatureTypeName(p.ParameterType)))})"
         : $"N:{member.Name}";
 
     /// <summary>Returns the kind label of <paramref name="member"/> for an inherited-members table.</summary>
@@ -1501,7 +1501,7 @@ internal sealed class DotNetEmitter : IApiEmitter
             ? $"<{string.Join(", ", method.GenericParameters.Select(p => p.Name))}>"
             : string.Empty;
         var constraints = BuildGenericConstraints(method.GenericParameters, contextNamespace);
-        var newModifier = !method.IsSpecialName && HidesBaseMember(method.DeclaringType, method, method.Name, method.Parameters.Select(p => p.ParameterType.FullName).ToList()) ? " new" : string.Empty;
+        var newModifier = !method.IsSpecialName && HidesBaseMember(method.DeclaringType, method, method.Name, method.Parameters.Select(p => GetSignatureTypeName(p.ParameterType)).ToList()) ? " new" : string.Empty;
         return $"{accessibility}{newModifier}{staticModifier}{GetInheritanceModifiers(method)} {GetReturnRefKeyword(method.MethodReturnType)}{returnType} {name}{typeParameters}({parameters}){constraints}";
     }
 
@@ -1661,6 +1661,21 @@ internal sealed class DotNetEmitter : IApiEmitter
         return typeRef;
     }
 
+    /// <summary>
+    ///     Returns the name used to compare a parameter type across method signatures: the type's
+    ///     <see cref="TypeReference.FullName"/> with any custom modifiers removed.
+    /// </summary>
+    /// <remarks>
+    ///     The compiler emits <c>modreq(InAttribute)</c> on <c>in</c>/<c>ref readonly</c> parameters only
+    ///     for virtual, abstract, and interface members, so a non-virtual <c>new void M(in T)</c> that hides
+    ///     a base <c>virtual void M(in T)</c> has a raw <c>FullName</c> of <c>T&amp;</c> while the base has
+    ///     <c>T&amp; modreq(...)</c>. C# treats both as the same signature, so hiding and override detection
+    ///     must compare the modifier-free names. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="parameterType">The parameter type to name. Must not be <see langword="null"/>.</param>
+    /// <returns>The modifier-free full type name.</returns>
+    internal static string GetSignatureTypeName(TypeReference parameterType) =>
+        StripCustomModifiers(parameterType).FullName;
     /// <summary>
     ///     Returns the C# <c>ref </c> or <c>ref readonly </c> keyword when a method or delegate returns
     ///     by reference, or an empty string for an ordinary by-value return.
@@ -2143,7 +2158,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <param name="declaringType">The type declaring the member.</param>
     /// <param name="accessor">The member's method (or accessor), used to detect overrides; may be null.</param>
     /// <param name="name">The member name.</param>
-    /// <param name="parameterTypes">Parameter type full names for methods; null for properties/events (match by name).</param>
+    /// <param name="parameterTypes">Parameter type names (from <see cref="GetSignatureTypeName"/>) for methods; null for properties/events (match by name).</param>
     /// <returns><see langword="true"/> if the member hides a base member.</returns>
     internal static bool HidesBaseMember(TypeDefinition declaringType, MethodDefinition? accessor, string name, IReadOnlyList<string>? parameterTypes)
     {
@@ -2202,7 +2217,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <param name="baseType">The candidate base type.</param>
     /// <param name="derived">The type declaring the hiding member.</param>
     /// <param name="name">The member name.</param>
-    /// <param name="parameterTypes">Parameter type full names for methods; <see langword="null"/> for non-methods.</param>
+    /// <param name="parameterTypes">Parameter type names (from <see cref="GetSignatureTypeName"/>) for methods; <see langword="null"/> for non-methods.</param>
     /// <returns><see langword="true"/> if a hidden member exists.</returns>
     private static bool DeclaresHiddenMember(TypeDefinition baseType, TypeDefinition derived, string name, IReadOnlyList<string>? parameterTypes)
     {
@@ -2213,7 +2228,7 @@ internal sealed class DotNetEmitter : IApiEmitter
 
         var methodMatch = baseType.Methods.Any(m => m.Name == name && !m.IsSpecialName && !m.IsConstructor
             && Accessible(m.IsPrivate, m.IsAssembly, m.IsFamilyAndAssembly)
-            && (parameterTypes == null || m.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(parameterTypes)));
+            && (parameterTypes == null || m.Parameters.Select(p => GetSignatureTypeName(p.ParameterType)).SequenceEqual(parameterTypes)));
 
         return methodMatch
             || baseType.Fields.Any(f => f.Name == name && !f.IsSpecialName && !f.IsRuntimeSpecialName

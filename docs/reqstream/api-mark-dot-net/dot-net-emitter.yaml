@@ -243,6 +243,7 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_UnresolvableBase_RendersNoteAndDoesNotThrow
               - DotNetEmitterGradualDisclosure_Emit_ExternalBaseWithReferences_ListsExternalMembers
               - DocumentationCoverageChecker_Check_InheritedMembers_AreNotChecked
+              - DotNetEmitter_CollectInheritedMembers_HiddenInParameterMethods_AreNotListed
           - id: ApiMarkDotNet-DotNetEmitter-InheritDocPlaceholder
             title: DotNetEmitter shall render the text "Inherits documentation from base member." for a member whose bare inheritdoc cannot be resolved, and the resolved text when it can.
             justification: |
@@ -292,6 +293,7 @@ sections:
             tests:
               - DotNetEmitterGradualDisclosure_Emit_NewModifier_RenderedForEveryHidingMemberKind
               - DotNetEmitterGradualDisclosure_Emit_NewModifier_BaseTypeMembersHaveNone
+              - DotNetEmitter_BuildMethodSignature_HidingInAndRefReadonlyMethods_RendersNewModifier
           - id: ApiMarkDotNet-DotNetEmitter-RecoverableConstraints
             title: DotNetEmitter shall render the notnull, unmanaged, struct, class, class?, new(), and nullable type constraints that metadata allows recovering, and no clause for unconstrained parameters.
             justification: |

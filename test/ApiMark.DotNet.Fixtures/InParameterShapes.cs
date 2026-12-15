@@ -53,6 +53,30 @@ public class InParameterDevice
     }
 }
 
+/// <summary>Fixture device that hides, rather than overrides, the read-only reference callbacks of its base.</summary>
+/// <remarks>
+///     The hiding methods are non-virtual, so the compiler emits their by-reference parameters without the
+///     custom modifier carried by the virtual base methods; the signatures are nevertheless identical in C#.
+///     Used to verify that the <c>new</c> modifier is rendered and the hidden base methods are not listed as
+///     inherited members.
+/// </remarks>
+public class InParameterHidingDevice : InParameterDevice
+{
+    /// <summary>Hides the base callback that runs when a content scope begins.</summary>
+    /// <param name="e">The scope event.</param>
+    public new void BeginContent(in InParameterEvent e)
+    {
+        _ = e;
+    }
+
+    /// <summary>Hides the base callback that observes a content scope.</summary>
+    /// <param name="e">The observed scope event.</param>
+    public new void Observe(ref readonly InParameterEvent e)
+    {
+        _ = e;
+    }
+}
+
 /// <summary>Fixture handler interface whose abstract callback takes an <c>in</c> parameter.</summary>
 public interface IInParameterHandler
 {

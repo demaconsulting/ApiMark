@@ -1182,7 +1182,9 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     ///     by name and parameter count and types. Returns <c>null</c> when no match is found.
     /// </summary>
     /// <remarks>
-    ///     Parameter matching uses <see cref="TypeReference.FullName"/> for comparison.
+    ///     Parameter matching compares <see cref="TypeReference.FullName"/> with custom modifiers removed
+    ///     (see <see cref="DotNetEmitter.GetSignatureTypeName"/>), so an <c>in</c> parameter matches whether or
+    ///     not the compiler wrapped it in <c>modreq(InAttribute)</c>.
     ///     Generic parameter representations may differ in some edge cases; this is a known
     ///     limitation for complex generic signatures.
     /// </remarks>
@@ -1196,7 +1198,7 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
             string.Equals(m.Name, method.Name, StringComparison.Ordinal) &&
             m.Parameters.Count == method.Parameters.Count &&
             m.Parameters.Zip(method.Parameters, (a, b) =>
-                    string.Equals(a.ParameterType.FullName, b.ParameterType.FullName, StringComparison.Ordinal))
+                    string.Equals(DotNetEmitter.GetSignatureTypeName(a.ParameterType), DotNetEmitter.GetSignatureTypeName(b.ParameterType), StringComparison.Ordinal))
                 .All(match => match));
     }
 

@@ -358,6 +358,12 @@ virtual, abstract, or interface member in `modreq(InAttribute)` (Cecil full name
 `modreq(IsExternalInit)`, and a `volatile` field's type in `modreq(IsVolatile)`; none of these
 modifiers is part of the C# surface, so every by-reference check looks through them first.
 
+**DotNetEmitter.GetSignatureTypeName** (internal static): Returns a parameter type's `FullName` after
+`StripCustomModifiers`. Signature comparisons — `HidesBaseMember`/`DeclaresHiddenMember` (`new`
+detection), the inherited-members signature key, and `DotNetGenerator`'s base-method lookup for
+`inheritdoc` — use it because a virtual base `M(in T)` is emitted as `T& modreq(InAttribute)` while a
+non-virtual derived `new M(in T)` is plain `T&`, yet C# treats the two signatures as identical.
+
 **DotNetEmitter.GetReturnRefKeyword** and **DotNetEmitter.GetRefKindKeyword** (internal static):
 `GetReturnRefKeyword(MethodReturnType)` returns empty unless the return type, after
 `StripCustomModifiers`, is a `ByReferenceType`; it then returns `"ref readonly "` when the return

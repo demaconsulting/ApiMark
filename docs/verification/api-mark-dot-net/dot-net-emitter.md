@@ -125,6 +125,14 @@ for the virtual `InParameterDevice.BeginContent(in InParameterEvent)` returns
 the ID the compiler writes to the fixture's XML documentation. This scenario is tested by
 `DotNetEmitter_BuildMethodId_VirtualInParameter_MatchesCompilerXmlDocId`.
 
+**Hiding in and ref readonly methods are matched without custom modifiers**: Verifies that the
+non-virtual `InParameterHidingDevice.BeginContent(in InParameterEvent)` and
+`Observe(ref readonly InParameterEvent)` — whose parameters lack the `modreq(InAttribute)` carried by
+the virtual base methods they hide — render the `new` modifier, and that `CollectInheritedMembers`
+does not list the hidden base methods while still listing the unhidden `GetCurrent`. This scenario is
+tested by `DotNetEmitter_BuildMethodSignature_HidingInAndRefReadonlyMethods_RendersNewModifier` and
+`DotNetEmitter_CollectInheritedMembers_HiddenInParameterMethods_AreNotListed`.
+
 **Generated types are recognized; user entry points are not**: Verifies
 `IsCompilerGenerated(TypeDefinition)` against the `CompilerGeneratedMarkedClass` fixture and against
 small executable modules synthesized in memory with Mono.Cecil (a test-SDK entry point cannot be

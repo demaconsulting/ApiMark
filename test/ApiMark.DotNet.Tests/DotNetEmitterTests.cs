@@ -711,6 +711,55 @@ public class DotNetEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMethodSignature"/> renders the <c>new</c> modifier on
+    ///     non-virtual <c>in</c> and <c>ref readonly</c> methods that hide virtual base methods, even though
+    ///     only the base parameters carry the <c>modreq(InAttribute)</c> custom modifier.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMethodSignature_HidingInAndRefReadonlyMethods_RendersNewModifier()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.First(t => t.Name == "InParameterHidingDevice");
+        var beginContent = type.Methods.Single(m => m.Name == "BeginContent");
+        var observe = type.Methods.Single(m => m.Name == "Observe");
+
+        // Act
+        var beginContentSignature = DotNetEmitter.BuildMethodSignature(beginContent, "ApiMark.DotNet.Fixtures");
+        var observeSignature = DotNetEmitter.BuildMethodSignature(observe, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("public new void BeginContent(in InParameterEvent e)", beginContentSignature);
+        Assert.Equal("public new void Observe(ref readonly InParameterEvent e)", observeSignature);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.CollectInheritedMembers"/> does not list virtual base
+    ///     methods with <c>in</c>/<c>ref readonly</c> parameters as inherited when the derived type hides
+    ///     them with non-virtual methods of the same C# signature, while still listing the base members
+    ///     the derived type does not hide.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_CollectInheritedMembers_HiddenInParameterMethods_AreNotListed()
+    {
+        // Arrange
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == "InParameterHidingDevice");
+
+        // Act
+        var inheritedNames = emitter.CollectInheritedMembers(type)
+            .SelectMany(g => g.Members)
+            .Select(m => m.Name)
+            .ToList();
+
+        // Assert: the hidden callbacks are gone; the unhidden GetCurrent remains
+        Assert.DoesNotContain("BeginContent", inheritedNames);
+        Assert.DoesNotContain("Observe", inheritedNames);
+        Assert.Contains("GetCurrent", inheritedNames);
+    }
+
+    /// <summary>
     ///     Validates that <see cref="DotNetEmitter.IsCompilerGenerated(TypeDefinition)"/> treats a
     ///     top-level type carrying <c>CompilerGeneratedAttribute</c> as compiler-generated.
     /// </summary>
