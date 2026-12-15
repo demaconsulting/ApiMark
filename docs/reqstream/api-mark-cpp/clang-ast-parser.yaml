@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -126,3 +126,23 @@ sections:
             tests:
               - ClangAstParser_Parse_FixtureHeaders_UnionMembersDefaultToPublic
               - ClangAstParser_Parse_FixtureHeaders_NestedUnionMembersDefaultToPublic
+          - id: ApiMarkCpp-ClangAstParser-ParseConcepts
+            title: >-
+              ClangAstParser shall return each namespace-scope concept declared in the selected
+              headers with its name, template parameters, template header and constraint expression
+              as written in the header (macro invocations kept as written), deprecation, source
+              location, and doc comment.
+            justification: |
+              Concepts are part of the public API of a C++20 library. Readers need the template
+              parameters and the constraint exactly as the author wrote it, including macros, to know
+              which types satisfy a concept; the doc comment and deprecation are needed so concepts
+              are documented and filtered like every other declaration.
+            children:
+              - Clang-AstDump-ExposesDeclarationSourceRanges
+            tests:
+              - ClangAstParser_Parse_ConceptFixture_ReturnsConceptsWithTemplateParameters
+              - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
+              - ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten
+              - ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint
+              - ClangAstParser_Parse_ConceptFixture_AttachesDocComment
+              - ClangAstParser_Parse_ConceptWithBomCrlfAndAttribute_RecoversConstraintAndDeprecation

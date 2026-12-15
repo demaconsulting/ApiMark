@@ -41,6 +41,7 @@ sections:
               - CppParameter_DefaultValue_WhenNotProvided_IsNull
               - CppEnum_Construction_SetsNameAndValues
               - CppTypeAlias_Construction_SetsNameAndUnderlyingType
+              - CppConcept_Construction_SetsNameTemplateAndConstraint
               - CppNamespaceDecl_Construction_SetsQualifiedName
               - CppCompilationResult_Construction_SetsNamespacesAndErrors
               - CppAccessibility_Values_ArePublicProtectedPrivate

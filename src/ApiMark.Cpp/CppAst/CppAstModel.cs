@@ -245,6 +245,38 @@ public record CppTypeAlias(
     CppSourceLocation? Location,
     CppDocComment? Doc);
 
+/// <summary>Represents a C++20 <c>concept</c> declaration in a C++ namespace.</summary>
+/// <remarks>
+///     A concept names a compile-time requirement on template arguments, so readers need its
+///     template parameters and its constraint expression to know which types satisfy it. The
+///     constraint is kept as it is written in the header (including macro invocations), because
+///     clang exposes it only as an expression tree with no source spelling.
+/// </remarks>
+/// <param name="Name">The unqualified concept name (e.g. <c>Hashable</c>).</param>
+/// <param name="TemplateParams">The template parameters of the concept, in declaration order.</param>
+/// <param name="TemplateHeader">
+///     The template header as written in the header with whitespace runs collapsed to one space
+///     (e.g. <c>template &lt;typename T&gt;</c>), or a header synthesized from
+///     <paramref name="TemplateParams"/> when the source text is unavailable.
+/// </param>
+/// <param name="ConstraintExpression">
+///     The constraint expression after <c>=</c> as written in the header (line endings normalized to
+///     <c>\n</c>), or <see langword="null"/> when the source text could not be recovered.
+/// </param>
+/// <param name="IsDeprecated">
+///     <see langword="true"/> when the concept carries a <c>[[deprecated]]</c> attribute.
+/// </param>
+/// <param name="Location">Source location of the concept declaration, or <see langword="null"/> when unavailable.</param>
+/// <param name="Doc">Doxygen documentation attached to this concept, or <see langword="null"/> when absent.</param>
+public record CppConcept(
+    string Name,
+    IReadOnlyList<CppTemplateParam> TemplateParams,
+    string TemplateHeader,
+    string? ConstraintExpression,
+    bool IsDeprecated,
+    CppSourceLocation? Location,
+    CppDocComment? Doc);
+
 /// <summary>
 ///     Groups all owned declarations contributed by a single C++ namespace (or the global namespace).
 /// </summary>
@@ -261,6 +293,7 @@ public record CppTypeAlias(
 /// <param name="FreeFunctions">All owned free function declarations contributed to this namespace.</param>
 /// <param name="Enums">All owned enum declarations contributed to this namespace.</param>
 /// <param name="TypeAliases">All owned <c>using</c> type alias declarations contributed to this namespace.</param>
+/// <param name="Concepts">All owned C++20 <c>concept</c> declarations contributed to this namespace.</param>
 /// <param name="Doc">Doxygen documentation attached to the namespace, or <see langword="null"/> when absent.</param>
 public record CppNamespaceDecl(
     string QualifiedName,
@@ -268,6 +301,7 @@ public record CppNamespaceDecl(
     IReadOnlyList<CppFunction> FreeFunctions,
     IReadOnlyList<CppEnum> Enums,
     IReadOnlyList<CppTypeAlias> TypeAliases,
+    IReadOnlyList<CppConcept> Concepts,
     CppDocComment? Doc);
 
 /// <summary>Encapsulates the complete parsed result returned by <see cref="ClangAstParser"/>.</summary>

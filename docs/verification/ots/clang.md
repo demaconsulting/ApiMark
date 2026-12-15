@@ -33,6 +33,13 @@ comment data is available on parsed declarations so ClangAstParser can render `@
 as paragraphs in the output. Tested by
 `CppGenerator_Generate_TypeWithDocComment_WritesSummaryToParagraph`.
 
+**Declaration source ranges locate the concept text**: Verifies that the byte offsets and token
+lengths clang reports for a concept's name and source range, including the macro expansion location,
+let ClangAstParser recover the template header and constraint expression exactly as written. Tested by
+`ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten`,
+`ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten`, and
+`ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint`.
+
 **Parse options are forwarded to clang**: Verifies that include paths and parse options provided
 through CppGeneratorOptions are accepted and applied during clang invocation so headers that depend
 on other include directories resolve correctly. Tested by

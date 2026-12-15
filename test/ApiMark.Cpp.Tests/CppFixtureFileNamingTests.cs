@@ -38,6 +38,7 @@ public class CppFixtureFileNamingTests : IClassFixture<CppGeneratorFixture>
             _fixture.WithDeprecatedFactory,
             _fixture.PublicAndProtectedFactory,
             _fixture.AllFactory,
+            _fixture.Cpp20PublicFactory,
         };
 
         // Act / Assert

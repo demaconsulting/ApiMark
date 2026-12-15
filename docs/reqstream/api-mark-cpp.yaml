@@ -30,6 +30,7 @@ sections:
           - ApiMarkCpp-CppGenerator-RejectNullContext
           - ApiMarkCpp-CppGenerator-ShowDeletedFunctionsWithDeletedNotation
           - ApiMarkCpp-CppGenerator-DocumentTypeAliases
+          - ApiMarkCpp-CppGenerator-DocumentConcepts
           - ApiMarkCpp-CppGenerator-EmitSingleFileOutput
           - ApiMarkCpp-CppAstModel
           - ApiMarkCpp-ClangAstParser

@@ -196,6 +196,43 @@ public class CppEmitterSingleFileTests
             && s.Code.Contains("unsigned int", StringComparison.Ordinal));
     }
 
+    /// <summary>Validates that namespace-level concepts are emitted as H3 sections with their declaration in single-file output.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_Concept_ContainsConceptSection()
+    {
+        // Arrange: build a namespace with a single documented concept
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Concepts.Add(new CppConcept(
+            "Small",
+            [new CppTemplateParam("T")],
+            "template <typename T>",
+            "sizeof(T) <= 8",
+            false,
+            null,
+            new CppDocComment("Satisfied by small types.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: concept name is an H3 heading, followed by its declaration and summary
+        var writer = factory.GetWriter("", "api");
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 3 && h.Text == "Small");
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code == "// testlib::Small\ntemplate <typename T>\nconcept Small = sizeof(T) <= 8;");
+        Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "Satisfied by small types.");
+    }
+
     /// <summary>Validates that class-scoped type aliases appear as sub-entries below the owning class.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_ClassScopedTypeAlias_ContainsAliasSubEntry()

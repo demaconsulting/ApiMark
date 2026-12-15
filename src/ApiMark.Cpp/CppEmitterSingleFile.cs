@@ -137,6 +137,12 @@ internal sealed class CppEmitterSingleFile
             {
                 WriteSingleFileTypeAliasSection(writer, depth, nsDisplay, alias);
             }
+
+            // Emit each namespace-level C++20 concept as an H{depth+2} section
+            foreach (var concept in nsDecls.Concepts.OrderBy(c => c.Name, StringComparer.Ordinal))
+            {
+                WriteSingleFileConceptSection(writer, depth, nsDisplay, concept);
+            }
         }
     }
 
@@ -390,6 +396,42 @@ internal sealed class CppEmitterSingleFile
         // Emit summary from doc comment or placeholder
         var summary = CppEmitter.GetSummary(alias.Doc);
         writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+    }
+
+    /// <summary>
+    ///     Emits an H{depth+2} section for a single namespace-level C++20 concept.
+    /// </summary>
+    /// <remarks>
+    ///     Mirrors the content of the gradual-disclosure concept page: a heading, a fenced
+    ///     <c>cpp</c> block with the qualified name and the concept declaration, the summary
+    ///     paragraph (or the no-description placeholder), and any extended details.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to write to.</param>
+    /// <param name="depth">Heading depth offset from the library-level heading.</param>
+    /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
+    /// <param name="concept">The concept to emit.</param>
+    private static void WriteSingleFileConceptSection(
+        IMarkdownWriter writer,
+        int depth,
+        string nsDisplay,
+        CppConcept concept)
+    {
+        writer.WriteHeading(depth + 2, concept.Name);
+
+        // Concept declaration as a fenced code block — mirrors the gradual-disclosure concept page
+        var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? concept.Name : $"{nsDisplay}::{concept.Name}";
+        writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildConceptDeclaration(concept)}");
+
+        // Emit summary from doc comment or placeholder
+        var summary = CppEmitter.GetSummary(concept.Doc);
+        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+
+        // Emit extended details when the doc comment contains a @details or @remarks block
+        var details = CppEmitter.GetDetails(concept.Doc);
+        if (!string.IsNullOrEmpty(details))
+        {
+            writer.WriteParagraph(details);
+        }
     }
 
     /// <summary>

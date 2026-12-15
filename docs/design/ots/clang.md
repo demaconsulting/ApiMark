@@ -35,6 +35,12 @@ users to control the exact compiler version used for parsing.
 - **Doc comment nodes** — `FullComment`, `ParagraphComment`, `BlockCommandComment`,
   `ParamCommandComment`, and `TextComment` sub-nodes within each declaration carry the
   structured Doxygen documentation comment content.
+- **Declaration source ranges** — each declaration's `"loc"` and `"range"` endpoints carry the
+  byte `"offset"` of a token from the start of the file as stored (including any UTF-8
+  byte-order mark) and its `"tokLen"`; inside a macro expansion they carry `"spellingLoc"` and
+  `"expansionLoc"` instead. `ClangAstParser` uses these on `ConceptDecl` nodes to read the
+  template header and constraint expression of a C++20 concept from the header text, because
+  the JSON AST has no spelling for the constraint expression.
 - **Clang discovery** — the parser locates the clang executable using this priority order:
   (1) `CppGeneratorOptions.ClangPath` when explicitly set;
   (2) the `APIMARK_CLANG_PATH` environment variable when set (allows project-wide or CI-wide

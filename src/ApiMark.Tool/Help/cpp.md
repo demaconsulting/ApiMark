@@ -1,6 +1,6 @@
 ---
 title: C++ libraries
-summary: Document C++ headers with clang, and see what it skips, such as concepts.
+summary: Document C++ headers with clang, and see what it skips, such as `typedef`.
 aliases:
   - clang
   - headers
@@ -131,15 +131,16 @@ expand them.
 ## What is documented
 
 Namespaces; classes, structs, and unions that are defined, not only
-declared; primary class templates; enums; `using` aliases; and free
-functions and function templates, including operators. In a class:
-constructors, methods, operators, fields, static data members, nested
-classes and class templates, and `using` aliases. Union members follow the
-same --visibility rules as struct members (public by default).
+declared; primary class templates; enums; `using` aliases; concepts
+(C++20; use --cpp-standard c++20); and free functions and function
+templates, including operators. In a class: constructors, methods,
+operators, fields, static data members, nested classes and class
+templates, and `using` aliases. Union members follow the same --visibility
+rules as struct members (public by default).
 
 ## What is not documented
 
-Concepts, `typedef` declarations, alias templates
+`typedef` declarations, alias templates
 (`template <...> using`), variable templates, variables and constants
 outside a class, macros, explicit and partial specializations, destructors,
 friend declarations, enums and `typedef` declarations inside a class, and

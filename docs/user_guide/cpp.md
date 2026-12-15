@@ -131,6 +131,8 @@ constructs.
 - **Functions** — free functions and member functions; variadic, deleted, and
   const-qualified signatures are all represented
 - **Type aliases** — `using` declarations
+- **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint
+  expression (as written in the header), and doc comment; parse with `--cpp-standard c++20`
 - **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations
 
 Constructs are filtered by the `--api-headers` patterns — only declarations from
@@ -231,9 +233,10 @@ A hierarchy of Markdown files designed for incremental context loading.
 | File | Description |
 | --- | --- |
 | `api.md` | Root index — lists all namespaces with type counts and one-line summaries |
-| `{namespace}.md` | Namespace summary — lists all types, enums, aliases, and functions with one-line summaries |
+| `{namespace}.md` | Namespace summary — lists types, enums, aliases, concepts, and functions with summaries |
 | `{namespace}/{type}.md` | Type page — members grouped by kind with signatures and doc comment details |
 | `{namespace}/{alias}.md` | Type alias page — `using` declaration, underlying type, and doc comment |
+| `{namespace}/{concept}.md` | Concept page — template header, constraint expression, and doc comment |
 | `{namespace}/{type}/{member}.md` | Member detail page — full signature, parameters, return value, remarks, example |
 | `{namespace}/{type}/{nested-type}.md` | Nested type page — same structure as a top-level type page |
 | `{namespace}/{type}/{alias}.md` | Class-scoped type alias page — alias declared inside a class body |
@@ -285,7 +288,7 @@ whatever comments exist today. This is opt-in and disabled by default.
 
 Pass `--enforce-docs <tier>` to enable the check, where `<tier>` is one of:
 
-- `Public` — flags public classes, functions, fields, enums, and type aliases missing a summary.
+- `Public` — flags public classes, functions, fields, enums, type aliases, and concepts missing a summary.
 - `PublicAndProtected` — additionally flags protected class members.
 - `All` — flags every declaration regardless of access specifier.
 

@@ -10,6 +10,8 @@ clang invocation, AST parsing, and representative namespace/type/member extracti
 
 Tests require fixture headers in `test/ApiMark.Cpp.Fixtures/include/` and a system clang
 installation accessible on PATH. When clang is not available, integration tests are skipped.
+Concept tests parse the separate `test/ApiMark.Cpp.Fixtures/include-cpp20/` root with `c++20`,
+because the shared root is parsed with the default C++17 standard, where `concept` is an error.
 
 ### Acceptance Criteria
 
@@ -39,6 +41,11 @@ installation accessible on PATH. When clang is not available, integration tests 
   silently falling back to the default or throwing an unhelpful `FormatException`.
 - Members declared before any access specifier are public in a `struct` or `union` (including a
   union nested in a struct) and private in a `class`; a member after `private:` stays private.
+- Every namespace-scope concept in the selected headers is returned with its template parameter names,
+  its template header and constraint expression as written (multi-line text keeps its line breaks, a
+  function-like macro invocation keeps its arguments, a UTF-8 byte-order mark and CRLF line endings do not
+  shift or alter the text, and `[[...]]` attributes before `=` are skipped), deprecation, location, and
+  doc comment.
 
 ### Test Scenarios
 
@@ -162,6 +169,30 @@ because only the `struct` class key defaulted to public. Tested by
 **Nested union members default to public**: Verifies that the fields of a union nested inside a
 struct are recorded as public. Tested by
 `ClangAstParser_Parse_FixtureHeaders_NestedUnionMembersDefaultToPublic`.
+
+**Concepts are returned with their template parameters**: Verifies that every concept in the C++20 fixture
+is returned with its template parameter names in declaration order and its source location. Tested by
+`ClangAstParser_Parse_ConceptFixture_ReturnsConceptsWithTemplateParameters`.
+
+**Concept template header recorded as written**: Verifies that the template header keeps the
+`typename`/`class` spelling and non-type parameters on one line. Tested by
+`ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten`.
+
+**Concept constraint recorded as written**: Verifies that a multi-line `requires` expression keeps its
+line breaks and simple constraints are exact. Tested by
+`ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten`.
+
+**Macro invocation kept in a constraint**: Verifies that a constraint spelled through a function-like macro
+is recorded as `FIXTURES_IS_SMALL(T)`, not only the macro name clang reports. Tested by
+`ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint`.
+
+**Concept doc comment attached**: Verifies that a documented concept carries its `@brief` summary and an
+uncommented concept has none. Tested by `ClangAstParser_Parse_ConceptFixture_AttachesDocComment`.
+
+**Byte-order mark, CRLF, and attribute handled**: Verifies, with a temporary header saved with a UTF-8
+byte-order mark and CRLF line endings, that a concept with `[[deprecated(...)]]` between its name and
+`=` is recovered exactly (CRLF becomes LF) and marked deprecated. Tested by
+`ClangAstParser_Parse_ConceptWithBomCrlfAndAttribute_RecoversConstraintAndDeprecation`.
 
 **Known integration-only gap**: Non-zero exit and malformed JSON paths are not isolated by the
 current implementation without adding a process seam, so those behaviors remain covered only by

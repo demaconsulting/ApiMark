@@ -20,6 +20,19 @@ internal static class FixturePaths
         Path.Join(IncludeDir, "fixtures");
 
     /// <summary>
+    ///     Returns the path to the C++20 fixture include directory, a separate include root
+    ///     whose headers (such as concepts) must be parsed with <c>-std=c++20</c>.
+    /// </summary>
+    /// <returns>Absolute path to the include-cpp20/ directory.</returns>
+    public static string GetCpp20FixtureIncludeDir() =>
+        Path.GetFullPath(Path.Join(IncludeDir, "..", "include-cpp20"));
+
+    /// <summary>Returns the path to the C++20 fixtures namespace directory.</summary>
+    /// <returns>Absolute path to the include-cpp20/fixtures/ directory.</returns>
+    public static string GetCpp20FixtureNamespaceDir() =>
+        Path.Join(GetCpp20FixtureIncludeDir(), "fixtures");
+
+    /// <summary>
     ///     Resolves the fixture include directory at compile time using <see cref="CallerFilePathAttribute"/>.
     /// </summary>
     /// <remarks>

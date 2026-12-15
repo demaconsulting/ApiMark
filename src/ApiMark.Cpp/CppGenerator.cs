@@ -370,6 +370,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
         CollectNamespaceFreeFunctions(ns, result, nsKey, displayName);
         CollectNamespaceEnums(ns, result, nsKey, displayName);
         CollectNamespaceTypeAliases(ns, result, nsKey, displayName);
+        CollectNamespaceConcepts(ns, result, nsKey, displayName);
     }
 
     /// <summary>Collects owned classes from <paramref name="ns"/> into <paramref name="result"/>, applying the deprecated filter.</summary>
@@ -461,6 +462,34 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
 
             EnsureNamespace(result, nsKey, displayName, ns.Doc);
             result[nsKey].TypeAliases.Add(alias);
+        }
+    }
+
+    /// <summary>Collects owned concepts from <paramref name="ns"/> into <paramref name="result"/>, applying the deprecated filter.</summary>
+    /// <remarks>
+    ///     Concepts are named, namespace-scope parts of a C++20 API (they constrain the templates a
+    ///     caller may instantiate), so they are collected alongside the other namespace members and
+    ///     filtered by the same deprecated rule.
+    /// </remarks>
+    /// <param name="ns">The namespace declaration to collect from.</param>
+    /// <param name="result">Dictionary that accumulates declarations grouped by namespace key.</param>
+    /// <param name="nsKey">The file-path-compatible namespace key.</param>
+    /// <param name="displayName">The C++ qualified namespace name used as the Markdown page heading.</param>
+    private void CollectNamespaceConcepts(
+        CppNamespaceDecl ns,
+        SortedDictionary<string, CppEmitter.NamespaceDeclarations> result,
+        string nsKey,
+        string displayName)
+    {
+        foreach (var concept in ns.Concepts)
+        {
+            if (!_options.IncludeDeprecated && concept.IsDeprecated)
+            {
+                continue;
+            }
+
+            EnsureNamespace(result, nsKey, displayName, ns.Doc);
+            result[nsKey].Concepts.Add(concept);
         }
     }
 

@@ -11,6 +11,8 @@ tracking, and single-file output.
 ### Test Environment
 
 Tests require the fixture headers and a system clang installation accessible on PATH.
+`CppGeneratorFixture` also generates the separate `include-cpp20` fixture root (concepts) with
+`c++20` in both output formats, and once more with deprecated declarations included.
 `InMemoryMarkdownWriterFactory` captures output without writing files.
 
 ### Acceptance Criteria
@@ -29,6 +31,9 @@ Tests require the fixture headers and a system clang installation accessible on 
   tracked for External Types sections.
 - Type pages show fully qualified names, deleted notation, finality, and direct inheritance.
 - Public type aliases, enums, nested classes, and single-file output are documented correctly.
+- C++20 concepts get their own page with the template header, constraint, and summary, are listed on
+  the namespace page, and appear as sections in single-file output.
+- Deprecated concepts are left out unless `IncludeDeprecated` is set, like other deprecated declarations.
 - Gitignore-style `ApiHeaderPatterns` (include, exclude, re-include, last-match-wins) are
   applied correctly to restrict the documented header set.
 - Absolute `ApiHeaderPatterns` glob patterns are forwarded directly to `GlobFileCollector`
@@ -53,6 +58,19 @@ base class in the rendered class declaration line. Tested by
 declared before any access specifier receive member pages and are listed on the union's type
 page under `Public` visibility. Tested by
 `CppGenerator_Generate_PublicVisibility_IncludesUnionMembers`.
+
+**Concepts are documented in both formats**: Verifies that the concepts of the C++20 fixture get pages
+whose signature holds `template <class T, int MaxBytes>` and `concept SmallerThan = sizeof(T) <= MaxBytes;`
+with the summary, are listed in a Concepts table on the namespace page, and appear as single-file
+sections that keep macro invocations. Tested by `CppGenerator_Generate_Concept_CreatesConceptPage`,
+`CppGenerator_Generate_ConceptPage_ContainsDeclarationAndSummary`,
+`CppGenerator_Generate_NamespacePage_ListsConcepts`, and `CppGenerator_SingleFile_Concept_AppearsInOutput`.
+
+**Deprecated concepts follow the deprecated filter**: Verifies that the `[[deprecated]]` concept
+`RetiredSmall` of the C++20 fixture root has no page and no Concepts-table row when `IncludeDeprecated`
+is false, and gets a page when it is true. Tested by
+`CppGenerator_Generate_IncludeDeprecatedFalse_ExcludesDeprecatedConcept` and
+`CppGenerator_Generate_IncludeDeprecatedTrue_IncludesDeprecatedConcept`.
 
 **Private union member is filtered by visibility**: Verifies that a union field declared after
 `private:` is excluded under `Public` visibility and documented under `All`. Tested by

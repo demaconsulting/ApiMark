@@ -333,6 +333,161 @@ public partial class ClangAstParserTests
         Assert.NotEmpty(sampleClass.Members);
     }
 
+    /// <summary>Parses the C++20 concept fixture header with <c>-std=c++20</c>.</summary>
+    /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
+    private static CppNamespaceDecl ParseConceptFixture()
+    {
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Fixtures20",
+            PublicIncludeRoots = [FixturePaths.GetCpp20FixtureIncludeDir()],
+            CppStandard = "c++20",
+        };
+        var headers = new List<string> { Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), "ConceptFixtures.h") };
+        var result = ClangAstParser.Parse(headers, options);
+        Assert.Empty(result.Errors);
+        return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+    }
+
+    /// <summary>Validates that namespace-scope concepts are returned with their template parameters.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptFixture_ReturnsConceptsWithTemplateParameters()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseConceptFixture();
+
+        // Assert: every concept is returned, with its template parameter names in order
+        Assert.Equal(
+            new[] { "Hashable", "Small", "SmallerThan", "UndocumentedConcept" },
+            fixturesNs.Concepts.Select(c => c.Name).Order(StringComparer.Ordinal));
+        var smallerThan = fixturesNs.Concepts.Single(c => c.Name == "SmallerThan");
+        Assert.Equal(new[] { "T", "MaxBytes" }, smallerThan.TemplateParams.Select(p => p.Name));
+        Assert.NotNull(smallerThan.Location);
+        Assert.EndsWith("ConceptFixtures.h", smallerThan.Location.File, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that the template header of a concept is recorded as written, on one line.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseConceptFixture();
+
+        // Assert: the header keeps typename/class and non-type parameter spellings
+        Assert.Equal("template <typename T>", fixturesNs.Concepts.Single(c => c.Name == "Hashable").TemplateHeader);
+        Assert.Equal("template <class T, int MaxBytes>", fixturesNs.Concepts.Single(c => c.Name == "SmallerThan").TemplateHeader);
+    }
+
+    /// <summary>Validates that single-line and multi-line constraint expressions are recorded as written.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseConceptFixture();
+
+        // Assert: a multi-line requires-expression keeps its line breaks; a simple expression is exact
+        Assert.Equal(
+            "requires(T value) {\n    value.hash();\n} && (sizeof(T) > 0)",
+            fixturesNs.Concepts.Single(c => c.Name == "Hashable").ConstraintExpression);
+        Assert.Equal("sizeof(T) <= MaxBytes", fixturesNs.Concepts.Single(c => c.Name == "SmallerThan").ConstraintExpression);
+        Assert.Equal("true", fixturesNs.Concepts.Single(c => c.Name == "UndocumentedConcept").ConstraintExpression);
+    }
+
+    /// <summary>Validates that a constraint spelled through a function-like macro keeps the macro invocation as written.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseConceptFixture();
+
+        // Assert: the macro arguments are kept, not only the macro name
+        Assert.Equal("FIXTURES_IS_SMALL(T)", fixturesNs.Concepts.Single(c => c.Name == "Small").ConstraintExpression);
+    }
+
+    /// <summary>Validates that the Doxygen comment of a concept is attached, and an uncommented concept has none.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptFixture_AttachesDocComment()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseConceptFixture();
+
+        // Assert
+        Assert.Equal(
+            "Satisfied by types that provide a hash() member function.",
+            fixturesNs.Concepts.Single(c => c.Name == "Hashable").Doc?.Summary);
+        Assert.Null(fixturesNs.Concepts.Single(c => c.Name == "UndocumentedConcept").Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that a concept in a header with a UTF-8 byte-order mark and CRLF line endings, and
+    ///     with a <c>[[deprecated]]</c> attribute after its name, is recovered exactly and marked deprecated.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptWithBomCrlfAndAttribute_RecoversConstraintAndDeprecation()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: write a BOM + CRLF header whose concept carries an attribute before the = sign
+        var dir = Path.Join(Path.GetTempPath(), $"apimark-concept-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var header = Path.Join(dir, "legacy.h");
+            var text = "#pragma once\r\nnamespace legacy {\r\n/// @brief Old size limit.\r\ntemplate <class T>\r\n" +
+                       "concept Tiny [[deprecated(\"use Small\")]] =\r\n    sizeof(T) <= 4 &&\r\n    sizeof(T) > 0;\r\n}\r\n";
+            File.WriteAllText(header, text, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            var options = new CppGeneratorOptions { LibraryName = "Legacy", PublicIncludeRoots = [dir], CppStandard = "c++20" };
+
+            // Act
+            var result = ClangAstParser.Parse([header], options);
+
+            // Assert: offsets account for the BOM, CRLF becomes LF, the attribute is skipped
+            var concept = result.Namespaces.Single(ns => ns.QualifiedName == "legacy").Concepts.Single();
+            Assert.Equal("Tiny", concept.Name);
+            Assert.Equal("template <class T>", concept.TemplateHeader);
+            Assert.Equal("sizeof(T) <= 4 &&\n    sizeof(T) > 0", concept.ConstraintExpression);
+            Assert.True(concept.IsDeprecated);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     /// <summary>
     ///     Validates that union members declared before any access specifier are public, like
     ///     struct members, while a member after <c>private:</c> stays private.

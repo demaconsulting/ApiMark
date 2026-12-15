@@ -23,6 +23,7 @@ accumulator populated during `CppGenerator.Parse`.
 - `Enums`: `List<CppEnum>` — owned enums.
 - `TypeAliases`: `List<CppTypeAlias>` — owned namespace-level aliases.
 - `FreeFunctions`: `List<CppFunction>` — owned free functions.
+- `Concepts`: `List<CppConcept>` — owned C++20 concepts.
 
 **CppExternalTypeInfo** (internal record, defined in `CppExternalTypeInfo.cs`):
 per-page external-type entry emitted in an `External Types` section — see
@@ -114,6 +115,9 @@ supplies non-null values).
 - **BuildTemplateParamDisplay** — renders `<T, U>` for headings and qualified names.
 - **BuildTemplateDeclaration** — renders `template<typename T, ...>` for signature
   blocks.
+- **BuildConceptDeclaration** — renders a C++20 concept as its template header and
+  `concept Name = constraint;` on the next line (`...` when the constraint is
+  unknown); shared by both output formats.
 - **SimplifyTypeName** — replaces verbose clang STL spellings with user-facing
   equivalents such as `std::string`.
 
@@ -122,7 +126,10 @@ supplies non-null values).
 - **CppNames** — builds the `SymbolNameRegistry` for the parsed model; every page and link name comes from it
   and is escaped exactly once (reserved device names get a `_` suffix; template brackets become `{`/`}`;
   other illegal characters become `_`). Collisions are resolved up front: `operators` and `api` are reserved,
-  case twins and same-named declarations receive `-N` as a last resort. Tests are clang-free (synthetic models).
+  case twins and same-named declarations receive `-N` as a last resort. Namespace-level declarations with one
+  name are separated in the kind order class, enum, alias, function, concept (`ConceptKey` registers concept
+  pages after functions). Concepts are not types, so they are not added to the known-type map used for type
+  links. Tests are clang-free (synthetic models).
 - **IsOperatorName** — true only for real operator overload names (`operator` followed by a symbol,
   space, or end), so identifiers such as `operators` or `operator_count` are ordinary members.
 - **WriteCombinedMemberPage** — writes one shared page for overloaded members; its folder and file name

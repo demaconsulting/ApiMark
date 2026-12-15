@@ -107,6 +107,8 @@ sections:
             tests:
               - CppGenerator_Generate_IncludeDeprecatedFalse_ExcludesDeprecatedClass
               - CppGenerator_Generate_IncludeDeprecatedTrue_IncludesDeprecatedClass
+              - CppGenerator_Generate_IncludeDeprecatedFalse_ExcludesDeprecatedConcept
+              - CppGenerator_Generate_IncludeDeprecatedTrue_IncludesDeprecatedConcept
           - id: ApiMarkCpp-CppGenerator-RenderDoxygenDocComments
             title: CppGenerator shall extract and render Doxygen doc comments from parsed declarations.
             justification: |
@@ -285,6 +287,21 @@ sections:
               - CppGenerator_Generate_NamespacePage_ListsTypeAliases
               - CppGenerator_Generate_ClassScopedTypeAlias_CreatesAliasPage
               - CppGenerator_Generate_ClassScopedTypeAlias_ListedOnClassPage
+          - id: ApiMarkCpp-CppGenerator-DocumentConcepts
+            title: >-
+              CppGenerator shall document C++20 concepts declared in the documented API surface
+              as first-class entries showing the template parameters, the constraint expression,
+              and the Doxygen summary, in both output formats.
+            justification: |
+              A concept is a named, public part of a C++20 API: it states which template arguments
+              a caller may use. Skipping concepts silently hid documented API surface from readers
+              and AI agents; documenting each with its template parameters and constraint lets them
+              see which types satisfy it without opening the header.
+            tests:
+              - CppGenerator_Generate_Concept_CreatesConceptPage
+              - CppGenerator_Generate_ConceptPage_ContainsDeclarationAndSummary
+              - CppGenerator_Generate_NamespacePage_ListsConcepts
+              - CppGenerator_SingleFile_Concept_AppearsInOutput
           - id: ApiMarkCpp-CppGenerator-EmitSingleFileOutput
             title: CppGenerator shall emit a single api.md file when OutputFormat.SingleFile is selected.
             justification: |

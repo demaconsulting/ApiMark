@@ -247,12 +247,34 @@ public class CppAstModelTests
         Assert.False(alias.IsDeprecated);
     }
 
+    /// <summary>Validates that <see cref="CppConcept"/> stores its name, template, and constraint correctly.</summary>
+    [Fact]
+    public void CppConcept_Construction_SetsNameTemplateAndConstraint()
+    {
+        // Arrange / Act
+        var concept = new CppConcept(
+            "Small",
+            [new CppTemplateParam("T")],
+            "template <typename T>",
+            "sizeof(T) <= 8",
+            false,
+            null,
+            null);
+
+        // Assert
+        Assert.Equal("Small", concept.Name);
+        Assert.Equal("T", Assert.Single(concept.TemplateParams).Name);
+        Assert.Equal("template <typename T>", concept.TemplateHeader);
+        Assert.Equal("sizeof(T) <= 8", concept.ConstraintExpression);
+        Assert.False(concept.IsDeprecated);
+    }
+
     /// <summary>Validates that <see cref="CppNamespaceDecl"/> stores QualifiedName correctly.</summary>
     [Fact]
     public void CppNamespaceDecl_Construction_SetsQualifiedName()
     {
         // Arrange / Act
-        var ns = new CppNamespaceDecl("mylib::rendering", [], [], [], [], null);
+        var ns = new CppNamespaceDecl("mylib::rendering", [], [], [], [], [], null);
 
         // Assert
         Assert.Equal("mylib::rendering", ns.QualifiedName);
@@ -263,7 +285,7 @@ public class CppAstModelTests
     public void CppCompilationResult_Construction_SetsNamespacesAndErrors()
     {
         // Arrange
-        var ns = new CppNamespaceDecl("mylib", [], [], [], [], null);
+        var ns = new CppNamespaceDecl("mylib", [], [], [], [], [], null);
         var errors = new[] { "warning: something" };
 
         // Act

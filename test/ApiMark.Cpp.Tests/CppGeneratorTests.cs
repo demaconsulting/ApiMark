@@ -380,6 +380,96 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             "Private union field should appear with All visibility");
     }
 
+    /// <summary>Validates that each public concept receives its own page in gradual-disclosure output.</summary>
+    [Fact]
+    public void CppGenerator_Generate_Concept_CreatesConceptPage()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+
+        // Assert: concept pages sit in the namespace folder, like type aliases
+        Assert.True(factory.Writers.ContainsKey("fixtures/Hashable"), "Expected concept page for Hashable");
+        Assert.True(factory.Writers.ContainsKey("fixtures/SmallerThan"), "Expected concept page for SmallerThan");
+        Assert.True(factory.Writers.ContainsKey("fixtures/Small"), "Expected concept page for Small");
+    }
+
+    /// <summary>Validates that a concept page shows the template parameters, the constraint, and the summary.</summary>
+    [Fact]
+    public void CppGenerator_Generate_ConceptPage_ContainsDeclarationAndSummary()
+    {
+        // Arrange
+        var writer = _fixture.Cpp20PublicFactory.Writers["fixtures/SmallerThan"];
+
+        // Assert: the signature block holds the full concept declaration
+        var signature = Assert.Single(writer.Operations.OfType<SignatureOperation>());
+        Assert.Contains("// fixtures::SmallerThan", signature.Code, StringComparison.Ordinal);
+        Assert.Contains(
+            "template <class T, int MaxBytes>\nconcept SmallerThan = sizeof(T) <= MaxBytes;",
+            signature.Code,
+            StringComparison.Ordinal);
+
+        // Assert: the Doxygen summary is rendered as a paragraph
+        Assert.Contains(
+            writer.Operations.OfType<ParagraphOperation>(),
+            p => p.Text.Contains("no larger than the given number of bytes", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that the namespace summary page lists concepts in a Concepts table.</summary>
+    [Fact]
+    public void CppGenerator_Generate_NamespacePage_ListsConcepts()
+    {
+        // Arrange
+        var writer = _fixture.Cpp20PublicFactory.Writers["fixtures"];
+
+        // Assert: a Concepts heading is followed by a table linking each concept page
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Concepts");
+        var cells = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(cells, cell => cell.Contains("[Hashable](fixtures/Hashable.md)", StringComparison.Ordinal));
+        Assert.Contains(cells, cell => cell.Contains("[Small](fixtures/Small.md)", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that a deprecated concept is excluded when <see cref="CppGeneratorOptions.IncludeDeprecated"/> is false.</summary>
+    [Fact]
+    public void CppGenerator_Generate_IncludeDeprecatedFalse_ExcludesDeprecatedConcept()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+
+        // Assert: the deprecated concept has no page and is not listed on the namespace page
+        Assert.False(
+            factory.Writers.ContainsKey("fixtures/RetiredSmall"),
+            "RetiredSmall should be excluded when IncludeDeprecated=false");
+        var cells = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]);
+        Assert.DoesNotContain(cells, cell => cell.Contains("RetiredSmall", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that a deprecated concept is included when <see cref="CppGeneratorOptions.IncludeDeprecated"/> is true.</summary>
+    [Fact]
+    public void CppGenerator_Generate_IncludeDeprecatedTrue_IncludesDeprecatedConcept()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20WithDeprecatedFactory;
+
+        // Assert
+        Assert.True(
+            factory.Writers.ContainsKey("fixtures/RetiredSmall"),
+            "RetiredSmall should be included when IncludeDeprecated=true");
+    }
+
+    /// <summary>Validates that a public concept appears as a section in single-file output.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_Concept_AppearsInOutput()
+    {
+        // Arrange
+        var writer = _fixture.Cpp20SingleFileFactory.Writers["api"];
+
+        // Assert: the concept has its own heading and its declaration keeps the macro invocation
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Small");
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("concept Small = FIXTURES_IS_SMALL(T);", StringComparison.Ordinal));
+    }
+
     /// <summary>Validates that a method with parameters receives its own member page.</summary>
     [Fact]
     public void CppGenerator_Generate_MethodWithParameters_CreatesMemberPage()

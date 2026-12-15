@@ -5,7 +5,7 @@ namespace ApiMark.Cpp;
 
 /// <summary>
 ///     Scans the namespace declarations parsed by <see cref="CppGenerator"/> for classes,
-///     functions, fields, enums, and type aliases that lack a Doxygen <c>@brief</c>/summary, at a
+///     functions, fields, enums, type aliases, and concepts that lack a Doxygen <c>@brief</c>/summary, at a
 ///     caller-supplied visibility tier that is independent of the tier used for Markdown emission.
 /// </summary>
 /// <remarks>
@@ -39,7 +39,7 @@ internal static class DocumentationCoverageChecker
 {
     /// <summary>
     ///     Scans <paramref name="namespaceDecls"/> for classes, functions, fields, enums, enum
-    ///     values, and type aliases at or above <paramref name="visibility"/> that lack a
+    ///     values, type aliases, and concepts at or above <paramref name="visibility"/> that lack a
     ///     non-empty Doxygen summary.
     /// </summary>
     /// <param name="namespaceDecls">The namespace declarations collected by <see cref="CppGenerator.Parse"/>.</param>
@@ -80,6 +80,11 @@ internal static class DocumentationCoverageChecker
             foreach (var alias in ns.TypeAliases.Where(a => includeDeprecated || !a.IsDeprecated))
             {
                 CheckTypeAlias(alias, ns.DisplayName, undocumented, ref checkedCount);
+            }
+
+            foreach (var concept in ns.Concepts.Where(c => includeDeprecated || !c.IsDeprecated))
+            {
+                CheckConcept(concept, ns.DisplayName, undocumented, ref checkedCount);
             }
         }
 
@@ -245,6 +250,28 @@ internal static class DocumentationCoverageChecker
         if (string.IsNullOrWhiteSpace(alias.Doc?.Summary))
         {
             undocumented.Add(new UndocumentedApiItem("TypeAlias", $"{scopeDisplay}::{alias.Name}"));
+        }
+    }
+
+    /// <summary>Checks a single C++20 concept for a missing summary.</summary>
+    /// <remarks>
+    ///     Concepts are namespace-scope declarations with no access specifier, so, like free
+    ///     functions, they are checked at every visibility tier.
+    /// </remarks>
+    /// <param name="concept">The concept to check.</param>
+    /// <param name="scopeDisplay">The fully-qualified display name of the enclosing namespace.</param>
+    /// <param name="undocumented">The accumulator list to append violations to.</param>
+    /// <param name="checkedCount">Running count of declarations checked, incremented by reference.</param>
+    private static void CheckConcept(
+        CppConcept concept,
+        string scopeDisplay,
+        List<UndocumentedApiItem> undocumented,
+        ref int checkedCount)
+    {
+        checkedCount++;
+        if (string.IsNullOrWhiteSpace(concept.Doc?.Summary))
+        {
+            undocumented.Add(new UndocumentedApiItem("Concept", $"{scopeDisplay}::{concept.Name}"));
         }
     }
 
