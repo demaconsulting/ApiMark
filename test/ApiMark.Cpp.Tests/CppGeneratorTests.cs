@@ -332,6 +332,54 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             "Private method should appear with ApiVisibility.All");
     }
 
+    /// <summary>
+    ///     Validates that union members without an access specifier are documented under
+    ///     <see cref="ApiVisibility.Public"/>, like struct members.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_PublicVisibility_IncludesUnionMembers()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the union's field and method receive member pages under Public visibility
+        Assert.True(
+            factory.Writers.ContainsKey("fixtures/NumericValue/AsInt"),
+            "Union field AsInt should appear with Public visibility");
+        Assert.True(
+            factory.Writers.ContainsKey("fixtures/NumericValue/Reset"),
+            "Union method Reset should appear with Public visibility");
+
+        // Assert: the union type page lists the public members
+        var tableCells = factory.Writers["fixtures/NumericValue"].Operations
+            .OfType<TableOperation>()
+            .SelectMany(t => t.Rows)
+            .SelectMany(row => row)
+            .ToList();
+        Assert.Contains(tableCells, cell => cell.Contains("AsInt", StringComparison.Ordinal));
+        Assert.Contains(tableCells, cell => cell.Contains("Reset", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a union member declared after <c>private:</c> is excluded under
+    ///     <see cref="ApiVisibility.Public"/> and included under <see cref="ApiVisibility.All"/>.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_PublicVisibility_ExcludesPrivateUnionMember()
+    {
+        // Arrange
+        var publicFactory = _fixture.PublicFactory;
+        var allFactory = _fixture.AllFactory;
+
+        // Assert: the private union field only appears when all members are documented
+        Assert.False(
+            publicFactory.Writers.ContainsKey("fixtures/NumericValue/Reserved"),
+            "Private union field should not appear with Public visibility");
+        Assert.True(
+            allFactory.Writers.ContainsKey("fixtures/NumericValue/Reserved"),
+            "Private union field should appear with All visibility");
+    }
+
     /// <summary>Validates that a method with parameters receives its own member page.</summary>
     [Fact]
     public void CppGenerator_Generate_MethodWithParameters_CreatesMemberPage()

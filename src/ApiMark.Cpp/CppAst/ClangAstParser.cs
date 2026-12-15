@@ -1289,9 +1289,11 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        // Determine the default access level: struct → public, class → private
+        // Determine the default access level: struct and union → public, class → private
+        // (C++ [class.access]/2: members of a class defined with the class-key struct or
+        // union are public by default; only the class-key class defaults to private)
         var tagUsed = node.TryGetProperty("tagUsed", out var tu) ? tu.GetString() : "class";
-        var currentAccess = tagUsed == "struct"
+        var currentAccess = tagUsed is "struct" or "union"
             ? CppAccessibility.Public
             : CppAccessibility.Private;
 
@@ -1337,7 +1339,7 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="baseTypes">Base types, pre-populated from the top-level <c>bases</c> array when present.</param>
     /// <param name="hasTopLevelBases">Whether base types were already collected from the top-level <c>bases</c> array.</param>
-    /// <param name="access">The initial access level (public for <c>struct</c>, private for <c>class</c>).</param>
+    /// <param name="access">The initial access level (public for <c>struct</c> and <c>union</c>, private for <c>class</c>).</param>
     /// <param name="isDeprecated">The initial deprecated flag.</param>
     private sealed class ClassBodyState(
         List<CppBaseType> baseTypes,

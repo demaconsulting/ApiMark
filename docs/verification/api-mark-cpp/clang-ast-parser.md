@@ -37,6 +37,8 @@ installation accessible on PATH. When clang is not available, integration tests 
 - An invalid (non-numeric or non-positive) `APIMARK_CLANG_TIMEOUT_MS` value causes `Parse` to
   throw a clear `InvalidOperationException` naming the environment variable, rather than
   silently falling back to the default or throwing an unhelpful `FormatException`.
+- Members declared before any access specifier are public in a `struct` or `union` (including a
+  union nested in a struct) and private in a `class`; a member after `private:` stays private.
 
 ### Test Scenarios
 
@@ -150,6 +152,16 @@ non-positive) `APIMARK_CLANG_TIMEOUT_MS` value produces a clear `InvalidOperatio
 naming the environment variable, instead of silently falling back to the default or throwing
 an unhelpful `FormatException`. Tested by
 `ClangAstParser_Parse_ClangTimeoutEnvVar_InvalidValue_ThrowsInvalidOperationException`.
+
+**Union members default to public**: Verifies that the fields and method of a namespace-level
+union declared before any access specifier are recorded as public, while a field after
+`private:` is recorded as private. Regression test for union members being recorded as private
+because only the `struct` class key defaulted to public. Tested by
+`ClangAstParser_Parse_FixtureHeaders_UnionMembersDefaultToPublic`.
+
+**Nested union members default to public**: Verifies that the fields of a union nested inside a
+struct are recorded as public. Tested by
+`ClangAstParser_Parse_FixtureHeaders_NestedUnionMembersDefaultToPublic`.
 
 **Known integration-only gap**: Non-zero exit and malformed JSON paths are not isolated by the
 current implementation without adding a process seam, so those behaviors remain covered only by

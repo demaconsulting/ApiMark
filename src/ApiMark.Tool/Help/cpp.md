@@ -134,7 +134,8 @@ Namespaces; classes, structs, and unions that are defined, not only
 declared; primary class templates; enums; `using` aliases; and free
 functions and function templates, including operators. In a class:
 constructors, methods, operators, fields, static data members, nested
-classes and class templates, and `using` aliases.
+classes and class templates, and `using` aliases. Union members follow the
+same --visibility rules as struct members (public by default).
 
 ## What is not documented
 
@@ -143,8 +144,7 @@ Concepts, `typedef` declarations, alias templates
 outside a class, macros, explicit and partial specializations, destructors,
 friend declarations, enums and `typedef` declarations inside a class, and
 any declaration inside an `extern "C"` block. The tool skips them without a
-warning, even when they have Doxygen comments. Union members count as
-private, so they appear only with --visibility All.
+warning, even when they have Doxygen comments.
 
 ## Finding clang
 

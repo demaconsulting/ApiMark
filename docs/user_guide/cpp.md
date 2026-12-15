@@ -126,7 +126,8 @@ ApiMark parses header files using Clang and produces documentation for the follo
 constructs.
 
 - **Namespaces** — all public namespaces containing at least one documented declaration
-- **Classes and structs** — with base classes, template parameters, and `final` specifier
+- **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier;
+  union members follow the same visibility rules as struct members (public by default)
 - **Functions** — free functions and member functions; variadic, deleted, and
   const-qualified signatures are all represented
 - **Type aliases** — `using` declarations

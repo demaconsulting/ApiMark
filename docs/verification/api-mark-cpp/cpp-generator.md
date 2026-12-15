@@ -20,6 +20,8 @@ Tests require the fixture headers and a system clang installation accessible on 
   by `ApiHeaderPatterns` when patterns are present.
 - Deprecated filtering occurs during parse-time namespace collection; visibility filtering is
   applied during emit-time member selection.
+- Union members follow the same visibility rules as struct members: those declared before any
+  access specifier are documented under `Public` visibility.
 - Every visible non-operator member and regular free function receives a deterministic detail
   page unless a case-insensitive collision requires a numbered page name.
 - Class operators and namespace operators are grouped onto shared operator pages.
@@ -46,6 +48,15 @@ Tests require the fixture headers and a system clang installation accessible on 
 **Inheritance signature includes base class**: Verifies that a derived class page includes its
 base class in the rendered class declaration line. Tested by
 `CppGenerator_Generate_InheritanceClass_EmitsBaseClassInSignature`.
+
+**Union members appear under Public visibility**: Verifies that a union's field and method
+declared before any access specifier receive member pages and are listed on the union's type
+page under `Public` visibility. Tested by
+`CppGenerator_Generate_PublicVisibility_IncludesUnionMembers`.
+
+**Private union member is filtered by visibility**: Verifies that a union field declared after
+`private:` is excluded under `Public` visibility and documented under `All`. Tested by
+`CppGenerator_Generate_PublicVisibility_ExcludesPrivateUnionMember`.
 
 **Case-collision members get separate pages**: Verifies that members whose names differ only by
 case are emitted on separate detail pages, `Name` and `name-2`. Tested by

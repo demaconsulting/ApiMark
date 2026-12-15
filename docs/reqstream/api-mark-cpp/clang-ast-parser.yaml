@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -114,3 +114,15 @@ sections:
               A language tag enables correct syntax highlighting of non-C++ examples.
             tests:
               - ClangAstParser_Parse_CodeBlockLanguage_HonorsHintAndDefaults
+          - id: ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey
+            title: >-
+              ClangAstParser shall give members declared before any access specifier public
+              access in a struct or union and private access in a class.
+            justification: |
+              The C++ language makes the members of a struct or union public by default and only
+              the members of a class private by default. Recording the wrong access would hide
+              public union members from a public API reference and from documentation-coverage
+              checks, so readers could not see or rely on them.
+            tests:
+              - ClangAstParser_Parse_FixtureHeaders_UnionMembersDefaultToPublic
+              - ClangAstParser_Parse_FixtureHeaders_NestedUnionMembersDefaultToPublic

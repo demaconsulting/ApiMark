@@ -87,10 +87,14 @@ sections:
               Different consumers need different views of the same C++ class, ranging from a
               public API reference to broader internal documentation for development teams. The
               visibility filter is applied by the emitter when it selects which members to render.
+              Union members follow the same rules as struct members, so a union's public members
+              appear in a public API reference.
             tests:
               - CppGenerator_Generate_PublicVisibility_ExcludesProtectedMethod
               - CppGenerator_Generate_PublicAndProtectedVisibility_IncludesProtectedMethod
               - CppGenerator_Generate_AllVisibility_IncludesPrivateMethod
+              - CppGenerator_Generate_PublicVisibility_IncludesUnionMembers
+              - CppGenerator_Generate_PublicVisibility_ExcludesPrivateUnionMember
           - id: ApiMarkCpp-CppGenerator-IncludeDeprecatedApisWhenRequested
             title: >-
               CppGenerator shall exclude deprecated declarations by default and include

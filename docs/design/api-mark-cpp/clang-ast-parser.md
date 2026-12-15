@@ -65,6 +65,9 @@ while walking the JSON AST.
 
 - **ParseClass / BuildClass** — build `CppClass` records, including methods,
   fields, nested classes, aliases, deprecation, `final`, and direct base types.
+  Members declared before any access specifier take the default access of the
+  class key in `tagUsed`: public for `struct` and `union`, private for `class`.
+  Nested records go through the same method, so nested unions follow the same rule.
   Base-type extraction uses two paths: clang 18+ top-level `bases` array first,
   and older-clang `CXXBaseSpecifier` children through `HandleCxxBaseSpecifier`
   when the top-level array is absent.

@@ -334,6 +334,60 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that union members declared before any access specifier are public, like
+    ///     struct members, while a member after <c>private:</c> stays private.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_FixtureHeaders_UnionMembersDefaultToPublic()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        var options = BuildOptions();
+        var headers = new List<string> { Path.Join(FixturePaths.GetFixtureNamespaceDir(), "UnionFixtures.h") };
+
+        // Act
+        var result = ClangAstParser.Parse(headers, options);
+
+        // Assert: the union's leading fields and method are public; the field after private: is private
+        var fixturesNs = result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+        var union = fixturesNs.Classes.Single(c => c.Name == "NumericValue");
+        Assert.Equal(CppAccessibility.Public, union.Fields.Single(f => f.Name == "AsInt").Accessibility);
+        Assert.Equal(CppAccessibility.Public, union.Fields.Single(f => f.Name == "AsFloat").Accessibility);
+        Assert.Equal(CppAccessibility.Public, union.Members.Single(m => m.Name == "Reset").Accessibility);
+        Assert.Equal(CppAccessibility.Private, union.Fields.Single(f => f.Name == "Reserved").Accessibility);
+    }
+
+    /// <summary>Validates that the members of a union nested inside a struct default to public.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_FixtureHeaders_NestedUnionMembersDefaultToPublic()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        var options = BuildOptions();
+        var headers = new List<string> { Path.Join(FixturePaths.GetFixtureNamespaceDir(), "UnionFixtures.h") };
+
+        // Act
+        var result = ClangAstParser.Parse(headers, options);
+
+        // Assert: both fields of the nested union TaggedValue::Payload are public
+        var fixturesNs = result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+        var tagged = fixturesNs.Classes.Single(c => c.Name == "TaggedValue");
+        var payload = tagged.NestedClasses.Single(c => c.Name == "Payload");
+        Assert.Equal(CppAccessibility.Public, payload.Fields.Single(f => f.Name == "Integer").Accessibility);
+        Assert.Equal(CppAccessibility.Public, payload.Fields.Single(f => f.Name == "Real").Accessibility);
+    }
+
+    /// <summary>
     ///     Validates that a <c>constexpr</c> field whose initializer is a simple string literal
     ///     is parsed with its quoted display value.
     /// </summary>
