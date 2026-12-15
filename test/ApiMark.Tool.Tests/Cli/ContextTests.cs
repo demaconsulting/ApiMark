@@ -30,6 +30,15 @@ public sealed class ContextTests
         "@@mylib",
     ];
 
+    private static readonly string[] ResponseFileClangArgs =
+    [
+        "cpp",
+        "--clang-arg",
+        "--target=arm-none-eabi",
+        "--clang-arg",
+        "-Wall",
+    ];
+
     /// <summary>
     ///     Validates that --version sets the Version property to true.
     /// </summary>
@@ -1158,6 +1167,107 @@ public sealed class ContextTests
 
         // Act / Assert
         Assert.Throws<ArgumentException>(() => Context.Create(args));
+    }
+
+    /// <summary>
+    ///     Validates that repeated <c>--clang-arg</c> options are collected into
+    ///     <see cref="Context.ClangArgs"/> in command-line order.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithClangArgOptions_CollectsValuesInOrder()
+    {
+        // Arrange: three clang arguments interleaved with another option
+        var args = new[] { "cpp", "--clang-arg", "-std=c++20", "--output", "out", "--clang-arg", "-DA=1", "--clang-arg", "-DB=2" };
+
+        // Act
+        using var context = Context.Create(args);
+
+        // Assert: every value is kept verbatim, in the order given
+        Assert.Equal(new[] { "-std=c++20", "-DA=1", "-DB=2" }, context.ClangArgs);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--clang-arg</c> accepts values that start with <c>-</c>, such as
+    ///     <c>--target=arm-none-eabi</c>, as long as they are not options of the tool.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithDashPrefixedClangArg_AcceptsValue()
+    {
+        // Arrange
+        var args = new[] { "cpp", "--clang-arg", "--target=arm-none-eabi", "--clang-arg", "-Wall", "--clang-arg", "-Wno-everything" };
+
+        // Act
+        using var context = Context.Create(args);
+
+        // Assert
+        Assert.Equal(new[] { "--target=arm-none-eabi", "-Wall", "-Wno-everything" }, context.ClangArgs);
+    }
+
+    /// <summary>Validates that <see cref="Context.ClangArgs"/> is empty when <c>--clang-arg</c> is not supplied.</summary>
+    [Fact]
+    public void Context_Create_WithoutClangArgOption_LeavesClangArgsEmpty()
+    {
+        // Arrange
+        var args = new[] { "cpp", "--output", "out" };
+
+        // Act
+        using var context = Context.Create(args);
+
+        // Assert
+        Assert.Empty(context.ClangArgs);
+    }
+
+    /// <summary>Validates that <c>--clang-arg</c> without a value throws <see cref="ArgumentException"/>.</summary>
+    [Fact]
+    public void Context_Create_ClangArgWithoutValue_ThrowsArgumentException()
+    {
+        // Arrange
+        var args = new[] { "cpp", "--clang-arg" };
+
+        // Act / Assert
+        var ex = Assert.Throws<ArgumentException>(() => Context.Create(args));
+        Assert.Contains("--clang-arg requires a clang argument", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a tool option in place of the <c>--clang-arg</c> value is reported as a
+    ///     missing value rather than passed to clang.
+    /// </summary>
+    [Fact]
+    public void Context_Create_ClangArgFollowedByToolOption_ThrowsMissingValueError()
+    {
+        // Arrange
+        var args = new[] { "cpp", "--clang-arg", "--output", "out" };
+
+        // Act / Assert
+        var ex = Assert.Throws<ArgumentException>(() => Context.Create(args));
+        Assert.Contains("got another flag '--output'", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--clang-arg</c> values read from an <c>@&lt;file&gt;</c> response file,
+    ///     as the MSBuild task writes them, keep their leading dashes and order.
+    /// </summary>
+    [Fact]
+    public void Context_Create_ClangArgsFromResponseFile_CollectsDashPrefixedValues()
+    {
+        // Arrange: a response file with one argument per line
+        var responseFilePath = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(responseFilePath, ResponseFileClangArgs);
+            var args = new[] { $"@{responseFilePath}" };
+
+            // Act
+            using var context = Context.Create(args);
+
+            // Assert
+            Assert.Equal(new[] { "--target=arm-none-eabi", "-Wall" }, context.ClangArgs);
+        }
+        finally
+        {
+            File.Delete(responseFilePath);
+        }
     }
 
     /// <summary>

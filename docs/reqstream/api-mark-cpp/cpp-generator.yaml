@@ -9,8 +9,8 @@ sections:
             title: >-
               CppGenerator shall accept a configured set of public include roots and
               parse-environment
-              options specifying the directories, defines, and C++ standard to use
-              when parsing headers.
+              options specifying the directories, defines, C++ standard, and additional
+              clang arguments to use when parsing headers.
             justification: |
               The generator cannot produce correct C++ documentation unless it knows where the public
               headers reside (to determine ownership) and how to configure the Clang parser (to
@@ -24,6 +24,8 @@ sections:
               - CppGenerator_Generate_ApiHeaderPatterns_CwdRelativePattern_OnlyMatchingFilesDocumented
               - CppGenerator_Generate_ApiHeaderPatterns_CwdRelativeExclusionPattern_ExcludesMatchingFiles
               - CppGenerator_Generate_ApiHeaderPatterns_NullWorkingDirectory_FallsBackToCurrentDirectory
+              - CppGenerator_Generate_AdditionalCompilerArguments_DocumentsTargetSpecificHeader
+              - CppGenerator_Generate_TargetSpecificHeaderWithoutTargetArgument_ThrowsClangErrors
           - id: ApiMarkCpp-CppGenerator-ParseHeadersViaClang
             title: CppGenerator shall parse public header files via clang -ast-dump=json to obtain a fully resolved C++ AST.
             justification: |

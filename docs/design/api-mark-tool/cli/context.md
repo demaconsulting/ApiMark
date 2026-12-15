@@ -44,6 +44,7 @@ argument array.
 | `CppStandard` | `string?` | `null` | C++ language standard from `--cpp-standard` (see notes) |
 | `ClangPath` | `string?` | `null` | Clang path from `--clang-path`; optional, auto-discovered when null |
 | `ClangTimeoutMilliseconds` | `int?` | `null` | Clang timeout from `--clang-timeout-ms` (see notes) |
+| `ClangArgs` | `string[]` | `[]` | Clang arguments from repeated `--clang-arg`, in order (see notes) |
 | `Format` | `OutputFormat` | `GradualDisclosure` | Output format from `--format` (see notes) |
 | `Excludes` | `string[]` | `[]` | Wildcard patterns from repeated `--exclude` |
 | `ReferencePaths` | `string[]` | `[]` | Referenced assembly DLL paths from repeated `--reference-paths` (see notes) |
@@ -60,6 +61,10 @@ argument array.
 - `CppStandard`: for example `c++17`; optional, the tool defaults to `c++17` when null.
 - `ClangTimeoutMilliseconds`: the clang subprocess timeout in milliseconds; optional, falls back to
   `APIMARK_CLANG_TIMEOUT_MS` then a built-in 120000ms default when null.
+- `ClangArgs`: each `--clang-arg` value is kept verbatim and in command-line order; a value may start with `-`
+  (such as `--target=arm-none-eabi`) unless it is one of the tool's own option names, which is reported as a missing
+  value. Blank values (from empty MSBuild list entries) are skipped. `Program` passes the list to clang after the
+  tool's own arguments.
 - `Format`: `gradual` maps to `GradualDisclosure` and `single-file` maps to `SingleFile`.
 - `ReferencePaths`: used to resolve cross-assembly `<inheritdoc/>`.
 - `ExternalLinks`: blank values are skipped.

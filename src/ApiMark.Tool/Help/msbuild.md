@@ -78,6 +78,7 @@ else Version.
 ApiMarkIncludePaths defaults to the include folders of the project.
 ApiMarkApiHeaders, ApiMarkDefines, ApiMarkCppStandard, ApiMarkClangPath,
 and ApiMarkClangTimeoutMs match the options of `cpp` (more in [[cpp]]).
+ApiMarkClangArgs lists arguments for --clang-arg, separated by `;`.
 
 ## Several trees
 

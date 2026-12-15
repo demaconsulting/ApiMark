@@ -33,6 +33,14 @@ internal static class FixturePaths
         Path.Join(GetCpp20FixtureIncludeDir(), "fixtures");
 
     /// <summary>
+    ///     Returns the path to the ARM fixture include directory, a separate include root whose
+    ///     headers call ARM builtins and parse only when clang targets ARM.
+    /// </summary>
+    /// <returns>Absolute path to the include-arm/ directory.</returns>
+    public static string GetArmFixtureIncludeDir() =>
+        Path.GetFullPath(Path.Join(IncludeDir, "..", "include-arm"));
+
+    /// <summary>
     ///     Resolves the fixture include directory at compile time using <see cref="CallerFilePathAttribute"/>.
     /// </summary>
     /// <remarks>

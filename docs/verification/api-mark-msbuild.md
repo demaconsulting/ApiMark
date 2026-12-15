@@ -36,6 +36,8 @@ on non-Windows environments.
   `--library-description` when set.
 - For C++ projects, `ApiMarkClangPath` is forwarded as `--clang-path` when set.
 - For C++ projects, `ApiMarkClangTimeoutMs` is forwarded as `--clang-timeout-ms` when set.
+- For C++ projects, `ApiMarkClangArgs` set on a `.vcxproj` build reaches clang through the packaged `.targets`
+  file, so a declaration that exists only under a define passed in that property is documented (Windows only).
 - `ApiMarkIncludeObsolete` set to `true` adds the `--include-obsolete` flag to the spawned tool
   command.
 - `ApiMarkReferencePaths` is forwarded to the tool as repeated `--reference-paths` flags for .NET builds, and is
@@ -165,6 +167,13 @@ is tested by `ApiMarkTask_Cpp_ClangPath_ForwardedToTool`.
 **C++ clang timeout is forwarded to the tool**: Verifies that the `ApiMarkClangTimeoutMs`
 property is passed to the spawned tool as the `--clang-timeout-ms` argument for C++ builds
 when set. This scenario is tested by `ApiMarkTask_Cpp_ClangTimeoutMs_ForwardedToTool`.
+
+**C++ clang arguments reach clang through the package (Windows)**: Restores and builds the `Cpp/SampleLib`
+`.vcxproj` fixture against the packed `DemaConsulting.ApiMark.MSBuild` package with
+`/p:ApiMarkClangArgs=-DX_CLANG_ARG_PROBE`. The fixture's `SampleLib::ClangArgProbe` class is guarded by
+`#ifdef X_CLANG_ARG_PROBE`. Expected: the build succeeds and the generated Markdown mentions
+`ClangArgProbe`, which proves that the `.targets` file binds the property to the task and that the define
+reached clang. This scenario is tested by `ApiMarkMsbuild_NuGetPackage_CppVcxprojProject_ClangArgs_ReachClang`.
 
 **Empty XmlDocPath causes graceful skip for .NET project**: Verifies that when
 `ApiMarkXmlDocPath` is empty or unset for a .NET project, the task returns success immediately

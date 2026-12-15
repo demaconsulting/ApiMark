@@ -705,7 +705,9 @@ internal sealed partial class ClangAstParser
             args.Add(define);
         }
 
-        // Escape-hatch arguments appended last so they can override structured options
+        // Additional compiler arguments (--clang-arg / ApiMarkClangArgs) are appended verbatim, in
+        // order, after every structured option so they can override them (clang honors the last
+        // -std=, for example) or add flags such as --target=
         foreach (var arg in options.AdditionalCompilerArguments)
         {
             args.Add(arg);

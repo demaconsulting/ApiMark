@@ -323,3 +323,20 @@ sections:
                 tests:
                   - Context_Create_WithNoArguments_HasDefaultValues
                   - Context_Create_WithVisibilityOption_SetsVisibility
+              - id: ApiMarkTool-Cli-Context-ParseClangArgOption
+                title: >-
+                  Context shall collect the values of repeated --clang-arg options in command-line order,
+                  accepting values that start with '-' unless they are one of the tool's own options.
+                justification: |
+                  Headers written for another target or toolchain need clang arguments the tool has no
+                  option for, such as --target=arm-none-eabi. Such arguments almost always start with '-',
+                  so they must be accepted as values, and their order must be kept because clang honors
+                  the last occurrence of most flags. Rejecting a tool option in place of the value keeps a
+                  missing value from silently swallowing the next option.
+                tests:
+                  - Context_Create_WithClangArgOptions_CollectsValuesInOrder
+                  - Context_Create_WithDashPrefixedClangArg_AcceptsValue
+                  - Context_Create_WithoutClangArgOption_LeavesClangArgsEmpty
+                  - Context_Create_ClangArgWithoutValue_ThrowsArgumentException
+                  - Context_Create_ClangArgFollowedByToolOption_ThrowsMissingValueError
+                  - Context_Create_ClangArgsFromResponseFile_CollectsDashPrefixedValues

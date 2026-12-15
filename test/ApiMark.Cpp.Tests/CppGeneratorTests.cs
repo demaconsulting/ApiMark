@@ -470,6 +470,65 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             s => s.Code.Contains("concept Small = FIXTURES_IS_SMALL(T);", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    ///     Validates that additional compiler arguments reach clang: with <c>--target=arm-none-eabi</c>
+    ///     a header that calls an ARM builtin is documented.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_AdditionalCompilerArguments_DocumentsTargetSpecificHeader()
+    {
+        // Skip when clang, or its ARM target, is not available
+        if (!ClangAstParserTests.IsArmTargetAvailable())
+        {
+            Assert.Skip("clang with an ARM target is not available on this system.");
+        }
+
+        // Arrange
+        var options = BuildArmOptions("--target=arm-none-eabi");
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act: generate with the ARM target selected
+        new CppGenerator(options)
+            .Parse(new InMemoryContext())
+            .Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the free function page is written
+        Assert.True(factory.Writers.ContainsKey("fixtures/barrier"), "Expected a page for fixtures::barrier");
+    }
+
+    /// <summary>
+    ///     Validates that, without the <c>--target=arm-none-eabi</c> compiler argument, a header that
+    ///     calls an ARM builtin stops generation with clang's errors for the public header.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TargetSpecificHeaderWithoutTargetArgument_ThrowsClangErrors()
+    {
+        // Skip when clang, or its ARM target, is not available (the same guard as the positive case)
+        if (!ClangAstParserTests.IsArmTargetAvailable())
+        {
+            Assert.Skip("clang with an ARM target is not available on this system.");
+        }
+
+        // Arrange: the ARM fixture root with no additional compiler arguments
+        var generator = new CppGenerator(BuildArmOptions());
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => generator.Parse(new InMemoryContext()));
+
+        // Assert: clang's errors in the public header are reported
+        Assert.Contains("clang reported errors in public headers", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Builds generator options for the ARM fixture root with the given extra clang arguments.</summary>
+    /// <param name="clangArgs">The additional compiler arguments to pass to clang.</param>
+    /// <returns>Options that document the ARM fixture root.</returns>
+    private static CppGeneratorOptions BuildArmOptions(params string[] clangArgs) => new()
+    {
+        LibraryName = "Arm",
+        PublicIncludeRoots = [FixturePaths.GetArmFixtureIncludeDir()],
+        AdditionalCompilerArguments = clangArgs,
+    };
+
     /// <summary>Validates that a method with parameters receives its own member page.</summary>
     [Fact]
     public void CppGenerator_Generate_MethodWithParameters_CreatesMemberPage()

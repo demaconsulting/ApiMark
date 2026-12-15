@@ -123,6 +123,8 @@ flowchart TD
   - `$(ApiMarkDefines)` → `Defines`
   - `$(ApiMarkCppStandard)` → `CppStandard`
   - `$(ApiMarkClangPath)` → `ClangPath` (explicit clang executable override)
+  - `$(ApiMarkClangArgs)` → `AdditionalCompilerArguments` (through repeated
+    `--clang-arg`; extra clang arguments passed verbatim after ApiMark's own)
   - `$(ApiMarkVisibility)` → `Visibility` (access-specifier filter)
   - `$(ApiMarkIncludeObsolete)` → `IncludeDeprecated` (deprecated-API inclusion flag)
 - *Constraints*: missing or invalid option values surface through constructor

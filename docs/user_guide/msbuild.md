@@ -94,7 +94,7 @@ See the *.NET Documentation* section for C#-specific MSBuild properties such as
 
 See the *C++ Documentation* section for C++-specific MSBuild properties such as
 `ApiMarkIncludePaths`, `ApiMarkApiHeaders`, `ApiMarkDefines`, `ApiMarkCppStandard`,
-`ApiMarkClangPath`, and the opt-in `ApiMarkEnforceDocs`/`ApiMarkEnforceDocsSeverity`
+`ApiMarkClangPath`, `ApiMarkClangArgs`, and the opt-in `ApiMarkEnforceDocs`/`ApiMarkEnforceDocsSeverity`
 documentation-coverage enforcement properties (supported for `cpp` alongside
 `dotnet` — VHDL documentation-coverage enforcement is CLI-only today, since
 VHDL has no MSBuild task support at all).

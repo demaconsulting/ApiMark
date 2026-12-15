@@ -39,7 +39,7 @@ units:
   properties (`Version`, `Help`, `Silent`, `Validate`, `Language`,
   `Assembly`, `XmlDoc`, `Includes`, `ApiHeaders`, `Sources`, `Output`, `Visibility`,
   `IncludeObsolete`, `ResultsFile`, `HeadingDepth`, `Format`, `LibraryName`,
-  `LibraryDescription`, `Defines`, `CppStandard`, `ClangPath`, `ClangTimeoutMilliseconds`,
+  `LibraryDescription`, `Defines`, `CppStandard`, `ClangPath`, `ClangTimeoutMilliseconds`, `ClangArgs`,
   `Excludes`, `ReferencePaths`, `EnforceDocs`, `EnforceDocsSeverity`, `ExitCode`)
   and provides `WriteLine` and `WriteError` for all program output routing.
 - `HelpCommand.Default.TryRun(string[] args, out int exitCode)` — answers the `help`
@@ -73,20 +73,16 @@ console itself. It is the one exception to `Context` owning all output, because 
 
 For every other invocation, `Context` does the parsing described below.
 
-`Context` implements parsing through a private `ArgumentParser` inner class
-that performs a single left-to-right pass over the argument array. Standard
-flags (`-v`, `--version`, `-?`/`-h`/`--help`, `--silent`, `--validate`, `--log`,
-`--results`/`--result`, `--depth`, `--format`) are recognized anywhere in the argument list. The
-first positional non-flag token (a token that does not start with `-`) is
-captured as the language subcommand. Language-specific options (`--assembly`,
-`--xml-doc`, `--includes`, `--api-headers`, `--source`, `--output`, `--visibility`,
-`--include-obsolete`, `--library-name`, `--library-description`, `--defines`,
-`--cpp-standard`, `--clang-path`, `--clang-timeout-ms`, `--exclude`, `--reference-paths`, `--enforce-docs`,
-`--enforce-docs-severity`) may appear anywhere in the argument list after the
-language token is recognized. An option that takes a value never takes another
-option of the tool as that value: the next token is checked against the exact
-list of option names the parser recognizes, and a match is reported as a missing
-value. Any other value, including one that starts with `-`, is accepted.
+`Context` implements parsing through a private `ArgumentParser` inner class that performs a single left-to-right pass
+over the argument array. Standard flags (`-v`, `--version`, `-?`/`-h`/`--help`, `--silent`, `--validate`, `--log`,
+`--results`/`--result`, `--depth`, `--format`) are recognized anywhere in the argument list. The first positional
+non-flag token (a token that does not start with `-`) is captured as the language subcommand. Language-specific options
+(`--assembly`, `--xml-doc`, `--includes`, `--api-headers`, `--source`, `--output`, `--visibility`, `--include-obsolete`,
+`--library-name`, `--library-description`, `--defines`, `--cpp-standard`, `--clang-path`, `--clang-timeout-ms`,
+`--clang-arg`, `--exclude`, `--reference-paths`, `--enforce-docs`, `--enforce-docs-severity`) may appear anywhere in the
+argument list after the language token is recognized. An option that takes a value never takes another option of the
+tool as that value: the next token is checked against the exact list of option names the parser recognizes, and a match
+is reported as a missing value. Any other value, including one that starts with `-`, is accepted.
 
 `Context` implements `IDisposable` to release the optional log file writer
 when the caller is done with the context.

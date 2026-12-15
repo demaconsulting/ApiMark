@@ -66,6 +66,140 @@ public partial class ClangAstParserTests
         PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
     };
 
+    /// <summary>
+    ///     Checks whether clang is available and can target ARM, by running
+    ///     <c>clang --print-targets</c> (clang from <c>APIMARK_CLANG_PATH</c>, else from the PATH).
+    /// </summary>
+    /// <remarks>
+    ///     Some clang builds omit the ARM back end; tests that parse ARM-only headers skip there
+    ///     instead of failing.
+    /// </remarks>
+    /// <returns><see langword="true"/> when clang runs and lists an <c>arm</c> target.</returns>
+    internal static bool IsArmTargetAvailable()
+    {
+        try
+        {
+            var envPath = Environment.GetEnvironmentVariable("APIMARK_CLANG_PATH");
+            var clang = !string.IsNullOrEmpty(envPath) ? envPath : "clang";
+            var psi = new ProcessStartInfo(clang, "--print-targets")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            using var process = Process.Start(psi);
+            if (process == null)
+            {
+                return false;
+            }
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            _ = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(10000))
+            {
+                // Timeout — kill the process tree and treat clang as unavailable
+                process.Kill(entireProcessTree: true);
+                return false;
+            }
+
+            return process.ExitCode == 0 &&
+                   Regex.IsMatch(stdoutTask.Result, @"^\s*arm\s+-", RegexOptions.Multiline);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Builds <see cref="CppGeneratorOptions"/> for the ARM fixture root with the given extra clang arguments.</summary>
+    /// <param name="clangArgs">The additional compiler arguments.</param>
+    /// <returns>The options.</returns>
+    private static CppGeneratorOptions BuildArmOptions(params string[] clangArgs) => new()
+    {
+        LibraryName = "Arm",
+        PublicIncludeRoots = [FixturePaths.GetArmFixtureIncludeDir()],
+        AdditionalCompilerArguments = clangArgs,
+    };
+
+    /// <summary>
+    ///     Validates that an additional <c>--target=arm-none-eabi</c> argument reaches clang, so a
+    ///     header calling an ARM builtin parses without errors and its function is returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader()
+    {
+        // Skip when clang, or its ARM target, is not available
+        if (!IsArmTargetAvailable())
+        {
+            Assert.Skip("clang with an ARM target is not available on this system.");
+        }
+
+        // Arrange
+        var header = Path.Join(FixturePaths.GetArmFixtureIncludeDir(), "fixtures", "Barrier.h");
+
+        // Act
+        var result = ClangAstParser.Parse([header], BuildArmOptions("--target=arm-none-eabi"));
+
+        // Assert: no errors, and the free function is parsed
+        Assert.Empty(result.Errors);
+        var fixturesNs = result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+        Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "barrier");
+    }
+
+    /// <summary>
+    ///     Validates that, without the target argument, the same header fails on the host target
+    ///     with clang's error about the ARM builtin — proving the argument is what makes it parse.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_NoTargetClangArgument_ReportsBuiltinError()
+    {
+        // Skip when clang, or its ARM target, is not available
+        if (!IsArmTargetAvailable())
+        {
+            Assert.Skip("clang with an ARM target is not available on this system.");
+        }
+
+        // Arrange
+        var header = Path.Join(FixturePaths.GetArmFixtureIncludeDir(), "fixtures", "Barrier.h");
+
+        // Act
+        var result = ClangAstParser.Parse([header], BuildArmOptions());
+
+        // Assert: clang reports the undeclared ARM builtin
+        Assert.Contains(result.Errors, e => e.Contains("__builtin_arm_dsb", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that additional arguments come after the tool's own arguments, so an extra
+    ///     <c>-std=c++20</c> overrides the default C++17 standard and concepts parse.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_StandardClangArgument_OverridesCppStandard()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: the default CppStandard (c++17) rejects concepts; the extra argument selects C++20
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Fixtures20",
+            PublicIncludeRoots = [FixturePaths.GetCpp20FixtureIncludeDir()],
+            AdditionalCompilerArguments = ["-std=c++20"],
+        };
+        var header = Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), "ConceptFixtures.h");
+
+        // Act
+        var result = ClangAstParser.Parse([header], options);
+
+        // Assert
+        Assert.Equal("c++17", options.CppStandard);
+        Assert.Empty(result.Errors);
+        Assert.Contains(result.Namespaces.Single(ns => ns.QualifiedName == "fixtures").Concepts, c => c.Name == "Hashable");
+    }
+
     /// <summary>Parses an inline header containing emphasis comments and returns the free-function docs by name.</summary>
     /// <param name="headerText">The header source.</param>
     /// <returns>A map from free function name to its documentation comment.</returns>

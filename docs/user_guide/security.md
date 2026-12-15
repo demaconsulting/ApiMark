@@ -33,10 +33,14 @@ No process is started for `apimark dotnet` or `apimark vhdl`, or for the built-i
 commands. `apimark --validate` runs its self-tests in the tool process and starts the clang processes above only for the
 two C++ self-tests, which are skipped when clang cannot be found. The clang invocation is
 `clang -Xclang -ast-dump=json -fparse-all-comments -fsyntax-only -x c++ -std=<standard>`, followed by `-I` and
-`-isystem` include paths, `-D` definitions from `--defines`, and the header files. `-fsyntax-only` parses and
-type-checks the headers and prints their syntax tree; it does not generate, link, or run any code. Clang still reads
-every file that your headers `#include` and evaluates templates and `constexpr` code at compile time, exactly as it
-would when compiling them. The tool does not pass any other user-supplied compiler arguments to clang.
+`-isystem` include paths, `-D` definitions from `--defines`, any `--clang-arg` values, and the header files.
+`-fsyntax-only` parses and type-checks the headers and prints their syntax tree; it does not generate, link, or run any
+code. Clang still reads every file that your headers `#include` and evaluates templates and `constexpr` code at compile
+time, exactly as it would when compiling them. `--clang-arg` values (and the `ApiMarkClangArgs` MSBuild property) are
+passed to clang verbatim, in order, after the tool's own arguments, so they can change what clang reads, which target it
+parses for, and what it loads (for example a compiler plugin library or a `@file` of more arguments). Treat them with
+the same trust as the build itself, and do not take them from an untrusted source. The tool passes no other
+user-supplied compiler arguments to clang.
 
 ApiMark reads the input files you name and writes the generated Markdown (and the optional `--log` and `--results`
 files) to the paths you name. It also writes two kinds of short-lived temporary files to the system temp folder and

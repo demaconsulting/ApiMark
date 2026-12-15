@@ -52,7 +52,12 @@ read while recovering concept source text, keyed by the path clang reports;
   throwing `InvalidOperationException` when the process cannot be started, does
   not exit within the resolved timeout, or exits non-zero with no usable JSON
   present.
-- **BuildArguments** — assembles the ordered clang argument list.
+- **BuildArguments** — assembles the ordered clang argument list: AST-dump and
+  input-type flags, `-std=`, `-I` roots, `-isystem` paths, `-D` defines, then the
+  `AdditionalCompilerArguments` verbatim and in order (so they can override earlier
+  flags, since clang honors the last `-std=`, or add flags such as `--target=`), and
+  finally the header path. The arguments go through `ProcessStartInfo.ArgumentList`,
+  so no shell quoting applies.
 - **CollectStderrErrors** — filters stderr to `error` and `fatal error` lines
   only.
 

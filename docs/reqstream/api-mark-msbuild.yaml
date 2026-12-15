@@ -14,6 +14,7 @@ sections:
           - ApiMarkMsbuild-ApiMarkTask-InferLanguageFromProjectType
           - ApiMarkMsbuild-ApiMarkTask-SpawnToolForDotNet
           - ApiMarkMsbuild-ApiMarkTask-SpawnToolForCpp
+          - ApiMarkMsbuild-ApiMarkTask-ForwardClangArgs
           - ApiMarkMsbuild-ApiMarkTask-ForwardOutputDirectoryProperty
           - ApiMarkMsbuild-ApiMarkTask-ForwardVisibilityProperty
           - ApiMarkMsbuild-ApiMarkTask-ForwardIncludeObsoleteFlag
@@ -53,6 +54,7 @@ sections:
         tests:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_AutoDocumentsOnBuild
           - windows@ApiMarkMsbuild_NuGetPackage_CppVcxprojProject_AutoDocumentsOnBuild
+          - windows@ApiMarkMsbuild_NuGetPackage_CppVcxprojProject_ClangArgs_ReachClang
       - id: ApiMarkMsbuild-IncludeDocsInNuGetPackage
         title: ApiMarkMsbuild shall support an opt-in ApiMarkPackDocs property that, when set to true, includes generated documentation in the NuGet package.
         tags: [system]

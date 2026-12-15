@@ -80,3 +80,10 @@ sections:
               - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
               - ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten
               - ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint
+          - id: Clang-AcceptsTargetSelection
+            title: Clang shall parse headers for the target named by a --target argument, including that target's builtins.
+            justification: |
+              Headers for embedded or cross-compiled targets use builtins and macros that clang only
+              defines for that target; ApiMark relies on clang's target selection to document them.
+            tests:
+              - ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader

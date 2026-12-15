@@ -1495,6 +1495,153 @@ public class ProgramTests
         }
     }
 
+    /// <summary>A header that compiles only for an ARM target, because it calls an ARM builtin.</summary>
+    private const string ArmBarrierHeader = """
+        #pragma once
+
+        namespace fixtures {
+
+        /// @brief Issues a full-system data synchronization barrier.
+        inline void barrier()
+        {
+            __builtin_arm_dsb(15);
+        }
+
+        } // namespace fixtures
+        """;
+
+    /// <summary>
+    ///     Checks whether the clang the tool would run is available and can target ARM, by running
+    ///     <c>clang --print-targets</c> (clang from <c>APIMARK_CLANG_PATH</c>, else from the PATH).
+    /// </summary>
+    /// <returns><see langword="true"/> when clang runs and lists an <c>arm</c> target.</returns>
+    private static bool IsArmClangAvailable()
+    {
+        try
+        {
+            var envPath = Environment.GetEnvironmentVariable("APIMARK_CLANG_PATH");
+            var clang = !string.IsNullOrEmpty(envPath) ? envPath : "clang";
+            var psi = new System.Diagnostics.ProcessStartInfo(clang, "--print-targets")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            using var process = System.Diagnostics.Process.Start(psi);
+            if (process == null)
+            {
+                return false;
+            }
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            _ = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(10000))
+            {
+                // Timeout — kill the process tree and treat clang as unavailable
+                process.Kill(entireProcessTree: true);
+                return false;
+            }
+
+            return process.ExitCode == 0 &&
+                   Regex.IsMatch(stdoutTask.Result, @"^\s*arm\s+-", RegexOptions.Multiline);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Writes <see cref="ArmBarrierHeader"/> to <c>include/fixtures/Barrier.h</c> under a new
+    ///     temporary folder.
+    /// </summary>
+    /// <returns>The temporary folder and its include folder.</returns>
+    private static (string Root, string IncludeDir) WriteArmBarrierHeader()
+    {
+        var root = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());
+        var includeDir = Path.Join(root, "include");
+        Directory.CreateDirectory(Path.Join(includeDir, "fixtures"));
+        File.WriteAllText(Path.Join(includeDir, "fixtures", "Barrier.h"), ArmBarrierHeader);
+        return (root, includeDir);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--clang-arg --target=arm-none-eabi</c> reaches clang, so a header that
+    ///     uses an ARM builtin is documented.
+    /// </summary>
+    [Fact]
+    public void Program_Main_CppWithClangArgTarget_DocumentsTargetSpecificHeader()
+    {
+        // Skip when clang, or its ARM target, is not available
+        if (!IsArmClangAvailable())
+        {
+            Assert.Skip("clang with an ARM target is not available on this system.");
+        }
+
+        // Arrange
+        var (root, includeDir) = WriteArmBarrierHeader();
+        var outputDir = Path.Join(root, "api");
+
+        try
+        {
+            // Act
+            var exitCode = Program.Main([
+                "cpp",
+                "--includes", includeDir,
+                "--output", outputDir,
+                "--clang-arg", "--target=arm-none-eabi",
+                "--silent",
+            ]);
+
+            // Assert: the run succeeds and the free function is documented
+            Assert.Equal(0, exitCode);
+            Assert.True(
+                File.Exists(Path.Join(outputDir, "fixtures", "barrier.md")),
+                "Expected a page for fixtures::barrier");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that without <c>--clang-arg --target=...</c> the same header fails on the host
+    ///     target with clang's error about the ARM builtin.
+    /// </summary>
+    [Fact]
+    public void Program_Main_CppWithoutClangArgTarget_ReportsClangError()
+    {
+        // Skip when clang, or its ARM target, is not available
+        if (!IsArmClangAvailable())
+        {
+            Assert.Skip("clang with an ARM target is not available on this system.");
+        }
+
+        // Arrange
+        var (root, includeDir) = WriteArmBarrierHeader();
+        var outputDir = Path.Join(root, "api");
+        var originalError = Console.Error;
+        using var errorWriter = new StringWriter();
+
+        try
+        {
+            Console.SetError(errorWriter);
+
+            // Act
+            var exitCode = Program.Main(["cpp", "--includes", includeDir, "--output", outputDir]);
+
+            // Assert: the run fails and reports the clang error for the ARM builtin
+            Assert.Equal(1, exitCode);
+            Assert.Contains("__builtin_arm_dsb", errorWriter.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     /// <summary>
     ///     Validates that <c>--enforce-docs</c> with the default <c>Warning</c> severity reports
     ///     undocumented VHDL items to standard output but still exits with code 0.

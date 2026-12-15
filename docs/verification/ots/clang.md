@@ -40,6 +40,11 @@ let ClangAstParser recover the template header and constraint expression exactly
 `ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten`, and
 `ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint`.
 
+**Target selection parses target-specific headers**: Verifies that clang, given `--target=arm-none-eabi`,
+parses a header that calls the ARM builtin `__builtin_arm_dsb` without errors. Tested by
+`ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader` (skipped when the clang build has no ARM
+target).
+
 **Parse options are forwarded to clang**: Verifies that include paths and parse options provided
 through CppGeneratorOptions are accepted and applied during clang invocation so headers that depend
 on other include directories resolve correctly. Tested by

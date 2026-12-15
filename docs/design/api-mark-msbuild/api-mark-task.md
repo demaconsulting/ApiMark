@@ -171,6 +171,13 @@ timeout in milliseconds. Optional — when empty, the tool falls back to the
 `APIMARK_CLANG_TIMEOUT_MS` environment variable, then its built-in 120000ms
 (2 minute) default.
 
+**ApiMarkTask.ApiMarkClangArgs**: `string` — MSBuild property
+`$(ApiMarkClangArgs)`; for the `cpp` language, a semicolon-separated list of
+arguments passed to clang verbatim, in order, after the tool's own arguments.
+Each trimmed, non-empty entry becomes one `--clang-arg` argument (a leading `@` is
+escaped as `@@` like every other forwarded value), so an entry may start with `-`
+but cannot contain `;`. Optional — omitted when empty.
+
 **ApiMarkTask.ApiMarkFormat**: `string` — MSBuild property `$(ApiMarkFormat)`;
 controls the output format forwarded to the tool. Accepted values: `gradual`
 (multi-file gradual-disclosure tree) or `single-file` (single `api.md`
@@ -264,7 +271,8 @@ patterns; if `ApiMarkLibraryName` is set, append `--library-name`; if
 `ApiMarkLibraryDescription` is set, append `--library-description`; if
 `ApiMarkDefines` is set, convert semicolons to commas and append `--defines`; if
 `ApiMarkCppStandard` is set, append `--cpp-standard`; if `ApiMarkClangPath` is set,
-append `--clang-path`; if `ApiMarkClangTimeoutMs` is set, append `--clang-timeout-ms`; then append
+append `--clang-path`; if `ApiMarkClangTimeoutMs` is set, append `--clang-timeout-ms`; split
+`ApiMarkClangArgs` on `;` and emit one `--clang-arg` flag per non-empty entry, in order; then append
 `--enforce-docs`/`--enforce-docs-severity` using
 the same non-empty checks as the `dotnet` path, since cpp documentation-coverage
 enforcement uses the identical MSBuild properties; if `ApiMarkFormat` is set,

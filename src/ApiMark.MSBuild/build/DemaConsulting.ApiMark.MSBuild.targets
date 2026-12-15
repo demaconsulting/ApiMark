@@ -109,6 +109,7 @@
       ApiMarkCppStandard="$(ApiMarkCppStandard)"
       ApiMarkClangPath="$(ApiMarkClangPath)"
       ApiMarkClangTimeoutMs="$(ApiMarkClangTimeoutMs)"
+      ApiMarkClangArgs="$(ApiMarkClangArgs)"
       ApiMarkEnforceDocs="$(ApiMarkEnforceDocs)"
       ApiMarkEnforceDocsSeverity="$(ApiMarkEnforceDocsSeverity)"
       ApiMarkOutputs="@(ApiMarkOutput)"

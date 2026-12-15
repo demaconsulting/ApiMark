@@ -70,7 +70,9 @@ C++ documentation generation requires `clang` to be installed and available:
 
 Large C++ projects with a slow clang invocation can raise the 120-second default timeout via
 `--clang-timeout-ms`, `ApiMarkClangTimeoutMs`, or the `APIMARK_CLANG_TIMEOUT_MS` environment
-variable.
+variable. Headers written for another target, such as an embedded ARM processor, can pass clang
+its own arguments with `--clang-arg` (for example `--clang-arg --target=arm-none-eabi`) or the
+`ApiMarkClangArgs` MSBuild property.
 
 ### VHDL Support
 

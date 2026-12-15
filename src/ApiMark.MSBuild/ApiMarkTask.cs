@@ -268,6 +268,17 @@ public class ApiMarkTask : Task
     /// </remarks>
     public string? ApiMarkClangTimeoutMs { get; set; }
 
+    /// <summary>Gets or sets the semicolon-separated arguments passed to clang for C++ documentation generation.</summary>
+    /// <remarks>
+    ///     Used for the <c>cpp</c> language only. Maps to <c>$(ApiMarkClangArgs)</c>. Each trimmed,
+    ///     non-empty entry is forwarded as one <c>--clang-arg</c> argument, in order, and the tool
+    ///     passes it to clang verbatim after its own arguments (for example
+    ///     <c>--target=arm-none-eabi;-Wall</c>). Entries may start with <c>-</c>; a leading
+    ///     <c>@</c> is escaped like every other forwarded value. An entry cannot contain <c>;</c>,
+    ///     because MSBuild uses it as the list separator. Optional — omitted when empty.
+    /// </remarks>
+    public string? ApiMarkClangArgs { get; set; }
+
     /// <summary>Gets or sets the semicolon-separated, order-preserved list of glob and exclusion pattern strings for C++ header selection.</summary>
     /// <remarks>
     ///     Used for the <c>cpp</c> language only. Maps to <c>$(ApiMarkApiHeaders)</c>.
@@ -448,7 +459,7 @@ public class ApiMarkTask : Task
     ///     <c>cpp</c> language subcommand and all optional C++ flags
     ///     (<c>--includes</c>, <c>--api-headers</c>, <c>--library-name</c>,
     ///     <c>--library-description</c>, <c>--defines</c>, <c>--cpp-standard</c>,
-    ///     <c>--clang-path</c>, <c>--clang-timeout-ms</c>).
+    ///     <c>--clang-path</c>, <c>--clang-timeout-ms</c>, <c>--clang-arg</c>).
     /// </summary>
     /// <param name="args">The argument list being built by <see cref="BuildArguments"/>.</param>
     private void AppendCppArguments(List<string> args)
@@ -482,6 +493,9 @@ public class ApiMarkTask : Task
 
         // Optional: clang subprocess timeout override
         AppendOptionalArg(args, "--clang-timeout-ms", ApiMarkClangTimeoutMs);
+
+        // Optional: extra clang arguments — one --clang-arg flag per entry, order-preserved
+        AppendDelimitedRepeatableArgs(args, "--clang-arg", ApiMarkClangArgs);
 
         // Forward documentation-coverage enforcement options — now supported for cpp as well
         // as dotnet, mirroring AppendDotNetArguments's block.

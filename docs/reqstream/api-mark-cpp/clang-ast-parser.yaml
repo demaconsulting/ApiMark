@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -146,3 +146,17 @@ sections:
               - ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint
               - ClangAstParser_Parse_ConceptFixture_AttachesDocComment
               - ClangAstParser_Parse_ConceptWithBomCrlfAndAttribute_RecoversConstraintAndDeprecation
+          - id: ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments
+            title: >-
+              ClangAstParser shall pass the configured additional compiler arguments to clang verbatim,
+              in their given order, after every argument it derives from the other options.
+            justification: |
+              Headers written for another target or toolchain only parse with clang arguments the
+              structured options do not cover, such as --target=arm-none-eabi. Passing them last lets
+              them override the derived arguments (clang honors the last -std=, for example).
+            children:
+              - Clang-AcceptsTargetSelection
+            tests:
+              - ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader
+              - ClangAstParser_Parse_NoTargetClangArgument_ReportsBuiltinError
+              - ClangAstParser_Parse_StandardClangArgument_OverridesCppStandard

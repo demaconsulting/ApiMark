@@ -12,6 +12,8 @@ Tests require fixture headers in `test/ApiMark.Cpp.Fixtures/include/` and a syst
 installation accessible on PATH. When clang is not available, integration tests are skipped.
 Concept tests parse the separate `test/ApiMark.Cpp.Fixtures/include-cpp20/` root with `c++20`,
 because the shared root is parsed with the default C++17 standard, where `concept` is an error.
+Additional-argument tests parse the separate `test/ApiMark.Cpp.Fixtures/include-arm/` root, whose
+header calls an ARM builtin; they skip when `clang --print-targets` lists no `arm` target.
 
 ### Acceptance Criteria
 
@@ -46,6 +48,9 @@ because the shared root is parsed with the default C++17 standard, where `concep
   function-like macro invocation keeps its arguments, a UTF-8 byte-order mark and CRLF line endings do not
   shift or alter the text, and `[[...]]` attributes before `=` are skipped), deprecation, location, and
   doc comment.
+- Additional compiler arguments reach clang after the tool's own arguments: `--target=arm-none-eabi`
+  makes a header that calls an ARM builtin parse without errors (and the same header reports the
+  builtin error without it), and `-std=c++20` overrides the default C++17 standard.
 
 ### Test Scenarios
 
@@ -193,6 +198,17 @@ uncommented concept has none. Tested by `ClangAstParser_Parse_ConceptFixture_Att
 byte-order mark and CRLF line endings, that a concept with `[[deprecated(...)]]` between its name and
 `=` is recovered exactly (CRLF becomes LF) and marked deprecated. Tested by
 `ClangAstParser_Parse_ConceptWithBomCrlfAndAttribute_RecoversConstraintAndDeprecation`.
+
+**Target argument parses a target-specific header**: Verifies that with
+`AdditionalCompilerArguments = ["--target=arm-none-eabi"]` the ARM fixture header parses with no
+errors and its `fixtures::barrier` function is returned, while without the argument clang reports
+`__builtin_arm_dsb` as undeclared. Tested by
+`ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader` and
+`ClangAstParser_Parse_NoTargetClangArgument_ReportsBuiltinError`.
+
+**Standard argument overrides the C++ standard**: Verifies that `-std=c++20` passed as an
+additional argument comes after the default `-std=c++17`, so the concept fixture parses without
+errors. Tested by `ClangAstParser_Parse_StandardClangArgument_OverridesCppStandard`.
 
 **Known integration-only gap**: Non-zero exit and malformed JSON paths are not isolated by the
 current implementation without adding a process seam, so those behaviors remain covered only by

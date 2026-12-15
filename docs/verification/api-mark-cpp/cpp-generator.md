@@ -40,6 +40,8 @@ Tests require the fixture headers and a system clang installation accessible on 
   without WorkingDirectory resolution, allowing headers outside the project tree to be
   documented.
 - The constructor rejects a null `CppGeneratorOptions` argument.
+- `AdditionalCompilerArguments` reach clang, so a header that needs `--target=arm-none-eabi` is
+  documented with it and fails with clang's errors without it.
 - Generation throws `DirectoryNotFoundException` when a configured public include root does
   not exist on disk.
 - When `CppGeneratorOptions.WorkingDirectory` is null or empty, relative `ApiHeaderPatterns`
@@ -58,6 +60,16 @@ base class in the rendered class declaration line. Tested by
 declared before any access specifier receive member pages and are listed on the union's type
 page under `Public` visibility. Tested by
 `CppGenerator_Generate_PublicVisibility_IncludesUnionMembers`.
+
+**Additional compiler arguments reach clang**: Verifies that a generator over the ARM fixture root
+with `AdditionalCompilerArguments = ["--target=arm-none-eabi"]` writes the `fixtures/barrier`
+page. Skipped when clang has no ARM target. Tested by
+`CppGenerator_Generate_AdditionalCompilerArguments_DocumentsTargetSpecificHeader`.
+
+**Target-specific header fails without the target argument**: Verifies that a generator over the ARM
+fixture root with no `AdditionalCompilerArguments` throws `InvalidOperationException` from `Parse`,
+reporting clang errors in public headers. Skipped when clang has no ARM target. Tested by
+`CppGenerator_Generate_TargetSpecificHeaderWithoutTargetArgument_ThrowsClangErrors`.
 
 **Concepts are documented in both formats**: Verifies that the concepts of the C++20 fixture get pages
 whose signature holds `template <class T, int MaxBytes>` and `concept SmallerThan = sizeof(T) <= MaxBytes;`

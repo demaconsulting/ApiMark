@@ -46,7 +46,11 @@ single-file or gradual-disclosure Markdown output.
   subprocess; defaults to `null`, meaning the `APIMARK_CLANG_TIMEOUT_MS` environment
   variable, then a built-in 120000ms default, applies.
 - `AdditionalCompilerArguments`: `IReadOnlyList<string>` — raw trailing clang
-  arguments used as an escape hatch for toolchain-specific switches.
+  arguments used as an escape hatch for toolchain-specific switches (for example
+  `--target=arm-none-eabi`). Passed to clang verbatim, in order, after every
+  argument derived from the other options, so they can override them (such as
+  `-std=`). Set from the tool's `--clang-arg` option and the MSBuild
+  `ApiMarkClangArgs` property.
 - `Visibility`: `ApiVisibility` — class-member visibility filter consumed later by
   `CppEmitter` during emission.
 - `IncludeDeprecated`: `bool` — parse-time declaration filter controlling whether

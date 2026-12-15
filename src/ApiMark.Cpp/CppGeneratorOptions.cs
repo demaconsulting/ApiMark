@@ -97,6 +97,14 @@ public sealed class CppGeneratorOptions
     ///     Gets or sets raw Clang compiler arguments appended after all structured options.
     ///     Provides an escape-hatch for toolchain-specific flags not covered by the structured fields.
     /// </summary>
+    /// <remarks>
+    ///     Each argument is passed to clang verbatim, in list order, after every argument derived from
+    ///     the other options (AST-dump flags, <c>-std=</c>, <c>-I</c>, <c>-isystem</c>, <c>-D</c>) and
+    ///     before the header path. Because clang honors the last occurrence of most flags, an entry such
+    ///     as <c>-std=c++20</c> overrides <see cref="CppStandard"/>, and <c>--target=arm-none-eabi</c>
+    ///     parses headers for another target. Exposed as the tool's repeatable <c>--clang-arg</c> option
+    ///     and the MSBuild <c>ApiMarkClangArgs</c> property. Defaults to an empty list.
+    /// </remarks>
     public IReadOnlyList<string> AdditionalCompilerArguments { get; set; } = [];
 
     /// <summary>
