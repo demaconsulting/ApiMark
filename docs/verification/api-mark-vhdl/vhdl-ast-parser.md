@@ -425,6 +425,11 @@ a type in an architecture are left out without an error, while the documented si
 parsed with its summary. Tested by
 `VhdlAstParser_Parse_ArchitectureInternalNotMatchingGrammar_SkippedWithoutError`.
 
+**Architecture signal with a signal kind**: Verifies that the documented architecture signals
+`state : bit register := '0'` and `data_bus : resolved_bit bus` are parsed with their summaries, the type
+names `bit` and `resolved_bit` (without the signal kind), and the default value `'0'` for `state` only.
+Tested by `VhdlAstParser_Parse_ArchitectureSignalWithSignalKind_Parsed`.
+
 **File doc comment**: Verifies, on the `sequencer.vhd` fixture, that the `@file` block gives the file
 documentation (summary from `@brief`, details from the following lines, no `@file` text) and that the
 entity keeps its own doc comment. Tested by `VhdlAstParser_Parse_FileBlock_CapturedAsFileDoc`.

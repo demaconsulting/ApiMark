@@ -69,8 +69,9 @@ rules, in outline:
   declarations, accepted but not documented).
 - `architectureItem : (typeDecl | subtypeDecl | constantDecl | signalDecl) EOF` — a second entry rule, used for one
   declaration located by VhdlBodySkipper directly in an architecture's declarative part.
-  `signalDecl : SIGNAL identifierList COLON subtypeText BUS? (VAR_ASSIGN valueText)? SEMI` is used only here, so package
-  signals stay undocumented (`otherDecl`).
+  `signalDecl : SIGNAL identifierList COLON subtypeText signalKind? (VAR_ASSIGN valueText)? SEMI`, with
+  `signalKind : REGISTER | BUS`, is used only here, so package signals stay undocumented (`otherDecl`).
+  `subtypeText` stops at `bus` and `register`, so the signal kind is not part of the type name.
 - `subprogramSpec` covers `pure`/`impure` functions and procedures with an optional
   VHDL-2008 generic list (`subprogramHeader`) and an optional `parameter` keyword
   before the parameter list. The return part of a function is `returnText`: the

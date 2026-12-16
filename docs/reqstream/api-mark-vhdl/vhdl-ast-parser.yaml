@@ -269,6 +269,7 @@ sections:
             tests:
               - VhdlAstParser_Parse_ArchitectureInternals_ParsedWithDocComments
               - VhdlAstParser_Parse_ArchitectureInternalNotMatchingGrammar_SkippedWithoutError
+              - VhdlAstParser_Parse_ArchitectureSignalWithSignalKind_Parsed
           - id: ApiMarkVhdl-VhdlAstParser-ParseFileDocComment
             title: VhdlAstParser shall take the first --! doc comment block that contains an @file line as the documentation of the file, without the @file line, and shall not attach that block to the declaration that follows it.
             justification: |

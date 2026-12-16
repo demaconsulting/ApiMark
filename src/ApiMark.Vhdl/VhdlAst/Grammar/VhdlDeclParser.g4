@@ -298,9 +298,14 @@ architectureItem
     : (typeDecl | subtypeDecl | constantDecl | signalDecl) EOF
     ;
 
-// Signal declaration; the signal kind 'bus' and the default value are optional.
+// Signal declaration; the signal kind ('register' or 'bus') and the default value are optional.
 signalDecl
-    : SIGNAL identifierList COLON subtypeText BUS? (VAR_ASSIGN valueText)? SEMI
+    : SIGNAL identifierList COLON subtypeText signalKind? (VAR_ASSIGN valueText)? SEMI
+    ;
+
+signalKind
+    : REGISTER
+    | BUS
     ;
 
 // ----------------------------------------------------------------------------------------------------------
@@ -326,10 +331,10 @@ identifier
     | EXTENDED_IDENTIFIER
     ;
 
-// Subtype indication (type mark, resolution and constraint), up to a default value, 'bus' or the end of
-// the declaration.
+// Subtype indication (type mark, resolution and constraint), up to a default value, a signal kind ('bus' or
+// 'register') or the end of the declaration.
 subtypeText
-    : (parenGroup | ~(SEMI | LPAREN | RPAREN | VAR_ASSIGN | BUS | BODY_BLOB))+
+    : (parenGroup | ~(SEMI | LPAREN | RPAREN | VAR_ASSIGN | BUS | REGISTER | BODY_BLOB))+
     ;
 
 // Return subtype of a function (type mark, resolution and constraint, as in

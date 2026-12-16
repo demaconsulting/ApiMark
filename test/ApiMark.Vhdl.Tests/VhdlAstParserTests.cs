@@ -1951,6 +1951,38 @@ public class VhdlAstParserTests
     }
 
     /// <summary>
+    ///     Validates that documented architecture signals with the signal kind <c>register</c> or <c>bus</c> are
+    ///     parsed, with the signal kind excluded from the type name and the default value kept.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ArchitectureSignalWithSignalKind_Parsed()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end entity e;",
+            "architecture rtl of e is",
+            "  --! Guarded state register.",
+            "  signal state : bit register := '0';",
+            "  --! Guarded shared bus.",
+            "  signal data_bus : resolved_bit bus;",
+            "begin",
+            "end architecture rtl;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var arch = Assert.Single(model.Architectures);
+        Assert.Equal(new[] { "state", "data_bus" }, arch.Signals.Select(s => s.Name));
+        Assert.Equal(("bit", "'0'"), (arch.Signals[0].TypeName, arch.Signals[0].DefaultValue));
+        Assert.Equal("Guarded state register.", arch.Signals[0].Doc?.Summary);
+        Assert.Equal(("resolved_bit", (string?)null), (arch.Signals[1].TypeName, arch.Signals[1].DefaultValue));
+        Assert.Equal("Guarded shared bus.", arch.Signals[1].Doc?.Summary);
+    }
+
+    /// <summary>
     ///     Validates that the first --! block with an @file tag is captured as the file's documentation, with the
     ///     @file line removed, and that a blank line separates it from the entity's own doc comment.
     /// </summary>
