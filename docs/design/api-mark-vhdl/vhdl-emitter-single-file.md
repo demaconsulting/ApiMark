@@ -58,7 +58,9 @@ file.
 - *Algorithm*:
   1. Write `<!-- markdownlint-disable MD024 -->` as the first output to suppress
      duplicate-heading lint warnings caused by entities and packages sharing names.
-  2. Create the output file via `factory.CreateMarkdown("", "api")` — called
+  2. When `EmitConfig.CompactMembers` is set, check the entity and package level `depth+2`
+     with `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` before any writer exists.
+     Then create the output file via `factory.CreateMarkdown("", "api")` — called
      exactly once — and wrap it in `CompactHeadingMarkdownWriter` (maximum level
      `depth+2`) when `EmitConfig.CompactMembers` is set.
   3. Compute `depth` (`HeadingDepth`, or `HeadingDepth - 1` with `OmitTitle`); write
@@ -99,6 +101,11 @@ per-subprogram block within the single-file output.
 
 ### Error Handling
 
+- When `EmitConfig.CompactMembers` is set and the entity and package level `depth+2` is
+  deeper than H6 (for example `HeadingDepth` 5 or 6, or 6 with `OmitTitle`, as a library caller can
+  configure), `Emit` throws `ArgumentOutOfRangeException` from
+  `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` before `factory.CreateMarkdown` is
+  called, so no `api.md` writer is created or left undisposed.
 - Exceptions from `IMarkdownWriterFactory.CreateMarkdown` or from the Markdown writer
   propagate to the caller (`VhdlEmitter.Emit`) without wrapping.
 - Missing or null doc-comment fields produce the `VhdlEmitter.NoDescriptionPlaceholder`

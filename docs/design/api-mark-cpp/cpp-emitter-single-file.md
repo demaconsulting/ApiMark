@@ -47,7 +47,9 @@ single `api.md` file.
   `IContext context`.
 - *Returns*: `void`
 - *Algorithm*: Calls `EmitSingleFile(factory, config)` which computes the base level
-  `depth` (`HeadingDepth`, or `HeadingDepth - 1` when `OmitTitle` is set), creates one
+  `depth` (`HeadingDepth`, or `HeadingDepth - 1` when `OmitTitle` is set); when
+  `CompactMembers` is set, checks the type level `depth+2` with
+  `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` before any writer exists; creates one
   writer via `factory.CreateMarkdown("", "api")`, writes the H{depth} title heading
   (`config.Title`, or `{LibraryName} API Reference` when it is `null`) unless
   `OmitTitle` is set, the optional description paragraph, and
@@ -104,7 +106,11 @@ display name.
 
 ### Error Handling
 
-N/A - CppEmitterSingleFile propagates exceptions from the factory and writer
+When `EmitConfig.CompactMembers` is set and the type level `depth+2` is deeper than H6
+(for example `HeadingDepth` 5 or 6, or 6 with `OmitTitle`, as a library caller can configure), `Emit` throws
+`ArgumentOutOfRangeException` from `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`
+before `factory.CreateMarkdown` is called, so no `api.md` writer is created or left
+undisposed. Otherwise CppEmitterSingleFile propagates exceptions from the factory and writer
 without wrapping. No additional error handling is performed.
 
 ### External Interfaces

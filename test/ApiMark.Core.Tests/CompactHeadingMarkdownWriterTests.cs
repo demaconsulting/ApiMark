@@ -329,6 +329,24 @@ public sealed class CompactHeadingMarkdownWriterTests
     }
 
     /// <summary>
+    ///     Validates that the maximum-level check rejects levels outside 0 to
+    ///     <see cref="CompactHeadingMarkdownWriter.MaxHeadingLevelLimit"/> and accepts both bounds.
+    /// </summary>
+    [Fact]
+    public void CompactHeadingMarkdownWriter_ValidateMaxHeadingLevel_OutOfRange_Throws()
+    {
+        // Act / Assert: just outside each bound throws
+        Assert.Throws<ArgumentOutOfRangeException>(() => CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel(CompactHeadingMarkdownWriter.MaxHeadingLevelLimit + 1));
+
+        // Act / Assert: both bounds are accepted
+        CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel(0);
+        CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel(CompactHeadingMarkdownWriter.MaxHeadingLevelLimit);
+        Assert.Equal(6, CompactHeadingMarkdownWriter.MaxHeadingLevelLimit);
+    }
+
+    /// <summary>
     ///     Compares recorded operations by value, including the contents of table rows, which record
     ///     equality compares by reference.
     /// </summary>

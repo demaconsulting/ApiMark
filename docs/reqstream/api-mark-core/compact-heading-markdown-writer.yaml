@@ -54,11 +54,14 @@ sections:
             tests:
               - CompactHeadingMarkdownWriter_OtherWrites_ForwardToInner
           - id: ApiMarkCore-CompactHeadingMarkdownWriter-HonorWriterContract
-            title: CompactHeadingMarkdownWriter shall reject invalid constructor and heading arguments with argument exceptions, dispose the wrapped writer when it is disposed, and reject writes after disposal with ObjectDisposedException.
+            title: CompactHeadingMarkdownWriter shall reject invalid constructor and heading arguments, and maximum heading levels passed to its validation method, with argument exceptions, dispose the wrapped writer when it is disposed, and reject writes after disposal with ObjectDisposedException.
             justification: |
               The decorator stands in for the file writer, so callers must be able to rely on the
-              same Markdown writer contract, and the file it wraps must be flushed and closed.
+              same Markdown writer contract, and the file it wraps must be flushed and closed. The
+              validation method applies the constructor's level check on its own, so a caller can
+              reject an invalid level before it opens the writer that the decorator would wrap.
             tests:
+              - CompactHeadingMarkdownWriter_ValidateMaxHeadingLevel_OutOfRange_Throws
               - CompactHeadingMarkdownWriter_WriteHeading_InvalidArguments_Throw
               - CompactHeadingMarkdownWriter_Dispose_DisposesInnerAndRejectsFurtherWrites
               - CompactHeadingMarkdownWriter_Constructor_InvalidArguments_Throw

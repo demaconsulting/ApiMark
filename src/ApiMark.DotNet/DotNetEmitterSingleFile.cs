@@ -72,6 +72,10 @@ internal sealed class DotNetEmitterSingleFile
     /// <param name="factory">Factory for creating the single output writer.</param>
     /// <param name="config">Output configuration controlling heading depth.</param>
     /// <param name="context">Accepted for dispatch symmetry with other emitters; not used by the single-file emitter.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     Thrown before <c>api.md</c> is created when <see cref="EmitConfig.CompactMembers"/> is set
+    ///     and the type level is deeper than H6.
+    /// </exception>
     internal void Emit(IMarkdownWriterFactory factory, EmitConfig config, IContext context)
     {
         EmitSingleFile(factory, config);
@@ -108,7 +112,13 @@ internal sealed class DotNetEmitterSingleFile
 
         // All output goes into a single api.md writer — no per-namespace or per-type files. With
         // compact members every heading below the type level (depth+2) is written as an anchored
-        // bold entry instead.
+        // bold entry instead. The compact level is validated before opening so an invalid level
+        // never creates or leaks the api.md writer.
+        if (config.CompactMembers)
+        {
+            CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel(depth + 2);
+        }
+
         var fileWriter = factory.CreateMarkdown("", "api");
         using var writer = config.CompactMembers
             ? new CompactHeadingMarkdownWriter(fileWriter, depth + 2)

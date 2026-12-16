@@ -26,6 +26,7 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-UseConfiguredTitle
               - ApiMarkCpp-CppEmitterSingleFile-OmitTitlePromotesHeadings
               - ApiMarkCpp-CppEmitterSingleFile-CompactMembersAsAnchoredEntries
+              - ApiMarkCpp-CppEmitterSingleFile-RejectCompactLevelBeforeOpening
             tests: [CppEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter]
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
@@ -129,3 +130,11 @@ sections:
               - CppEmitterSingleFile_Emit_CompactMembersRepeatedNames_GetNumberedAnchors
               - CppEmitterSingleFile_Emit_CompactMembersPointerAndOperator_EscapesEntryText
               - CppEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted
+          - id: ApiMarkCpp-CppEmitterSingleFile-RejectCompactLevelBeforeOpening
+            title: CppEmitterSingleFile shall, when compact members are configured and the type level would be deeper than H6, throw ArgumentOutOfRangeException before creating the api.md writer.
+            justification: |
+              Library callers set the heading depth directly and bypass the depth limits of the
+              command line. Rejecting the level before the writer is created means no api.md file
+              is created and no open writer is left undisposed.
+            tests:
+              - CppEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter

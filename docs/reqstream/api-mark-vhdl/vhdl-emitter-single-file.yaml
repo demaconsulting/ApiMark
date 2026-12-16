@@ -14,6 +14,7 @@ sections:
               - ApiMarkVhdl-VhdlEmitterSingleFile-OmitTitlePromotesHeadings
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderSubprogramLikeMember
               - ApiMarkVhdl-VhdlEmitterSingleFile-CompactMembersAsAnchoredEntries
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RejectCompactLevelBeforeOpening
             tests:
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesApiFileOnly
@@ -52,3 +53,11 @@ sections:
             tests:
               - VhdlEmitterSingleFile_Emit_CompactMembers_SectionsAreAnchoredEntries
               - VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RejectCompactLevelBeforeOpening
+            title: VhdlEmitterSingleFile shall, when compact members are configured and the entity and package level would be deeper than H6, throw ArgumentOutOfRangeException before creating the api.md writer.
+            justification: |
+              Library callers set the heading depth directly and bypass the depth limits of the
+              command line. Rejecting the level before the writer is created means no api.md file
+              is created and no open writer is left undisposed.
+            tests:
+              - VhdlEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter

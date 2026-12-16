@@ -533,6 +533,34 @@ public class VhdlEmitterSingleFileTests
         Assert.Contains(new ParagraphOperation(@"<a id=""to_natural""></a>**to\_natural**"), operations);
     }
 
+    /// <summary>
+    ///     Validates that with compact members and a declaration level deeper than H6 the emitter
+    ///     throws before creating the <c>api.md</c> writer, so no writer is opened and left undisposed.
+    /// </summary>
+    /// <param name="headingDepth">The configured heading depth.</param>
+    /// <param name="omitTitle">Whether the title is omitted, which moves every heading up one level.</param>
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    public void VhdlEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter(int headingDepth, bool omitTitle)
+    {
+        // Arrange: a configuration whose entity/package level (depth+2) is H7
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildPackageWithParameterizedSubprogramData();
+        var config = new EmitConfig
+        {
+            Format = OutputFormat.SingleFile,
+            HeadingDepth = headingDepth,
+            OmitTitle = omitTitle,
+            CompactMembers = true,
+        };
+
+        // Act / Assert: the level is rejected and no writer was created
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, config, new InMemoryContext()));
+        Assert.Empty(factory.Writers);
+    }
+
     /// <summary>Validates that the default configuration writes no explicit anchors, keeping the output unchanged.</summary>
     [Fact]
     public void VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted()

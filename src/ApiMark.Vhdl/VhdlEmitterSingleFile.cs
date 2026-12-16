@@ -30,6 +30,10 @@ internal sealed class VhdlEmitterSingleFile
     ///     written as anchored bold entries instead of headings.
     /// </param>
     /// <param name="context">Accepted for interface-signature consistency; not consumed by this implementation.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     Thrown before <c>api.md</c> is created when <see cref="EmitConfig.CompactMembers"/> is set
+    ///     and the entity/package level is deeper than H6.
+    /// </exception>
     internal void Emit(IMarkdownWriterFactory factory, EmitConfig config, IContext context)
     {
         // Suppress unused parameter warning
@@ -48,7 +52,13 @@ internal sealed class VhdlEmitterSingleFile
             .ToList();
 
         // With compact members every heading below the entity/package level (depth+2) is written
-        // as an anchored bold entry instead
+        // as an anchored bold entry instead. The compact level is validated before opening so an
+        // invalid level never creates or leaks the api.md writer.
+        if (config.CompactMembers)
+        {
+            CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel(depth + 2);
+        }
+
         var fileWriter = factory.CreateMarkdown("", "api");
         using var writer = config.CompactMembers
             ? new CompactHeadingMarkdownWriter(fileWriter, depth + 2)

@@ -51,6 +51,10 @@ internal sealed class CppEmitterSingleFile
     ///     level is written as anchored bold entries instead of headings. The convention appendix is
     ///     omitted — it describes multi-file layout.
     /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     Thrown before <c>api.md</c> is created when <see cref="EmitConfig.CompactMembers"/> is set
+    ///     and the type level is deeper than H6.
+    /// </exception>
     internal void Emit(IMarkdownWriterFactory factory, EmitConfig config, IContext context)
     {
         EmitSingleFile(factory, config);
@@ -74,7 +78,13 @@ internal sealed class CppEmitterSingleFile
         var depth = config.OmitTitle ? config.HeadingDepth - 1 : config.HeadingDepth;
 
         // All output goes into the single api.md file; with compact members every heading below
-        // the type level (depth+2) is written as an anchored bold entry instead
+        // the type level (depth+2) is written as an anchored bold entry instead. The compact level
+        // is validated before opening so an invalid level never creates or leaks the api.md writer.
+        if (config.CompactMembers)
+        {
+            CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel(depth + 2);
+        }
+
         var fileWriter = factory.CreateMarkdown("", "api");
         using var writer = config.CompactMembers
             ? new CompactHeadingMarkdownWriter(fileWriter, depth + 2)

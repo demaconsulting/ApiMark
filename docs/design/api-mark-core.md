@@ -217,7 +217,9 @@ GitHub would give those headings, and forwards everything else to the wrapped wr
 - *Role*: Shared utility — the single-file emitters of ApiMarkCpp, ApiMarkDotNet, and
   ApiMarkVhdl wrap their `api.md` writer in it when `EmitConfig.CompactMembers` is set.
 - *Contract*: `CompactHeadingMarkdownWriter(IMarkdownWriter inner, int maxHeadingLevel)`;
-  implements `IMarkdownWriter` and owns `inner`. See
+  implements `IMarkdownWriter` and owns `inner`. `ValidateMaxHeadingLevel(int)` applies the
+  constructor's level check (0 to `MaxHeadingLevelLimit`, which is 6) on its own, so a caller
+  can reject a level before opening the writer to wrap. See
   `docs/design/api-mark-core/compact-heading-markdown-writer.md`.
 - *Constraints*: Not thread-safe, like every `IMarkdownWriter`; one instance per file.
 

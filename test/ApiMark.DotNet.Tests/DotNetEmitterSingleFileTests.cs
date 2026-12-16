@@ -936,6 +936,34 @@ public class DotNetEmitterSingleFileTests
         Assert.Equal(entries.Count, entries.Select(e => e.Text[..e.Text.IndexOf("</a>", StringComparison.Ordinal)]).Distinct(StringComparer.Ordinal).Count());
     }
 
+    /// <summary>
+    ///     Validates that with compact members and a type level deeper than H6 the emitter throws
+    ///     before creating the <c>api.md</c> writer, so no writer is opened and left undisposed.
+    /// </summary>
+    /// <param name="headingDepth">The configured heading depth.</param>
+    /// <param name="omitTitle">Whether the title is omitted, which moves every heading up one level.</param>
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    public void DotNetEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter(int headingDepth, bool omitTitle)
+    {
+        // Arrange: a configuration whose type level (depth+2) is H7
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        var config = new EmitConfig
+        {
+            Format = OutputFormat.SingleFile,
+            HeadingDepth = headingDepth,
+            OmitTitle = omitTitle,
+            CompactMembers = true,
+        };
+
+        // Act / Assert: the level is rejected and no writer was created
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext()));
+        Assert.Empty(factory.Writers);
+    }
+
     /// <summary>Validates that the default configuration writes no explicit anchors, keeping the output unchanged.</summary>
     [Fact]
     public void DotNetEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted()

@@ -137,3 +137,9 @@ by `VhdlEmitterSingleFile_Emit_CompactMembers_SectionsAreAnchoredEntries`.
 **Default output has no anchors**: Verifies that without compact members the subprogram is an
 H4 heading and no paragraph contains an explicit anchor, so the default output is unchanged.
 This scenario is tested by `VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted`.
+
+**Compact level deeper than H6 is rejected before opening**: Verifies that with
+`EmitConfig.CompactMembers` and `HeadingDepth` 5, or 6 with `OmitTitle` (an entity and package
+level of H7), `Emit` throws `ArgumentOutOfRangeException` and the factory has created no
+writer, so no `api.md` writer is opened and left undisposed. This scenario is tested by
+`VhdlEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter`.

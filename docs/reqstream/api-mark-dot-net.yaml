@@ -116,6 +116,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterSingleFile-UseConfiguredTitle
           - ApiMarkDotNet-DotNetEmitterSingleFile-OmitTitlePromotesHeadings
           - ApiMarkDotNet-DotNetEmitterSingleFile-CompactMembersAsAnchoredEntries
+          - ApiMarkDotNet-DotNetEmitterSingleFile-RejectCompactLevelBeforeOpening
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitAssemblyDescription
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitNamespaceDocSummary
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitNamespaceDocRemarksAndExamples

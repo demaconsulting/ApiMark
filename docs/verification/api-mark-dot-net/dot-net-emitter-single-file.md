@@ -274,3 +274,9 @@ anchor ids are distinct. Tested by
 **Default output has no anchors**: Verifies that without compact members there are H4 member
 headings and no paragraph contains an explicit anchor. Tested by
 `DotNetEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted`.
+
+**Compact level deeper than H6 is rejected before opening**: Verifies that with
+`EmitConfig.CompactMembers` and `HeadingDepth` 5, or 6 with `OmitTitle` (a type level of H7),
+`Emit` throws `ArgumentOutOfRangeException` and the factory has created no writer, so no
+`api.md` writer is opened and left undisposed. Tested by
+`DotNetEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter`.

@@ -48,6 +48,12 @@ namespace ApiMark.Core;
 /// </remarks>
 public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
 {
+    /// <summary>
+    ///     The largest maximum heading level accepted: Markdown has heading levels 1 to 6, so a
+    ///     deeper maximum could never be written as a heading.
+    /// </summary>
+    public const int MaxHeadingLevelLimit = 6;
+
     /// <summary>The wrapped writer that receives every call, with deep headings rewritten.</summary>
     private readonly IMarkdownWriter _inner;
 
@@ -72,22 +78,43 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
     ///     this decorator is disposed.
     /// </param>
     /// <param name="maxHeadingLevel">
-    ///     The deepest heading level still written as a heading, 0 to 6. A heading at a deeper level
-    ///     is written as a compact entry; 0 compacts every heading.
+    ///     The deepest heading level still written as a heading, 0 to
+    ///     <see cref="MaxHeadingLevelLimit"/>. A heading at a deeper level is written as a compact
+    ///     entry; 0 compacts every heading.
     /// </param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="inner"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    ///     Thrown when <paramref name="maxHeadingLevel"/> is less than 0 or greater than 6.
+    ///     Thrown when <paramref name="maxHeadingLevel"/> is less than 0 or greater than
+    ///     <see cref="MaxHeadingLevelLimit"/>.
     /// </exception>
     public CompactHeadingMarkdownWriter(IMarkdownWriter inner, int maxHeadingLevel)
     {
         // Validate before storing anything so a misconfigured decorator is never created
         ArgumentNullException.ThrowIfNull(inner);
-        ArgumentOutOfRangeException.ThrowIfNegative(maxHeadingLevel);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxHeadingLevel, 6);
+        ValidateMaxHeadingLevel(maxHeadingLevel);
 
         _inner = inner;
         _maxHeadingLevel = maxHeadingLevel;
+    }
+
+    /// <summary>
+    ///     Checks that <paramref name="maxHeadingLevel"/> is a maximum heading level the constructor
+    ///     accepts.
+    /// </summary>
+    /// <param name="maxHeadingLevel">The maximum heading level to check.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     Thrown when <paramref name="maxHeadingLevel"/> is less than 0 or greater than
+    ///     <see cref="MaxHeadingLevelLimit"/>.
+    /// </exception>
+    /// <remarks>
+    ///     The constructor applies this check, and callers that open the inner writer themselves call
+    ///     it before opening, so an invalid level throws before any writer exists and nothing has to
+    ///     be disposed. Pure and thread-safe.
+    /// </remarks>
+    public static void ValidateMaxHeadingLevel(int maxHeadingLevel)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxHeadingLevel);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxHeadingLevel, MaxHeadingLevelLimit);
     }
 
     /// <summary>

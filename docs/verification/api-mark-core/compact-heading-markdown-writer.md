@@ -93,3 +93,8 @@ throw `ObjectDisposedException`. Tested by
 **Invalid constructor arguments**: Verifies that a null writer and the maximum levels -1 and 7
 (just outside the 0–6 range) throw. Tested by
 `CompactHeadingMarkdownWriter_Constructor_InvalidArguments_Throw`.
+
+**Maximum-level check**: Verifies that `ValidateMaxHeadingLevel` throws
+`ArgumentOutOfRangeException` for -1 and for `MaxHeadingLevelLimit + 1` (just outside each
+bound), accepts 0 and `MaxHeadingLevelLimit`, and that the limit is 6. Tested by
+`CompactHeadingMarkdownWriter_ValidateMaxHeadingLevel_OutOfRange_Throws`.

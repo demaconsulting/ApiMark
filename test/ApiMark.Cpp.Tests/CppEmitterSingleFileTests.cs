@@ -410,6 +410,34 @@ public class CppEmitterSingleFileTests
     }
 
     /// <summary>
+    ///     Validates that with compact members and a type level deeper than H6 the emitter throws
+    ///     before creating the <c>api.md</c> writer, so no writer is opened and left undisposed.
+    /// </summary>
+    /// <param name="headingDepth">The configured heading depth.</param>
+    /// <param name="omitTitle">Whether the title is omitted, which moves every heading up one level.</param>
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    public void CppEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter(int headingDepth, bool omitTitle)
+    {
+        // Arrange: a configuration whose type level (depth+2) is H7
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+        var config = new EmitConfig
+        {
+            Format = OutputFormat.SingleFile,
+            HeadingDepth = headingDepth,
+            OmitTitle = omitTitle,
+            CompactMembers = true,
+        };
+
+        // Act / Assert: the level is rejected and no writer was created
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext()));
+        Assert.Empty(factory.Writers);
+    }
+
+    /// <summary>
     ///     Validates that members with the same name in different classes get the GitHub-numbered
     ///     anchors the default member headings would get (get, get-1, ...), so links still resolve.
     /// </summary>

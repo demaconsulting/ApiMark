@@ -24,10 +24,12 @@ created when the option is off.
 
 **CompactHeadingMarkdownWriter** (public sealed class):
 
+- `MaxHeadingLevelLimit`: `public const int` = 6 — the largest maximum heading level accepted,
+  because Markdown has heading levels 1 to 6.
 - `_inner`: `IMarkdownWriter` — the wrapped writer; every call ends up there. Owned: it is
   disposed with the decorator.
-- `_maxHeadingLevel`: `int` (0–6) — the deepest level still written as a heading. 0 compacts
-  every heading.
+- `_maxHeadingLevel`: `int` (0–`MaxHeadingLevelLimit`) — the deepest level still written as a
+  heading. 0 compacts every heading.
 - `_occurrences`: `Dictionary<string, int>` (ordinal) — the document-wide id table. Each base
   id maps to the number of repeats seen so far; every generated id (such as `get-1`) is also
   registered so that a later heading whose own id equals it is numbered past it. Invariant:
@@ -38,9 +40,17 @@ created when the option is off.
 ### Key Methods
 
 **CompactHeadingMarkdownWriter(inner, maxHeadingLevel)** (public constructor): validates
-and stores the arguments.
+and stores the arguments; the level is checked with `ValidateMaxHeadingLevel`.
 
-- *Preconditions*: `inner` is not null; `maxHeadingLevel` is 0–6.
+- *Preconditions*: `inner` is not null; `maxHeadingLevel` is 0–`MaxHeadingLevelLimit`.
+
+**ValidateMaxHeadingLevel(maxHeadingLevel)** (public static): throws
+`ArgumentOutOfRangeException` when `maxHeadingLevel` is below 0 or above
+`MaxHeadingLevelLimit`. It is the single definition of the accepted range: the constructor
+calls it, and the single-file emitters call it before `factory.CreateMarkdown("", "api")`, so
+an invalid level throws before the `api.md` writer exists and no open writer is left
+undisposed (the decorator could not take ownership of a writer it failed to wrap). Pure and
+thread-safe.
 
 **WriteHeading(level, text)** (public): writes a heading or a compact entry.
 
@@ -89,7 +99,8 @@ to `_inner` unchanged after the disposal check.
 ### Error Handling
 
 - The constructor throws `ArgumentNullException` for a null `inner` and
-  `ArgumentOutOfRangeException` for a `maxHeadingLevel` outside 0–6.
+  `ArgumentOutOfRangeException` for a `maxHeadingLevel` outside 0–`MaxHeadingLevelLimit`;
+  `ValidateMaxHeadingLevel` throws the same `ArgumentOutOfRangeException`.
 - `WriteHeading` throws `ArgumentOutOfRangeException` for a level below 1,
   `ArgumentNullException` for null text, and `ArgumentException` for empty text, before any
   output is written. A passed-through heading above 6 is rejected by the inner writer.
@@ -115,4 +126,5 @@ user guide.
 
 - **CppEmitterSingleFile**, **DotNetEmitterSingleFile**, and **VhdlEmitterSingleFile** —
   wrap the `api.md` writer with `maxHeadingLevel` set to the type (or entity and package)
-  level when `EmitConfig.CompactMembers` is set.
+  level when `EmitConfig.CompactMembers` is set, after checking that level with
+  `ValidateMaxHeadingLevel` before the writer is created.

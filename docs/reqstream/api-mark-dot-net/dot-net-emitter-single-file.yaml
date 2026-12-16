@@ -50,6 +50,14 @@ sections:
             tests:
               - DotNetEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries
               - DotNetEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-RejectCompactLevelBeforeOpening
+            title: DotNetEmitterSingleFile shall, when compact members are configured and the type level would be deeper than H6, throw ArgumentOutOfRangeException before creating the api.md writer.
+            justification: |
+              Library callers set the heading depth directly and bypass the depth limits of the
+              command line. Rejecting the level before the writer is created means no api.md file
+              is created and no open writer is left undisposed.
+            tests:
+              - DotNetEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-EmitAssemblyDescription
             title: DotNetEmitterSingleFile shall emit a paragraph following the assembly-level heading containing an explicitly-supplied LibraryDescription option when present, falling back to the compiled AssemblyDescriptionAttribute value when LibraryDescription is null, empty, or consists only of whitespace.
             justification: |
