@@ -20,6 +20,9 @@ sections:
               - ApiMarkCpp-CppEmitter-RejectNullFactory
               - ApiMarkCpp-CppEmitter-FileNames
               - ApiMarkCpp-CppEmitter-BuildClassDeclaration
+              - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
+              - ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
+              - ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             tests:
               - CppEmitter_Emit_GradualDisclosureFormat_ProducesMultipleFiles
@@ -55,6 +58,9 @@ sections:
             tests:
               - CppNames_ClassEnumAliasFunctionSameName_AreSeparatedInKindOrder
               - CppNames_ConceptSameNameAsFunction_IsSeparatedAfterFunction
+              - CppNames_VariableSameNameAsConcept_IsSeparatedAfterConcept
+              - CppNames_NestedEnumSameNameAsNestedClass_IsSeparatedAfterClass
+              - CppNames_ClassTemplateSpecializations_UseBracedArgumentsWithoutWhitespace
               - CppNames_CaseTwinClasses_SecondGetsSuffix
               - CppNames_ReservedNames_AreNeverTaken
               - CppNames_TemplateAndDeviceNames_AreEscapedOnce
@@ -77,6 +83,45 @@ sections:
               - CppEmitter_BuildClassDeclaration_FinalClass_AppendsFinalKeyword
               - CppEmitter_BuildClassDeclaration_WithBaseTypes_AppendsInheritanceList
               - CppEmitter_BuildClassDeclaration_FinalClassWithBaseTypes_AppendsFinalAndInheritance
+          - id: ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
+            title: >-
+              CppEmitter shall render the template header of a templated declaration (template <> for
+              an explicit specialization), the using declaration of a type alias (a typedef in the
+              equivalent using form), and the declaration of a namespace-scope variable as written,
+              with its storage class, inline, and constexpr qualifiers and its value.
+            justification: |
+              Both output formats show the same declaration text for a variable or template, so the
+              text is built once. clang reports the implied const of a constexpr variable as part of its
+              type; repeating it would not read as the header was written.
+            tests:
+              - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
+              - CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst
+              - CppEmitter_BuildVariableDeclaration_ConstexprPointerGroups_DropImpliedConst
+              - CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator
+              - CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition
+              - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
+              - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
+              - CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader
+              - CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten
+          - id: ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
+            title: >-
+              CppEmitter shall write a Template Parameters table listing each named template parameter
+              with its @tparam description, or the no-description placeholder, and shall write nothing
+              when no template parameter is named.
+            justification: |
+              Every templated declaration page shows the same section, so it is written once; an
+              unnamed parameter cannot be referred to and is left out.
+            tests:
+              - CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable
+          - id: ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
+            title: >-
+              CppEmitter shall order classes by name with each class template specialization placed
+              immediately after its primary template.
+            justification: |
+              Ordering by the raw name separates a specialization from its primary (traits2 sorts
+              before traits<int>), so readers would not find the specializations of a template together.
+            tests:
+              - CppEmitter_OrderClasses_Specializations_FollowTheirPrimary
           - id: ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             title: >-
               CppEmitter shall emit an External Types section listing referenced

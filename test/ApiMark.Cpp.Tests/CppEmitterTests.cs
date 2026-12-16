@@ -102,6 +102,221 @@ public class CppEmitterTests
         Assert.Equal("class Circle", result);
     }
 
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> writes the storage class,
+    ///     drops the top-level <c>const</c> that <c>constexpr</c> implies, and binds a pointer to its name.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten()
+    {
+        // Arrange
+        var externVariable = new CppVariable("counter", "int", [], false, false, "extern", null, false, null, null);
+        var staticVariable = new CppVariable("hits", "long", [], false, false, "static", null, false, null, null);
+        var pointerVariable = new CppVariable("name", "const char *const", [], true, true, null, "\"w\"", false, null, null);
+
+        // Act / Assert
+        Assert.Equal("extern int counter;", CppEmitter.BuildVariableDeclaration(externVariable));
+        Assert.Equal("static long hits;", CppEmitter.BuildVariableDeclaration(staticVariable));
+        Assert.Equal("inline constexpr const char *name = \"w\";", CppEmitter.BuildVariableDeclaration(pointerVariable));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> keeps the <c>const</c> of a
+    ///     <c>constexpr</c> reference, because it qualifies the referred-to object rather than the variable.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst()
+    {
+        // Arrange
+        var singleReference = new CppVariable("ref", "const int &", [], true, true, null, null, false, null, null);
+        var doubleReference = new CppVariable("temp", "const int &&", [], true, false, null, null, false, null, null);
+
+        // Act / Assert
+        Assert.Equal("inline constexpr const int &ref;", CppEmitter.BuildVariableDeclaration(singleReference));
+        Assert.Equal("constexpr const int &&temp;", CppEmitter.BuildVariableDeclaration(doubleReference));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> puts the name inside the
+    ///     declarator of a function-pointer, member-pointer, array-reference, or array type instead of
+    ///     after the type spelling.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator()
+    {
+        // Arrange
+        var callback = new CppVariable("callback", "void (*)(int)", [], false, false, "extern", null, false, null, null);
+        var handler = new CppVariable("handler", "void (Widget::*)(int) const", [], false, true, null, null, false, null, null);
+        var arrayRef = new CppVariable("arr", "int (&)[4]", [], false, false, "extern", null, false, null, null);
+        var array = new CppVariable("arr", "int[4]", [], false, false, "extern", null, false, null, null);
+
+        // Act / Assert
+        Assert.Equal("extern void (*callback)(int);", CppEmitter.BuildVariableDeclaration(callback));
+        Assert.Equal("inline void (Widget::*handler)(int) const;", CppEmitter.BuildVariableDeclaration(handler));
+        Assert.Equal("extern int (&arr)[4];", CppEmitter.BuildVariableDeclaration(arrayRef));
+        Assert.Equal("extern int arr[4];", CppEmitter.BuildVariableDeclaration(array));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> drops the top-level
+    ///     <c>const</c> that clang writes inside the declarator group of a <c>constexpr</c> function,
+    ///     member-function, or array pointer, so the declaration reads as written, while a
+    ///     <c>constexpr</c> reference to a const pointer keeps its <c>const</c>.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_ConstexprPointerGroups_DropImpliedConst()
+    {
+        // Arrange: the types as clang reports them for constexpr declarations
+        var callback = new CppVariable("Callback", "void (*const)(int)", [], true, false, null, null, false, null, null);
+        var handler = new CppVariable("Handler", "void (Widget::*const)(int) const", [], true, true, null, null, false, null, null);
+        var rows = new CppVariable("Rows", "const int (*const)[4]", [], true, false, null, null, false, null, null);
+        var reference = new CppVariable("Ref", "void (*const &)(int)", [], true, false, null, null, false, null, null);
+
+        // Act / Assert
+        Assert.Equal("constexpr void (*Callback)(int);", CppEmitter.BuildVariableDeclaration(callback));
+        Assert.Equal("inline constexpr void (Widget::*Handler)(int) const;", CppEmitter.BuildVariableDeclaration(handler));
+        Assert.Equal("constexpr const int (*Rows)[4];", CppEmitter.BuildVariableDeclaration(rows));
+        Assert.Equal("constexpr void (*const &Ref)(int);", CppEmitter.BuildVariableDeclaration(reference));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildDeclarator"/> handles a const function pointer, a
+    ///     function pointer returning a function pointer, a pointer array, and array bounds inside template
+    ///     arguments.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition()
+    {
+        // Act / Assert
+        Assert.Equal("int (*const fp)(int)", CppEmitter.BuildDeclarator("int (*const)(int)", "fp"));
+        Assert.Equal("void (*(*fp)(int))(double)", CppEmitter.BuildDeclarator("void (*(*)(int))(double)", "fp"));
+        Assert.Equal("const char *names[3]", CppEmitter.BuildDeclarator("const char *[3]", "names"));
+        Assert.Equal("std::unique_ptr<int[]> buffer", CppEmitter.BuildDeclarator("std::unique_ptr<int[]>", "buffer"));
+        Assert.Equal("int count", CppEmitter.BuildDeclarator("int", "count"));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.OrderClasses"/> places each specialization right after its
+    ///     primary template, ahead of a class whose raw name sorts between them.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_OrderClasses_Specializations_FollowTheirPrimary()
+    {
+        // Arrange
+        var classes = new[]
+        {
+            new CppClass("traits<int>", [], [], [], [], [], [], false, false, null, null) { IsSpecialization = true },
+            new CppClass("traits2", [], [], [], [], [], [], false, false, null, null),
+            new CppClass("traits<T *>", [], [], [], [], [], [], false, false, null, null) { IsSpecialization = true },
+            new CppClass("traits", [], [], [], [], [], [], false, false, null, null),
+            new CppClass("alpha", [], [], [], [], [], [], false, false, null, null),
+        };
+
+        // Act
+        var ordered = CppEmitter.OrderClasses(classes).Select(c => c.Name);
+
+        // Assert
+        Assert.Equal(["alpha", "traits", "traits<T *>", "traits<int>", "traits2"], ordered);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildTemplateHeader"/> shows parameters as declared, falls
+    ///     back to <c>typename</c> and the name without a declaration, and that the display suffix marks packs.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten()
+    {
+        // Arrange
+        CppTemplateParam[] parameters =
+        [
+            new("T") { Declaration = "class T" },
+            new("N") { Declaration = "std::size_t N = 4" },
+            new("U"),
+            new(string.Empty) { Declaration = "typename" },
+            new("Ts") { Declaration = "typename... Ts", IsPack = true },
+        ];
+        var cls = new CppClass("Buffer", [], parameters, [], [], [], [], false, false, null, null);
+
+        // Act / Assert
+        Assert.Equal(
+            "template <class T, std::size_t N = 4, typename U, typename, typename... Ts>",
+            CppEmitter.BuildTemplateHeader(parameters, isSpecialization: false));
+        Assert.Equal("<T, N, U, Ts...>", CppEmitter.BuildTemplateParamDisplay(cls));
+    }
+
+    /// <summary>
+    ///     Validates that the Template Parameters section lists named parameters with their
+    ///     <c>@tparam</c> text or the placeholder, and writes nothing when no parameter is named.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable()
+    {
+        // Arrange
+        var writer = new InMemoryMarkdownWriter();
+        var empty = new InMemoryMarkdownWriter();
+        var doc = new CppDocComment("A buffer.", null, [], null) { TemplateParams = [new CppParamDoc("T", "The element type.")] };
+
+        // Act
+        CppEmitter.WriteTemplateParametersSection(writer, 2, [new CppTemplateParam("T"), new CppTemplateParam(string.Empty), new CppTemplateParam("N")], doc);
+        CppEmitter.WriteTemplateParametersSection(empty, 2, [new CppTemplateParam(string.Empty)], doc);
+
+        // Assert
+        Assert.Equal("Template Parameters", Assert.Single(writer.Operations.OfType<HeadingOperation>()).Text);
+        var table = Assert.Single(writer.Operations.OfType<TableOperation>());
+        Assert.Equal(["T", "N"], table.Rows.Select(r => r[0]));
+        Assert.Equal("The element type.", table.Rows[0][1]);
+        Assert.Equal("*No description provided.*", table.Rows[1][1]);
+        Assert.Empty(empty.Operations);
+    }
+
+    /// <summary>
+    ///     Validates that a class template specialization shows <c>template &lt;&gt;</c> (explicit) or its
+    ///     own parameters (partial) and no extra template parameter suffix, because its name holds its arguments.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader()
+    {
+        // Arrange
+        var explicitSpecialization = new CppClass("traits<int>", [], [], [], [], [], [], false, false, null, null) { IsSpecialization = true };
+        var partial = new CppClass("traits<T *>", [], [new CppTemplateParam("T")], [], [], [], [], false, false, null, null) { IsSpecialization = true };
+
+        // Act / Assert
+        Assert.Equal("template <>", CppEmitter.BuildTemplateDeclaration(explicitSpecialization));
+        Assert.Equal("template <typename T>", CppEmitter.BuildTemplateDeclaration(partial));
+        Assert.Equal(string.Empty, CppEmitter.BuildTemplateParamDisplay(partial));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildTypeAliasDeclaration"/> writes a plain alias in
+    ///     <c>using</c> form and puts the template header of an alias template on its own line first.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm()
+    {
+        // Arrange
+        var plain = new CppTypeAlias("callback_t", "void (*)(int)", false, null, null);
+        var template = new CppTypeAlias("vec_t", "std::vector<T>", false, null, null) { TemplateParams = [new CppTemplateParam("T")] };
+
+        // Act / Assert
+        Assert.Equal("using callback_t = void (*)(int)", CppEmitter.BuildTypeAliasDeclaration(plain));
+        Assert.Equal("template <typename T>\nusing vec_t = std::vector<T>", CppEmitter.BuildTypeAliasDeclaration(template));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildTemplateHeader"/> writes a header for template
+    ///     parameters, <c>template &lt;&gt;</c> for an explicit specialization, and nothing otherwise.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader()
+    {
+        // Act / Assert
+        Assert.Equal(
+            "template <typename T, typename U>",
+            CppEmitter.BuildTemplateHeader([new CppTemplateParam("T"), new CppTemplateParam("U")], isSpecialization: false));
+        Assert.Equal("template <>", CppEmitter.BuildTemplateHeader([], isSpecialization: true));
+        Assert.Equal(string.Empty, CppEmitter.BuildTemplateHeader([], isSpecialization: false));
+    }
+
     /// <summary>Validates that <see cref="CppEmitter.BuildClassDeclaration"/> appends "final" for a final class.</summary>
     [Fact]
     public void CppEmitter_BuildClassDeclaration_FinalClass_AppendsFinalKeyword()

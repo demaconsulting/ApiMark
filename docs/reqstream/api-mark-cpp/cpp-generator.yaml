@@ -273,22 +273,31 @@ sections:
               - CppGenerator_Generate_DeletedCopyAssignmentOperator_EmitsDeleteSuffix
           - id: ApiMarkCpp-CppGenerator-DocumentTypeAliases
             title: >-
-              CppGenerator shall document using type aliases declared in the
-              documented API surface (namespaces and classes)
+              CppGenerator shall document using type aliases, typedef declarations, and alias
+              templates declared in the documented API surface (namespaces and classes)
               as first-class entries — each alias receives its own page showing
-              the using
-              declaration, the underlying type, and the Doxygen summary comment.
+              the using declaration (a typedef in the equivalent using form, an alias template
+              after its template header), the underlying type, and the Doxygen summary comment.
             justification: |
-              A using alias is a named type in the public API, not an implementation detail.
-              Documenting it with its own page allows AI agents and human readers to navigate
-              to it by name and understand both the alias and its underlying type without
-              inspecting header files.
+              A using alias, a typedef, and an alias template are named types in the public API,
+              not implementation details; C APIs and older C++ headers declare their aliases with
+              typedef. Documenting each with its own page allows AI agents and human readers to
+              navigate to it by name and understand both the alias and its underlying type without
+              inspecting header files. Showing a typedef in using form keeps every alias reading the
+              same way and avoids rebuilding declarator syntax such as function-pointer typedefs.
+              The builtin typedefs the compiler declares in every translation unit are not part of
+              the library and are not documented.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates
             tests:
               - CppGenerator_Generate_TypeAlias_CreatesAliasPages
               - CppGenerator_Generate_TypeAliasPage_ContainsDeclarationAndSummary
               - CppGenerator_Generate_NamespacePage_ListsTypeAliases
               - CppGenerator_Generate_ClassScopedTypeAlias_CreatesAliasPage
               - CppGenerator_Generate_ClassScopedTypeAlias_ListedOnClassPage
+              - CppGenerator_Generate_TypedefPage_RendersUsingForm
+              - CppGenerator_Generate_AliasTemplatePage_ContainsTemplateHeader
+              - CppGenerator_SingleFile_AliasTemplate_AppearsWithTemplateHeader
           - id: ApiMarkCpp-CppGenerator-DocumentConcepts
             title: >-
               CppGenerator shall document C++20 concepts declared in the documented API surface
@@ -304,6 +313,109 @@ sections:
               - CppGenerator_Generate_ConceptPage_ContainsDeclarationAndSummary
               - CppGenerator_Generate_NamespacePage_ListsConcepts
               - CppGenerator_SingleFile_Concept_AppearsInOutput
+          - id: ApiMarkCpp-CppGenerator-DocumentNamespaceVariables
+            title: >-
+              CppGenerator shall document namespace-scope variables and variable templates declared in
+              the documented API surface, showing each one's type, its constexpr, inline, static, or
+              extern qualifiers, its template parameters, the value of a constexpr variable initialized
+              with a simple literal of at most 64 characters, and its Doxygen summary, in both output
+              formats.
+            justification: |
+              Namespace-scope constants such as inline constexpr limits are public API that callers
+              read and pass around. Skipping them silently hid documented API surface. A computed
+              initializer is not shown because folding it would misrepresent the source, and a longer
+              literal is left out rather than cut, because a cut literal is not valid C++ and would
+              mislead the reader. The out-of-line definition of a static data member is not a separate
+              variable: the member is already documented as a field of its class.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseNamespaceVariables
+            tests:
+              - CppGenerator_Generate_NamespacePage_ListsVariables
+              - CppGenerator_Generate_VariablePage_ContainsDeclarationAndSummary
+              - CppGenerator_Generate_VariablePages_ShowDeclarationsAsWritten
+              - CppGenerator_Generate_VariableTemplatePage_ContainsTemplateHeader
+              - CppGenerator_Generate_DeprecatedVariable_ExcludedByDefault
+              - CppGenerator_SingleFile_Variable_AppearsInOutput
+          - id: ApiMarkCpp-CppGenerator-DocumentLinkageSpecificationMembers
+            title: >-
+              CppGenerator shall document the declarations inside extern "C" and extern "C++" linkage
+              specifications, including nested and brace-less ones, as members of the enclosing
+              namespace.
+            justification: |
+              C libraries and C++ headers meant for C callers wrap their whole API in
+              extern "C" { ... } behind a guard that only C++ compilers see. A linkage specification does not open a
+              scope, so its declarations are part of the enclosing namespace; skipping them left the
+              documentation of such headers empty.
+            children:
+              - ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications
+            tests:
+              - CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace
+          - id: ApiMarkCpp-CppGenerator-DocumentClassScopeEnumsTypedefsAndAnonymousMembers
+            title: >-
+              CppGenerator shall document the public enums and the public typedef declarations declared
+              inside a class, in both output formats, and shall document the members of an anonymous
+              union or struct as fields of the enclosing class with the access in effect where the
+              anonymous member is declared.
+            justification: |
+              Classes commonly scope their enums and typedefs (for example a Kind enum or a size_type
+              typedef); skipping them hid part of the class's API. The members of an anonymous union
+              are accessed directly through the enclosing object (v.i), so readers need them listed as
+              its fields; showing a private anonymous member as public would misstate the API. Nested
+              enums and typedefs follow the rule already used for nested classes and using aliases:
+              only public ones are documented.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields
+            tests:
+              - CppGenerator_Generate_NestedEnumAndTypedef_ListedOnTypePage
+              - CppGenerator_Generate_AnonymousMembers_DocumentedAsFields
+              - CppGenerator_SingleFile_NestedEnum_AppearsInOutput
+          - id: ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
+            title: >-
+              CppGenerator shall document the explicit and partial specializations of a namespace-scope
+              class template written in the documented API surface, each on its own page named with its
+              template arguments as written and listed right after the primary template, and shall not
+              document implicit or explicit instantiations.
+            justification: |
+              A specialization such as traits<int> or traits<T*> is a separate definition with its own
+              members and documentation, so readers need to see it next to the primary template.
+              Instantiations add no declarations of their own. Page names keep the template arguments
+              (braces for angle brackets, whitespace removed) so each specialization has a stable page.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations
+            tests:
+              - CppGenerator_Generate_ClassTemplateSpecializations_DocumentedAlongsidePrimary
+          - id: ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
+            title: >-
+              CppGenerator shall document the base-class methods and fields that a using-declaration
+              names inside a class as members of that class, with the access of the using-declaration.
+            justification: |
+              using Base::member; makes a base member part of the derived class's interface, often
+              changing its access (for example public members of a private base). Without it the derived
+              class's documented API missed members callers can use.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseUsingDeclarations
+            tests:
+              - CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage
+          - id: ApiMarkCpp-CppGenerator-RenderTemplateParametersAsDeclared
+            title: >-
+              CppGenerator shall show the template header of every documented class, function, alias,
+              variable, and concept template with each template parameter as declared (typename or
+              class, constraint, non-type parameter type, template template parameter, pack, and
+              default), and shall list each named template parameter with its @tparam description in a
+              Template Parameters section, in both output formats.
+            justification: |
+              A template header rewritten as typename T for every parameter misstated constrained,
+              non-type, and template template parameters, dropped defaults and packs, and was not
+              valid C++ for most real templates. Readers and AI agents need the header as written to
+              instantiate the template, and the @tparam text to know what each argument means.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten
+            tests:
+              - CppGenerator_Generate_TemplateClassPage_ShowsParametersAsDeclared
+              - CppGenerator_Generate_StackPage_ShowsTemplateParameterDoc
+              - CppGenerator_Generate_OtherTemplatePages_ShowTemplateParameters
+              - CppGenerator_SingleFile_FunctionTemplate_ShowsTemplateParameters
+              - CppGenerator_SingleFile_ClassAliasTemplate_ShowsTemplateParameters
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test
@@ -352,6 +464,24 @@ sections:
               - CppGenerator_Generate_ClassAfterMacroUse_KeepsUserDeletedCopyConstructor
               - CppGenerator_Generate_HandWrittenSpecialMembersWithMacroSpelledName_KeepsConstructorPage
               - Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers
+          - id: ApiMarkCpp-CppGenerator-OmitMacroFrameworkHelpers
+            title: >-
+              CppGenerator shall leave out of the generated documentation a declaration produced by a
+              macro whose name is written in the body of a macro from a header that is not documented,
+              when the same macro use also declares something named by a macro argument, and shall keep
+              documenting macro-produced declarations named by a macro argument or by token pasting and
+              those of macro uses that declare nothing named by an argument.
+            justification: |
+              The Microsoft C++ unit test framework's TEST_METHOD_INITIALIZE, TEST_METHOD_CLEANUP,
+              TEST_CLASS_INITIALIZE, TEST_CLASS_CLEANUP, TEST_MODULE_INITIALIZE, and TEST_MODULE_CLEANUP
+              declare a public guard named YOU_CAN_ONLY_DESIGNATE_ONE_..._METHOD next to the user's
+              method; it is framework plumbing, not part of the tests. The rule tells such a helper from
+              the user's declaration by where its name comes from, without a list of framework names,
+              so legitimate declarations a macro produces stay documented.
+            children:
+              - ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers
+            tests:
+              - CppGenerator_Generate_MacroFrameworkGuards_DoNotAppear
           - id: ApiMarkCpp-CppGenerator-RenderMacroUseSiteDocComments
             title: >-
               CppGenerator shall render, for a class, member function, field, free function, enum, or

@@ -7,15 +7,15 @@ namespace ApiMark.Cpp;
 ///     The approved file names of every symbol of a documented C++ library.
 /// </summary>
 /// <remarks>
-///     Every namespace, class (including nested classes), enum, type alias, free-function page, concept page,
+///     Every namespace, class (including nested classes), enum, type alias, free-function page, concept page, variable page,
 ///     class-member page and operators page is registered with a <see cref="SymbolNameRegistry"/> exactly once and
 ///     resolved up front, independent of the visibility filter, so a symbol has the same file name wherever
 ///     it is written or linked. The emitters and the link resolver only read names from this map; they never
 ///     sanitize a name themselves. Overloaded functions and constructors share one page named after the
-///     function. A class, enum, alias, function and concept of the same name compete for the namespace folder
-///     in this order: class, enum, alias, function, concept; the first keeps the plain name and the others
-///     receive a numeric suffix (<c>-2</c>, <c>-3</c>). Concepts are not types, so they are not added to the
-///     known-type map used for type links. The rules are documented in
+///     function. A class, enum, alias, function, concept and variable of the same name compete for the
+///     namespace folder in this order: class, enum, alias, function, concept, variable; the first keeps the
+///     plain name and the others receive a numeric suffix (<c>-2</c>, <c>-3</c>). Concepts and variables are
+///     not types, so they are not added to the known-type map used for type links. The rules are documented in
 ///     <c>docs/design/api-mark-core/file-naming-rules.md</c>.
 /// </remarks>
 internal sealed class CppNames
@@ -81,6 +81,11 @@ internal sealed class CppNames
             {
                 RegisterOnce(registry, ConceptKey(key, name), key, name, SymbolKind.Type);
             }
+
+            foreach (var name in decls.Variables.Select(variable => variable.Name))
+            {
+                RegisterOnce(registry, VariableKey(key, name), key, name, SymbolKind.Type);
+            }
         }
 
         registry.Resolve();
@@ -99,7 +104,7 @@ internal sealed class CppNames
     internal static string ClassKey(string parentKey, string name) => $"{parentKey}/T1:{name}";
 
     /// <summary>Gets the registry key of an enum.</summary>
-    /// <param name="namespaceKey">The registry key of the namespace.</param>
+    /// <param name="namespaceKey">The registry key of the namespace or enclosing class.</param>
     /// <param name="name">The enum name.</param>
     /// <returns>The key.</returns>
     internal static string EnumKey(string namespaceKey, string name) => $"{namespaceKey}/T2:{name}";
@@ -121,6 +126,12 @@ internal sealed class CppNames
     /// <param name="name">The concept name.</param>
     /// <returns>The key.</returns>
     internal static string ConceptKey(string namespaceKey, string name) => $"{namespaceKey}/T5:{name}";
+
+    /// <summary>Gets the registry key of the page of a namespace-scope variable or variable template.</summary>
+    /// <param name="namespaceKey">The registry key of the namespace.</param>
+    /// <param name="name">The variable name.</param>
+    /// <returns>The key.</returns>
+    internal static string VariableKey(string namespaceKey, string name) => $"{namespaceKey}/T6:{name}";
 
     /// <summary>Gets the registry key of a class-member page (shared by all overloads of one name).</summary>
     /// <param name="classKey">The registry key of the class.</param>
@@ -187,13 +198,19 @@ internal sealed class CppNames
         return known;
     }
 
-    /// <summary>Adds a class, its scoped aliases and its nested classes to the known-type map.</summary>
+    /// <summary>Adds a class, its scoped aliases, its nested classes and its nested enums to the known-type map.</summary>
     /// <param name="known">The map to extend.</param>
     /// <param name="parentDisplay">The qualified display name of the parent.</param>
     /// <param name="parentKey">The registry key of the parent.</param>
     /// <param name="cls">The class.</param>
     private void AddClass(Dictionary<string, string> known, string parentDisplay, string parentKey, CppClass cls)
     {
+        // A specialization is named like its primary template, so links to it resolve to the primary
+        if (cls.IsSpecialization)
+        {
+            return;
+        }
+
         var display = $"{parentDisplay}::{TemplateFreeName(cls.Name)}";
         var key = ClassKey(parentKey, cls.Name);
         known.TryAdd(display, Path(key));
@@ -206,6 +223,11 @@ internal sealed class CppNames
         foreach (var nested in cls.NestedClasses)
         {
             AddClass(known, display, key, nested);
+        }
+
+        foreach (var name in cls.Enums.Select(en => en.Name))
+        {
+            known.TryAdd($"{display}::{name}", Path(EnumKey(key, name)));
         }
     }
 
@@ -225,17 +247,21 @@ internal sealed class CppNames
     /// <param name="registry">The registry.</param>
     /// <param name="key">The symbol key.</param>
     /// <param name="parentKey">The parent key.</param>
-    /// <param name="rawName">The raw name; template angle brackets are written as braces.</param>
+    /// <param name="rawName">
+    ///     The raw name; template angle brackets are written as braces and whitespace is removed, so the
+    ///     specialization <c>pair&lt;int, T&gt;</c> is registered as <c>pair{int,T}</c>.
+    /// </param>
     /// <param name="kind">The symbol kind.</param>
     private static void RegisterOnce(SymbolNameRegistry registry, string key, string parentKey, string rawName, SymbolKind kind)
     {
         if (!registry.Contains(key))
         {
-            registry.Register(key, parentKey, rawName.Replace('<', '{').Replace('>', '}'), kind);
+            var name = string.Concat(rawName.Where(c => !char.IsWhiteSpace(c)));
+            registry.Register(key, parentKey, name.Replace('<', '{').Replace('>', '}'), kind);
         }
     }
 
-    /// <summary>Registers a class, its operators page, its member pages, its aliases and its nested classes.</summary>
+    /// <summary>Registers a class, its operators page, its member pages, its aliases, its nested classes and its nested enums.</summary>
     /// <param name="registry">The registry.</param>
     /// <param name="parentKey">The key of the namespace or enclosing class.</param>
     /// <param name="cls">The class.</param>
@@ -258,6 +284,12 @@ internal sealed class CppNames
         foreach (var nested in cls.NestedClasses)
         {
             RegisterClass(registry, key, nested);
+        }
+
+        // Nested enums come after nested classes so no existing nested-class name changes
+        foreach (var name in cls.Enums.Select(en => en.Name))
+        {
+            RegisterOnce(registry, EnumKey(key, name), key, name, SymbolKind.Type);
         }
 
         foreach (var name in cls.Members

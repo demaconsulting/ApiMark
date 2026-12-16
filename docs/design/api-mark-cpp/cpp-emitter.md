@@ -24,6 +24,7 @@ accumulator populated during `CppGenerator.Parse`.
 - `TypeAliases`: `List<CppTypeAlias>` — owned namespace-level aliases.
 - `FreeFunctions`: `List<CppFunction>` — owned free functions.
 - `Concepts`: `List<CppConcept>` — owned C++20 concepts.
+- `Variables`: `List<CppVariable>` — owned namespace-scope variables and variable templates.
 
 **CppExternalTypeInfo** (internal record, defined in `CppExternalTypeInfo.cs`):
 per-page external-type entry emitted in an `External Types` section — see
@@ -112,24 +113,57 @@ supplies non-null values).
   including default values and `= delete` when `CppFunction.IsDeleted` is true.
 - **BuildClassDeclaration** — renders `class Name`, optional `final`, and direct
   inheritance (`: public Base1, public Base2`).
-- **BuildTemplateParamDisplay** — renders `<T, U>` for headings and qualified names.
-- **BuildTemplateDeclaration** — renders `template<typename T, ...>` for signature
-  blocks.
+- **BuildTemplateParamDisplay** — renders `<T, U, Ts...>` (named parameters, `...` after a pack) for
+  headings and qualified names; empty for a specialization, whose name already holds its arguments.
+- **BuildTemplateDeclaration** — delegates to `BuildTemplateHeader` with the class's parameters
+  (`template <>` for an explicit specialization).
 - **BuildConceptDeclaration** — renders a C++20 concept as its template header and
   `concept Name = constraint;` on the next line (`...` when the constraint is
   unknown); shared by both output formats.
+- **BuildTemplateHeader** — renders `template <...>` from a parameter list, each parameter shown by its
+  `Declaration` as written (or `typename Name` without one), `template <>` for
+  an explicit specialization, or an empty string for a declaration that is not a template;
+  shared by every templated declaration.
+- **WriteTemplateParametersSection** — writes the "Template Parameters" table (`Parameter`, `Description`)
+  of a templated declaration: one row per named parameter with its `@tparam` text or the no-description
+  placeholder; nothing when no parameter is named. Gradual-disclosure pages pass a heading level (2, or the
+  parameters level of a free function); single-file sections pass 0 and get a `Template Parameter` column
+  without a heading. Used for class, free-function, alias, variable, and concept templates.
+- **BuildTypeAliasDeclaration** — renders `using Name = Underlying` (a `typedef` in the equivalent
+  `using` form), after the template header line for an alias template; shared by the alias page and
+  both single-file alias sections.
+- **BuildVariableDeclaration** — renders a namespace-scope variable as written: the template
+  header line (for a variable template), then `extern`/`static`, `inline`, `constexpr`, the
+  type, the name, and `= value` when known. For a `constexpr` variable the implied top-level
+  `const` clang includes in the type is removed (a leading `const`, a pointer's trailing
+  `const`, or the trailing `const` inside the declarator group of a function, member-function,
+  or array pointer, as in `void (*const)(int)`), and a pointer or reference type binds to the
+  name without a space. A reference type is left unchanged, because a reference has no
+  top-level `const`: the leading `const` of `const int &` qualifies the referred-to object, and
+  a group ending in a reference, as in `void (*const &)(int)`, keeps its `const`. The type and
+  name are combined by `BuildDeclarator`.
+- **BuildDeclarator** — inserts a name into the abstract declarator clang prints as a type: into
+  the first parenthesized pointer, reference, or member-pointer group (`void (*callback)(int)`,
+  `int (&arr)[4]`, `void (*(*fp)(int))(double)`), otherwise before top-level array bounds
+  (`int arr[4]`), otherwise after the type.
+- **OrderClasses** — orders classes by name (ordinal), with each class template specialization
+  right after its primary template (the name up to the first `<`), so `traits<int>` precedes `traits2`.
 - **SimplifyTypeName** — replaces verbose clang STL spellings with user-facing
   equivalents such as `std::string`.
 
 #### File and page helpers
 
-- **CppNames** — builds the `SymbolNameRegistry` for the parsed model; every page and link name comes from it
-  and is escaped exactly once (reserved device names get a `_` suffix; template brackets become `{`/`}`;
-  other illegal characters become `_`). Collisions are resolved up front: `operators` and `api` are reserved,
-  case twins and same-named declarations receive `-N` as a last resort. Namespace-level declarations with one
-  name are separated in the kind order class, enum, alias, function, concept (`ConceptKey` registers concept
-  pages after functions). Concepts are not types, so they are not added to the known-type map used for type
-  links. Tests are clang-free (synthetic models).
+- **CppNames** — builds the `SymbolNameRegistry` for the parsed model; every page and link name comes from it and is
+  escaped exactly once (reserved device names get a `_` suffix; template brackets become `{`/`}`; other illegal
+  characters become `_`). Collisions are resolved up front: `operators` and `api` are reserved, case twins and
+  same-named declarations receive `-N` as a last resort. Namespace-level declarations with one name are separated in the
+  kind order class, enum, alias, function, concept, variable (`ConceptKey` registers concept pages after functions and
+  `VariableKey` variable pages after concepts). Concepts and variables are not types, so they are not added to the
+  known-type map used for type links. Inside a class, nested enums are registered in the class folder after nested
+  classes (so no nested-class name changes) and added to the known-type map as `Class::Enum`. Whitespace is removed from
+  registered names, so a specialization `pair<int, T>` is the page `pair{int,T}`; specializations sort right after their
+  primary template (ordinal order) and are not added to the known-type map, so links resolve to the primary template.
+  Tests are clang-free (synthetic models).
 - **IsOperatorName** — true only for real operator overload names (`operator` followed by a symbol,
   space, or end), so identifiers such as `operators` or `operator_count` are ordinary members.
 - **WriteCombinedMemberPage** — writes one shared page for overloaded members; its folder and file name

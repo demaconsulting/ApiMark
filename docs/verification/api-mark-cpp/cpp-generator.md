@@ -57,6 +57,25 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   are not listed, while a deleted member written directly in a header keeps its `= delete` page, and
   hand-written constructors whose name alone is spelled through a macro keep their page.
 - A macro-produced method page renders the comment written above the macro use.
+- Namespace-scope variables and variable templates get their own page whose declaration reads as written
+  (`inline constexpr int MaxWidgets = 16;`, `extern int WidgetCounter;`, a template header before a
+  variable template), are listed with their type in a Variables table on the namespace page, appear as
+  single-file sections, and follow the deprecated filter.
+- A `typedef` gets an alias page in `using` form, and an alias template shows its template header before the
+  `using` line on its page and in single-file output.
+- Declarations inside `extern "C"` blocks are documented in the enclosing namespace, including the global
+  namespace.
+- Public nested enums get a page in the class folder and an Enums table on the type page, class-scope typedefs
+  are listed with the type aliases, and anonymous-union members are documented as fields (a private anonymous
+  member only at the `All` tier).
+- Explicit and partial class template specializations get pages named with their template arguments
+  (`traits{int}`, `traits{T_}`), show `template <>` or their own parameters, are listed right after the primary
+  template, and explicit instantiations get no page; members named by using-declarations get pages on the
+  derived type.
+- Template headers show every parameter as declared and a Template Parameters table lists the `@tparam` text,
+  for class, function, alias, variable, and concept templates, in both output formats.
+- No page mentions the fixed-name guards a framework's initialize macros declare, while the user's methods get
+  pages.
 
 ### Test Scenarios
 
@@ -272,3 +291,79 @@ defaulted constructor and its deleted copy constructor. Tested by
 **Comment above a macro use rendered**: Verifies that the `DocumentedTestMethod` page renders the
 summary of the comment written above its macro use. Tested by
 `CppGenerator_Generate_MacroTestMethod_RendersCommentAboveMacroUse`.
+
+**Namespace-scope variables are documented**: Verifies, over `VariableFixtures.h`, that the namespace
+page lists `MaxWidgets` and `Pi` in a Variables table; that the `MaxWidgets` page shows
+`inline constexpr int MaxWidgets = 16;` and its summary; that `DefaultWidgetName`,
+`WidgetCounter`, and `ComputedWidgets` read `inline constexpr const char *DefaultWidgetName = "widget";`,
+`extern int WidgetCounter;`, and `constexpr int ComputedWidgets;`; that `Pi` shows
+`template <typename T>` before `inline constexpr T Pi;`; that the deprecated `OldMaxWidgets` has a page
+only when deprecated declarations are included; and that single-file output has a `MaxWidgets` section.
+Tested by `CppGenerator_Generate_NamespacePage_ListsVariables`,
+`CppGenerator_Generate_VariablePage_ContainsDeclarationAndSummary`,
+`CppGenerator_Generate_VariablePages_ShowDeclarationsAsWritten`,
+`CppGenerator_Generate_VariableTemplatePage_ContainsTemplateHeader`,
+`CppGenerator_Generate_DeprecatedVariable_ExcludedByDefault`, and
+`CppGenerator_SingleFile_Variable_AppearsInOutput`.
+
+**Typedefs and alias templates are documented**: Verifies that the `callback_t` page shows
+`using callback_t = void (*)(int)`, that the `vec_t` page and its single-file section show
+`template <typename T>` before `using vec_t = std::vector<T>`. Tested by
+`CppGenerator_Generate_TypedefPage_RendersUsingForm`,
+`CppGenerator_Generate_AliasTemplatePage_ContainsTemplateHeader`, and
+`CppGenerator_SingleFile_AliasTemplate_AppearsWithTemplateHeader`.
+
+**Linkage specification members are documented**: Verifies that the global namespace page lists
+`device_init` from a global `extern "C"` block, that `global/device_init` is written, and that
+`CLinkageRecord` from an `extern "C"` block inside `fixtures` gets the page `fixtures/CLinkageRecord`.
+Tested by `CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace`.
+
+**Class-scope enums, typedefs, and anonymous members**: Verifies that the `ScopedValue` page lists
+`[Kind](ScopedValue/Kind.md)` in an Enums table and `int_type` with its aliases, never the protected `Hidden`;
+that `fixtures/ScopedValue/Kind` is written with the comment `// fixtures::ScopedValue::Kind`; that the
+anonymous-union fields `i` and `d` get field pages, while `hidden` gets one only at the `All` tier; and that
+single-file output has an H4 `Kind` section with its values. Tested by
+`CppGenerator_Generate_NestedEnumAndTypedef_ListedOnTypePage`,
+`CppGenerator_Generate_AnonymousMembers_DocumentedAsFields`, and
+`CppGenerator_SingleFile_NestedEnum_AppearsInOutput`.
+
+**Specializations documented alongside the primary**: Verifies that `fixtures/traits{int}` (heading
+`traits<int>`, signature with `template <>`), `fixtures/traits{T_}` (signature with `template <typename T>`),
+and `fixtures/traits{traits{int}}` are written, that `fixtures/traits{long}` is not, and that the namespace
+Types table lists `traits` first among the `traits` rows. Tested by
+`CppGenerator_Generate_ClassTemplateSpecializations_DocumentedAlongsidePrimary`.
+
+**Using-declaration members on the derived type**: Verifies that `fixtures/UsingDerived/run` and
+`fixtures/UsingDerived/value` are written. Tested by `CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage`.
+
+**Template parameters as declared**: Verifies that the `Buffer` page signature holds
+`template <class T, unsigned long N = 4, Integral I = int, template <typename> class C = Box, typename... Ts>`,
+its heading is `Buffer<T, N, I, C, Ts...>`, and its Template Parameters table lists `N` with `The capacity.` and
+`Ts` with the placeholder; that `Stack` shows `template <typename T>` and `The element type.`; that `larger`,
+`IntBuffer`, and `UnnamedTag` show `template <typename T>`, `template <unsigned long Capacity>`, and
+`template <typename, int = 0>`; that `larger`, `IntBuffer`, `zero_of`, and `Integral` list their `@tparam`
+text; and that single-file output shows the `larger` template header and a `Template Parameter` table. Tested
+by `CppGenerator_Generate_TemplateClassPage_ShowsParametersAsDeclared`,
+`CppGenerator_Generate_StackPage_ShowsTemplateParameterDoc`,
+`CppGenerator_Generate_OtherTemplatePages_ShowTemplateParameters`, and
+`CppGenerator_SingleFile_FunctionTemplate_ShowsTemplateParameters`.
+
+**Class-scoped alias template in single-file output**: Verifies that single-file output shows the
+`ScopedValue::pair_type` alias template with its `template <typename T>` header and a `Template Parameter`
+table that lists `T` with its `@tparam` text, as a namespace-scope alias template has. Tested by
+`CppGenerator_SingleFile_ClassAliasTemplate_ShowsTemplateParameters`.
+
+**Framework guards do not appear**: Verifies that no page key, table cell, signature, or heading of the macro
+fixture output contains `_ONLY_ONE_`, and that `fixtures/MacroTestClass/Setup` and `fixtures/ModuleSetup`
+are written. Tested by `CppGenerator_Generate_MacroFrameworkGuards_DoNotAppear`.
+
+**Manual check against the real CppUnitTest.h (not automated)**: The committed tests use the self-contained
+`macro-framework` header, so the rule was also checked once against the Microsoft C++ unit test framework of
+Visual Studio 2026 (18 Enterprise). A temporary header (outside the repository) used `TEST_MODULE_INITIALIZE`,
+`TEST_MODULE_CLEANUP`, `TEST_CLASS`, `TEST_CLASS_INITIALIZE`, `TEST_CLASS_CLEANUP`, `TEST_METHOD_INITIALIZE`,
+`TEST_METHOD_CLEANUP`, and `TEST_METHOD`, and was documented with
+`apimark cpp --includes <tmp> --output <tmp>/out --clang-arg -isystem --clang-arg "<VS>/VC/Auxiliary/VS/UnitTest/include"`
+(clang 22.1.8). Result: `YOU_CAN_ONLY_DESIGNATE` appears in no output file, and `module_setup`,
+`module_cleanup`, `class_setup`, `class_cleanup`, `method_setup`, `method_cleanup`, and `sets_value` are all
+documented with the comments above their macro uses. To repeat it, locate Visual Studio with
+`vswhere -latest -property installationPath` and search the output with `Select-String YOU_CAN_ONLY_DESIGNATE`.

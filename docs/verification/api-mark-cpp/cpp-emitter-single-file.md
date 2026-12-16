@@ -15,8 +15,9 @@ Tests run with the standard xUnit.net test runner.
 
 - `CppEmitterSingleFile.Emit` creates exactly one writer keyed as `("", "api")`.
 - The api file contains the library-name heading and namespace headings.
-- The api file emits class, free-function, enum, namespace-level type-alias, and concept sections when present.
-- Class-scoped type aliases appear as H{depth+3} sub-entries within their owning class section.
+- The api file emits class, free-function, enum, namespace-level type-alias, concept, and variable sections when
+  present.
+- Class-scoped type aliases and public nested enums appear as H{depth+3} sub-entries within their owning class section.
 - Member headings respect non-default heading-depth offsets.
 - A field signature line appends `= <value>` when `CppField.Value` is populated, and omits
   it otherwise.
@@ -111,3 +112,16 @@ heading and no paragraph contains an explicit anchor. Tested by
 `Emit` throws `ArgumentOutOfRangeException` and the factory has created no writer, so no
 `api.md` writer is opened and left undisposed. Tested by
 `CppEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter`.
+
+**Emit variable section**: Verifies that a namespace-scope variable template is rendered as an H3 section
+whose declaration is `template <typename T>` followed by `inline constexpr T pi;`, with its summary. Tested by
+`CppEmitterSingleFile_Emit_Variable_ContainsVariableSection`.
+
+**Variables stay headings with compact members**: Verifies that with `EmitConfig.CompactMembers` the
+variable template `pi` and the `constexpr` function pointer `Callback` are still H3 headings, no
+heading is deeper than H3, their declarations are `inline constexpr T pi;` (after its template header)
+and `constexpr void (*Callback)(int);`, and no anchored entry is written. Tested by
+`CppEmitterSingleFile_Emit_CompactMembersVariables_StayTypeHeadingsWithDeclarations`.
+
+**Emit nested enum sub-entry**: Verifies that the nested enum `Mode` of `Runner` is an H4 heading with its
+summary and a values table. Tested by `CppEmitterSingleFile_Emit_NestedEnum_ContainsEnumSubEntry`.

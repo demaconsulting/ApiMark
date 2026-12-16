@@ -196,6 +196,69 @@ public partial class CppFileNamingTests
         Assert.Equal("lib/Sortable-2", names.Path(CppNames.ConceptKey(ns, "Sortable")));
     }
 
+    /// <summary>A nested enum with the same name as a nested class gets its own page after the class, in the class folder.</summary>
+    [Fact]
+    public void CppNames_NestedEnumSameNameAsNestedClass_IsSeparatedAfterClass()
+    {
+        // Arrange
+        var lib = Ns("lib");
+        lib.Classes.Add(Cls("Outer", nested: [Cls("Mode")]) with { Enums = [Enm("Mode"), Enm("Color")] });
+
+        // Act
+        var names = CppNames.Build(Decls(("lib", lib)));
+        var outer = CppNames.ClassKey(CppNames.NamespaceKey("lib"), "Outer");
+
+        // Assert: the nested class keeps the plain name; the enum gets the next suffix
+        Assert.Equal("lib/Outer/Mode", names.Path(CppNames.ClassKey(outer, "Mode")));
+        Assert.Equal("lib/Outer/Mode-2", names.Path(CppNames.EnumKey(outer, "Mode")));
+        Assert.Equal("lib/Outer/Color", names.Path(CppNames.EnumKey(outer, "Color")));
+    }
+
+    /// <summary>
+    ///     Specializations are written with their template arguments in braces and without whitespace,
+    ///     sorted after their primary template, and are not linked in place of the primary.
+    /// </summary>
+    [Fact]
+    public void CppNames_ClassTemplateSpecializations_UseBracedArgumentsWithoutWhitespace()
+    {
+        // Arrange
+        var lib = Ns("lib");
+        lib.Classes.Add(Cls("pair"));
+        lib.Classes.Add(Cls("pair<int, T>") with { IsSpecialization = true });
+        lib.Classes.Add(Cls("pair<T *, U>") with { IsSpecialization = true });
+        var decls = Decls(("lib", lib));
+
+        // Act
+        var names = CppNames.Build(decls);
+        var known = names.BuildKnownTypes(decls);
+        var ns = CppNames.NamespaceKey("lib");
+
+        // Assert
+        Assert.Equal("lib/pair{int,T}", names.Path(CppNames.ClassKey(ns, "pair<int, T>")));
+        Assert.Equal("lib/pair{T_,U}", names.Path(CppNames.ClassKey(ns, "pair<T *, U>")));
+        Assert.Equal("lib/pair", known["lib::pair"]);
+    }
+
+    /// <summary>A variable with the same name as a concept gets its own page after the concept.</summary>
+    [Fact]
+    public void CppNames_VariableSameNameAsConcept_IsSeparatedAfterConcept()
+    {
+        // Arrange
+        var lib = Ns("lib");
+        lib.Concepts.Add(new CppConcept("Limit", [new CppTemplateParam("T")], "template <typename T>", "true", false, null, null));
+        lib.Variables.Add(new CppVariable("Limit", "const int", [], true, true, null, "4", false, null, null));
+        lib.Variables.Add(new CppVariable("width", "int", [], false, false, "extern", null, false, null, null));
+
+        // Act
+        var names = CppNames.Build(Decls(("lib", lib)));
+        var ns = CppNames.NamespaceKey("lib");
+
+        // Assert: the concept keeps the plain name; the variable gets the next suffix
+        Assert.Equal("lib/Limit", names.Path(CppNames.ConceptKey(ns, "Limit")));
+        Assert.Equal("lib/Limit-2", names.Path(CppNames.VariableKey(ns, "Limit")));
+        Assert.Equal("lib/width", names.Path(CppNames.VariableKey(ns, "width")));
+    }
+
     /// <summary>Declarations that differ only by case are separate pages; the first in ordinal order keeps the plain name.</summary>
     [Fact]
     public void CppNames_CaseTwinClasses_SecondGetsSuffix()

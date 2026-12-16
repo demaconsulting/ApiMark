@@ -26,6 +26,10 @@ public:
     void DoWork(int count);
 
     int UndocumentedField;
+
+    enum class UndocumentedNestedEnum {
+        Value,
+    };
 };
 
 enum class UndocumentedKindsEnum {
@@ -33,6 +37,10 @@ enum class UndocumentedKindsEnum {
 };
 
 using undocumented_alias_t = int;
+
+typedef int undocumented_typedef_t;
+
+extern int undocumented_variable;
 
 void UndocumentedFreeFunction();
 

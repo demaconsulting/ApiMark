@@ -31,9 +31,16 @@ sections:
           - ApiMarkCpp-CppGenerator-ShowDeletedFunctionsWithDeletedNotation
           - ApiMarkCpp-CppGenerator-DocumentTypeAliases
           - ApiMarkCpp-CppGenerator-DocumentConcepts
+          - ApiMarkCpp-CppGenerator-DocumentNamespaceVariables
+          - ApiMarkCpp-CppGenerator-DocumentLinkageSpecificationMembers
+          - ApiMarkCpp-CppGenerator-DocumentClassScopeEnumsTypedefsAndAnonymousMembers
+          - ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
+          - ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
+          - ApiMarkCpp-CppGenerator-RenderTemplateParametersAsDeclared
           - ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
           - ApiMarkCpp-CppGenerator-OmitReservedIdentifiers
           - ApiMarkCpp-CppGenerator-OmitMacroGeneratedSpecialMembers
+          - ApiMarkCpp-CppGenerator-OmitMacroFrameworkHelpers
           - ApiMarkCpp-CppGenerator-RenderMacroUseSiteDocComments
           - ApiMarkCpp-CppGenerator-EmitSingleFileOutput
           - ApiMarkCpp-CppAstModel

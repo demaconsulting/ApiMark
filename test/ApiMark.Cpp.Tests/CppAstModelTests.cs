@@ -274,10 +274,97 @@ public class CppAstModelTests
     public void CppNamespaceDecl_Construction_SetsQualifiedName()
     {
         // Arrange / Act
-        var ns = new CppNamespaceDecl("mylib::rendering", [], [], [], [], [], null);
+        var ns = new CppNamespaceDecl("mylib::rendering", [], [], [], [], null);
 
         // Assert
         Assert.Equal("mylib::rendering", ns.QualifiedName);
+    }
+
+    /// <summary>
+    ///     Validates that the original positional <see cref="CppNamespaceDecl"/> constructor leaves
+    ///     <see cref="CppNamespaceDecl.Concepts"/> empty and that concepts can be supplied by initializer.
+    /// </summary>
+    [Fact]
+    public void CppNamespaceDecl_Concepts_DefaultsToEmptyAndStoresSuppliedConcepts()
+    {
+        // Arrange / Act
+        var concept = new CppConcept("Small", [new CppTemplateParam("T")], "template <typename T>", "true", false, null, null);
+        var plain = new CppNamespaceDecl("mylib", [], [], [], [], null);
+        var withConcept = plain with { Concepts = [concept] };
+
+        // Assert
+        Assert.Empty(plain.Concepts);
+        Assert.Same(concept, Assert.Single(withConcept.Concepts));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppVariable"/> stores its properties and that
+    ///     <see cref="CppNamespaceDecl.Variables"/> defaults to empty when not supplied.
+    /// </summary>
+    [Fact]
+    public void CppVariable_Construction_SetsPropertiesAndNamespaceDefaultsToEmpty()
+    {
+        // Arrange / Act
+        var variable = new CppVariable("pi", "const T", [new CppTemplateParam("T")], true, true, null, null, false, null, null);
+        var empty = new CppNamespaceDecl("mylib", [], [], [], [], null);
+        var withVariable = empty with { Variables = [variable] };
+
+        // Assert
+        Assert.Equal("pi", variable.Name);
+        Assert.Equal("const T", variable.TypeName);
+        Assert.Equal("T", Assert.Single(variable.TemplateParams).Name);
+        Assert.True(variable.IsConstexpr);
+        Assert.True(variable.IsInline);
+        Assert.Null(variable.StorageClass);
+        Assert.Empty(empty.Variables);
+        Assert.Same(variable, Assert.Single(withVariable.Variables));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppTemplateParam"/> stores its declaration and pack flag, and that
+    ///     <see cref="CppDocComment.TemplateParams"/> and <see cref="CppFunction.TemplateParams"/> default to empty.
+    /// </summary>
+    [Fact]
+    public void CppTemplateParam_DeclarationAndPack_StoredAndDocDefaultsEmpty()
+    {
+        // Arrange / Act
+        var pack = new CppTemplateParam("Ts") { Declaration = "typename... Ts", IsPack = true };
+        var doc = new CppDocComment("Summary.", null, [], null);
+        var fn = new CppFunction("f", "void", [], CppAccessibility.Public, false, false, false, false, false, false, null, doc);
+
+        // Assert
+        Assert.Equal("typename... Ts", pack.Declaration);
+        Assert.True(pack.IsPack);
+        Assert.Null(new CppTemplateParam("T").Declaration);
+        Assert.Empty(doc.TemplateParams);
+        Assert.Empty(fn.TemplateParams);
+    }
+
+    /// <summary>Validates that <see cref="CppClass.IsSpecialization"/> defaults to <see langword="false"/> and stores a supplied value.</summary>
+    [Fact]
+    public void CppClass_IsSpecialization_DefaultsToFalse()
+    {
+        // Arrange / Act
+        var primary = new CppClass("traits", [], [], [], [], [], [], false, false, null, null);
+        var specialization = primary with { Name = "traits<int>", IsSpecialization = true };
+
+        // Assert
+        Assert.False(primary.IsSpecialization);
+        Assert.True(specialization.IsSpecialization);
+    }
+
+    /// <summary>Validates that <see cref="CppClass.Enums"/> defaults to empty and stores supplied nested enums.</summary>
+    [Fact]
+    public void CppClass_Enums_DefaultsToEmptyAndStoresSuppliedEnums()
+    {
+        // Arrange / Act
+        var nestedEnum = new CppEnum("Mode", [], false, null, null);
+        var plain = new CppClass("Runner", [], [], [], [], [], [], false, false, null, null);
+        var withEnum = plain with { Enums = [nestedEnum] };
+
+        // Assert
+        Assert.Empty(plain.Enums);
+        Assert.Same(nestedEnum, Assert.Single(withEnum.Enums));
     }
 
     /// <summary>Validates that <see cref="CppCompilationResult"/> stores Namespaces and Errors correctly.</summary>
@@ -285,7 +372,7 @@ public class CppAstModelTests
     public void CppCompilationResult_Construction_SetsNamespacesAndErrors()
     {
         // Arrange
-        var ns = new CppNamespaceDecl("mylib", [], [], [], [], [], null);
+        var ns = new CppNamespaceDecl("mylib", [], [], [], [], null);
         var errors = new[] { "warning: something" };
 
         // Act

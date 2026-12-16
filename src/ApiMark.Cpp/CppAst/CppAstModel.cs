@@ -65,6 +65,9 @@ public record CppDocComment(
     ///     or <c>cpp</c> when no valid hint was given.
     /// </summary>
     public string ExampleLanguage { get; init; } = "cpp";
+
+    /// <summary>Gets one entry for each <c>@tparam</c> tag found on the declaration.</summary>
+    public IReadOnlyList<CppParamDoc> TemplateParams { get; init; } = [];
 }
 
 /// <summary>Names a base type in a C++ class inheritance list.</summary>
@@ -75,13 +78,25 @@ public record CppDocComment(
 public record CppBaseType(string Name);
 
 /// <summary>
-///     Names a single template type parameter of a class or function template.
+///     Describes a single template parameter of a class, function, alias, variable, or concept template.
 /// </summary>
 /// <param name="Name">
-///     The parameter name as declared, e.g. <c>"T"</c> or <c>"U"</c>. Non-type
-///     template parameters also appear here with their declared name.
+///     The parameter name as declared, e.g. <c>"T"</c> or <c>"N"</c>; empty for an unnamed parameter
+///     (<c>template &lt;typename, int = 0&gt;</c>), which is kept so the template header stays complete.
 /// </param>
-public record CppTemplateParam(string Name);
+public record CppTemplateParam(string Name)
+{
+    /// <summary>
+    ///     Gets the parameter as written in the header with whitespace runs collapsed, including its kind,
+    ///     constraint, pack ellipsis, and default (e.g. <c>"std::integral I = int"</c>, <c>"typename... Ts"</c>,
+    ///     <c>"template &lt;typename&gt; class C = Box"</c>), or <see langword="null"/> when unknown; the
+    ///     template header then shows <c>typename</c> and the name.
+    /// </summary>
+    public string? Declaration { get; init; }
+
+    /// <summary>Gets a value indicating whether the parameter is a parameter pack.</summary>
+    public bool IsPack { get; init; }
+}
 
 /// <summary>Represents a single enumerator constant declared inside a C++ enum.</summary>
 /// <param name="Name">The enumerator name, e.g. <c>"Active"</c>.</param>
@@ -167,7 +182,11 @@ public record CppFunction(
     bool IsDeprecated,
     bool IsDeleted,
     CppSourceLocation? Location,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>Gets the template parameters of a free function template; empty otherwise.</summary>
+    public IReadOnlyList<CppTemplateParam> TemplateParams { get; init; } = [];
+}
 
 /// <summary>Represents a C++ class or struct declaration.</summary>
 /// <remarks>
@@ -210,7 +229,18 @@ public record CppClass(
     bool IsDeprecated,
     bool IsFinal,
     CppSourceLocation? Location,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>Gets the public enums declared inside the class body, in declaration order.</summary>
+    public IReadOnlyList<CppEnum> Enums { get; init; } = [];
+
+    /// <summary>
+    ///     Gets a value indicating whether the class is an explicit or partial specialization of a class
+    ///     template. Its <see cref="Name"/> then holds the template name followed by the template
+    ///     arguments as written, with whitespace runs collapsed (for example <c>traits&lt;int&gt;</c>).
+    /// </summary>
+    public bool IsSpecialization { get; init; }
+}
 
 /// <summary>Represents a C++ enum declaration (both scoped <c>enum class</c> and plain <c>enum</c>).</summary>
 /// <param name="Name">The unqualified enum name.</param>
@@ -227,7 +257,7 @@ public record CppEnum(
     CppSourceLocation? Location,
     CppDocComment? Doc);
 
-/// <summary>Represents a <c>using</c> type alias declaration in a C++ namespace.</summary>
+/// <summary>Represents a <c>using</c> type alias, <c>typedef</c>, or alias template declared in a C++ namespace or class.</summary>
 /// <param name="Name">The alias name (e.g. <c>fatal_error_code_t</c>).</param>
 /// <param name="UnderlyingTypeName">
 ///     The underlying type string as reported by clang (e.g. <c>int32_t</c> or
@@ -243,7 +273,11 @@ public record CppTypeAlias(
     string UnderlyingTypeName,
     bool IsDeprecated,
     CppSourceLocation? Location,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>Gets the template parameters of an alias template; empty for a plain alias or <c>typedef</c>.</summary>
+    public IReadOnlyList<CppTemplateParam> TemplateParams { get; init; } = [];
+}
 
 /// <summary>Represents a C++20 <c>concept</c> declaration in a C++ namespace.</summary>
 /// <remarks>
@@ -277,6 +311,40 @@ public record CppConcept(
     CppSourceLocation? Location,
     CppDocComment? Doc);
 
+/// <summary>Represents a namespace-scope C++ variable or variable template.</summary>
+/// <remarks>
+///     Namespace-scope constants such as <c>inline constexpr int max_widgets = 16;</c> are part of a
+///     library's public API, so readers need their type, qualifiers, and (for a simple literal) value.
+/// </remarks>
+/// <param name="Name">The unqualified variable name.</param>
+/// <param name="TypeName">
+///     The variable type as clang reports it in <c>type.qualType</c>; for a <c>constexpr</c> variable it
+///     includes the implied top-level <c>const</c> (e.g. <c>const int</c>).
+/// </param>
+/// <param name="TemplateParams">The template parameters of a variable template; empty otherwise.</param>
+/// <param name="IsConstexpr"><see langword="true"/> when the variable is declared <c>constexpr</c>.</param>
+/// <param name="IsInline"><see langword="true"/> when the variable is declared <c>inline</c>.</param>
+/// <param name="StorageClass">The storage class (<c>static</c> or <c>extern</c>), or <see langword="null"/> when none is written.</param>
+/// <param name="Value">
+///     The literal initializer as display text, populated with the same literal rule as <see cref="CppField.Value"/>
+///     on a <c>constexpr</c> variable, but only for a literal of at most 64 characters (fields have no length limit),
+///     otherwise <see langword="null"/>.
+/// </param>
+/// <param name="IsDeprecated"><see langword="true"/> when the variable carries a <c>[[deprecated]]</c> attribute.</param>
+/// <param name="Location">Source location of the variable declaration, or <see langword="null"/> when unavailable.</param>
+/// <param name="Doc">Doxygen documentation attached to this variable, or <see langword="null"/> when absent.</param>
+public record CppVariable(
+    string Name,
+    string TypeName,
+    IReadOnlyList<CppTemplateParam> TemplateParams,
+    bool IsConstexpr,
+    bool IsInline,
+    string? StorageClass,
+    string? Value,
+    bool IsDeprecated,
+    CppSourceLocation? Location,
+    CppDocComment? Doc);
+
 /// <summary>
 ///     Groups all owned declarations contributed by a single C++ namespace (or the global namespace).
 /// </summary>
@@ -293,7 +361,6 @@ public record CppConcept(
 /// <param name="FreeFunctions">All owned free function declarations contributed to this namespace.</param>
 /// <param name="Enums">All owned enum declarations contributed to this namespace.</param>
 /// <param name="TypeAliases">All owned <c>using</c> type alias declarations contributed to this namespace.</param>
-/// <param name="Concepts">All owned C++20 <c>concept</c> declarations contributed to this namespace.</param>
 /// <param name="Doc">Doxygen documentation attached to the namespace, or <see langword="null"/> when absent.</param>
 public record CppNamespaceDecl(
     string QualifiedName,
@@ -301,8 +368,14 @@ public record CppNamespaceDecl(
     IReadOnlyList<CppFunction> FreeFunctions,
     IReadOnlyList<CppEnum> Enums,
     IReadOnlyList<CppTypeAlias> TypeAliases,
-    IReadOnlyList<CppConcept> Concepts,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>Gets all owned C++20 <c>concept</c> declarations contributed to this namespace.</summary>
+    public IReadOnlyList<CppConcept> Concepts { get; init; } = [];
+
+    /// <summary>Gets all owned namespace-scope variables and variable templates contributed to this namespace.</summary>
+    public IReadOnlyList<CppVariable> Variables { get; init; } = [];
+}
 
 /// <summary>Encapsulates the complete parsed result returned by <see cref="ClangAstParser"/>.</summary>
 /// <param name="Namespaces">

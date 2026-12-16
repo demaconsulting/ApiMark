@@ -28,6 +28,8 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-CompactMembersAsAnchoredEntries
               - ApiMarkCpp-CppEmitterSingleFile-RejectCompactLevelBeforeOpening
               - ApiMarkCpp-CppEmitterSingleFile-EmitsConceptSection
+              - ApiMarkCpp-CppEmitterSingleFile-EmitsVariableSection
+              - ApiMarkCpp-CppEmitterSingleFile-EmitsNestedEnumSection
             tests: [CppEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter]
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
@@ -147,3 +149,18 @@ sections:
             tests:
               - CppEmitterSingleFile_Emit_Concept_ContainsConceptSection
               - CppEmitterSingleFile_Emit_CompactMembersConcept_StaysTypeHeadingWithDeclaration
+          - id: ApiMarkCpp-CppEmitterSingleFile-EmitsVariableSection
+            title: CppEmitterSingleFile shall emit a section for each documented namespace-scope variable showing its declaration and summary.
+            justification: |
+              The single-file reference must cover the same declarations as the gradual-disclosure tree;
+              without variable sections, namespace-scope constants would be missing from it.
+            tests:
+              - CppEmitterSingleFile_Emit_Variable_ContainsVariableSection
+              - CppEmitterSingleFile_Emit_CompactMembersVariables_StayTypeHeadingsWithDeclarations
+          - id: ApiMarkCpp-CppEmitterSingleFile-EmitsNestedEnumSection
+            title: CppEmitterSingleFile shall emit each public nested enum as a sub-entry of its class showing its summary and values.
+            justification: |
+              The single-file reference must cover the same declarations as the gradual-disclosure tree,
+              including the enums a class declares.
+            tests:
+              - CppEmitterSingleFile_Emit_NestedEnum_ContainsEnumSubEntry

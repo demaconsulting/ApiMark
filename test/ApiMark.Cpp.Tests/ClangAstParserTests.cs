@@ -643,6 +643,50 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a constraint spelled through a function-like macro whose arguments contain
+    ///     <c>)</c> inside a string literal, a character literal, a raw string, and a comment keeps the
+    ///     whole macro invocation as written.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptMacroWithParenthesisInLiterals_KeepsWholeInvocation()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: each macro argument list holds a ')' that must not close it
+        var dir = Path.Join(Path.GetTempPath(), $"apimark-concept-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var header = Path.Join(dir, "literals.h");
+            var text = "#pragma once\n#define SAME_SIZE(T, S) (sizeof(T) == sizeof(S))\nnamespace literals {\n" +
+                       "template <class T>\nconcept TwoBytes = SAME_SIZE(T, \")\");\n" +
+                       "template <class T>\nconcept OneByte = SAME_SIZE(T, /* ) */ ')');\n" +
+                       "template <class T>\nconcept RawTwo = SAME_SIZE(T, R\"x()\")x\");\n" +
+                       "template <class T>\nconcept Thousand = SAME_SIZE(T, char[1'000]);\n}\n";
+            File.WriteAllText(header, text);
+            var options = new CppGeneratorOptions { LibraryName = "Literals", PublicIncludeRoots = [dir], CppStandard = "c++20" };
+
+            // Act
+            var result = ClangAstParser.Parse([header], options);
+
+            // Assert
+            var concepts = result.Namespaces.Single(ns => ns.QualifiedName == "literals").Concepts;
+            Assert.Equal("SAME_SIZE(T, \")\")", concepts.Single(c => c.Name == "TwoBytes").ConstraintExpression);
+            Assert.Equal("SAME_SIZE(T, /* ) */ ')')", concepts.Single(c => c.Name == "OneByte").ConstraintExpression);
+            Assert.Equal("SAME_SIZE(T, R\"x()\")x\")", concepts.Single(c => c.Name == "RawTwo").ConstraintExpression);
+            Assert.Equal("SAME_SIZE(T, char[1'000])", concepts.Single(c => c.Name == "Thousand").ConstraintExpression);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>
     ///     Validates that union members declared before any access specifier are public, like
     ///     struct members, while a member after <c>private:</c> stays private.
     /// </summary>
@@ -1654,5 +1698,551 @@ public partial class ClangAstParserTests
         Assert.Equal("The handle of a widget, declared by a macro.", fixturesNs.TypeAliases.Single(a => a.Name == "WidgetHandle").Doc?.Summary);
         Assert.Null(fixturesNs.TypeAliases.Single(a => a.Name == "UndocumentedHandle").Doc);
     }
-}
 
+    /// <summary>Parses one header under <c>include/fixtures/</c> and returns its <c>fixtures</c> namespace.</summary>
+    /// <param name="headerFileName">The header file name.</param>
+    /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
+    private static CppNamespaceDecl ParseFixtureHeader(string headerFileName)
+    {
+        var header = Path.Join(FixturePaths.GetFixtureNamespaceDir(), headerFileName);
+        var result = ClangAstParser.Parse([header], BuildOptions());
+        Assert.Empty(result.Errors);
+        return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+    }
+
+    /// <summary>
+    ///     Validates that a namespace-scope <c>inline constexpr</c> variable is returned with its type,
+    ///     qualifiers, literal value, and doc comment.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_NamespaceVariable_ReturnsQualifiersAndValue()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        var variable = Assert.Single(fixturesNs.Variables, v => v.Name == "MaxWidgets");
+        Assert.Equal("const int", variable.TypeName);
+        Assert.True(variable.IsConstexpr);
+        Assert.True(variable.IsInline);
+        Assert.Null(variable.StorageClass);
+        Assert.Equal("16", variable.Value);
+        Assert.Equal("The largest number of widgets a panel can hold.", variable.Doc?.Summary);
+    }
+
+    /// <summary>Validates that an <c>extern</c> variable is returned with its storage class and no value.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ExternVariable_ReturnsStorageClass()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        var variable = Assert.Single(fixturesNs.Variables, v => v.Name == "WidgetCounter");
+        Assert.Equal("extern", variable.StorageClass);
+        Assert.False(variable.IsConstexpr);
+        Assert.Null(variable.Value);
+    }
+
+    /// <summary>
+    ///     Validates that the value of a constexpr variable is not shown when its initializer is
+    ///     computed or when its literal is longer than 64 characters.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ComputedAndLongLiteralVariables_HaveNullValue()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        Assert.Null(fixturesNs.Variables.Single(v => v.Name == "ComputedWidgets").Value);
+        Assert.Null(fixturesNs.Variables.Single(v => v.Name == "LongBanner").Value);
+        Assert.Equal("\"widget\"", fixturesNs.Variables.Single(v => v.Name == "DefaultWidgetName").Value);
+    }
+
+    /// <summary>
+    ///     Validates that a constexpr field keeps a literal value longer than 64 characters, because the
+    ///     length limit applies to namespace-scope variables only.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_FixtureHeaders_ConstexprLongStringField_KeepsFullValue()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        var field = Assert.Single(fixturesNs.Classes.Single(c => c.Name == "VarHost").Fields, f => f.Name == "LongFieldBanner");
+        Assert.Equal("\"This field banner text is deliberately longer than sixty-four characters.\"", field.Value);
+    }
+
+    /// <summary>Validates that a variable template is returned with its template parameters and doc comment.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_VariableTemplate_ReturnsTemplateParameters()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        var variable = Assert.Single(fixturesNs.Variables, v => v.Name == "Pi");
+        Assert.Equal("T", Assert.Single(variable.TemplateParams).Name);
+        Assert.Equal("The value of pi in the requested type.", variable.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that the out-of-line definition of a static data member is not returned as a
+    ///     namespace variable, while the member stays a field of its class.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_OutOfLineStaticMemberDefinition_IsNotVariable()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        Assert.DoesNotContain(fixturesNs.Variables, v => v.Name == "count");
+        Assert.Contains(fixturesNs.Classes.Single(c => c.Name == "VarHost").Fields, f => f.Name == "count");
+    }
+
+    /// <summary>Validates that a <c>[[deprecated]]</c> variable is returned marked deprecated.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_DeprecatedVariable_IsMarkedDeprecated()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        Assert.True(fixturesNs.Variables.Single(v => v.Name == "OldMaxWidgets").IsDeprecated);
+        Assert.False(fixturesNs.Variables.Single(v => v.Name == "MaxWidgets").IsDeprecated);
+    }
+
+    /// <summary>Validates that a <c>typedef</c> is returned as a type alias with its underlying type and doc comment.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_Typedef_ReturnsTypeAlias()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("TypeAliasFixtures.h");
+
+        // Assert
+        var alias = Assert.Single(fixturesNs.TypeAliases, a => a.Name == "callback_t");
+        Assert.Equal("void (*)(int)", alias.UnderlyingTypeName);
+        Assert.Empty(alias.TemplateParams);
+        Assert.Equal("A callback that receives an event code.", alias.Doc?.Summary);
+    }
+
+    /// <summary>Validates that an alias template is returned with its template parameters and doc comment.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_AliasTemplate_ReturnsTemplateParameters()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("TypeAliasFixtures.h");
+
+        // Assert
+        var alias = Assert.Single(fixturesNs.TypeAliases, a => a.Name == "vec_t");
+        Assert.Equal("std::vector<T>", alias.UnderlyingTypeName);
+        Assert.Equal("T", Assert.Single(alias.TemplateParams).Name);
+        Assert.Equal("A growable list of items of one type.", alias.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that the implicit builtin typedefs clang declares in every translation unit
+    ///     (such as <c>__int128_t</c> and <c>__builtin_va_list</c>) are never returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TypedefFixture_OmitsImplicitBuiltinTypedefs()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        var header = Path.Join(FixturePaths.GetFixtureNamespaceDir(), "TypeAliasFixtures.h");
+
+        // Act
+        var result = ClangAstParser.Parse([header], BuildOptions());
+
+        // Assert
+        var aliasNames = result.Namespaces.SelectMany(ns => ns.TypeAliases).Select(a => a.Name).ToList();
+        Assert.Contains("callback_t", aliasNames);
+        Assert.DoesNotContain(aliasNames, name => name.StartsWith("__", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a function declared in a global <c>extern "C"</c> block is returned in the
+    ///     global namespace with its doc comment.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ExternCBlock_FunctionBelongsToGlobalNamespace()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        var header = Path.Join(FixturePaths.GetFixtureNamespaceDir(), "ExternCFixtures.h");
+
+        // Act
+        var result = ClangAstParser.Parse([header], BuildOptions());
+
+        // Assert
+        Assert.Empty(result.Errors);
+        var globalNs = Assert.Single(result.Namespaces, ns => ns.QualifiedName.Length == 0);
+        var function = Assert.Single(globalNs.FreeFunctions, f => f.Name == "device_init");
+        Assert.Equal("Initializes the device.", function.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that declarations in an <c>extern "C"</c> block inside a namespace, in an
+    ///     <c>extern "C++"</c> block nested in it, and in a brace-less linkage specification belong to
+    ///     the enclosing namespace.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_NestedLinkageBlocks_MembersBelongToEnclosingNamespace()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("ExternCFixtures.h");
+
+        // Assert
+        Assert.Contains(fixturesNs.Classes, c => c.Name == "CLinkageRecord");
+        Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "cpp_inside");
+        Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "c_single");
+    }
+
+    /// <summary>Parses <c>ClassScopeFixtures.h</c> and returns its <c>ScopedValue</c> struct.</summary>
+    /// <returns>The parsed <c>ScopedValue</c> class.</returns>
+    private static CppClass ParseScopedValue() =>
+        ParseFixtureHeader("ClassScopeFixtures.h").Classes.Single(c => c.Name == "ScopedValue");
+
+    /// <summary>Validates that a public nested enum is returned with its values, while a protected one is not.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_NestedEnum_ReturnsPublicEnumOnly()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var taggedValue = ParseScopedValue();
+
+        // Assert
+        var kind = Assert.Single(taggedValue.Enums);
+        Assert.Equal("Kind", kind.Name);
+        Assert.Equal(["Integer", "Double"], kind.Values.Select(v => v.Name));
+        Assert.Equal("The kinds of value.", kind.Doc?.Summary);
+    }
+
+    /// <summary>Validates that public class-scope <c>typedef</c> and <c>using</c> aliases are returned, and a protected one is not.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ClassScopeTypedef_ReturnsPublicAliases()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var taggedValue = ParseScopedValue();
+
+        // Assert
+        var intType = Assert.Single(taggedValue.TypeAliases, a => a.Name == "int_type");
+        Assert.Equal("int", intType.UnderlyingTypeName);
+        Assert.Contains(taggedValue.TypeAliases, a => a.Name == "size_type");
+        Assert.DoesNotContain(taggedValue.TypeAliases, a => a.Name == "protected_type");
+    }
+
+    /// <summary>
+    ///     Validates that the members of an anonymous union are fields of the enclosing class with
+    ///     their doc comments, that the members of a private anonymous struct are private fields, and
+    ///     that a named field of an unnamed struct type stays one field.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_AnonymousMembers_FlattenedIntoEnclosingClass()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var taggedValue = ParseScopedValue();
+
+        // Assert
+        var i = Assert.Single(taggedValue.Fields, f => f.Name == "i");
+        Assert.Equal(CppAccessibility.Public, i.Accessibility);
+        Assert.Equal("The integer value.", i.Doc?.Summary);
+        Assert.Equal(CppAccessibility.Public, taggedValue.Fields.Single(f => f.Name == "d").Accessibility);
+        Assert.Equal(CppAccessibility.Private, taggedValue.Fields.Single(f => f.Name == "hidden").Accessibility);
+        Assert.Contains(taggedValue.Fields, f => f.Name == "named");
+        Assert.DoesNotContain(taggedValue.Fields, f => f.Name == "x");
+        Assert.DoesNotContain(taggedValue.Fields, f => string.IsNullOrEmpty(f.Name));
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial class template specializations are returned next to the
+    ///     primary template, named with their template arguments as written, and that an explicit
+    ///     instantiation is not returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ClassTemplateSpecializations_ReturnsExplicitAndPartialOnly()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("SpecializationFixtures.h");
+
+        // Assert
+        var primary = Assert.Single(fixturesNs.Classes, c => c.Name == "traits");
+        Assert.False(primary.IsSpecialization);
+        var explicitSpecialization = Assert.Single(fixturesNs.Classes, c => c.Name == "traits<int>");
+        Assert.True(explicitSpecialization.IsSpecialization);
+        Assert.Empty(explicitSpecialization.TemplateParams);
+        Assert.Equal("Describes int.", explicitSpecialization.Doc?.Summary);
+        var partial = Assert.Single(fixturesNs.Classes, c => c.Name == "traits<T *>");
+        Assert.Equal("T", Assert.Single(partial.TemplateParams).Name);
+        Assert.Contains(fixturesNs.Classes, c => c.Name == "traits<traits<int>>");
+        Assert.DoesNotContain(fixturesNs.Classes, c => c.Name == "traits<long>");
+    }
+
+    /// <summary>
+    ///     Validates that using-declarations bring the named base methods and field into the derived
+    ///     class with the using-declaration's access, and that the methods take the using-declaration's
+    ///     comment while the field keeps its own.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_UsingDeclarations_AddBaseMembersWithUsingAccess()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("SpecializationFixtures.h").Classes.Single(c => c.Name == "UsingDerived");
+
+        // Assert
+        var runs = derived.Members.Where(m => m.Name == "run").ToList();
+        Assert.Equal(2, runs.Count);
+        Assert.All(runs, m => Assert.Equal(CppAccessibility.Public, m.Accessibility));
+        Assert.All(runs, m => Assert.Equal("Runs, exposed from the base class.", m.Doc?.Summary));
+        Assert.Contains(runs, m => m.Parameters.Count == 1 && m.Parameters[0].Name == "count");
+        var value = Assert.Single(derived.Fields, f => f.Name == "value");
+        Assert.Equal(CppAccessibility.Public, value.Accessibility);
+        Assert.Equal("The stored value.", value.Doc?.Summary);
+    }
+
+    /// <summary>Parses <c>include-cpp20/fixtures/TemplateParamFixtures.h</c> with <c>c++20</c> and returns its <c>fixtures</c> namespace.</summary>
+    /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
+    private static CppNamespaceDecl ParseTemplateParamFixture()
+    {
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Fixtures20",
+            PublicIncludeRoots = [FixturePaths.GetCpp20FixtureIncludeDir()],
+            CppStandard = "c++20",
+        };
+        var header = Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), "TemplateParamFixtures.h");
+        var result = ClangAstParser.Parse([header], options);
+        Assert.Empty(result.Errors);
+        return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+    }
+
+    /// <summary>
+    ///     Validates that class template parameters are recorded as written (class or typename,
+    ///     constraint, non-type type, template template, default, and pack) with their <c>@tparam</c> docs.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TemplateParameters_RecordedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var buffer = ParseTemplateParamFixture().Classes.Single(c => c.Name == "Buffer");
+
+        // Assert
+        Assert.Equal(
+            ["class T", "unsigned long N = 4", "Integral I = int", "template <typename> class C = Box", "typename... Ts"],
+            buffer.TemplateParams.Select(p => p.Declaration));
+        Assert.Equal(["T", "N", "I", "C", "Ts"], buffer.TemplateParams.Select(p => p.Name));
+        Assert.True(buffer.TemplateParams[4].IsPack);
+        Assert.False(buffer.TemplateParams[0].IsPack);
+        Assert.Equal(["T", "N"], buffer.Doc!.TemplateParams.Select(p => p.Name));
+        Assert.Equal("The capacity.", buffer.Doc.TemplateParams[1].Description);
+    }
+
+    /// <summary>Validates that a function template records its template parameters and <c>@tparam</c> doc.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_FunctionTemplate_RecordsTemplateParametersAndDocs()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var larger = ParseTemplateParamFixture().FreeFunctions.Single(f => f.Name == "larger");
+
+        // Assert
+        Assert.Equal("typename T", Assert.Single(larger.TemplateParams).Declaration);
+        Assert.Equal("The value type.", Assert.Single(larger.Doc!.TemplateParams).Description);
+    }
+
+    /// <summary>Validates that unnamed template parameters are kept with an empty name and their declaration.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_UnnamedTemplateParameters_AreKept()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var tag = ParseTemplateParamFixture().Classes.Single(c => c.Name == "UnnamedTag");
+
+        // Assert
+        Assert.Equal(["typename", "int = 0"], tag.TemplateParams.Select(p => p.Declaration));
+        Assert.All(tag.TemplateParams, p => Assert.Empty(p.Name));
+    }
+
+    /// <summary>
+    ///     Validates that the fixed-name guard a test-method-initialize macro declares next to the user's
+    ///     method is omitted, while the user's method is returned with the comment above the macro use.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var testClass = ParseMacroFixture().Classes.Single(c => c.Name == "MacroTestClass");
+
+        // Assert
+        Assert.DoesNotContain(testClass.Members, m => m.Name.Contains("_ONLY_ONE_", StringComparison.Ordinal));
+        var setup = Assert.Single(testClass.Members, m => m.Name == "Setup");
+        Assert.Equal("Prepares each test.", setup.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that the namespace-scope guard a test-module-initialize macro declares is omitted
+    ///     while the user's function is returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroFrameworkGuardFunction_IsOmitted()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert
+        Assert.DoesNotContain(fixturesNs.FreeFunctions, f => f.Name.Contains("_ONLY_ONE_", StringComparison.Ordinal));
+        Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "ModuleSetup");
+    }
+
+    /// <summary>
+    ///     Validates that macro-produced members a user chooses are kept: a name from a macro argument,
+    ///     a pasted name, and a fixed name from a macro whose use declares no argument-named member.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var testClass = ParseMacroFixture().Classes.Single(c => c.Name == "MacroTestClass");
+
+        // Assert
+        Assert.Contains(testClass.Members, m => m.Name == "width");
+        Assert.Contains(testClass.Members, m => m.Name == "set_width");
+        Assert.Contains(testClass.Members, m => m.Name == "TestCount");
+    }
+}

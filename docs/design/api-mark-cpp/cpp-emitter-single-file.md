@@ -57,8 +57,9 @@ single `api.md` file.
   namespace heading (`nsDecls.DisplayName`) and an optional namespace summary
   paragraph, then calls `WriteSingleFileClassSection`,
   `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`,
-  `WriteSingleFileTypeAliasSection`, and `WriteSingleFileConceptSection` (concepts
-  sorted by name, after the type aliases).
+  `WriteSingleFileTypeAliasSection`, `WriteSingleFileConceptSection` (concepts
+  sorted by name, after the type aliases), and `WriteSingleFileVariableSection`
+  (variables sorted by name, after the concepts).
 
 **WriteSingleFileClassSection** (private): Emits an H{depth+2} section for a
 class.
@@ -67,11 +68,15 @@ class.
   signature block (when a source location is available), summary, details, note,
   example, a compact member bullet list, H{depth+3} sections for each visible
   member via `WriteSingleFileMemberSection`, H{depth+3} sub-entries for each
-  class-scoped type alias, and peer H{depth+2} sections for nested classes.
+  class-scoped type alias (with the Template Parameters table of an alias template) and (through
+  `WriteSingleFileClassEnums`, with summary and values table)
+  each public nested enum, and peer H{depth+2} sections for nested classes.
 
 **WriteSingleFileFreeFunctionSection** (private static): Emits an H{depth+2}
 section for a free function, including parameter types in the heading,
-a fenced-code signature block, summary, details, and a parameters table.
+a fenced-code signature block (template header first for a function template), summary, details,
+the template parameter table, and a parameters table. Class, alias, variable, and concept sections
+also write the template parameter table (`CppEmitter.WriteTemplateParametersSection` with no heading).
 
 **WriteSingleFileEnumSection** (private static): Emits an H{depth+2} section for
 a C++ enum, including summary and an enum values table.
@@ -79,11 +84,10 @@ a C++ enum, including summary and an enum values table.
 **WriteSingleFileTypeAliasSection** (private static): Emits an H{depth+2} section
 for a namespace-level C++ type alias.
 
-- *Algorithm*: Writes the alias name as an H{depth+2} heading, a fenced `cpp`
-  code block containing the qualified-name comment and `using {name} = {underlying};`
-  declaration, and a summary paragraph (or the no-description placeholder when no
-  doc comment is present). Mirrors the content produced by `WriteTypeAliasPage` in
-  gradual-disclosure mode.
+- *Algorithm*: Writes the alias name as an H{depth+2} heading, a fenced `cpp` code block containing the qualified-name
+  comment and the `CppEmitter.BuildTypeAliasDeclaration` declaration (template header first for an alias template), and
+  a summary paragraph (or the no-description placeholder when no doc comment is present). Mirrors the content produced
+  by `WriteTypeAliasPage` in gradual-disclosure mode.
 
 **WriteSingleFileConceptSection** (private static): Emits an H{depth+2} section
 for a namespace-level C++20 concept.
@@ -93,6 +97,12 @@ for a namespace-level C++20 concept.
   (template header and constraint), a summary paragraph (or the no-description
   placeholder), and the extended details when present. Mirrors the content of the
   gradual-disclosure concept page.
+
+**WriteSingleFileVariableSection** (private static): Emits an H{depth+2} section
+for a namespace-scope variable or variable template: the name heading, a fenced `cpp`
+block with the qualified-name comment and `CppEmitter.BuildVariableDeclaration`, the
+summary paragraph (or the no-description placeholder), and the extended details when
+present. Mirrors the gradual-disclosure variable page.
 
 **WriteSingleFileMemberSection** (private static): Emits an H{depth+3} section
 for a single class member (constructor, method, or field), including a fenced-code

@@ -38,7 +38,7 @@ spells one class name through its own `#define`, with hand-written special membe
   spelling, on a case-sensitive file system.
 - A `constexpr` field's single simple-literal initializer (string, integer, floating-point,
   boolean, or character, including a leading unary `+`/`-` directly over a literal, e.g.
-  `-5`) is extracted into `CppField.Value` as a display string; a computed expression (e.g.
+  `-5`) is extracted into `CppField.Value` as a display string at any length; a computed expression (e.g.
   `2 * 21`) or a nested unary chain (e.g. `- -5`) leaves `CppField.Value` as `null`.
 - A clang invocation that never exits is killed (along with its process tree) and reported as
   an `InvalidOperationException` carrying diagnostic detail (OS, PID, elapsed time, command
@@ -70,6 +70,29 @@ spells one class name through its own `#define`, with hand-written special membe
   comment of its own takes the `///` or `/** */` comment immediately above the macro use, with Doxygen
   commands interpreted; a comment separated from the macro use by a blank line is not used. Enum values
   and concepts do not take it.
+- Every owned namespace-scope variable and variable template is returned with its type, `constexpr`,
+  `inline`, and storage-class qualifiers, template parameters, deprecation, and doc comment; a
+  `constexpr` variable keeps its simple literal value, which is left `null` for a computed initializer
+  or a literal longer than 64 characters (constexpr fields have no length limit). The out-of-line
+  definition of a static data member is not returned as a variable.
+- A `typedef` is returned as a type alias with its underlying type, an alias template with its template
+  parameters, and the implicit builtin typedefs clang declares are never returned.
+- Declarations inside `extern "C"` and `extern "C++"` blocks (nested or brace-less) are returned in the
+  enclosing namespace.
+- A public nested enum and public class-scope `typedef` are returned with the class, and protected ones are not;
+  the members of an anonymous union or struct are fields of the enclosing class with the access at the anonymous
+  member, and a named field of an unnamed struct type stays one field.
+- Explicit and partial specializations of a namespace-scope class template are returned as specializations named
+  with their template arguments as written (a partial one with its own parameters), and an explicit instantiation
+  is not returned.
+- A using-declaration in a class adds the named base methods and field with the using-declaration's access; the
+  methods take the using-declaration's comment and the field keeps its own.
+- Template parameters are returned with their declarations as written (`class T`, `unsigned long N = 4`,
+  `Integral I = int`, `template <typename> class C = Box`, `typename... Ts`), a pack flag, and `@tparam`
+  descriptions; function templates keep their parameters, and unnamed parameters are kept with an empty name.
+- A declaration whose name is fixed by an undocumented header's macro is omitted when the same macro use declares
+  something named by an argument (the test-method-initialize and module-initialize guards); argument names,
+  pasted names, and fixed names of macros that name nothing by an argument are kept.
 
 ### Test Scenarios
 
@@ -140,6 +163,11 @@ whose initializer is a leading unary minus directly over a simple integer litera
 user wrote directly, not a computed expression. Tested by
 `ClangAstParser_Parse_FixtureHeaders_ConstexprNegativeIntField_HasNumericValue`.
 
+**Constexpr long string field keeps full value**: Verifies that the `constexpr` field
+`VarHost::LongFieldBanner`, whose string literal is longer than 64 characters, keeps its full
+quoted value, confirming the length limit for namespace-scope variables does not apply to fields.
+Tested by `ClangAstParser_Parse_FixtureHeaders_ConstexprLongStringField_KeepsFullValue`.
+
 **Constexpr bool field has boolean value**: Verifies that a `constexpr` field whose
 initializer is a boolean literal is parsed with its lowercase `true`/`false` display value.
 Tested by `ClangAstParser_Parse_FixtureHeaders_ConstexprBoolField_HasBooleanValue`.
@@ -209,6 +237,11 @@ line breaks and simple constraints are exact. Tested by
 **Macro invocation kept in a constraint**: Verifies that a constraint spelled through a function-like macro
 is recorded as `FIXTURES_IS_SMALL(T)`, not only the macro name clang reports. Tested by
 `ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint`.
+
+**Parentheses inside macro-argument literals**: Verifies, with a temporary header, that macro constraints whose
+arguments hold `)` in a string literal (`")"`), in a comment beside a character literal (`/* ) */ ')'`), and in
+a raw string (`R"x()")x"`), as well as a digit separator (`char[1'000]`), are each kept whole. Tested by
+`ClangAstParser_Parse_ConceptMacroWithParenthesisInLiterals_KeepsWholeInvocation`.
 
 **Concept doc comment attached**: Verifies that a documented concept carries its `@brief` summary and an
 uncommented concept has none. Tested by `ClangAstParser_Parse_ConceptFixture_AttachesDocComment`.
@@ -298,6 +331,92 @@ without a comment produces an undocumented declaration: the data member `MacroCo
 **Known integration-only gap**: Non-zero exit and malformed JSON paths are not isolated by the
 current implementation without adding a process seam, so those behaviors remain covered only by
 real-process integration when reproducible in environment-specific failure cases.
+
+**Namespace variable qualifiers and value**: Verifies that `MaxWidgets` in `VariableFixtures.h` is
+returned with type `const int`, `constexpr` and `inline` set, no storage class, value `16`, and its
+summary. Tested by `ClangAstParser_Parse_NamespaceVariable_ReturnsQualifiersAndValue`.
+
+**Extern variable**: Verifies that `WidgetCounter` is returned with storage class `extern` and no value.
+Tested by `ClangAstParser_Parse_ExternVariable_ReturnsStorageClass`.
+
+**Computed and long literal values omitted**: Verifies that the computed `ComputedWidgets` and the
+`LongBanner` literal (longer than 64 characters) have no value while `DefaultWidgetName` keeps `"widget"`. Tested by
+`ClangAstParser_Parse_ComputedAndLongLiteralVariables_HaveNullValue`.
+
+**Variable template parameters**: Verifies that the variable template `Pi` is returned with its
+parameter `T` and its summary. Tested by `ClangAstParser_Parse_VariableTemplate_ReturnsTemplateParameters`.
+
+**Out-of-line static member definition**: Verifies that `inline int VarHost::count = 0;` is not
+returned as a variable while `count` stays a field of `VarHost`. Tested by
+`ClangAstParser_Parse_OutOfLineStaticMemberDefinition_IsNotVariable`.
+
+**Deprecated variable**: Verifies that `[[deprecated]]` `OldMaxWidgets` is marked deprecated. Tested by
+`ClangAstParser_Parse_DeprecatedVariable_IsMarkedDeprecated`.
+
+**Typedef returned as a type alias**: Verifies that `typedef void (*callback_t)(int);` in
+`TypeAliasFixtures.h` is returned with underlying type `void (*)(int)`, no template parameters, and its
+summary. Tested by `ClangAstParser_Parse_Typedef_ReturnsTypeAlias`.
+
+**Alias template parameters**: Verifies that `vec_t` is returned with underlying type `std::vector<T>`,
+template parameter `T`, and its summary. Tested by `ClangAstParser_Parse_AliasTemplate_ReturnsTemplateParameters`.
+
+**Implicit builtin typedefs omitted**: Verifies that no returned alias in any namespace has a name that
+starts with `__` (such as `__int128_t`), while `callback_t` is returned. Tested by
+`ClangAstParser_Parse_TypedefFixture_OmitsImplicitBuiltinTypedefs`.
+
+**Global extern "C" block**: Verifies that `device_init`, declared in the guarded `extern "C" {`
+block of `ExternCFixtures.h`, is returned in the global namespace with its summary. Tested by
+`ClangAstParser_Parse_ExternCBlock_FunctionBelongsToGlobalNamespace`.
+
+**Nested and brace-less linkage specifications**: Verifies that `CLinkageRecord` (in an `extern "C"` block
+inside `fixtures`), `cpp_inside` (in an `extern "C++"` block nested in it), and `c_single` (a brace-less
+`extern "C"` declaration) belong to `fixtures`. Tested by
+`ClangAstParser_Parse_NestedLinkageBlocks_MembersBelongToEnclosingNamespace`.
+
+**Public nested enum**: Verifies that `ScopedValue` in `ClassScopeFixtures.h` has the nested enum `Kind` with
+the values `Integer` and `Double` and its summary, and not the protected `Hidden`. Tested by
+`ClangAstParser_Parse_NestedEnum_ReturnsPublicEnumOnly`.
+
+**Class-scope typedef**: Verifies that the public `typedef int int_type;` is returned as an alias with
+underlying type `int`, next to the `using` alias `size_type`, and the protected `protected_type` is not.
+Tested by `ClangAstParser_Parse_ClassScopeTypedef_ReturnsPublicAliases`.
+
+**Anonymous members flattened**: Verifies that `i` and `d` of the anonymous union are public fields of
+`ScopedValue` (with the doc comment of `i`), that `hidden` of the private anonymous struct is a private
+field, and that `struct { int x; } named;` yields the single field `named` and no field `x`. Tested by
+`ClangAstParser_Parse_AnonymousMembers_FlattenedIntoEnclosingClass`.
+
+**Class template specializations**: Verifies that `SpecializationFixtures.h` yields the primary `traits`,
+the explicit specialization `traits<int>` (no parameters, its own summary), the partial specialization
+`traits<T *>` (parameter `T`), and `traits<traits<int>>` (nested `>>`), but not the explicit instantiation
+`traits<long>`. Tested by `ClangAstParser_Parse_ClassTemplateSpecializations_ReturnsExplicitAndPartialOnly`.
+
+**Using-declarations add base members**: Verifies that `UsingDerived`, a private `UsingBase` subclass, has two
+public `run` overloads documented by the using-declaration's comment (one keeping its `count` parameter) and a
+public field `value` with its own comment. Tested by
+`ClangAstParser_Parse_UsingDeclarations_AddBaseMembersWithUsingAccess`.
+
+**Template parameters recorded as written**: Verifies that `Buffer` in
+`include-cpp20/fixtures/TemplateParamFixtures.h` has the declarations `class T`, `unsigned long N = 4`,
+`Integral I = int`, `template <typename> class C = Box`, and `typename... Ts` (the last a pack) and the
+`@tparam` entries `T` and `N`. Tested by `ClangAstParser_Parse_TemplateParameters_RecordedAsWritten`.
+
+**Function template parameters and docs**: Verifies that `larger` has the parameter `typename T` and the
+`@tparam` text `The value type.`. Tested by `ClangAstParser_Parse_FunctionTemplate_RecordsTemplateParametersAndDocs`.
+
+**Unnamed template parameters kept**: Verifies that `UnnamedTag` has the unnamed parameters `typename` and
+`int = 0`. Tested by `ClangAstParser_Parse_UnnamedTemplateParameters_AreKept`.
+
+**Framework guard method omitted**: Verifies that `MacroTestClass` has no `*_ONLY_ONE_*` member while
+`Setup`, declared by the same test-method-initialize macro use, is returned with the comment above
+the macro use. Tested by `ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted`.
+
+**Framework guard function omitted**: Verifies that the namespace has no `*_ONLY_ONE_*` function while
+`ModuleSetup` is returned. Tested by `ClangAstParser_Parse_MacroFrameworkGuardFunction_IsOmitted`.
+
+**User-chosen macro names kept**: Verifies that the argument-named getter `width`, the pasted setter
+`set_width`, and the fixed-name `TestCount` of a macro without arguments are returned. Tested by
+`ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept`.
 
 ### ClangDiscovery
 

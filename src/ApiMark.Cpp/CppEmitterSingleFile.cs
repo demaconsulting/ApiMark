@@ -143,6 +143,12 @@ internal sealed class CppEmitterSingleFile
             {
                 WriteSingleFileConceptSection(writer, depth, nsDisplay, concept);
             }
+
+            // Emit each namespace-scope variable as an H{depth+2} section
+            foreach (var variable in nsDecls.Variables.OrderBy(v => v.Name, StringComparer.Ordinal))
+            {
+                WriteSingleFileVariableSection(writer, depth, nsDisplay, variable);
+            }
         }
     }
 
@@ -173,8 +179,10 @@ internal sealed class CppEmitterSingleFile
 
         WriteSingleFileClassSignature(writer, nsDisplay, cls);
         WriteSingleFileClassDocBlock(writer, cls);
+        CppEmitter.WriteTemplateParametersSection(writer, 0, cls.TemplateParams, cls.Doc);
         WriteSingleFileClassMembers(writer, depth, nsDisplay, cls);
         WriteSingleFileClassTypeAliases(writer, depth, nsDisplay, cls);
+        WriteSingleFileClassEnums(writer, depth, cls);
 
         // Emit nested classes as peer H{depth+2} sections with a parent-context note
         foreach (var nested in cls.NestedClasses.OrderBy(n => n.Name, StringComparer.Ordinal))
@@ -286,7 +294,8 @@ internal sealed class CppEmitterSingleFile
     }
 
     /// <summary>
-    ///     Emits class-scoped type aliases as H{depth+3} sub-entries below the member sections.
+    ///     Emits class-scoped type aliases as H{depth+3} sub-entries below the member sections, with
+    ///     the Template Parameters table of an alias template.
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
     /// <param name="depth">Heading depth offset from the library-level heading.</param>
@@ -299,10 +308,33 @@ internal sealed class CppEmitterSingleFile
         {
             writer.WriteHeading(depth + 3, alias.Name);
             var aliasQualifiedName = $"{classScope}::{alias.Name}";
-            var simplifiedUnderlying = CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName);
-            writer.WriteSignature("cpp", $"// {aliasQualifiedName}\nusing {alias.Name} = {simplifiedUnderlying};");
+            writer.WriteSignature("cpp", $"// {aliasQualifiedName}\n{CppEmitter.BuildTypeAliasDeclaration(alias)};");
             var aliasSummary = CppEmitter.GetSummary(alias.Doc);
             writer.WriteParagraph(!string.IsNullOrEmpty(aliasSummary) ? aliasSummary : CppEmitter.NoDescriptionPlaceholder);
+            CppEmitter.WriteTemplateParametersSection(writer, 0, alias.TemplateParams, alias.Doc);
+        }
+    }
+
+    /// <summary>
+    ///     Emits the public nested enums of a class as H{depth+3} sub-entries, each with its summary
+    ///     and values table, below the class-scoped type aliases.
+    /// </summary>
+    /// <param name="writer">Markdown writer to write to.</param>
+    /// <param name="depth">Heading depth offset from the library-level heading.</param>
+    /// <param name="cls">The class whose nested enums to emit.</param>
+    private static void WriteSingleFileClassEnums(IMarkdownWriter writer, int depth, CppClass cls)
+    {
+        foreach (var en in cls.Enums.OrderBy(e => e.Name, StringComparer.Ordinal))
+        {
+            writer.WriteHeading(depth + 3, en.Name);
+            var summary = CppEmitter.GetSummary(en.Doc);
+            writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+            if (en.Values.Count > 0)
+            {
+                writer.WriteTable(
+                    new[] { "Value", CppEmitter.DescriptionColumnHeader },
+                    en.Values.Select(item => new[] { item.Name, CppEmitter.GetSummary(item.Doc) ?? CppEmitter.NoDescriptionPlaceholder }));
+            }
         }
     }
 
@@ -334,6 +366,8 @@ internal sealed class CppEmitterSingleFile
         {
             writer.WriteParagraph(details);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, 0, fn.TemplateParams, fn.Doc);
 
         // Parameters table (if any)
         if (fn.Parameters.Count > 0)
@@ -390,12 +424,12 @@ internal sealed class CppEmitterSingleFile
 
         // using declaration as a fenced code block — mirrors the gradual-disclosure alias page
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? alias.Name : $"{nsDisplay}::{alias.Name}";
-        var simplifiedUnderlying = CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName);
-        writer.WriteSignature("cpp", $"// {qualifiedName}\nusing {alias.Name} = {simplifiedUnderlying};");
+        writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildTypeAliasDeclaration(alias)};");
 
         // Emit summary from doc comment or placeholder
         var summary = CppEmitter.GetSummary(alias.Doc);
         writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+        CppEmitter.WriteTemplateParametersSection(writer, 0, alias.TemplateParams, alias.Doc);
     }
 
     /// <summary>
@@ -432,6 +466,43 @@ internal sealed class CppEmitterSingleFile
         {
             writer.WriteParagraph(details);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, 0, concept.TemplateParams, concept.Doc);
+    }
+
+    /// <summary>
+    ///     Emits an H{depth+2} section for a single namespace-scope variable or variable template.
+    /// </summary>
+    /// <remarks>
+    ///     Mirrors the content of the gradual-disclosure variable page: a heading, a fenced <c>cpp</c>
+    ///     block with the qualified name and the declaration, the summary paragraph (or the
+    ///     no-description placeholder), and any extended details.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to write to.</param>
+    /// <param name="depth">Heading depth offset from the library-level heading.</param>
+    /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
+    /// <param name="variable">The variable to emit.</param>
+    private static void WriteSingleFileVariableSection(
+        IMarkdownWriter writer,
+        int depth,
+        string nsDisplay,
+        CppVariable variable)
+    {
+        writer.WriteHeading(depth + 2, variable.Name);
+
+        var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? variable.Name : $"{nsDisplay}::{variable.Name}";
+        writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildVariableDeclaration(variable)}");
+
+        var summary = CppEmitter.GetSummary(variable.Doc);
+        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+
+        var details = CppEmitter.GetDetails(variable.Doc);
+        if (!string.IsNullOrEmpty(details))
+        {
+            writer.WriteParagraph(details);
+        }
+
+        CppEmitter.WriteTemplateParametersSection(writer, 0, variable.TemplateParams, variable.Doc);
     }
 
     /// <summary>
@@ -579,7 +650,11 @@ internal sealed class CppEmitterSingleFile
         var qualifiedName = string.IsNullOrEmpty(nsDisplay)
             ? fn.Name
             : $"{nsDisplay}::{fn.Name}";
-        return $"{CppEmitter.SimplifyTypeName(fn.ReturnTypeName)} {qualifiedName}({paramList})";
+        var signature = $"{CppEmitter.SimplifyTypeName(fn.ReturnTypeName)} {qualifiedName}({paramList})";
+
+        // A function template shows its template header on the line before the signature
+        var templateHeader = CppEmitter.BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
+        return templateHeader.Length > 0 ? $"{templateHeader}\n{signature}" : signature;
     }
 
     /// <summary>

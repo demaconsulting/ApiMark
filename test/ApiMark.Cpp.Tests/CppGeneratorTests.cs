@@ -2075,4 +2075,373 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             writer.Operations.OfType<ParagraphOperation>(),
             p => p.Text.Contains("Verifies that a macro-produced method takes its comment.", StringComparison.Ordinal));
     }
+
+    /// <summary>Returns the single signature code block written on a page of <paramref name="factory"/>.</summary>
+    /// <param name="factory">The factory holding the page.</param>
+    /// <param name="page">The page key.</param>
+    /// <returns>The code of the page's signature block.</returns>
+    private static string GetSignature(InMemoryMarkdownWriterFactory factory, string page)
+    {
+        Assert.True(factory.Writers.TryGetValue(page, out var writer), $"Expected page '{page}'");
+        return Assert.Single(writer.Operations.OfType<SignatureOperation>()).Code;
+    }
+
+    /// <summary>Validates that the namespace page lists namespace-scope variables in a Variables table.</summary>
+    [Fact]
+    public void CppGenerator_Generate_NamespacePage_ListsVariables()
+    {
+        // Arrange
+        var writer = _fixture.PublicFactory.Writers["fixtures"];
+
+        // Assert: a Variables heading is followed by a table linking each variable page
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Variables");
+        var cells = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(cells, cell => cell.Contains("[MaxWidgets](fixtures/MaxWidgets.md)", StringComparison.Ordinal));
+        Assert.Contains(cells, cell => cell.Contains("[Pi](fixtures/Pi.md)", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that a variable page shows the declaration with its qualifiers and value, and the summary.</summary>
+    [Fact]
+    public void CppGenerator_Generate_VariablePage_ContainsDeclarationAndSummary()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Act
+        var signature = GetSignature(factory, "fixtures/MaxWidgets");
+
+        // Assert
+        Assert.Contains("// fixtures::MaxWidgets", signature, StringComparison.Ordinal);
+        Assert.Contains("inline constexpr int MaxWidgets = 16;", signature, StringComparison.Ordinal);
+        Assert.Contains(
+            factory.Writers["fixtures/MaxWidgets"].Operations.OfType<ParagraphOperation>(),
+            p => p.Text == "The largest number of widgets a panel can hold.");
+    }
+
+    /// <summary>
+    ///     Validates that variable declarations read as written: a constexpr pointer keeps the const of
+    ///     the characters it points to, an extern variable shows its storage class, and a computed value is not shown.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_VariablePages_ShowDeclarationsAsWritten()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.Contains(
+            "inline constexpr const char *DefaultWidgetName = \"widget\";",
+            GetSignature(factory, "fixtures/DefaultWidgetName"),
+            StringComparison.Ordinal);
+        Assert.Contains("extern int WidgetCounter;", GetSignature(factory, "fixtures/WidgetCounter"), StringComparison.Ordinal);
+        Assert.Contains("constexpr int ComputedWidgets;", GetSignature(factory, "fixtures/ComputedWidgets"), StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that a variable template page shows the template header before the declaration.</summary>
+    [Fact]
+    public void CppGenerator_Generate_VariableTemplatePage_ContainsTemplateHeader()
+    {
+        // Act
+        var signature = GetSignature(_fixture.PublicFactory, "fixtures/Pi");
+
+        // Assert
+        Assert.Contains("template <typename T>\ninline constexpr T Pi;", signature, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a deprecated variable is excluded by default and documented when deprecated
+    ///     declarations are included.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DeprecatedVariable_ExcludedByDefault()
+    {
+        // Assert
+        Assert.False(_fixture.PublicFactory.Writers.ContainsKey("fixtures/OldMaxWidgets"));
+        Assert.True(_fixture.WithDeprecatedFactory.Writers.ContainsKey("fixtures/OldMaxWidgets"));
+    }
+
+    /// <summary>Validates that single-file output contains a section for each namespace-scope variable.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_Variable_AppearsInOutput()
+    {
+        // Arrange
+        var writer = _fixture.PublicSingleFileFactory.Writers["api"];
+
+        // Assert
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "MaxWidgets");
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("// fixtures::MaxWidgets\ninline constexpr int MaxWidgets = 16;", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that a <c>typedef</c> gets an alias page that shows it in <c>using</c> form.</summary>
+    [Fact]
+    public void CppGenerator_Generate_TypedefPage_RendersUsingForm()
+    {
+        // Act
+        var signature = GetSignature(_fixture.PublicFactory, "fixtures/callback_t");
+
+        // Assert
+        Assert.Contains("// fixtures::callback_t", signature, StringComparison.Ordinal);
+        Assert.Contains("using callback_t = void (*)(int)", signature, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that an alias template page shows the template header before the <c>using</c> line.</summary>
+    [Fact]
+    public void CppGenerator_Generate_AliasTemplatePage_ContainsTemplateHeader()
+    {
+        // Act
+        var signature = GetSignature(_fixture.PublicFactory, "fixtures/vec_t");
+
+        // Assert
+        Assert.Contains("template <typename T>\nusing vec_t = std::vector<T>", signature, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that single-file output shows an alias template with its template header.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_AliasTemplate_AppearsWithTemplateHeader()
+    {
+        // Arrange
+        var writer = _fixture.PublicSingleFileFactory.Writers["api"];
+
+        // Assert
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("// fixtures::vec_t\ntemplate <typename T>\nusing vec_t = std::vector<T>;", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a function declared in a global <c>extern "C"</c> block is listed on the
+    ///     global namespace page and gets its own page, and that a record in an <c>extern "C"</c>
+    ///     block inside a namespace gets a type page in that namespace.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.True(factory.Writers.TryGetValue("global", out var globalPage), "Expected the global namespace page");
+        var cells = globalPage.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(cells, cell => cell.Contains("[device_init](global/device_init.md)", StringComparison.Ordinal));
+        Assert.True(factory.Writers.ContainsKey("global/device_init"), "Expected the device_init page");
+        Assert.True(factory.Writers.ContainsKey("fixtures/CLinkageRecord"), "Expected the CLinkageRecord page");
+    }
+
+    /// <summary>
+    ///     Validates that a type page lists public nested enums in an Enums table linking a page in the
+    ///     class folder, and lists class-scope typedefs with the using aliases.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_NestedEnumAndTypedef_ListedOnTypePage()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+        var writer = factory.Writers["fixtures/ScopedValue"];
+
+        // Assert
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Enums");
+        var cells = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains("[Kind](ScopedValue/Kind.md)", cells);
+        Assert.Contains("[int_type](ScopedValue/int_type.md)", cells);
+        Assert.DoesNotContain(cells, cell => cell.Contains("Hidden", StringComparison.Ordinal));
+        Assert.True(factory.Writers.ContainsKey("fixtures/ScopedValue/Kind"), "Expected the nested enum page");
+        Assert.Contains("// fixtures::ScopedValue::Kind", GetSignature(factory, "fixtures/ScopedValue/Kind"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the members of an anonymous union are documented as fields of the enclosing
+    ///     type, and that the members of a private anonymous struct appear only at the All tier.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_AnonymousMembers_DocumentedAsFields()
+    {
+        // Assert
+        Assert.True(_fixture.PublicFactory.Writers.ContainsKey("fixtures/ScopedValue/i"), "Expected the field page for i");
+        Assert.True(_fixture.PublicFactory.Writers.ContainsKey("fixtures/ScopedValue/d"), "Expected the field page for d");
+        Assert.False(_fixture.PublicFactory.Writers.ContainsKey("fixtures/ScopedValue/hidden"));
+        Assert.True(_fixture.AllFactory.Writers.ContainsKey("fixtures/ScopedValue/hidden"), "Expected the private field page at All");
+    }
+
+    /// <summary>Validates that single-file output shows a public nested enum below its class.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_NestedEnum_AppearsInOutput()
+    {
+        // Arrange
+        var writer = _fixture.PublicSingleFileFactory.Writers["api"];
+
+        // Assert
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 4 && h.Text == "Kind");
+        Assert.Contains(writer.Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "Integer"));
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows a class-scoped alias template with its template header
+    ///     and a Template Parameters table, as a namespace-scope alias template has.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_SingleFile_ClassAliasTemplate_ShowsTemplateParameters()
+    {
+        // Arrange
+        var writer = _fixture.PublicSingleFileFactory.Writers["api"];
+
+        // Assert
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("// fixtures::ScopedValue::pair_type\ntemplate <typename T>\nusing pair_type", StringComparison.Ordinal));
+        Assert.Contains(
+            writer.Operations.OfType<TableOperation>(),
+            t => t.Headers[0] == "Template Parameter" && t.Rows.Any(r => r[0] == "T" && r[1] == "The type of both pair elements."));
+    }
+
+    /// <summary>
+    ///     Validates that class template specializations get their own pages named with their template
+    ///     arguments, show their template header, and are listed right after the primary template.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ClassTemplateSpecializations_DocumentedAlongsidePrimary()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: pages and template headers
+        Assert.Contains("template <>", GetSignature(factory, "fixtures/traits{int}"), StringComparison.Ordinal);
+        Assert.Contains("template <typename T>", GetSignature(factory, "fixtures/traits{T_}"), StringComparison.Ordinal);
+        Assert.True(factory.Writers.ContainsKey("fixtures/traits{traits{int}}"), "Expected the nested-argument specialization page");
+        Assert.False(factory.Writers.ContainsKey("fixtures/traits{long}"));
+        Assert.Equal(
+            "traits<int>",
+            factory.Writers["fixtures/traits{int}"].Operations.OfType<HeadingOperation>().First().Text);
+
+        // Assert: the namespace Types table lists the specializations right after the primary
+        var names = factory.Writers["fixtures"].Operations.OfType<TableOperation>().First().Rows
+            .Select(r => r[0])
+            .Where(cell => cell.StartsWith("[traits", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal("[traits](fixtures/traits.md)", names[0]);
+        Assert.Contains("[traits<int>](fixtures/traits{int}.md)", names);
+    }
+
+    /// <summary>Validates that a derived class page lists base members brought in by using-declarations.</summary>
+    [Fact]
+    public void CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.True(factory.Writers.ContainsKey("fixtures/UsingDerived/run"), "Expected the run page on the derived type");
+        Assert.True(factory.Writers.ContainsKey("fixtures/UsingDerived/value"), "Expected the value page on the derived type");
+    }
+
+    /// <summary>
+    ///     Validates that a class template page shows its template header as declared and a Template
+    ///     Parameters table with the <c>@tparam</c> descriptions.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TemplateClassPage_ShowsParametersAsDeclared()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+
+        // Act
+        var signature = GetSignature(factory, "fixtures/Buffer");
+        var writer = factory.Writers["fixtures/Buffer"];
+
+        // Assert
+        Assert.Contains(
+            "template <class T, unsigned long N = 4, Integral I = int, template <typename> class C = Box, typename... Ts>",
+            signature,
+            StringComparison.Ordinal);
+        Assert.Equal("Buffer<T, N, I, C, Ts...>", writer.Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 2 && h.Text == "Template Parameters");
+        var rows = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        Assert.Contains(rows, r => r[0] == "N" && r[1] == "The capacity.");
+        Assert.Contains(rows, r => r[0] == "Ts" && r[1] == "*No description provided.*");
+    }
+
+    /// <summary>Validates that the Stack page shows <c>template &lt;typename T&gt;</c> and its <c>@tparam</c> description.</summary>
+    [Fact]
+    public void CppGenerator_Generate_StackPage_ShowsTemplateParameterDoc()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.Contains("template <typename T>", GetSignature(factory, "fixtures/Stack"), StringComparison.Ordinal);
+        Assert.Contains(
+            factory.Writers["fixtures/Stack"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows),
+            r => r[0] == "T" && r[1] == "The element type.");
+    }
+
+    /// <summary>
+    ///     Validates that function, alias, variable, and concept templates show their template header
+    ///     and a Template Parameters table, and that unnamed parameters keep the header complete.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_OtherTemplatePages_ShowTemplateParameters()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+
+        // Assert: headers
+        Assert.Contains("template <typename T>\nT larger(T a, T b)", GetSignature(factory, "fixtures/larger"), StringComparison.Ordinal);
+        Assert.Contains("template <unsigned long Capacity>\nusing IntBuffer", GetSignature(factory, "fixtures/IntBuffer"), StringComparison.Ordinal);
+        Assert.Contains("template <typename, int = 0>", GetSignature(factory, "fixtures/UnnamedTag"), StringComparison.Ordinal);
+
+        // Assert: Template Parameters rows from @tparam
+        foreach (var (page, name, description) in new[]
+        {
+            ("fixtures/larger", "T", "The value type."),
+            ("fixtures/IntBuffer", "Capacity", "The capacity."),
+            ("fixtures/zero_of", "T", "The type."),
+            ("fixtures/Integral", "T", "The type to check."),
+        })
+        {
+            Assert.Contains(
+                factory.Writers[page].Operations.OfType<TableOperation>().SelectMany(t => t.Rows),
+                r => r[0] == name && r[1] == description);
+        }
+    }
+
+    /// <summary>Validates that single-file output shows a function template header and its template parameter table.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_FunctionTemplate_ShowsTemplateParameters()
+    {
+        // Arrange
+        var writer = _fixture.Cpp20SingleFileFactory.Writers["api"];
+
+        // Assert
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("template <typename T>\nT fixtures::larger(T a, T b)", StringComparison.Ordinal));
+        Assert.Contains(
+            writer.Operations.OfType<TableOperation>(),
+            t => t.Headers[0] == "Template Parameter" && t.Rows.Any(r => r[0] == "T" && r[1] == "The value type."));
+    }
+
+    /// <summary>
+    ///     Validates that no page of the macro fixture output mentions the fixed-name guards a test
+    ///     framework's initialize macros declare, while the user's methods get pages.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MacroFrameworkGuards_DoNotAppear()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert
+        foreach (var (key, writer) in factory.Writers)
+        {
+            Assert.DoesNotContain("_ONLY_ONE_", key, StringComparison.Ordinal);
+            var texts = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r)
+                .Concat(writer.Operations.OfType<SignatureOperation>().Select(s => s.Code))
+                .Concat(writer.Operations.OfType<HeadingOperation>().Select(h => h.Text));
+            Assert.DoesNotContain(texts, text => text.Contains("_ONLY_ONE_", StringComparison.Ordinal));
+        }
+
+        Assert.True(factory.Writers.ContainsKey("fixtures/MacroTestClass/Setup"), "Expected the Setup page");
+        Assert.True(factory.Writers.ContainsKey("fixtures/ModuleSetup"), "Expected the ModuleSetup page");
+    }
 }

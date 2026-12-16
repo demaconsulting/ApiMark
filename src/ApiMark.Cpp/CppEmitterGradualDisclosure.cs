@@ -29,6 +29,7 @@ internal sealed class CppEmitterGradualDisclosure
         ["Enum", "`{Namespace}/{EnumName}.md`"],
         ["Type alias", "`{Namespace}/{AliasName}.md`"],
         ["Concept", "`{Namespace}/{ConceptName}.md`"],
+        ["Variable", "`{Namespace}/{VariableName}.md`"],
         ["Operators (class)", "`{Namespace}/{TypeName}/operators.md`"],
         ["Operators (namespace)", "`{Namespace}/operators.md`"],
     ];
@@ -147,6 +148,12 @@ internal sealed class CppEmitterGradualDisclosure
             {
                 WriteConceptPage(factory, nsRegistryKey, nsDecls.DisplayName, concept);
             }
+
+            // Write one variable page per owned namespace-scope variable or variable template
+            foreach (var variable in nsDecls.Variables)
+            {
+                WriteVariablePage(factory, nsRegistryKey, nsDecls.DisplayName, variable, _cppResolver);
+            }
         }
     }
 
@@ -190,7 +197,7 @@ internal sealed class CppEmitterGradualDisclosure
         var rows = namespaces.Select(kv =>
         {
             var nsDecls = kv.Value;
-            var declarationCount = nsDecls.Classes.Count + nsDecls.Enums.Count + nsDecls.FreeFunctions.Count + nsDecls.TypeAliases.Count + nsDecls.Concepts.Count;
+            var declarationCount = nsDecls.Classes.Count + nsDecls.Enums.Count + nsDecls.FreeFunctions.Count + nsDecls.TypeAliases.Count + nsDecls.Concepts.Count + nsDecls.Variables.Count;
             var description = CppEmitter.GetNamespaceDescription(nsDecls);
             return new[] { $"[{nsDecls.DisplayName}]({_names.Link(string.Empty, CppNames.NamespaceKey(kv.Key))})", declarationCount.ToString(), description };
         });
@@ -250,6 +257,7 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(ctx.Class.Doc), typeExample);
         }
 
+        CppEmitter.WriteTemplateParametersSection(writer, 2, ctx.Class.TemplateParams, ctx.Class.Doc);
         WriteClassBaseTypesParagraph(writer, ctx.Class);
 
         // Collect visible constructors, methods, and fields; sorted alphabetically for deterministic output
@@ -263,7 +271,7 @@ internal sealed class CppEmitterGradualDisclosure
         // Early exit when the class has no members, no nested classes, and no type aliases —
         // emitting an empty page with only the signature and summary is still valid output
         if (visibleCtors.Count == 0 && visibleMethods.Count == 0 && visibleFields.Count == 0
-            && ctx.Class.NestedClasses.Count == 0 && ctx.Class.TypeAliases.Count == 0)
+            && ctx.Class.NestedClasses.Count == 0 && ctx.Class.TypeAliases.Count == 0 && ctx.Class.Enums.Count == 0)
         {
             return;
         }
@@ -472,7 +480,7 @@ internal sealed class CppEmitterGradualDisclosure
 
     /// <summary>
     ///     Emits all member sub-tables (Constructors, Methods, Fields, Operators, Nested Classes,
-    ///     and Type Aliases) onto the type page in canonical section order.
+    ///     Enums, and Type Aliases) onto the type page in canonical section order.
     /// </summary>
     private void WriteClassMemberTables(
         IMarkdownWriter writer,
@@ -528,6 +536,20 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteTable(nestedHeaders, nestedRows);
         }
 
+        // Emit Enums table for public nested enums, which have their own pages in the class folder
+        if (ctx.Class.Enums.Count > 0)
+        {
+            writer.WriteHeading(2, "Enums");
+            var enumRows = ctx.Class.Enums
+                .OrderBy(e => e.Name, StringComparer.Ordinal)
+                .Select(en =>
+                {
+                    var summary = CppEmitter.GetSummary(en.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
+                    return new[] { $"[{en.Name}]({ctx.Link(CppNames.EnumKey(ctx.ClassKey, en.Name))})", summary };
+                });
+            writer.WriteTable(new[] { "Enum", CppEmitter.DescriptionColumnHeader }, enumRows);
+        }
+
         // Emit Type Aliases table for public class-scoped using-aliases
         if (ctx.Class.TypeAliases.Count > 0)
         {
@@ -548,7 +570,7 @@ internal sealed class CppEmitterGradualDisclosure
     }
 
     /// <summary>
-    ///     Recursively writes type alias pages and nested class pages for a class.
+    ///     Recursively writes type alias pages, nested enum pages, and nested class pages for a class.
     /// </summary>
     private void WriteNestedTypePages(
         IMarkdownWriterFactory factory,
@@ -565,6 +587,12 @@ internal sealed class CppEmitterGradualDisclosure
         foreach (var alias in cls.TypeAliases)
         {
             WriteTypeAliasPage(factory, clsKey, clsDisplayName, alias, cppResolver);
+        }
+
+        // Write one enum page per public nested enum
+        foreach (var en in cls.Enums)
+        {
+            WriteEnumPage(factory, clsKey, clsDisplayName, en);
         }
 
         // Write one type page per public nested class and recurse into its own children
@@ -708,7 +736,11 @@ internal sealed class CppEmitterGradualDisclosure
         var qualifiedName = string.IsNullOrEmpty(nsDisplayName)
             ? fn.Name
             : $"{nsDisplayName}::{fn.Name}";
-        var signature = CppEmitter.BuildMethodSignature(fn);
+        // A function template shows its template header on the line before the signature
+        var templateHeader = CppEmitter.BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
+        var signature = templateHeader.Length > 0
+            ? $"{templateHeader}\n{CppEmitter.BuildMethodSignature(fn)}"
+            : CppEmitter.BuildMethodSignature(fn);
         if (fn.Location != null)
         {
             var includePath = _emitter.GetIncludePath(fn.Location.File);
@@ -743,6 +775,8 @@ internal sealed class CppEmitterGradualDisclosure
         {
             writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(fn.Doc), example);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, parametersHeadingLevel, fn.TemplateParams, fn.Doc);
 
         // Emit parameter table when the function has at least one parameter
         if (fn.Parameters.Count > 0)
@@ -1040,7 +1074,7 @@ internal sealed class CppEmitterGradualDisclosure
             ? alias.Name
             : $"{nsDisplayName}::{alias.Name}";
         var simplifiedUnderlying = CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName);
-        var declaration = $"using {alias.Name} = {simplifiedUnderlying}";
+        var declaration = CppEmitter.BuildTypeAliasDeclaration(alias);
         if (alias.Location != null)
         {
             var includePath = _emitter.GetIncludePath(alias.Location.File);
@@ -1075,6 +1109,8 @@ internal sealed class CppEmitterGradualDisclosure
         {
             writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(alias.Doc), aliasExample);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, 2, alias.TemplateParams, alias.Doc);
 
         // Resolve the underlying type to track any non-std external type references
         cppResolver.Linkify(simplifiedUnderlying, aliasFolder, externalTypes);
@@ -1142,6 +1178,87 @@ internal sealed class CppEmitterGradualDisclosure
         {
             writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(concept.Doc), example);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, 2, concept.TemplateParams, concept.Doc);
+    }
+
+    /// <summary>
+    ///     Writes a documentation page for a namespace-scope variable or variable template.
+    /// </summary>
+    /// <remarks>
+    ///     Mirrors <see cref="WriteTypeAliasPage"/>: the signature block gives the qualified name, the
+    ///     <c>#include</c> line, and the declaration with its qualifiers and literal value, so a reader
+    ///     can use the variable without opening the header.
+    /// </remarks>
+    /// <param name="factory">Factory for creating the output writer.</param>
+    /// <param name="parentKey">The registry key of the namespace that declares the variable.</param>
+    /// <param name="nsDisplayName">The qualified namespace name; empty for the global namespace.</param>
+    /// <param name="variable">The variable to document.</param>
+    /// <param name="cppResolver">Type link resolver used to track external types in the variable type.</param>
+    private void WriteVariablePage(
+        IMarkdownWriterFactory factory,
+        string parentKey,
+        string nsDisplayName,
+        CppVariable variable,
+        CppTypeLinkResolver cppResolver)
+    {
+        var variableKey = CppNames.VariableKey(parentKey, variable.Name);
+        var variableFolder = _names.Directory(variableKey);
+        using var writer = factory.CreateMarkdown(variableFolder, _names.Name(variableKey));
+        writer.WriteHeading(1, variable.Name);
+
+        // Emit the fully-qualified name comment, optional #include, and the declaration
+        var qualifiedName = string.IsNullOrEmpty(nsDisplayName)
+            ? variable.Name
+            : $"{nsDisplayName}::{variable.Name}";
+        var declaration = CppEmitter.BuildVariableDeclaration(variable);
+        if (variable.Location != null)
+        {
+            var includePath = _emitter.GetIncludePath(variable.Location.File);
+            writer.WriteSignature("cpp", $"// {qualifiedName}\n#include \"{includePath}\"\n{declaration}");
+        }
+        else
+        {
+            writer.WriteSignature("cpp", $"// {qualifiedName}\n{declaration}");
+        }
+
+        WriteDocBody(writer, variable.Doc);
+        CppEmitter.WriteTemplateParametersSection(writer, 2, variable.TemplateParams, variable.Doc);
+
+        // Resolve the variable type to track any non-std external type references
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+        cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), variableFolder, externalTypes);
+        CppEmitter.WriteExternalTypesSection(writer, externalTypes);
+    }
+
+    /// <summary>
+    ///     Writes the summary (or the no-description placeholder), details, note, and code example of
+    ///     a doc comment, in the order every declaration page uses.
+    /// </summary>
+    /// <param name="writer">The Markdown writer for the current page.</param>
+    /// <param name="doc">The doc comment, or <see langword="null"/> when the declaration has none.</param>
+    private static void WriteDocBody(IMarkdownWriter writer, CppDocComment? doc)
+    {
+        var summary = CppEmitter.GetSummary(doc);
+        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+
+        var details = CppEmitter.GetDetails(doc);
+        if (!string.IsNullOrEmpty(details))
+        {
+            writer.WriteParagraph(details);
+        }
+
+        var note = CppEmitter.GetNote(doc);
+        if (!string.IsNullOrEmpty(note))
+        {
+            writer.WriteParagraph($"> **Note:** {note}");
+        }
+
+        var example = CppEmitter.GetExample(doc);
+        if (!string.IsNullOrEmpty(example))
+        {
+            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(doc), example);
+        }
     }
 
     /// <summary>
@@ -1164,13 +1281,13 @@ internal sealed class CppEmitterGradualDisclosure
         // Accumulate external type references found in type-column cells on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
 
-        // Type table — one row per owned class or struct, sorted alphabetically
+        // Type table — one row per owned class or struct, sorted alphabetically with each
+        // specialization right after its primary template
         if (nsDecls.Classes.Count > 0)
         {
             writer.WriteHeading(2, "Types");
             var typeHeaders = new[] { "Type", CppEmitter.DescriptionColumnHeader };
-            var typeRows = nsDecls.Classes
-                .OrderBy(c => c.Name, StringComparer.Ordinal)
+            var typeRows = CppEmitter.OrderClasses(nsDecls.Classes)
                 .Select(cls =>
                 {
                     var summary = CppEmitter.GetSummary(cls.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
@@ -1270,6 +1387,22 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteTable(
                 new[] { OperatorsLabel, CppEmitter.DescriptionColumnHeader },
                 new[] { new[] { $"[operators]({_names.Link(nsDir, CppNames.OperatorsKey(nsRegistryKey))})", "Operator overloads" } });
+        }
+
+        // Variable table — one row per owned namespace-scope variable, sorted alphabetically
+        if (nsDecls.Variables.Count > 0)
+        {
+            writer.WriteHeading(2, "Variables");
+            var variableHeaders = new[] { "Variable", "Type", CppEmitter.DescriptionColumnHeader };
+            var variableRows = nsDecls.Variables
+                .OrderBy(v => v.Name, StringComparer.Ordinal)
+                .Select(variable =>
+                {
+                    var summary = CppEmitter.GetSummary(variable.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
+                    var type = cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), string.Empty, externalTypes)!;
+                    return new[] { $"[{variable.Name}]({_names.Link(nsDir, CppNames.VariableKey(nsRegistryKey, variable.Name))})", type, summary };
+                });
+            writer.WriteTable(variableHeaders, variableRows);
         }
 
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);

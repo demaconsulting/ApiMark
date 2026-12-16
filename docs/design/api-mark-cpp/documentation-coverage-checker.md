@@ -6,7 +6,7 @@
 ### Purpose
 
 `DocumentationCoverageChecker` scans the namespace declarations parsed by
-`CppGenerator` for classes, functions, fields, enums, type aliases, and concepts that
+`CppGenerator` for classes, functions, fields, enums, type aliases, concepts, and namespace-scope variables that
 lack a Doxygen `@brief`/summary, at a caller-supplied visibility tier that is
 independent of the tier used for Markdown emission. It powers the opt-in
 `--enforce-docs` CLI flag and `ApiMarkEnforceDocs` MSBuild property for the
@@ -19,7 +19,7 @@ Reuses the shared `ApiMark.Core.DocumentationCoverageResult` and
 `ApiMark.Core.UndocumentedApiItem` types (see the IDocumentationCoverageCapable
 design document under the ApiMarkCore subsystem).
 `Kind` values produced by this checker: `Class`, `Function`, `Field`, `Enum`,
-`EnumValue`, `TypeAlias`, `Concept`.
+`EnumValue`, `TypeAlias`, `Concept`, `Variable` (display name `ns::name`).
 
 **"Documented" bar (v1)**: A declaration is considered documented when its
 `CppDocComment.Summary` is a non-null, non-whitespace string. Checking for
@@ -44,7 +44,7 @@ nested class's own members.
 ### Key Methods
 
 **Check** (internal static): Scans `namespaceDecls` for classes, functions,
-fields, enums, enum values, type aliases, and concepts at or above `visibility` that
+fields, enums, enum values, type aliases, concepts, and variables at or above `visibility` that
 lack a non-empty Doxygen summary.
 
 - *Parameters*: `SortedDictionary<string, CppEmitter.NamespaceDeclarations> namespaceDecls`
@@ -60,7 +60,7 @@ lack a non-empty Doxygen summary.
   checked. Does not mutate `namespaceDecls`.
 - *Algorithm*: for each namespace, walks its `Classes` (recursing into
   `NestedClasses` unconditionally), `FreeFunctions` (always public, still
-  deprecated-filtered), `Enums` (and each `CppEnumValue`), `TypeAliases`, and `Concepts`
+  deprecated-filtered), `Enums` (and each `CppEnumValue`), `TypeAliases`, `Concepts`, and `Variables`
   (namespace-scope, so checked at every tier, still deprecated-filtered),
   applying the deprecated filter at every recursion level within the checker
   itself (a stricter behavior than `CppGenerator`'s own emission-path
@@ -69,7 +69,8 @@ lack a non-empty Doxygen summary.
 **CheckClass** (private): Checks a single class for a missing summary, then
 delegates to `CheckClassMembers` and `CheckClassFields` (visible members and fields,
 tier-filtered via `IsVisibleMember`), then checks its type aliases and —
-unconditionally, since already pre-filtered to public — its nested classes.
+unconditionally, since already pre-filtered to public — its nested enums (with their values,
+as `Class::Enum`) and nested classes.
 
 **CheckFunction / CheckEnum / CheckTypeAlias / CheckConcept** (private): Check a
 single free function, enum (and its values), type alias, or concept for a missing

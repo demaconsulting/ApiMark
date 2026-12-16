@@ -158,22 +158,56 @@ apimark cpp \
 ApiMark parses header files using Clang and produces documentation for the following
 constructs.
 
-- **Namespaces** — all public namespaces containing at least one documented declaration
+- **Namespaces** — all public namespaces containing at least one documented declaration; declarations inside
+  `extern "C"` and `extern "C++"` blocks (nested or not) belong to the enclosing namespace
+- **Template parameters** — every class, function, alias, variable, and concept template shows its template
+  header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as
+  `std::size_t N`, template template parameters, packs, and defaults) and a *Template Parameters* table with
+  each named parameter's `@tparam` description
 - **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier;
-  union members follow the same visibility rules as struct members (public by default)
+  union members follow the same visibility rules as struct members (public by default). Public nested
+  classes, enums, `using` aliases, and `typedef`s are documented with the class (nested enums get a page in
+  the class folder); the members of an anonymous union or struct are documented as fields of the enclosing
+  class, with the access in effect where the anonymous member is declared
 - **Functions** — free functions and member functions; variadic, deleted, and
   const-qualified signatures are all represented
-- **Type aliases** — `using` declarations
+- **Type aliases** — `using` declarations, `typedef` declarations (shown in the equivalent `using` form, for
+  example `using callback_t = void (*)(int)`), and alias templates (with their template header)
 - **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint
   expression (as written in the header), and doc comment; parse with `--cpp-standard c++20`
 - **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations
+- **Class template specializations** — explicit (`template <> struct traits<int>`) and partial
+  (`template <typename T> struct traits<T*>`) specializations at namespace scope, each on its own page
+  next to the primary template; implicit and explicit instantiations (`template struct traits<long>;`) are
+  not documented, and neither is a specialization written with a qualified name outside its namespace
+  (`template <> struct std::hash<W>`)
+- **Using-declarations** — `using Base::member;` in a class documents the named base methods and fields as
+  members of the class, with the access of the using-declaration and its doc comment (else the member's own)
+- **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`,
+  `inline`, and `constexpr` qualifiers, template parameters, and doc comment; the out-of-line definition
+  of a static data member is documented only as the field of its class
 
 Constructs are filtered by the `--api-headers` patterns — only declarations from
-matched headers appear in the output. `static constexpr` fields with a simple literal
-initializer (e.g. `static constexpr int MaxCount = 42;`) render their value in the
-signature, including when the literal has a leading unary `+`/`-` directly over it
-(e.g. `static constexpr int Offset = -5;` still renders as a literal); computed
-initializers are not folded and render without a value.
+matched headers appear in the output. `static constexpr` fields and `constexpr` variables
+with a simple literal initializer (e.g. `static constexpr int MaxCount = 42;` or
+`inline constexpr int max_widgets = 16;`) render their value in the signature, including
+when the literal has a leading unary `+`/`-` directly over it (e.g.
+`static constexpr int Offset = -5;` still renders as a literal). Computed initializers
+(such as `2 * 21` or `T(3.14L)`) are not folded and render without a value. For a
+`constexpr` variable, a literal longer than 64 characters is left out rather than cut,
+because a shortened literal would not be valid C++; a field shows its literal at any length.
+
+### Not Documented
+
+These declarations are skipped without a warning, even when they have doc comments:
+
+- Member function templates (a `template` member function inside a class)
+- Class template specializations declared inside a class, and variable template specializations
+- The fields of the unnamed struct in a C-style `typedef struct { ... } name_t;` (the typedef itself is
+  documented)
+- Using-declarations that name types, inheriting constructors (`using Base::Base;`), and dependent
+  using-declarations (`using Base<T>::f;`)
+- Macro definitions, destructors, and friend declarations
 
 ## Declarations Produced by Macros
 
@@ -220,6 +254,14 @@ Some declarations are left out:
   letter (`__name`, `_Name`) are reserved for compilers, standard libraries, and frameworks, such as the
   hidden helpers test macros generate. They are not documented, and a namespace with such a name is
   left out with its contents.
+- **Framework helpers** — a declaration whose name is written inside the macro of a header that is not
+  documented is left out when the same macro use also declares something named by one of its arguments.
+  This drops the `YOU_CAN_ONLY_DESIGNATE_ONE_..._METHOD` guards that `TEST_METHOD_INITIALIZE`,
+  `TEST_METHOD_CLEANUP`, `TEST_CLASS_INITIALIZE`, `TEST_CLASS_CLEANUP`, `TEST_MODULE_INITIALIZE`, and
+  `TEST_MODULE_CLEANUP` declare next to your method, while your method is documented. Names taken from
+  macro arguments or pasted together (`set_##name`), and the declarations of a macro that names nothing
+  by an argument, are always kept. A macro of your own in a header outside `--api-headers` follows the
+  same rule.
 - **Generated special members** — deleted, defaulted, or implicit constructors, destructors, and copy
   and move assignment operators produced by a macro are not documented. The same members written in
   the header itself, such as `Widget(const Widget&) = delete;`, are still documented, even when the
@@ -250,6 +292,7 @@ Block form:
 | --- | --- |
 | `@brief` | One-line description shown in index tables and at the top of detail pages |
 | `@param <name>` | Description for a function parameter |
+| `@tparam <name>` | Description for a template parameter, shown in the *Template Parameters* table |
 | `@return` | Description for the return value |
 | `@throws <type>` | Documents an exception the function may throw |
 
@@ -316,10 +359,11 @@ A hierarchy of Markdown files designed for incremental context loading.
 | File | Description |
 | --- | --- |
 | `api.md` | Root index — lists all namespaces with type counts and one-line summaries |
-| `{namespace}.md` | Namespace summary — lists types, enums, aliases, concepts, and functions with summaries |
+| `{namespace}.md` | Namespace summary — types, enums, aliases, concepts, functions, and variables with summaries |
 | `{namespace}/{type}.md` | Type page — members grouped by kind with signatures and doc comment details |
-| `{namespace}/{alias}.md` | Type alias page — `using` declaration, underlying type, and doc comment |
+| `{namespace}/{alias}.md` | Type alias page — `using` declaration (or `typedef`), underlying type, and doc comment |
 | `{namespace}/{concept}.md` | Concept page — template header, constraint expression, and doc comment |
+| `{namespace}/{variable}.md` | Variable page — declaration with qualifiers and value, and doc comment |
 | `{namespace}/{type}/{member}.md` | Member detail page — full signature, parameters, return value, remarks, example |
 | `{namespace}/{type}/{nested-type}.md` | Nested type page — same structure as a top-level type page |
 | `{namespace}/{type}/{alias}.md` | Class-scoped type alias page — alias declared inside a class body |
@@ -336,6 +380,9 @@ File and folder names are made legal on both Windows and Linux so the output can
 out anywhere. Template names such as `Foo<int>` are written as `Foo{int}.md`; reserved Windows
 device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`) get a trailing `_`
 (for example a type `Aux` becomes `Aux_.md`); any other illegal character (such as `:`) becomes `_`.
+A class template specialization keeps its template arguments, without whitespace: `traits<int>` is
+`traits{int}.md`, `traits<T *>` is `traits{T_}.md`, and `pair<int, T>` is `pair{int,T}.md`; it is
+listed right after its primary template, and type links still go to the primary template.
 Links inside the pages use the same names, while link text keeps the original C++ name.
 All names are decided up front by one registry. When two declarations in one folder would share a name
 (compared without regard to case, for example a class and a function with the same name, or `Foo` and
@@ -371,7 +418,8 @@ whatever comments exist today. This is opt-in and disabled by default.
 
 Pass `--enforce-docs <tier>` to enable the check, where `<tier>` is one of:
 
-- `Public` — flags public classes, functions, fields, enums, type aliases, and concepts missing a summary.
+- `Public` — flags public classes, functions, fields, enums, type aliases, concepts, and namespace-scope variables
+  missing a summary.
 - `PublicAndProtected` — additionally flags protected class members.
 - `All` — flags every declaration regardless of access specifier.
 

@@ -20,16 +20,17 @@ Cpp emitters.
 | `CppParamDoc` | Documented parameter name and description. |
 | `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Note, Example. |
 | `CppBaseType` | Direct base-class display name. |
-| `CppTemplateParam` | Template parameter name. |
+| `CppTemplateParam` | Template parameter: name (empty when unnamed), declaration as written, pack flag. |
 | `CppEnumValue` | Enumerator name and optional doc comment. |
 | `CppParameter` | Function parameter: name, type name, optional default value. |
 | `CppField` | Class field (members listed below the table). |
 | `CppFunction` | Function or method (members listed below the table). |
 | `CppClass` | Class or struct (members listed below the table). |
 | `CppEnum` | Scoped or unscoped enum: name, values, deprecated flag, location, doc. |
-| `CppTypeAlias` | `using` alias: name, underlying type, deprecated flag, location, doc. |
+| `CppTypeAlias` | `using` alias, `typedef`, or alias template: name, underlying type, flags, location, doc. |
 | `CppConcept` | C++20 concept: name, template params, header, constraint, deprecated flag, location, doc. |
-| `CppNamespaceDecl` | Namespace: qualified name, classes, free functions, enums, type aliases, concepts, doc. |
+| `CppVariable` | Namespace-scope variable or variable template (members listed below the table). |
+| `CppNamespaceDecl` | Namespace: qualified name, classes, functions, enums, aliases, doc, concepts, variables. |
 | `CppCompilationResult` | Parsed namespaces plus clang error/fatal-error lines. |
 
 The members of the larger model types are:
@@ -37,6 +38,14 @@ The members of the larger model types are:
 - `CppField`: name, type, accessibility, static/deprecated flags, location, doc, optional compile-time literal value.
 - `CppFunction`: name, return type, parameters, accessibility, static/virtual/constructor/variadic/deprecated/deleted
   flags, location, doc.
+- `CppDocComment`: also `TemplateParams` (init property, default empty) for `@tparam` entries.
+- `CppFunction`: also `TemplateParams` (init property, default empty) for a free function template.
+- `CppClass`: also `Enums` (init property, default empty) for public nested enums, and `IsSpecialization` (init
+  property) for an explicit or partial class template specialization, whose `Name` then holds the template
+  arguments as written (`traits<int>`, `traits<T *>`).
+- `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template.
+- `CppVariable`: name, type, template params, constexpr/inline flags, storage class, optional literal value,
+  deprecated flag, location, doc.
 - `CppClass`: name, base types, template params, members, fields, nested classes, type aliases, deprecated/final flags,
   location, doc.
 
@@ -49,8 +58,15 @@ determines the field is `constexpr` and literal-initialized with a single simple
 literal (integer, floating-point, character, boolean, or string), including a
 leading unary `+`/`-` directly over a literal (e.g. `-5`); it is `null` for
 computed expressions (e.g. `2 * 21`), references to other named constants,
-non-`constexpr` fields, and fields with no initializer. Both C++ emitters append
-`= {Value}` to the field signature line when it is non-null.
+non-`constexpr` fields, and fields with no initializer. A field literal is kept
+whatever its length. Both C++ emitters append `= {Value}` to the field signature
+line when it is non-null. `CppVariable.Value` follows the same rule, except that it
+is also `null` for a literal longer than 64 characters (omitted rather than cut).
+
+New members are added as `init` properties with a default (such as
+`CppNamespaceDecl.Concepts`, `CppNamespaceDecl.Variables`, `CppTemplateParam.Declaration`,
+and `CppTemplateParam.IsPack`), so the original positional constructors keep compiling
+and binding.
 
 `CppConcept.TemplateHeader` is always set: it is the template header as written
 in the header (whitespace runs collapsed), or one synthesized from the parameter

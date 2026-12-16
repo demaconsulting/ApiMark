@@ -21,6 +21,10 @@ Tests run with the standard xUnit.net test runner.
   summary page lists the concept in a Concepts table linking to that page.
 - When a concept's constraint text could not be recovered, its declaration shows the template header it
   was given (synthesized from the parameter names) and `...` for the constraint.
+- The emitter creates a variable page with the variable's declaration and summary, and the namespace summary
+  page lists the variable with its type in a Variables table linking to that page.
+- A public nested enum gets a page in its class folder with the class-qualified name, listed in the type page's
+  Enums table.
 - Members whose names differ only in case get distinct pages (`-2` suffix).
 - Empty namespace collections still produce an `api.md` fallback page.
 - The api index page heading contains the configured library name.
@@ -134,3 +138,19 @@ contains no `=` when `CppField.Value` is `null`. Tested by
 **Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
 H1 heading of the `api.md` index page. Tested by
 `CppEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle`.
+
+**Variable page and namespace listing**: Verifies, with a synthetic model and no clang, that a
+namespace-scope variable gets a page whose signature block is `// testlib::max_widgets` followed by
+`inline constexpr int max_widgets = 16;` with its summary, and that the namespace page lists it in a
+Variables table with its type. Tested by `CppEmitterGradualDisclosure_Emit_Variable_CreatesVariablePage`
+and `CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable`.
+
+**Nested enum page in the class folder**: Verifies, with a synthetic model, that `Runner::Mode` gets the page
+`testlib/Runner/Mode` whose signature is `// testlib::Runner::Mode`, and that the `Runner` page lists
+`[Mode](Runner/Mode.md)` in an Enums table. Tested by
+`CppEmitterGradualDisclosure_Emit_NestedEnum_CreatesEnumPageInClassFolder`.
+
+**Specializations follow their primary in the Types table**: Verifies, with a synthetic model declaring
+`traits`, `traits2`, `traits<int>`, and `traits<T *>`, that the namespace Types table lists `traits`,
+`traits<T *>`, `traits<int>`, then `traits2`. Tested by
+`CppEmitterGradualDisclosure_Emit_Specializations_FollowTheirPrimaryInTypesTable`.

@@ -18,6 +18,7 @@ sections:
             children:
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceSummaryPage
+              - ApiMarkCpp-CppEmitterGradualDisclosure-OrderSpecializationsInTypesTable
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitTypePage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitMemberDetailPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitFreeFunctionPage
@@ -25,6 +26,8 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceLevelTypeAliasPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitClassScopedTypeAliasPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitConceptPage
+              - ApiMarkCpp-CppEmitterGradualDisclosure-EmitVariablePage
+              - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNestedEnumPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitClassOperatorsPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceOperatorsPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-LegalFileNames
@@ -59,6 +62,15 @@ sections:
               Namespace pages form the middle navigation layer between the api index and
               detailed type or free-function pages.
             tests: [CppEmitterGradualDisclosure_Emit_MinimalData_CreatesNamespacePage]
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-OrderSpecializationsInTypesTable
+            title: >-
+              CppEmitterGradualDisclosure shall list each class template specialization in the namespace
+              Types table immediately after its primary template.
+            justification: |
+              A specialization is a variant of its primary template, so readers expect to find it beside
+              the primary rather than wherever its raw name sorts.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_Specializations_FollowTheirPrimaryInTypesTable
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitTypePage
             title: CppEmitterGradualDisclosure shall produce a type page for each documented class.
             justification: |
@@ -176,3 +188,24 @@ sections:
               - CppEmitterGradualDisclosure_Emit_Concept_CreatesConceptPage
               - CppEmitterGradualDisclosure_Emit_Concept_NamespacePageListsConcept
               - CppEmitterGradualDisclosure_Emit_ConceptWithoutSourceText_ShowsPlaceholderConstraint
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitVariablePage
+            title: >-
+              CppEmitterGradualDisclosure shall produce a detail page for each namespace-scope variable
+              showing its declaration and summary, and list the variable with its type on the namespace
+              summary page.
+            justification: |
+              A namespace-scope variable is a named part of a library's API. A page per variable,
+              reachable from the namespace summary, lets readers and AI agents navigate to it by name
+              like any other namespace-level declaration.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_Variable_CreatesVariablePage
+              - CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitNestedEnumPage
+            title: >-
+              CppEmitterGradualDisclosure shall produce a page in the class folder for each public
+              nested enum, with its class-qualified name, and list it in an Enums table on the type page.
+            justification: |
+              A nested enum is named through its class (Widget::Mode), so its page sits with the
+              class's other members and is reachable from the type page.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_NestedEnum_CreatesEnumPageInClassFolder

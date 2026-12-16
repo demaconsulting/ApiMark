@@ -20,7 +20,16 @@ Tests run with the standard xUnit.net test runner.
   legal forms once, and collisions are resolved up front.
 - A concept with the same name as a function gets its own page after the function (kind order class, enum, alias,
   function, concept).
+- A variable with the same name as a concept gets its own page after the concept (kind order class, enum, alias,
+  function, concept, variable).
 - `BuildClassDeclaration` renders non-final, final, and inherited class declarations correctly.
+- `BuildVariableDeclaration` writes the storage class, `inline`, and `constexpr`, drops the top-level `const` a
+  `constexpr` variable implies, binds a pointer to its name, and puts the name inside a function-pointer,
+  member-pointer, or array declarator; `BuildTemplateHeader` writes `template <...>`,
+  `template <>` for an explicit specialization, and nothing for a declaration that is not a template;
+  `BuildTypeAliasDeclaration` writes `using Name = Type` with an alias template's header on the line before.
+- Template headers show each parameter's declaration as written (`typename Name` without one), the display suffix
+  marks packs with `...`, and the Template Parameters section lists named parameters with their `@tparam` text.
 - `WriteCombinedMemberPage` emits one shared page for all overloads of a member name.
 - `WriteCombinedMemberPage` rejects a `members` list containing fewer than two elements with `ArgumentException`.
 - `GetIncludePath` returns a root-relative path when the source file is under a configured public root; returns the full
@@ -106,3 +115,58 @@ Tested by `CppEmitter_WriteExternalTypesSection_EmptySet_WritesNothing`.
 `final` and with a public base type produces a declaration string containing both the `final`
 keyword and the inheritance list in the correct order. Tested by
 `CppEmitter_BuildClassDeclaration_FinalClassWithBaseTypes_AppendsFinalAndInheritance`.
+
+**Variable named like a concept**: Verifies that a variable and a concept with one name each get a page, the
+concept keeping the plain name and the variable receiving `-2`. Tested by
+`CppNames_VariableSameNameAsConcept_IsSeparatedAfterConcept`.
+
+**Variable declarations and template headers**: Verifies `extern int counter;`, `static long hits;`, and
+`inline constexpr const char *name = "w";` from hand-built variables, and the template headers
+`template <typename T, typename U>`, `template <>`, and the empty header. Tested by
+`CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten` and
+`CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader`.
+
+**Constexpr reference keeps const**: Verifies that the `constexpr` references `const int &ref` and
+`const int &&temp` keep their `const`, because it qualifies the referred-to object, not the variable.
+Tested by `CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst`.
+
+**Constexpr pointer groups drop the implied const**: Verifies that the `constexpr` types clang reports
+as `void (*const)(int)`, `void (Widget::*const)(int) const`, and `const int (*const)[4]` are written
+`constexpr void (*Callback)(int);`, `inline constexpr void (Widget::*Handler)(int) const;`, and
+`constexpr const int (*Rows)[4];`, and that the reference `void (*const &)(int)` keeps its `const` as
+`constexpr void (*const &Ref)(int);`. Regression test for the implied `const` being repeated inside
+the declarator group. Tested by `CppEmitter_BuildVariableDeclaration_ConstexprPointerGroups_DropImpliedConst`.
+
+**Name inserted into the declarator**: Verifies `extern void (*callback)(int);`,
+`inline void (Widget::*handler)(int) const;`, `extern int (&arr)[4];`, and `extern int arr[4];` from
+function-pointer, member-pointer, array-reference, and array types, and that `BuildDeclarator` writes
+`int (*const fp)(int)`, `void (*(*fp)(int))(double)`, `const char *names[3]`, and
+`std::unique_ptr<int[]> buffer`. Tested by
+`CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator` and
+`CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition`.
+
+**Specializations ordered after their primary**: Verifies that `OrderClasses` orders `alpha`, `traits`,
+`traits<T *>`, `traits<int>`, `traits2`. Tested by `CppEmitter_OrderClasses_Specializations_FollowTheirPrimary`.
+
+**Alias declarations**: Verifies `using callback_t = void (*)(int)` for a plain alias and
+`template <typename T>` followed by `using vec_t = std::vector<T>` for an alias template. Tested by
+`CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm`.
+
+**Nested enum named like a nested class**: Verifies that a nested enum and a nested class with one name get
+pages in the class folder, the class keeping the plain name and the enum receiving `-2`. Tested by
+`CppNames_NestedEnumSameNameAsNestedClass_IsSeparatedAfterClass`.
+
+**Specialization page names**: Verifies that `pair<int, T>` and `pair<T *, U>` are the pages `lib/pair{int,T}`
+and `lib/pair{T_,U}`, and that the known type `lib::pair` still links to the primary `lib/pair`. Tested by
+`CppNames_ClassTemplateSpecializations_UseBracedArgumentsWithoutWhitespace`.
+
+**Specialization template headers**: Verifies `template <>` for an explicit specialization, `template <typename T>`
+for a partial one, and no parameter suffix. Tested by
+`CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader`.
+
+**Template parameters as declared**: Verifies that `BuildTemplateHeader` writes
+`template <class T, std::size_t N = 4, typename U, typename, typename... Ts>` and the display suffix is
+`<T, N, U, Ts...>`, and that `WriteTemplateParametersSection` writes a `Template Parameters` heading and rows for
+`T` (its `@tparam` text) and `N` (the placeholder) but nothing when no parameter is named. Tested by
+`CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten` and
+`CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable`.

@@ -35,7 +35,9 @@ users to control the exact compiler version used for parsing.
   `"loc"` with a `"spellingLoc"` (where its tokens are written, possibly the macro's header or
   `<scratch space>` for pasted tokens) followed by an `"expansionLoc"` (where the outermost macro is
   used). `ClangAstParser` attributes the declaration to the expansion location and uses its
-  `"offset"` to find the doc comment written above the macro use.
+  `"offset"` to find the doc comment written above the macro use. The expansion location carries
+  `"isMacroArgExpansion": true` when the name is a macro argument; with the spelling file this tells
+  a name the macro user chose from one the framework header wrote.
 - **Declaration metadata** — each node exposes its `"kind"` (`CXXRecordDecl`, `FunctionDecl`,
   `EnumDecl`, `FieldDecl`, etc.), `"name"`, `"type"`, `"access"`, `"isImplicit"`, and
   `"isDeprecated"` fields, which supply the metadata needed for documentation generation.
@@ -54,7 +56,9 @@ users to control the exact compiler version used for parsing.
   byte-order mark) and its `"tokLen"`; inside a macro expansion they carry `"spellingLoc"` and
   `"expansionLoc"` instead. `ClangAstParser` uses these on `ConceptDecl` nodes to read the
   template header and constraint expression of a C++20 concept from the header text, because
-  the JSON AST has no spelling for the constraint expression. It also checks whether a deleted
+  the JSON AST has no spelling for the constraint expression, and on template parameter nodes to
+  read each parameter as written (the JSON reports `class` for a constrained parameter and does
+  not name its concept). It also checks whether a deleted
   or defaulted special member's `"range"` `"end"` is inside a macro expansion, to tell a member a
   macro generates from one written by hand whose name alone is spelled through a macro.
 - **Target selection** — a `--target=<triple>` argument passed through `--clang-arg` (for example

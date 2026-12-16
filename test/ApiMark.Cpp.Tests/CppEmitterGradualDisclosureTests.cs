@@ -297,6 +297,136 @@ public partial class CppEmitterGradualDisclosureTests
         return factory;
     }
 
+    /// <summary>
+    ///     Emits a namespace that holds one documented <c>inline constexpr</c> variable and returns the
+    ///     in-memory output.
+    /// </summary>
+    /// <returns>The factory holding the generated pages.</returns>
+    private static InMemoryMarkdownWriterFactory EmitVariableData()
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Variables.Add(new CppVariable(
+            "max_widgets",
+            "const int",
+            [],
+            true,
+            true,
+            null,
+            "16",
+            false,
+            null,
+            new CppDocComment("The widget limit.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+        return factory;
+    }
+
+    /// <summary>
+    ///     Validates that a public nested enum gets a page in its class folder, with the class-qualified
+    ///     name, and that the type page lists it in an Enums table.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_NestedEnum_CreatesEnumPageInClassFolder()
+    {
+        // Arrange: a class with one documented nested enum
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        var mode = new CppEnum("Mode", [new CppEnumValue("Fast", null)], false, null, new CppDocComment("Run modes.", null, [], null));
+        ns.Classes.Add(new CppClass("Runner", [], [], [], [], [], [], false, false, null, null) { Enums = [mode] });
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var enumPage = factory.GetWriter("testlib/Runner", "Mode");
+        Assert.Contains(enumPage.Operations.OfType<SignatureOperation>(), s => s.Code == "// testlib::Runner::Mode");
+        var typePage = factory.GetWriter("testlib", "Runner");
+        Assert.Contains(typePage.Operations.OfType<HeadingOperation>(), h => h.Text == "Enums");
+        Assert.Contains(typePage.Operations.OfType<TableOperation>().SelectMany(t => t.Rows), r => r[0] == "[Mode](Runner/Mode.md)" && r[1] == "Run modes.");
+    }
+
+    /// <summary>
+    ///     Validates that the namespace Types table lists each class template specialization right after
+    ///     its primary template, even when another class (<c>traits2</c>) sorts between them by raw name.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_Specializations_FollowTheirPrimaryInTypesTable()
+    {
+        // Arrange: declaration order puts traits2 between the primary and its specializations
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass("traits", [], [new CppTemplateParam("T")], [], [], [], [], false, false, null, null));
+        ns.Classes.Add(new CppClass("traits2", [], [], [], [], [], [], false, false, null, null));
+        ns.Classes.Add(new CppClass("traits<int>", [], [], [], [], [], [], false, false, null, null) { IsSpecialization = true });
+        ns.Classes.Add(new CppClass("traits<T *>", [], [new CppTemplateParam("T")], [], [], [], [], false, false, null, null) { IsSpecialization = true });
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: primary, its specializations (ordinal), then traits2
+        var typesTable = factory.GetWriter("", "testlib").Operations.OfType<TableOperation>().First();
+        Assert.Equal(
+            ["[traits](testlib/traits.md)", "[traits<T *>](testlib/traits{T_}.md)", "[traits<int>](testlib/traits{int}.md)", "[traits2](testlib/traits2.md)"],
+            typesTable.Rows.Select(r => r[0]));
+    }
+
+    /// <summary>Validates that a namespace-scope variable receives its own page with its declaration and summary.</summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_Variable_CreatesVariablePage()
+    {
+        // Arrange / Act
+        var factory = EmitVariableData();
+
+        // Assert
+        var writer = factory.GetWriter("testlib", "max_widgets");
+        Assert.Equal("max_widgets", writer.Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code == "// testlib::max_widgets\ninline constexpr int max_widgets = 16;");
+        Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "The widget limit.");
+    }
+
+    /// <summary>Validates that the namespace page lists a variable in a Variables table with its type.</summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable()
+    {
+        // Arrange / Act
+        var factory = EmitVariableData();
+
+        // Assert
+        var writer = factory.GetWriter("", "testlib");
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Variables");
+        var rows = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        Assert.Contains(rows, row => row[0] == "[max_widgets](testlib/max_widgets.md)" && row[1] == "const int" && row[2] == "The widget limit.");
+    }
+
     /// <summary>Validates that a namespace-level concept receives its own page with its declaration and summary.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_Concept_CreatesConceptPage()

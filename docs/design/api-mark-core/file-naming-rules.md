@@ -114,9 +114,12 @@ it into the displaced folder.
 
 #### NR-17 C++
 
-Namespaces use the qualified key (`a::b`) as one escaped segment; templates use `Foo{int}`; a class,
-enum, alias, function, and concept with one name are separated in that kind order; overloaded free functions
-share one page. Reserved pages `api` and `operators` apply. The global namespace is `global`.
+Namespaces use the qualified key (`a::b`) as one escaped segment; templates use `Foo{int}`; a class, enum, alias,
+function, concept, and namespace-scope variable with one name are separated in that kind order; overloaded free
+functions share one page. A class template specialization is named with its template arguments as written, braces for
+angle brackets and whitespace removed (`traits<int>` is `traits{int}`, `traits<T *>` is `traits{T_}`,
+`pair<int, T>` is `pair{int,T}`), and sorts right after its primary template. Reserved pages `api` and
+`operators` apply. The global namespace is `global`.
 
 #### NR-18 VHDL
 

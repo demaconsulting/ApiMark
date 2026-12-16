@@ -275,6 +275,133 @@ public class CppEmitterSingleFileTests
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
 
+    /// <summary>Validates that a public nested enum is emitted as an H4 sub-entry of its class with its values.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_NestedEnum_ContainsEnumSubEntry()
+    {
+        // Arrange: build a class with one documented nested enum
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        var mode = new CppEnum("Mode", [new CppEnumValue("Fast", new CppDocComment("Runs fast.", null, [], null))], false, null, new CppDocComment("Run modes.", null, [], null));
+        ns.Classes.Add(new CppClass("Runner", [], [], [], [], [], [], false, false, null, null) { Enums = [mode] });
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: the enum is an H4 heading under the class, with its summary and values
+        var writer = factory.GetWriter("", "api");
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 4 && h.Text == "Mode");
+        Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "Run modes.");
+        Assert.Contains(writer.Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "Fast" && r[1] == "Runs fast."));
+    }
+
+    /// <summary>Validates that a namespace-scope variable template is emitted as an H3 section with its declaration.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_Variable_ContainsVariableSection()
+    {
+        // Arrange: build a namespace with a single documented variable template
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Variables.Add(new CppVariable(
+            "pi",
+            "const T",
+            [new CppTemplateParam("T")],
+            true,
+            true,
+            null,
+            null,
+            false,
+            null,
+            new CppDocComment("Pi in the requested type.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: the variable name is an H3 heading, followed by its declaration and summary
+        var writer = factory.GetWriter("", "api");
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 3 && h.Text == "pi");
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code == "// testlib::pi\ntemplate <typename T>\ninline constexpr T pi;");
+        Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "Pi in the requested type.");
+    }
+
+    /// <summary>
+    ///     Validates that with compact members namespace-scope variables stay type-level headings with
+    ///     their declarations, because only member-level headings become anchored entries; a
+    ///     <c>constexpr</c> function pointer reads as written there too.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembersVariables_StayTypeHeadingsWithDeclarations()
+    {
+        // Arrange: a namespace with a variable template and a constexpr function pointer, emitted with compact members
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Variables.Add(new CppVariable(
+            "pi",
+            "const T",
+            [new CppTemplateParam("T")],
+            true,
+            true,
+            null,
+            null,
+            false,
+            null,
+            new CppDocComment("Pi in the requested type.", null, [], null)));
+        ns.Variables.Add(new CppVariable(
+            "Callback",
+            "void (*const)(int)",
+            [],
+            true,
+            false,
+            null,
+            null,
+            false,
+            null,
+            new CppDocComment("The default callback.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: both variables are H3 headings with their declarations, nothing is deeper, and no anchor is written
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(3, "pi"), operations);
+        Assert.Contains(new HeadingOperation(3, "Callback"), operations);
+        Assert.Equal(3, operations.OfType<HeadingOperation>().Max(h => h.Level));
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        Assert.Contains("// testlib::pi\ntemplate <typename T>\ninline constexpr T pi;", signatures);
+        Assert.Contains("// testlib::Callback\nconstexpr void (*Callback)(int);", signatures);
+        Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
+    }
+
     /// <summary>Validates that class-scoped type aliases appear as sub-entries below the owning class.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_ClassScopedTypeAlias_ContainsAliasSubEntry()
