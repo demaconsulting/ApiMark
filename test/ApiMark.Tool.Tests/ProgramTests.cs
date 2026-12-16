@@ -759,6 +759,38 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     Validates that the <c>--help</c> usage text describes <c>--depth</c> as the level of the
+    ///     first heading that the other headings move with, not as a limit on the output depth.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithHelpFlag_DescribesDepthAsFirstHeadingLevel()
+    {
+        // Arrange: capture stdout to inspect the help output
+        var originalOut = Console.Out;
+        using var writer = new StringWriter();
+
+        try
+        {
+            Console.SetOut(writer);
+
+            // Act
+            var exitCode = Program.Main(["--help"]);
+
+            // Assert: the --depth entry names the first heading, says the other headings move with it,
+            // and says it is not a limit (the description wraps, so whitespace is normalized first)
+            Assert.Equal(0, exitCode);
+            var output = Regex.Replace(writer.ToString(), @"\s+", " ");
+            Assert.Contains("--depth N Level of the first heading", output, StringComparison.Ordinal);
+            Assert.Contains("all other headings move with it", output, StringComparison.Ordinal);
+            Assert.Contains("not a limit on how deep the output goes", output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+    }
+
+    /// <summary>
     ///     Validates that <c>Main</c> answers the help verb from the help cards before the options are parsed.
     /// </summary>
     [Fact]
@@ -983,6 +1015,208 @@ public class ProgramTests
             {
                 Directory.Delete(outputDir, recursive: true);
             }
+        }
+    }
+
+    /// <summary>
+    ///     Runs <c>Program.Main</c> for the fixture assembly with the supplied extra arguments,
+    ///     capturing the error output and the generated <c>api.md</c>.
+    /// </summary>
+    /// <param name="extraArgs">Arguments appended after the dotnet subcommand options.</param>
+    /// <returns>The exit code, the error output, and the api.md text (empty when it was not written).</returns>
+    private static (int ExitCode, string Error, string ApiMarkdown) RunDotNetFixture(params string[] extraArgs)
+    {
+        var assemblyPath = typeof(SampleClass).Assembly.Location;
+        var xmlDocPath = Path.ChangeExtension(assemblyPath, ".xml");
+        var outputDir = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());
+        var originalError = Console.Error;
+        using var errorWriter = new StringWriter();
+
+        try
+        {
+            Console.SetError(errorWriter);
+            var exitCode = Program.Main([
+                "dotnet",
+                "--assembly", assemblyPath,
+                "--xml-doc", xmlDocPath,
+                "--output", outputDir,
+                .. extraArgs,
+            ]);
+            var apiPath = Path.Join(outputDir, "api.md");
+            var apiMarkdown = File.Exists(apiPath) ? File.ReadAllText(apiPath) : string.Empty;
+            return (exitCode, errorWriter.ToString(), apiMarkdown);
+        }
+        finally
+        {
+            // Restore the error stream and remove the output regardless of outcome
+            Console.SetError(originalError);
+            if (Directory.Exists(outputDir))
+            {
+                Directory.Delete(outputDir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <c>--title</c> together with <c>--no-title</c> is rejected with exit code 1
+    ///     and a message naming both options, in both output formats.
+    /// </summary>
+    /// <param name="format">The output format.</param>
+    [Theory]
+    [InlineData("single-file")]
+    [InlineData("gradual")]
+    public void Program_Main_WithTitleAndNoTitle_ReturnsNonZeroExitCode(string format)
+    {
+        // Act: ask for a replacement title and no title at the same time
+        var (exitCode, error, apiMarkdown) = RunDotNetFixture("--format", format, "--title", "Reference", "--no-title");
+
+        // Assert: the contradiction is an error and nothing is generated
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: --title and --no-title cannot be used together.", error, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, apiMarkdown);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--title</c> replaces the top heading of single-file output end to end.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithSingleFileAndTitle_WritesTitleHeading()
+    {
+        // Act
+        var (exitCode, _, apiMarkdown) = RunDotNetFixture("--format", "single-file", "--title", "Fixture Reference");
+
+        // Assert: the file starts with the custom title heading
+        Assert.Equal(0, exitCode);
+        Assert.StartsWith("# Fixture Reference", apiMarkdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("API Reference", apiMarkdown, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--no-title</c> allows <c>--format single-file --depth 4</c>, because the
+    ///     top heading level is removed, and that the first heading is then at level 4.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithSingleFileNoTitleAndDepth4_ExitsZero()
+    {
+        // Act
+        var (exitCode, error, apiMarkdown) = RunDotNetFixture("--format", "single-file", "--no-title", "--depth", "4");
+
+        // Assert: accepted, no title, and the first heading (a namespace) is H4
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, error);
+        Assert.DoesNotContain("API Reference", apiMarkdown, StringComparison.Ordinal);
+        var firstHeading = apiMarkdown.ReplaceLineEndings("\n").Split('\n').First(line => line.StartsWith('#'));
+        Assert.StartsWith("#### ", firstHeading, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--no-title</c> raises the single-file depth limit by one only, so
+    ///     <c>--depth 5</c> is still rejected with the computed range.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithSingleFileNoTitleAndDepth5_ReturnsNonZeroExitCode()
+    {
+        // Act
+        var (exitCode, error, _) = RunDotNetFixture("--format", "single-file", "--no-title", "--depth", "5");
+
+        // Assert: the computed limit is reported
+        Assert.Equal(1, exitCode);
+        Assert.Contains("--depth must be 1-4 for single-file output", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--no-title</c> does not change gradual-disclosure output: the index page
+    ///     keeps its heading.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithGradualAndNoTitle_KeepsIndexHeading()
+    {
+        // Act
+        var (exitCode, _, apiMarkdown) = RunDotNetFixture("--format", "gradual", "--no-title");
+
+        // Assert: the index page still starts with its default heading
+        Assert.Equal(0, exitCode);
+        Assert.StartsWith("# ApiMark.DotNet.Fixtures API Reference", apiMarkdown, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--compact-members</c> writes the members of single-file output as anchored
+    ///     bold entries end to end, so no heading is deeper than the type level.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithSingleFileCompactMembers_WritesMembersAsAnchoredEntries()
+    {
+        // Act
+        var (exitCode, _, apiMarkdown) = RunDotNetFixture("--format", "single-file", "--compact-members");
+
+        // Assert: anchored entries are present and no member-level (####) heading is written
+        Assert.Equal(0, exitCode);
+        var lines = apiMarkdown.ReplaceLineEndings("\n").Split('\n');
+        Assert.Contains(lines, line => line.StartsWith("<a id=\"", StringComparison.Ordinal) && line.Contains("</a>**", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.StartsWith("#### ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that <c>--compact-members</c> and <c>--no-title</c> each raise the single-file
+    ///     depth limit by one: with both, <c>--depth 5</c> is accepted.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithSingleFileNoTitleCompactMembersAndDepth5_ExitsZero()
+    {
+        // Act
+        var (exitCode, error, apiMarkdown) = RunDotNetFixture(
+            "--format", "single-file", "--no-title", "--compact-members", "--depth", "5");
+
+        // Assert: accepted, the first heading (a namespace) is H5 and types are H6
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, error);
+        var firstHeading = apiMarkdown.ReplaceLineEndings("\n").Split('\n').First(line => line.StartsWith('#'));
+        Assert.StartsWith("##### ", firstHeading, StringComparison.Ordinal);
+        Assert.Contains("\n###### SampleClass", apiMarkdown.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--compact-members</c> alone allows a depth of 1 to 4, so <c>--depth 5</c>
+    ///     is rejected with the computed range.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithSingleFileCompactMembersAndDepth5_ReturnsNonZeroExitCode()
+    {
+        // Act
+        var (exitCode, error, _) = RunDotNetFixture("--format", "single-file", "--compact-members", "--depth", "5");
+
+        // Assert: the computed limit is reported
+        Assert.Equal(1, exitCode);
+        Assert.Contains("--depth must be 1-4 for single-file output", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the <c>--help</c> usage text lists the heading options.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithHelpFlag_ListsHeadingOptions()
+    {
+        // Arrange: capture stdout to inspect the help output
+        var originalOut = Console.Out;
+        using var writer = new StringWriter();
+
+        try
+        {
+            Console.SetOut(writer);
+
+            // Act
+            var exitCode = Program.Main(["--help"]);
+
+            // Assert: the title and member-layout options are listed
+            Assert.Equal(0, exitCode);
+            var output = writer.ToString();
+            Assert.Contains("--title TEXT", output, StringComparison.Ordinal);
+            Assert.Contains("--no-title", output, StringComparison.Ordinal);
+            Assert.Contains("--compact-members", output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
         }
     }
 

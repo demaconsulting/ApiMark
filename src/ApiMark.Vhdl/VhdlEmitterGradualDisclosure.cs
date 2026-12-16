@@ -20,12 +20,11 @@ internal sealed class VhdlEmitterGradualDisclosure
 
     /// <summary>Emits gradual-disclosure Markdown output: one file per entity/package plus an api index, with architectures rendered inline on entity pages.</summary>
     /// <param name="factory">Factory for creating per-file Markdown writers.</param>
-    /// <param name="config">Accepted for interface-signature consistency; not consumed — format selection is performed upstream by VhdlEmitter.</param>
+    /// <param name="config">Only <see cref="EmitConfig.Title"/> is consumed, for the index page heading — format selection is performed upstream by VhdlEmitter.</param>
     /// <param name="context">Accepted for interface-signature consistency; not consumed by this implementation.</param>
     internal void Emit(IMarkdownWriterFactory factory, EmitConfig config, IContext context)
     {
         // Suppress unused parameter warning
-        _ = config;
         _ = context;
 
         // Collect all entities, architectures (with source filename), packages across all files
@@ -40,7 +39,7 @@ internal sealed class VhdlEmitterGradualDisclosure
             .ToList();
 
         // Emit api.md index page
-        EmitApiIndexPage(factory, allEntities.Select(t => t.Entity).ToList(), allPackages.Select(t => t.Package).ToList());
+        EmitApiIndexPage(factory, allEntities.Select(t => t.Entity).ToList(), allPackages.Select(t => t.Package).ToList(), config.Title);
 
         // Emit entity detail pages
         foreach (var (entity, fileName) in allEntities)
@@ -62,13 +61,18 @@ internal sealed class VhdlEmitterGradualDisclosure
     /// <param name="factory">Factory for creating the Markdown writer.</param>
     /// <param name="allEntities">All entity declarations across all parsed files.</param>
     /// <param name="allPackages">All package declarations across all parsed files.</param>
+    /// <param name="title">
+    ///     Heading text from <see cref="EmitConfig.Title"/>, or <see langword="null"/> for the
+    ///     default <c>{LibraryName} API Reference</c>.
+    /// </param>
     private void EmitApiIndexPage(
         IMarkdownWriterFactory factory,
         List<VhdlEntityDecl> allEntities,
-        List<VhdlPackageDecl> allPackages)
+        List<VhdlPackageDecl> allPackages,
+        string? title)
     {
         using var writer = factory.CreateMarkdown("", "api");
-        writer.WriteHeading(1, $"{_emitter.Options.LibraryName} API Reference");
+        writer.WriteHeading(1, title ?? $"{_emitter.Options.LibraryName} API Reference");
 
         if (!string.IsNullOrWhiteSpace(_emitter.Options.Description))
         {

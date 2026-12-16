@@ -19,7 +19,10 @@ file using heading levels offset by `EmitConfig.HeadingDepth`.
 
 **Output file layout** (single `api.md`):
 
-- H{depth} {library name} API Reference.
+- H{depth} {library name} API Reference, or `EmitConfig.Title` when supplied. When
+  `EmitConfig.OmitTitle` is set this heading is not written and `depth` is
+  `HeadingDepth - 1`, so the Entities and Packages headings are at `HeadingDepth` and
+  every other heading moves up one level.
 - H{depth+1} Entities section — written only when at least one entity is present;
   one H{depth+2} per entity, with H{depth+3} Generics (always written; uses
   `NoItemsPlaceholder` when empty), optional H{depth+3} Ports (omitted when the
@@ -30,8 +33,16 @@ file using heading levels offset by `EmitConfig.HeadingDepth`.
   - H{depth+3} Types — one paragraph per type declaration.
   - H{depth+3} Constants — one paragraph per constant declaration.
   - H{depth+3} Components — one paragraph per component declaration.
-  - H{depth+3} per subprogram, each containing H{depth+4} Parameters (table),
-    H{depth+4} Returns (functions only), and H{depth+4} Signature sub-sections.
+  - H{depth+3} per subprogram, laid out like a C++ or .NET member: the signature as a
+    fenced `vhdl` code block, the summary and details, a parameters table, and a
+    `**Returns:** {text}` paragraph for functions, with no sub-headings. H{depth+3} is
+    therefore the deepest heading, as in the other front ends, so every `--depth` the tool
+    accepts keeps the headings within H6.
+- With `EmitConfig.CompactMembers`, the writer is wrapped in `CompactHeadingMarkdownWriter`
+  with the maximum heading level `depth+2`: the group, entity, and package headings stay
+  headings, and every H{depth+3} heading (the Generics, Ports, Architectures, Types,
+  Constants, and Components sections and each subprogram) is written as an
+  `<a id="{id}"></a>**{text}**` entry. Without the option no wrapper is created.
 
 ### Key Methods
 
@@ -47,9 +58,14 @@ file.
 - *Algorithm*:
   1. Write `<!-- markdownlint-disable MD024 -->` as the first output to suppress
      duplicate-heading lint warnings caused by entities and packages sharing names.
-  2. Create the output file via `factory.CreateMarkdown("", "api")` — called
-     exactly once.
-  3. Write H{depth} library name heading and optional description.
+  2. When `EmitConfig.CompactMembers` is set, check the entity and package level `depth+2`
+     with `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` before any writer exists.
+     Then create the output file via `factory.CreateMarkdown("", "api")` — called
+     exactly once — and wrap it in `CompactHeadingMarkdownWriter` (maximum level
+     `depth+2`) when `EmitConfig.CompactMembers` is set.
+  3. Compute `depth` (`HeadingDepth`, or `HeadingDepth - 1` with `OmitTitle`); write
+     the H{depth} title heading (`config.Title` or `{LibraryName} API Reference`)
+     unless `OmitTitle` is set, then the optional description.
   4. Write Entities section: H{depth+1} heading, then for each entity delegate to
      `EmitEntitySection`.
   5. Write Packages section: H{depth+1} heading, then for each package delegate to
@@ -76,12 +92,20 @@ per-package block within the single-file output.
 **VhdlEmitterSingleFile.EmitSubprogramSection** (private static): Writes the
 per-subprogram block within the single-file output.
 
-- H{depth+3} subprogram name, summary, details, optional Parameters table
-  (H{depth+4}), optional Returns section (H{depth+4}, functions only), Signature
-  fenced code block (H{depth+4}).
+- H{depth+3} subprogram name, then the signature as a fenced `vhdl` code block, summary,
+  details, the optional parameters table (no heading), and the `**Returns:** {text}`
+  paragraph for functions (no heading; the placeholder when no return text is documented).
+  The subprogram has no sub-headings, so it is the deepest heading, the same level as a C++
+  or .NET member. The gradual-disclosure subprogram pages keep their own section headings,
+  which start at H2 and cannot exceed H6.
 
 ### Error Handling
 
+- When `EmitConfig.CompactMembers` is set and the entity and package level `depth+2` is
+  deeper than H6 (for example `HeadingDepth` 5 or 6, or 6 with `OmitTitle`, as a library caller can
+  configure), `Emit` throws `ArgumentOutOfRangeException` from
+  `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` before `factory.CreateMarkdown` is
+  called, so no `api.md` writer is created or left undisposed.
 - Exceptions from `IMarkdownWriterFactory.CreateMarkdown` or from the Markdown writer
   propagate to the caller (`VhdlEmitter.Emit`) without wrapping.
 - Missing or null doc-comment fields produce the `VhdlEmitter.NoDescriptionPlaceholder`
@@ -93,6 +117,8 @@ per-subprogram block within the single-file output.
   shared helpers (`GetSummary`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`,
   `NoItemsPlaceholder`).
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create the single Markdown writer.
+- **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps that writer when
+  `EmitConfig.CompactMembers` is set.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,
   `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlSubprogramDecl`, and
   `VhdlParamDecl` record types.

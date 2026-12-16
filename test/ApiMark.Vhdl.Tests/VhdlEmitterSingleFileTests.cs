@@ -178,9 +178,12 @@ public class VhdlEmitterSingleFileTests
             p.Text.Equals("*Procedure*", StringComparison.Ordinal));
     }
 
-    /// <summary>Validates that subprogram sections contain a Signature heading in single-file output.</summary>
+    /// <summary>
+    ///     Validates that a subprogram section starts with its signature as a fenced vhdl code block
+    ///     directly after the subprogram heading, like a C++ or .NET member, with no Signature heading.
+    /// </summary>
     [Fact]
-    public void VhdlEmitterSingleFile_Emit_PackageWithSubprograms_SubprogramSectionContainsSignatureHeading()
+    public void VhdlEmitterSingleFile_Emit_PackageWithSubprograms_SubprogramSectionStartsWithSignatureBlock()
     {
         // Arrange
         var factory = new InMemoryMarkdownWriterFactory();
@@ -189,10 +192,33 @@ public class VhdlEmitterSingleFileTests
         // Act
         new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
 
-        // Assert: Signature heading must appear in the api output for the subprogram
-        var apiWriter = factory.GetWriter("", "api");
-        var headings = apiWriter.Operations.OfType<HeadingOperation>().ToList();
-        Assert.Contains(headings, h => h.Text.Equals("Signature", StringComparison.Ordinal));
+        // Assert: the operation after the subprogram heading is the signature, and no Signature heading exists
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(4, "my_func"));
+        Assert.True(headingIndex >= 0, "Expected the subprogram heading at H4");
+        Assert.Equal(new SignatureOperation("vhdl", "FUNCTION my_func RETURN INTEGER"), operations[headingIndex + 1]);
+        Assert.DoesNotContain(operations.OfType<HeadingOperation>(), h => h.Text.Equals("Signature", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Regression test: with <c>--depth 3</c>, a package with subprograms must keep every heading at
+    ///     H6 or above, so the subprogram is the deepest heading (depth+3), as for C++ and .NET members.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_Depth3WithSubprogram_NoHeadingAboveH6()
+    {
+        // Arrange: the deepest depth the CLI allows by default, and a function with a parameter
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildPackageWithParameterizedSubprogramData();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = 3 };
+
+        // Act: writing an H7 would throw, as the file writer does
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the subprogram is the deepest heading, at H6
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.Equal(6, headings.Max(h => h.Level));
+        Assert.Contains(new HeadingOperation(6, "to_natural"), headings);
     }
 
     /// <summary>Validates that architecture sections appear inside entity sections in single-file output.</summary>
@@ -330,9 +356,12 @@ public class VhdlEmitterSingleFileTests
         return (emitter, fileModels);
     }
 
-    /// <summary>Validates that a subprogram with formal parameters emits a Parameters heading in single-file output.</summary>
+    /// <summary>
+    ///     Validates that a subprogram with formal parameters emits its parameters table with no
+    ///     Parameters heading in single-file output.
+    /// </summary>
     [Fact]
-    public void VhdlEmitterSingleFile_Emit_SubprogramWithParameters_EmitsParametersHeading()
+    public void VhdlEmitterSingleFile_Emit_SubprogramWithParameters_EmitsParametersTableWithoutHeading()
     {
         // Arrange
         var factory = new InMemoryMarkdownWriterFactory();
@@ -341,15 +370,18 @@ public class VhdlEmitterSingleFileTests
         // Act
         new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
 
-        // Assert: Parameters heading must appear in the api output
+        // Assert: the parameters table is written and no Parameters heading exists
         var apiWriter = factory.GetWriter("", "api");
-        var headings = apiWriter.Operations.OfType<HeadingOperation>().ToList();
-        Assert.Contains(headings, h => h.Text.Equals("Parameters", StringComparison.Ordinal));
+        Assert.Contains(apiWriter.Operations.OfType<TableOperation>(), t => t.Headers.SequenceEqual(["Name", "Type", "Description"]));
+        Assert.DoesNotContain(apiWriter.Operations.OfType<HeadingOperation>(), h => h.Text.Equals("Parameters", StringComparison.Ordinal));
     }
 
-    /// <summary>Validates that a function subprogram emits a Returns heading in single-file output.</summary>
+    /// <summary>
+    ///     Validates that a function subprogram emits a bold Returns paragraph, as C++ and .NET members
+    ///     do, with no Returns heading in single-file output.
+    /// </summary>
     [Fact]
-    public void VhdlEmitterSingleFile_Emit_FunctionSubprogram_EmitsReturnsHeading()
+    public void VhdlEmitterSingleFile_Emit_FunctionSubprogram_EmitsReturnsParagraph()
     {
         // Arrange
         var factory = new InMemoryMarkdownWriterFactory();
@@ -358,10 +390,10 @@ public class VhdlEmitterSingleFileTests
         // Act
         new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
 
-        // Assert: Returns heading must appear because ReturnType is set
+        // Assert: the returns text is a bold-labeled paragraph because ReturnType is set; no Returns heading
         var apiWriter = factory.GetWriter("", "api");
-        var headings = apiWriter.Operations.OfType<HeadingOperation>().ToList();
-        Assert.Contains(headings, h => h.Text.Equals("Returns", StringComparison.Ordinal));
+        Assert.Contains(new ParagraphOperation("**Returns:** The natural value."), apiWriter.Operations);
+        Assert.DoesNotContain(apiWriter.Operations.OfType<HeadingOperation>(), h => h.Text.Equals("Returns", StringComparison.Ordinal));
     }
 
     /// <summary>Validates that the Parameters table headers are Name, Type, Description (no Mode column).</summary>
@@ -432,5 +464,117 @@ public class VhdlEmitterSingleFileTests
             .First(t => t.Headers.Length == 3 && t.Headers[0] == "Name" && t.Headers[1] == "Type");
         var row = Assert.Single(table.Rows);
         Assert.Equal("OUT STD_LOGIC_VECTOR", row[1]);
+    }
+
+    /// <summary>Validates that a configured title replaces the default top heading text.</summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading()
+    {
+        // Arrange: a custom title at the default depth
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildMinimalData();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, Title = "Counter Reference" };
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the first heading is the custom title at H1 and the default text is gone
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.Equal(new HeadingOperation(1, "Counter Reference"), headings[0]);
+        Assert.DoesNotContain(headings, h => h.Text.Contains("API Reference", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that omitting the title leaves out the top heading and puts the Entities
+    ///     group heading, and every heading below it, one level higher at the configured depth.
+    /// </summary>
+    /// <param name="depth">The configured heading depth.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void VhdlEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsGroupAtDepth(int depth)
+    {
+        // Arrange: omit the title at the given depth
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildMinimalData();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = depth, OmitTitle = true };
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, config, new InMemoryContext());
+
+        // Assert: no title, Entities first at the depth, the entity one level below, its sections two below
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.DoesNotContain(headings, h => h.Text.Contains("API Reference", StringComparison.Ordinal));
+        Assert.Equal(new HeadingOperation(depth, "Entities"), headings[0]);
+        Assert.Contains(new HeadingOperation(depth + 1, "MyEntity"), headings);
+        Assert.Contains(new HeadingOperation(depth + 2, "Generics"), headings);
+    }
+
+    /// <summary>
+    ///     Validates that with compact members the entity and package stay headings and their sections
+    ///     and subprograms become anchored bold entries, so no heading is deeper than the declaration level.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_CompactMembers_SectionsAreAnchoredEntries()
+    {
+        // Arrange: a package with one function
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildPackageWithParameterizedSubprogramData();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the package is H3, nothing is deeper, and the subprogram is an anchored entry
+        var operations = factory.GetWriter("", "api").Operations;
+        var headings = operations.OfType<HeadingOperation>().ToList();
+        Assert.Contains(new HeadingOperation(3, "my_pkg"), headings);
+        Assert.Equal(3, headings.Max(h => h.Level));
+        Assert.Contains(new ParagraphOperation(@"<a id=""to_natural""></a>**to\_natural**"), operations);
+    }
+
+    /// <summary>
+    ///     Validates that with compact members and a declaration level deeper than H6 the emitter
+    ///     throws before creating the <c>api.md</c> writer, so no writer is opened and left undisposed.
+    /// </summary>
+    /// <param name="headingDepth">The configured heading depth.</param>
+    /// <param name="omitTitle">Whether the title is omitted, which moves every heading up one level.</param>
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    public void VhdlEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter(int headingDepth, bool omitTitle)
+    {
+        // Arrange: a configuration whose entity/package level (depth+2) is H7
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildPackageWithParameterizedSubprogramData();
+        var config = new EmitConfig
+        {
+            Format = OutputFormat.SingleFile,
+            HeadingDepth = headingDepth,
+            OmitTitle = omitTitle,
+            CompactMembers = true,
+        };
+
+        // Act / Assert: the level is rejected and no writer was created
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, config, new InMemoryContext()));
+        Assert.Empty(factory.Writers);
+    }
+
+    /// <summary>Validates that the default configuration writes no explicit anchors, keeping the output unchanged.</summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildPackageWithParameterizedSubprogramData();
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: the subprogram is an H4 heading and no paragraph carries an anchor
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(4, "to_natural"), operations);
+        Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
 }

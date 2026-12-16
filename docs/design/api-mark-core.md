@@ -25,6 +25,7 @@ flowchart TD
     GlobFileCollector
     FileMarkdownWriterFactory --> |implements| IMarkdownWriterFactory
     FileMarkdownWriter --> |implements| IMarkdownWriter
+    CompactHeadingMarkdownWriter --> |decorates| IMarkdownWriter
     IMarkdownWriterFactory --> |creates| IMarkdownWriter
     FileMarkdownWriterFactory --> |uses| PathHelpers
     FileMarkdownWriterFactory --> |validates with| FileNameRules
@@ -87,8 +88,13 @@ configuration for the emit stage.
   it from CLI options; language emitters read it inside `IApiEmitter.Emit`.
 - *Contract*: `Format` (`OutputFormat`) — selects between
   `GradualDisclosure` (default) and `SingleFile`; `HeadingDepth` (`int`,
-  default 1) — absolute heading level for the top-level section in single-file
-  output.
+  default 1) — absolute heading level of the first heading in single-file
+  output, which every other heading moves with; `Title` (`string?`, default
+  `null`) — replacement text for the top heading in both formats;
+  `OmitTitle` (`bool`, default `false`) — leaves the single-file top heading
+  out and promotes every other heading by one level; `CompactMembers` (`bool`,
+  default `false`) — writes the single-file member level as anchored entries
+  instead of headings.
 
 **IContext (provided)**: Minimal output channel for informational and error messages.
 
@@ -202,6 +208,20 @@ language emitters for naming and by `FileMarkdownWriterFactory` for validation. 
   base directory, and rejects null arguments. `NormalizeCase` is best-effort
   for segments that do not exist on disk, and a caller-supplied
   `directoryEntryCache` is not synchronized on the caller's behalf.
+
+**CompactHeadingMarkdownWriter (public)**: `IMarkdownWriter` decorator that writes
+headings below a maximum level as `<a id="{id}"></a>**{text}**` entries, with the ids
+GitHub would give those headings, and forwards everything else to the wrapped writer.
+
+- *Type*: In-process .NET public API.
+- *Role*: Shared utility — the single-file emitters of ApiMarkCpp, ApiMarkDotNet, and
+  ApiMarkVhdl wrap their `api.md` writer in it when `EmitConfig.CompactMembers` is set.
+- *Contract*: `CompactHeadingMarkdownWriter(IMarkdownWriter inner, int maxHeadingLevel)`;
+  implements `IMarkdownWriter` and owns `inner`. `ValidateMaxHeadingLevel(int)` applies the
+  constructor's level check (0 to `MaxHeadingLevelLimit`, which is 6) on its own, so a caller
+  can reject a level before opening the writer to wrap. See
+  `docs/design/api-mark-core/compact-heading-markdown-writer.md`.
+- *Constraints*: Not thread-safe, like every `IMarkdownWriter`; one instance per file.
 
 **GlobFileCollector (public utility)**: Stateless public static utility for discovering
 files on the filesystem using gitignore-style glob patterns.

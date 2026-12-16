@@ -23,6 +23,10 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-EmitsMemberSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsTypeAliasSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsClassScopedTypeAliasSection
+              - ApiMarkCpp-CppEmitterSingleFile-UseConfiguredTitle
+              - ApiMarkCpp-CppEmitterSingleFile-OmitTitlePromotesHeadings
+              - ApiMarkCpp-CppEmitterSingleFile-CompactMembersAsAnchoredEntries
+              - ApiMarkCpp-CppEmitterSingleFile-RejectCompactLevelBeforeOpening
             tests: [CppEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter]
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
@@ -99,3 +103,38 @@ sections:
               using declarations such as size_type.
             tests:
               - CppEmitterSingleFile_Emit_ClassScopedTypeAlias_ContainsAliasSubEntry
+          - id: ApiMarkCpp-CppEmitterSingleFile-UseConfiguredTitle
+            title: CppEmitterSingleFile shall use the configured title text, when one is given, for the top heading instead of "{LibraryName} API Reference".
+            justification: |
+              A document that embeds the reference names its own sections; a fixed
+              "API Reference" heading would not fit it.
+            tests:
+              - CppEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading
+          - id: ApiMarkCpp-CppEmitterSingleFile-OmitTitlePromotesHeadings
+            title: CppEmitterSingleFile shall, when the title is omitted, leave out the top heading and write the namespace headings at the configured heading depth, with every heading below them one level higher.
+            justification: |
+              A document that already has a chapter heading for the reference would otherwise
+              show two headings in a row. Promoting every heading keeps the hierarchy intact
+              and lets the configured depth set the level of the first heading written.
+            tests:
+              - CppEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth
+          - id: ApiMarkCpp-CppEmitterSingleFile-CompactMembersAsAnchoredEntries
+            title: CppEmitterSingleFile shall, when compact members are configured, keep namespace and type headings and write every member-level heading as an anchored bold entry whose id is the one the member heading would have had and whose text renders literally, and shall write no such entries otherwise.
+            justification: |
+              A table of contents built from the headings would otherwise list every member. The
+              anchors keep links to members working, and the default output stays unchanged. C++
+              member texts contain the * of pointer types and operator names, which must not
+              break the bold entry.
+            tests:
+              - CppEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries
+              - CppEmitterSingleFile_Emit_CompactMembersRepeatedNames_GetNumberedAnchors
+              - CppEmitterSingleFile_Emit_CompactMembersPointerAndOperator_EscapesEntryText
+              - CppEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted
+          - id: ApiMarkCpp-CppEmitterSingleFile-RejectCompactLevelBeforeOpening
+            title: CppEmitterSingleFile shall, when compact members are configured and the type level would be deeper than H6, throw ArgumentOutOfRangeException before creating the api.md writer.
+            justification: |
+              Library callers set the heading depth directly and bypass the depth limits of the
+              command line. Rejecting the level before the writer is created means no api.md file
+              is created and no open writer is left undisposed.
+            tests:
+              - CppEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter

@@ -44,10 +44,17 @@ internal sealed class CppEmitterSingleFile
     /// <param name="config">Emission configuration including heading depth and format.</param>
     /// <param name="context">Logging and diagnostic context.</param>
     /// <remarks>
-    ///     Structure: H{depth} library title, H{depth+1} namespace, H{depth+2} type/function/enum
-    ///     (with signature and member bullet list), H{depth+3} individual class members.
-    ///     The convention appendix is omitted — it describes multi-file layout.
+    ///     Structure: H{depth} library title (or <see cref="EmitConfig.Title"/>), H{depth+1} namespace,
+    ///     H{depth+2} type/function/enum (with signature and member bullet list), H{depth+3} individual
+    ///     class members. With <see cref="EmitConfig.OmitTitle"/> the title is left out and every
+    ///     other heading moves up one level. With <see cref="EmitConfig.CompactMembers"/> the member
+    ///     level is written as anchored bold entries instead of headings. The convention appendix is
+    ///     omitted — it describes multi-file layout.
     /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     Thrown before <c>api.md</c> is created when <see cref="EmitConfig.CompactMembers"/> is set
+    ///     and the type level is deeper than H6.
+    /// </exception>
     internal void Emit(IMarkdownWriterFactory factory, EmitConfig config, IContext context)
     {
         EmitSingleFile(factory, config);
@@ -60,13 +67,32 @@ internal sealed class CppEmitterSingleFile
     /// <summary>
     ///     Writes all content into a single <c>api.md</c> file.
     /// </summary>
+    /// <remarks>
+    ///     The base level is the level of the top heading. When
+    ///     <see cref="EmitConfig.OmitTitle"/> is set, the top heading is not written and the
+    ///     base level is one less than <see cref="EmitConfig.HeadingDepth"/>, so every other
+    ///     heading moves up one level and the namespace headings are at the configured depth.
+    /// </remarks>
     private void EmitSingleFile(IMarkdownWriterFactory factory, EmitConfig config)
     {
-        var depth = config.HeadingDepth;
+        var depth = config.OmitTitle ? config.HeadingDepth - 1 : config.HeadingDepth;
 
-        // All output goes into the single api.md file
-        using var writer = factory.CreateMarkdown("", "api");
-        writer.WriteHeading(depth, $"{_emitter.Options.LibraryName} API Reference");
+        // All output goes into the single api.md file; with compact members every heading below
+        // the type level (depth+2) is written as an anchored bold entry instead. The compact level
+        // is validated before opening so an invalid level never creates or leaks the api.md writer.
+        if (config.CompactMembers)
+        {
+            CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel(depth + 2);
+        }
+
+        var fileWriter = factory.CreateMarkdown("", "api");
+        using var writer = config.CompactMembers
+            ? new CompactHeadingMarkdownWriter(fileWriter, depth + 2)
+            : fileWriter;
+        if (!config.OmitTitle)
+        {
+            writer.WriteHeading(depth, config.Title ?? $"{_emitter.Options.LibraryName} API Reference");
+        }
 
         // Emit optional library description paragraph
         if (!string.IsNullOrWhiteSpace(_emitter.Options.Description))

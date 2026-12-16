@@ -119,6 +119,17 @@ reviews:
       - src/ApiMark.Core/EmitConfig.cs
       - src/ApiMark.Core/OutputFormat.cs
       - test/ApiMark.Core.Tests/EmitConfigTests.cs
+  - id: ApiMark-Core-CompactHeadingMarkdownWriter
+    title: Review that ApiMark Core CompactHeadingMarkdownWriter Implementation is Correct
+    context:
+      - docs/design/api-mark-core.md
+      - docs/reqstream/api-mark-core.yaml
+    paths:
+      - docs/reqstream/api-mark-core/compact-heading-markdown-writer.yaml
+      - docs/design/api-mark-core/compact-heading-markdown-writer.md
+      - docs/verification/api-mark-core/compact-heading-markdown-writer.md
+      - src/ApiMark.Core/CompactHeadingMarkdownWriter.cs
+      - test/ApiMark.Core.Tests/CompactHeadingMarkdownWriterTests.cs
   - id: ApiMark-Core-IContext
     title: Review that ApiMark Core IContext Implementation is Correct
     context:

@@ -380,3 +380,7 @@ collide case-insensitively, and every relative link resolves case-sensitively. T
 **Generics and inheritance docs test classes**: `DotNetEmitterGradualDisclosureGenericsTests` covers the generic type,
 method, overload, and navigation scenarios above; `DotNetEmitterInheritanceDocsTests` covers inherited-member
 listing, unresolved `<inheritdoc/>` placeholders, record primary-constructor summaries, and external cref linking.
+
+**Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
+H1 heading of the `api.md` index page. Tested by
+`DotNetEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle`.

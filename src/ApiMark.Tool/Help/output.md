@@ -28,8 +28,8 @@ examples:
   - name: depth
     kind: command
     language: shell
-    description: Start the pages at heading level 2, to embed them.
-    content: '{{tool}} vhdl --source counter.vhd --output api --depth 2'
+    description: Start the single file at heading level 2, to embed it.
+    content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --depth 2'
   - name: depth-too-deep
     kind: command
     language: shell
@@ -37,6 +37,28 @@ examples:
     content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --depth 4'
     exit: 1
     expect: '--depth must be 1-3 for single-file output'
+  - name: title
+    kind: command
+    language: shell
+    description: Use your own text for the top heading.
+    content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --title "Counter reference"'
+  - name: no-title
+    kind: command
+    language: shell
+    description: Leave out the top heading and start at level 2, under a chapter heading of your own.
+    content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --no-title --depth 2'
+  - name: title-and-no-title
+    kind: command
+    language: shell
+    description: A new title and no title at once is an error. Exits 1.
+    content: '{{tool}} vhdl --source counter.vhd --output api --title Counters --no-title'
+    exit: 1
+    expect: 'Error: --title and --no-title cannot be used together.'
+  - name: compact-members
+    kind: command
+    language: shell
+    description: Keep members out of the table of contents; they become bold entries with anchors.
+    content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --compact-members'
 ---
 The tool writes Markdown pages into the --output folder and creates the
 folder when it does not exist. The default format, gradual, writes a tree
@@ -70,9 +92,45 @@ document or a chat context.
 
 ## Headings
 
---depth N sets the level of the first heading, 1 to 6. Single-file output
-uses three more levels below it, so it allows a depth of 1 to 3 only
-(example: [[#depth-too-deep]]).
+--depth N sets the level of the first heading, 1 to 6 (example:
+[[#depth]]). Every other heading moves with it: `--depth 3` turns the top
+heading into `###` and the headings below it into `####` and deeper. It is
+not a limit on how deep the headings go, and no content is left out.
+Single-file output uses three more levels below the first heading, so it
+allows a depth of 1 to 3 only (example: [[#depth-too-deep]]). Gradual pages
+always start at level 1.
+
+The top heading is `NAME API Reference`, where NAME is the library or
+assembly name. --title TEXT replaces its text in both formats, on the
+index page of gradual output too (example: [[#title]]). --no-title leaves
+the top heading out of a single file and moves every other heading up one
+level, so the first heading, such as a namespace, is at the --depth level
+(example: [[#no-title]]); a depth of 1 to 4 is then allowed. Use it to put
+the reference under a chapter heading of your own. Gradual output ignores
+--no-title. --title and --no-title cannot be used together (example:
+[[#title-and-no-title]]).
+
+A single file uses the same levels for every language. With d the --depth
+value:
+
+- d: The top heading.
+- d+1: A namespace (.NET and C++), or Entities and Packages (VHDL).
+- d+2: A type, free function, enum, or alias, or an entity or package.
+- d+3: A member, or a section or subprogram of an entity or package.
+
+A table of contents of every heading lists every member. To keep it to
+namespaces and types, give pandoc `--toc-depth` the value d+2 (d+1 with
+--no-title); pandoc's own default is 3. For a renderer without such a
+limit, --compact-members writes the d+3 level as bold entries, not
+headings (example: [[#compact-members]]). Each entry has an anchor with
+the id its heading would have had, so links to members still work. The
+depth may then be one level deeper: 1 to 4, or 1 to 5 together with
+--no-title. Gradual output ignores --compact-members. A type or
+namespace heading that repeats the name of an earlier member, such as a
+member baz() and then a type Baz, gets the member's id instead of its own
+default id (baz-1); ApiMark writes no links to such headings. The anchors
+are inline HTML, so markdownlint rule MD033 must allow the a element if
+the output is linted.
 
 ## Names
 

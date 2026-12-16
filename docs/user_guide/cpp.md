@@ -49,7 +49,7 @@ apimark cpp [options]
 | `--api-headers <pattern>` | Glob pattern for documented headers; supports `!` exclusions (repeatable, ordered) |
 | `--output <dir>` | Output directory for Markdown files (required) |
 | `--format <value>` | Output format: `gradual` (file-per-type) or `single-file` (single `api.md`); default `gradual` |
-| `--library-name <name>` | Library name used as the top-level heading (default: output directory name) |
+| `--library-name <name>` | Library name in the top heading (default: output directory name); see also `--title` |
 | `--library-description <d>` | Optional description for the library `api.md` introduction |
 | `--defines <values>` | Comma-separated preprocessor definitions (e.g. `MYLIB_API=,NDEBUG`) |
 | `--cpp-standard <std>` | C++ language standard passed to Clang (default: `c++17`) |
@@ -270,6 +270,11 @@ All content is written to a single `api.md` file using a flat heading hierarchy:
 Single-file output is best suited for contexts where a complete, linear reference is
 preferred over a navigable multi-file tree, such as attaching documentation to a chat
 context window.
+
+The levels above are for the default `--depth 1`. `--depth` moves every heading, `--title`
+replaces the text of the top heading, `--no-title` leaves the top heading out and moves
+every other heading up one level, and `--compact-members` writes the H4 members as anchored
+bold entries; see *Single-File Headings* in the *CLI Reference*.
 
 ## Documentation Coverage Enforcement
 

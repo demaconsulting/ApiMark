@@ -114,3 +114,7 @@ constant). Tested by
 **Field without value omits the equals sign**: Verifies that a field page's signature line
 contains no `=` when `CppField.Value` is `null`. Tested by
 `CppEmitterGradualDisclosure_Emit_FieldWithoutValue_SignatureContainsNoEquals`.
+
+**Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
+H1 heading of the `api.md` index page. Tested by
+`CppEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle`.

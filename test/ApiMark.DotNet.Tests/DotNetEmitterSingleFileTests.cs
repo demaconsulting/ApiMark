@@ -854,4 +854,130 @@ public class DotNetEmitterSingleFileTests
         Assert.DoesNotContain(signatures, s => s.Contains("private set", StringComparison.Ordinal));
         Assert.DoesNotContain(signatures, s => s.Contains("void?", StringComparison.Ordinal));
     }
+
+    /// <summary>Validates that a configured title replaces the default top heading text.</summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading()
+    {
+        // Arrange: a custom title at the default depth
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, Title = "Fixture Reference" };
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the first heading is the custom title at H1 and the default text is gone
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.Equal(new HeadingOperation(1, "Fixture Reference"), headings[0]);
+        Assert.DoesNotContain(headings, h => h.Text.Contains("API Reference", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that omitting the title leaves out the top heading and puts the namespace
+    ///     headings, and every heading below them, one level higher at the configured depth.
+    /// </summary>
+    /// <param name="depth">The configured heading depth.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void DotNetEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth(int depth)
+    {
+        // Arrange: omit the title at the given depth
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = depth, OmitTitle = true };
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext());
+
+        // Assert: no title, a namespace first at the depth, types one level below, members two below
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.DoesNotContain(headings, h => h.Text.Contains("API Reference", StringComparison.Ordinal));
+        Assert.Equal(depth, headings[0].Level);
+        Assert.Contains(new HeadingOperation(depth, "ApiMark.DotNet.Fixtures"), headings);
+        Assert.Contains(new HeadingOperation(depth + 1, "SampleClass"), headings);
+        Assert.Equal(depth + 2, headings.Max(h => h.Level));
+    }
+
+    /// <summary>
+    ///     Validates that with compact members the namespaces and types stay headings and every
+    ///     member becomes an anchored bold entry, so no heading is deeper than the type level.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        var defaultFactory = new InMemoryMarkdownWriterFactory();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act: emit compact and default output from the same model
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext());
+        var defaultEmitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        new DotNetEmitterSingleFile(defaultEmitter, defaultEmitter.Model).Emit(defaultFactory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: types remain H3, nothing is deeper, and each default H4 heading became one anchored
+        // entry whose text is the heading text with its emphasis delimiters escaped (the .NET heading
+        // texts contain no * or _ that is already escaped, so a plain replacement gives the expected text)
+        var operations = factory.GetWriter("", "api").Operations;
+        var headings = operations.OfType<HeadingOperation>().ToList();
+        Assert.Contains(new HeadingOperation(3, "SampleClass"), headings);
+        Assert.Equal(3, headings.Max(h => h.Level));
+        var memberHeadings = defaultFactory.GetWriter("", "api").Operations.OfType<HeadingOperation>().Where(h => h.Level == 4).ToList();
+        var entries = operations.OfType<ParagraphOperation>().Where(p => p.Text.StartsWith("<a id=\"", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(memberHeadings);
+        Assert.Equal(memberHeadings.Count, entries.Count);
+        static string EscapeDelimiters(string text) =>
+            text.Replace("*", "\\*", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+        Assert.All(entries.Zip(memberHeadings), pair => Assert.EndsWith($"</a>**{EscapeDelimiters(pair.Second.Text)}**", pair.First.Text, StringComparison.Ordinal));
+        Assert.Contains(entries, e => e.Text.EndsWith(@"**operator \*(AllOperatorsStruct, AllOperatorsStruct)**", StringComparison.Ordinal));
+        Assert.Equal(entries.Count, entries.Select(e => e.Text[..e.Text.IndexOf("</a>", StringComparison.Ordinal)]).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    /// <summary>
+    ///     Validates that with compact members and a type level deeper than H6 the emitter throws
+    ///     before creating the <c>api.md</c> writer, so no writer is opened and left undisposed.
+    /// </summary>
+    /// <param name="headingDepth">The configured heading depth.</param>
+    /// <param name="omitTitle">Whether the title is omitted, which moves every heading up one level.</param>
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    public void DotNetEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter(int headingDepth, bool omitTitle)
+    {
+        // Arrange: a configuration whose type level (depth+2) is H7
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        var config = new EmitConfig
+        {
+            Format = OutputFormat.SingleFile,
+            HeadingDepth = headingDepth,
+            OmitTitle = omitTitle,
+            CompactMembers = true,
+        };
+
+        // Act / Assert: the level is rejected and no writer was created
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext()));
+        Assert.Empty(factory.Writers);
+    }
+
+    /// <summary>Validates that the default configuration writes no explicit anchors, keeping the output unchanged.</summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: members are H4 headings and no paragraph carries an anchor
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Level == 4);
+        Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
+    }
 }

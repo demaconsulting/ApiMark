@@ -1,4 +1,5 @@
 package ApiMarkCore {
+    public import ApiMarkCore_CompactHeadingMarkdownWriter::*;
     public import ApiMarkCore_EmitConfig::*;
     public import ApiMarkCore_FileMarkdownWriterFactory::*;
     public import ApiMarkCore_FileMarkdownWriter::*;
@@ -37,6 +38,7 @@ package ApiMarkCore {
         part fileMarkdownWriterFactory : FileMarkdownWriterFactory;
         part iMarkdownWriter : IMarkdownWriter;
         part fileMarkdownWriter : FileMarkdownWriter;
+        part compactHeadingMarkdownWriter : CompactHeadingMarkdownWriter;
         part pathHelpers : PathHelpers;
         part symbolNameRegistry : SymbolNameRegistry;
         part globFileCollector : GlobFileCollector;

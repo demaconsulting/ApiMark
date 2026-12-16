@@ -16,12 +16,20 @@ Usage: apimark [OPTIONS] [LANGUAGE [LANGUAGE-OPTIONS]]
 | `--silent` | Suppress console output |
 | `--validate` | Run self-validation tests |
 | `--results <file>` | Write validation results to file (`.trx` or `.xml`); a missing folder is created |
-| `--depth <#>` | Heading depth of the first heading, `1`–`6` (default: `1`; `1`–`3` for `single-file`; see below) |
+| `--depth <#>` | Level of the first heading, `1`–`6` (default: `1`); all other headings move with it (see below) |
+| `--title <text>` | Text of the top heading in both formats (default: `<library-name> API Reference`); not empty |
+| `--no-title` | Leave out the top heading of single-file output and move the other headings up one level |
+| `--compact-members` | Write the members of single-file output as anchored bold entries instead of headings |
 | `--log <file>` | Write all output to log file; a missing folder is created |
 
-The `--depth` value may be `1` to `6`, except that it is restricted to `1`–`3` when `--format single-file` is used
-(single-file output nests three more heading levels below the first, and Markdown has no heading deeper than level 6).
-A larger value with `single-file` exits with code `1` and the message `--depth must be 1-3 for single-file output`.
+The `--depth` value sets the level of the **first** heading of single-file output and of the self-validation
+report, and every other heading moves with it: `--depth 3` turns the top heading into `###`, the headings below it
+into `####`, and so on. It is not a limit on how deep the output goes, and no content is left out. Gradual-disclosure
+pages always start at level 1. The value may be `1` to `6`, except that it is restricted to `1`–`3` when
+`--format single-file` is used (single-file output nests three more heading levels below the first, and Markdown has
+no heading deeper than level 6). A larger value with `single-file` exits with code `1` and the message
+`--depth must be 1-3 for single-file output`. `--no-title` and `--compact-members` each allow one more level (`1`–`4`
+with one of them, `1`–`5` with both), because each removes one heading level; see *Single-File Headings* below.
 
 An option that takes a value never takes another option of the tool as its value:
 `--log --silent` is an error, not a log file named `--silent`. Any other value, even one
@@ -33,6 +41,66 @@ place of a value) and a log file that cannot be opened are found before `--silen
 such as a missing required option, a generation failure, or a results file that cannot be
 written, follows `--silent` and `--log`: `--silent` hides it from the console, `--log`
 writes it to the log file, and the exit code is still `1`.
+
+### Single-File Headings
+
+Single-file output (`--format single-file`) uses these heading levels, where `d` is the `--depth` value:
+
+| Level | Content |
+| --- | --- |
+| `d` | Top heading: `<library-name> API Reference`, or the `--title` text |
+| `d+1` | Namespace (.NET and C++), or the `Entities` / `Packages` group (VHDL) |
+| `d+2` | Type, free function, enum, or type alias (.NET and C++), or entity / package (VHDL) |
+| `d+3` | Member of a type, or a section or subprogram of an entity or package (VHDL) |
+
+The levels are the same for .NET, C++, and VHDL, and `d+3` is always the deepest heading: a member's signature,
+parameters, and return value follow its heading as a code block, a table, and a `**Returns:**` paragraph, not as
+further headings. Nested namespaces and nested types do not add levels; a nested type is a peer of its parent type
+with a "Nested type of" note.
+
+`--title <text>` replaces the text of the top heading. It applies to both formats: in gradual-disclosure output it
+is the heading of the `api.md` index page. An empty or white-space value is an error that points to `--no-title`.
+
+`--no-title` leaves the top heading out of single-file output and moves every other heading up one level, so the
+first heading written (a namespace, or the VHDL `Entities` group) is at level `d`. Use it to place the reference under
+a chapter heading of your own; the library description paragraph is still written first. Gradual-disclosure output
+ignores `--no-title`: its index page always keeps its heading.
+
+`--title` and `--no-title` cannot be used together: the run exits with code `1` and the message
+`Error: --title and --no-title cannot be used together.`
+
+```bash
+# Embed the reference under an existing "## API" chapter: namespaces become ###
+apimark --format single-file --no-title --depth 3 dotnet --assembly MyLib.dll --xml-doc MyLib.xml --output api
+```
+
+#### Table of Contents
+
+A table of contents built from every heading lists every member, which for a library with a hundred types is a list
+of a hundred or more entries. Keep it to namespaces, types, and free functions with one of these:
+
+- **Limit the depth of the table of contents** (recommended for pandoc): pass `--toc-depth` with the level of the type
+  headings, `d+2` (`d+1` with `--no-title`). For the default `--depth 1` that is `pandoc --toc --toc-depth=3 api.md`,
+  which is also pandoc's default depth. A deeper `--depth`, or another document around the reference, needs a matching
+  value.
+- **Leave members out of the headings**: `--compact-members` keeps namespaces and types as headings and writes each
+  member (each `d+3` heading) as a bold entry instead, for renderers that build a table of contents from every heading
+  and have no depth limit. Each entry starts with an explicit anchor, `<a id="get-1"></a>**get()**`, whose id is the one
+  GitHub (and pandoc with `gfm_auto_identifiers`) gives that heading in the default output, numbering repeated names
+  `-1`, `-2`, so links to members keep working. A `*` or `_` in a member is escaped (`set(const char \*)`) so the entry
+  shows the name as written. It allows one more `--depth` level. Gradual-disclosure output ignores `--compact-members`,
+  because its pages already list members in tables.
+
+  Two things to know about the compact output. A renderer numbers only the headings it sees, so a type or namespace
+  heading that repeats the name of an earlier member (a member `baz()`, then a type `Baz`) gets the member's id, and a
+  hand-written link to the default id of that heading (`#baz-1`) no longer resolves; ApiMark itself writes no such
+  links. The anchors are inline HTML (`<a id>`), so a Markdown linter that checks the generated file with rule MD033
+  needs to allow the `a` element.
+
+```bash
+# Short table of contents without a depth limit: members become anchored bold entries
+apimark --format single-file --compact-members cpp --includes include/ --output api
+```
 
 ## Built-in Help
 

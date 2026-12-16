@@ -110,8 +110,13 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-OverloadCrefAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LegalFileNames
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexUsesConfiguredTitle
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitAllApiIntoSingleFile
           - ApiMarkDotNet-DotNetEmitterSingleFile-OffsetHeadingsByHeadingDepth
+          - ApiMarkDotNet-DotNetEmitterSingleFile-UseConfiguredTitle
+          - ApiMarkDotNet-DotNetEmitterSingleFile-OmitTitlePromotesHeadings
+          - ApiMarkDotNet-DotNetEmitterSingleFile-CompactMembersAsAnchoredEntries
+          - ApiMarkDotNet-DotNetEmitterSingleFile-RejectCompactLevelBeforeOpening
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitAssemblyDescription
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitNamespaceDocSummary
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitNamespaceDocRemarksAndExamples

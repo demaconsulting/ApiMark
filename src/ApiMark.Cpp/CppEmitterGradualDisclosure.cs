@@ -84,17 +84,19 @@ internal sealed class CppEmitterGradualDisclosure
     /// <param name="context">Logging and diagnostic context.</param>
     internal void Emit(IMarkdownWriterFactory factory, EmitConfig config, IContext context)
     {
-        EmitGradualDisclosure(factory);
+        EmitGradualDisclosure(factory, config.Title);
     }
 
     /// <summary>
     ///     Writes the complete gradual-disclosure tree starting with the API index page,
     ///     then iterating over all namespace declarations.
     /// </summary>
-    private void EmitGradualDisclosure(IMarkdownWriterFactory factory)
+    /// <param name="factory">Factory used to create per-file Markdown writers.</param>
+    /// <param name="title">Index page heading text, or <see langword="null"/> for the default.</param>
+    private void EmitGradualDisclosure(IMarkdownWriterFactory factory, string? title)
     {
         // Write the library entrypoint page listing all discovered namespaces
-        WriteApiPage(factory, _namespaceDecls);
+        WriteApiPage(factory, _namespaceDecls, title);
 
         // Write one namespace summary page per namespace, one type page per owned class,
         // one detail page per owned free function, and one detail page per owned enum
@@ -150,12 +152,17 @@ internal sealed class CppEmitterGradualDisclosure
     /// </summary>
     /// <param name="factory">Factory for creating the output writer.</param>
     /// <param name="namespaces">All documented namespaces grouped and sorted by key.</param>
+    /// <param name="title">
+    ///     Heading text from <see cref="EmitConfig.Title"/>, or <see langword="null"/> for the
+    ///     default <c>{LibraryName} API Reference</c>.
+    /// </param>
     private void WriteApiPage(
         IMarkdownWriterFactory factory,
-        SortedDictionary<string, CppEmitter.NamespaceDeclarations> namespaces)
+        SortedDictionary<string, CppEmitter.NamespaceDeclarations> namespaces,
+        string? title)
     {
         using var writer = factory.CreateMarkdown("", "api");
-        writer.WriteHeading(1, $"{_emitter.Options.LibraryName} API Reference");
+        writer.WriteHeading(1, title ?? $"{_emitter.Options.LibraryName} API Reference");
 
         // Emit optional library description paragraph
         if (!string.IsNullOrWhiteSpace(_emitter.Options.Description))

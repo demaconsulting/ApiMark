@@ -88,4 +88,87 @@ public sealed class EmitConfigTests
         // Assert: the default heading depth must be 1
         Assert.Equal(1, config.HeadingDepth);
     }
+
+    /// <summary>
+    ///     Verifies that <see cref="EmitConfig.Title"/> defaults to <see langword="null"/>, which
+    ///     keeps the default top heading text.
+    /// </summary>
+    [Fact]
+    public void EmitConfig_DefaultTitle_IsNull()
+    {
+        // Arrange / Act: construct EmitConfig with no explicit Title
+        var config = new EmitConfig();
+
+        // Assert: no title override by default
+        Assert.Null(config.Title);
+    }
+
+    /// <summary>Verifies that a non-blank <see cref="EmitConfig.Title"/> is stored as given.</summary>
+    [Fact]
+    public void EmitConfig_Title_ValidText_SetsCorrectly()
+    {
+        // Arrange / Act: construct EmitConfig with a custom title
+        var config = new EmitConfig { Title = "Probe Reference" };
+
+        // Assert: the property must reflect the supplied value
+        Assert.Equal("Probe Reference", config.Title);
+    }
+
+    /// <summary>
+    ///     Verifies that an empty or white-space <see cref="EmitConfig.Title"/> throws
+    ///     <see cref="ArgumentException"/>, because a heading needs visible text.
+    /// </summary>
+    /// <param name="title">The blank title.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void EmitConfig_Title_Blank_ThrowsArgumentException(string title)
+    {
+        // Arrange / Act / Assert: a blank title must be rejected
+        Assert.Throws<ArgumentException>(() => new EmitConfig { Title = title });
+    }
+
+    /// <summary>Verifies that <see cref="EmitConfig.OmitTitle"/> defaults to <see langword="false"/>.</summary>
+    [Fact]
+    public void EmitConfig_DefaultOmitTitle_IsFalse()
+    {
+        // Arrange / Act: construct EmitConfig with no explicit OmitTitle
+        var config = new EmitConfig();
+
+        // Assert: the top heading is written by default
+        Assert.False(config.OmitTitle);
+    }
+
+    /// <summary>Verifies that <see cref="EmitConfig.OmitTitle"/> can be set.</summary>
+    [Fact]
+    public void EmitConfig_OmitTitle_SetTrue_IsTrue()
+    {
+        // Arrange / Act: construct EmitConfig with OmitTitle set
+        var config = new EmitConfig { OmitTitle = true };
+
+        // Assert: the property must reflect the supplied value
+        Assert.True(config.OmitTitle);
+    }
+
+    /// <summary>Verifies that <see cref="EmitConfig.CompactMembers"/> defaults to <see langword="false"/>.</summary>
+    [Fact]
+    public void EmitConfig_DefaultCompactMembers_IsFalse()
+    {
+        // Arrange / Act: construct EmitConfig with no explicit CompactMembers
+        var config = new EmitConfig();
+
+        // Assert: members are headings by default
+        Assert.False(config.CompactMembers);
+    }
+
+    /// <summary>Verifies that <see cref="EmitConfig.CompactMembers"/> can be set.</summary>
+    [Fact]
+    public void EmitConfig_CompactMembers_SetTrue_IsTrue()
+    {
+        // Arrange / Act: construct EmitConfig with CompactMembers set
+        var config = new EmitConfig { CompactMembers = true };
+
+        // Assert: the property must reflect the supplied value
+        Assert.True(config.CompactMembers);
+    }
 }

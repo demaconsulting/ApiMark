@@ -26,6 +26,9 @@ argument array.
 | `Validate` | `bool` | `false` | `--validate` flag |
 | `ResultsFile` | `string?` | `null` | Path from `--results` (alias: `--result`) |
 | `HeadingDepth` | `int` | `1` | Value from `--depth` (range 1–6) |
+| `Title` | `string?` | `null` | Text from `--title`; never empty or white space (see notes) |
+| `NoTitle` | `bool` | `false` | `--no-title` flag |
+| `CompactMembers` | `bool` | `false` | `--compact-members` flag |
 | `Language` | `string?` | `null` | First positional non-flag token |
 | `Assembly` | `string?` | `null` | Path from `--assembly` |
 | `XmlDoc` | `string?` | `null` | Path from `--xml-doc` |
@@ -134,12 +137,21 @@ that starts with `-`, is accepted. The set is kept in step with the cases of
 `ParseArgument`.
 
 **`--depth` range and validation**: `--depth` accepts integer values in the range 1–6.
+The value is the level of the first heading; the emitters shift every other heading with it,
+so it is not a limit on how deep the output goes.
 Values outside 1–6 or non-integer values throw `ArgumentException` during parsing.
 Context validates only that the value is an integer in the range 1–6 (valid ATX heading
 levels in Markdown). It does not enforce format-specific constraints such as the single-file
 depth limit (depth ≤ 3); those are cross-argument constraints discoverable only after both
 `--depth` and `--format` are known, and are therefore enforced by the program layer in
 `Program.RunToolLogic` after all arguments have been parsed.
+
+**`--title` and `--no-title`**: `--title` takes one value; an empty or white-space value
+throws `ArgumentException` with the message `--title requires a non-empty title; use
+--no-title to omit the heading`, so a user who meant "no heading" is pointed at the flag
+that does that. `--no-title` and `--compact-members` are valueless flags. All three are in
+`KnownOptions`, so none is taken as another option's value. Context does not reject the two together: that is a
+cross-argument rule enforced by `Program.RunToolLogic`, like the single-file depth limit.
 
 **Context.WriteLine(string message)** — Writes a line to stdout and to the
 log file.

@@ -50,7 +50,8 @@ their own detail page under a per-package subfolder.
 **VhdlEmitterGradualDisclosure.EmitApiIndexPage** (private): Writes the `api.md`
 index page.
 
-- H1 library name heading, optional description paragraph, entities table
+- H1 heading (`EmitConfig.Title`, passed down by `Emit`, or `{LibraryName} API Reference`
+  when it is `null`), optional description paragraph, entities table
   (Name/Description with relative links), packages table (Name/Description with
   relative links).
 

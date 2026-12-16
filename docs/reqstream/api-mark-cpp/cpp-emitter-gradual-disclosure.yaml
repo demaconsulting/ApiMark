@@ -28,6 +28,7 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceOperatorsPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-LegalFileNames
               - ApiMarkCpp-CppEmitterGradualDisclosure-ReservedPageNames
+              - ApiMarkCpp-CppEmitterGradualDisclosure-IndexUsesConfiguredTitle
             tests: [CppEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage]
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
             title: >-
@@ -42,6 +43,13 @@ sections:
             tests:
               - CppEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage
               - CppEmitterGradualDisclosure_Emit_MinimalData_ApiIndexContainsLibraryNameHeading
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-IndexUsesConfiguredTitle
+            title: CppEmitterGradualDisclosure shall use the configured title text, when one is given, for the api index page heading instead of "{LibraryName} API Reference".
+            justification: |
+              The same title option names the reference in both output formats, so a project
+              that renames the reference sees the same name whichever format it publishes.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceSummaryPage
             title: >-
               CppEmitterGradualDisclosure shall produce a namespace summary page for

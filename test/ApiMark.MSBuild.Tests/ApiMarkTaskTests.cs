@@ -572,6 +572,140 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> forwards
+    ///     <see cref="ApiMarkTask.ApiMarkTitle"/> as <c>--title</c> for both languages, escapes a
+    ///     literal leading <c>@</c>, and omits the option when the property is empty.
+    /// </summary>
+    /// <param name="language">The language whose argument list is built.</param>
+    [Theory]
+    [InlineData("dotnet")]
+    [InlineData("cpp")]
+    public void ApiMarkTask_Title_Set_ForwardsTitleOption(string language)
+    {
+        // Arrange: one task with a plain title, one with an '@'-leading title, one without
+        ApiMarkTask NewTask(string? title) => new()
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+            ApiMarkIncludePaths = "/some/include",
+            ApiMarkTitle = title,
+        };
+
+        // Act
+        var plain = NewTask("Probe Reference").BuildArguments(language).ToList();
+        var leadingAt = NewTask("@Probe").BuildArguments(language).ToList();
+        var empty = NewTask(string.Empty).BuildArguments(language).ToList();
+
+        // Assert: the value follows --title, '@' is escaped, and an empty title passes nothing
+        Assert.Equal("Probe Reference", plain[plain.IndexOf("--title") + 1]);
+        Assert.Equal("@@Probe", leadingAt[leadingAt.IndexOf("--title") + 1]);
+        Assert.DoesNotContain("--title", empty);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> appends the <c>--no-title</c> flag
+    ///     only when <see cref="ApiMarkTask.ApiMarkNoTitle"/> is <c>true</c>.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_NoTitle_True_ForwardsNoTitleFlag()
+    {
+        // Arrange: one task with the flag and one without
+        var withFlag = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+            ApiMarkNoTitle = true,
+        };
+        var withoutFlag = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+        };
+
+        // Act
+        var argsWith = withFlag.BuildArguments("dotnet");
+        var argsWithout = withoutFlag.BuildArguments("dotnet");
+
+        // Assert: the valueless flag appears exactly once when set and never otherwise
+        Assert.Single(argsWith, a => a == "--no-title");
+        Assert.DoesNotContain("--no-title", argsWithout);
+    }
+
+    /// <summary>
+    ///     Validates that <c>PrepareArgumentsForProcess</c> treats the valueless heading flags as
+    ///     taking no value: with each flag placed directly before a <c>--reference-paths</c> pair,
+    ///     the flags stay on the command line and the response file holds both pairs. A flag
+    ///     missing from the zero-arity set would take <c>--reference-paths</c> as its value and
+    ///     keep a pair out of the response file, so this test fails.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine()
+    {
+        // Arrange: a hand-ordered list with each valueless flag directly before a pair
+        string[] toolArgs = ["dotnet", "--no-title", "--reference-paths", "/r1", "--compact-members", "--reference-paths", "/r2"];
+
+        // Act
+        var processArgs = ApiMarkTask.PrepareArgumentsForProcess(toolArgs, out var responseFilePath);
+
+        try
+        {
+            // Assert: both pairs moved to the response file, and the flags stayed on the command line
+            Assert.NotNull(responseFilePath);
+            string[] expectedLines = ["--reference-paths", "/r1", "--reference-paths", "/r2"];
+            Assert.Equal(expectedLines, File.ReadAllLines(responseFilePath));
+            string[] expectedArgs = ["dotnet", "--no-title", "--compact-members", $"@{responseFilePath}"];
+            Assert.Equal(expectedArgs, processArgs);
+        }
+        finally
+        {
+            // Clean up the temporary response file the method created
+            if (responseFilePath is not null)
+            {
+                File.Delete(responseFilePath);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> appends the <c>--compact-members</c>
+    ///     flag only when <see cref="ApiMarkTask.ApiMarkCompactMembers"/> is <c>true</c>.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_CompactMembers_True_ForwardsCompactMembersFlag()
+    {
+        // Arrange: one task with the flag and one without
+        var withFlag = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+            ApiMarkCompactMembers = true,
+        };
+        var withoutFlag = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+        };
+
+        // Act
+        var argsWith = withFlag.BuildArguments("dotnet");
+        var argsWithout = withoutFlag.BuildArguments("dotnet");
+
+        // Assert: the valueless flag appears exactly once when set and never otherwise
+        Assert.Single(argsWith, a => a == "--compact-members");
+        Assert.DoesNotContain("--compact-members", argsWithout);
+    }
+
+    /// <summary>
     ///     Validates that building a .NET project via <see cref="ApiMarkTask.Execute"/> with a real
     ///     fixture assembly spawns <c>ApiMark.Tool</c> and produces the expected <c>api.md</c>
     ///     output file.

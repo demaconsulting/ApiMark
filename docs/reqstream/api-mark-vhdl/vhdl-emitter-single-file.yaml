@@ -9,6 +9,55 @@ sections:
             title: VhdlEmitterSingleFile shall write all VHDL documentation into a single api.md file.
             justification: |
               Single-file output is required for linear document consumers.
+            children:
+              - ApiMarkVhdl-VhdlEmitterSingleFile-UseConfiguredTitle
+              - ApiMarkVhdl-VhdlEmitterSingleFile-OmitTitlePromotesHeadings
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RenderSubprogramLikeMember
+              - ApiMarkVhdl-VhdlEmitterSingleFile-CompactMembersAsAnchoredEntries
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RejectCompactLevelBeforeOpening
             tests:
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesApiFileOnly
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-UseConfiguredTitle
+            title: VhdlEmitterSingleFile shall use the configured title text, when one is given, for the top heading instead of "{LibraryName} API Reference".
+            justification: |
+              A document that embeds the reference names its own sections; a fixed
+              "API Reference" heading would not fit it.
+            tests:
+              - VhdlEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-OmitTitlePromotesHeadings
+            title: VhdlEmitterSingleFile shall, when the title is omitted, leave out the top heading and write the Entities and Packages headings at the configured heading depth, with every heading below them one level higher.
+            justification: |
+              A document that already has a chapter heading for the reference would otherwise
+              show two headings in a row. Promoting every heading keeps the hierarchy intact
+              and lets the configured depth set the level of the first heading written.
+            tests:
+              - VhdlEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsGroupAtDepth
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderSubprogramLikeMember
+            title: VhdlEmitterSingleFile shall write each subprogram as one heading three levels below the top heading, followed by its signature as a vhdl code block, its description, a parameters table, and a bold Returns paragraph for functions, with no headings below the subprogram heading.
+            justification: |
+              Subprograms are the members of a package. Laying them out like C++ and .NET members
+              keeps the deepest heading at the same level in every language, so every --depth the
+              tool accepts produces valid headings and a table-of-contents depth limit hides the
+              same kind of content in each language.
+            tests:
+              - VhdlEmitterSingleFile_Emit_PackageWithSubprograms_SubprogramSectionStartsWithSignatureBlock
+              - VhdlEmitterSingleFile_Emit_Depth3WithSubprogram_NoHeadingAboveH6
+              - VhdlEmitterSingleFile_Emit_SubprogramWithParameters_EmitsParametersTableWithoutHeading
+              - VhdlEmitterSingleFile_Emit_FunctionSubprogram_EmitsReturnsParagraph
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-CompactMembersAsAnchoredEntries
+            title: VhdlEmitterSingleFile shall, when compact members are configured, keep the group, entity, and package headings and write every heading below them (sections and subprograms) as an anchored bold entry, and shall write no such entries otherwise.
+            justification: |
+              A table of contents built from the headings would otherwise list every section and
+              subprogram. The anchors keep links working, and the default output stays unchanged.
+            tests:
+              - VhdlEmitterSingleFile_Emit_CompactMembers_SectionsAreAnchoredEntries
+              - VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RejectCompactLevelBeforeOpening
+            title: VhdlEmitterSingleFile shall, when compact members are configured and the entity and package level would be deeper than H6, throw ArgumentOutOfRangeException before creating the api.md writer.
+            justification: |
+              Library callers set the heading depth directly and bypass the depth limits of the
+              command line. Rejecting the level before the writer is created means no api.md file
+              is created and no open writer is left undisposed.
+            tests:
+              - VhdlEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter

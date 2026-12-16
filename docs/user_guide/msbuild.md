@@ -20,6 +20,9 @@ Set `ApiMarkLanguage` explicitly to override automatic detection.
 | --- | --- | --- |
 | `ApiMarkOutputDir` | `$(MSBuildProjectDirectory)\api` | Output directory for generated Markdown |
 | `ApiMarkFormat` | _(unset, defaults to `gradual`)_ | Output format: `gradual` or `single-file` |
+| `ApiMarkTitle` | _(unset)_ | Text of the top heading in both formats, passed as `--title` |
+| `ApiMarkNoTitle` | `false` | Set to `true` to leave out the single-file top heading, passed as `--no-title` |
+| `ApiMarkCompactMembers` | `false` | Set to `true` to write single-file members as bold entries (`--compact-members`) |
 | `ApiMarkLanguage` | _(inferred)_ | Override language detection: `dotnet` or `cpp` |
 | `ApiMarkPackDocs` | `false` | Include the `api/` folder in the NuGet package (C# only) |
 | `DisableApiMark` | _(unset)_ | Set to `true` to disable generation entirely |

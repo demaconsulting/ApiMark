@@ -68,7 +68,7 @@ apimark vhdl [options]
 | `--source <glob>` | Source glob pattern — repeatable, prefix with `!` to exclude (required) |
 | `--output <dir>` | Output directory for Markdown files (required) |
 | `--format <value>` | Output format: `gradual` (file-per-entity) or `single-file` (one `api.md`); default `gradual` |
-| `--library-name <name>` | Library name used as the top-level heading (default: output directory name) |
+| `--library-name <name>` | Library name in the top heading (default: output directory name); see also `--title` |
 | `--library-description <d>` | Optional description for the library `api.md` introduction |
 | `--enforce-docs <value>` | Enable documentation-coverage enforcement (default: disabled; see below) |
 | `--enforce-docs-severity <value>` | Severity when undocumented items are found (default: `Warning`; see below) |
@@ -230,13 +230,21 @@ All content is written to a single `api.md` file using a flat heading hierarchy:
 | Level | Content |
 | --- | --- |
 | H1 | Library name |
-| H2 | Entity or package name |
-| H3 | Member (subprogram, type, constant, component) with signature and description |
-| H4 | Individual parameter (name, type, description) |
+| H2 | `Entities` and `Packages` groups |
+| H3 | Entity or package name |
+| H4 | Section (`Generics`, `Ports`, `Architectures`, `Types`, `Constants`, `Components`) or subprogram |
+
+A subprogram is laid out like a C++ or .NET member: its signature as a `vhdl` code block, its description, a
+parameters table, and a `**Returns:**` paragraph for functions, with no headings below the subprogram heading.
 
 Single-file output is best suited for contexts where a complete, linear reference is
 preferred over a navigable multi-file tree, such as attaching documentation to a chat
 context window.
+
+The levels above are for the default `--depth 1`. `--depth` moves every heading, `--title`
+replaces the text of the top heading, `--no-title` leaves the top heading out and moves
+every other heading up one level, and `--compact-members` writes the H4 sections and
+subprograms as anchored bold entries; see *Single-File Headings* in the *CLI Reference*.
 
 ## Documentation Coverage Enforcement
 

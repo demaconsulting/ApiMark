@@ -36,6 +36,9 @@ scatter those shared decisions, so the size is accepted rather than split.
 
 **EmitGradualDisclosure** (private): Writes the assembly index page, then
 iterates all namespaces and types, writing namespace summary and type pages.
+The H1 heading text is `EmitConfig.Title` (passed down by `Emit`) when supplied,
+otherwise `{AssemblyName} API Reference`; the `API Reference` breadcrumb label on the
+other pages is navigation, not the title, and does not change.
 After writing the H1 heading, the method emits the introductory description
 paragraph resolved via `DotNetEmitter.GetAssemblyDescription`: an
 explicitly-supplied `DotNetGeneratorOptions.LibraryDescription` option takes

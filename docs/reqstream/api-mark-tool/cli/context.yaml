@@ -111,14 +111,42 @@ sections:
               - id: ApiMarkTool-Cli-Context-ParseDepthOption
                 title: Context shall parse the --depth option and set HeadingDepth to the specified integer value in the range 1–6, defaulting to 1 when the option is absent.
                 justification: |
-                  The --depth option controls the Markdown heading level used in generated output,
-                  allowing ApiMark output to be embedded into an existing document at the correct
-                  heading depth without manual post-processing. Restricting the range to 1–6
-                  matches the valid ATX heading levels in Markdown.
+                  The --depth option sets the level of the first heading of the generated output,
+                  and every other heading moves with it, allowing ApiMark output to be embedded
+                  into an existing document at the correct heading level without manual
+                  post-processing. It is not a limit on how deep the output goes, so no content is
+                  dropped. Restricting the range to 1–6 matches the valid ATX heading levels in
+                  Markdown.
                 tests:
                   - Context_Create_WithDepthOption_SetsHeadingDepth
                   - Context_Create_WithDepth3AndSingleFileFormat_Succeeds
                   - Context_Create_WithDepthOptionOutOfRange_ThrowsArgumentException
+              - id: ApiMarkTool-Cli-Context-ParseTitleOption
+                title: Context shall parse the --title option into the Title property, leaving Title null when the option is absent and rejecting an empty or white-space value with an ArgumentException that points to --no-title.
+                justification: |
+                  Users who embed the reference in their own document need to name its top
+                  heading. A blank heading is not valid Markdown, and a user who gives an empty
+                  value most likely wants no heading, so the message names the option that does that.
+                tests:
+                  - Context_Create_WithTitleOption_SetsTitle
+                  - Context_Create_WithBlankTitle_ThrowsArgumentException
+                  - Context_Create_WithTitleMissingValue_ThrowsArgumentException
+              - id: ApiMarkTool-Cli-Context-ParseNoTitleFlag
+                title: Context shall parse the --no-title flag into the NoTitle property, defaulting to false, and treat it as one of the tool's options so it is never taken as another option's value.
+                justification: |
+                  Users who place the single-file reference under a chapter heading of their own
+                  need to leave out the generated top heading.
+                tests:
+                  - Context_Create_WithNoTitleFlag_SetsNoTitle
+                  - Context_Create_LogFollowedByNoTitle_ThrowsMissingValueError
+              - id: ApiMarkTool-Cli-Context-ParseCompactMembersFlag
+                title: Context shall parse the --compact-members flag into the CompactMembers property, defaulting to false, and treat it as one of the tool's options so it is never taken as another option's value.
+                justification: |
+                  Users who publish single-file output with a table of contents need to keep the
+                  members out of it.
+                tests:
+                  - Context_Create_WithCompactMembersFlag_SetsCompactMembers
+                  - Context_Create_LogFollowedByCompactMembers_ThrowsMissingValueError
               - id: ApiMarkTool-Cli-Context-ParseResultsOption
                 title: Context shall parse the --results (alias --result) option and set ResultsFile to the specified path.
                 justification: |

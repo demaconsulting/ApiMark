@@ -605,6 +605,124 @@ public class PackageIntegrationTests
     }
 
     /// <summary>
+    ///     Validates that <c>ApiMarkTitle</c> and <c>ApiMarkNoTitle</c> set on a consuming project reach
+    ///     <c>ApiMark.Tool</c> through the packaged <c>.targets</c> file, observed through the top
+    ///     heading of the generated single-file <c>api.md</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The first build sets <c>ApiMarkTitle</c>: the top heading carries that text instead of the
+    ///     default <c>API Reference</c> heading, proving <c>--title</c> was forwarded. The second build
+    ///     sets <c>ApiMarkNoTitle=true</c>: the top heading is left out and the <c>SampleLib</c>
+    ///     namespace moves up to level 1, proving <c>--no-title</c> was forwarded.
+    /// </remarks>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_TitleProperties_SetOrLeaveOutTopHeading()
+    {
+        // Arrange: skip when the package is absent and choose a distinctive title
+        var packagesDir = SkipIfPackageAbsent();
+        const string title = "Sample Heading Title";
+
+        RunInIsolation(packagesDir, "DotNet/SampleLib", "SampleLib.csproj", workDir =>
+        {
+            var titleOutputDir = Path.Join(workDir, "api-title");
+            var noTitleOutputDir = Path.Join(workDir, "api-no-title");
+
+            // Act: build single-file output once with ApiMarkTitle and once with ApiMarkNoTitle
+            var titleResult = RunProcess(
+                "dotnet",
+                $"build SampleLib.csproj --configuration Release " +
+                $"-p:ApiMarkOutputDir=\"{titleOutputDir}\" -p:ApiMarkFormat=single-file " +
+                $"-p:ApiMarkTitle=\"{title}\"",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+            var noTitleResult = RunProcess(
+                "dotnet",
+                $"build SampleLib.csproj --configuration Release " +
+                $"-p:ApiMarkOutputDir=\"{noTitleOutputDir}\" -p:ApiMarkFormat=single-file " +
+                "-p:ApiMarkNoTitle=true",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: the titled build opens with the configured title in place of the default heading
+            Assert.True(
+                titleResult.ExitCode == 0,
+                $"dotnet build failed (exit {titleResult.ExitCode}).\n" +
+                $"stdout:\n{titleResult.Output}\nstderr:\n{titleResult.Error}");
+            var titleHeadings = ReadSingleFileHeadings(titleOutputDir);
+            Assert.Equal($"# {title}", titleHeadings[0]);
+            Assert.Contains("## SampleLib", titleHeadings);
+            Assert.DoesNotContain(titleHeadings, h => h.Contains("API Reference", StringComparison.Ordinal));
+
+            // Assert: the untitled build leaves out the top heading and opens with the namespace
+            Assert.True(
+                noTitleResult.ExitCode == 0,
+                $"dotnet build failed (exit {noTitleResult.ExitCode}).\n" +
+                $"stdout:\n{noTitleResult.Output}\nstderr:\n{noTitleResult.Error}");
+            var noTitleHeadings = ReadSingleFileHeadings(noTitleOutputDir);
+            Assert.Equal("# SampleLib", noTitleHeadings[0]);
+            Assert.Contains("## SampleClass", noTitleHeadings);
+            Assert.DoesNotContain(noTitleHeadings, h => h.Contains("API Reference", StringComparison.Ordinal));
+        });
+    }
+
+    /// <summary>
+    ///     Validates that <c>ApiMarkCompactMembers</c> set on a consuming project reaches
+    ///     <c>ApiMark.Tool</c> through the packaged <c>.targets</c> file, observed through the members
+    ///     of the generated single-file <c>api.md</c> becoming anchored bold entries.
+    /// </summary>
+    /// <remarks>
+    ///     Default single-file output writes the <c>SampleClass.Name</c> property as a level-4 heading.
+    ///     An anchored bold entry for it, with the <c>SampleClass</c> type still a level-3 heading and no
+    ///     heading deeper than level 3, can only appear if the <c>.targets</c> file passed
+    ///     <c>ApiMarkCompactMembers</c> to the task and the task forwarded <c>--compact-members</c>.
+    /// </remarks>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_CompactMembers_WritesMembersAsAnchoredEntries()
+    {
+        // Arrange: skip when the package is absent
+        var packagesDir = SkipIfPackageAbsent();
+
+        RunInIsolation(packagesDir, "DotNet/SampleLib", "SampleLib.csproj", workDir =>
+        {
+            var outputDir = Path.Join(workDir, "api");
+
+            // Act: build single-file output with ApiMarkCompactMembers set
+            var result = RunProcess(
+                "dotnet",
+                $"build SampleLib.csproj --configuration Release " +
+                $"-p:ApiMarkOutputDir=\"{outputDir}\" -p:ApiMarkFormat=single-file " +
+                "-p:ApiMarkCompactMembers=true",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: the type stays a heading, no member heading remains, and the member is an anchored entry
+            Assert.True(
+                result.ExitCode == 0,
+                $"dotnet build failed (exit {result.ExitCode}).\nstdout:\n{result.Output}\nstderr:\n{result.Error}");
+            var headings = ReadSingleFileHeadings(outputDir);
+            Assert.Contains("### SampleClass", headings);
+            Assert.DoesNotContain(headings, h => h.StartsWith("####", StringComparison.Ordinal));
+            var markdown = File.ReadAllText(Path.Join(outputDir, "api.md"));
+            Assert.Matches(@"(?m)^<a id=""[^""]+""></a>\*\*Name\*\*", markdown);
+        });
+    }
+
+    /// <summary>
+    ///     Reads the ATX heading lines of the single-file <c>api.md</c> under <paramref name="outputDir"/>.
+    /// </summary>
+    /// <param name="outputDir">The ApiMark output directory of a completed single-file build.</param>
+    /// <returns>The heading lines in document order, without trailing white space.</returns>
+    private static List<string> ReadSingleFileHeadings(string outputDir)
+    {
+        var apiMdPath = Path.Join(outputDir, "api.md");
+        Assert.True(File.Exists(apiMdPath), $"api.md was not created in '{outputDir}'.");
+        return File.ReadAllLines(apiMdPath)
+            .Select(line => line.TrimEnd())
+            .Where(line => line.StartsWith('#'))
+            .ToList();
+    }
+
+    /// <summary>
     ///     Reads and concatenates every generated Markdown file under <paramref name="outputDir"/>.
     /// </summary>
     /// <remarks>

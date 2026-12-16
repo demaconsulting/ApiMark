@@ -241,6 +241,110 @@ public sealed class ContextTests
     }
 
     /// <summary>
+    ///     Validates that --title sets the Title property to the supplied text, and that Title is
+    ///     null when the option is absent.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithTitleOption_SetsTitle()
+    {
+        // Act: parse with and without --title
+        using var withTitle = Context.Create(["--title", "Probe Reference"]);
+        using var withoutTitle = Context.Create([]);
+
+        // Assert: the text is stored as given, and absent means null (default heading)
+        Assert.Equal("Probe Reference", withTitle.Title);
+        Assert.Null(withoutTitle.Title);
+    }
+
+    /// <summary>
+    ///     Validates that an empty or white-space --title value throws ArgumentException that points
+    ///     the user at --no-title.
+    /// </summary>
+    /// <param name="value">The blank title value.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Context_Create_WithBlankTitle_ThrowsArgumentException(string value)
+    {
+        // Act: give a blank title
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--title", value]));
+
+        // Assert: the message names the option and the alternative
+        Assert.Equal("--title requires a non-empty title; use --no-title to omit the heading", exception.Message);
+    }
+
+    /// <summary>
+    ///     Validates that --title without a value throws ArgumentException naming the option.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithTitleMissingValue_ThrowsArgumentException()
+    {
+        // Act: --title at the end of the arguments
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--title"]));
+
+        // Assert: the usual missing-value error is reported
+        Assert.Equal("--title requires a title argument", exception.Message);
+    }
+
+    /// <summary>
+    ///     Validates that the --no-title flag sets NoTitle, which defaults to false.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithNoTitleFlag_SetsNoTitle()
+    {
+        // Act: parse with and without --no-title
+        using var withFlag = Context.Create(["--no-title"]);
+        using var withoutFlag = Context.Create([]);
+
+        // Assert: the flag sets NoTitle; absent means false
+        Assert.True(withFlag.NoTitle);
+        Assert.False(withoutFlag.NoTitle);
+    }
+
+    /// <summary>
+    ///     Validates that --no-title given in place of the value of another option is reported as a
+    ///     missing value, so the new flag is one of the known options.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFollowedByNoTitle_ThrowsMissingValueError()
+    {
+        // Act: give --no-title where the log file name belongs
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--log", "--no-title"]));
+
+        // Assert: the missing-value error names the option and the option that took its place
+        Assert.Equal("--log requires a filename argument but got another flag '--no-title'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Validates that the --compact-members flag sets CompactMembers, which defaults to false.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithCompactMembersFlag_SetsCompactMembers()
+    {
+        // Act: parse with and without --compact-members
+        using var withFlag = Context.Create(["--compact-members"]);
+        using var withoutFlag = Context.Create([]);
+
+        // Assert: the flag sets CompactMembers; absent means false
+        Assert.True(withFlag.CompactMembers);
+        Assert.False(withoutFlag.CompactMembers);
+    }
+
+    /// <summary>
+    ///     Validates that --compact-members given in place of the value of another option is reported
+    ///     as a missing value, so the new flag is one of the known options.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFollowedByCompactMembers_ThrowsMissingValueError()
+    {
+        // Act: give --compact-members where the log file name belongs
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--log", "--compact-members"]));
+
+        // Assert: the missing-value error names the option and the option that took its place
+        Assert.Equal("--log requires a filename argument but got another flag '--compact-members'", exception.Message);
+    }
+
+    /// <summary>
     ///     Validates that --depth with a value outside the 1–6 range or a non-integer throws ArgumentException.
     /// </summary>
     [Theory]

@@ -37,6 +37,9 @@ MSBuild and VC++ tools installed; those tests skip gracefully when the package i
 - `ApiMarkOutputDir` is forwarded as `--output` in all cases.
 - `ApiMarkVisibility` is forwarded as `--visibility` when set.
 - `ApiMarkIncludeObsolete` is forwarded as `--include-obsolete` when true.
+- A non-empty `ApiMarkTitle` is forwarded as `--title`, and `ApiMarkNoTitle` and `ApiMarkCompactMembers` are
+  forwarded as the valueless `--no-title` and `--compact-members` flags when true; a packaged single-file build
+  shows each property changing the generated headings.
 - For the `dotnet` language, `ApiMarkExclude` is split on `;` and each non-empty
   trimmed entry is forwarded as a separate `--exclude` argument.
 - For the `dotnet` language, `ApiMarkReferencePaths` is split on `;` and each
@@ -442,6 +445,39 @@ applies. Tested by `ApiMarkTask_VisibilityUnset_OmitsVisibilityArgument`.
 protected member (the tool's `PublicAndProtected` default applied, so the targets file forced no value) and the
 second omits it (the set value is still forwarded). Tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_Visibility_UnsetKeepsToolDefaultAndSetValueIsForwarded`.
+
+**Title is forwarded**: Verifies, for the dotnet and cpp argument lists, that a non-empty
+`ApiMarkTitle` is passed as the value after `--title`, that a title starting with `@` is
+escaped as `@@`, and that an empty title passes no `--title`. Tested by
+`ApiMarkTask_Title_Set_ForwardsTitleOption`.
+
+**No-title flag is forwarded**: Verifies that `ApiMarkNoTitle=true` adds `--no-title` exactly
+once and that the default adds nothing. Tested by `ApiMarkTask_NoTitle_True_ForwardsNoTitleFlag`.
+
+**Packaged build forwards the title properties**: End-to-end package integration test. Arrange the
+`SampleLib` fixture. Act: build single-file output with `ApiMarkTitle` set to a distinctive title, then again
+with `ApiMarkNoTitle=true`. Expected: the first `api.md` opens with that title as its level-1 heading, keeps the
+`SampleLib` namespace at level 2, and has no default `API Reference` heading; the second opens with the
+`SampleLib` namespace at level 1 and the `SampleClass` type at level 2, with no `API Reference` heading. Tested
+by `ApiMarkMsbuild_NuGetPackage_DotNetProject_TitleProperties_SetOrLeaveOutTopHeading`.
+
+**Packaged build forwards ApiMarkCompactMembers**: End-to-end package integration test. Arrange the `SampleLib`
+fixture. Act: build single-file output with `ApiMarkCompactMembers=true`. Expected: the build succeeds, the
+`SampleClass` type is still a level-3 heading, no heading is deeper than level 3, and the `Name` property is
+written as an anchored bold entry (`<a id="..."></a>**Name**`). Tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_CompactMembers_WritesMembersAsAnchoredEntries`.
+
+**Valueless flags survive the response-file rewrite**: Arrange a hand-ordered argument list in
+which `--no-title` and `--compact-members` each stand directly before a `--reference-paths` pair.
+Act: call `PrepareArgumentsForProcess`. Expected: the response file holds both reference-path
+pairs and the returned arguments are the subcommand, `--no-title`, `--compact-members`, and the
+`@` response-file argument. A flag missing from `ZeroArgFlags` would take `--reference-paths` as its value and keep
+a pair out of the response file, so the scenario detects it. Tested by
+`ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine`.
+
+**Compact-members flag is forwarded**: Verifies that `ApiMarkCompactMembers=true` adds
+`--compact-members` exactly once and that the default adds nothing. Tested by
+`ApiMarkTask_CompactMembers_True_ForwardsCompactMembersFlag`.
 
 **Deferred: end-to-end Warning-severity package test**: A package-level test proving that
 default (Warning) severity findings surface as MSBuild warnings is deferred. The elevation logic is

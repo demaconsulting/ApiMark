@@ -91,6 +91,12 @@ out-of-range heading depths are rejected. This scenario is tested by
 `EmitConfig_HeadingDepth_BelowMinimum_ThrowsArgumentOutOfRangeException`, and
 `EmitConfig_HeadingDepth_AboveMaximum_ThrowsArgumentOutOfRangeException`.
 
+**Compact member entries keep their heading ids**: Verifies that the compact heading writer
+writes headings below its maximum level as anchored bold entries whose ids are the
+GitHub-numbered ids of the headings they replace. This scenario is tested by
+`CompactHeadingMarkdownWriter_WriteHeading_BelowMaxLevel_WritesAnchoredBoldEntry` and
+`CompactHeadingMarkdownWriter_WriteHeading_RepeatedText_NumbersAnchorsLikeGitHub`.
+
 **Documentation-coverage capability contract is satisfied**: Verifies that a
 language-generator implementation compiles against the
 `IDocumentationCoverageCapable` interface and can be invoked through an

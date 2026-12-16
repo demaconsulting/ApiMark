@@ -55,6 +55,27 @@ internal sealed class Context : IContext, IDisposable
     public int HeadingDepth { get; private init; } = 1;
 
     /// <summary>
+    ///     Gets the text of the top heading from <c>--title</c>, replacing the default
+    ///     <c>{library name} API Reference</c> in both output formats. <see langword="null"/>
+    ///     when the option was not supplied; never empty or white space.
+    /// </summary>
+    public string? Title { get; private init; }
+
+    /// <summary>
+    ///     Gets a value indicating whether <c>--no-title</c> was supplied, which leaves out the
+    ///     top heading of single-file output and promotes every heading below it by one level.
+    ///     Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool NoTitle { get; private init; }
+
+    /// <summary>
+    ///     Gets a value indicating whether <c>--compact-members</c> was supplied, which writes the
+    ///     members of single-file output as anchored bold entries instead of headings.
+    ///     Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool CompactMembers { get; private init; }
+
+    /// <summary>
     ///     Gets the language subcommand (<c>dotnet</c>, <c>cpp</c>, or null if not given).
     /// </summary>
     public string? Language { get; private init; }
@@ -225,6 +246,9 @@ internal sealed class Context : IContext, IDisposable
             ResultsFile = parser.ResultsFile,
             Format = parser.Format,
             HeadingDepth = parser.HeadingDepth,
+            Title = parser.Title,
+            NoTitle = parser.NoTitle,
+            CompactMembers = parser.CompactMembers,
             Language = parser.Language,
             Assembly = parser.Assembly,
             XmlDoc = parser.XmlDoc,
@@ -367,6 +391,9 @@ internal sealed class Context : IContext, IDisposable
             "--log",
             "--results", "--result",
             "--depth",
+            "--title",
+            "--no-title",
+            "--compact-members",
             "--format",
             "--assembly",
             "--xml-doc",
@@ -429,6 +456,21 @@ internal sealed class Context : IContext, IDisposable
         ///     Gets the heading depth for markdown output.
         /// </summary>
         public int HeadingDepth { get; private set; } = 1;
+
+        /// <summary>
+        ///     Gets the top heading text from <c>--title</c>, or <see langword="null"/> when absent.
+        /// </summary>
+        public string? Title { get; private set; }
+
+        /// <summary>
+        ///     Gets a value indicating whether the <c>--no-title</c> flag was specified.
+        /// </summary>
+        public bool NoTitle { get; private set; }
+
+        /// <summary>
+        ///     Gets a value indicating whether the <c>--compact-members</c> flag was specified.
+        /// </summary>
+        public bool CompactMembers { get; private set; }
 
         /// <summary>
         ///     Gets the language subcommand (<c>dotnet</c>, <c>cpp</c>, or null if not specified).
@@ -718,6 +760,29 @@ internal sealed class Context : IContext, IDisposable
                     // at H6 or above) are enforced by the program layer after all arguments are known, not here.
                     HeadingDepth = GetRequiredIntArgument(arg, args, index, "a heading depth argument", 1, 6);
                     return index + 1;
+
+                case "--title":
+                    {
+                        // A blank title cannot be written as a heading; leaving the heading out is
+                        // the separate --no-title flag, so point the user at it. Combining --title
+                        // with --no-title is a cross-argument check made by the program layer.
+                        var title = GetRequiredStringArgument(arg, args, index, "a title argument");
+                        if (string.IsNullOrWhiteSpace(title))
+                        {
+                            throw new ArgumentException("--title requires a non-empty title; use --no-title to omit the heading");
+                        }
+
+                        Title = title;
+                        return index + 1;
+                    }
+
+                case "--no-title":
+                    NoTitle = true;
+                    return index;
+
+                case "--compact-members":
+                    CompactMembers = true;
+                    return index;
 
                 case "--format":
                     {

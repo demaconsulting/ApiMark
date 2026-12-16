@@ -41,6 +41,8 @@ output directory. No external service, privileged configuration, or network acce
 - `--help` before and after a subcommand both display usage information and return exit code zero;
   the usage information includes the `apimark help [topic]` line and ends with the pointer to the
   help command.
+- The usage information describes `--depth` as the level of the first heading that all other
+  headings move with, not as a limit on how deep the output goes.
 - `help` as the first argument prints the help topic index without the banner and returns exit
   code zero, because it is answered before the options are parsed.
 - `--silent` suppresses console output; `--log <file>` captures output to a file.
@@ -51,6 +53,17 @@ output directory. No external service, privileged configuration, or network acce
   because member headings in single-file output are at `depth+3` and depth 4 would produce H7.
 - `--format gradual --depth 4` is accepted and returns exit code zero (the single-file depth
   constraint does not apply to the gradual-disclosure format).
+- `--title` together with `--no-title` returns exit code 1 with
+  `Error: --title and --no-title cannot be used together.` in both formats, and nothing is
+  generated.
+- `--format single-file --title TEXT` writes `TEXT` as the top heading.
+- `--format single-file --no-title --depth 4` is accepted and the first heading is H4;
+  `--depth 5` with `--no-title` is rejected with `--depth must be 1-4 for single-file output`.
+- `--no-title` leaves the gradual-disclosure index heading unchanged.
+- `--format single-file --compact-members` writes the members as anchored bold entries and no
+  member-level heading; with `--no-title` too, `--depth 5` is accepted, and with
+  `--compact-members` alone `--depth 5` is rejected with `--depth must be 1-4`.
+- The usage information lists `--title TEXT`, `--no-title`, and `--compact-members`.
 - `apimark dotnet --enforce-docs <tier>` with `--enforce-docs-severity Warning` (the default)
   reports undocumented API items to the console but still returns exit code zero.
 - `apimark dotnet --enforce-docs <tier> --enforce-docs-severity Error` returns a non-zero
@@ -107,6 +120,11 @@ pointer to the help command, and returns exit code zero. This scenario is tested
 **Help fits an 80-column terminal**: Verifies that no line of the `--help` output, including the
 banner, is wider than 80 columns. This scenario is tested by
 `Program_Main_WithHelpFlag_KeepsEveryLineWithin80Columns`.
+
+**Help describes the depth option as the first heading level**: Verifies that the `--help` output
+describes `--depth N` as the level of the first heading, states that all other headings move with
+it, and states that it is not a limit on how deep the output goes. This scenario is tested by
+`Program_Main_WithHelpFlag_DescribesDepthAsFirstHeadingLevel`.
 
 **Help verb prints the help index**: Verifies that `Program.Main` invoked with `help`, which is not
 an option or a language, exits with code 0, prints the `Help topics (apimark help <topic>):` heading
@@ -171,6 +189,48 @@ scenario is tested by `Program_Main_WithSingleFileFormatAndDepth4_ReturnsNonZero
 `--format gradual --depth 4` with a valid dotnet subcommand exits with code zero, confirming
 that the single-file depth constraint is not applied to the gradual-disclosure format. This
 scenario is tested by `Program_Main_WithGradualFormatAndDepth4_ExitsZero`.
+
+**Title with no-title is rejected**: Verifies, for single-file and gradual output, that
+`--title Reference --no-title` exits with code 1, prints
+`Error: --title and --no-title cannot be used together.`, and writes no `api.md`. This scenario
+is tested by `Program_Main_WithTitleAndNoTitle_ReturnsNonZeroExitCode`.
+
+**Title replaces the single-file top heading**: Verifies end to end that
+`--format single-file --title "Fixture Reference"` writes an `api.md` that starts with
+`# Fixture Reference` and contains no `API Reference` text. This scenario is tested by
+`Program_Main_WithSingleFileAndTitle_WritesTitleHeading`.
+
+**No-title raises the single-file depth limit by one**: Verifies that
+`--format single-file --no-title --depth 4` exits with code 0, writes no error, writes no title,
+and starts the output with an H4 heading (the new upper boundary). This scenario is tested by
+`Program_Main_WithSingleFileNoTitleAndDepth4_ExitsZero`.
+
+**No-title depth above the limit is rejected**: Verifies that
+`--format single-file --no-title --depth 5` exits with code 1 and reports
+`--depth must be 1-4 for single-file output`. This scenario is tested by
+`Program_Main_WithSingleFileNoTitleAndDepth5_ReturnsNonZeroExitCode`.
+
+**No-title leaves gradual output unchanged**: Verifies that `--format gradual --no-title`
+exits with code 0 and the `api.md` index page still starts with its default heading. This
+scenario is tested by `Program_Main_WithGradualAndNoTitle_KeepsIndexHeading`.
+
+**Help lists the heading options**: Verifies that the `--help` output lists `--title TEXT`,
+`--no-title`, and `--compact-members`. This scenario is tested by
+`Program_Main_WithHelpFlag_ListsHeadingOptions`.
+
+**Compact members end to end**: Verifies that `--format single-file --compact-members` exits
+with code 0 and writes an `api.md` with anchored bold entries and no `####` heading. This
+scenario is tested by `Program_Main_WithSingleFileCompactMembers_WritesMembersAsAnchoredEntries`.
+
+**No-title and compact members together allow depth 5**: Verifies that
+`--format single-file --no-title --compact-members --depth 5` (the new upper boundary) exits
+with code 0 and no error, starts with an H5 namespace heading, and writes `SampleClass` as H6.
+This scenario is tested by `Program_Main_WithSingleFileNoTitleCompactMembersAndDepth5_ExitsZero`.
+
+**Compact members alone reject depth 5**: Verifies that
+`--format single-file --compact-members --depth 5` exits with code 1 and reports
+`--depth must be 1-4 for single-file output`. This scenario is tested by
+`Program_Main_WithSingleFileCompactMembersAndDepth5_ReturnsNonZeroExitCode`.
 
 **Enforce-docs with Warning severity reports violations but exits zero**: Verifies that
 `apimark dotnet --enforce-docs <tier>` with the default `Warning` severity prints the

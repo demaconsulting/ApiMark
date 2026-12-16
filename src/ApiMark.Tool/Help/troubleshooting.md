@@ -69,7 +69,12 @@ a wrong `help` argument; --silent hides some of them (more in
   [[cpp]]).
 - `clang reported errors in public headers`: Add the missing --includes or
   --defines, or fix the header.
-- `--depth must be 1-3 for single-file output`: Lower --depth.
+- `--depth must be 1-3 for single-file output` (or a larger range): Lower
+  --depth. --no-title and --compact-members each allow one more level
+  (more in [[output]]).
+- `--title and --no-title cannot be used together`: Keep only one of them.
+- `--title requires a non-empty title`: Give the text, or use --no-title
+  to leave the heading out.
 - `Invalid visibility value` or `Invalid --enforce-docs value`: Use
   Public, PublicAndProtected, or All.
 - `Unable to read response file`: In PowerShell, quote `"@FILE"` (more in

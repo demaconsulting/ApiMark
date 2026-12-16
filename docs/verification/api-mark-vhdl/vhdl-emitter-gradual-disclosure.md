@@ -75,3 +75,7 @@ This scenario is tested by
 written to `Api-` and `API-` at the root, that the `api` index page keeps its own content, and that
 the index links to the moved pages. Tested by
 `VhdlEmitterGradualDisclosure_Emit_EntityAndPackageNamedApi_DoNotOverwriteApiIndexPage`.
+
+**Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
+H1 heading of the `api.md` index page. Tested by
+`VhdlEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle`.

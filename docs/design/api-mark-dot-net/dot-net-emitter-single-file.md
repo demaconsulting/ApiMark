@@ -30,6 +30,19 @@ into that writer at heading levels `HeadingDepth` (assembly title),
 `HeadingDepth+1` (namespace), `HeadingDepth+2` (type), and `HeadingDepth+3`
 (individual members).
 
+- The assembly title text is `EmitConfig.Title` when supplied, otherwise
+  `{AssemblyName} API Reference`. When `EmitConfig.OmitTitle` is set, the title is
+  not written and the base level becomes `HeadingDepth - 1`, so the namespace headings
+  are at `HeadingDepth` and every other heading moves up one level; the description
+  paragraph is still written first.
+- When `EmitConfig.CompactMembers` is set, the writer is wrapped in
+  `CompactHeadingMarkdownWriter` with the maximum heading level `depth+2`, so namespaces and
+  types stay headings and every H{depth+3} heading (members and `Inherited Members`) is
+  written as an `<a id="{id}"></a>**{text}**` entry carrying the id the heading would have
+  had. Without the option no wrapper is created and the output is unchanged. With the option,
+  the level `depth+2` is checked with `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`
+  before `factory.CreateMarkdown` is called, so an invalid level never opens the writer.
+
 - The introductory description paragraph is resolved via
   `DotNetEmitter.GetAssemblyDescription`, emitted immediately after the
   assembly-level H{depth} heading: an explicitly-supplied
@@ -143,14 +156,20 @@ that documents them, and `paramref`, `typeparamref`, and `langword` references r
 
 ### Error Handling
 
-Exceptions from `IMarkdownWriterFactory.CreateMarkdown` or from writer methods
-propagate unchanged to the caller. No exceptions are caught or suppressed by
+When `EmitConfig.CompactMembers` is set and the type level `depth+2` is deeper than H6
+(for example `HeadingDepth` 5 or 6, or 6 with `OmitTitle`, as a library caller can configure), `Emit` throws
+`ArgumentOutOfRangeException` from `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`
+before `factory.CreateMarkdown` is called, so no `api.md` writer is created or left
+undisposed. Otherwise exceptions from `IMarkdownWriterFactory.CreateMarkdown` or from writer
+methods propagate unchanged to the caller. No exceptions are caught or suppressed by
 this class.
 
 ### Dependencies
 
 - **DotNetEmitter** — parent emitter providing shared static helpers.
 - **DotNetAstModel** — provides assembly data.
+- **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps the `api.md` writer when
+  `EmitConfig.CompactMembers` is set.
 - **TypeLinkResolver** — constructed with `generateLinks: false` to produce plain-text
   type names without Markdown link generation; used when rendering parameter type cells
   in single-file output.

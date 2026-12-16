@@ -251,3 +251,32 @@ references render as code spans. Tested by `DotNetEmitterSingleFile_Emit_Overloa
 
 **Inheritance docs test class**: `DotNetEmitterInheritanceDocsTests` verifies the single-file output for
 inherited-member listings per declaring type and record primary-constructor summaries.
+
+**Custom title replaces the top heading**: Verifies that `EmitConfig.Title` is written as the
+H1 top heading and that no heading contains the default `API Reference` text. Tested by
+`DotNetEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading`.
+
+**Omitted title promotes every heading**: Verifies, at depth 1 (lowest boundary) and depth 3,
+that with `EmitConfig.OmitTitle` no title is written, the first heading is at the configured
+depth, the fixture namespace is at that depth, `SampleClass` is one level below it, and no
+heading is more than two levels below it. Tested by
+`DotNetEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth`.
+
+**Compact members turn members into anchored entries**: Emits the fixture assembly with and
+without `EmitConfig.CompactMembers` and verifies that with it `SampleClass` stays an H3 heading,
+no heading is deeper than H3, every H4 heading of the default output (members and
+`Inherited Members`) became exactly one entry ending in `</a>**{heading text}**`, in the same
+order, with every `*` and `_` of the heading text escaped (the fixture operator
+`operator *(AllOperatorsStruct, AllOperatorsStruct)` is written as `operator \*(…)`), and all
+anchor ids are distinct. Tested by
+`DotNetEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries`.
+
+**Default output has no anchors**: Verifies that without compact members there are H4 member
+headings and no paragraph contains an explicit anchor. Tested by
+`DotNetEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted`.
+
+**Compact level deeper than H6 is rejected before opening**: Verifies that with
+`EmitConfig.CompactMembers` and `HeadingDepth` 5, or 6 with `OmitTitle` (a type level of H7),
+`Emit` throws `ArgumentOutOfRangeException` and the factory has created no writer, so no
+`api.md` writer is opened and left undisposed. Tested by
+`DotNetEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter`.
