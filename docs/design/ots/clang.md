@@ -23,9 +23,19 @@ users to control the exact compiler version used for parsing.
   `"inner"` array of top-level declaration nodes, each with `"kind"`, `"name"`, `"loc"`, and
   nested `"inner"` arrays for children.
 - **Source file provenance** — the `"loc"` and `"range"` fields on each node include a `"file"`
-  property recording the absolute path of the source file in which the declaration appears. This
+  property recording the path of the source file in which the declaration appears. This
   is the primary mechanism by which `ClangAstParser` determines which declarations belong to a
   configured public include root.
+- **Location de-duplication** — clang prints a location's `"file"` only when it differs from the
+  file of the previously printed location, and its `"line"` only when either differs, counting
+  every location printed so far in document order (in `"loc"`, `"range"`, nested nodes,
+  attributes, and comments). `ClangAstParser` replays this rule over the whole document to
+  recover the file of every declaration.
+- **Macro spelling and expansion locations** — a declaration produced by a macro expansion has a
+  `"loc"` with a `"spellingLoc"` (where its tokens are written, possibly the macro's header or
+  `<scratch space>` for pasted tokens) followed by an `"expansionLoc"` (where the outermost macro is
+  used). `ClangAstParser` attributes the declaration to the expansion location and uses its
+  `"offset"` to find the doc comment written above the macro use.
 - **Declaration metadata** — each node exposes its `"kind"` (`CXXRecordDecl`, `FunctionDecl`,
   `EnumDecl`, `FieldDecl`, etc.), `"name"`, `"type"`, `"access"`, `"isImplicit"`, and
   `"isDeprecated"` fields, which supply the metadata needed for documentation generation.
@@ -35,6 +45,10 @@ users to control the exact compiler version used for parsing.
 - **Doc comment nodes** — `FullComment`, `ParagraphComment`, `BlockCommandComment`,
   `ParamCommandComment`, and `TextComment` sub-nodes within each declaration carry the
   structured Doxygen documentation comment content.
+- **Comment-only invocation** — when declarations produced by macros have a doc comment above the
+  macro use that clang did not attach to them, clang is run a second time with the same flags on a
+  temporary header holding only those comments, each followed by a placeholder declaration, so
+  their `FullComment` nodes are produced by the same Doxygen parser.
 - **Declaration source ranges** — each declaration's `"loc"` and `"range"` endpoints carry the
   byte `"offset"` of a token from the start of the file as stored (including any UTF-8
   byte-order mark) and its `"tokLen"`; inside a macro expansion they carry `"spellingLoc"` and
@@ -83,8 +97,8 @@ integration follows these steps:
    the set of header files resolved by `GlobFileCollector` from the
    `ApiHeaderPatterns` glob list. This two-condition filter ensures that headers
    transitively included from dependency libraries are excluded even when they
-   reside under a public include root. The `"loc.file"` field is inherited by
-   child nodes when not explicitly present (sticky-file semantics from the clang
-   AST format).
+   reside under a public include root. Because clang prints `"file"` only when it changes,
+   the parser first replays clang's location de-duplication over the whole document to
+   recover each declaration's file (the macro use site for macro-produced declarations).
 6. The collected declarations are assembled into a `CppCompilationResult` and returned to
    `CppGenerator` for output generation.

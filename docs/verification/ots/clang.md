@@ -45,6 +45,13 @@ parses a header that calls the ARM builtin `__builtin_arm_dsb` without errors. T
 `ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader` (skipped when the clang build has no ARM
 target).
 
+**Macro expansion locations attribute declarations to the macro use**: Verifies that clang reports the
+spelling and expansion locations of macro-produced declarations, and prints a location's file only when it
+changes, so ClangAstParser attributes a class declared through a test-framework macro to the header that
+uses the macro and still finds the plain class written after the macro uses. Tested by
+`ClangAstParser_Parse_MacroTestClass_AttributesClassToUseSiteHeader` and
+`ClangAstParser_Parse_DeclarationAfterMacroUse_ReturnsDeclaration`.
+
 **Parse options are forwarded to clang**: Verifies that include paths and parse options provided
 through CppGeneratorOptions are accepted and applied during clang invocation so headers that depend
 on other include directories resolve correctly. Tested by

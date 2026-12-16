@@ -304,6 +304,64 @@ sections:
               - CppGenerator_Generate_ConceptPage_ContainsDeclarationAndSummary
               - CppGenerator_Generate_NamespacePage_ListsConcepts
               - CppGenerator_SingleFile_Concept_AppearsInOutput
+          - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
+            title: >-
+              CppGenerator shall document declarations produced by macro expansions, such as unit-test
+              classes and methods declared with test-framework macros, as part of the header where the
+              macro is used, and shall keep documenting the declarations after a macro use.
+            justification: |
+              Test sources written with the Microsoft C++ unit test framework (TEST_CLASS, TEST_METHOD)
+              or GoogleTest (TEST, TEST_F) declare every test through macros. Without this the
+              generated documentation of such headers was empty, so test documentation could not be
+              produced from C++ test sources.
+            children:
+              - ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite
+            tests:
+              - CppGenerator_Generate_MacroTestClass_CreatesTypePage
+              - CppGenerator_Generate_MacroTestCase_CreatesTypePage
+              - CppGenerator_Generate_ClassAfterMacroUse_CreatesTypePage
+          - id: ApiMarkCpp-CppGenerator-OmitReservedIdentifiers
+            title: >-
+              CppGenerator shall leave declarations with names reserved for the C++ implementation out
+              of the generated documentation and out of documentation-coverage checks.
+            justification: |
+              Names that begin with two underscores or with an underscore and an uppercase letter belong
+              to compilers, standard libraries, and frameworks (for example the helpers test macros
+              generate). Documenting or counting them adds noise and reports violations the author
+              cannot fix.
+            children:
+              - ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers
+            tests:
+              - CppGenerator_Generate_MacroTestClass_OmitsReservedHelperMethod
+              - Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers
+          - id: ApiMarkCpp-CppGenerator-OmitMacroGeneratedSpecialMembers
+            title: >-
+              CppGenerator shall leave constructors, destructors, and copy and move assignment operators
+              that are deleted, defaulted, or implicit and produced by a macro expansion out of the
+              generated documentation and out of documentation-coverage checks, and shall keep
+              documenting such members written directly in a header.
+            justification: |
+              The special members a test macro generates are boilerplate no reader calls; documenting
+              them clutters every test class page and makes documentation coverage unreachable. Members
+              an author writes by hand, such as a deleted copy constructor, remain deliberate API.
+            children:
+              - ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers
+            tests:
+              - CppGenerator_Generate_MacroTestCase_OmitsGeneratedSpecialMembers
+              - CppGenerator_Generate_ClassAfterMacroUse_KeepsUserDeletedCopyConstructor
+              - Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers
+          - id: ApiMarkCpp-CppGenerator-RenderMacroUseSiteDocComments
+            title: >-
+              CppGenerator shall render, for a declaration produced by a macro expansion that has no doc
+              comment of its own, the doc comment written on the lines immediately above the macro use.
+            justification: |
+              Authors document each test where they write it, above the TEST_METHOD line. Rendering that
+              comment lets readers see what each test verifies, and keeps documented tests from being
+              reported as undocumented.
+            children:
+              - ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment
+            tests:
+              - CppGenerator_Generate_MacroTestMethod_RendersCommentAboveMacroUse
           - id: ApiMarkCpp-CppGenerator-EmitSingleFileOutput
             title: CppGenerator shall emit a single api.md file when OutputFormat.SingleFile is selected.
             justification: |

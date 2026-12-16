@@ -87,3 +87,15 @@ sections:
               defines for that target; ApiMark relies on clang's target selection to document them.
             tests:
               - ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader
+          - id: Clang-AstDump-ExposesMacroExpansionLocations
+            title: >-
+              Clang shall report both the spelling and the expansion location of a declaration produced
+              by a macro expansion in the JSON AST, printing a location's file and line whenever they
+              differ from those of the previously printed location.
+            justification: |
+              ClangAstParser attributes a macro-produced declaration to the header where the macro is
+              used and recovers the file of every declaration by following the order in which clang
+              prints locations, so both locations and a predictable printing rule are needed.
+            tests:
+              - ClangAstParser_Parse_MacroTestClass_AttributesClassToUseSiteHeader
+              - ClangAstParser_Parse_DeclarationAfterMacroUse_ReturnsDeclaration

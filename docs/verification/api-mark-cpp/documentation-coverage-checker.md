@@ -21,7 +21,9 @@ Tests require clang to be discoverable on the host (via `ClangPath`,
 `APIMARK_CLANG_PATH`, PATH, or platform-specific discovery), since
 `CppGenerator.Parse` invokes clang to produce the AST consumed by the
 checker. Concept tests parse the separate `include-cpp20` fixture root with
-`c++20`. In sandboxes without clang installed, this test project is expected
+`c++20`. The macro test parses the separate `include-macros` fixture root, with
+the self-contained `macro-framework` test-framework header folder as a system
+include path. In sandboxes without clang installed, this test project is expected
 to fail to run — a pre-existing environmental limitation of the whole
 `ApiMark.Cpp.Tests` project, not specific to documentation-coverage
 enforcement.
@@ -47,6 +49,8 @@ enforcement.
   `Public` tier, independent of the emission `Visibility` tier.
 - `[[deprecated]]` declarations are skipped when `IncludeDeprecated` is
   `false` (the default) and scanned when `true`.
+- Declarations with names reserved for the implementation and the deleted,
+  defaulted, or implicit special members a macro generates are not counted.
 - `CppGenerator.CheckDocumentationCoverage` throws `InvalidOperationException`
   when called before `Parse`, throws `ArgumentException` for an unrecognized
   tier value, falls back to `CppGeneratorOptions.EnforceDocsVisibility` when
@@ -144,3 +148,11 @@ Verifies that calling with a null tier parameter, when
 `InvalidOperationException` naming `EnforceDocsVisibility` in its message.
 This scenario is tested by
 `CppGenerator_CheckDocumentationCoverage_NoTierConfigured_ThrowsInvalidOperationException`.
+
+**Reserved and macro-generated members are not counted**: Verifies that scanning
+`include-macros/fixtures/MacroTestFixtures.h` at the `Public` tier reports exactly one
+violation, `Function: fixtures::MacroTestClass::UndocumentedTestMethod()`: the reserved
+`__GetTestMethodInfo_*` helpers, the reserved members of `PlainAfterMacro`, and the generated
+constructors and assignment operators of `MacroSuite_MacroCase_Test` are not reported, and the
+test methods documented by the comment above their macro use count as documented. This scenario
+is tested by `Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers`.

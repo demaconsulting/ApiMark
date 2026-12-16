@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -160,3 +160,59 @@ sections:
               - ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader
               - ClangAstParser_Parse_X86TargetClangArgument_ReportsBuiltinError
               - ClangAstParser_Parse_StandardClangArgument_OverridesCppStandard
+          - id: ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite
+            title: >-
+              ClangAstParser shall attribute each declaration to the header where it is written or,
+              for a declaration produced by a macro expansion, to the header where the outermost
+              macro is used, so that such declarations and the declarations after a macro use are
+              returned for the selected header that contains them.
+            justification: |
+              Unit-test frameworks such as the Microsoft C++ unit test framework and GoogleTest declare
+              test classes and methods through macros defined in their own headers. Readers expect
+              those classes in the documentation of the header that declares the tests, and a
+              declaration written after a macro use must not be lost because the macro's own header
+              was the last file clang reported.
+            children:
+              - Clang-AstDump-ExposesMacroExpansionLocations
+            tests:
+              - ClangAstParser_Parse_MacroTestClass_AttributesClassToUseSiteHeader
+              - ClangAstParser_Parse_DeclarationAfterMacroUse_ReturnsDeclaration
+              - ClangAstParser_Parse_MacroTestCase_ReturnsGeneratedClassName
+          - id: ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers
+            title: >-
+              ClangAstParser shall omit declarations whose names begin with two underscores or with
+              an underscore followed by an uppercase letter.
+            justification: |
+              The C++ standard reserves these names for compilers, standard libraries, and frameworks,
+              which use them for hidden helpers such as the method-information functions test macros
+              generate. They are never part of a library's API, so documenting them only adds noise.
+            tests:
+              - ClangAstParser_Parse_ReservedIdentifiers_OmitsDeclarations
+              - ClangAstParser_Parse_MacroTestClass_OmitsReservedHelperMethod
+          - id: ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers
+            title: >-
+              ClangAstParser shall omit constructors, destructors, and copy and move assignment
+              operators that are deleted, defaulted, or implicit and produced by a macro expansion,
+              and shall keep such members written directly in a header.
+            justification: |
+              Test macros such as GoogleTest's TEST make each generated class non-copyable with deleted
+              and defaulted special members that no reader calls. The same members written by hand are
+              deliberate API decisions (for example a non-copyable type), so they stay documented.
+            tests:
+              - ClangAstParser_Parse_MacroTestCase_OmitsGeneratedSpecialMembers
+              - ClangAstParser_Parse_UserWrittenDeletedMemberAfterMacroUse_KeepsMember
+          - id: ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment
+            title: >-
+              ClangAstParser shall give a declaration produced by a macro expansion that has no doc
+              comment of its own the /// or /** */ doc comment on the lines immediately above the
+              macro use, interpreted with the same Doxygen commands as any other doc comment.
+            justification: |
+              Authors document a test method by writing a comment above the TEST_METHOD line, but clang
+              does not attach that comment to a method the macro produces together with a hidden
+              helper. Without it every such method would be reported as undocumented.
+            children:
+              - Clang-AstDump-ExposesDocComments
+            tests:
+              - ClangAstParser_Parse_MacroTestMethod_UsesCommentAboveMacroUse
+              - ClangAstParser_Parse_MacroTestMethodWithBlockComment_UsesBlockComment
+              - ClangAstParser_Parse_MacroTestMethodSeparatedFromComment_HasNoDoc

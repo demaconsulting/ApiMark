@@ -107,6 +107,14 @@ examples:
     content: '{{tool}} cpp --includes include --output api --clang-arg'
     exit: 1
     expect: '--clang-arg requires a clang argument'
+  - name: test-framework
+    kind: snippet
+    language: shell
+    save-as: test-framework.sh
+    description: Document tests written with test-framework macros. Needs clang.
+    content: |
+      {{tool}} cpp --includes tests --output test-docs \
+        --clang-arg -isystem --clang-arg "$FRAMEWORK_INCLUDE"
 ---
 `{{tool}} cpp` runs clang to read C++ headers with Doxygen comments, such as
 `///` or `/** */` with @brief, @param, @return, and @throws (full file:
@@ -164,14 +172,22 @@ operators, fields, static data members, nested classes and class
 templates, and `using` aliases. Union members follow the same --visibility
 rules as struct members (public by default).
 
+Declarations a macro produces, such as test classes and methods of
+`TEST_CLASS` and `TEST_METHOD`, are documented under the header that uses
+the macro, with a `///` or `/** */` comment just above the macro use. Give
+clang the framework's include folder with `-isystem` (example:
+[[#test-framework]]).
+
 ## What is not documented
 
 `typedef` declarations, alias templates
 (`template <...> using`), variable templates, variables and constants
-outside a class, macros, explicit and partial specializations, destructors,
-friend declarations, enums and `typedef` declarations inside a class, and
-any declaration inside an `extern "C"` block. The tool skips them without a
-warning, even when they have Doxygen comments.
+outside a class, macro definitions, explicit and partial specializations,
+destructors, friend declarations, enums and `typedef` declarations inside a
+class, and any declaration inside an `extern "C"` block. The tool skips them
+without a warning, even when they have Doxygen comments. Nor are reserved
+names (`__name`, `_Name`), or deleted, defaulted, or implicit constructors
+and assignment operators that a macro produces.
 
 ## Finding clang
 
