@@ -1,6 +1,6 @@
 ---
 title: C++ libraries
-summary: Document C++ headers with clang, and see what it skips, such as `typedef`.
+summary: Document C++ headers with clang, and see what it skips, such as macros.
 aliases:
   - clang
   - headers
@@ -165,7 +165,8 @@ the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
 ## What is documented
 
 Namespaces; classes, structs, and unions that are defined, not only
-declared; primary class templates; enums; `using` aliases; concepts
+declared; primary class templates; enums; `using` aliases, `typedef`s
+(shown as `using`), and alias templates; concepts
 (C++20; use --cpp-standard c++20); free functions and function
 templates, including operators; and variables and variable templates (a
 `constexpr` value only for a literal of up to 64 characters). In a class: constructors, methods,
@@ -182,8 +183,7 @@ concepts). Give clang the framework's include folder with `-isystem`
 
 ## What is not documented
 
-`typedef` declarations, alias templates
-(`template <...> using`), macro definitions, explicit and partial specializations,
+Macro definitions, explicit and partial specializations,
 destructors, friend declarations, enums and `typedef` declarations inside a
 class, and any declaration inside an `extern "C"` block. The tool skips them
 without a warning, even when they have Doxygen comments. So are reserved

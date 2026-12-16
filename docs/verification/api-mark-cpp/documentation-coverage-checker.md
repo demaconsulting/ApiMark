@@ -165,3 +165,7 @@ is tested by `Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers`.
 **Undocumented variable is reported as a Variable**: Verifies that the undocumented
 `extern int undocumented_variable;` of `UndocumentedKindsFixture.h` is reported as
 `Variable: fixtures::undocumented_variable`. Tested by `Check_UndocumentedVariable_ReportsVariableKind`.
+
+**Undocumented typedef is reported as a TypeAlias**: Verifies that the undocumented
+`typedef int undocumented_typedef_t;` of `UndocumentedKindsFixture.h` is reported as
+`TypeAlias: fixtures::undocumented_typedef_t`. Tested by `Check_UndocumentedTypedef_ReportsTypeAliasKind`.

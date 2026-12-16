@@ -122,6 +122,9 @@ supplies non-null values).
 - **BuildTemplateHeader** — renders `template <...>` from a parameter list, `template <>` for
   an explicit specialization, or an empty string for a declaration that is not a template;
   shared by every templated declaration.
+- **BuildTypeAliasDeclaration** — renders `using Name = Underlying` (a `typedef` in the equivalent
+  `using` form), after the template header line for an alias template; shared by the alias page and
+  both single-file alias sections.
 - **BuildVariableDeclaration** — renders a namespace-scope variable as written: the template
   header line (for a variable template), then `extern`/`static`, `inline`, `constexpr`, the
   type, the name, and `= value` when known. For a `constexpr` variable the implied top-level

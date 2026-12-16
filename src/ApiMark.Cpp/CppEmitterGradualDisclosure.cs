@@ -1047,7 +1047,7 @@ internal sealed class CppEmitterGradualDisclosure
             ? alias.Name
             : $"{nsDisplayName}::{alias.Name}";
         var simplifiedUnderlying = CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName);
-        var declaration = $"using {alias.Name} = {simplifiedUnderlying}";
+        var declaration = CppEmitter.BuildTypeAliasDeclaration(alias);
         if (alias.Location != null)
         {
             var includePath = _emitter.GetIncludePath(alias.Location.File);

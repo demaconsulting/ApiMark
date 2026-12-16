@@ -2173,4 +2173,40 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             writer.Operations.OfType<SignatureOperation>(),
             s => s.Code.Contains("// fixtures::MaxWidgets\ninline constexpr int MaxWidgets = 16;", StringComparison.Ordinal));
     }
+
+    /// <summary>Validates that a <c>typedef</c> gets an alias page that shows it in <c>using</c> form.</summary>
+    [Fact]
+    public void CppGenerator_Generate_TypedefPage_RendersUsingForm()
+    {
+        // Act
+        var signature = GetSignature(_fixture.PublicFactory, "fixtures/callback_t");
+
+        // Assert
+        Assert.Contains("// fixtures::callback_t", signature, StringComparison.Ordinal);
+        Assert.Contains("using callback_t = void (*)(int)", signature, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that an alias template page shows the template header before the <c>using</c> line.</summary>
+    [Fact]
+    public void CppGenerator_Generate_AliasTemplatePage_ContainsTemplateHeader()
+    {
+        // Act
+        var signature = GetSignature(_fixture.PublicFactory, "fixtures/vec_t");
+
+        // Assert
+        Assert.Contains("template <typename T>\nusing vec_t = std::vector<T>", signature, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that single-file output shows an alias template with its template header.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_AliasTemplate_AppearsWithTemplateHeader()
+    {
+        // Arrange
+        var writer = _fixture.PublicSingleFileFactory.Writers["api"];
+
+        // Assert
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("// fixtures::vec_t\ntemplate <typename T>\nusing vec_t = std::vector<T>;", StringComparison.Ordinal));
+    }
 }

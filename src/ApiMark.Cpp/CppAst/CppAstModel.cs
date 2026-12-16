@@ -227,7 +227,7 @@ public record CppEnum(
     CppSourceLocation? Location,
     CppDocComment? Doc);
 
-/// <summary>Represents a <c>using</c> type alias declaration in a C++ namespace.</summary>
+/// <summary>Represents a <c>using</c> type alias, <c>typedef</c>, or alias template declared in a C++ namespace or class.</summary>
 /// <param name="Name">The alias name (e.g. <c>fatal_error_code_t</c>).</param>
 /// <param name="UnderlyingTypeName">
 ///     The underlying type string as reported by clang (e.g. <c>int32_t</c> or
@@ -243,7 +243,11 @@ public record CppTypeAlias(
     string UnderlyingTypeName,
     bool IsDeprecated,
     CppSourceLocation? Location,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>Gets the template parameters of an alias template; empty for a plain alias or <c>typedef</c>.</summary>
+    public IReadOnlyList<CppTemplateParam> TemplateParams { get; init; } = [];
+}
 
 /// <summary>Represents a C++20 <c>concept</c> declaration in a C++ namespace.</summary>
 /// <remarks>

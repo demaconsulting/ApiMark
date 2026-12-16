@@ -121,6 +121,22 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildTypeAliasDeclaration"/> writes a plain alias in
+    ///     <c>using</c> form and puts the template header of an alias template on its own line first.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm()
+    {
+        // Arrange
+        var plain = new CppTypeAlias("callback_t", "void (*)(int)", false, null, null);
+        var template = new CppTypeAlias("vec_t", "std::vector<T>", false, null, null) { TemplateParams = [new CppTemplateParam("T")] };
+
+        // Act / Assert
+        Assert.Equal("using callback_t = void (*)(int)", CppEmitter.BuildTypeAliasDeclaration(plain));
+        Assert.Equal("template <typename T>\nusing vec_t = std::vector<T>", CppEmitter.BuildTypeAliasDeclaration(template));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildTemplateHeader"/> writes a header for template
     ///     parameters, <c>template &lt;&gt;</c> for an explicit specialization, and nothing otherwise.
     /// </summary>

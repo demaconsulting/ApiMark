@@ -163,7 +163,8 @@ constructs.
   union members follow the same visibility rules as struct members (public by default)
 - **Functions** — free functions and member functions; variadic, deleted, and
   const-qualified signatures are all represented
-- **Type aliases** — `using` declarations
+- **Type aliases** — `using` declarations, `typedef` declarations (shown in the equivalent `using` form, for
+  example `using callback_t = void (*)(int)`), and alias templates (with their template header)
 - **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint
   expression (as written in the header), and doc comment; parse with `--cpp-standard c++20`
 - **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations
@@ -324,7 +325,7 @@ A hierarchy of Markdown files designed for incremental context loading.
 | `api.md` | Root index — lists all namespaces with type counts and one-line summaries |
 | `{namespace}.md` | Namespace summary — types, enums, aliases, concepts, functions, and variables with summaries |
 | `{namespace}/{type}.md` | Type page — members grouped by kind with signatures and doc comment details |
-| `{namespace}/{alias}.md` | Type alias page — `using` declaration, underlying type, and doc comment |
+| `{namespace}/{alias}.md` | Type alias page — `using` declaration (or `typedef`), underlying type, and doc comment |
 | `{namespace}/{concept}.md` | Concept page — template header, constraint expression, and doc comment |
 | `{namespace}/{variable}.md` | Variable page — declaration with qualifiers and value, and doc comment |
 | `{namespace}/{type}/{member}.md` | Member detail page — full signature, parameters, return value, remarks, example |

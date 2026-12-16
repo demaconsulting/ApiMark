@@ -97,5 +97,5 @@ argument is read as a language.
 For .NET, check that the XML file belongs to the same build as the
 assembly. A reference without types means that --visibility or --exclude
 left nothing to document. For C++, some kinds of declarations, such as
-`typedef` declarations and alias templates, are never documented (list in
+macro definitions and friend declarations, are never documented (list in
 [[cpp]]).

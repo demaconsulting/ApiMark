@@ -1791,5 +1791,69 @@ public partial class ClangAstParserTests
         Assert.True(fixturesNs.Variables.Single(v => v.Name == "OldMaxWidgets").IsDeprecated);
         Assert.False(fixturesNs.Variables.Single(v => v.Name == "MaxWidgets").IsDeprecated);
     }
-}
 
+    /// <summary>Validates that a <c>typedef</c> is returned as a type alias with its underlying type and doc comment.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_Typedef_ReturnsTypeAlias()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("TypeAliasFixtures.h");
+
+        // Assert
+        var alias = Assert.Single(fixturesNs.TypeAliases, a => a.Name == "callback_t");
+        Assert.Equal("void (*)(int)", alias.UnderlyingTypeName);
+        Assert.Empty(alias.TemplateParams);
+        Assert.Equal("A callback that receives an event code.", alias.Doc?.Summary);
+    }
+
+    /// <summary>Validates that an alias template is returned with its template parameters and doc comment.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_AliasTemplate_ReturnsTemplateParameters()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("TypeAliasFixtures.h");
+
+        // Assert
+        var alias = Assert.Single(fixturesNs.TypeAliases, a => a.Name == "vec_t");
+        Assert.Equal("std::vector<T>", alias.UnderlyingTypeName);
+        Assert.Equal("T", Assert.Single(alias.TemplateParams).Name);
+        Assert.Equal("A growable list of items of one type.", alias.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that the implicit builtin typedefs clang declares in every translation unit
+    ///     (such as <c>__int128_t</c> and <c>__builtin_va_list</c>) are never returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TypedefFixture_OmitsImplicitBuiltinTypedefs()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        var header = Path.Join(FixturePaths.GetFixtureNamespaceDir(), "TypeAliasFixtures.h");
+
+        // Act
+        var result = ClangAstParser.Parse([header], BuildOptions());
+
+        // Assert
+        var aliasNames = result.Namespaces.SelectMany(ns => ns.TypeAliases).Select(a => a.Name).ToList();
+        Assert.Contains("callback_t", aliasNames);
+        Assert.DoesNotContain(aliasNames, name => name.StartsWith("__", StringComparison.Ordinal));
+    }
+}

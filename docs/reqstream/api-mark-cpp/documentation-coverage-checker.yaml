@@ -33,6 +33,7 @@ sections:
               - Check_VariousDeclarationKinds_ReportsExpectedKindLabels
               - Check_UndocumentedConcept_ReportsConceptKind
               - Check_UndocumentedVariable_ReportsVariableKind
+              - Check_UndocumentedTypedef_ReportsTypeAliasKind
               - Check_OverloadedUndocumentedConstructor_ReportsDistinctParameterSignature
               - Check_OverloadedUndocumentedMethod_ReportsDistinctParameterSignature
               - Check_OverloadedUndocumentedFreeFunction_ReportsDistinctParameterSignature

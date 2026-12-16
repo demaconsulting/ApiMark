@@ -82,7 +82,8 @@ sections:
           - id: ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
             title: >-
               CppEmitter shall render the template header of a templated declaration (template <> for
-              an explicit specialization) and the declaration of a namespace-scope variable as written,
+              an explicit specialization), the using declaration of a type alias (a typedef in the
+              equivalent using form), and the declaration of a namespace-scope variable as written,
               with its storage class, inline, and constexpr qualifiers and its value.
             justification: |
               Both output formats show the same declaration text for a variable or template, so the
@@ -91,6 +92,7 @@ sections:
             tests:
               - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
               - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
+              - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
           - id: ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             title: >-
               CppEmitter shall emit an External Types section listing referenced

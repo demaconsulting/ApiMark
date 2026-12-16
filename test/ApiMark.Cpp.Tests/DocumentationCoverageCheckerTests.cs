@@ -99,6 +99,21 @@ public class DocumentationCoverageCheckerTests
         Assert.Contains("Variable", kinds);
     }
 
+    /// <summary>Validates that an undocumented <c>typedef</c> is reported as a <c>TypeAlias</c> with its qualified name.</summary>
+    [Fact]
+    public void Check_UndocumentedTypedef_ReportsTypeAliasKind()
+    {
+        // Arrange — UndocumentedKindsFixture.h declares an undocumented typedef
+        var generator = new CppGenerator(BuildOptions("UndocumentedKindsFixture.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "TypeAlias", DisplayName: "fixtures::undocumented_typedef_t" });
+    }
+
     /// <summary>Validates that an undocumented namespace-scope variable is reported with its qualified name.</summary>
     [Fact]
     public void Check_UndocumentedVariable_ReportsVariableKind()

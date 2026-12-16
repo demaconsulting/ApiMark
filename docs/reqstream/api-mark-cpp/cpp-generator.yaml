@@ -273,22 +273,31 @@ sections:
               - CppGenerator_Generate_DeletedCopyAssignmentOperator_EmitsDeleteSuffix
           - id: ApiMarkCpp-CppGenerator-DocumentTypeAliases
             title: >-
-              CppGenerator shall document using type aliases declared in the
-              documented API surface (namespaces and classes)
+              CppGenerator shall document using type aliases, typedef declarations, and alias
+              templates declared in the documented API surface (namespaces and classes)
               as first-class entries — each alias receives its own page showing
-              the using
-              declaration, the underlying type, and the Doxygen summary comment.
+              the using declaration (a typedef in the equivalent using form, an alias template
+              after its template header), the underlying type, and the Doxygen summary comment.
             justification: |
-              A using alias is a named type in the public API, not an implementation detail.
-              Documenting it with its own page allows AI agents and human readers to navigate
-              to it by name and understand both the alias and its underlying type without
-              inspecting header files.
+              A using alias, a typedef, and an alias template are named types in the public API,
+              not implementation details; C APIs and older C++ headers declare their aliases with
+              typedef. Documenting each with its own page allows AI agents and human readers to
+              navigate to it by name and understand both the alias and its underlying type without
+              inspecting header files. Showing a typedef in using form keeps every alias reading the
+              same way and avoids rebuilding declarator syntax such as function-pointer typedefs.
+              The builtin typedefs the compiler declares in every translation unit are not part of
+              the library and are not documented.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates
             tests:
               - CppGenerator_Generate_TypeAlias_CreatesAliasPages
               - CppGenerator_Generate_TypeAliasPage_ContainsDeclarationAndSummary
               - CppGenerator_Generate_NamespacePage_ListsTypeAliases
               - CppGenerator_Generate_ClassScopedTypeAlias_CreatesAliasPage
               - CppGenerator_Generate_ClassScopedTypeAlias_ListedOnClassPage
+              - CppGenerator_Generate_TypedefPage_RendersUsingForm
+              - CppGenerator_Generate_AliasTemplatePage_ContainsTemplateHeader
+              - CppGenerator_SingleFile_AliasTemplate_AppearsWithTemplateHeader
           - id: ApiMarkCpp-CppGenerator-DocumentConcepts
             title: >-
               CppGenerator shall document C++20 concepts declared in the documented API surface

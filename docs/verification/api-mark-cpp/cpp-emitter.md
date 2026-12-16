@@ -25,7 +25,8 @@ Tests run with the standard xUnit.net test runner.
 - `BuildClassDeclaration` renders non-final, final, and inherited class declarations correctly.
 - `BuildVariableDeclaration` writes the storage class, `inline`, and `constexpr`, drops the top-level `const` a
   `constexpr` variable implies, and binds a pointer to its name; `BuildTemplateHeader` writes `template <...>`,
-  `template <>` for an explicit specialization, and nothing for a declaration that is not a template.
+  `template <>` for an explicit specialization, and nothing for a declaration that is not a template;
+  `BuildTypeAliasDeclaration` writes `using Name = Type` with an alias template's header on the line before.
 - `WriteCombinedMemberPage` emits one shared page for all overloads of a member name.
 - `WriteCombinedMemberPage` rejects a `members` list containing fewer than two elements with `ArgumentException`.
 - `GetIncludePath` returns a root-relative path when the source file is under a configured public root; returns the full
@@ -121,3 +122,7 @@ concept keeping the plain name and the variable receiving `-2`. Tested by
 `template <typename T, typename U>`, `template <>`, and the empty header. Tested by
 `CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten` and
 `CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader`.
+
+**Alias declarations**: Verifies `using callback_t = void (*)(int)` for a plain alias and
+`template <typename T>` followed by `using vec_t = std::vector<T>` for an alias template. Tested by
+`CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm`.

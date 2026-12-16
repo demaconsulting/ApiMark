@@ -27,7 +27,7 @@ Cpp emitters.
 | `CppFunction` | Function or method (members listed below the table). |
 | `CppClass` | Class or struct (members listed below the table). |
 | `CppEnum` | Scoped or unscoped enum: name, values, deprecated flag, location, doc. |
-| `CppTypeAlias` | `using` alias: name, underlying type, deprecated flag, location, doc. |
+| `CppTypeAlias` | `using` alias, `typedef`, or alias template: name, underlying type, flags, location, doc. |
 | `CppConcept` | C++20 concept: name, template params, header, constraint, deprecated flag, location, doc. |
 | `CppVariable` | Namespace-scope variable or variable template (members listed below the table). |
 | `CppNamespaceDecl` | Namespace: qualified name, classes, functions, enums, aliases, concepts, doc, variables. |
@@ -38,6 +38,7 @@ The members of the larger model types are:
 - `CppField`: name, type, accessibility, static/deprecated flags, location, doc, optional compile-time literal value.
 - `CppFunction`: name, return type, parameters, accessibility, static/virtual/constructor/variadic/deprecated/deleted
   flags, location, doc.
+- `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template.
 - `CppVariable`: name, type, template params, constexpr/inline flags, storage class, optional literal value,
   deprecated flag, location, doc.
 - `CppClass`: name, base types, template params, members, fields, nested classes, type aliases, deprecated/final flags,

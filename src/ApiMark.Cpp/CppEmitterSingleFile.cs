@@ -305,8 +305,7 @@ internal sealed class CppEmitterSingleFile
         {
             writer.WriteHeading(depth + 3, alias.Name);
             var aliasQualifiedName = $"{classScope}::{alias.Name}";
-            var simplifiedUnderlying = CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName);
-            writer.WriteSignature("cpp", $"// {aliasQualifiedName}\nusing {alias.Name} = {simplifiedUnderlying};");
+            writer.WriteSignature("cpp", $"// {aliasQualifiedName}\n{CppEmitter.BuildTypeAliasDeclaration(alias)};");
             var aliasSummary = CppEmitter.GetSummary(alias.Doc);
             writer.WriteParagraph(!string.IsNullOrEmpty(aliasSummary) ? aliasSummary : CppEmitter.NoDescriptionPlaceholder);
         }
@@ -396,8 +395,7 @@ internal sealed class CppEmitterSingleFile
 
         // using declaration as a fenced code block — mirrors the gradual-disclosure alias page
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? alias.Name : $"{nsDisplay}::{alias.Name}";
-        var simplifiedUnderlying = CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName);
-        writer.WriteSignature("cpp", $"// {qualifiedName}\nusing {alias.Name} = {simplifiedUnderlying};");
+        writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildTypeAliasDeclaration(alias)};");
 
         // Emit summary from doc comment or placeholder
         var summary = CppEmitter.GetSummary(alias.Doc);

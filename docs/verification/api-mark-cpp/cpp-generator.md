@@ -61,6 +61,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   (`inline constexpr int MaxWidgets = 16;`, `extern int WidgetCounter;`, a template header before a
   variable template), are listed with their type in a Variables table on the namespace page, appear as
   single-file sections, and follow the deprecated filter.
+- A `typedef` gets an alias page in `using` form, and an alias template shows its template header before the
+  `using` line on its page and in single-file output.
 
 ### Test Scenarios
 
@@ -290,3 +292,10 @@ Tested by `CppGenerator_Generate_NamespacePage_ListsVariables`,
 `CppGenerator_Generate_VariableTemplatePage_ContainsTemplateHeader`,
 `CppGenerator_Generate_DeprecatedVariable_ExcludedByDefault`, and
 `CppGenerator_SingleFile_Variable_AppearsInOutput`.
+
+**Typedefs and alias templates are documented**: Verifies that the `callback_t` page shows
+`using callback_t = void (*)(int)`, that the `vec_t` page and its single-file section show
+`template <typename T>` before `using vec_t = std::vector<T>`. Tested by
+`CppGenerator_Generate_TypedefPage_RendersUsingForm`,
+`CppGenerator_Generate_AliasTemplatePage_ContainsTemplateHeader`, and
+`CppGenerator_SingleFile_AliasTemplate_AppearsWithTemplateHeader`.

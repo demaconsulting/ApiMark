@@ -159,8 +159,8 @@ to a member function a macro declares together with a hidden helper (for example
 - **WalkTranslationUnit** — starts traversal at the root `inner` array.
 - **WalkNodes** — updates current-file tracking and dispatches each child node by
   `kind` (`NamespaceDecl`, `ClassTemplateDecl`, `CXXRecordDecl`, `EnumDecl`,
-  `TypeAliasDecl`, `FunctionDecl`, `FunctionTemplateDecl`, `ConceptDecl`, `VarDecl`,
-  `VarTemplateDecl`); other kinds are skipped.
+  `TypeAliasDecl`, `TypedefDecl`, `TypeAliasTemplateDecl`, `FunctionDecl`,
+  `FunctionTemplateDecl`, `ConceptDecl`, `VarDecl`, `VarTemplateDecl`); other kinds are skipped.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace
   with a reserved name is skipped with its contents.
 - **WalkClassTemplate** — collects template parameters before delegating the
@@ -178,12 +178,21 @@ to a member function a macro declares together with a hidden helper (for example
   when the top-level array is absent.
 - **HandleNestedCxxRecord** — parses public nested class definitions.
 - **HandleClassTemplate** — parses public nested class templates.
-- **HandleTypeAliasInClass** — parses public class-scoped aliases.
+- **HandleTypeAliasInClass / HandleTypeAliasTemplateInClass** — parse public class-scoped aliases and alias
+  templates through `BuildTypeAlias` / `BuildTypeAliasTemplate`.
 - **ParseFreeFunction** — unwraps `FunctionTemplateDecl` when needed and builds
   namespace-level `CppFunction` records.
 - **ParseEnum** — builds `CppEnum` and enumerator records, including per-value
   comments.
-- **ParseTypeAlias** — builds namespace-level `CppTypeAlias` records.
+- **ParseTypeAlias / ParseTypeAliasTemplate** — build namespace-level `CppTypeAlias` records from
+  `TypeAliasDecl`, `TypedefDecl` (a `typedef` declares the same thing as a `using` alias, so both
+  share one record), and `TypeAliasTemplateDecl` nodes, through the shared builders:
+  - **BuildTypeAlias** — name, underlying type (`type.qualType`), deprecation, and doc comment (its
+    own, else the enclosing template's, else the use-site comment). Implicit nodes are skipped, so
+    clang's builtin typedefs (`__int128_t`, `__builtin_va_list`, …) never appear; they also have
+    reserved names and no file.
+  - **BuildTypeAliasTemplate** — collects the template parameters, then builds the first inner
+    `TypeAliasDecl` with them.
 - **ParseVariable** — builds namespace-level `CppVariable` records from `VarDecl` nodes:
   the type from `type.qualType` (which already holds the implied `const` of a `constexpr`
   variable), the `constexpr` and `inline` flags, `storageClass` (`static` or `extern`),

@@ -1878,7 +1878,12 @@ internal sealed partial class ClangAstParser
                     break;
 
                 case "TypeAliasDecl":
+                case "TypedefDecl":
                     ParseTypeAlias(node, nsQualName);
+                    break;
+
+                case "TypeAliasTemplateDecl":
+                    ParseTypeAliasTemplate(node, nsQualName);
                     break;
 
                 case "FunctionDecl":
@@ -2237,6 +2242,10 @@ internal sealed partial class ClangAstParser
                 HandleTypeAliasInClass(child, state.Access, state.TypeAliases);
                 break;
 
+            case "TypeAliasTemplateDecl":
+                HandleTypeAliasTemplateInClass(child, state.Access, state.TypeAliases);
+                break;
+
             case "CXXBaseSpecifier":
                 HandleCxxBaseSpecifier(child, state.HasTopLevelBases, state.BaseTypes);
                 break;
@@ -2359,51 +2368,41 @@ internal sealed partial class ClangAstParser
         CppAccessibility currentAccess,
         List<CppTypeAlias> typeAliases)
     {
-        // Collect public class-scoped using-aliases and parse their doc comments
+        // Collect public class-scoped aliases only
         if (currentAccess != CppAccessibility.Public)
         {
             return;
         }
 
-        var aliasName = GetDeclarationName(child);
-        if (string.IsNullOrEmpty(aliasName))
+        var alias = BuildTypeAlias(child, [], null);
+        if (alias != null)
+        {
+            typeAliases.Add(alias);
+        }
+    }
+
+    /// <summary>
+    ///     Processes a <c>TypeAliasTemplateDecl</c> child node within a class body, adding the
+    ///     public alias template to <paramref name="typeAliases"/> with its template parameters.
+    /// </summary>
+    /// <param name="child">The <c>TypeAliasTemplateDecl</c> JSON child node.</param>
+    /// <param name="currentAccess">The current access level at the point of this declaration.</param>
+    /// <param name="typeAliases">Accumulator list that receives the parsed alias template.</param>
+    private void HandleTypeAliasTemplateInClass(
+        JsonElement child,
+        CppAccessibility currentAccess,
+        List<CppTypeAlias> typeAliases)
+    {
+        if (currentAccess != CppAccessibility.Public)
         {
             return;
         }
 
-        // Underlying type lives in child["type"][QualTypeProperty]
-        var underlyingType = string.Empty;
-        if (child.TryGetProperty("type", out var typeNode) &&
-            typeNode.TryGetProperty(QualTypeProperty, out var qualTypeNode))
+        var alias = BuildTypeAliasTemplate(child);
+        if (alias != null)
         {
-            underlyingType = qualTypeNode.GetString() ?? string.Empty;
+            typeAliases.Add(alias);
         }
-
-        var aliasIsDeprecated =
-            child.TryGetProperty(IsDeprecatedProperty, out var aliasDepEl) &&
-            aliasDepEl.GetBoolean();
-        var aliasLocation = GetCurrentSourceLocation();
-        CppDocComment? aliasDoc = null;
-
-        if (child.TryGetProperty(InnerProperty, out var aliasInner))
-        {
-            foreach (var aliasChild in aliasInner.EnumerateArray())
-            {
-                var aliasChildKind = GetKind(aliasChild);
-                switch (aliasChildKind)
-                {
-                    case FullCommentKind:
-                        aliasDoc = ParseFullComment(aliasChild);
-                        break;
-                    case DeprecatedAttrKind:
-                        aliasIsDeprecated = true;
-                        break;
-                }
-            }
-        }
-
-        typeAliases.Add(new CppTypeAlias(
-            aliasName, underlyingType, aliasIsDeprecated, aliasLocation, aliasDoc ?? GetUseSiteDoc()));
     }
 
     /// <summary>
@@ -2667,10 +2666,11 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Parses a <c>TypeAliasDecl</c> node (a <c>using X = Y</c> declaration) into a
-    ///     <see cref="CppTypeAlias"/> and adds it to the appropriate namespace builder.
+    ///     Parses a <c>TypeAliasDecl</c> (<c>using X = Y</c>) or <c>TypedefDecl</c>
+    ///     (<c>typedef Y X</c>) node into a <see cref="CppTypeAlias"/> and adds it to the
+    ///     appropriate namespace builder.
     /// </summary>
-    /// <param name="node">The <c>TypeAliasDecl</c> JSON node.</param>
+    /// <param name="node">The <c>TypeAliasDecl</c> or <c>TypedefDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
     private void ParseTypeAlias(JsonElement node, string nsQualName)
     {
@@ -2680,21 +2680,90 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var name = GetDeclarationName(node);
-        if (string.IsNullOrEmpty(name))
+        var alias = BuildTypeAlias(node, [], null);
+        if (alias != null)
+        {
+            GetNsBuilder(nsQualName).TypeAliases.Add(alias);
+        }
+    }
+
+    /// <summary>
+    ///     Parses a namespace-scope <c>TypeAliasTemplateDecl</c> (<c>template &lt;...&gt; using X = Y</c>)
+    ///     into a <see cref="CppTypeAlias"/> with its template parameters.
+    /// </summary>
+    /// <param name="node">The <c>TypeAliasTemplateDecl</c> JSON node.</param>
+    /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
+    private void ParseTypeAliasTemplate(JsonElement node, string nsQualName)
+    {
+        if (!IsOwned(_currentFile))
         {
             return;
         }
 
-        // The underlying type is in node["type"][QualTypeProperty]
-        var underlyingType = string.Empty;
-        if (node.TryGetProperty("type", out var typeNode) &&
-            typeNode.TryGetProperty(QualTypeProperty, out var qualTypeNode))
+        var alias = BuildTypeAliasTemplate(node);
+        if (alias != null)
         {
-            underlyingType = qualTypeNode.GetString() ?? string.Empty;
+            GetNsBuilder(nsQualName).TypeAliases.Add(alias);
+        }
+    }
+
+    /// <summary>
+    ///     Builds the <see cref="CppTypeAlias"/> of a <c>TypeAliasTemplateDecl</c> from its
+    ///     template parameters and its templated <c>TypeAliasDecl</c>.
+    /// </summary>
+    /// <remarks>
+    ///     clang attaches the doc comment to the templated alias and to the template itself; the
+    ///     alias's own comment wins and the template's is the fallback.
+    /// </remarks>
+    /// <param name="node">The <c>TypeAliasTemplateDecl</c> JSON node.</param>
+    /// <returns>The alias template, or <see langword="null"/> when it is not documented.</returns>
+    private CppTypeAlias? BuildTypeAliasTemplate(JsonElement node)
+    {
+        if (!node.TryGetProperty(InnerProperty, out var inner))
+        {
+            return null;
         }
 
-        var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
+        var templateParams = CollectTemplateParams(inner);
+        var templateDoc = inner.EnumerateArray()
+            .Where(child => GetKind(child) == FullCommentKind)
+            .Select(ParseFullComment)
+            .FirstOrDefault(d => d != null);
+        var templated = inner.EnumerateArray().FirstOrDefault(child => GetKind(child) == "TypeAliasDecl");
+        if (templated.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        UpdateCurrentFile(templated);
+        return BuildTypeAlias(templated, templateParams, templateDoc);
+    }
+
+    /// <summary>
+    ///     Builds a <see cref="CppTypeAlias"/> from a <c>TypeAliasDecl</c> or <c>TypedefDecl</c>
+    ///     node: its name, underlying type, deprecation, and doc comment.
+    /// </summary>
+    /// <remarks>
+    ///     A <c>typedef</c> and a <c>using</c> alias declare the same thing, so both are modeled as
+    ///     one alias and rendered in <c>using</c> form. clang's implicit builtin typedefs (such as
+    ///     <c>__int128_t</c> or <c>__builtin_va_list</c>) are skipped.
+    /// </remarks>
+    /// <param name="node">The <c>TypeAliasDecl</c> or <c>TypedefDecl</c> JSON node.</param>
+    /// <param name="templateParams">The parameters of an enclosing alias template; empty otherwise.</param>
+    /// <param name="fallbackDoc">The doc comment of an enclosing alias template, used when the alias has none.</param>
+    /// <returns>The alias, or <see langword="null"/> when it is implicit or its name is reserved.</returns>
+    private CppTypeAlias? BuildTypeAlias(
+        JsonElement node,
+        IReadOnlyList<CppTemplateParam> templateParams,
+        CppDocComment? fallbackDoc)
+    {
+        var name = GetDeclarationName(node);
+        if (string.IsNullOrEmpty(name) || GetBoolProperty(node, IsImplicitProperty))
+        {
+            return null;
+        }
+
+        var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
         var location = GetCurrentSourceLocation();
         CppDocComment? doc = null;
 
@@ -2702,8 +2771,7 @@ internal sealed partial class ClangAstParser
         {
             foreach (var child in inner.EnumerateArray())
             {
-                var childKind = GetKind(child);
-                switch (childKind)
+                switch (GetKind(child))
                 {
                     case FullCommentKind:
                         doc = ParseFullComment(child);
@@ -2716,8 +2784,10 @@ internal sealed partial class ClangAstParser
         }
 
         // A type alias a macro produces takes the comment above the macro use when clang attaches none
-        var alias = new CppTypeAlias(name, underlyingType, isDeprecated, location, doc ?? GetUseSiteDoc());
-        GetNsBuilder(nsQualName).TypeAliases.Add(alias);
+        return new CppTypeAlias(name, GetQualType(node), isDeprecated, location, doc ?? fallbackDoc ?? GetUseSiteDoc())
+        {
+            TemplateParams = templateParams,
+        };
     }
 
     /// <summary>

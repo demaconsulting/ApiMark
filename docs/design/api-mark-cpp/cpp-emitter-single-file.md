@@ -80,11 +80,10 @@ a C++ enum, including summary and an enum values table.
 **WriteSingleFileTypeAliasSection** (private static): Emits an H{depth+2} section
 for a namespace-level C++ type alias.
 
-- *Algorithm*: Writes the alias name as an H{depth+2} heading, a fenced `cpp`
-  code block containing the qualified-name comment and `using {name} = {underlying};`
-  declaration, and a summary paragraph (or the no-description placeholder when no
-  doc comment is present). Mirrors the content produced by `WriteTypeAliasPage` in
-  gradual-disclosure mode.
+- *Algorithm*: Writes the alias name as an H{depth+2} heading, a fenced `cpp` code block containing the qualified-name
+  comment and the `CppEmitter.BuildTypeAliasDeclaration` declaration (template header first for an alias template), and
+  a summary paragraph (or the no-description placeholder when no doc comment is present). Mirrors the content produced
+  by `WriteTypeAliasPage` in gradual-disclosure mode.
 
 **WriteSingleFileConceptSection** (private static): Emits an H{depth+2} section
 for a namespace-level C++20 concept.

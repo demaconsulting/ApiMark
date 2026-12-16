@@ -527,6 +527,23 @@ internal sealed class CppEmitter : IApiEmitter
     }
 
     /// <summary>
+    ///     Builds the <c>using</c> declaration of a type alias for display in a signature block,
+    ///     preceded by its template header when it is an alias template.
+    /// </summary>
+    /// <remarks>
+    ///     A <c>typedef</c> is shown in the equivalent <c>using</c> form, so every alias reads the
+    ///     same way and declarator syntax such as <c>typedef void (*f)(int)</c> need not be rebuilt.
+    /// </remarks>
+    /// <param name="alias">The alias to produce a declaration for.</param>
+    /// <returns>A declaration such as <c>template &lt;typename T&gt;\nusing vec_t = std::vector&lt;T&gt;</c>, without a trailing semicolon.</returns>
+    internal static string BuildTypeAliasDeclaration(CppTypeAlias alias)
+    {
+        var templateHeader = BuildTemplateHeader(alias.TemplateParams, isSpecialization: false);
+        var declaration = $"using {alias.Name} = {SimplifyTypeName(alias.UnderlyingTypeName)}";
+        return templateHeader.Length > 0 ? $"{templateHeader}\n{declaration}" : declaration;
+    }
+
+    /// <summary>
     ///     Builds the declaration of a namespace-scope variable for display in a signature block,
     ///     preceded by its template header when it is a variable template.
     /// </summary>

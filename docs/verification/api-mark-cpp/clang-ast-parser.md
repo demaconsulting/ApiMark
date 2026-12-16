@@ -75,6 +75,8 @@ spells one class name through its own `#define`, with hand-written special membe
   `constexpr` variable keeps its simple literal value, which is left `null` for a computed initializer
   or a literal longer than 64 characters (the same rule applies to constexpr fields). The out-of-line
   definition of a static data member is not returned as a variable.
+- A `typedef` is returned as a type alias with its underlying type, an alias template with its template
+  parameters, and the implicit builtin typedefs clang declares are never returned.
 
 ### Test Scenarios
 
@@ -324,6 +326,17 @@ returned as a variable while `count` stays a field of `VarHost`. Tested by
 
 **Deprecated variable**: Verifies that `[[deprecated]]` `OldMaxWidgets` is marked deprecated. Tested by
 `ClangAstParser_Parse_DeprecatedVariable_IsMarkedDeprecated`.
+
+**Typedef returned as a type alias**: Verifies that `typedef void (*callback_t)(int);` in
+`TypeAliasFixtures.h` is returned with underlying type `void (*)(int)`, no template parameters, and its
+summary. Tested by `ClangAstParser_Parse_Typedef_ReturnsTypeAlias`.
+
+**Alias template parameters**: Verifies that `vec_t` is returned with underlying type `std::vector<T>`,
+template parameter `T`, and its summary. Tested by `ClangAstParser_Parse_AliasTemplate_ReturnsTemplateParameters`.
+
+**Implicit builtin typedefs omitted**: Verifies that no returned alias in any namespace has a name that
+starts with `__` (such as `__int128_t`), while `callback_t` is returned. Tested by
+`ClangAstParser_Parse_TypedefFixture_OmitsImplicitBuiltinTypedefs`.
 
 ### ClangDiscovery
 
