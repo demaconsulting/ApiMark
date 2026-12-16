@@ -63,8 +63,9 @@ language may come before or after it, in any order (more in [[dotnet]],
   folder is created.
 - --output DIR: The folder for the pages; every language needs it.
 - --format VALUE: gradual (default) or single-file (more in [[output]]).
-- --depth N: Level of the first heading, 1 to 6; default 1. With
-  --format single-file only 1 to 3 is allowed (more in [[output]]).
+- --depth N: Level of the first heading, 1 to 6; default 1. All other
+  headings move with it, so it is not a limit on how deep the output goes.
+  With --format single-file only 1 to 3 is allowed (more in [[output]]).
 - --visibility VALUE: Public, PublicAndProtected, or All; default per
   language.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).

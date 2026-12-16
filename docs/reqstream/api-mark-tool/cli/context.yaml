@@ -111,10 +111,12 @@ sections:
               - id: ApiMarkTool-Cli-Context-ParseDepthOption
                 title: Context shall parse the --depth option and set HeadingDepth to the specified integer value in the range 1–6, defaulting to 1 when the option is absent.
                 justification: |
-                  The --depth option controls the Markdown heading level used in generated output,
-                  allowing ApiMark output to be embedded into an existing document at the correct
-                  heading depth without manual post-processing. Restricting the range to 1–6
-                  matches the valid ATX heading levels in Markdown.
+                  The --depth option sets the level of the first heading of the generated output,
+                  and every other heading moves with it, allowing ApiMark output to be embedded
+                  into an existing document at the correct heading level without manual
+                  post-processing. It is not a limit on how deep the output goes, so no content is
+                  dropped. Restricting the range to 1–6 matches the valid ATX heading levels in
+                  Markdown.
                 tests:
                   - Context_Create_WithDepthOption_SetsHeadingDepth
                   - Context_Create_WithDepth3AndSingleFileFormat_Succeeds

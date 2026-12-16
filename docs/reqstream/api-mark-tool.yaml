@@ -20,6 +20,7 @@ sections:
           - ApiMarkTool-Program-SupportVersionOption
           - ApiMarkTool-Program-SupportHelpOption
           - ApiMarkTool-Program-HelpFitsTerminal
+          - ApiMarkTool-Program-DescribeDepthAsFirstHeadingLevel
           - ApiMarkTool-Program-SupportSilentAndLogOptions
           - ApiMarkTool-Program-SupportValidateOption
           - ApiMarkTool-Program-ReportInvalidArguments

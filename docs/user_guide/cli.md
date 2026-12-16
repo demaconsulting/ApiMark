@@ -16,12 +16,16 @@ Usage: apimark [OPTIONS] [LANGUAGE [LANGUAGE-OPTIONS]]
 | `--silent` | Suppress console output |
 | `--validate` | Run self-validation tests |
 | `--results <file>` | Write validation results to file (`.trx` or `.xml`); a missing folder is created |
-| `--depth <#>` | Heading depth of the first heading, `1`–`6` (default: `1`; `1`–`3` for `single-file`; see below) |
+| `--depth <#>` | Level of the first heading, `1`–`6` (default: `1`); all other headings move with it (see below) |
 | `--log <file>` | Write all output to log file; a missing folder is created |
 
-The `--depth` value may be `1` to `6`, except that it is restricted to `1`–`3` when `--format single-file` is used
-(single-file output nests three more heading levels below the first, and Markdown has no heading deeper than level 6).
-A larger value with `single-file` exits with code `1` and the message `--depth must be 1-3 for single-file output`.
+The `--depth` value sets the level of the **first** heading of single-file output and of the self-validation
+report, and every other heading moves with it: `--depth 3` turns the top heading into `###`, the headings below it
+into `####`, and so on. It is not a limit on how deep the output goes, and no content is left out. Gradual-disclosure
+pages always start at level 1. The value may be `1` to `6`, except that it is restricted to `1`–`3` when
+`--format single-file` is used (single-file output nests three more heading levels below the first, and Markdown has
+no heading deeper than level 6). A larger value with `single-file` exits with code `1` and the message
+`--depth must be 1-3 for single-file output`.
 
 An option that takes a value never takes another option of the tool as its value:
 `--log --silent` is an error, not a log file named `--silent`. Any other value, even one

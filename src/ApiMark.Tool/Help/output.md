@@ -28,8 +28,8 @@ examples:
   - name: depth
     kind: command
     language: shell
-    description: Start the pages at heading level 2, to embed them.
-    content: '{{tool}} vhdl --source counter.vhd --output api --depth 2'
+    description: Start the single file at heading level 2, to embed it.
+    content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --depth 2'
   - name: depth-too-deep
     kind: command
     language: shell
@@ -70,9 +70,13 @@ document or a chat context.
 
 ## Headings
 
---depth N sets the level of the first heading, 1 to 6. Single-file output
-uses three more levels below it, so it allows a depth of 1 to 3 only
-(example: [[#depth-too-deep]]).
+--depth N sets the level of the first heading, 1 to 6 (example:
+[[#depth]]). Every other heading moves with it: `--depth 3` turns the top
+heading into `###` and the headings below it into `####` and deeper. It is
+not a limit on how deep the headings go, and no content is left out.
+Single-file output uses three more levels below the first heading, so it
+allows a depth of 1 to 3 only (example: [[#depth-too-deep]]). Gradual pages
+always start at level 1.
 
 ## Names
 

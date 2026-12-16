@@ -104,6 +104,14 @@ sections:
               left to the help topics that the usage text points to.
             tests:
               - Program_Main_WithHelpFlag_KeepsEveryLineWithin80Columns
+          - id: ApiMarkTool-Program-DescribeDepthAsFirstHeadingLevel
+            title: Program shall describe --depth in its usage information as the level of the first heading that all other headings move with, not as a limit on how deep the output goes.
+            justification: |
+              Users read --depth as a maximum output depth and are surprised when a larger value
+              nests the whole reference deeper instead of leaving content out. Stating what the
+              option does in the usage text prevents that misreading.
+            tests:
+              - Program_Main_WithHelpFlag_DescribesDepthAsFirstHeadingLevel
           - id: ApiMarkTool-Program-AnswerHelpCommand
             title: Program shall answer the help command before the command-line options are parsed and return its exit code.
             justification: |

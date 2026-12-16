@@ -571,6 +571,8 @@ internal static class Program
         context.WriteLine("  --output DIR               Folder for the pages, required with a language");
         context.WriteLine("  --format VALUE             gradual (default) or single-file");
         context.WriteLine("  --depth N                  Level of the first heading, 1 to 6 (default: 1);");
+        context.WriteLine("                             all other headings move with it, so it is not");
+        context.WriteLine("                             a limit on how deep the output goes;");
         context.WriteLine("                             1 to 3 with --format single-file");
         context.WriteLine("  --visibility VALUE         Public, PublicAndProtected, or All (default per");
         context.WriteLine("                             language)");

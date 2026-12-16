@@ -209,7 +209,9 @@ version, copyright line, and a blank line).
 **Program.PrintHelp** (private static): Prints usage, the global options, and one line per
 language that points to its help topic (`apimark help dotnet`, `cpp`, `vhdl`) to the context
 output stream; the language-specific options are described in those topics. Every line fits
-80 columns, with long descriptions wrapped under the description column. The usage synopsis
+80 columns, with long descriptions wrapped under the description column. The `--depth` entry
+states that the option sets the level of the first heading, that all other headings move with
+it, and that it is not a limit on how deep the output goes. The usage synopsis
 includes the
 line `apimark help [topic]` (taken from `HelpCommand.ToolName`), and the text ends with a
 blank line and `HelpCommand.Default.Footer`, the pointer to the help command. Called for

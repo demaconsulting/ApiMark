@@ -759,6 +759,38 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     Validates that the <c>--help</c> usage text describes <c>--depth</c> as the level of the
+    ///     first heading that the other headings move with, not as a limit on the output depth.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithHelpFlag_DescribesDepthAsFirstHeadingLevel()
+    {
+        // Arrange: capture stdout to inspect the help output
+        var originalOut = Console.Out;
+        using var writer = new StringWriter();
+
+        try
+        {
+            Console.SetOut(writer);
+
+            // Act
+            var exitCode = Program.Main(["--help"]);
+
+            // Assert: the --depth entry names the first heading, says the other headings move with it,
+            // and says it is not a limit (the description wraps, so whitespace is normalized first)
+            Assert.Equal(0, exitCode);
+            var output = Regex.Replace(writer.ToString(), @"\s+", " ");
+            Assert.Contains("--depth N Level of the first heading", output, StringComparison.Ordinal);
+            Assert.Contains("all other headings move with it", output, StringComparison.Ordinal);
+            Assert.Contains("not a limit on how deep the output goes", output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+    }
+
+    /// <summary>
     ///     Validates that <c>Main</c> answers the help verb from the help cards before the options are parsed.
     /// </summary>
     [Fact]

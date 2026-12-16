@@ -134,6 +134,8 @@ that starts with `-`, is accepted. The set is kept in step with the cases of
 `ParseArgument`.
 
 **`--depth` range and validation**: `--depth` accepts integer values in the range 1–6.
+The value is the level of the first heading; the emitters shift every other heading with it,
+so it is not a limit on how deep the output goes.
 Values outside 1–6 or non-integer values throw `ArgumentException` during parsing.
 Context validates only that the value is an integer in the range 1–6 (valid ATX heading
 levels in Markdown). It does not enforce format-specific constraints such as the single-file

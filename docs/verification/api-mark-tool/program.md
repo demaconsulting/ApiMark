@@ -41,6 +41,8 @@ output directory. No external service, privileged configuration, or network acce
 - `--help` before and after a subcommand both display usage information and return exit code zero;
   the usage information includes the `apimark help [topic]` line and ends with the pointer to the
   help command.
+- The usage information describes `--depth` as the level of the first heading that all other
+  headings move with, not as a limit on how deep the output goes.
 - `help` as the first argument prints the help topic index without the banner and returns exit
   code zero, because it is answered before the options are parsed.
 - `--silent` suppresses console output; `--log <file>` captures output to a file.
@@ -107,6 +109,11 @@ pointer to the help command, and returns exit code zero. This scenario is tested
 **Help fits an 80-column terminal**: Verifies that no line of the `--help` output, including the
 banner, is wider than 80 columns. This scenario is tested by
 `Program_Main_WithHelpFlag_KeepsEveryLineWithin80Columns`.
+
+**Help describes the depth option as the first heading level**: Verifies that the `--help` output
+describes `--depth N` as the level of the first heading, states that all other headings move with
+it, and states that it is not a limit on how deep the output goes. This scenario is tested by
+`Program_Main_WithHelpFlag_DescribesDepthAsFirstHeadingLevel`.
 
 **Help verb prints the help index**: Verifies that `Program.Main` invoked with `help`, which is not
 an option or a language, exits with code 0, prints the `Help topics (apimark help <topic>):` heading
