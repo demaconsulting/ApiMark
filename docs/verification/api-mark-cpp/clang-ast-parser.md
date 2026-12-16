@@ -82,6 +82,11 @@ spells one class name through its own `#define`, with hand-written special membe
 - A public nested enum and public class-scope `typedef` are returned with the class, and protected ones are not;
   the members of an anonymous union or struct are fields of the enclosing class with the access at the anonymous
   member, and a named field of an unnamed struct type stays one field.
+- Explicit and partial specializations of a namespace-scope class template are returned as specializations named
+  with their template arguments as written (a partial one with its own parameters), and an explicit instantiation
+  is not returned.
+- A using-declaration in a class adds the named base methods and field with the using-declaration's access; the
+  methods take the using-declaration's comment and the field keeps its own.
 
 ### Test Scenarios
 
@@ -364,6 +369,16 @@ Tested by `ClangAstParser_Parse_ClassScopeTypedef_ReturnsPublicAliases`.
 `ScopedValue` (with the doc comment of `i`), that `hidden` of the private anonymous struct is a private
 field, and that `struct { int x; } named;` yields the single field `named` and no field `x`. Tested by
 `ClangAstParser_Parse_AnonymousMembers_FlattenedIntoEnclosingClass`.
+
+**Class template specializations**: Verifies that `SpecializationFixtures.h` yields the primary `traits`,
+the explicit specialization `traits<int>` (no parameters, its own summary), the partial specialization
+`traits<T *>` (parameter `T`), and `traits<traits<int>>` (nested `>>`), but not the explicit instantiation
+`traits<long>`. Tested by `ClangAstParser_Parse_ClassTemplateSpecializations_ReturnsExplicitAndPartialOnly`.
+
+**Using-declarations add base members**: Verifies that `UsingDerived`, a private `UsingBase` subclass, has two
+public `run` overloads documented by the using-declaration's comment (one keeping its `count` parameter) and a
+public field `value` with its own comment. Tested by
+`ClangAstParser_Parse_UsingDeclarations_AddBaseMembersWithUsingAccess`.
 
 ### ClangDiscovery
 

@@ -172,6 +172,13 @@ constructs.
 - **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint
   expression (as written in the header), and doc comment; parse with `--cpp-standard c++20`
 - **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations
+- **Class template specializations** — explicit (`template <> struct traits<int>`) and partial
+  (`template <typename T> struct traits<T*>`) specializations at namespace scope, each on its own page
+  next to the primary template; implicit and explicit instantiations (`template struct traits<long>;`) are
+  not documented, and neither is a specialization written with a qualified name outside its namespace
+  (`template <> struct std::hash<W>`)
+- **Using-declarations** — `using Base::member;` in a class documents the named base methods and fields as
+  members of the class, with the access of the using-declaration and its doc comment (else the member's own)
 - **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`,
   `inline`, and `constexpr` qualifiers, template parameters, and doc comment; the out-of-line definition
   of a static data member is documented only as the field of its class
@@ -185,6 +192,18 @@ when the literal has a leading unary `+`/`-` directly over it (e.g.
 (such as `2 * 21` or `T(3.14L)`) are not folded and render without a value, and a literal
 longer than 64 characters is left out rather than cut, because a shortened literal would
 not be valid C++.
+
+### Not Documented
+
+These declarations are skipped without a warning, even when they have doc comments:
+
+- Member function templates (a `template` member function inside a class)
+- Class template specializations declared inside a class, and variable template specializations
+- The fields of the unnamed struct in a C-style `typedef struct { ... } name_t;` (the typedef itself is
+  documented)
+- Using-declarations that name types, inheriting constructors (`using Base::Base;`), and dependent
+  using-declarations (`using Base<T>::f;`)
+- Macro definitions, destructors, and friend declarations
 
 ## Declarations Produced by Macros
 
@@ -348,6 +367,9 @@ File and folder names are made legal on both Windows and Linux so the output can
 out anywhere. Template names such as `Foo<int>` are written as `Foo{int}.md`; reserved Windows
 device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`) get a trailing `_`
 (for example a type `Aux` becomes `Aux_.md`); any other illegal character (such as `:`) becomes `_`.
+A class template specialization keeps its template arguments, without whitespace: `traits<int>` is
+`traits{int}.md`, `traits<T *>` is `traits{T_}.md`, and `pair<int, T>` is `pair{int,T}.md`; it is
+listed right after its primary template, and type links still go to the primary template.
 Links inside the pages use the same names, while link text keeps the original C++ name.
 All names are decided up front by one registry. When two declarations in one folder would share a name
 (compared without regard to case, for example a class and a function with the same name, or `Foo` and

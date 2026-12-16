@@ -130,3 +130,11 @@ concept keeping the plain name and the variable receiving `-2`. Tested by
 **Nested enum named like a nested class**: Verifies that a nested enum and a nested class with one name get
 pages in the class folder, the class keeping the plain name and the enum receiving `-2`. Tested by
 `CppNames_NestedEnumSameNameAsNestedClass_IsSeparatedAfterClass`.
+
+**Specialization page names**: Verifies that `pair<int, T>` and `pair<T *, U>` are the pages `lib/pair{int,T}`
+and `lib/pair{T_,U}`, and that the known type `lib::pair` still links to the primary `lib/pair`. Tested by
+`CppNames_ClassTemplateSpecializations_UseBracedArgumentsWithoutWhitespace`.
+
+**Specialization template headers**: Verifies `template <>` for an explicit specialization, `template <typename T>`
+for a partial one, and no parameter suffix. Tested by
+`CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader`.

@@ -68,6 +68,10 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
 - Public nested enums get a page in the class folder and an Enums table on the type page, class-scope typedefs
   are listed with the type aliases, and anonymous-union members are documented as fields (a private anonymous
   member only at the `All` tier).
+- Explicit and partial class template specializations get pages named with their template arguments
+  (`traits{int}`, `traits{T_}`), show `template <>` or their own parameters, are listed right after the primary
+  template, and explicit instantiations get no page; members named by using-declarations get pages on the
+  derived type.
 
 ### Test Scenarios
 
@@ -318,3 +322,12 @@ single-file output has an H4 `Kind` section with its values. Tested by
 `CppGenerator_Generate_NestedEnumAndTypedef_ListedOnTypePage`,
 `CppGenerator_Generate_AnonymousMembers_DocumentedAsFields`, and
 `CppGenerator_SingleFile_NestedEnum_AppearsInOutput`.
+
+**Specializations documented alongside the primary**: Verifies that `fixtures/traits{int}` (heading
+`traits<int>`, signature with `template <>`), `fixtures/traits{T_}` (signature with `template <typename T>`),
+and `fixtures/traits{traits{int}}` are written, that `fixtures/traits{long}` is not, and that the namespace
+Types table lists `traits` first among the `traits` rows. Tested by
+`CppGenerator_Generate_ClassTemplateSpecializations_DocumentedAlongsidePrimary`.
+
+**Using-declaration members on the derived type**: Verifies that `fixtures/UsingDerived/run` and
+`fixtures/UsingDerived/value` are written. Tested by `CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage`.

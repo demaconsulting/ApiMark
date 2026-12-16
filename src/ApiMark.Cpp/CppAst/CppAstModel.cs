@@ -214,6 +214,13 @@ public record CppClass(
 {
     /// <summary>Gets the public enums declared inside the class body, in declaration order.</summary>
     public IReadOnlyList<CppEnum> Enums { get; init; } = [];
+
+    /// <summary>
+    ///     Gets a value indicating whether the class is an explicit or partial specialization of a class
+    ///     template. Its <see cref="Name"/> then holds the template name followed by the template
+    ///     arguments as written, with whitespace runs collapsed (for example <c>traits&lt;int&gt;</c>).
+    /// </summary>
+    public bool IsSpecialization { get; init; }
 }
 
 /// <summary>Represents a C++ enum declaration (both scoped <c>enum class</c> and plain <c>enum</c>).</summary>

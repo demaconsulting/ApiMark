@@ -205,6 +205,12 @@ internal sealed class CppNames
     /// <param name="cls">The class.</param>
     private void AddClass(Dictionary<string, string> known, string parentDisplay, string parentKey, CppClass cls)
     {
+        // A specialization is named like its primary template, so links to it resolve to the primary
+        if (cls.IsSpecialization)
+        {
+            return;
+        }
+
         var display = $"{parentDisplay}::{TemplateFreeName(cls.Name)}";
         var key = ClassKey(parentKey, cls.Name);
         known.TryAdd(display, Path(key));
@@ -241,13 +247,17 @@ internal sealed class CppNames
     /// <param name="registry">The registry.</param>
     /// <param name="key">The symbol key.</param>
     /// <param name="parentKey">The parent key.</param>
-    /// <param name="rawName">The raw name; template angle brackets are written as braces.</param>
+    /// <param name="rawName">
+    ///     The raw name; template angle brackets are written as braces and whitespace is removed, so the
+    ///     specialization <c>pair&lt;int, T&gt;</c> is registered as <c>pair{int,T}</c>.
+    /// </param>
     /// <param name="kind">The symbol kind.</param>
     private static void RegisterOnce(SymbolNameRegistry registry, string key, string parentKey, string rawName, SymbolKind kind)
     {
         if (!registry.Contains(key))
         {
-            registry.Register(key, parentKey, rawName.Replace('<', '{').Replace('>', '}'), kind);
+            var name = string.Concat(rawName.Where(c => !char.IsWhiteSpace(c)));
+            registry.Register(key, parentKey, name.Replace('<', '{').Replace('>', '}'), kind);
         }
     }
 

@@ -58,6 +58,7 @@ sections:
               - CppNames_ConceptSameNameAsFunction_IsSeparatedAfterFunction
               - CppNames_VariableSameNameAsConcept_IsSeparatedAfterConcept
               - CppNames_NestedEnumSameNameAsNestedClass_IsSeparatedAfterClass
+              - CppNames_ClassTemplateSpecializations_UseBracedArgumentsWithoutWhitespace
               - CppNames_CaseTwinClasses_SecondGetsSuffix
               - CppNames_ReservedNames_AreNeverTaken
               - CppNames_TemplateAndDeviceNames_AreEscapedOnce
@@ -94,6 +95,7 @@ sections:
               - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
               - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
               - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
+              - CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader
           - id: ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             title: >-
               CppEmitter shall emit an External Types section listing referenced

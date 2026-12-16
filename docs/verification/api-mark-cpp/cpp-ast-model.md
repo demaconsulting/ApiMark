@@ -26,6 +26,7 @@ Tests run with the standard xUnit.net test runner.
 - `CppVariable` stores its name, type, template parameters, qualifiers, and storage class, and
   `CppNamespaceDecl.Variables` is empty unless supplied.
 - `CppClass.Enums` is empty unless supplied.
+- `CppClass.IsSpecialization` is `false` unless supplied.
 
 ### Test Scenarios
 
@@ -132,3 +133,6 @@ built `with { Variables = ... }` holds them. Tested by
 
 **CppClass nested enums default**: Verifies that a `CppClass` built without enums has an empty `Enums` list
 and one built `with { Enums = ... }` holds them. Tested by `CppClass_Enums_DefaultsToEmptyAndStoresSuppliedEnums`.
+
+**CppClass specialization flag**: Verifies that `IsSpecialization` defaults to `false` and is kept when set.
+Tested by `CppClass_IsSpecialization_DefaultsToFalse`.

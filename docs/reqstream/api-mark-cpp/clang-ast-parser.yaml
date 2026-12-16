@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -281,3 +281,25 @@ sections:
               - ClangAstParser_Parse_NestedEnum_ReturnsPublicEnumOnly
               - ClangAstParser_Parse_ClassScopeTypedef_ReturnsPublicAliases
               - ClangAstParser_Parse_AnonymousMembers_FlattenedIntoEnclosingClass
+          - id: ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations
+            title: >-
+              ClangAstParser shall return each owned explicit and partial specialization of a
+              namespace-scope class template as a class marked as a specialization, named with its
+              template arguments as written, with a partial specialization's own template parameters,
+              and shall not return implicit or explicit instantiations.
+            justification: |
+              The generator documents specializations from the parse result. clang reports a partial
+              specialization's arguments in canonical form (type-parameter-0-0), which readers cannot
+              relate to the header, so the arguments are taken as written.
+            tests:
+              - ClangAstParser_Parse_ClassTemplateSpecializations_ReturnsExplicitAndPartialOnly
+          - id: ApiMarkCpp-ClangAstParser-ParseUsingDeclarations
+            title: >-
+              ClangAstParser shall return the base-class methods and fields named by a using-declaration
+              in a class as members of that class with the access of the using-declaration, documented
+              by the using-declaration's comment when it has one.
+            justification: |
+              The generator documents the members a using-declaration brings in from the parse result,
+              so the parser must report them as members of the derived class.
+            tests:
+              - ClangAstParser_Parse_UsingDeclarations_AddBaseMembersWithUsingAccess

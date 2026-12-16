@@ -440,7 +440,8 @@ internal sealed class CppEmitter : IApiEmitter
     /// </returns>
     internal static string BuildTemplateParamDisplay(CppClass cls)
     {
-        if (cls.TemplateParams.Count == 0)
+        // A specialization's name already holds its template arguments
+        if (cls.IsSpecialization || cls.TemplateParams.Count == 0)
         {
             return string.Empty;
         }
@@ -465,6 +466,12 @@ internal sealed class CppEmitter : IApiEmitter
     /// </returns>
     internal static string BuildTemplateDeclaration(CppClass cls)
     {
+        // A specialization shows template <> or the partial specialization's own parameters
+        if (cls.IsSpecialization)
+        {
+            return BuildTemplateHeader(cls.TemplateParams, isSpecialization: true);
+        }
+
         if (cls.TemplateParams.Count == 0)
         {
             return string.Empty;

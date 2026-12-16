@@ -2275,4 +2275,44 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 4 && h.Text == "Kind");
         Assert.Contains(writer.Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "Integer"));
     }
+
+    /// <summary>
+    ///     Validates that class template specializations get their own pages named with their template
+    ///     arguments, show their template header, and are listed right after the primary template.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ClassTemplateSpecializations_DocumentedAlongsidePrimary()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: pages and template headers
+        Assert.Contains("template <>", GetSignature(factory, "fixtures/traits{int}"), StringComparison.Ordinal);
+        Assert.Contains("template <typename T>", GetSignature(factory, "fixtures/traits{T_}"), StringComparison.Ordinal);
+        Assert.True(factory.Writers.ContainsKey("fixtures/traits{traits{int}}"), "Expected the nested-argument specialization page");
+        Assert.False(factory.Writers.ContainsKey("fixtures/traits{long}"));
+        Assert.Equal(
+            "traits<int>",
+            factory.Writers["fixtures/traits{int}"].Operations.OfType<HeadingOperation>().First().Text);
+
+        // Assert: the namespace Types table lists the specializations right after the primary
+        var names = factory.Writers["fixtures"].Operations.OfType<TableOperation>().First().Rows
+            .Select(r => r[0])
+            .Where(cell => cell.StartsWith("[traits", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal("[traits](fixtures/traits.md)", names[0]);
+        Assert.Contains("[traits<int>](fixtures/traits{int}.md)", names);
+    }
+
+    /// <summary>Validates that a derived class page lists base members brought in by using-declarations.</summary>
+    [Fact]
+    public void CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.True(factory.Writers.ContainsKey("fixtures/UsingDerived/run"), "Expected the run page on the derived type");
+        Assert.True(factory.Writers.ContainsKey("fixtures/UsingDerived/value"), "Expected the value page on the derived type");
+    }
 }

@@ -163,6 +163,19 @@ to a member function a macro declares together with a hidden helper (for example
   `FunctionTemplateDecl`, `ConceptDecl`, `VarDecl`, `VarTemplateDecl`, `LinkageSpecDecl`); other
   kinds are skipped. A `LinkageSpecDecl` (`extern "C"` or `extern "C++"`, with or without braces,
   nested or not) does not open a scope, so its `inner` children are walked with the same namespace.
+- **ParseClassSpecialization** — handles top-level `ClassTemplateSpecializationDecl` and
+  `ClassTemplatePartialSpecializationDecl` nodes. Implicit instantiations appear only inside the
+  `ClassTemplateDecl`, so every top-level node is written in the source; it is skipped when it is not
+  a complete definition, is implicit, carries `TemplateInstantiationPattern` (an explicit
+  instantiation such as `template struct X<long>;`), or its name is qualified
+  (`IsQualifiedDeclaratorName`: the source before the name ends in `::`, as in
+  `template <> struct std::hash<W>` written outside `std`, which clang lists in the lexical scope).
+  A partial specialization's own parameters come from `CollectTemplateParams`. The class is built by
+  `BuildClass` and named `Name + arguments` with `IsSpecialization = true`. The arguments come from
+  `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`,
+  counting nested `<>` and skipping `(...)`, whitespace runs collapsed. When the text cannot be read,
+  `BuildTemplateArgumentFallback` joins the `TemplateArgument` `qualType`s, naming
+  `type-parameter-0-N` after the Nth parameter, or uses `<...>`.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace
   with a reserved name is skipped with its contents.
 - **WalkClassTemplate** — collects template parameters before delegating the
@@ -179,6 +192,15 @@ to a member function a macro declares together with a hidden helper (for example
   and older-clang `CXXBaseSpecifier` children through `HandleCxxBaseSpecifier`
   when the top-level array is absent.
 - **HandleNestedCxxRecord** — parses public nested class definitions.
+- **HandleUsingShadow** — a `UsingDecl` in a class body stores its comment in
+  `ClassBodyState.PendingUsingDoc`; each following implicit `UsingShadowDecl` holds a copy of the
+  named base member in its `inner`. A `CXXMethodDecl`/`CXXConversionDecl` copy goes through
+  `ParseMethod` and a `FieldDecl`/`VarDecl` copy through `ParseField`, with the current access (that
+  of the using-declaration), and the member takes the using-declaration's comment, else its own. The
+  origin is not refreshed from the copy, so the member stays attributed to the derived class. Any
+  other child clears the pending comment. `ConstructorUsingShadowDecl` (inheriting constructors),
+  shadows of types and member templates, and dependent `UnresolvedUsingValueDecl`s are not
+  documented.
 - **Nested enums and typedefs** — in `ProcessClassBodyChild`, a public `EnumDecl` is built with
   `BuildEnum` (shared with `ParseEnum`) into `CppClass.Enums`, and a `TypedefDecl` goes to
   `HandleTypeAliasInClass` like a `using` alias. Both follow the nested-class rule: only public

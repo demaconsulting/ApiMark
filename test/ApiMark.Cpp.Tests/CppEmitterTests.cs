@@ -121,6 +121,23 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that a class template specialization shows <c>template &lt;&gt;</c> (explicit) or its
+    ///     own parameters (partial) and no extra template parameter suffix, because its name holds its arguments.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader()
+    {
+        // Arrange
+        var explicitSpecialization = new CppClass("traits<int>", [], [], [], [], [], [], false, false, null, null) { IsSpecialization = true };
+        var partial = new CppClass("traits<T *>", [], [new CppTemplateParam("T")], [], [], [], [], false, false, null, null) { IsSpecialization = true };
+
+        // Act / Assert
+        Assert.Equal("template <>", CppEmitter.BuildTemplateDeclaration(explicitSpecialization));
+        Assert.Equal("template <typename T>", CppEmitter.BuildTemplateDeclaration(partial));
+        Assert.Equal(string.Empty, CppEmitter.BuildTemplateParamDisplay(partial));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildTypeAliasDeclaration"/> writes a plain alias in
     ///     <c>using</c> form and puts the template header of an alias template on its own line first.
     /// </summary>

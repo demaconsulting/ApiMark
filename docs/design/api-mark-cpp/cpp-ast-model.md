@@ -38,7 +38,9 @@ The members of the larger model types are:
 - `CppField`: name, type, accessibility, static/deprecated flags, location, doc, optional compile-time literal value.
 - `CppFunction`: name, return type, parameters, accessibility, static/virtual/constructor/variadic/deprecated/deleted
   flags, location, doc.
-- `CppClass`: also `Enums` (init property, default empty) for public nested enums.
+- `CppClass`: also `Enums` (init property, default empty) for public nested enums, and `IsSpecialization` (init
+  property) for an explicit or partial class template specialization, whose `Name` then holds the template
+  arguments as written (`traits<int>`, `traits<T *>`).
 - `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template.
 - `CppVariable`: name, type, template params, constexpr/inline flags, storage class, optional literal value,
   deprecated flag, location, doc.

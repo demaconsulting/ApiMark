@@ -303,6 +303,19 @@ public class CppAstModelTests
         Assert.Same(variable, Assert.Single(withVariable.Variables));
     }
 
+    /// <summary>Validates that <see cref="CppClass.IsSpecialization"/> defaults to <see langword="false"/> and stores a supplied value.</summary>
+    [Fact]
+    public void CppClass_IsSpecialization_DefaultsToFalse()
+    {
+        // Arrange / Act
+        var primary = new CppClass("traits", [], [], [], [], [], [], false, false, null, null);
+        var specialization = primary with { Name = "traits<int>", IsSpecialization = true };
+
+        // Assert
+        Assert.False(primary.IsSpecialization);
+        Assert.True(specialization.IsSpecialization);
+    }
+
     /// <summary>Validates that <see cref="CppClass.Enums"/> defaults to empty and stores supplied nested enums.</summary>
     [Fact]
     public void CppClass_Enums_DefaultsToEmptyAndStoresSuppliedEnums()

@@ -113,9 +113,11 @@ supplies non-null values).
   including default values and `= delete` when `CppFunction.IsDeleted` is true.
 - **BuildClassDeclaration** — renders `class Name`, optional `final`, and direct
   inheritance (`: public Base1, public Base2`).
-- **BuildTemplateParamDisplay** — renders `<T, U>` for headings and qualified names.
+- **BuildTemplateParamDisplay** — renders `<T, U>` for headings and qualified names; empty for a
+  specialization, whose name already holds its arguments.
 - **BuildTemplateDeclaration** — renders `template<typename T, ...>` for signature
-  blocks.
+  blocks; for a specialization it delegates to `BuildTemplateHeader` (`template <>` for an explicit
+  specialization, the partial specialization's own parameters otherwise).
 - **BuildConceptDeclaration** — renders a C++20 concept as its template header and
   `concept Name = constraint;` on the next line (`...` when the constraint is
   unknown); shared by both output formats.
@@ -135,15 +137,17 @@ supplies non-null values).
 
 #### File and page helpers
 
-- **CppNames** — builds the `SymbolNameRegistry` for the parsed model; every page and link name comes from it
-  and is escaped exactly once (reserved device names get a `_` suffix; template brackets become `{`/`}`;
-  other illegal characters become `_`). Collisions are resolved up front: `operators` and `api` are reserved,
-  case twins and same-named declarations receive `-N` as a last resort. Namespace-level declarations with one
-  name are separated in the kind order class, enum, alias, function, concept, variable (`ConceptKey` registers
-  concept pages after functions and `VariableKey` variable pages after concepts). Concepts and variables are not
-  types, so they are not added to the known-type map used for type links. Inside a class, nested enums are
-  registered in the class folder after nested classes (so no nested-class name changes) and added to the
-  known-type map as `Class::Enum`. Tests are clang-free (synthetic models).
+- **CppNames** — builds the `SymbolNameRegistry` for the parsed model; every page and link name comes from it and is
+  escaped exactly once (reserved device names get a `_` suffix; template brackets become `{`/`}`; other illegal
+  characters become `_`). Collisions are resolved up front: `operators` and `api` are reserved, case twins and
+  same-named declarations receive `-N` as a last resort. Namespace-level declarations with one name are separated in the
+  kind order class, enum, alias, function, concept, variable (`ConceptKey` registers concept pages after functions and
+  `VariableKey` variable pages after concepts). Concepts and variables are not types, so they are not added to the
+  known-type map used for type links. Inside a class, nested enums are registered in the class folder after nested
+  classes (so no nested-class name changes) and added to the known-type map as `Class::Enum`. Whitespace is removed from
+  registered names, so a specialization `pair<int, T>` is the page `pair{int,T}`; specializations sort right after their
+  primary template (ordinal order) and are not added to the known-type map, so links resolve to the primary template.
+  Tests are clang-free (synthetic models).
 - **IsOperatorName** — true only for real operator overload names (`operator` followed by a symbol,
   space, or end), so identifiers such as `operators` or `operator_count` are ordinary members.
 - **WriteCombinedMemberPage** — writes one shared page for overloaded members; its folder and file name

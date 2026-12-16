@@ -192,5 +192,6 @@ N/A - not a safety-classified software item.
   methods) are documented; names reserved for the implementation (`__name`, `_Name`),
   including reserved namespaces with their contents, are not documented; deleted,
   defaulted, or implicit special members produced by a macro are not documented;
-  primary template declarations and C++20 concepts are documented while partial
+  primary templates, their explicit and partial specializations at namespace scope, and C++20
+  concepts are documented, while instantiations, class-scope specializations, and variable template
   specializations are not in scope.

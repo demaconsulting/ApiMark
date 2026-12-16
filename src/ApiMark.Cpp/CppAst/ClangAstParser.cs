@@ -1864,6 +1864,11 @@ internal sealed partial class ClangAstParser
                     WalkClassTemplate(node, nsQualName);
                     break;
 
+                case "ClassTemplateSpecializationDecl":
+                case "ClassTemplatePartialSpecializationDecl":
+                    ParseClassSpecialization(node, nsQualName);
+                    break;
+
                 case CxxRecordDeclKind:
                     // Only process complete definitions (not forward declarations)
                     if (node.TryGetProperty(CompleteDefinitionProperty, out var cd) && cd.GetBoolean())
@@ -1986,6 +1991,165 @@ internal sealed partial class ClangAstParser
             }
         }
     }
+
+    /// <summary>
+    ///     Parses an explicit (<c>template &lt;&gt; struct X&lt;int&gt;</c>) or partial
+    ///     (<c>template &lt;typename T&gt; struct X&lt;T*&gt;</c>) class template specialization into a
+    ///     <see cref="CppClass"/> named with its template arguments as written.
+    /// </summary>
+    /// <remarks>
+    ///     clang lists implicit instantiations only inside the <c>ClassTemplateDecl</c>, so every
+    ///     top-level specialization node is written in the source. An explicit instantiation
+    ///     (<c>template struct X&lt;long&gt;;</c>) carries <c>TemplateInstantiationPattern</c> and is
+    ///     skipped, as are declarations without a definition. A specialization written with a
+    ///     qualified name outside its namespace (<c>template &lt;&gt; struct std::hash&lt;W&gt;</c>) is
+    ///     skipped too: clang lists it in the lexical scope, so it would be attributed to the wrong
+    ///     namespace.
+    /// </remarks>
+    /// <param name="node">The <c>ClassTemplateSpecializationDecl</c> or <c>ClassTemplatePartialSpecializationDecl</c> JSON node.</param>
+    /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
+    private void ParseClassSpecialization(JsonElement node, string nsQualName)
+    {
+        if (!IsOwned(_currentFile) ||
+            !GetBoolProperty(node, CompleteDefinitionProperty) ||
+            GetBoolProperty(node, IsImplicitProperty) ||
+            node.TryGetProperty("TemplateInstantiationPattern", out _) ||
+            IsQualifiedDeclaratorName(node))
+        {
+            return;
+        }
+
+        // A partial specialization declares its own template parameters; an explicit one has none
+        var templateParams = node.TryGetProperty(InnerProperty, out var inner)
+            ? CollectTemplateParams(inner)
+            : [];
+        var arguments = ReadTemplateArgumentText(node) ?? BuildTemplateArgumentFallback(node, templateParams);
+        var cls = BuildClass(node, nsQualName, templateParams);
+        if (cls != null)
+        {
+            GetNsBuilder(nsQualName).Classes.Add(cls with { Name = cls.Name + arguments, IsSpecialization = true });
+        }
+    }
+
+    /// <summary>
+    ///     Returns whether a declaration's name is written with a qualifier (the source text right
+    ///     before the name ends in <c>::</c>).
+    /// </summary>
+    /// <param name="node">The declaration JSON node.</param>
+    /// <returns><see langword="true"/> when the name is qualified.</returns>
+    private bool IsQualifiedDeclaratorName(JsonElement node)
+    {
+        if (!node.TryGetProperty("loc", out var loc) ||
+            !TryGetEndpoint(loc, out var nameOffset, out _, out var fromMacro) ||
+            fromMacro ||
+            ReadSourceBytes(_currentFile) is not { } source)
+        {
+            return false;
+        }
+
+        // Skip whitespace back from the name, then look for the scope operator
+        var index = nameOffset - 1;
+        while (index >= 0 && source[index] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            index--;
+        }
+
+        return index >= 1 && source[index] == (byte)':' && source[index - 1] == (byte)':';
+    }
+
+    /// <summary>
+    ///     Reads the template argument list of a class template specialization as written in the
+    ///     header, from the end of the name to the matching <c>&gt;</c>, with whitespace runs collapsed.
+    /// </summary>
+    /// <remarks>
+    ///     clang reports the arguments of a partial specialization in canonical form
+    ///     (<c>type-parameter-0-0 *</c>), so the source text is used. Nested angle brackets are
+    ///     counted, and anything inside parentheses (such as <c>(a &gt; b)</c>) is skipped.
+    /// </remarks>
+    /// <param name="node">The specialization JSON node.</param>
+    /// <returns>The argument list such as <c>&lt;T *&gt;</c>, or <see langword="null"/> when it cannot be read.</returns>
+    private string? ReadTemplateArgumentText(JsonElement node)
+    {
+        if (!node.TryGetProperty("loc", out var loc) ||
+            !TryGetEndpoint(loc, out var nameOffset, out var nameLength, out var fromMacro) ||
+            fromMacro ||
+            ReadSourceBytes(_currentFile) is not { } source)
+        {
+            return null;
+        }
+
+        var index = nameOffset + nameLength;
+        while (index < source.Length && source[index] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            index++;
+        }
+
+        if (index >= source.Length || source[index] != (byte)'<')
+        {
+            return null;
+        }
+
+        // Walk to the matching '>' while counting nested angle brackets outside parentheses
+        var start = index;
+        var angleDepth = 0;
+        var parenDepth = 0;
+        for (; index < source.Length; index++)
+        {
+            switch (source[index])
+            {
+                case (byte)'(':
+                    parenDepth++;
+                    break;
+                case (byte)')':
+                    parenDepth--;
+                    break;
+                case (byte)'<' when parenDepth == 0:
+                    angleDepth++;
+                    break;
+                case (byte)'>' when parenDepth == 0:
+                    angleDepth--;
+                    if (angleDepth == 0)
+                    {
+                        var text = SliceSource(source, start, index + 1);
+                        return text == null ? null : WhitespaceRunRegex().Replace(text, " ");
+                    }
+
+                    break;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Builds a template argument list from clang's <c>TemplateArgument</c> children when the
+    ///     source text cannot be read, naming canonical parameters (<c>type-parameter-0-N</c>) after the
+    ///     specialization's own parameters.
+    /// </summary>
+    /// <param name="node">The specialization JSON node.</param>
+    /// <param name="templateParams">The specialization's own template parameters.</param>
+    /// <returns>An argument list such as <c>&lt;int&gt;</c>, or <c>&lt;...&gt;</c> when no argument is reported.</returns>
+    private static string BuildTemplateArgumentFallback(JsonElement node, IReadOnlyList<CppTemplateParam> templateParams)
+    {
+        if (!node.TryGetProperty(InnerProperty, out var inner))
+        {
+            return "<...>";
+        }
+
+        var arguments = inner.EnumerateArray()
+            .Where(child => GetKind(child) == "TemplateArgument")
+            .Select(GetQualType)
+            .Where(type => type.Length > 0)
+            .Select(type => CanonicalTemplateParameterRegex().Replace(type, match =>
+                int.TryParse(match.Groups[1].ValueSpan, out var i) && i < templateParams.Count ? templateParams[i].Name : match.Value))
+            .ToList();
+        return arguments.Count > 0 ? $"<{string.Join(", ", arguments)}>" : "<...>";
+    }
+
+    /// <summary>Matches clang's canonical spelling of an outermost template parameter, such as <c>type-parameter-0-1</c>.</summary>
+    /// <returns>The regular expression; group 1 is the parameter index.</returns>
+    [GeneratedRegex(@"type-parameter-0-(\d+)")]
+    private static partial Regex CanonicalTemplateParameterRegex();
 
     // =========================================================================
     // Declaration parsers
@@ -2149,6 +2313,9 @@ internal sealed partial class ClangAstParser
         /// <summary>Gets the parsed public nested enums.</summary>
         public List<CppEnum> Enums { get; } = [];
 
+        /// <summary>Gets or sets the doc comment of the using-declaration whose shadow declarations follow.</summary>
+        public CppDocComment? PendingUsingDoc { get; set; }
+
         /// <summary>
         ///     Gets or sets the unnamed record just walked, which is an anonymous union or struct member
         ///     when the next child is the implicit field clang declares for it.
@@ -2222,6 +2389,10 @@ internal sealed partial class ClangAstParser
         var pendingAnonymousRecord = state.PendingAnonymousRecord;
         state.PendingAnonymousRecord = null;
 
+        // The comment on a using-declaration applies to the shadow declarations that follow it
+        var pendingUsingDoc = state.PendingUsingDoc;
+        state.PendingUsingDoc = null;
+
         switch (kind)
         {
             case "AccessSpecDecl":
@@ -2283,6 +2454,20 @@ internal sealed partial class ClangAstParser
                 HandleTypeAliasInClass(child, state.Access, state.TypeAliases);
                 break;
 
+            case "UsingDecl":
+                state.PendingUsingDoc = child.TryGetProperty(InnerProperty, out var usingInner)
+                    ? usingInner.EnumerateArray()
+                        .Where(c => GetKind(c) == FullCommentKind)
+                        .Select(ParseFullComment)
+                        .FirstOrDefault(d => d != null)
+                    : null;
+                break;
+
+            case "UsingShadowDecl":
+                HandleUsingShadow(child, className, pendingUsingDoc, state);
+                state.PendingUsingDoc = pendingUsingDoc;
+                break;
+
             case "ClassTemplateDecl":
                 HandleClassTemplate(child, nsQualName, className, state.Access, state.NestedClasses);
                 break;
@@ -2340,6 +2525,51 @@ internal sealed partial class ClangAstParser
             {
                 nestedClasses.Add(nestedCls);
             }
+        }
+    }
+
+    /// <summary>
+    ///     Adds the base-class method or field that a using-declaration (<c>using Base::member;</c>)
+    ///     brings into a class, as a member of that class with the access of the using-declaration.
+    /// </summary>
+    /// <remarks>
+    ///     clang follows each <c>UsingDecl</c> with one implicit <c>UsingShadowDecl</c> per named
+    ///     member, whose <c>inner</c> holds a copy of the target declaration. The member takes the
+    ///     using-declaration's comment, else its own. Its origin is not refreshed from the copy, so its
+    ///     location stays at the derived class. Shadows of types, constructors (a separate
+    ///     <c>ConstructorUsingShadowDecl</c> kind), and member templates are not documented.
+    /// </remarks>
+    /// <param name="child">The <c>UsingShadowDecl</c> JSON node.</param>
+    /// <param name="className">The name of the class that declares the using-declaration.</param>
+    /// <param name="usingDoc">The doc comment of the using-declaration, or <see langword="null"/>.</param>
+    /// <param name="state">The accumulators and mutable state shared across the class body walk.</param>
+    private void HandleUsingShadow(JsonElement child, string className, CppDocComment? usingDoc, ClassBodyState state)
+    {
+        if (!child.TryGetProperty(InnerProperty, out var inner) || inner.GetArrayLength() == 0)
+        {
+            return;
+        }
+
+        var target = inner[0];
+        switch (GetKind(target))
+        {
+            case "CXXMethodDecl":
+            case "CXXConversionDecl":
+                if (ParseMethod(target, state.Access, className) is { } method)
+                {
+                    state.Members.Add(method with { Doc = usingDoc ?? method.Doc });
+                }
+
+                break;
+
+            case "FieldDecl":
+            case "VarDecl":
+                if (ParseField(target, state.Access) is { } field)
+                {
+                    state.Fields.Add(field with { Doc = usingDoc ?? field.Doc });
+                }
+
+                break;
         }
     }
 

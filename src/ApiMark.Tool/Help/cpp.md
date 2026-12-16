@@ -1,6 +1,6 @@
 ---
 title: C++ libraries
-summary: Document C++ headers with clang, and see what it skips, such as macros.
+summary: Document C++ headers with clang, and see what it skips, such as member function templates.
 aliases:
   - clang
   - headers
@@ -164,16 +164,17 @@ the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
 
 ## What is documented
 
-Namespaces (members of `extern "C"` blocks included); classes, structs, and unions that are defined, not only
-declared; primary class templates; enums; `using` aliases, `typedef`s
-(shown as `using`), and alias templates; concepts
-(C++20; use --cpp-standard c++20); free functions and function
-templates, including operators; and variables and variable templates (a
-`constexpr` value only for a literal of up to 64 characters). In a class: constructors, methods,
-operators, fields, static data members, nested classes and class
-templates, enums, and aliases (public ones only); members of an anonymous
-union or struct are fields of the class, with its access there. Union members follow the same --visibility
-rules as struct members (public by default).
+Namespaces, including members of `extern "C"` blocks; defined classes,
+structs, and unions; class templates and their explicit and partial
+specializations (pages such as `traits{int}`); enums; `using` aliases,
+`typedef`s (shown as `using`), and alias templates; concepts (C++20; use
+--cpp-standard c++20); free functions and function templates, including
+operators; and variables and variable templates. In a class:
+constructors, methods, operators, fields (members of anonymous unions
+included), static data members, and public nested classes, enums, and
+aliases; `using Base::f;` adds base members. Union members follow the
+--visibility rules of struct members. A `constexpr` value is shown only
+for a literal of up to 64 characters.
 
 Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD` test
 classes and methods, are documented under the header that uses the macro.
@@ -184,11 +185,13 @@ concepts). Give clang the framework's include folder with `-isystem`
 
 ## What is not documented
 
-Macro definitions, explicit and partial specializations,
-destructors, and friend declarations. The tool skips them
-without a warning, even when they have Doxygen comments. So are reserved
-names (`__name`, `_Name`) and deleted, defaulted, or implicit special
-members from macros.
+Member function templates; specializations in a class or of variable
+templates; the fields of `typedef struct { ... } name_t;`; `using` of
+types, inheriting constructors, and dependent `using Base<T>::f;`; macro
+definitions; destructors; and friend declarations. The tool skips them
+without a warning, even with Doxygen comments, and also reserved names
+(`__name`, `_Name`) and deleted, defaulted, or implicit special members
+from macros.
 
 ## Finding clang
 

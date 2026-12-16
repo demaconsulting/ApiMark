@@ -1978,4 +1978,62 @@ public partial class ClangAstParserTests
         Assert.DoesNotContain(taggedValue.Fields, f => f.Name == "x");
         Assert.DoesNotContain(taggedValue.Fields, f => string.IsNullOrEmpty(f.Name));
     }
+
+    /// <summary>
+    ///     Validates that explicit and partial class template specializations are returned next to the
+    ///     primary template, named with their template arguments as written, and that an explicit
+    ///     instantiation is not returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ClassTemplateSpecializations_ReturnsExplicitAndPartialOnly()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("SpecializationFixtures.h");
+
+        // Assert
+        var primary = Assert.Single(fixturesNs.Classes, c => c.Name == "traits");
+        Assert.False(primary.IsSpecialization);
+        var explicitSpecialization = Assert.Single(fixturesNs.Classes, c => c.Name == "traits<int>");
+        Assert.True(explicitSpecialization.IsSpecialization);
+        Assert.Empty(explicitSpecialization.TemplateParams);
+        Assert.Equal("Describes int.", explicitSpecialization.Doc?.Summary);
+        var partial = Assert.Single(fixturesNs.Classes, c => c.Name == "traits<T *>");
+        Assert.Equal("T", Assert.Single(partial.TemplateParams).Name);
+        Assert.Contains(fixturesNs.Classes, c => c.Name == "traits<traits<int>>");
+        Assert.DoesNotContain(fixturesNs.Classes, c => c.Name == "traits<long>");
+    }
+
+    /// <summary>
+    ///     Validates that using-declarations bring the named base methods and field into the derived
+    ///     class with the using-declaration's access, and that the methods take the using-declaration's
+    ///     comment while the field keeps its own.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_UsingDeclarations_AddBaseMembersWithUsingAccess()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("SpecializationFixtures.h").Classes.Single(c => c.Name == "UsingDerived");
+
+        // Assert
+        var runs = derived.Members.Where(m => m.Name == "run").ToList();
+        Assert.Equal(2, runs.Count);
+        Assert.All(runs, m => Assert.Equal(CppAccessibility.Public, m.Accessibility));
+        Assert.All(runs, m => Assert.Equal("Runs, exposed from the base class.", m.Doc?.Summary));
+        Assert.Contains(runs, m => m.Parameters.Count == 1 && m.Parameters[0].Name == "count");
+        var value = Assert.Single(derived.Fields, f => f.Name == "value");
+        Assert.Equal(CppAccessibility.Public, value.Accessibility);
+        Assert.Equal("The stored value.", value.Doc?.Summary);
+    }
 }

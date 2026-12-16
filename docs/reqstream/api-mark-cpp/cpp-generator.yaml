@@ -369,6 +369,33 @@ sections:
               - CppGenerator_Generate_NestedEnumAndTypedef_ListedOnTypePage
               - CppGenerator_Generate_AnonymousMembers_DocumentedAsFields
               - CppGenerator_SingleFile_NestedEnum_AppearsInOutput
+          - id: ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
+            title: >-
+              CppGenerator shall document the explicit and partial specializations of a namespace-scope
+              class template written in the documented API surface, each on its own page named with its
+              template arguments as written and listed right after the primary template, and shall not
+              document implicit or explicit instantiations.
+            justification: |
+              A specialization such as traits<int> or traits<T*> is a separate definition with its own
+              members and documentation, so readers need to see it next to the primary template.
+              Instantiations add no declarations of their own. Page names keep the template arguments
+              (braces for angle brackets, whitespace removed) so each specialization has a stable page.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations
+            tests:
+              - CppGenerator_Generate_ClassTemplateSpecializations_DocumentedAlongsidePrimary
+          - id: ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
+            title: >-
+              CppGenerator shall document the base-class methods and fields that a using-declaration
+              names inside a class as members of that class, with the access of the using-declaration.
+            justification: |
+              using Base::member; makes a base member part of the derived class's interface, often
+              changing its access (for example public members of a private base). Without it the derived
+              class's documented API missed members callers can use.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseUsingDeclarations
+            tests:
+              - CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test
