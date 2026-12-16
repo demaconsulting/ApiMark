@@ -180,8 +180,10 @@ to a member function a macro declares together with a hidden helper (for example
 - **ParseClassSpecialization** — handles top-level `ClassTemplateSpecializationDecl` and
   `ClassTemplatePartialSpecializationDecl` nodes. Implicit instantiations appear only inside the
   `ClassTemplateDecl`, so every top-level node is written in the source; it is skipped when it is not
-  a complete definition, is implicit, carries `TemplateInstantiationPattern` (an explicit
-  instantiation such as `template struct X<long>;`), or its name is qualified
+  a complete definition, is implicit, is an explicit instantiation such as `template struct X<long>;`
+  (`IsExplicitInstantiation`: the node carries `TemplateInstantiationPattern`, which older clang
+  versions such as clang 18 and Apple clang omit, or its source does not begin with `template`
+  followed by `<`), or its name is qualified
   (`IsQualifiedDeclaratorName`: the source before the name ends in `::`, as in
   `template <> struct std::hash<W>` written outside `std`, which clang lists in the lexical scope).
   A partial specialization's own parameters come from `CollectTemplateParams`. The class is built by
@@ -207,11 +209,14 @@ to a member function a macro declares together with a hidden helper (for example
   when the top-level array is absent.
 - **HandleNestedCxxRecord** — parses public nested class definitions.
 - **HandleUsingShadow** — a `UsingDecl` in a class body stores its comment in
-  `ClassBodyState.PendingUsingDoc`; each following implicit `UsingShadowDecl` holds a copy of the
-  named base member in its `inner`. A `CXXMethodDecl`/`CXXConversionDecl` copy goes through
-  `ParseMethod` and a `FieldDecl`/`VarDecl` copy through `ParseField`, with the current access (that
+  `ClassBodyState.PendingUsingDoc`; each following implicit `UsingShadowDecl` names a base member.
+  Recent clang versions hold a copy of it in the shadow's `inner`; older ones (clang 18, Apple
+  clang) give only its `target.id`, which `FindDeclarationById` resolves through an index of the
+  dump's method and field declarations, built by one iterative pass over the `inner` arrays on first
+  use. A `CXXMethodDecl`/`CXXConversionDecl` target goes through
+  `ParseMethod` and a `FieldDecl`/`VarDecl` target through `ParseField`, with the current access (that
   of the using-declaration), and the member takes the using-declaration's comment, else its own. The
-  origin is not refreshed from the copy, so the member stays attributed to the derived class. Any
+  origin is not refreshed from the target, so the member stays attributed to the derived class. Any
   other child clears the pending comment. `ConstructorUsingShadowDecl` (inheriting constructors),
   shadows of types and member templates, and dependent `UnresolvedUsingValueDecl`s are not
   documented.

@@ -183,6 +183,15 @@ internal sealed partial class ClangAstParser
     /// </summary>
     private readonly Dictionary<string, byte[]?> _sourceCache = new(StringComparer.Ordinal);
 
+    /// <summary>The root element of the clang AST dump being walked, set by <see cref="WalkTranslationUnit"/>.</summary>
+    private JsonElement _root;
+
+    /// <summary>
+    ///     The member declarations of the dump keyed by clang node <c>id</c>, built on first use by
+    ///     <see cref="FindDeclarationById"/>; <see langword="null"/> until then.
+    /// </summary>
+    private Dictionary<string, JsonElement>? _memberDeclarationsById;
+
     /// <summary>Private constructor — callers use the static <see cref="Parse"/> entry point.</summary>
     /// <param name="options">Generator options. Must not be null.</param>
     /// <param name="selectedHeaders">
@@ -1888,6 +1897,8 @@ internal sealed partial class ClangAstParser
     /// <param name="root">The root JSON element of the clang AST dump.</param>
     private void WalkTranslationUnit(JsonElement root)
     {
+        _root = root;
+
         // The global namespace corresponds to an empty qualified name
         if (!root.TryGetProperty(InnerProperty, out var inner))
         {
@@ -2051,8 +2062,8 @@ internal sealed partial class ClangAstParser
     /// <remarks>
     ///     clang lists implicit instantiations only inside the <c>ClassTemplateDecl</c>, so every
     ///     top-level specialization node is written in the source. An explicit instantiation
-    ///     (<c>template struct X&lt;long&gt;;</c>) carries <c>TemplateInstantiationPattern</c> and is
-    ///     skipped, as are declarations without a definition. A specialization written with a
+    ///     (<c>template struct X&lt;long&gt;;</c>) is skipped (see <see cref="IsExplicitInstantiation"/>),
+    ///     as are declarations without a definition. A specialization written with a
     ///     qualified name outside its namespace (<c>template &lt;&gt; struct std::hash&lt;W&gt;</c>) is
     ///     skipped too: clang lists it in the lexical scope, so it would be attributed to the wrong
     ///     namespace.
@@ -2064,7 +2075,7 @@ internal sealed partial class ClangAstParser
         if (!IsOwned(_currentFile) ||
             !GetBoolProperty(node, CompleteDefinitionProperty) ||
             GetBoolProperty(node, IsImplicitProperty) ||
-            node.TryGetProperty("TemplateInstantiationPattern", out _) ||
+            IsExplicitInstantiation(node) ||
             IsQualifiedDeclaratorName(node))
         {
             return;
@@ -2080,6 +2091,55 @@ internal sealed partial class ClangAstParser
         {
             GetNsBuilder(nsQualName).Classes.Add(cls with { Name = cls.Name + arguments, IsSpecialization = true });
         }
+    }
+
+    /// <summary>
+    ///     Returns whether a top-level <c>ClassTemplateSpecializationDecl</c> is an explicit
+    ///     instantiation (<c>template struct X&lt;long&gt;;</c> or <c>extern template ...</c>) rather
+    ///     than an explicit specialization (<c>template &lt;&gt; struct X&lt;int&gt;</c>).
+    /// </summary>
+    /// <remarks>
+    ///     Recent clang versions mark an explicit instantiation with
+    ///     <c>TemplateInstantiationPattern</c>, but older ones (such as clang 18 and Apple clang)
+    ///     print both forms with the same properties. So the source is read too: an explicit
+    ///     specialization begins with <c>template</c> followed by <c>&lt;</c>, an explicit
+    ///     instantiation does not. When the source cannot be read (the declaration comes from a macro
+    ///     or the header is unreadable), only the property decides. Partial specializations have their
+    ///     own node kind and are never instantiations.
+    /// </remarks>
+    /// <param name="node">The specialization JSON node.</param>
+    /// <returns><see langword="true"/> when the node is an explicit instantiation.</returns>
+    private bool IsExplicitInstantiation(JsonElement node)
+    {
+        if (node.TryGetProperty("TemplateInstantiationPattern", out _))
+        {
+            return true;
+        }
+
+        if (GetKind(node) != "ClassTemplateSpecializationDecl" ||
+            !node.TryGetProperty("range", out var range) ||
+            !range.TryGetProperty("begin", out var begin) ||
+            !TryGetEndpoint(begin, out var offset, out var length, out var fromMacro) ||
+            fromMacro ||
+            ReadSourceBytes(_currentFile) is not { } source ||
+            offset + length > source.Length)
+        {
+            return false;
+        }
+
+        // The first token must be the template keyword, and the next one an opening angle bracket
+        if (SliceSource(source, offset, offset + length) != "template")
+        {
+            return true;
+        }
+
+        var index = offset + length;
+        while (index < source.Length && source[index] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            index++;
+        }
+
+        return index >= source.Length || source[index] != (byte)'<';
     }
 
     /// <summary>
@@ -2585,9 +2645,11 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <remarks>
     ///     clang follows each <c>UsingDecl</c> with one implicit <c>UsingShadowDecl</c> per named
-    ///     member, whose <c>inner</c> holds a copy of the target declaration. The member takes the
-    ///     using-declaration's comment, else its own. Its origin is not refreshed from the copy, so its
-    ///     location stays at the derived class. Shadows of types, constructors (a separate
+    ///     member. Recent clang versions put a copy of the target declaration in its <c>inner</c>;
+    ///     older ones (such as clang 18 and Apple clang) give only the target's <c>id</c>, so the
+    ///     declaration is looked up by that id (<see cref="FindDeclarationById"/>). The member takes
+    ///     the using-declaration's comment, else its own. Its origin is not refreshed from the target,
+    ///     so its location stays at the derived class. Shadows of types, constructors (a separate
     ///     <c>ConstructorUsingShadowDecl</c> kind), and member templates are not documented.
     /// </remarks>
     /// <param name="child">The <c>UsingShadowDecl</c> JSON node.</param>
@@ -2596,12 +2658,24 @@ internal sealed partial class ClangAstParser
     /// <param name="state">The accumulators and mutable state shared across the class body walk.</param>
     private void HandleUsingShadow(JsonElement child, string className, CppDocComment? usingDoc, ClassBodyState state)
     {
-        if (!child.TryGetProperty(InnerProperty, out var inner) || inner.GetArrayLength() == 0)
+        JsonElement target;
+        if (child.TryGetProperty(InnerProperty, out var inner) && inner.GetArrayLength() > 0)
+        {
+            target = inner[0];
+        }
+        else if (child.TryGetProperty("target", out var reference) &&
+                 reference.ValueKind == JsonValueKind.Object &&
+                 reference.TryGetProperty("id", out var targetId) &&
+                 targetId.ValueKind == JsonValueKind.String &&
+                 FindDeclarationById(targetId.GetString()!) is { } found)
+        {
+            target = found;
+        }
+        else
         {
             return;
         }
 
-        var target = inner[0];
         switch (GetKind(target))
         {
             case "CXXMethodDecl":
@@ -2622,6 +2696,54 @@ internal sealed partial class ClangAstParser
 
                 break;
         }
+    }
+
+    /// <summary>
+    ///     Returns the method or field declaration of the dump with a given clang node <c>id</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The index is built on the first call, by one iterative pass over the <c>inner</c> arrays of
+    ///     the whole dump, and holds only <c>CXXMethodDecl</c>, <c>CXXConversionDecl</c>,
+    ///     <c>FieldDecl</c>, and <c>VarDecl</c> nodes that have a <c>range</c> (so references such as
+    ///     a shadow's <c>target</c> are not taken for the declaration). It is only needed for the
+    ///     using-declarations of clang versions that do not copy the target into the shadow.
+    /// </remarks>
+    /// <param name="id">The clang node id.</param>
+    /// <returns>The declaration node, or <see langword="null"/> when none has the id.</returns>
+    private JsonElement? FindDeclarationById(string id)
+    {
+        if (_memberDeclarationsById == null)
+        {
+            _memberDeclarationsById = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            var pending = new Stack<JsonElement>();
+            pending.Push(_root);
+            while (pending.Count > 0)
+            {
+                var node = pending.Pop();
+                if (node.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                if (GetKind(node) is "CXXMethodDecl" or "CXXConversionDecl" or "FieldDecl" or "VarDecl" &&
+                    node.TryGetProperty("range", out _) &&
+                    node.TryGetProperty("id", out var nodeId) &&
+                    nodeId.ValueKind == JsonValueKind.String)
+                {
+                    _memberDeclarationsById.TryAdd(nodeId.GetString()!, node);
+                }
+
+                if (node.TryGetProperty(InnerProperty, out var inner) && inner.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var child in inner.EnumerateArray())
+                    {
+                        pending.Push(child);
+                    }
+                }
+            }
+        }
+
+        return _memberDeclarationsById.TryGetValue(id, out var declaration) ? declaration : null;
     }
 
     /// <summary>
