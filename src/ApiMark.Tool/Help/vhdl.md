@@ -49,7 +49,8 @@ examples:
 `{{tool}} vhdl` documents VHDL entities with their generics, ports, and
 architectures, and packages with their types, constants, components, and
 subprograms. It parses the source files itself; it needs no simulator or
-other tool.
+other tool. An entity gets a generics or ports table only when it has
+generics or ports.
 
 ```shell
 {{tool}} vhdl --source "*.vhd" --output api

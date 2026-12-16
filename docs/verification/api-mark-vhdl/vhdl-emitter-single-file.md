@@ -25,6 +25,8 @@ configuration are required.
   subprogram heading (depth+3) is the deepest heading and `--depth 3` stays within H6.
 - With compact members, sections and subprograms are anchored bold entries and no heading is
   deeper than the entity or package level; by default no anchors are written.
+- An entity's Generics and Ports sections are written only when the entity declares at least
+  one generic or port, respectively; no empty-section placeholder is written.
 
 ### Test Scenarios
 
@@ -73,15 +75,22 @@ contains both the bold architecture name and the source filename in backticks.
 This scenario is tested by
 `VhdlEmitterSingleFile_Emit_EntityWithArchitecture_ArchitectureParagraphContainsFilename`.
 
-**Entity with no generics emits Generics heading**: Verifies that the Generics heading is
-always written even when an entity has no generic declarations.
+**Entity with no generics omits Generics section**: Verifies that an entity with ports but no
+generic declarations has no Generics heading and no `*None.*` placeholder paragraph, while its
+Ports section is still written.
 This scenario is tested by
-`VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_EmitsGenericsHeading`.
+`VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_OmitsGenericsSection`.
 
-**Entity with no generics emits none-placeholder**: Verifies that the Generics section
-contains the `NoItemsPlaceholder` paragraph when no generics are present.
+**Entity with no ports omits Ports section**: Verifies that an entity with generics but no port
+declarations has no Ports heading, while its Generics section is still written.
 This scenario is tested by
-`VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_EmitsNonePlaceholderInGenericsSection`.
+`VhdlEmitterSingleFile_Emit_EntityWithNoPorts_OmitsPortsSection`.
+
+**Entity with generics emits Generics table**: Verifies that an entity with a generic produces a
+Generics heading followed directly by a table row holding the generic's name, type, default value,
+and summary.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_EntityWithGenerics_EmitsGenericsTable`.
 
 **Entity section contains attribution paragraph**: Verifies that the entity section includes
 an attribution paragraph naming the source file.

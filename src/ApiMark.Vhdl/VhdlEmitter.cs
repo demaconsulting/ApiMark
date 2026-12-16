@@ -12,9 +12,6 @@ internal sealed class VhdlEmitter : IApiEmitter
     /// <summary>Placeholder text for members without documentation.</summary>
     internal const string NoDescriptionPlaceholder = "*No description provided.*";
 
-    /// <summary>Placeholder text for sections that have no items.</summary>
-    internal const string NoItemsPlaceholder = "*None.*";
-
     /// <summary>VHDL object-class keywords (SIGNAL, VARIABLE, CONSTANT, FILE) stripped from parameter mode strings by FormatParamType.</summary>
     private static readonly HashSet<string> ObjectClassKeywords =
         new(StringComparer.OrdinalIgnoreCase) { "SIGNAL", "VARIABLE", "CONSTANT", "FILE" };

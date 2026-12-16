@@ -270,42 +270,76 @@ public partial class VhdlEmitterGradualDisclosureTests
             p.Text.Contains("`test.vhd`", StringComparison.Ordinal));
     }
 
-    /// <summary>Validates that an entity with no generics still emits a Generics section heading.</summary>
-    [Fact]
-    public void VhdlEmitterGradualDisclosure_Emit_EntityWithNoGenerics_EmitsGenericsHeading()
+    /// <summary>Builds data with a single entity that declares the given generics and ports.</summary>
+    /// <param name="generics">Generics declared by the entity.</param>
+    /// <param name="ports">Ports declared by the entity.</param>
+    private static (VhdlEmitter emitter, IReadOnlyList<VhdlFileModel> fileModels) BuildEntityData(
+        IReadOnlyList<VhdlGenericDoc> generics,
+        IReadOnlyList<VhdlPortDoc> ports)
     {
-        // Arrange
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var entity = new VhdlEntityDecl("MyEntity", generics, ports, new VhdlDocComment("A test entity.", null, []));
+        var fileModels = new List<VhdlFileModel> { new("test.vhd", [entity], [], []) };
+        return (new VhdlEmitter(options, fileModels), fileModels);
+    }
+
+    /// <summary>Validates that an entity with no generics omits the Generics section from its page.</summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_EntityWithNoGenerics_OmitsGenericsSection()
+    {
+        // Arrange: an entity with a port but no generics
         var factory = new InMemoryMarkdownWriterFactory();
-        var (emitter, fileModels) = BuildMinimalData();
+        var (emitter, fileModels) = BuildEntityData([], [new VhdlPortDoc("clk", "in", "std_logic", null)]);
 
         // Act
         new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
 
-        // Assert: Generics heading must appear on the entity page even when the entity has no generics
-        var entityWriter = factory.Writers.Values.FirstOrDefault(w =>
-            w.Operations.OfType<HeadingOperation>().Any(h => h.Text.Equals("MyEntity", StringComparison.Ordinal)));
-        Assert.NotNull(entityWriter);
+        // Assert: no Generics heading and no empty-section placeholder, while the Ports section is still emitted
+        var entityWriter = factory.GetWriter("", "MyEntity");
         var headings = entityWriter.Operations.OfType<HeadingOperation>().ToList();
+        Assert.DoesNotContain(headings, h => h.Text.Equals("Generics", StringComparison.Ordinal));
+        Assert.Contains(headings, h => h.Text.Equals("Ports", StringComparison.Ordinal));
+        var paragraphs = entityWriter.Operations.OfType<ParagraphOperation>().ToList();
+        Assert.DoesNotContain(paragraphs, p => p.Text.Equals("*None.*", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that an entity with no ports omits the Ports section from its page.</summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_EntityWithNoPorts_OmitsPortsSection()
+    {
+        // Arrange: an entity with a generic but no ports
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildEntityData([new VhdlGenericDoc("WIDTH", "natural", "8", null)], []);
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: no Ports heading, while the Generics section is still emitted
+        var headings = factory.GetWriter("", "MyEntity").Operations.OfType<HeadingOperation>().ToList();
+        Assert.DoesNotContain(headings, h => h.Text.Equals("Ports", StringComparison.Ordinal));
         Assert.Contains(headings, h => h.Text.Equals("Generics", StringComparison.Ordinal));
     }
 
-    /// <summary>Validates that an entity with no generics emits a none-placeholder paragraph in the Generics section.</summary>
+    /// <summary>Validates that an entity with generics emits a Generics heading followed by the generics table on its page.</summary>
     [Fact]
-    public void VhdlEmitterGradualDisclosure_Emit_EntityWithNoGenerics_EmitsNonePlaceholderInGenericsSection()
+    public void VhdlEmitterGradualDisclosure_Emit_EntityWithGenerics_EmitsGenericsTable()
     {
         // Arrange
         var factory = new InMemoryMarkdownWriterFactory();
-        var (emitter, fileModels) = BuildMinimalData();
+        var (emitter, fileModels) = BuildEntityData(
+            [new VhdlGenericDoc("WIDTH", "natural", "8", new VhdlDocComment("Bus width.", null, []))],
+            []);
 
         // Act
         new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
 
-        // Assert: none-placeholder paragraph must appear on the entity page
-        var entityWriter = factory.Writers.Values.FirstOrDefault(w =>
-            w.Operations.OfType<HeadingOperation>().Any(h => h.Text.Equals("MyEntity", StringComparison.Ordinal)));
-        Assert.NotNull(entityWriter);
-        var paragraphs = entityWriter.Operations.OfType<ParagraphOperation>().ToList();
-        Assert.Contains(paragraphs, p => p.Text.Equals(VhdlEmitter.NoItemsPlaceholder, StringComparison.Ordinal));
+        // Assert: the operation after the Generics heading is a table holding the generic row
+        var operations = factory.GetWriter("", "MyEntity").Operations.ToList();
+        var headingIndex = operations.FindIndex(o => o is HeadingOperation h && h.Text.Equals("Generics", StringComparison.Ordinal));
+        Assert.True(headingIndex >= 0, "Expected a Generics heading");
+        var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
+        var row = Assert.Single(table.Rows);
+        Assert.Equal(new[] { "WIDTH", "natural", "8", "Bus width." }, row);
     }
 
     /// <summary>Validates that the entity page includes an attribution paragraph naming the source file.</summary>

@@ -24,8 +24,8 @@ file using heading levels offset by `EmitConfig.HeadingDepth`.
   `HeadingDepth - 1`, so the Entities and Packages headings are at `HeadingDepth` and
   every other heading moves up one level.
 - H{depth+1} Entities section — written only when at least one entity is present;
-  one H{depth+2} per entity, with H{depth+3} Generics (always written; uses
-  `NoItemsPlaceholder` when empty), optional H{depth+3} Ports (omitted when the
+  one H{depth+2} per entity, with optional H{depth+3} Generics (omitted when the
+  entity has no generics), optional H{depth+3} Ports (omitted when the
   entity has no ports), and optional H{depth+3} Architectures sub-sections (omitted
   when no architectures implement the entity).
 - H{depth+1} Packages section — written only when at least one package is present;
@@ -75,11 +75,12 @@ file.
 block within the single-file output.
 
 - H{depth+2} entity name, ``*Entity declared in `{fileName}`*`` attribution
-  paragraph, summary, details, Generics section (H{depth+3} — table when generics
-  are present, `NoItemsPlaceholder` paragraph when empty), optional Ports table
-  (H{depth+3}), optional Architectures sub-section (H{depth+3}, one bold paragraph
+  paragraph, summary, details, optional Generics table (H{depth+3} — section
+  omitted when the entity has no generics), optional Ports table (H{depth+3} —
+  section omitted when the entity has no ports), optional Architectures sub-section
+  (H{depth+3}, one bold paragraph
   per architecture formatted as ``**{name}** (`{fileName}`): {summary}`` with
-  optional details).
+  optional details). No empty-section placeholder is written.
 
 **VhdlEmitterSingleFile.EmitPackageSection** (private static): Writes the
 per-package block within the single-file output.
@@ -114,8 +115,7 @@ per-subprogram block within the single-file output.
 ### Dependencies
 
 - **VhdlEmitter** (internal) — instantiates this class and supplies `Options` and
-  shared helpers (`GetSummary`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`,
-  `NoItemsPlaceholder`).
+  shared helpers (`GetSummary`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create the single Markdown writer.
 - **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps that writer when
   `EmitConfig.CompactMembers` is set.

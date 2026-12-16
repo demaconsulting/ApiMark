@@ -13,6 +13,7 @@ sections:
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-EmitSubprogramDetailPage
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-ReservedApiPageName
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-IndexUsesConfiguredTitle
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-OmitEmptyEntitySections
             tests:
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesEntityPage
@@ -55,3 +56,14 @@ sections:
               that renames the reference sees the same name whichever format it publishes.
             tests:
               - VhdlEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-OmitEmptyEntitySections
+            title: VhdlEmitterGradualDisclosure shall omit the Generics section from an entity page when the entity declares no generics and the Ports section when the entity declares no ports.
+            justification: |
+              An empty section with a "None" placeholder adds noise to the generated documentation without
+              conveying information; test bench entities, for example, typically declare neither generics nor
+              ports. Showing only the sections that have content keeps entity pages consistent with the
+              other declaration pages, which already leave out empty sections.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_EntityWithNoGenerics_OmitsGenericsSection
+              - VhdlEmitterGradualDisclosure_Emit_EntityWithNoPorts_OmitsPortsSection
+              - VhdlEmitterGradualDisclosure_Emit_EntityWithGenerics_EmitsGenericsTable

@@ -123,9 +123,14 @@ constructs when they carry `--!` doc comments.
 
 Each entity gets its own page containing:
 
-- A generics table (name, type, default value, description)
-- A ports table (name, direction, type, description)
+- A generics table (name, type, default value, description), written only when the
+  entity declares at least one generic
+- A ports table (name, direction, type, description), written only when the entity
+  declares at least one port
 - An inline list of all architectures declared for that entity
+
+An entity without generics or ports, such as a test bench, therefore has no empty
+Generics or Ports section.
 
 ### Packages
 
@@ -204,7 +209,7 @@ A hierarchy of Markdown files designed for incremental context loading.
 | File | Description |
 | --- | --- |
 | `api.md` | Root index — lists all entities and packages with one-line summaries |
-| `{entity-name}.md` | Entity page — generics table, ports table, and inline architecture list |
+| `{entity-name}.md` | Entity page — generics and ports tables (when present) and inline architecture list |
 | `{package-name}.md` | Package page — types, constants, components, and subprogram index |
 | `{package-name}/{subprogram-name}.md` | Subprogram detail page — parameters table, optional returns, and signature |
 

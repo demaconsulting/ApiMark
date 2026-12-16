@@ -21,6 +21,8 @@ configuration are required.
 - The api index page content includes the library name as a heading.
 - When an entity has architectures that implement it, the entity detail page includes an
   Architectures section rendered inline (not as separate files).
+- An entity page's Generics and Ports sections are written only when the entity declares at
+  least one generic or port, respectively; no empty-section placeholder is written.
 
 ### Test Scenarios
 
@@ -79,3 +81,20 @@ the index links to the moved pages. Tested by
 **Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
 H1 heading of the `api.md` index page. Tested by
 `VhdlEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle`.
+
+**Entity with no generics omits Generics section**: Verifies that the page of an entity with ports
+but no generic declarations has no Generics heading and no `*None.*` placeholder paragraph, while
+its Ports section is still written.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_EntityWithNoGenerics_OmitsGenericsSection`.
+
+**Entity with no ports omits Ports section**: Verifies that the page of an entity with generics but
+no port declarations has no Ports heading, while its Generics section is still written.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_EntityWithNoPorts_OmitsPortsSection`.
+
+**Entity with generics emits Generics table**: Verifies that the page of an entity with a generic
+has a Generics heading followed directly by a table row holding the generic's name, type, default
+value, and summary.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_EntityWithGenerics_EmitsGenericsTable`.

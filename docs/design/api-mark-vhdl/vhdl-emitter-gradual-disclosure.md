@@ -59,12 +59,13 @@ index page.
 entity detail page.
 
 - H1 entity name, ``*Entity declared in `{fileName}`*`` attribution paragraph,
-  summary, details, Generics section (H2 — table when generics are present,
-  `NoItemsPlaceholder` paragraph when empty), optional Ports table
+  summary, details, optional Generics table (H2 Name/Type/Default/Description —
+  section omitted when the entity has no generics), optional Ports table
   (H2 Name/Direction/Type/Description — section omitted when the entity has no ports),
   optional Architectures section (H2 — section omitted when no architectures implement
   the entity; when present, one bold entry per architecture formatted as
-  ``**{name}** (`{fileName}`): {summary}`` with optional details paragraph).
+  ``**{name}** (`{fileName}`): {summary}`` with optional details paragraph). No
+  empty-section placeholder is written.
 
 **VhdlEmitterGradualDisclosure.EmitPackagePage** (private static): Writes a single
 package detail page and calls `EmitSubprogramDetailPage` for each subprogram.
@@ -91,8 +92,7 @@ one `{packageName}/{subprogramName}.md` detail file.
 ### Dependencies
 
 - **VhdlEmitter** (internal) — instantiates this class and supplies `Options` and
-  shared helpers (`GetSummary`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`,
-  `NoItemsPlaceholder`).
+  shared helpers (`GetSummary`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create each per-file Markdown
   writer.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,

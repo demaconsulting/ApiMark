@@ -130,9 +130,10 @@ internal sealed class VhdlEmitterGradualDisclosure
             writer.WriteParagraph(details);
         }
 
-        writer.WriteHeading(2, "Generics");
+        // Generics and Ports sections are emitted only when the entity declares at least one item
         if (entity.Generics.Count > 0)
         {
+            writer.WriteHeading(2, "Generics");
             var headers = new[] { "Name", "Type", "Default", VhdlEmitter.DescriptionColumnHeader };
             var rows = entity.Generics.Select(g => new[]
             {
@@ -142,10 +143,6 @@ internal sealed class VhdlEmitterGradualDisclosure
                 VhdlEmitter.GetSummary(g.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder,
             });
             writer.WriteTable(headers, rows);
-        }
-        else
-        {
-            writer.WriteParagraph(VhdlEmitter.NoItemsPlaceholder);
         }
 
         if (entity.Ports.Count > 0)
