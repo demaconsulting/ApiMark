@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-MergeRedeclarations]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -366,3 +366,24 @@ sections:
               - ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention
               - ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention
               - ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention
+          - id: ApiMarkCpp-ClangAstParser-MergeRedeclarations
+            title: >-
+              ClangAstParser shall return a namespace-scope function, function template, variable, enum,
+              or typedef that is declared more than once (for example a prototype and its definition,
+              including in a reopened namespace or in the expansion of one macro) as one declaration,
+              with the first doc comment, the parameter names and default arguments of whichever
+              declaration gives them, and the values of an enum from its definition.
+            justification: |
+              A prototype followed by its definition declares one entity. Returning both made the
+              generator document it twice, as with the Microsoft C++ unit test framework's
+              TEST_MODULE_INITIALIZE and TEST_MODULE_CLEANUP, which expand to a prototype and a
+              definition of the user's function. Overloads share a name, so declarations must be
+              matched by entity, not by name.
+            children:
+              - Clang-AstDump-ExposesDeclarationReferences
+            tests:
+              - ClangAstParser_Parse_RedeclaredFunction_ReturnedOnceWithLaterNamesAndDoc
+              - ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce
+              - ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce
+              - ClangAstParser_Parse_RedeclarationInReopenedNamespace_ReturnedOnce
+              - ClangAstParser_Parse_MacroModuleCleanup_ReturnedOnceWithVoidReturn

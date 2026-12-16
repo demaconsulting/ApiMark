@@ -115,3 +115,15 @@ sections:
               - ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention
               - ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention
               - ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention
+          - id: Clang-AstDump-ExposesDeclarationReferences
+            title: >-
+              Clang shall identify in the JSON AST, by node id, the previous declaration of each
+              redeclared function, function template, variable, enum, and typedef.
+            justification: |
+              ClangAstParser documents a declaration and its later redeclarations (such as a prototype
+              and its definition) as one entity, which needs a reliable link between them rather than a
+              comparison of names, because overloads share a name.
+            tests:
+              - ClangAstParser_Parse_RedeclaredFunction_ReturnedOnceWithLaterNamesAndDoc
+              - ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce
+              - ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce

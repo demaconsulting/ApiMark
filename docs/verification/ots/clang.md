@@ -75,3 +75,10 @@ targets that do not support every convention. Tested by
 `ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention`,
 `ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention`, and
 `ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention`.
+
+**Redeclarations reference their previous declaration**: Verifies that clang's `previousDecl` links each
+redeclaration of the redeclaration fixture (a function, a variable, an opaque enum, a `typedef`, and a function
+template) to the declaration before it, so ClangAstParser returns each entity once. Tested by
+`ClangAstParser_Parse_RedeclaredFunction_ReturnedOnceWithLaterNamesAndDoc`,
+`ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce`, and
+`ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce`.

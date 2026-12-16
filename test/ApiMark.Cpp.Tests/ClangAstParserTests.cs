@@ -2467,4 +2467,117 @@ public partial class ClangAstParserTests
         var widget = fixturesNs.Classes.Single(c => c.Name == "CallingConventionWidget");
         Assert.Equal("void (*)(int)", widget.Fields.Single(f => f.Name == "on_change").TypeName);
     }
+
+    /// <summary>
+    ///     Validates that a function declared without parameter names or a comment and then defined with
+    ///     them is returned once, with the definition's parameter names and doc comment and the
+    ///     declaration's default argument.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_RedeclaredFunction_ReturnedOnceWithLaterNamesAndDoc()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("RedeclarationFixtures.h");
+
+        // Assert
+        var sum = Assert.Single(fixturesNs.FreeFunctions, f => f.Name == "redeclared_sum");
+        Assert.Equal("int", sum.ReturnTypeName);
+        Assert.Equal(["a", "b"], sum.Parameters.Select(p => p.Name));
+        Assert.Equal("2", sum.Parameters[1].DefaultValue);
+        Assert.Equal("Adds two values.", sum.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that an <c>extern</c> variable and its definition, an opaque enum and its definition,
+    ///     and a repeated <c>typedef</c> are each returned once, the enum with its values.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("RedeclarationFixtures.h");
+
+        // Assert
+        var counter = Assert.Single(fixturesNs.Variables, v => v.Name == "redeclared_counter");
+        Assert.Equal("Counts the calls.", counter.Doc?.Summary);
+        var mode = Assert.Single(fixturesNs.Enums, e => e.Name == "RedeclaredMode");
+        Assert.Equal(["First", "Second"], mode.Values.Select(v => v.Name));
+        Assert.Equal("The modes of a redeclared enum.", mode.Doc?.Summary);
+        var handle = Assert.Single(fixturesNs.TypeAliases, a => a.Name == "redeclared_handle_t");
+        Assert.Equal("A handle declared twice.", handle.Doc?.Summary);
+    }
+
+    /// <summary>Validates that a function template declared and then defined is returned once, with its template parameter and doc.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("RedeclarationFixtures.h");
+
+        // Assert
+        var identity = Assert.Single(fixturesNs.FreeFunctions, f => f.Name == "redeclared_identity");
+        Assert.Equal("T", Assert.Single(identity.TemplateParams).Name);
+        Assert.Equal("Returns its argument.", identity.Doc?.Summary);
+    }
+
+    /// <summary>Validates that a function declared in one namespace block and defined in a later block of the same namespace is returned once.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_RedeclarationInReopenedNamespace_ReturnedOnce()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("RedeclarationFixtures.h");
+
+        // Assert
+        var scale = Assert.Single(fixturesNs.FreeFunctions, f => f.Name == "redeclared_scale");
+        Assert.Equal("Scales a value.", scale.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that a module-cleanup macro which, like CppUnitTest.h's <c>TEST_MODULE_CLEANUP</c>,
+    ///     declares a prototype, a guard, and the definition head of the user's function with a calling
+    ///     convention returns the function once, with a <c>void</c> return type and the comment above the
+    ///     macro use, and no guard.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroModuleCleanup_ReturnedOnceWithVoidReturn()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert
+        var cleanup = Assert.Single(fixturesNs.FreeFunctions, f => f.Name == "ModuleCleanup");
+        Assert.Equal("void", cleanup.ReturnTypeName);
+        Assert.Equal("Cleans up the test module.", cleanup.Doc?.Summary);
+        Assert.DoesNotContain(fixturesNs.FreeFunctions, f => f.Name.Contains("_ONLY_ONE_", StringComparison.Ordinal));
+    }
 }

@@ -192,6 +192,19 @@ internal sealed partial class ClangAstParser
     /// </summary>
     private Dictionary<string, JsonElement>? _memberDeclarationsById;
 
+    /// <summary>
+    ///     The id of the first declaration of the entity of each namespace-scope declaration walked so far whose
+    ///     kind can be redeclared, keyed by clang node <c>id</c>; filled by <see cref="TrackRedeclaration"/>.
+    /// </summary>
+    private readonly Dictionary<string, string> _canonicalIds = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The namespace builder and list position of the entry recorded for each declared entity,
+    ///     keyed by the id of its first declaration, so <see cref="AddOrMerge"/> merges a later
+    ///     declaration of the same entity into that entry, wherever the namespace was reopened.
+    /// </summary>
+    private readonly Dictionary<string, (NamespaceBuilder Builder, int Index)> _entityIndex = new(StringComparer.Ordinal);
+
     /// <summary>Private constructor — callers use the static <see cref="Parse"/> entry point.</summary>
     /// <param name="options">Generator options. Must not be null.</param>
     /// <param name="selectedHeaders">
@@ -1949,13 +1962,15 @@ internal sealed partial class ClangAstParser
 
                     break;
 
+                // Kinds that can be redeclared record their first declaration before the ownership check, so
+                // a redeclaration is merged even when an earlier declaration is in another block
                 case "EnumDecl":
-                    ParseEnum(node, nsQualName);
+                    ParseEnum(node, nsQualName, TrackRedeclaration(node));
                     break;
 
                 case "TypeAliasDecl":
                 case "TypedefDecl":
-                    ParseTypeAlias(node, nsQualName);
+                    ParseTypeAlias(node, nsQualName, TrackRedeclaration(node));
                     break;
 
                 case "TypeAliasTemplateDecl":
@@ -1964,7 +1979,7 @@ internal sealed partial class ClangAstParser
 
                 case "FunctionDecl":
                 case "FunctionTemplateDecl":
-                    ParseFreeFunction(node, nsQualName);
+                    ParseFreeFunction(node, nsQualName, [], TrackRedeclaration(node));
                     break;
 
                 case "ConceptDecl":
@@ -1972,11 +1987,11 @@ internal sealed partial class ClangAstParser
                     break;
 
                 case "VarDecl":
-                    ParseVariable(node, nsQualName, [], null);
+                    ParseVariable(node, nsQualName, [], null, TrackRedeclaration(node));
                     break;
 
                 case "VarTemplateDecl":
-                    ParseVariableTemplate(node, nsQualName);
+                    ParseVariableTemplate(node, nsQualName, TrackRedeclaration(node));
                     break;
 
                 case "LinkageSpecDecl":
@@ -2923,30 +2938,29 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Parses a <c>FunctionDecl</c> or <c>FunctionTemplateDecl</c> node into a
-    ///     <see cref="CppFunction"/> and adds it to the appropriate namespace builder.
+    ///     <see cref="CppFunction"/> and adds it to the appropriate namespace builder, or merges it
+    ///     into the entry of an earlier declaration of the same function.
     /// </summary>
     /// <remarks>
     ///     For <c>FunctionTemplateDecl</c>, the method unwraps the inner <c>FunctionDecl</c>
-    ///     and processes it with the template's parameters.
+    ///     and processes it with the template's parameters. A function declared and then defined
+    ///     (<c>void f(); void f() {}</c>, or the prototype and definition head that CppUnitTest.h's
+    ///     <c>TEST_MODULE_INITIALIZE</c> expands to) is one entity, so its declarations share one entry
+    ///     (see <see cref="AddOrMerge"/> and <see cref="MergeFunction"/>).
     /// </remarks>
     /// <param name="node">The <c>FunctionDecl</c> or <c>FunctionTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
-    private void ParseFreeFunction(JsonElement node, string nsQualName) =>
-        ParseFreeFunction(node, nsQualName, []);
-
-    /// <summary>
-    ///     Parses a <c>FunctionDecl</c> or <c>FunctionTemplateDecl</c> node, recording the template
-    ///     parameters of an enclosing function template.
-    /// </summary>
-    /// <param name="node">The <c>FunctionDecl</c> or <c>FunctionTemplateDecl</c> JSON node.</param>
-    /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
     /// <param name="templateParams">The parameters of the enclosing function template; empty otherwise.</param>
-    private void ParseFreeFunction(JsonElement node, string nsQualName, IReadOnlyList<CppTemplateParam> templateParams)
+    /// <param name="canonicalId">
+    ///     The id of the first declaration of the function (see <see cref="TrackRedeclaration"/>), or
+    ///     <see langword="null"/> when the node has no id.
+    /// </param>
+    private void ParseFreeFunction(JsonElement node, string nsQualName, IReadOnlyList<CppTemplateParam> templateParams, string? canonicalId)
     {
         // Unwrap FunctionTemplateDecl: find its inner FunctionDecl and re-enter
         if (GetKind(node) == "FunctionTemplateDecl")
         {
-            ParseFreeFunctionTemplate(node, nsQualName);
+            ParseFreeFunctionTemplate(node, nsQualName, canonicalId);
             return;
         }
 
@@ -3006,17 +3020,18 @@ internal sealed partial class ClangAstParser
             TemplateParams = templateParams,
         };
 
-        GetNsBuilder(nsQualName).FreeFunctions.Add(fn);
+        AddOrMerge(nsQualName, canonicalId, fn, b => b.FreeFunctions, MergeFunction);
     }
 
     /// <summary>
     ///     Unwraps a <c>FunctionTemplateDecl</c> node by locating its inner primary
-    ///     <c>FunctionDecl</c> child and re-entering <see cref="ParseFreeFunction(JsonElement, string, IReadOnlyList{CppTemplateParam})"/>
+    ///     <c>FunctionDecl</c> child and re-entering <see cref="ParseFreeFunction"/>
     ///     on it with the template's parameters.
     /// </summary>
     /// <param name="node">The <c>FunctionTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
-    private void ParseFreeFunctionTemplate(JsonElement node, string nsQualName)
+    /// <param name="canonicalId">The id of the first declaration of the template, or <see langword="null"/>.</param>
+    private void ParseFreeFunctionTemplate(JsonElement node, string nsQualName, string? canonicalId)
     {
         if (!node.TryGetProperty(InnerProperty, out var templateInner))
         {
@@ -3029,7 +3044,7 @@ internal sealed partial class ClangAstParser
             UpdateCurrentFile(child);
             if (GetKind(child) == "FunctionDecl")
             {
-                ParseFreeFunction(child, nsQualName, templateParams);
+                ParseFreeFunction(child, nsQualName, templateParams, canonicalId);
                 return; // Process only the primary definition
             }
         }
@@ -3067,11 +3082,17 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Parses an <c>EnumDecl</c> node into a <see cref="CppEnum"/> and adds it to
-    ///     the appropriate namespace builder.
+    ///     the appropriate namespace builder, or merges it into the entry of an earlier declaration
+    ///     of the same enum.
     /// </summary>
+    /// <remarks>
+    ///     An opaque declaration (<c>enum class Mode : int;</c>) and the later definition with the
+    ///     values are one enum, so they share one entry (see <see cref="MergeEnum"/>).
+    /// </remarks>
     /// <param name="node">The <c>EnumDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
-    private void ParseEnum(JsonElement node, string nsQualName)
+    /// <param name="canonicalId">The id of the first declaration of the enum, or <see langword="null"/>.</param>
+    private void ParseEnum(JsonElement node, string nsQualName, string? canonicalId)
     {
         // Skip when not owned by a public include root
         if (!IsOwned(_currentFile))
@@ -3081,7 +3102,7 @@ internal sealed partial class ClangAstParser
 
         if (BuildEnum(node) is { } cppEnum)
         {
-            GetNsBuilder(nsQualName).Enums.Add(cppEnum);
+            AddOrMerge(nsQualName, canonicalId, cppEnum, b => b.Enums, MergeEnum);
         }
     }
 
@@ -3176,11 +3197,13 @@ internal sealed partial class ClangAstParser
     /// <summary>
     ///     Parses a <c>TypeAliasDecl</c> (<c>using X = Y</c>) or <c>TypedefDecl</c>
     ///     (<c>typedef Y X</c>) node into a <see cref="CppTypeAlias"/> and adds it to the
-    ///     appropriate namespace builder.
+    ///     appropriate namespace builder, or merges a repeated <c>typedef</c> into the entry of its
+    ///     first declaration.
     /// </summary>
     /// <param name="node">The <c>TypeAliasDecl</c> or <c>TypedefDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
-    private void ParseTypeAlias(JsonElement node, string nsQualName)
+    /// <param name="canonicalId">The id of the first declaration of the alias, or <see langword="null"/>.</param>
+    private void ParseTypeAlias(JsonElement node, string nsQualName, string? canonicalId)
     {
         // Skip when not owned by a public include root
         if (!IsOwned(_currentFile))
@@ -3191,7 +3214,7 @@ internal sealed partial class ClangAstParser
         var alias = BuildTypeAlias(node, [], null);
         if (alias != null)
         {
-            GetNsBuilder(nsQualName).TypeAliases.Add(alias);
+            AddOrMerge(nsQualName, canonicalId, alias, b => b.TypeAliases, MergeTypeAlias);
         }
     }
 
@@ -3308,17 +3331,21 @@ internal sealed partial class ClangAstParser
     ///     (for example <c>inline int Host::count = 0;</c>); that member is already documented as a
     ///     field of its class, so the definition is skipped. The literal initializer is read only for a
     ///     <c>constexpr</c> variable, under the same literal rule as constexpr fields, and is omitted
-    ///     when it is long (<see cref="ExtractVariableLiteralValue"/>).
+    ///     when it is long (<see cref="ExtractVariableLiteralValue"/>). A variable declared and then
+    ///     defined (<c>extern int count;</c> then <c>inline int count = 0;</c>) shares one entry
+    ///     (see <see cref="MergeVariable"/>).
     /// </remarks>
     /// <param name="node">The <c>VarDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
     /// <param name="templateParams">The parameters of the enclosing variable template; empty for a plain variable.</param>
     /// <param name="fallbackDoc">The doc comment of the enclosing variable template, used when the variable has none.</param>
+    /// <param name="canonicalId">The id of the first declaration of the variable, or <see langword="null"/>.</param>
     private void ParseVariable(
         JsonElement node,
         string nsQualName,
         IReadOnlyList<CppTemplateParam> templateParams,
-        CppDocComment? fallbackDoc)
+        CppDocComment? fallbackDoc,
+        string? canonicalId)
     {
         // Skip unowned, compiler-synthesized, and out-of-line static member definitions, and
         // framework helpers a macro declares
@@ -3378,7 +3405,7 @@ internal sealed partial class ClangAstParser
             isDeprecated,
             location,
             doc ?? fallbackDoc ?? GetUseSiteDoc());
-        GetNsBuilder(nsQualName).Variables.Add(variable);
+        AddOrMerge(nsQualName, canonicalId, variable, b => b.Variables, MergeVariable);
     }
 
     /// <summary>
@@ -3391,7 +3418,8 @@ internal sealed partial class ClangAstParser
     /// </remarks>
     /// <param name="node">The <c>VarTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
-    private void ParseVariableTemplate(JsonElement node, string nsQualName)
+    /// <param name="canonicalId">The id of the first declaration of the template, or <see langword="null"/>.</param>
+    private void ParseVariableTemplate(JsonElement node, string nsQualName, string? canonicalId)
     {
         if (!node.TryGetProperty(InnerProperty, out var inner))
         {
@@ -3409,7 +3437,7 @@ internal sealed partial class ClangAstParser
         if (templated.ValueKind == JsonValueKind.Object)
         {
             UpdateCurrentFile(templated);
-            ParseVariable(templated, nsQualName, templateParams, templateDoc);
+            ParseVariable(templated, nsQualName, templateParams, templateDoc, canonicalId);
         }
     }
 
@@ -5326,29 +5354,6 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Returns whether a JSON AST node has a boolean property set to <see langword="true"/>.
-    /// </summary>
-    /// <param name="node">The JSON element to inspect.</param>
-    /// <param name="propertyName">The property name to read.</param>
-    /// <returns><see langword="true"/> when the property exists and is true; otherwise <see langword="false"/>.</returns>
-    private static bool GetBoolProperty(JsonElement node, string propertyName)
-    {
-        return node.TryGetProperty(propertyName, out var value) && value.GetBoolean();
-    }
-
-    /// <summary>Returns the <c>storageClass</c> string from a JSON AST node, or <see langword="null"/> when absent.</summary>
-    /// <param name="node">The JSON element to inspect.</param>
-    /// <returns>The storage class, or <see langword="null"/>.</returns>
-    private static string? GetStorageClass(JsonElement node)
-    {
-        return node.TryGetProperty("storageClass", out var sc) ? sc.GetString() : null;
-    }
-
-    // =========================================================================
-    // Namespace builder management
-    // =========================================================================
-
-    /// <summary>
     ///     Removes the calling-convention type attributes clang writes into a type spelling, such as
     ///     <c>__attribute__((stdcall))</c>, together with the whitespace before each one.
     /// </summary>
@@ -5377,6 +5382,29 @@ internal sealed partial class ClangAstParser
     private static partial Regex CallingConventionAttributeRegex();
 
     /// <summary>
+    ///     Returns whether a JSON AST node has a boolean property set to <see langword="true"/>.
+    /// </summary>
+    /// <param name="node">The JSON element to inspect.</param>
+    /// <param name="propertyName">The property name to read.</param>
+    /// <returns><see langword="true"/> when the property exists and is true; otherwise <see langword="false"/>.</returns>
+    private static bool GetBoolProperty(JsonElement node, string propertyName)
+    {
+        return node.TryGetProperty(propertyName, out var value) && value.GetBoolean();
+    }
+
+    /// <summary>Returns the <c>storageClass</c> string from a JSON AST node, or <see langword="null"/> when absent.</summary>
+    /// <param name="node">The JSON element to inspect.</param>
+    /// <returns>The storage class, or <see langword="null"/>.</returns>
+    private static string? GetStorageClass(JsonElement node)
+    {
+        return node.TryGetProperty("storageClass", out var sc) ? sc.GetString() : null;
+    }
+
+    // =========================================================================
+    // Namespace builder management
+    // =========================================================================
+
+    /// <summary>
     ///     Returns the <see cref="NamespaceBuilder"/> for the given qualified name,
     ///     creating a new one when one does not yet exist.
     /// </summary>
@@ -5395,6 +5423,150 @@ internal sealed partial class ClangAstParser
 
         return builder;
     }
+
+    /// <summary>
+    ///     Records a namespace-scope declaration and returns the id of the first declaration of the
+    ///     entity it declares.
+    /// </summary>
+    /// <remarks>
+    ///     clang gives a redeclaration (a definition after a prototype, an <c>extern</c> variable then
+    ///     its definition, an opaque enum then its definition, a repeated <c>typedef</c>) a
+    ///     <c>previousDecl</c> with the id of the declaration before it, in every supported clang version.
+    ///     Following that chain identifies the entity, not its name, so overloads and declarations of
+    ///     the same name in different scopes stay separate. Called for every node of such a kind before
+    ///     the ownership check, so the chain is complete even when an earlier declaration is skipped.
+    /// </remarks>
+    /// <param name="node">The declaration JSON node.</param>
+    /// <returns>The id of the first declaration, or <see langword="null"/> when the node has no id.</returns>
+    private string? TrackRedeclaration(JsonElement node)
+    {
+        if (!node.TryGetProperty("id", out var idElement) || idElement.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var id = idElement.GetString()!;
+        var canonicalId = id;
+        if (node.TryGetProperty("previousDecl", out var previous) && previous.ValueKind == JsonValueKind.String)
+        {
+            var previousId = previous.GetString()!;
+            canonicalId = _canonicalIds.TryGetValue(previousId, out var first) ? first : previousId;
+        }
+
+        _canonicalIds[id] = canonicalId;
+        return canonicalId;
+    }
+
+    /// <summary>
+    ///     Adds a namespace-scope declaration to its namespace builder, or merges it into the entry
+    ///     already recorded for the same entity, so every entity is documented once.
+    /// </summary>
+    /// <remarks>
+    ///     The entry stays in the namespace and at the position of the first documented declaration;
+    ///     see the merge methods (<see cref="MergeFunction"/>, <see cref="MergeVariable"/>,
+    ///     <see cref="MergeEnum"/>, <see cref="MergeTypeAlias"/>) for what a later declaration adds.
+    /// </remarks>
+    /// <typeparam name="T">The declaration record type.</typeparam>
+    /// <param name="nsQualName">The qualified name of the namespace that declares it.</param>
+    /// <param name="canonicalId">The id of the first declaration of the entity, or <see langword="null"/> to always add.</param>
+    /// <param name="declaration">The parsed declaration.</param>
+    /// <param name="selectList">Selects the builder list that holds this kind of declaration.</param>
+    /// <param name="merge">Combines the recorded entry with the later declaration.</param>
+    private void AddOrMerge<T>(
+        string nsQualName,
+        string? canonicalId,
+        T declaration,
+        Func<NamespaceBuilder, List<T>> selectList,
+        Func<T, T, T> merge)
+    {
+        if (canonicalId != null && _entityIndex.TryGetValue(canonicalId, out var entry))
+        {
+            var entries = selectList(entry.Builder);
+            entries[entry.Index] = merge(entries[entry.Index], declaration);
+            return;
+        }
+
+        var builder = GetNsBuilder(nsQualName);
+        var list = selectList(builder);
+        list.Add(declaration);
+        if (canonicalId != null)
+        {
+            _entityIndex[canonicalId] = (builder, list.Count - 1);
+        }
+    }
+
+    /// <summary>Merges a later declaration of a function into the entry of its first documented declaration.</summary>
+    /// <remarks>
+    ///     The first declaration's signature, location, and template parameters stay. Parameters are
+    ///     merged position by position when both have the same count: the first non-empty name and the
+    ///     first default argument win, so <c>int f(int, int = 2);</c> followed by
+    ///     <c>int f(int a, int b) {}</c> shows <c>int f(int a, int b = 2)</c>. The first doc comment
+    ///     found wins, and the function is deprecated when any declaration is.
+    /// </remarks>
+    /// <param name="first">The recorded entry.</param>
+    /// <param name="later">The later declaration.</param>
+    /// <returns>The merged entry.</returns>
+    private static CppFunction MergeFunction(CppFunction first, CppFunction later)
+    {
+        var parameters = first.Parameters.Count == later.Parameters.Count
+            ? first.Parameters
+                .Zip(later.Parameters, (a, b) => a with
+                {
+                    Name = a.Name.Length > 0 ? a.Name : b.Name,
+                    DefaultValue = a.DefaultValue ?? b.DefaultValue,
+                })
+                .ToList()
+            : first.Parameters;
+        return first with
+        {
+            Parameters = parameters,
+            IsDeprecated = first.IsDeprecated || later.IsDeprecated,
+            Doc = first.Doc ?? later.Doc,
+        };
+    }
+
+    /// <summary>Merges a later declaration of a variable into the entry of its first documented declaration.</summary>
+    /// <remarks>
+    ///     The first declaration's signature and location stay; the first literal value and doc comment
+    ///     found win, and the variable is deprecated when any declaration is.
+    /// </remarks>
+    /// <param name="first">The recorded entry.</param>
+    /// <param name="later">The later declaration.</param>
+    /// <returns>The merged entry.</returns>
+    private static CppVariable MergeVariable(CppVariable first, CppVariable later) =>
+        first with
+        {
+            Value = first.Value ?? later.Value,
+            IsDeprecated = first.IsDeprecated || later.IsDeprecated,
+            Doc = first.Doc ?? later.Doc,
+        };
+
+    /// <summary>Merges a later declaration of an enum into the entry of its first documented declaration.</summary>
+    /// <remarks>
+    ///     An opaque declaration has no values, so the values come from the declaration that has them;
+    ///     the first doc comment found wins, and the enum is deprecated when any declaration is.
+    /// </remarks>
+    /// <param name="first">The recorded entry.</param>
+    /// <param name="later">The later declaration.</param>
+    /// <returns>The merged entry.</returns>
+    private static CppEnum MergeEnum(CppEnum first, CppEnum later) =>
+        first with
+        {
+            Values = first.Values.Count > 0 ? first.Values : later.Values,
+            IsDeprecated = first.IsDeprecated || later.IsDeprecated,
+            Doc = first.Doc ?? later.Doc,
+        };
+
+    /// <summary>Merges a repeated <c>typedef</c> into the entry of its first documented declaration.</summary>
+    /// <param name="first">The recorded entry.</param>
+    /// <param name="later">The later declaration.</param>
+    /// <returns>The merged entry: the first doc comment found, deprecated when any declaration is.</returns>
+    private static CppTypeAlias MergeTypeAlias(CppTypeAlias first, CppTypeAlias later) =>
+        first with
+        {
+            IsDeprecated = first.IsDeprecated || later.IsDeprecated,
+            Doc = first.Doc ?? later.Doc,
+        };
 
     /// <summary>
     ///     Converts all accumulated <see cref="NamespaceBuilder"/> instances into immutable

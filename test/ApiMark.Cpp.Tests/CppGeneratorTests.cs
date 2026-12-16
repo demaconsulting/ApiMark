@@ -2565,4 +2565,35 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.Contains("long fixtures::cc_fast(int a, int b)", signatures);
         Assert.DoesNotContain(signatures, s => s.Contains("cc_", StringComparison.Ordinal) && s.Contains("__attribute__", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Validates that a function a module-cleanup macro declares twice (a prototype and the definition
+    ///     head, as CppUnitTest.h's <c>TEST_MODULE_CLEANUP</c> does) is listed once on the namespace page and
+    ///     gets one page with one <c>void</c> signature.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MacroModuleCleanup_DocumentedOnce()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert: one row in the namespace tables
+        var cells = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]);
+        Assert.Single(cells, cell => cell.Contains("[ModuleCleanup]", StringComparison.Ordinal));
+
+        // Assert: one page with one signature and no per-overload sections
+        Assert.EndsWith("\nvoid ModuleCleanup()", GetSignature(factory, "fixtures/ModuleCleanup"), StringComparison.Ordinal);
+        Assert.DoesNotContain(factory.Writers["fixtures/ModuleCleanup"].Operations.OfType<HeadingOperation>(), h => h.Level == 2);
+    }
+
+    /// <summary>Validates that single-file output shows a function declared and then defined in one section.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_RedeclaredFunction_AppearsOnce()
+    {
+        // Arrange
+        var headings = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<HeadingOperation>();
+
+        // Assert
+        Assert.Single(headings, h => h.Text == "redeclared_sum(int, int)");
+    }
 }

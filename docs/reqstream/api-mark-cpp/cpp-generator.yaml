@@ -457,6 +457,21 @@ sections:
             tests:
               - CppGenerator_Generate_CallingConventionFunctions_ShowSignatureWithoutConvention
               - CppGenerator_SingleFile_CallingConventionFunction_ShowsReturnType
+          - id: ApiMarkCpp-CppGenerator-DocumentEachEntityOnce
+            title: >-
+              CppGenerator shall document a namespace-scope function, function template, variable, enum,
+              or typedef that is declared more than once, such as a prototype followed by its definition,
+              as one entry, in both output formats.
+            justification: |
+              Test sources written with the Microsoft C++ unit test framework listed every
+              TEST_MODULE_INITIALIZE and TEST_MODULE_CLEANUP function twice, because the macros declare
+              a prototype and then define the function. A declaration and its definition are one part
+              of the API, so readers must find one entry with the best documentation of both.
+            children:
+              - ApiMarkCpp-ClangAstParser-MergeRedeclarations
+            tests:
+              - CppGenerator_Generate_MacroModuleCleanup_DocumentedOnce
+              - CppGenerator_SingleFile_RedeclaredFunction_AppearsOnce
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test

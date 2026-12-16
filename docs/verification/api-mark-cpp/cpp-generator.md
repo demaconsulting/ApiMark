@@ -82,6 +82,7 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   the declarator on their pages and in single-file output.
 - Functions, methods, and function-pointer types declared with a calling convention are shown with their return type
   and without the convention.
+- A function declared and then defined (also by a module-cleanup macro) is listed once and gets one page.
 
 ### Test Scenarios
 
@@ -371,7 +372,11 @@ Visual Studio 2026 (18 Enterprise). A temporary header (outside the repository) 
 `apimark cpp --includes <tmp> --output <tmp>/out --clang-arg -isystem --clang-arg "<VS>/VC/Auxiliary/VS/UnitTest/include"`
 (clang 22.1.8). Result: `YOU_CAN_ONLY_DESIGNATE` appears in no output file, and `module_setup`,
 `module_cleanup`, `class_setup`, `class_cleanup`, `method_setup`, `method_cleanup`, and `sets_value` are all
-documented with the comments above their macro uses. To repeat it, locate Visual Studio with
+documented with the comments above their macro uses. A second check with a header holding
+`TEST_MODULE_INITIALIZE(module_setup)`, `TEST_MODULE_CLEANUP(module_cleanup)`, and a `TEST_CLASS` (after the
+calling-convention and redeclaration fixes) gave one Functions row and one page for each of `module_setup` and
+`module_cleanup`, each with the signature `void module_setup()` or `void module_cleanup()` and its comment, and no
+`__attribute__` or `YOU_CAN_ONLY_DESIGNATE` in any output file. To repeat it, locate Visual Studio with
 `vswhere -latest -property installationPath` and search the output with `Select-String YOU_CAN_ONLY_DESIGNATE`.
 
 **Details list reaches the generated page**: Verifies that a header with the issue example
@@ -395,3 +400,9 @@ those pages contains `__attribute__`, and that single-file output shows `long fi
 Regression test for return types rendered as `int () __attribute__`. Tested by
 `CppGenerator_Generate_CallingConventionFunctions_ShowSignatureWithoutConvention` and
 `CppGenerator_SingleFile_CallingConventionFunction_ShowsReturnType`.
+
+**Function declared twice documented once**: Verifies that `ModuleCleanup`, which the macro fixture's module-cleanup
+macro declares twice, has one row in the `fixtures` namespace tables and one page whose signature ends with
+`void ModuleCleanup()` and which has no per-overload H2 section, and that single-file output has one
+`redeclared_sum(int, int)` heading. Regression test for `TEST_MODULE_*` functions listed twice. Tested by
+`CppGenerator_Generate_MacroModuleCleanup_DocumentedOnce` and `CppGenerator_SingleFile_RedeclaredFunction_AppearsOnce`.

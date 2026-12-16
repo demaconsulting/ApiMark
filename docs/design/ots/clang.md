@@ -41,6 +41,12 @@ users to control the exact compiler version used for parsing.
 - **Declaration metadata** — each node exposes its `"kind"` (`CXXRecordDecl`, `FunctionDecl`,
   `EnumDecl`, `FieldDecl`, etc.), `"name"`, `"type"`, `"access"`, `"isImplicit"`, and
   `"isDeprecated"` fields, which supply the metadata needed for documentation generation.
+- **Declaration references** — a redeclaration (a definition after a prototype, an `extern` variable
+  then its definition, an opaque enum then its definition, a repeated `typedef`, a reopened
+  namespace) carries `"previousDecl"` with the `"id"` of the declaration before it, on
+  `FunctionDecl`, `FunctionTemplateDecl` (and its inner `FunctionDecl`), `VarDecl`, `EnumDecl`, and
+  `TypedefDecl` nodes, the same in every clang version probed. `ClangAstParser` follows it to
+  document each entity once.
 - **Template parameter nodes** — `ClassTemplateDecl` nodes wrap `CXXRecordDecl` children and
   carry `TemplateTypeParmDecl` and `NonTypeTemplateParmDecl` children that describe template
   parameters.

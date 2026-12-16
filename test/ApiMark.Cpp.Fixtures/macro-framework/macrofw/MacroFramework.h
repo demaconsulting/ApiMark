@@ -62,6 +62,19 @@ protected:
 #define MACROFW_TEST_MODULE_INITIALIZE(m) \
     inline const int* MACROFW_ONLY_ONE_MODULE_INITIALIZE() { return nullptr; } inline void m()
 
+/// The calling convention of the framework's functions, like CALLING_CONVENTION in
+/// CppUnitTestCommon.h.
+#define MACROFW_CALLING_CONVENTION __stdcall
+
+/// Declares the function that runs after the tests of a module, exactly as TEST_MODULE_CLEANUP in
+/// CppUnitTest.h does: a prototype of the user's function, a namespace-scope guard with a fixed name,
+/// then the definition head of the user's function, all with the calling convention, so the user's
+/// function is declared twice.
+#define MACROFW_TEST_MODULE_CLEANUP(m) \
+    void MACROFW_CALLING_CONVENTION m(); \
+    inline const int* MACROFW_CALLING_CONVENTION MACROFW_ONLY_ONE_MODULE_CLEANUP() { return nullptr; } \
+    inline void MACROFW_CALLING_CONVENTION m()
+
 /// Declares a property: a getter named by the argument and a setter whose name is pasted.
 #define MACROFW_PROPERTY(n) \
     int n() const { return 0; } void MACROFW_CATNAME(set_, n)(int) {}

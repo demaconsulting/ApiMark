@@ -105,6 +105,11 @@ which print the same type spellings for them; on targets that do not support a c
 - A function, method, parameter, field, variable, or typedef declared with a calling convention (`__cdecl`,
   `__stdcall`, `__fastcall`, `__vectorcall`, `__thiscall`, or `__attribute__((cdecl))`) is returned with its
   return type and its types without the convention.
+- A namespace-scope function, function template, variable, enum, or typedef declared more than once (declaration then
+  definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace, or a module-cleanup macro
+  that declares a prototype and a definition) is returned once, with the definition's parameter names and doc comment,
+  the declaration's default argument, and the enum's values.
+
 ### Test Scenarios
 
 **Null headers rejected**: Verifies that passing a null header list to `Parse` throws
@@ -463,6 +468,30 @@ method `Make` of `CallingConventionWidget` return `int`. Tested by
 **Calling conventions omitted from function-pointer types**: Verifies that the parameter of `cc_register`, the
 variable `cc_handler`, the typedef `cc_callback_t`, and the field `on_change` all have the type `void (*)(int)`.
 Tested by `ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention`.
+**Redeclared function returned once**: Verifies that `redeclared_sum`, declared as `int redeclared_sum(int, int = 2);`
+without a comment and then defined with documented parameters `a` and `b`, is returned once with the parameter names
+`a` and `b`, the default `2`, and the summary `Adds two values.`. Tested by
+`ClangAstParser_Parse_RedeclaredFunction_ReturnedOnceWithLaterNamesAndDoc`.
+
+**Redeclared variable, enum, and typedef returned once**: Verifies that the `extern` variable `redeclared_counter` and
+its definition, the opaque enum `RedeclaredMode` and its definition (with the values `First` and `Second`), and the
+repeated `typedef` `redeclared_handle_t` are each returned once with their summaries. Tested by
+`ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce`.
+
+**Redeclared function template returned once**: Verifies that `redeclared_identity`, declared and then defined, is
+returned once with the template parameter `T` and its summary. Tested by
+`ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce`.
+
+**Redeclaration in a reopened namespace**: Verifies that `redeclared_scale`, declared in one `namespace fixtures`
+block and defined in a later one, is returned once with its summary. Tested by
+`ClangAstParser_Parse_RedeclarationInReopenedNamespace_ReturnedOnce`.
+
+**Module-cleanup macro returned once**: Verifies that `ModuleCleanup`, declared with the macro fixture's module-cleanup
+macro, which mirrors CppUnitTest.h's `TEST_MODULE_CLEANUP` (a `__stdcall` prototype, a fixed-name guard, and the
+`__stdcall` definition head), is returned once with the return type `void` and the comment above the macro use, and that
+no `_ONLY_ONE_` guard is returned. Regression test for the function being listed twice. Tested by
+`ClangAstParser_Parse_MacroModuleCleanup_ReturnedOnceWithVoidReturn`.
+
 ### ClangDiscovery
 
 `ClangDiscovery.IsAvailable` is unit-tested in

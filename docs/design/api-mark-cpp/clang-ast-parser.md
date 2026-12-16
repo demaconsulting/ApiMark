@@ -43,6 +43,16 @@ standard library or the size of inline function bodies.
 sites of owned macro-produced declarations, and the `CppDocComment` parsed from the
 doc comment written directly above each use site that has one.
 
+**_canonicalIds** (private field): `Dictionary<string, string>` mapping the clang node `id` of
+every namespace-scope declaration walked of a kind that can be redeclared (`FunctionDecl`, `FunctionTemplateDecl`,
+`VarDecl`, `VarTemplateDecl`, `EnumDecl`, `TypedefDecl`, `TypeAliasDecl`) to the `id` of the first
+declaration of its entity, filled by `TrackRedeclaration`.
+
+**_entityIndex** (private field): `Dictionary<string, (NamespaceBuilder Builder, int Index)>` keyed
+by the first-declaration `id`: the namespace builder and list position of the entry recorded for
+that entity, so a later declaration merges into it (`AddOrMerge`). It is global rather than per
+namespace builder, so a declaration in a reopened namespace block also merges.
+
 ### Key Methods
 
 #### Process orchestration
@@ -177,6 +187,14 @@ to a member function a macro declares together with a hidden helper (for example
   `FunctionTemplateDecl`, `ConceptDecl`, `VarDecl`, `VarTemplateDecl`, `LinkageSpecDecl`); other
   kinds are skipped. A `LinkageSpecDecl` (`extern "C"` or `extern "C++"`, with or without braces,
   nested or not) does not open a scope, so its `inner` children are walked with the same namespace.
+  Each node of a kind that can be redeclared (`FunctionDecl`, `FunctionTemplateDecl`, `VarDecl`, `VarTemplateDecl`,
+  `EnumDecl`, `TypedefDecl`, `TypeAliasDecl`) first goes through `TrackRedeclaration`, before the
+  ownership check, and its parser receives the returned first-declaration id.
+- **TrackRedeclaration** — records the node in `_canonicalIds` and returns the id of the first
+  declaration of its entity: the first-declaration id of its `previousDecl` when that is known,
+  else the `previousDecl` itself, else the node's own id. clang sets `previousDecl` on every
+  redeclaration in all supported versions, so declarations are matched by entity, never by name
+  (overloads stay separate).
 - **ParseClassSpecialization** — handles top-level `ClassTemplateSpecializationDecl` and
   `ClassTemplatePartialSpecializationDecl` nodes. Implicit instantiations appear only inside the
   `ClassTemplateDecl`, so every top-level node is written in the source; it is skipped when it is not
@@ -236,6 +254,22 @@ to a member function a macro declares together with a hidden helper (for example
   templates through `BuildTypeAlias` / `BuildTypeAliasTemplate`.
 - **ParseFreeFunction** — unwraps `FunctionTemplateDecl` when needed and builds
   namespace-level `CppFunction` records.
+- **AddOrMerge** — adds a namespace-scope function, variable, enum, or type alias to its
+  namespace builder and records its position in `_entityIndex`, or, when the entity already has an
+  entry, replaces that entry with the result of the kind's merge method. **Design decision**: one
+  entry per entity. The entry keeps the first documented declaration's signature, location,
+  namespace, and template parameters:
+  - **MergeFunction** — parameters are merged position by position when the counts match (the first
+    non-empty name and the first default argument win, so `int f(int, int = 2);` then
+    `int f(int a, int b) {}` gives `int f(int a, int b = 2)`); the first doc comment found wins; the
+    function is deprecated when any declaration is.
+  - **MergeVariable** — the first literal value and doc comment found win; deprecation is OR-ed.
+  - **MergeEnum** — the values come from the declaration that has them (an opaque declaration has
+    none); the first doc comment wins; deprecation is OR-ed.
+  - **MergeTypeAlias** — the first doc comment wins; deprecation is OR-ed.
+
+  This documents the prototype and definition head that CppUnitTest.h's `TEST_MODULE_INITIALIZE` and
+  `TEST_MODULE_CLEANUP` expand to once (clang attaches the comment above the macro use to both).
 - **ParseEnum** — builds `CppEnum` and enumerator records, including per-value
   comments.
 - **ParseTypeAlias / ParseTypeAliasTemplate** — build namespace-level `CppTypeAlias` records from
