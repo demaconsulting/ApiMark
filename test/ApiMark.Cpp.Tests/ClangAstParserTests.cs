@@ -2287,8 +2287,9 @@ public partial class ClangAstParserTests
 
     /// <summary>
     ///     Validates that list items in <c>@details</c> that start with an inline command or an HTML tag (which clang
-    ///     splits into a bare <c>" - "</c> text node and the command node) are kept as Markdown list items, also when
-    ///     the previous item ends with an inline command or HTML tag.
+    ///     splits into a bare <c>" - "</c> text node and the command node) are kept as Markdown list items with one
+    ///     space between the marker and the inline node, for bullet, ordered and nested items, also when the previous
+    ///     item ends with an inline command or HTML tag.
     /// </summary>
     [Fact]
     public void ClangAstParser_Parse_DetailsListItemsStartingWithInlineNodes_RendersMarkdownList()
@@ -2305,7 +2306,11 @@ public partial class ClangAstParserTests
             /// @details Formats:
             /// - @c json
             /// - <b>xml</b>
+            /// - @b bold
+            /// - @e em
             /// 1. @p x
+            /// 2) <i>html</i>
+            ///   - <em>nested</em>
             void format(int x);
             """;
 
@@ -2313,7 +2318,9 @@ public partial class ClangAstParserTests
         var docs = ParseEmphasisHeader(header);
 
         // Assert
-        Assert.Equal("Formats:\n\n- `json`\n- **xml**\n1. `x`", docs["format"]!.Details);
+        Assert.Equal(
+            "Formats:\n\n- `json`\n- **xml**\n- **bold**\n- *em*\n1. `x`\n2) *html*\n  - *nested*",
+            docs["format"]!.Details);
     }
 
     /// <summary>
