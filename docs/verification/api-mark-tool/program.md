@@ -90,10 +90,11 @@ they skip when it is missing.
 
 **C++ clang arguments reach clang**: Verifies that `apimark cpp --clang-arg --target=arm-none-eabi` documents a
 temporary header that calls `__builtin_arm_dsb` (exit code zero, `fixtures/barrier.md` written), and that the
-same command without `--clang-arg` returns exit code 1 with the clang error naming `__builtin_arm_dsb` on stderr.
-Both tests skip when clang, or its ARM target, is unavailable. Tested by
+same command with `--clang-arg --target=x86_64-unknown-linux-gnu` returns exit code 1 with the clang error naming
+`__builtin_arm_dsb` on stderr. Both targets are passed explicitly so the result does not depend on clang's default
+target; each test skips when clang lacks its target. Tested by
 `Program_Main_CppWithClangArgTarget_DocumentsTargetSpecificHeader` and
-`Program_Main_CppWithoutClangArgTarget_ReportsClangError`.
+`Program_Main_CppWithClangArgX86Target_ReportsClangError`.
 
 **DotNet subcommand with valid arguments generates expected output**: Verifies that invoking
 `apimark dotnet --assembly <path> --output <dir>` produces the expected Markdown tree and returns

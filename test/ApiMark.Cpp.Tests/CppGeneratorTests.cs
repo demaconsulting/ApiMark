@@ -484,7 +484,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         }
 
         // Arrange
-        var options = BuildArmOptions("--target=arm-none-eabi");
+        var options = BuildArmOptions(ClangAstParserTests.ArmTargetArgument);
         var factory = new InMemoryMarkdownWriterFactory();
 
         // Act: generate with the ARM target selected
@@ -497,20 +497,21 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
-    ///     Validates that, without the <c>--target=arm-none-eabi</c> compiler argument, a header that
-    ///     calls an ARM builtin stops generation with clang's errors for the public header.
+    ///     Validates that, with the <c>--target=x86_64-unknown-linux-gnu</c> compiler argument, a header
+    ///     that calls an ARM builtin stops generation with clang's errors for the public header. The
+    ///     x86-64 target is passed explicitly so the result does not depend on clang's default target.
     /// </summary>
     [Fact]
-    public void CppGenerator_Generate_TargetSpecificHeaderWithoutTargetArgument_ThrowsClangErrors()
+    public void CppGenerator_Generate_TargetSpecificHeaderWithX86TargetArgument_ThrowsClangErrors()
     {
-        // Skip when clang, or its ARM target, is not available (the same guard as the positive case)
-        if (!ClangAstParserTests.IsArmTargetAvailable())
+        // Skip when clang, or its x86-64 target, is not available
+        if (!ClangAstParserTests.IsX86TargetAvailable())
         {
-            Assert.Skip("clang with an ARM target is not available on this system.");
+            Assert.Skip("clang with an x86-64 target is not available on this system.");
         }
 
-        // Arrange: the ARM fixture root with no additional compiler arguments
-        var generator = new CppGenerator(BuildArmOptions());
+        // Arrange: the ARM fixture root compiled for an x86-64 target
+        var generator = new CppGenerator(BuildArmOptions(ClangAstParserTests.X86TargetArgument));
 
         // Act
         var ex = Assert.Throws<InvalidOperationException>(() => generator.Parse(new InMemoryContext()));

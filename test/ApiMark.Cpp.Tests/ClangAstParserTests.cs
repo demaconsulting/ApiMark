@@ -66,16 +66,35 @@ public partial class ClangAstParserTests
         PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
     };
 
+    /// <summary>The clang argument that selects an ARM target, under which the ARM fixture header parses.</summary>
+    internal const string ArmTargetArgument = "--target=arm-none-eabi";
+
     /// <summary>
-    ///     Checks whether clang is available and can target ARM, by running
+    ///     The clang argument that selects an x86-64 target, under which the ARM fixture header fails.
+    ///     Tests pass it explicitly rather than relying on clang's default target, which is ARM on
+    ///     some hosts (for example Apple silicon).
+    /// </summary>
+    internal const string X86TargetArgument = "--target=x86_64-unknown-linux-gnu";
+
+    /// <summary>Checks whether clang is available and can target ARM.</summary>
+    /// <returns><see langword="true"/> when clang runs and lists an <c>arm</c> target.</returns>
+    internal static bool IsArmTargetAvailable() => IsTargetAvailable("arm");
+
+    /// <summary>Checks whether clang is available and can target x86-64.</summary>
+    /// <returns><see langword="true"/> when clang runs and lists an <c>x86-64</c> target.</returns>
+    internal static bool IsX86TargetAvailable() => IsTargetAvailable("x86-64");
+
+    /// <summary>
+    ///     Checks whether clang is available and can target the given architecture, by running
     ///     <c>clang --print-targets</c> (clang from <c>APIMARK_CLANG_PATH</c>, else from the PATH).
     /// </summary>
     /// <remarks>
-    ///     Some clang builds omit the ARM back end; tests that parse ARM-only headers skip there
+    ///     Some clang builds omit back ends; tests that parse target-specific headers skip there
     ///     instead of failing.
     /// </remarks>
-    /// <returns><see langword="true"/> when clang runs and lists an <c>arm</c> target.</returns>
-    internal static bool IsArmTargetAvailable()
+    /// <param name="target">The target name as listed by <c>clang --print-targets</c>.</param>
+    /// <returns><see langword="true"/> when clang runs and lists <paramref name="target"/>.</returns>
+    private static bool IsTargetAvailable(string target)
     {
         try
         {
@@ -103,7 +122,7 @@ public partial class ClangAstParserTests
             }
 
             return process.ExitCode == 0 &&
-                   Regex.IsMatch(stdoutTask.Result, @"^\s*arm\s+-", RegexOptions.Multiline);
+                   Regex.IsMatch(stdoutTask.Result, $@"^\s*{Regex.Escape(target)}\s+-", RegexOptions.Multiline);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -138,7 +157,7 @@ public partial class ClangAstParserTests
         var header = Path.Join(FixturePaths.GetArmFixtureIncludeDir(), "fixtures", "Barrier.h");
 
         // Act
-        var result = ClangAstParser.Parse([header], BuildArmOptions("--target=arm-none-eabi"));
+        var result = ClangAstParser.Parse([header], BuildArmOptions(ArmTargetArgument));
 
         // Assert: no errors, and the free function is parsed
         Assert.Empty(result.Errors);
@@ -147,23 +166,24 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
-    ///     Validates that, without the target argument, the same header fails on the host target
-    ///     with clang's error about the ARM builtin — proving the argument is what makes it parse.
+    ///     Validates that an additional <c>--target=x86_64-unknown-linux-gnu</c> argument reaches
+    ///     clang, so the same header fails with clang's error about the ARM builtin — proving the
+    ///     target argument decides whether it parses, independent of clang's default target.
     /// </summary>
     [Fact]
-    public void ClangAstParser_Parse_NoTargetClangArgument_ReportsBuiltinError()
+    public void ClangAstParser_Parse_X86TargetClangArgument_ReportsBuiltinError()
     {
-        // Skip when clang, or its ARM target, is not available
-        if (!IsArmTargetAvailable())
+        // Skip when clang, or its x86-64 target, is not available
+        if (!IsX86TargetAvailable())
         {
-            Assert.Skip("clang with an ARM target is not available on this system.");
+            Assert.Skip("clang with an x86-64 target is not available on this system.");
         }
 
         // Arrange
         var header = Path.Join(FixturePaths.GetArmFixtureIncludeDir(), "fixtures", "Barrier.h");
 
         // Act
-        var result = ClangAstParser.Parse([header], BuildArmOptions());
+        var result = ClangAstParser.Parse([header], BuildArmOptions(X86TargetArgument));
 
         // Assert: clang reports the undeclared ARM builtin
         Assert.Contains(result.Errors, e => e.Contains("__builtin_arm_dsb", StringComparison.Ordinal));

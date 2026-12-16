@@ -199,12 +199,14 @@ byte-order mark and CRLF line endings, that a concept with `[[deprecated(...)]]`
 `=` is recovered exactly (CRLF becomes LF) and marked deprecated. Tested by
 `ClangAstParser_Parse_ConceptWithBomCrlfAndAttribute_RecoversConstraintAndDeprecation`.
 
-**Target argument parses a target-specific header**: Verifies that with
+**Target argument decides whether a target-specific header parses**: Verifies that with
 `AdditionalCompilerArguments = ["--target=arm-none-eabi"]` the ARM fixture header parses with no
-errors and its `fixtures::barrier` function is returned, while without the argument clang reports
-`__builtin_arm_dsb` as undeclared. Tested by
+errors and its `fixtures::barrier` function is returned, while with
+`AdditionalCompilerArguments = ["--target=x86_64-unknown-linux-gnu"]` clang reports
+`__builtin_arm_dsb` as undeclared. Both targets are passed explicitly so the result does not depend
+on clang's default target; each test skips when clang lacks its target. Tested by
 `ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader` and
-`ClangAstParser_Parse_NoTargetClangArgument_ReportsBuiltinError`.
+`ClangAstParser_Parse_X86TargetClangArgument_ReportsBuiltinError`.
 
 **Standard argument overrides the C++ standard**: Verifies that `-std=c++20` passed as an
 additional argument comes after the default `-std=c++17`, so the concept fixture parses without

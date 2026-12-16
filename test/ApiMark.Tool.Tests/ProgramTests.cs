@@ -1511,11 +1511,13 @@ public class ProgramTests
         """;
 
     /// <summary>
-    ///     Checks whether the clang the tool would run is available and can target ARM, by running
-    ///     <c>clang --print-targets</c> (clang from <c>APIMARK_CLANG_PATH</c>, else from the PATH).
+    ///     Checks whether the clang the tool would run is available and can target the given
+    ///     architecture, by running <c>clang --print-targets</c> (clang from <c>APIMARK_CLANG_PATH</c>,
+    ///     else from the PATH).
     /// </summary>
-    /// <returns><see langword="true"/> when clang runs and lists an <c>arm</c> target.</returns>
-    private static bool IsArmClangAvailable()
+    /// <param name="target">The target name as listed by <c>clang --print-targets</c>, such as <c>arm</c>.</param>
+    /// <returns><see langword="true"/> when clang runs and lists <paramref name="target"/>.</returns>
+    private static bool IsClangTargetAvailable(string target)
     {
         try
         {
@@ -1543,7 +1545,7 @@ public class ProgramTests
             }
 
             return process.ExitCode == 0 &&
-                   Regex.IsMatch(stdoutTask.Result, @"^\s*arm\s+-", RegexOptions.Multiline);
+                   Regex.IsMatch(stdoutTask.Result, $@"^\s*{Regex.Escape(target)}\s+-", RegexOptions.Multiline);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -1573,7 +1575,7 @@ public class ProgramTests
     public void Program_Main_CppWithClangArgTarget_DocumentsTargetSpecificHeader()
     {
         // Skip when clang, or its ARM target, is not available
-        if (!IsArmClangAvailable())
+        if (!IsClangTargetAvailable("arm"))
         {
             Assert.Skip("clang with an ARM target is not available on this system.");
         }
@@ -1606,16 +1608,17 @@ public class ProgramTests
     }
 
     /// <summary>
-    ///     Validates that without <c>--clang-arg --target=...</c> the same header fails on the host
-    ///     target with clang's error about the ARM builtin.
+    ///     Validates that <c>--clang-arg --target=x86_64-unknown-linux-gnu</c> reaches clang, so the same
+    ///     header fails with clang's error about the ARM builtin. The x86-64 target is passed
+    ///     explicitly so the result does not depend on clang's default target (ARM on some hosts).
     /// </summary>
     [Fact]
-    public void Program_Main_CppWithoutClangArgTarget_ReportsClangError()
+    public void Program_Main_CppWithClangArgX86Target_ReportsClangError()
     {
-        // Skip when clang, or its ARM target, is not available
-        if (!IsArmClangAvailable())
+        // Skip when clang, or its x86-64 target, is not available
+        if (!IsClangTargetAvailable("x86-64"))
         {
-            Assert.Skip("clang with an ARM target is not available on this system.");
+            Assert.Skip("clang with an x86-64 target is not available on this system.");
         }
 
         // Arrange
@@ -1629,7 +1632,12 @@ public class ProgramTests
             Console.SetError(errorWriter);
 
             // Act
-            var exitCode = Program.Main(["cpp", "--includes", includeDir, "--output", outputDir]);
+            var exitCode = Program.Main([
+                "cpp",
+                "--includes", includeDir,
+                "--output", outputDir,
+                "--clang-arg", "--target=x86_64-unknown-linux-gnu",
+            ]);
 
             // Assert: the run fails and reports the clang error for the ARM builtin
             Assert.Equal(1, exitCode);

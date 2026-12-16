@@ -82,7 +82,7 @@ sections:
               - Program_Main_WithCppSubcommand_MissingIncludes_ReturnsNonZeroExitCode
               - Program_Main_CppWithApiHeadersFlag_FlagIsAccepted
               - Program_Main_CppWithClangArgTarget_DocumentsTargetSpecificHeader
-              - Program_Main_CppWithoutClangArgTarget_ReportsClangError
+              - Program_Main_CppWithClangArgX86Target_ReportsClangError
           - id: ApiMarkTool-Program-SupportVhdlOptions
             title: Program shall support the vhdl language with --source, --output, --library-name, --library-description, and --format options.
             justification: |

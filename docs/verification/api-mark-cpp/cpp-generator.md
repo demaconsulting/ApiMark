@@ -66,10 +66,12 @@ with `AdditionalCompilerArguments = ["--target=arm-none-eabi"]` writes the `fixt
 page. Skipped when clang has no ARM target. Tested by
 `CppGenerator_Generate_AdditionalCompilerArguments_DocumentsTargetSpecificHeader`.
 
-**Target-specific header fails without the target argument**: Verifies that a generator over the ARM
-fixture root with no `AdditionalCompilerArguments` throws `InvalidOperationException` from `Parse`,
-reporting clang errors in public headers. Skipped when clang has no ARM target. Tested by
-`CppGenerator_Generate_TargetSpecificHeaderWithoutTargetArgument_ThrowsClangErrors`.
+**Target-specific header fails for another target**: Verifies that a generator over the ARM
+fixture root with `AdditionalCompilerArguments = ["--target=x86_64-unknown-linux-gnu"]` throws
+`InvalidOperationException` from `Parse`, reporting clang errors in public headers. The target is
+passed explicitly so the result does not depend on clang's default target. Skipped when clang has
+no x86-64 target. Tested by
+`CppGenerator_Generate_TargetSpecificHeaderWithX86TargetArgument_ThrowsClangErrors`.
 
 **Concepts are documented in both formats**: Verifies that the concepts of the C++20 fixture get pages
 whose signature holds `template <class T, int MaxBytes>` and `concept SmallerThan = sizeof(T) <= MaxBytes;`

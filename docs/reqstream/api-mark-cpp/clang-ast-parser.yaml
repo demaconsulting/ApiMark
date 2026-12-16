@@ -158,5 +158,5 @@ sections:
               - Clang-AcceptsTargetSelection
             tests:
               - ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader
-              - ClangAstParser_Parse_NoTargetClangArgument_ReportsBuiltinError
+              - ClangAstParser_Parse_X86TargetClangArgument_ReportsBuiltinError
               - ClangAstParser_Parse_StandardClangArgument_OverridesCppStandard
