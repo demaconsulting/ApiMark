@@ -315,4 +315,32 @@ public class DocumentationCoverageCheckerTests
         var ex = Assert.Throws<InvalidOperationException>(() => generator.CheckDocumentationCoverage(null));
         Assert.Contains(nameof(CppGeneratorOptions.EnforceDocsVisibility), ex.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    ///     Validates that, for a header declaring unit tests with test-framework macros, names
+    ///     reserved for the implementation and the special members a macro generates are not
+    ///     counted, so only the genuinely undocumented test method is reported.
+    /// </summary>
+    [Fact]
+    public void Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers()
+    {
+        // Arrange — MacroTestFixtures.h documents everything except UndocumentedTestMethod
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Macros",
+            PublicIncludeRoots = [FixturePaths.GetMacroFixtureIncludeDir()],
+            SystemIncludePaths = [FixturePaths.GetMacroFrameworkIncludeDir()],
+        };
+        var generator = new CppGenerator(options);
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert — exactly the undocumented test method: the reserved helper, the generated special
+        // members, and the framework's own declarations are not counted
+        var item = Assert.Single(result.UndocumentedItems);
+        Assert.Equal("Function", item.Kind);
+        Assert.Equal("fixtures::MacroTestClass::UndocumentedTestMethod()", item.DisplayName);
+    }
 }

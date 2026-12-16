@@ -41,6 +41,28 @@ internal static class FixturePaths
         Path.GetFullPath(Path.Join(IncludeDir, "..", "include-arm"));
 
     /// <summary>
+    ///     Returns the path to the macro fixture include directory, a separate include root whose
+    ///     header declares unit tests with the test-framework macros of
+    ///     <see cref="GetMacroFrameworkIncludeDir"/>.
+    /// </summary>
+    /// <returns>Absolute path to the include-macros/ directory.</returns>
+    public static string GetMacroFixtureIncludeDir() =>
+        Path.GetFullPath(Path.Join(IncludeDir, "..", "include-macros"));
+
+    /// <summary>Returns the path to the macro fixtures namespace directory.</summary>
+    /// <returns>Absolute path to the include-macros/fixtures/ directory.</returns>
+    public static string GetMacroFixtureNamespaceDir() =>
+        Path.Join(GetMacroFixtureIncludeDir(), "fixtures");
+
+    /// <summary>
+    ///     Returns the path to the self-contained test-framework header folder, passed to clang as a
+    ///     system include path and never documented.
+    /// </summary>
+    /// <returns>Absolute path to the macro-framework/ directory.</returns>
+    public static string GetMacroFrameworkIncludeDir() =>
+        Path.GetFullPath(Path.Join(IncludeDir, "..", "macro-framework"));
+
+    /// <summary>
     ///     Resolves the fixture include directory at compile time using <see cref="CallerFilePathAttribute"/>.
     /// </summary>
     /// <remarks>

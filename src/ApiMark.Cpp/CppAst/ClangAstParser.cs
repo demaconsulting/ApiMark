@@ -21,9 +21,17 @@ namespace ApiMark.Cpp.CppAst;
 ///     hundreds of megabytes of standard-library AST are skipped efficiently. Not thread-safe;
 ///     each <see cref="Parse"/> call constructs a fresh internal parser instance.
 ///     A declaration is included only when its source file is both listed in the selected
-///     headers set and under a <see cref="CppGeneratorOptions.PublicIncludeRoots"/> entry.
+///     headers set and under a <see cref="CppGeneratorOptions.PublicIncludeRoots"/> entry. A
+///     declaration produced by a macro expansion belongs to the file where the outermost macro is
+///     used, not to the file that defines the macro; the parser recovers every declaration's file
+///     by replaying clang's location de-duplication over the whole document once
+///     (<see cref="ReplayLocations"/>) before the walk. Declarations whose names are reserved for
+///     the C++ implementation, and deleted, defaulted, or implicit special members produced by a
+///     macro, are omitted.
 ///     The parser reads header files itself only to recover the text of C++20 concepts, whose
-///     template header and constraint expression clang does not spell out in the JSON AST.
+///     template header and constraint expression clang does not spell out in the JSON AST, and
+///     the doc comment written directly above a macro use, which clang does not attach to a
+///     member a macro produces.
 /// </remarks>
 internal sealed partial class ClangAstParser
 {
@@ -81,11 +89,48 @@ internal sealed partial class ClangAstParser
     private readonly Dictionary<string, string[]> _directoryEntryCache;
 
     /// <summary>
-    ///     Tracks the source file currently being walked. The clang JSON AST emits
-    ///     <c>loc.file</c> only when the file changes; all subsequent nodes without a
-    ///     <c>loc.file</c> field inherit this value.
+    ///     Tracks the source file the declaration currently being walked is attributed to: the
+    ///     file of its <see cref="_currentOrigin"/>, or an empty string when the declaration is in
+    ///     a file that is not owned. Set by <see cref="UpdateCurrentFile"/> from the origins that
+    ///     <see cref="ReplayLocations"/> recovered, because clang prints a location's file only
+    ///     when it differs from the previously printed location's file.
     /// </summary>
     private string _currentFile = string.Empty;
+
+    /// <summary>
+    ///     The origin of the declaration currently being walked, or <see langword="null"/> when it
+    ///     is in a file that is not owned. Kept in step with <see cref="_currentFile"/>.
+    /// </summary>
+    private NodeOrigin? _currentOrigin;
+
+    /// <summary>
+    ///     The origin of every declaration in an owned file, keyed by the clang node <c>id</c>.
+    ///     Filled once by <see cref="ReplayLocations"/>; nodes in files that are not owned are not
+    ///     stored, so the size follows the documented API rather than the standard library.
+    /// </summary>
+    private readonly Dictionary<string, NodeOrigin> _nodeOrigins = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The distinct macro use sites (file and byte offset of the outermost macro name) of the
+    ///     owned declarations produced by a macro expansion, collected by
+    ///     <see cref="ReplayLocations"/>.
+    /// </summary>
+    private readonly HashSet<(string File, int Offset)> _useSites = [];
+
+    /// <summary>
+    ///     The doc comment written directly above each macro use site that has one, filled by
+    ///     <see cref="LoadUseSiteDocs"/> and read by <see cref="GetUseSiteDoc"/>.
+    /// </summary>
+    private readonly Dictionary<(string File, int Offset), CppDocComment> _useSiteDocs = [];
+
+    /// <summary>The file of the last location printed before the replay position (clang's <c>LastLocFilename</c>).</summary>
+    private string _replayFile = string.Empty;
+
+    /// <summary>The line of the last location printed before the replay position (clang's <c>LastLocLine</c>).</summary>
+    private int _replayLine;
+
+    /// <summary>Whether <see cref="_replayFile"/> is owned; recomputed only when the replayed file changes.</summary>
+    private bool _replayFileOwned;
 
     /// <summary>
     ///     Each configured <see cref="CppGeneratorOptions.PublicIncludeRoots"/> entry, resolved
@@ -105,10 +150,10 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Memoizes <see cref="IsOwned"/> results keyed by the as-supplied (non-normalized) source
-    ///     file path, since <see cref="_currentFile"/> commonly repeats across many consecutive
-    ///     declarations (clang's JSON AST only emits <c>loc.file</c> when the file changes) and
-    ///     each call would otherwise re-normalize and re-scan <see cref="_normalizedPublicIncludeRoots"/>
-    ///     for the same file.
+    ///     file path, since the same file is checked many times (each time
+    ///     <see cref="ReplayLocations"/> moves into it, and for every declaration walked in it)
+    ///     and each call would otherwise re-normalize and re-scan
+    ///     <see cref="_normalizedPublicIncludeRoots"/> for the same file.
     /// </summary>
     private readonly Dictionary<string, bool> _isOwnedCache = new(StringComparer.Ordinal);
 
@@ -120,10 +165,10 @@ internal sealed partial class ClangAstParser
         new(StringComparer.Ordinal);
 
     /// <summary>
-    ///     Caches the raw bytes of each header file read while recovering concept source text,
-    ///     keyed by the file path exactly as clang reports it. A <see langword="null"/> value
-    ///     records a file that could not be read, so the read is not retried for every concept in
-    ///     that file.
+    ///     Caches the raw bytes of each header file read while recovering concept source text or
+    ///     the doc comment above a macro use, keyed by the file path exactly as clang reports it.
+    ///     A <see langword="null"/> value records a file that could not be read, so the read is not
+    ///     retried for every declaration in that file.
     /// </summary>
     private readonly Dictionary<string, byte[]?> _sourceCache = new(StringComparer.Ordinal);
 
@@ -163,6 +208,10 @@ internal sealed partial class ClangAstParser
     ///       <item>Build the argument list from all structured options.</item>
     ///       <item>Start clang, capturing stdout (JSON) and stderr (diagnostics) concurrently.</item>
     ///       <item>Throw when clang exits non-zero and stdout is empty or invalid.</item>
+    ///       <item>Replay the JSON document's source locations once to attribute every
+    ///         declaration to its file (the macro use site for macro-produced declarations).</item>
+    ///       <item>When owned macro-produced declarations have a doc comment directly above the
+    ///         macro use, parse those comments with one comment-only clang run.</item>
     ///       <item>Walk the <c>TranslationUnitDecl</c> JSON tree, filtering by public include
     ///         root ownership.</item>
     ///       <item>Return merged namespaces and any stderr error lines.</item>
@@ -233,19 +282,9 @@ internal sealed partial class ClangAstParser
             var timeoutMilliseconds = TimeoutOverrideMillisecondsForTests
                 ?? ResolveClangTimeoutMilliseconds(normalizedOptions.ClangTimeoutMilliseconds);
 
-            // Invoke clang and capture stdout (JSON) and stderr (diagnostics) without deadlock
-            var (stdout, stderr, exitCode) = RunProcess(fileName, args, timeoutMilliseconds);
-
-            // Surface a clear error when clang fails and produces no JSON — the empty check
-            // guards against the common case where clang prints "command not found" to stderr
-            if (exitCode != 0 && string.IsNullOrWhiteSpace(stdout))
-            {
-                throw new InvalidOperationException(
-                    $"clang exited with code {exitCode} and produced no JSON output.\n{stderr.Trim()}");
-            }
-
-            // Collect error lines from stderr for the caller to log
-            var errors = CollectStderrErrors(stderr);
+            // Invoke clang, fail clearly when it produces no JSON, and collect its error lines
+            var errors = new List<string>();
+            var stdout = RunClangForJson(fileName, args, timeoutMilliseconds, errors);
 
             // Build the normalized set of selected header paths so that IsOwned() can
             // restrict output to declarations physically defined in those files.
@@ -261,19 +300,17 @@ internal sealed partial class ClangAstParser
                 .Select(h => PathHelpers.NormalizeCase(Path.GetFullPath(h), directoryEntryCache))
                 .ToHashSet(PathHelpers.Comparer);
 
-            // Parse the JSON and walk the AST.
-            // Use Utf8JsonReader with an explicit MaxDepth because clang's JSON AST can nest
-            // hundreds of levels deep inside standard library template instantiations.
-            // JsonDocument.ParseValue reads exactly one JSON object from the reader position,
-            // consuming the entire TU in one call.
+            // Parse the JSON, replay its locations, and walk the AST.
+            // The replay is one linear pass that recovers the file of every declaration (clang
+            // prints a location's file only when it changes) before the walk reads it. When owned
+            // declarations produced by macros have a doc comment directly above the macro use,
+            // those comments are parsed by one more, comment-only, clang run.
             var parser = new ClangAstParser(normalizedOptions, selectedHeaders, directoryEntryCache);
             try
             {
-                var jsonBytes = System.Text.Encoding.UTF8.GetBytes(stdout);
-                var readerOptions = new JsonReaderOptions { MaxDepth = 2048 };
-                var reader = new Utf8JsonReader(jsonBytes, readerOptions);
-                reader.Read(); // Advance to the first token (StartObject of TranslationUnitDecl)
-                using var doc = JsonDocument.ParseValue(ref reader);
+                using var doc = ParseClangJson(stdout);
+                parser.ReplayLocations(doc.RootElement);
+                parser.LoadUseSiteDocs(fileName, prefix, timeoutMilliseconds, errors);
                 parser.WalkTranslationUnit(doc.RootElement);
             }
             catch (JsonException ex)
@@ -1021,6 +1058,62 @@ internal sealed partial class ClangAstParser
             .ToList();
     }
 
+    /// <summary>
+    ///     Runs clang with arguments that dump the JSON AST, returns the JSON, and appends clang's
+    ///     error lines to <paramref name="errors"/>. Shared by the main run and the comment-only
+    ///     run of <see cref="ParseUseSiteComments"/> so both handle failures the same way.
+    /// </summary>
+    /// <param name="fileName">The clang executable (or <c>xcrun</c>).</param>
+    /// <param name="arguments">The complete clang argument list.</param>
+    /// <param name="timeoutMilliseconds">The maximum time to wait for clang to exit.</param>
+    /// <param name="errors">Receives the error lines clang printed to stderr.</param>
+    /// <returns>The JSON text clang wrote to stdout.</returns>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when clang cannot be started, times out, or exits non-zero without writing JSON.
+    /// </exception>
+    private static string RunClangForJson(
+        string fileName,
+        IReadOnlyList<string> arguments,
+        int timeoutMilliseconds,
+        List<string> errors)
+    {
+        // Capture stdout (JSON) and stderr (diagnostics) without deadlock
+        var (stdout, stderr, exitCode) = RunProcess(fileName, arguments, timeoutMilliseconds);
+
+        // Surface a clear error when clang fails and produces no JSON — the empty check
+        // guards against the common case where clang prints "command not found" to stderr
+        if (exitCode != 0 && string.IsNullOrWhiteSpace(stdout))
+        {
+            throw new InvalidOperationException(
+                $"clang exited with code {exitCode} and produced no JSON output.\n{stderr.Trim()}");
+        }
+
+        // Collect error lines from stderr for the caller to log
+        errors.AddRange(CollectStderrErrors(stderr));
+        return stdout;
+    }
+
+    /// <summary>Parses the single JSON object clang writes for one translation unit.</summary>
+    /// <remarks>
+    ///     Uses <see cref="Utf8JsonReader"/> with an explicit <c>MaxDepth</c> because clang's JSON
+    ///     AST can nest hundreds of levels deep inside standard library template instantiations.
+    ///     <see cref="JsonDocument.ParseValue"/> reads exactly one JSON object from the reader
+    ///     position, consuming the entire translation unit in one call.
+    /// </remarks>
+    /// <param name="json">The JSON text.</param>
+    /// <returns>The parsed document; the caller disposes it.</returns>
+    /// <exception cref="JsonException">Thrown when the text is not valid JSON.</exception>
+    private static JsonDocument ParseClangJson(string json)
+    {
+        var jsonBytes = Encoding.UTF8.GetBytes(json);
+        var reader = new Utf8JsonReader(jsonBytes, new JsonReaderOptions { MaxDepth = MaxJsonDepth });
+        reader.Read(); // Advance to the first token (StartObject of TranslationUnitDecl)
+        return JsonDocument.ParseValue(ref reader);
+    }
+
+    /// <summary>The maximum JSON nesting depth accepted from clang.</summary>
+    private const int MaxJsonDepth = 2048;
+
     // =========================================================================
     // Ownership helper
     // =========================================================================
@@ -1082,6 +1175,568 @@ internal sealed partial class ClangAstParser
         _isOwnedCache[sourceFile] = owned;
         return owned;
     }
+
+    // =========================================================================
+    // Location replay
+    // =========================================================================
+
+    /// <summary>
+    ///     The location a declaration is attributed to: where it is written or, for a declaration
+    ///     produced by a macro expansion, where the outermost macro is used.
+    /// </summary>
+    /// <param name="File">The file, exactly as clang reports it.</param>
+    /// <param name="Line">The line number in <paramref name="File"/>.</param>
+    /// <param name="Offset">The byte offset in <paramref name="File"/>: of the outermost macro name when <paramref name="FromMacro"/>.</param>
+    /// <param name="FromMacro">Whether the declaration was produced by a macro expansion.</param>
+    private readonly record struct NodeOrigin(string File, int Line, int Offset, bool FromMacro);
+
+    /// <summary>One open JSON array or object of the iterative traversal in <see cref="ReplayLocations"/>.</summary>
+    private struct ReplayFrame
+    {
+        /// <summary>Whether this frame is an array (<see cref="Items"/>) rather than an object (<see cref="Properties"/>).</summary>
+        public bool IsArray;
+
+        /// <summary>The enumerator over the array items.</summary>
+        public JsonElement.ArrayEnumerator Items;
+
+        /// <summary>The enumerator over the object properties.</summary>
+        public JsonElement.ObjectEnumerator Properties;
+
+        /// <summary>The object's <c>id</c> value, when it has been read.</summary>
+        public JsonElement? NodeId;
+
+        /// <summary>The object's <c>kind</c> value, when it has been read.</summary>
+        public JsonElement? NodeKind;
+    }
+
+    /// <summary>
+    ///     Recovers the file, line, and offset of every declaration in an owned file by replaying
+    ///     the location de-duplication of clang's JSON dumper over the whole document.
+    /// </summary>
+    /// <remarks>
+    ///     clang prints a location's <c>file</c> only when it differs from the file of the
+    ///     previously printed location, and its <c>line</c> only when either differs. Every
+    ///     printed location counts: a declaration's own <c>loc</c> (its spelling location and then
+    ///     its expansion location when it comes from a macro), the <c>begin</c> and <c>end</c> of
+    ///     every <c>range</c>, and the locations of every nested node, attribute, and comment. So
+    ///     a declaration's file can only be known by visiting everything printed before it, in
+    ///     document order, which this single pass does. Right after a declaration's <c>loc</c> is
+    ///     consumed the replayed state is the declaration's attribution, because the expansion
+    ///     location (the macro use) is printed last. The pass is iterative, with an explicit stack,
+    ///     because the document can nest up to <see cref="MaxJsonDepth"/> levels; it does not copy
+    ///     the document, and it stores origins only for declarations in owned files.
+    /// </remarks>
+    /// <param name="root">The root JSON element of the clang AST dump.</param>
+    private void ReplayLocations(JsonElement root)
+    {
+        var frames = new List<ReplayFrame>();
+        PushReplayValue(frames, root);
+        while (frames.Count > 0)
+        {
+            ref var frame = ref CollectionsMarshal.AsSpan(frames)[^1];
+            JsonElement value;
+            if (frame.IsArray)
+            {
+                if (!frame.Items.MoveNext())
+                {
+                    frames.RemoveAt(frames.Count - 1);
+                    continue;
+                }
+
+                value = frame.Items.Current;
+            }
+            else
+            {
+                if (!frame.Properties.MoveNext())
+                {
+                    frames.RemoveAt(frames.Count - 1);
+                    continue;
+                }
+
+                var property = frame.Properties.Current;
+                if (property.NameEquals("id"))
+                {
+                    frame.NodeId = property.Value;
+                    continue;
+                }
+
+                if (property.NameEquals("kind"))
+                {
+                    frame.NodeKind = property.Value;
+                    continue;
+                }
+
+                // A node's own location: consume it, then record the node's attribution
+                if (property.NameEquals("loc") && frame.NodeId is { } nodeId && frame.NodeKind is { } nodeKind)
+                {
+                    ReplayNodeLocation(nodeId, nodeKind, property.Value);
+                    continue;
+                }
+
+                value = property.Value;
+            }
+
+            // Pushing may reallocate the frame list, so the frame reference is not used after this
+            PushReplayValue(frames, value);
+        }
+    }
+
+    /// <summary>
+    ///     Consumes a JSON value during <see cref="ReplayLocations"/>: a bare location updates the
+    ///     replayed state, and any other array or object is pushed to be traversed.
+    /// </summary>
+    /// <param name="frames">The traversal stack.</param>
+    /// <param name="value">The value to consume.</param>
+    private void PushReplayValue(List<ReplayFrame> frames, JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Array:
+                frames.Add(new ReplayFrame { IsArray = true, Items = value.EnumerateArray() });
+                break;
+
+            case JsonValueKind.Object:
+                if (!TryReplayBareLocation(value, out _))
+                {
+                    frames.Add(new ReplayFrame { Properties = value.EnumerateObject() });
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>
+    ///     Applies a bare clang source location (an object whose first property is a numeric
+    ///     <c>offset</c>, with <c>col</c> and <c>tokLen</c>) to the replayed state: its
+    ///     <c>file</c> and <c>line</c>, when printed, become the last printed file and line.
+    /// </summary>
+    /// <remarks>
+    ///     <c>presumedFile</c> and <c>includedFrom</c> do not take part in clang's
+    ///     de-duplication of <c>file</c> and <c>line</c>, so they are ignored.
+    /// </remarks>
+    /// <param name="value">The JSON object to apply.</param>
+    /// <param name="offset">Receives the location's byte offset, or -1 when it is not a bare location.</param>
+    /// <returns><see langword="true"/> when <paramref name="value"/> is a bare location.</returns>
+    private bool TryReplayBareLocation(JsonElement value, out int offset)
+    {
+        offset = -1;
+        var properties = value.EnumerateObject();
+        if (!properties.MoveNext() ||
+            !properties.Current.NameEquals("offset") ||
+            !properties.Current.Value.TryGetInt32(out var locationOffset))
+        {
+            return false;
+        }
+
+        string? file = null;
+        int? line = null;
+        var hasColumn = false;
+        var hasTokenLength = false;
+        while (properties.MoveNext())
+        {
+            var property = properties.Current;
+            if (property.NameEquals("file"))
+            {
+                file = property.Value.GetString();
+            }
+            else if (property.NameEquals("line") && property.Value.TryGetInt32(out var lineValue))
+            {
+                line = lineValue;
+            }
+            else if (property.NameEquals("col"))
+            {
+                hasColumn = true;
+            }
+            else if (property.NameEquals("tokLen"))
+            {
+                hasTokenLength = true;
+            }
+        }
+
+        if (!hasColumn || !hasTokenLength)
+        {
+            return false;
+        }
+
+        // Ownership is recomputed only when the file changes, which is far rarer than locations
+        if (file != null && !string.Equals(file, _replayFile, StringComparison.Ordinal))
+        {
+            _replayFile = file;
+            _replayFileOwned = IsOwned(file);
+        }
+
+        if (line is { } newLine)
+        {
+            _replayLine = newLine;
+        }
+
+        offset = locationOffset;
+        return true;
+    }
+
+    /// <summary>
+    ///     Consumes a node's <c>loc</c> during <see cref="ReplayLocations"/> and, when the node is
+    ///     a declaration in an owned file, records its <see cref="NodeOrigin"/> (and, for a
+    ///     declaration produced by a macro, its macro use site).
+    /// </summary>
+    /// <param name="nodeId">The node's <c>id</c> value.</param>
+    /// <param name="nodeKind">The node's <c>kind</c> value.</param>
+    /// <param name="loc">The node's <c>loc</c> value.</param>
+    private void ReplayNodeLocation(JsonElement nodeId, JsonElement nodeKind, JsonElement loc)
+    {
+        if (loc.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        // A macro location prints its spelling location and then its expansion location
+        var fromMacro = false;
+        if (!TryReplayBareLocation(loc, out var offset))
+        {
+            var hasLocation = false;
+            foreach (var property in loc.EnumerateObject())
+            {
+                if (property.NameEquals("spellingLoc"))
+                {
+                    hasLocation |= TryReplayBareLocation(property.Value, out _);
+                }
+                else if (property.NameEquals("expansionLoc"))
+                {
+                    fromMacro = true;
+                    hasLocation |= TryReplayBareLocation(property.Value, out offset);
+                }
+            }
+
+            // An empty location ({}) prints nothing and moves nothing
+            if (!hasLocation)
+            {
+                return;
+            }
+        }
+
+        // Only declarations in owned files are recorded; comments never need an origin
+        if (!_replayFileOwned ||
+            nodeId.ValueKind != JsonValueKind.String ||
+            nodeKind.ValueKind != JsonValueKind.String ||
+            IsCommentKind(nodeKind.GetString()))
+        {
+            return;
+        }
+
+        _nodeOrigins.TryAdd(nodeId.GetString()!, new NodeOrigin(_replayFile, _replayLine, offset, fromMacro));
+        if (fromMacro && offset >= 0)
+        {
+            _useSites.Add((_replayFile, offset));
+        }
+    }
+
+    /// <summary>Returns whether a clang node kind is a documentation comment node, such as <c>FullComment</c>.</summary>
+    /// <param name="kind">The node kind.</param>
+    /// <returns><see langword="true"/> for comment node kinds.</returns>
+    private static bool IsCommentKind(string? kind) =>
+        kind != null && kind.EndsWith("Comment", StringComparison.Ordinal);
+
+    // =========================================================================
+    // Use-site doc comments
+    // =========================================================================
+
+    /// <summary>The name prefix of the placeholder declarations of the comment-only clang run.</summary>
+    private const string UseSitePlaceholderPrefix = "__apimark_doc_";
+
+    /// <summary>
+    ///     Reads the doc comment written directly above each macro use site and, when any is
+    ///     found, parses them all with one comment-only clang run into <see cref="_useSiteDocs"/>.
+    /// </summary>
+    /// <remarks>
+    ///     clang attaches a comment above a macro use to a declaration the macro produces only in
+    ///     some cases (a class, but not a member function declared together with a hidden helper).
+    ///     The comments are parsed by clang, not by the parser, so their Doxygen commands are
+    ///     interpreted exactly like any other doc comment (see <see cref="ParseFullComment"/>).
+    ///     Nothing runs when no use site has a doc comment above it.
+    /// </remarks>
+    /// <param name="fileName">The clang executable (or <c>xcrun</c>).</param>
+    /// <param name="prefix">Arguments to prepend before all clang flags (may be empty).</param>
+    /// <param name="timeoutMilliseconds">The maximum time to wait for clang to exit.</param>
+    /// <param name="errors">Receives the error lines clang printed to stderr.</param>
+    private void LoadUseSiteDocs(
+        string fileName,
+        IReadOnlyList<string> prefix,
+        int timeoutMilliseconds,
+        List<string> errors)
+    {
+        var sites = new List<(string File, int Offset)>();
+        var comments = new List<string>();
+        foreach (var site in _useSites)
+        {
+            var source = ReadSourceBytes(site.File);
+            var comment = source == null ? null : ReadUseSiteComment(source, site.Offset);
+            if (comment != null)
+            {
+                sites.Add(site);
+                comments.Add(comment);
+            }
+        }
+
+        if (comments.Count == 0)
+        {
+            return;
+        }
+
+        var docs = ParseUseSiteComments(fileName, prefix, comments, timeoutMilliseconds, errors);
+        for (var i = 0; i < sites.Count; i++)
+        {
+            if (docs[i] is { } doc)
+            {
+                _useSiteDocs[sites[i]] = doc;
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Returns the doc comment written on the lines directly above a macro use, or
+    ///     <see langword="null"/> when there is none.
+    /// </summary>
+    /// <remarks>
+    ///     Only whitespace may precede the macro name on its line. The line directly above must
+    ///     either end a <c>/**</c> or <c>/*!</c> block comment that starts its own line, or be a
+    ///     <c>///</c> or <c>//!</c> line comment (not <c>////</c> or a trailing <c>///&lt;</c>);
+    ///     consecutive line comments are collected upward. A blank line or any other text ends the
+    ///     comment. A UTF-8 byte-order mark and CRLF line endings are handled.
+    /// </remarks>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="offset">The byte offset of the outermost macro name.</param>
+    /// <returns>The raw comment text, or <see langword="null"/>.</returns>
+    private static string? ReadUseSiteComment(byte[] source, int offset)
+    {
+        if (offset < 0 || offset > source.Length)
+        {
+            return null;
+        }
+
+        // The macro name must start its line, after indentation only
+        var lineStart = FindLineStart(source, offset);
+        if (!IsBlank(source, lineStart, offset))
+        {
+            return null;
+        }
+
+        // Collect consecutive line comments upward, or a single block comment
+        var lines = new List<string>();
+        var below = lineStart;
+        while (below > 0)
+        {
+            var end = below - 1;
+            var start = FindLineStart(source, end);
+            var text = Encoding.UTF8.GetString(source, start, end - start).Trim();
+            if (IsLineDocComment(text))
+            {
+                lines.Add(text);
+                below = start;
+                continue;
+            }
+
+            if (lines.Count == 0 && text.EndsWith("*/", StringComparison.Ordinal))
+            {
+                return ReadBlockDocComment(source, start, end);
+            }
+
+            break;
+        }
+
+        if (lines.Count == 0)
+        {
+            return null;
+        }
+
+        lines.Reverse();
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>Returns whether a trimmed line is a <c>///</c> or <c>//!</c> doc comment line.</summary>
+    /// <param name="text">The trimmed line text.</param>
+    /// <returns><see langword="true"/> for a leading doc comment line.</returns>
+    private static bool IsLineDocComment(string text) =>
+        (text.StartsWith("///", StringComparison.Ordinal) &&
+         !text.StartsWith("////", StringComparison.Ordinal) &&
+         !text.StartsWith("///<", StringComparison.Ordinal)) ||
+        (text.StartsWith("//!", StringComparison.Ordinal) &&
+         !text.StartsWith("//!<", StringComparison.Ordinal));
+
+    /// <summary>
+    ///     Returns the <c>/**</c> or <c>/*!</c> block comment that ends on the line
+    ///     <paramref name="lineStart"/> to <paramref name="lineEnd"/>, when its opener starts a line.
+    /// </summary>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="lineStart">The offset of the first byte of the line that ends the comment.</param>
+    /// <param name="lineEnd">The offset just after the last byte of that line (its line feed or the end of the file).</param>
+    /// <returns>The raw comment text, or <see langword="null"/>.</returns>
+    private static string? ReadBlockDocComment(byte[] source, int lineStart, int lineEnd)
+    {
+        // Locate the closing */ on the line, then the nearest /* before it
+        var close = -1;
+        for (var i = lineEnd - 2; i >= lineStart; i--)
+        {
+            if (source[i] == (byte)'*' && source[i + 1] == (byte)'/')
+            {
+                close = i;
+                break;
+            }
+        }
+
+        var open = -1;
+        for (var i = close - 2; i >= 0; i--)
+        {
+            if (source[i] == (byte)'/' && source[i + 1] == (byte)'*')
+            {
+                open = i;
+                break;
+            }
+        }
+
+        // The opener must start its line and be a doc comment opener (/** or /*!, not /*** or /**/)
+        if (open < 0 ||
+            !IsBlank(source, FindLineStart(source, open), open) ||
+            open + 2 >= close ||
+            source[open + 2] is not ((byte)'*' or (byte)'!') ||
+            (source[open + 2] == (byte)'*' && source[open + 3] is (byte)'*' or (byte)'/'))
+        {
+            return null;
+        }
+
+        return Encoding.UTF8.GetString(source, open, close + 2 - open);
+    }
+
+    /// <summary>Returns the offset of the first byte of the line containing <paramref name="offset"/>, after any byte-order mark.</summary>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="offset">A byte offset in <paramref name="source"/>.</param>
+    /// <returns>The offset just after the previous line feed, or the start of the text.</returns>
+    private static int FindLineStart(byte[] source, int offset)
+    {
+        var index = offset;
+        while (index > 0 && source[index - 1] != (byte)'\n')
+        {
+            index--;
+        }
+
+        // Skip a UTF-8 byte-order mark on the first line
+        if (index == 0 && source.Length >= 3 && source[0] == 0xEF && source[1] == 0xBB && source[2] == 0xBF)
+        {
+            index = Math.Min(3, offset);
+        }
+
+        return index;
+    }
+
+    /// <summary>Returns whether every byte from <paramref name="start"/> to <paramref name="end"/> is a space, tab, or carriage return.</summary>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="start">The inclusive start offset.</param>
+    /// <param name="end">The exclusive end offset.</param>
+    /// <returns><see langword="true"/> when the range holds only whitespace.</returns>
+    private static bool IsBlank(byte[] source, int start, int end)
+    {
+        for (var i = start; i < end; i++)
+        {
+            if (source[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\f' or (byte)'\v'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Parses doc comments with one comment-only clang run and returns the documentation of each.
+    /// </summary>
+    /// <remarks>
+    ///     A temporary header holds each comment followed by a placeholder declaration
+    ///     (<c>void __apimark_doc_N();</c>) that clang attaches it to; the resulting
+    ///     <c>FullComment</c> nodes are converted by <see cref="ParseFullComment"/>. No include
+    ///     paths are passed: the file includes nothing. The temporary header is always deleted.
+    /// </remarks>
+    /// <param name="fileName">The clang executable (or <c>xcrun</c>).</param>
+    /// <param name="prefix">Arguments to prepend before all clang flags (may be empty).</param>
+    /// <param name="comments">The raw comment texts.</param>
+    /// <param name="timeoutMilliseconds">The maximum time to wait for clang to exit.</param>
+    /// <param name="errors">Receives the error lines clang printed to stderr.</param>
+    /// <returns>The documentation of each comment, by index; <see langword="null"/> where a comment has no content.</returns>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when clang cannot be started, times out, or exits non-zero without writing JSON.
+    /// </exception>
+    private static CppDocComment?[] ParseUseSiteComments(
+        string fileName,
+        IReadOnlyList<string> prefix,
+        IReadOnlyList<string> comments,
+        int timeoutMilliseconds,
+        List<string> errors)
+    {
+        var docs = new CppDocComment?[comments.Count];
+        var tempFile = Path.Join(Path.GetTempPath(), $"apimark_comments_{Guid.NewGuid():N}.h");
+        try
+        {
+            // Each comment is followed by its own placeholder declaration
+            var text = new StringBuilder();
+            for (var i = 0; i < comments.Count; i++)
+            {
+                text.Append(comments[i]).Append('\n')
+                    .Append("void ").Append(UseSitePlaceholderPrefix)
+                    .Append(i.ToString(CultureInfo.InvariantCulture)).Append("();\n\n");
+            }
+
+            File.WriteAllText(tempFile, text.ToString());
+
+            var args = new List<string>(prefix);
+            args.AddRange(["-Xclang", "-ast-dump=json", "-fparse-all-comments", "-fsyntax-only", "-x", "c++", tempFile]);
+            var json = RunClangForJson(fileName, args, timeoutMilliseconds, errors);
+
+            using var doc = ParseClangJson(json);
+            if (!doc.RootElement.TryGetProperty(InnerProperty, out var inner))
+            {
+                return docs;
+            }
+
+            foreach (var node in inner.EnumerateArray())
+            {
+                var name = GetName(node);
+                if (GetKind(node) == "FunctionDecl" &&
+                    name != null &&
+                    name.StartsWith(UseSitePlaceholderPrefix, StringComparison.Ordinal) &&
+                    int.TryParse(
+                        name.AsSpan(UseSitePlaceholderPrefix.Length),
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out var index) &&
+                    index < docs.Length &&
+                    node.TryGetProperty(InnerProperty, out var functionInner))
+                {
+                    docs[index] = functionInner.EnumerateArray()
+                        .Where(child => GetKind(child) == FullCommentKind)
+                        .Select(ParseFullComment)
+                        .FirstOrDefault();
+                }
+            }
+
+            return docs;
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Returns the doc comment above the macro use that produced the declaration being walked,
+    ///     or <see langword="null"/> when it was not produced by a macro or the use has none.
+    /// </summary>
+    /// <returns>The use-site documentation, or <see langword="null"/>.</returns>
+    private CppDocComment? GetUseSiteDoc() =>
+        _currentOrigin is { FromMacro: true } origin &&
+        _useSiteDocs.TryGetValue((origin.File, origin.Offset), out var doc)
+            ? doc
+            : null;
 
     // =========================================================================
     // AST walking
@@ -1169,7 +1824,8 @@ internal sealed partial class ClangAstParser
     /// </param>
     private void WalkNamespace(JsonElement node, string parentNsName)
     {
-        var name = GetName(node);
+        // A namespace with a reserved name (such as one a framework macro declares) is skipped whole
+        var name = GetDeclarationName(node);
         if (string.IsNullOrEmpty(name))
         {
             return;
@@ -1299,7 +1955,7 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        var name = GetName(node);
+        var name = GetDeclarationName(node);
         if (string.IsNullOrEmpty(name))
         {
             return null;
@@ -1318,7 +1974,11 @@ internal sealed partial class ClangAstParser
         // Deprecated if isDeprecated flag is set; DeprecatedAttr in inner also triggers
         var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
 
-        var location = GetCurrentSourceLocation(node);
+        var location = GetCurrentSourceLocation();
+
+        // A class a macro produces takes the comment above the macro use when clang attaches none;
+        // read it now, before walking the members moves the current origin
+        var useSiteDoc = GetUseSiteDoc();
 
         // Clang 18+ surfaces base class information in a top-level "bases" array on the
         // CXXRecordDecl node rather than as CXXBaseSpecifier child nodes inside InnerProperty.
@@ -1347,7 +2007,7 @@ internal sealed partial class ClangAstParser
             state.IsDeprecated,
             state.IsFinal,
             location,
-            state.Doc);
+            state.Doc ?? useSiteDoc);
     }
 
     /// <summary>
@@ -1454,8 +2114,9 @@ internal sealed partial class ClangAstParser
             case "CXXDestructorDecl":
             case "CXXMethodDecl":
                 {
-                    // ParseMethod returns null for destructors and implicit members
-                    var method = ParseMethod(child, state.Access);
+                    // ParseMethod returns null for destructors, implicit members, and special
+                    // members a macro generates
+                    var method = ParseMethod(child, state.Access, className);
                     if (method != null)
                     {
                         state.Members.Add(method);
@@ -1617,7 +2278,7 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var aliasName = GetName(child);
+        var aliasName = GetDeclarationName(child);
         if (string.IsNullOrEmpty(aliasName))
         {
             return;
@@ -1634,7 +2295,7 @@ internal sealed partial class ClangAstParser
         var aliasIsDeprecated =
             child.TryGetProperty(IsDeprecatedProperty, out var aliasDepEl) &&
             aliasDepEl.GetBoolean();
-        var aliasLocation = GetCurrentSourceLocation(child);
+        var aliasLocation = GetCurrentSourceLocation();
         CppDocComment? aliasDoc = null;
 
         if (child.TryGetProperty(InnerProperty, out var aliasInner))
@@ -1655,7 +2316,7 @@ internal sealed partial class ClangAstParser
         }
 
         typeAliases.Add(new CppTypeAlias(
-            aliasName, underlyingType, aliasIsDeprecated, aliasLocation, aliasDoc));
+            aliasName, underlyingType, aliasIsDeprecated, aliasLocation, aliasDoc ?? GetUseSiteDoc()));
     }
 
     /// <summary>
@@ -1724,7 +2385,7 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var name = GetName(node);
+        var name = GetDeclarationName(node);
         if (string.IsNullOrEmpty(name))
         {
             return;
@@ -1736,7 +2397,7 @@ internal sealed partial class ClangAstParser
         var isVariadic = node.TryGetProperty("variadic", out var v) && v.GetBoolean();
         var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
         var isDeleted = node.TryGetProperty("explicitlyDeleted", out var del) && del.GetBoolean();
-        var location = GetCurrentSourceLocation(node);
+        var location = GetCurrentSourceLocation();
         var parameters = new List<CppParameter>();
         CppDocComment? doc = null;
 
@@ -1747,6 +2408,9 @@ internal sealed partial class ClangAstParser
                 ProcessFunctionBodyChild(child, parameters, ref isDeprecated, ref doc);
             }
         }
+
+        // A function a macro produces takes the comment above the macro use when clang attaches none
+        doc ??= GetUseSiteDoc();
 
         var fn = new CppFunction(
             name,
@@ -1834,14 +2498,14 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var name = GetName(node);
+        var name = GetDeclarationName(node);
         if (string.IsNullOrEmpty(name))
         {
             return;
         }
 
         var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
-        var location = GetCurrentSourceLocation(node);
+        var location = GetCurrentSourceLocation();
         var values = new List<CppEnumValue>();
         CppDocComment? doc = null;
 
@@ -1853,7 +2517,8 @@ internal sealed partial class ClangAstParser
             }
         }
 
-        var cppEnum = new CppEnum(name, values, isDeprecated, location, doc);
+        // An enum a macro produces takes the comment above the macro use when clang attaches none
+        var cppEnum = new CppEnum(name, values, isDeprecated, location, doc ?? GetUseSiteDoc());
         GetNsBuilder(nsQualName).Enums.Add(cppEnum);
     }
 
@@ -1895,7 +2560,7 @@ internal sealed partial class ClangAstParser
     /// <param name="values">Accumulator list that receives the parsed enumerator value.</param>
     private static void AddEnumConstantValue(JsonElement child, List<CppEnumValue> values)
     {
-        var valueName = GetName(child);
+        var valueName = GetDeclarationName(child);
         if (string.IsNullOrEmpty(valueName))
         {
             return;
@@ -1928,7 +2593,7 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var name = GetName(node);
+        var name = GetDeclarationName(node);
         if (string.IsNullOrEmpty(name))
         {
             return;
@@ -1943,7 +2608,7 @@ internal sealed partial class ClangAstParser
         }
 
         var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
-        var location = GetCurrentSourceLocation(node);
+        var location = GetCurrentSourceLocation();
         CppDocComment? doc = null;
 
         if (node.TryGetProperty(InnerProperty, out var inner))
@@ -1963,7 +2628,8 @@ internal sealed partial class ClangAstParser
             }
         }
 
-        var alias = new CppTypeAlias(name, underlyingType, isDeprecated, location, doc);
+        // A type alias a macro produces takes the comment above the macro use when clang attaches none
+        var alias = new CppTypeAlias(name, underlyingType, isDeprecated, location, doc ?? GetUseSiteDoc());
         GetNsBuilder(nsQualName).TypeAliases.Add(alias);
     }
 
@@ -1991,7 +2657,7 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var name = GetName(node);
+        var name = GetDeclarationName(node);
         if (string.IsNullOrEmpty(name))
         {
             return;
@@ -2030,7 +2696,7 @@ internal sealed partial class ClangAstParser
 
         // Recover the template header and constraint from the header text, falling back to a
         // header synthesized from the parameter names when the text is unavailable
-        var location = GetCurrentSourceLocation(node);
+        var location = GetCurrentSourceLocation();
         var (templateHeader, constraint) = ReadConceptSourceText(node);
         templateHeader ??= $"template <{string.Join(", ", templateParams.Select(p => $"typename {p.Name}"))}>";
 
@@ -2300,16 +2966,19 @@ internal sealed partial class ClangAstParser
     ///     <c>CXXDestructorDecl</c> node into a <see cref="CppFunction"/>.
     /// </summary>
     /// <remarks>
-    ///     Returns <see langword="null"/> for destructors (not documented) and for
-    ///     compiler-synthesized implicit members.
+    ///     Returns <see langword="null"/> for destructors (not documented), for
+    ///     compiler-synthesized implicit members, for members whose names are reserved for the
+    ///     implementation, and for special members a macro generates (see
+    ///     <see cref="IsMacroGeneratedSpecialMember"/>).
     /// </remarks>
     /// <param name="node">The method JSON node.</param>
     /// <param name="accessibility">The current access level at the point of declaration.</param>
+    /// <param name="className">The name of the enclosing class.</param>
     /// <returns>
-    ///     A populated <see cref="CppFunction"/>, or <see langword="null"/> for destructors
-    ///     and implicit members.
+    ///     A populated <see cref="CppFunction"/>, or <see langword="null"/> for members that are
+    ///     not documented.
     /// </returns>
-    private CppFunction? ParseMethod(JsonElement node, CppAccessibility accessibility)
+    private CppFunction? ParseMethod(JsonElement node, CppAccessibility accessibility, string className)
     {
         var kind = GetKind(node);
 
@@ -2325,8 +2994,8 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        var name = GetName(node);
-        if (string.IsNullOrEmpty(name))
+        var name = GetDeclarationName(node);
+        if (string.IsNullOrEmpty(name) || IsMacroGeneratedSpecialMember(node, kind, name, className))
         {
             return null;
         }
@@ -2352,8 +3021,8 @@ internal sealed partial class ClangAstParser
         var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
         var isDeleted = node.TryGetProperty("explicitlyDeleted", out var del) && del.GetBoolean();
 
-        // Source location: record the file and line from the node's own loc field
-        var location = GetCurrentSourceLocation(node);
+        // Source location: where the member is written, or where the macro producing it is used
+        var location = GetCurrentSourceLocation();
         var parameters = new List<CppParameter>();
         CppDocComment? doc = null;
 
@@ -2364,6 +3033,9 @@ internal sealed partial class ClangAstParser
                 ProcessFunctionBodyChild(child, parameters, ref isDeprecated, ref doc);
             }
         }
+
+        // A member a macro produces takes the comment above the macro use when clang attaches none
+        doc ??= GetUseSiteDoc();
 
         return new CppFunction(
             name,
@@ -2390,8 +3062,11 @@ internal sealed partial class ClangAstParser
     /// </remarks>
     /// <param name="node">The field JSON node.</param>
     /// <param name="accessibility">The current access level at the point of declaration.</param>
-    /// <returns>A populated <see cref="CppField"/>, or <see langword="null"/> for implicit members.</returns>
-    private static CppField? ParseField(JsonElement node, CppAccessibility accessibility)
+    /// <returns>
+    ///     A populated <see cref="CppField"/>, or <see langword="null"/> for implicit members and
+    ///     members whose names are reserved for the implementation.
+    /// </returns>
+    private CppField? ParseField(JsonElement node, CppAccessibility accessibility)
     {
         // Skip compiler-synthesized fields
         if (GetBoolProperty(node, IsImplicitProperty))
@@ -2399,7 +3074,7 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        var name = GetName(node);
+        var name = GetDeclarationName(node);
         if (string.IsNullOrEmpty(name))
         {
             return null;
@@ -2443,8 +3118,82 @@ internal sealed partial class ClangAstParser
             }
         }
 
-        return new CppField(name, typeName, accessibility, isStatic, isDeprecated, null, doc, value);
+        // A field a macro produces takes the comment above the macro use when clang attaches none
+        return new CppField(name, typeName, accessibility, isStatic, isDeprecated, null, doc ?? GetUseSiteDoc(), value);
     }
+
+    /// <summary>
+    ///     Returns whether a class member is a special member that a macro generates: a
+    ///     constructor, destructor, or copy or move assignment operator that is deleted,
+    ///     defaulted, or implicit and produced by a macro expansion.
+    /// </summary>
+    /// <remarks>
+    ///     Test-framework macros (such as GoogleTest's <c>TEST</c>) declare these members to make
+    ///     the generated class non-copyable; they are implementation detail, not API. The same
+    ///     members written directly in a header, without a macro, are still documented.
+    /// </remarks>
+    /// <param name="node">The member JSON node.</param>
+    /// <param name="kind">The member node kind.</param>
+    /// <param name="name">The member name.</param>
+    /// <param name="className">The name of the enclosing class.</param>
+    /// <returns><see langword="true"/> for a macro-generated special member.</returns>
+    private bool IsMacroGeneratedSpecialMember(JsonElement node, string kind, string name, string className)
+    {
+        if (_currentOrigin is not { FromMacro: true } ||
+            !(GetBoolProperty(node, "explicitlyDeleted") ||
+              node.TryGetProperty("explicitlyDefaulted", out _) ||
+              GetBoolProperty(node, IsImplicitProperty)))
+        {
+            return false;
+        }
+
+        if (kind is "CXXConstructorDecl" or "CXXDestructorDecl")
+        {
+            return true;
+        }
+
+        // An assignment operator is a copy or move assignment when its one parameter is the class
+        if (name != "operator=" || !node.TryGetProperty(InnerProperty, out var inner))
+        {
+            return false;
+        }
+
+        var parameterTypes = inner.EnumerateArray()
+            .Where(child => GetKind(child) == "ParmVarDecl")
+            .Select(GetQualType)
+            .ToList();
+        return parameterTypes.Count == 1 && IsClassReferenceType(parameterTypes[0], className);
+    }
+
+    /// <summary>
+    ///     Returns whether a parameter type names the class itself, ignoring <c>const</c>,
+    ///     <c>volatile</c>, references, namespace qualification, and template arguments.
+    /// </summary>
+    /// <param name="qualType">The parameter type, as clang spells it.</param>
+    /// <param name="className">The name of the class.</param>
+    /// <returns><see langword="true"/> when the type is the class.</returns>
+    private static bool IsClassReferenceType(string qualType, string className)
+    {
+        var bare = CvRefQualifierRegex().Replace(qualType, string.Empty);
+        var templateStart = bare.IndexOf('<', StringComparison.Ordinal);
+        if (templateStart >= 0)
+        {
+            bare = bare[..templateStart];
+        }
+
+        var scope = bare.LastIndexOf("::", StringComparison.Ordinal);
+        if (scope >= 0)
+        {
+            bare = bare[(scope + 2)..];
+        }
+
+        return string.Equals(bare, className, StringComparison.Ordinal);
+    }
+
+    /// <summary>Matches the <c>const</c> and <c>volatile</c> qualifiers, reference markers, and whitespace of a type.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"\b(?:const|volatile)\b|[&\s]")]
+    private static partial Regex CvRefQualifierRegex();
 
     /// <summary>
     ///     Extracts a display string for a <c>constexpr</c> field's initializer expression,
@@ -3316,70 +4065,50 @@ internal sealed partial class ClangAstParser
     // =========================================================================
 
     /// <summary>
-    ///     Updates <see cref="_currentFile"/> from the <c>loc.file</c> (or
-    ///     <c>loc.spellingLoc.file</c> for macro expansions) field of a node when present.
+    ///     Sets <see cref="_currentFile"/> and <see cref="_currentOrigin"/> to the origin
+    ///     <see cref="ReplayLocations"/> recovered for a node.
     /// </summary>
     /// <remarks>
-    ///     The clang JSON AST omits <c>loc.file</c> on nodes that reside in the same file as
-    ///     the previous node. This method must be called in document-order for each node so
-    ///     that <see cref="_currentFile"/> always reflects the correct file.
+    ///     A node with a recorded origin is in an owned file. A node with a non-empty <c>loc</c>
+    ///     but no recorded origin is in a file that is not owned, so the current file is cleared.
+    ///     A node without a location, with an empty location, or that is a comment leaves the
+    ///     state unchanged.
     /// </remarks>
-    /// <param name="node">The JSON node whose <c>loc</c> property to inspect.</param>
+    /// <param name="node">The JSON node being walked.</param>
     private void UpdateCurrentFile(JsonElement node)
     {
-        if (!node.TryGetProperty("loc", out var loc))
+        if (node.TryGetProperty("id", out var idElement) &&
+            idElement.ValueKind == JsonValueKind.String &&
+            _nodeOrigins.TryGetValue(idElement.GetString()!, out var origin))
+        {
+            _currentOrigin = origin;
+            _currentFile = origin.File;
+            return;
+        }
+
+        if (!node.TryGetProperty("loc", out var loc) ||
+            loc.ValueKind != JsonValueKind.Object ||
+            !loc.EnumerateObject().Any() ||
+            IsCommentKind(GetKind(node)))
         {
             return;
         }
 
-        // Direct file field — the common case
-        if (loc.TryGetProperty("file", out var fileEl))
-        {
-            _currentFile = fileEl.GetString() ?? _currentFile;
-            return;
-        }
-
-        // spellingLoc.file — used when the declaration is at a macro call site
-        if (loc.TryGetProperty("spellingLoc", out var spellingLoc) &&
-            spellingLoc.TryGetProperty("file", out var spellingFile))
-        {
-            _currentFile = spellingFile.GetString() ?? _currentFile;
-        }
+        _currentOrigin = null;
+        _currentFile = string.Empty;
     }
 
     /// <summary>
-    ///     Builds a <see cref="CppSourceLocation"/> for the current node using
-    ///     <see cref="_currentFile"/> and the line number from the node's <c>loc</c>
-    ///     property when available.
+    ///     Builds a <see cref="CppSourceLocation"/> for the node being walked from
+    ///     <see cref="_currentOrigin"/>: the file and line where it is written or, for a
+    ///     declaration produced by a macro, where the outermost macro is used.
     /// </summary>
-    /// <param name="node">The JSON node to extract the line number from.</param>
     /// <returns>
-    ///     A <see cref="CppSourceLocation"/>, or <see langword="null"/> when
-    ///     <see cref="_currentFile"/> is empty.
+    ///     A <see cref="CppSourceLocation"/>, or <see langword="null"/> when the node is not in an
+    ///     owned file.
     /// </returns>
-    private CppSourceLocation? GetCurrentSourceLocation(JsonElement node)
-    {
-        if (string.IsNullOrEmpty(_currentFile))
-        {
-            return null;
-        }
-
-        var line = 0;
-        if (node.TryGetProperty("loc", out var loc))
-        {
-            if (loc.TryGetProperty("line", out var lineEl))
-            {
-                line = lineEl.GetInt32();
-            }
-            else if (loc.TryGetProperty("spellingLoc", out var spelling) &&
-                     spelling.TryGetProperty("line", out var spLineEl))
-            {
-                line = spLineEl.GetInt32();
-            }
-        }
-
-        return new CppSourceLocation(_currentFile, line);
-    }
+    private CppSourceLocation? GetCurrentSourceLocation() =>
+        _currentOrigin is { } origin ? new CppSourceLocation(origin.File, origin.Line) : null;
 
     // =========================================================================
     // JSON helper utilities
@@ -3406,6 +4135,33 @@ internal sealed partial class ClangAstParser
     {
         return node.TryGetProperty("name", out var n) ? n.GetString() : null;
     }
+
+    /// <summary>
+    ///     Returns the name of a declaration to document, or <see langword="null"/> when it has no
+    ///     name or its name is reserved for the C++ implementation.
+    /// </summary>
+    /// <remarks>
+    ///     Reserved names (see <see cref="IsReservedIdentifier"/>) belong to compilers, standard
+    ///     libraries, and frameworks, such as the helpers that test-framework macros generate, so
+    ///     they are never part of a library's documented API.
+    /// </remarks>
+    /// <param name="node">The declaration JSON node.</param>
+    /// <returns>The name, or <see langword="null"/>.</returns>
+    private static string? GetDeclarationName(JsonElement node)
+    {
+        var name = GetName(node);
+        return name != null && IsReservedIdentifier(name) ? null : name;
+    }
+
+    /// <summary>
+    ///     Returns whether an identifier is reserved for the C++ implementation: it begins with two
+    ///     underscores, or with an underscore followed by an uppercase letter.
+    /// </summary>
+    /// <param name="name">The identifier.</param>
+    /// <returns><see langword="true"/> for a reserved identifier.</returns>
+    private static bool IsReservedIdentifier(string name) =>
+        name.StartsWith("__", StringComparison.Ordinal) ||
+        (name.Length > 1 && name[0] == '_' && char.IsAsciiLetterUpper(name[1]));
 
     /// <summary>
     ///     Returns the <c>type.qualType</c> string from a JSON AST node, or an empty
