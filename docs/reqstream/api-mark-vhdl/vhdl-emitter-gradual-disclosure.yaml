@@ -15,6 +15,8 @@ sections:
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-IndexUsesConfiguredTitle
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-OmitEmptyEntitySections
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderTests
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderArchitectureInternals
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderFileDescription
             tests:
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesEntityPage
@@ -79,3 +81,19 @@ sections:
               - VhdlEmitterGradualDisclosure_Emit_EntityWithTests_EmitsTestsList
               - VhdlEmitterGradualDisclosure_Emit_SubprogramWithTests_DetailPageEmitsTestsList
               - VhdlEmitterGradualDisclosure_Emit_EntityWithoutTests_OmitsTestsHeading
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderArchitectureInternals
+            title: VhdlEmitterGradualDisclosure shall list the documented types, constants, signals, and labeled processes of an architecture, each with its name, kind, declared type or definition, and summary, after that architecture's paragraph on the entity page, and shall leave out architecture internals without a doc comment summary.
+            justification: |
+              The documented internals explain how an architecture works, so readers and AI agents
+              should find them with the architecture. Undocumented internals are implementation
+              detail; listing them would add noise without information.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_ArchitectureWithInternals_ListsDocumentedOnly
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderFileDescription
+            title: VhdlEmitterGradualDisclosure shall write the file-level description of a source file, naming the file, after the description and before the first sub-heading on the page of every entity and package declared in that file.
+            justification: |
+              A Doxygen @file block describes the source file as a whole. Showing it with each
+              design unit of the file keeps it visible in both output formats, which have no
+              per-file page.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_FileDoc_ShownOnEntityPage

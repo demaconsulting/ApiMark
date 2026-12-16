@@ -26,6 +26,12 @@ configuration are required.
 - The `@test` descriptions of an entity, package, or subprogram are written as a bulleted list
   under an H2 Tests heading on the item's page, after its description; no Tests heading is
   written on the page of an item without test descriptions.
+- The documented types, constants, signals, and labeled processes of an architecture are written
+  as one bulleted list right after the architecture's paragraph on the entity page; undocumented
+  internals are not written.
+- The file-level description is written as ``File `name`: summary`` plus its details after the
+  description on the page of every entity and package declared in the file, before the first H2
+  heading, and not on the api index page.
 
 ### Test Scenarios
 
@@ -118,3 +124,14 @@ This scenario is tested by
 entity, package, and subprogram doc comments have no test descriptions.
 This scenario is tested by
 `VhdlEmitterGradualDisclosure_Emit_EntityWithoutTests_OmitsTestsHeading`.
+
+**Architecture internals list documented items only**: Verifies that on the entity page the
+architecture paragraph is followed by exactly one list paragraph holding the documented internals in
+the order types, constants, signals, processes, and that the undocumented signal and process do not
+appear. This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_ArchitectureWithInternals_ListsDocumentedOnly`.
+
+**File description on entity and package pages**: Verifies that the file description paragraph and its
+details follow the entity details and come right before the H2 Tests heading on the entity page, that
+they also follow the description on the package page, and that the api index page does not show them.
+This scenario is tested by `VhdlEmitterGradualDisclosure_Emit_FileDoc_ShownOnEntityPage`.

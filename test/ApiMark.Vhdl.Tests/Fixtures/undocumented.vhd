@@ -13,13 +13,13 @@ ENTITY undocumented_entity IS
     );
 END ENTITY undocumented_entity;
 
---! @brief Architecture with an internal signal that is never parsed into the AST model
---! and therefore is never checked for documentation — this file exists specifically to
---! prove that scope boundary (see ApiMark.Vhdl.DocumentationCoverageChecker remarks).
+--! @brief Architecture with an undocumented internal signal that is never checked for
+--! documentation — this file exists specifically to prove that scope boundary (see
+--! ApiMark.Vhdl.DocumentationCoverageChecker remarks).
 ARCHITECTURE behavioral OF undocumented_entity IS
-    -- This internal signal is intentionally undocumented; VhdlAstParser does not parse
-    -- architecture-internal signal declarations at all today, so it can never appear as
-    -- a violation regardless of documentation-coverage enforcement settings.
+    -- This internal signal is intentionally undocumented; architecture internals are an
+    -- implementation detail, so it never appears as a violation regardless of the
+    -- documentation-coverage enforcement tier.
     SIGNAL internal_undocumented_signal : STD_LOGIC;
 BEGIN
     y <= clk;

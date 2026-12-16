@@ -31,6 +31,11 @@ configuration are required.
   heading one level below the item's heading, and those of a subprogram after a bold
   `**Tests:**` label with no heading, in both cases after the item's description; nothing is
   written for an item without test descriptions.
+- The documented types, constants, signals, and labeled processes of an architecture are written
+  as one bulleted list right after the architecture's paragraph, in that order, with code texts on
+  one line; undocumented internals are not written.
+- The file-level description is written as ``File `name`: summary`` plus its details after the
+  description of every entity and package declared in the file, before the first sub-heading.
 
 ### Test Scenarios
 
@@ -185,3 +190,15 @@ This scenario is tested by `VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEm
 level of H7), `Emit` throws `ArgumentOutOfRangeException` and the factory has created no
 writer, so no `api.md` writer is opened and left undisposed. This scenario is tested by
 `VhdlEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter`.
+
+**Architecture internals list documented items only**: Verifies that an architecture with documented
+and undocumented types, constants, signals, and processes is followed by exactly one list paragraph
+holding the documented items in the order types, constants, signals, processes (a multi-line type
+definition on one line, a signal value only when declared), and that the undocumented type, signal,
+and process (one with an empty summary) do not appear. This scenario is tested by
+`VhdlEmitterSingleFile_Emit_ArchitectureWithInternals_ListsDocumentedOnly`.
+
+**File description with entity and package**: Verifies that the file description paragraph and its
+details follow the entity details and come right before the entity's Tests heading, and that they
+also follow the description of the package declared in the same file. This scenario is tested by
+`VhdlEmitterSingleFile_Emit_FileDoc_ShownWithEntityAndPackage`.

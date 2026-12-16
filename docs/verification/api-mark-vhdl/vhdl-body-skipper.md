@@ -49,6 +49,13 @@ configuration are required.
   of times.
 - Only the first 100 errors are kept, in the order found, while `ErrorCount` counts every error, even
   for 20,000 invalid characters.
+- In an architecture body, every type, subtype, constant, and signal declaration directly in the
+  declarative part is reported from its reserved word to the semicolon (or end clause) that ends it, and
+  every labeled process (plain or postponed) directly in the statement part is reported at its label, in
+  source order and with the start index of the body token; items nested in subprogram bodies, blocks,
+  generates, or processes, an entity class after a colon, items of entity and package bodies, and
+  declarations that nest parentheses deeper than 256 levels are not reported; the body is still one
+  token.
 
 ### Test Scenarios
 
@@ -245,3 +252,24 @@ errors. Tested by
 clauses, which match none of them, collapse into one body token and that the final `end architecture`
 reports the process that is still open, with its exact column. Tested by
 `VhdlBodySkipper_Collapse_ManyUnmatchedTypedEnds_ReportsOpenConstruct`.
+
+**Architecture declarations and processes**: Verifies that an enumeration type, a record type (ended by
+its `end record` clause), a subtype, a constant, and a signal with an identifier list are reported with
+their exact source text, that the labeled processes `p1` and `p2` (postponed) are reported at their
+labels while an unlabeled process, a shared variable, and a concurrent assignment are not, and that every
+item carries the start index of the body token. Tested by
+`VhdlBodySkipper_Collapse_ArchitectureDeclarationsAndProcesses_ItemsReported`.
+
+**Nested declarations and processes**: Verifies that a constant in a function body, a signal and a
+process in a block, a process in a for-generate, a constant in a process, the `signal` entity class of an
+attribute specification, and declarations in an entity body and a package body are not reported, while a
+protected type body (up to its `end protected body` clause), a top-level signal, and a top-level labeled
+process are. Tested by `VhdlBodySkipper_Collapse_NestedDeclarationsAndProcesses_NotReported`.
+
+**Architecture items with one body token**: Verifies that recording a signal and a process leaves the
+architecture collapsed into exactly the same single body token. Tested by
+`VhdlBodySkipper_Collapse_ArchitectureItems_BodyStillOneToken`.
+
+**Deeply nested architecture declaration**: Verifies that a constant whose value nests 257 parentheses is
+collapsed without an error but not reported as an item, while a constant at the 256-level limit is.
+Tested by `VhdlBodySkipper_Collapse_DeeplyNestedArchitectureDeclaration_NotReported`.

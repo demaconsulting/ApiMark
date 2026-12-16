@@ -135,4 +135,72 @@ internal sealed class VhdlEmitter : IApiEmitter
     private static string FormatTestsList(IReadOnlyList<string> tests) =>
         string.Join("\n", tests.Select(t => $"- {t}"));
 
+    /// <summary>
+    ///     Writes the file-level description of the file that declares an entity or package: a paragraph
+    ///     <c>File `name`: summary</c>, followed by the details as a paragraph when there are any.
+    /// </summary>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="fileDoc">The file-level doc comment (from the <c>@file</c> block), or null.</param>
+    /// <param name="fileName">Base filename of the source file.</param>
+    /// <remarks>Writes nothing when <paramref name="fileDoc"/> is null or has no summary.</remarks>
+    internal static void WriteFileDescription(IMarkdownWriter writer, VhdlDocComment? fileDoc, string fileName)
+    {
+        var summary = GetSummary(fileDoc);
+        if (summary == null)
+        {
+            return;
+        }
+
+        writer.WriteParagraph($"File `{fileName}`: {summary}");
+        if (!string.IsNullOrEmpty(fileDoc!.Details))
+        {
+            writer.WriteParagraph(fileDoc.Details);
+        }
+    }
+
+    /// <summary>
+    ///     Formats the documented internals of an architecture as a bulleted list: types, constants,
+    ///     signals, then labeled processes, each in source order.
+    /// </summary>
+    /// <remarks>
+    ///     Only internals with a non-empty summary are listed; undocumented internals are an implementation
+    ///     detail and are left out. The lines have the forms <c>- **name** (type `definition`): summary</c>,
+    ///     <c>- **name** (constant `type` = `value`): summary</c>, <c>- **name** (signal `type` = `value`): summary</c>
+    ///     (the value part only when a value is declared) and <c>- **label** (process): summary</c>; runs of
+    ///     whitespace in the code texts are collapsed to single spaces so each item stays on one line.
+    /// </remarks>
+    /// <param name="arch">The architecture declaration.</param>
+    /// <returns>The Markdown list, or null when the architecture has no documented internals.</returns>
+    internal static string? FormatArchitectureInternals(VhdlArchitectureDecl arch)
+    {
+        var lines = new List<string>();
+        lines.AddRange(arch.Types
+            .Where(t => GetSummary(t.Doc) != null)
+            .Select(t => $"- **{t.Name}** (type `{CollapseWhitespace(t.Definition)}`): {t.Doc!.Summary}"));
+        lines.AddRange(arch.Constants
+            .Where(c => GetSummary(c.Doc) != null)
+            .Select(c => $"- **{c.Name}** (constant {FormatTypeAndValue(c.TypeName, c.Value)}): {c.Doc!.Summary}"));
+        lines.AddRange(arch.Signals
+            .Where(s => GetSummary(s.Doc) != null)
+            .Select(s => $"- **{s.Name}** (signal {FormatTypeAndValue(s.TypeName, s.DefaultValue)}): {s.Doc!.Summary}"));
+        lines.AddRange(arch.Processes
+            .Where(p => GetSummary(p.Doc) != null)
+            .Select(p => $"- **{p.Label}** (process): {p.Doc!.Summary}"));
+        return lines.Count > 0 ? string.Join("\n", lines) : null;
+    }
+
+    /// <summary>Formats a type and an optional value as <c>`type`</c> or <c>`type` = `value`</c>.</summary>
+    /// <param name="typeName">The subtype indication.</param>
+    /// <param name="value">The value expression, or null.</param>
+    /// <returns>The formatted text.</returns>
+    private static string FormatTypeAndValue(string typeName, string? value) =>
+        string.IsNullOrEmpty(value)
+            ? $"`{CollapseWhitespace(typeName)}`"
+            : $"`{CollapseWhitespace(typeName)}` = `{CollapseWhitespace(value)}`";
+
+    /// <summary>Collapses every run of whitespace (including line breaks) in a code text to one space.</summary>
+    /// <param name="text">The code text.</param>
+    /// <returns>The text on one line.</returns>
+    private static string CollapseWhitespace(string text) =>
+        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

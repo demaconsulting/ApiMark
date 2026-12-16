@@ -2,13 +2,12 @@
 
 ### Verification Approach
 
-`VhdlAstParser` is verified with unit tests in `test/ApiMark.Vhdl.Tests/VhdlAstParserTests.cs`
-that parse three fixture files (`counter.vhd`, `mux.vhd`, `common_types.vhd`) and short VHDL sources
-written by the tests to temporary `.vhd` files, and assert on the resulting `VhdlFileModel` or on the
-message of the thrown exception. The real VhdlLexer, VhdlBodySkipper, and generated VhdlDeclParser run
-on the ANTLR4 runtime as real dependencies; no mocking or stubbing is applied, so the tests verify the
-whole parsing pipeline as used by VhdlGenerator. The lexer and the body skipper also have their own unit
-tests (see *VhdlLexer* and *VhdlBodySkipper*).
+`VhdlAstParser` is verified with unit tests in `test/ApiMark.Vhdl.Tests/VhdlAstParserTests.cs` that parse fixture files
+(`counter.vhd`, `mux.vhd`, `common_types.vhd`, `inverter_tb.vhd`, `sequencer.vhd`) and short VHDL sources written by the
+tests to temporary `.vhd` files, and assert on the resulting `VhdlFileModel` or on the message of the thrown exception.
+The real VhdlLexer, VhdlBodySkipper, and generated VhdlDeclParser run on the ANTLR4 runtime as real dependencies; no
+mocking or stubbing is applied, so the tests verify the whole parsing pipeline as used by VhdlGenerator. The lexer and
+the body skipper also have their own unit tests (see *VhdlLexer* and *VhdlBodySkipper*).
 
 ### Test Environment
 
@@ -35,7 +34,15 @@ directory; each test deletes its file.
   subprogram instantiations; subprogram generic lists; extended identifiers; bit-string literals; block
   comments; tool directives; VHDL-2008 generate statements) and VHDL-2019 formal generic type
   definitions are accepted.
-- Body contents (statements, local packages) are neither documented nor syntax-checked.
+- Body contents (statements, local packages) are neither documented nor syntax-checked, apart from the
+  architecture internals below.
+- The types, subtypes, constants, and signals directly in an architecture's declarative part and its
+  labeled processes are parsed with their preceding doc comments, documented or not; the unlabeled
+  process and the items nested in a function body or a generate are not; an architecture item the
+  grammar does not accept (a protected type body, a signal without a type) is left out without an error.
+- The first `--!` block with an `@file` line becomes the file documentation without the `@file` line and
+  is never attached to the declaration that follows, even when no blank line separates them; a file
+  without such a block has no file documentation.
 - `@test` lines of a doc comment are collected, in source order and with inline commands converted,
   into the test descriptions and never appear in the details text; a `@test` line without text is
   dropped, and a word such as `@testing` stays text.
@@ -379,3 +386,24 @@ guard), instead of overflowing the call stack. Tested by
 
 **Nested packages below the limit**: Verifies that 300 nested package declarations are parsed and the
 outermost package is reported. Tested by `VhdlAstParser_Parse_NestedPackagesBelowLimit_Parsed`.
+
+**Architecture internals**: Verifies, on the `sequencer.vhd` fixture, that the architecture has the
+enumeration type `state_t` (definition `(idle, running)`) and the record type `status_t`, the constant
+`RESET_VALUE` (`NATURAL`, `0`), the signals `state` (`state_t`, default `idle`) and `scratch` (no doc),
+and the processes `advance` and `undocumented_proc` (no doc), each documented item with its summary,
+and that the unlabeled process, the constant in the function body, and the process in the generate are
+not collected. Tested by `VhdlAstParser_Parse_ArchitectureInternals_ParsedWithDocComments`.
+
+**Architecture item not matching the grammar**: Verifies that a protected type body and a signal without
+a type in an architecture are left out without an error, while the documented signal after them is
+parsed with its summary. Tested by
+`VhdlAstParser_Parse_ArchitectureInternalNotMatchingGrammar_SkippedWithoutError`.
+
+**File doc comment**: Verifies, on the `sequencer.vhd` fixture, that the `@file` block gives the file
+documentation (summary from `@brief`, details from the following lines, no `@file` text) and that the
+entity keeps its own doc comment. Tested by `VhdlAstParser_Parse_FileBlock_CapturedAsFileDoc`.
+
+**File block directly above an entity**: Verifies that an `@file` block with no blank line before the
+entity documents the file and leaves the entity without a doc comment, and that a file without an
+`@file` block has no file documentation while its entity keeps its doc comment. Tested by
+`VhdlAstParser_Parse_FileBlockAdjacentToEntity_NotEntityDoc`.

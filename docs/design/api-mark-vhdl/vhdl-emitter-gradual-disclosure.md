@@ -59,20 +59,23 @@ index page.
 entity detail page.
 
 - H1 entity name, ``*Entity declared in `{fileName}`*`` attribution paragraph,
-  summary, details, optional Tests list (H2, written by `VhdlEmitter.WriteTests`),
+  summary, details, optional file description (written by
+  `VhdlEmitter.WriteFileDescription` from the `FileDoc` of the entity's file), optional
+  Tests list (H2, written by `VhdlEmitter.WriteTests`),
   optional Generics table (H2 Name/Type/Default/Description —
   section omitted when the entity has no generics), optional Ports table
   (H2 Name/Direction/Type/Description — section omitted when the entity has no ports),
   optional Architectures section (H2 — section omitted when no architectures implement
   the entity; when present, one bold entry per architecture formatted as
-  ``**{name}** (`{fileName}`): {summary}`` with optional details paragraph). No
-  empty-section placeholder is written.
+  ``**{name}** (`{fileName}`): {summary}`` with optional details paragraph, followed by
+  the list of documented internals from `VhdlEmitter.FormatArchitectureInternals` as a
+  paragraph when there are any). No empty-section placeholder is written.
 
 **VhdlEmitterGradualDisclosure.EmitPackagePage** (private static): Writes a single
 package detail page and calls `EmitSubprogramDetailPage` for each subprogram.
 
 - H1 package name, ``*Package declared in `{fileName}`*`` attribution paragraph,
-  summary, details, optional Tests list (H2), Types paragraphs, Constants paragraphs,
+  summary, details, optional file description, optional Tests list (H2), Types paragraphs, Constants paragraphs,
   Components as `**name** — summary` paragraphs, Subprograms section with links
   to per-subprogram detail pages.
 
@@ -94,7 +97,8 @@ one `{packageName}/{subprogramName}.md` detail file.
 ### Dependencies
 
 - **VhdlEmitter** (internal) — instantiates this class and supplies `Options` and
-  shared helpers (`GetSummary`, `WriteTests`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
+  shared helpers (`GetSummary`, `WriteTests`, `WriteFileDescription`, `FormatArchitectureInternals`,
+  `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create each per-file Markdown
   writer.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,

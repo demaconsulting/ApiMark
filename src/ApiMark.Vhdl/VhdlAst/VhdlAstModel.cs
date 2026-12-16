@@ -41,7 +41,37 @@ public record VhdlEntityDecl(string Name, IReadOnlyList<VhdlGenericDoc> Generics
 /// <param name="Name">Architecture name.</param>
 /// <param name="EntityName">Name of the entity this architecture implements.</param>
 /// <param name="Doc">Documentation from preceding --! block comment, or null.</param>
-public record VhdlArchitectureDecl(string Name, string EntityName, VhdlDocComment? Doc);
+/// <remarks>
+///     The internal declarations and processes cover only the items directly in the architecture's
+///     declarative and statement parts; items nested in subprograms, blocks, generates or processes are not
+///     collected. Internals are collected whether or not they are documented.
+/// </remarks>
+public record VhdlArchitectureDecl(string Name, string EntityName, VhdlDocComment? Doc)
+{
+    /// <summary>Gets the type and subtype declarations of the architecture's declarative part, in source order.</summary>
+    public IReadOnlyList<VhdlTypeDecl> Types { get; init; } = [];
+
+    /// <summary>Gets the constant declarations of the architecture's declarative part, one per name, in source order.</summary>
+    public IReadOnlyList<VhdlConstantDecl> Constants { get; init; } = [];
+
+    /// <summary>Gets the signal declarations of the architecture's declarative part, one per name, in source order.</summary>
+    public IReadOnlyList<VhdlSignalDecl> Signals { get; init; } = [];
+
+    /// <summary>Gets the labeled process statements of the architecture's statement part, in source order.</summary>
+    public IReadOnlyList<VhdlProcessDecl> Processes { get; init; } = [];
+}
+
+/// <summary>Represents a signal declaration in a VHDL architecture's declarative part.</summary>
+/// <param name="Name">Signal name.</param>
+/// <param name="TypeName">Signal subtype indication as declared in source.</param>
+/// <param name="DefaultValue">Default value expression text, or null.</param>
+/// <param name="Doc">Documentation from preceding --! block comment, or null.</param>
+public record VhdlSignalDecl(string Name, string TypeName, string? DefaultValue, VhdlDocComment? Doc);
+
+/// <summary>Represents a labeled process statement in a VHDL architecture's statement part.</summary>
+/// <param name="Label">Process label.</param>
+/// <param name="Doc">Documentation from preceding --! block comment, or null.</param>
+public record VhdlProcessDecl(string Label, VhdlDocComment? Doc);
 
 /// <summary>Represents a type or subtype declaration in a VHDL package.</summary>
 /// <param name="Name">Type name.</param>
@@ -110,4 +140,11 @@ public record VhdlFileModel(
     string FilePath,
     IReadOnlyList<VhdlEntityDecl> Entities,
     IReadOnlyList<VhdlArchitectureDecl> Architectures,
-    IReadOnlyList<VhdlPackageDecl> Packages);
+    IReadOnlyList<VhdlPackageDecl> Packages)
+{
+    /// <summary>
+    ///     Gets the file-level documentation from the first --! block that contains an @file tag, or null when
+    ///     the file has none.
+    /// </summary>
+    public VhdlDocComment? FileDoc { get; init; }
+}

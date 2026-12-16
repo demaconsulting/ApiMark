@@ -39,7 +39,10 @@ sections:
           - ApiMarkVhdl-VhdlAstParser-CodeBlockLanguage
           - ApiMarkVhdl-VhdlAstParser-ParseTestTags
           - ApiMarkVhdl-VhdlAstParser-SeparateLabelParagraphs
+          - ApiMarkVhdl-VhdlAstParser-ParseArchitectureInternals
+          - ApiMarkVhdl-VhdlAstParser-ParseFileDocComment
         tests:
           - VhdlGenerator_Generate_FixtureFile_CreatesApiEntrypoint
           - VhdlGenerator_Generate_InverterTbFixture_RendersTestsWithoutEmptySections
+          - VhdlGenerator_Generate_SequencerFixture_DocumentsFileAndArchitectureInternals
           - ApiMark_VhdlGeneration

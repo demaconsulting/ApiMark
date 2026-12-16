@@ -10,7 +10,10 @@ generic, port, package, type, constant, component, and subprogram
 undocumented, plus declares an architecture with an intentionally
 undocumented internal signal, so a single test file can cover every
 violation-kind scenario and the architecture-internals scope-boundary
-scenario without disturbing any existing fully-documented fixture. No
+scenario without disturbing any existing fully-documented fixture. The
+`sequencer.vhd` fixture, whose entity, ports, and architecture are
+documented while some architecture internals are not, verifies that
+internals are not checked at the `All` tier. No
 mocking is required. Tests exercise both the checker indirectly through
 `VhdlGenerator.CheckDocumentationCoverage` and the enforcement-tier
 validation/fallback contract of `VhdlGenerator` itself.
@@ -34,7 +37,9 @@ dependency on clang).
 - An undocumented architecture-internal signal is **never** flagged — no
   violation's `Kind` or `DisplayName` references it — proving the
   public-interface-only scope boundary is honored, not merely coincidentally
-  absent.
+  absent, even though the signal is parsed into the model.
+- Undocumented architecture internals (a signal and a labeled process) are
+  neither flagged nor counted at the `All` tier.
 - `Public`, `PublicAndProtected`, and `All` all produce an identical
   `CheckedCount` and `UndocumentedCount`, since VHDL has no visibility
   concept.
@@ -72,6 +77,13 @@ in any violation's `DisplayName`, and that no violation uses a `"Signal"`
 kind at all — proving architecture internals are genuinely out of scope for
 this checker rather than merely happening to pass. This scenario is tested
 by `Check_ArchitectureInternalSignal_IsNeverFlagged`.
+
+**Architecture internals are not checked at the All tier**: Verifies that
+`sequencer.vhd`, whose architecture has the undocumented signal `scratch`
+and the undocumented process `undocumented_proc`, reports no violations at
+the `All` tier and checks only its entity, its three ports, and its
+architecture (`CheckedCount` of 5). This scenario is tested by
+`Check_ArchitectureInternalsAtTierAll_NeverFlagged`.
 
 **All three enforcement tiers produce identical results**: Verifies that
 `Public`, `PublicAndProtected`, and `All` all report the same `CheckedCount`

@@ -42,13 +42,13 @@ internal sealed class VhdlEmitterSingleFile
         var depth = config.OmitTitle ? config.HeadingDepth - 1 : config.HeadingDepth;
 
         var allEntities = _fileModels
-            .SelectMany(f => f.Entities.Select(e => (Entity: e, FileName: Path.GetFileName(f.FilePath))))
+            .SelectMany(f => f.Entities.Select(e => (Entity: e, FileName: Path.GetFileName(f.FilePath), f.FileDoc)))
             .ToList();
         var allArchitectures = _fileModels
             .SelectMany(f => f.Architectures.Select(a => (Arch: a, FileName: Path.GetFileName(f.FilePath))))
             .ToList();
         var allPackages = _fileModels
-            .SelectMany(f => f.Packages.Select(p => (Package: p, FileName: Path.GetFileName(f.FilePath))))
+            .SelectMany(f => f.Packages.Select(p => (Package: p, FileName: Path.GetFileName(f.FilePath), f.FileDoc)))
             .ToList();
 
         // With compact members every heading below the entity/package level (depth+2) is written
@@ -83,9 +83,9 @@ internal sealed class VhdlEmitterSingleFile
         if (allEntities.Count > 0)
         {
             writer.WriteHeading(depth + 1, "Entities");
-            foreach (var (entity, fileName) in allEntities)
+            foreach (var (entity, fileName, fileDoc) in allEntities)
             {
-                EmitEntitySection(writer, entity, fileName, allArchitectures, depth);
+                EmitEntitySection(writer, entity, fileName, fileDoc, allArchitectures, depth);
             }
         }
 
@@ -93,20 +93,21 @@ internal sealed class VhdlEmitterSingleFile
         if (allPackages.Count > 0)
         {
             writer.WriteHeading(depth + 1, "Packages");
-            foreach (var (pkg, fileName) in allPackages)
+            foreach (var (pkg, fileName, fileDoc) in allPackages)
             {
-                EmitPackageSection(writer, pkg, fileName, depth);
+                EmitPackageSection(writer, pkg, fileName, fileDoc, depth);
             }
         }
     }
 
     /// <summary>
-    ///     Emits the heading, summary, tests, generics, ports, and architectures for a single VHDL
-    ///     entity into the shared single-file writer.
+    ///     Emits the heading, summary, file description, tests, generics, ports, and architectures for a
+    ///     single VHDL entity into the shared single-file writer.
     /// </summary>
     /// <param name="writer">Markdown writer to emit into.</param>
     /// <param name="entity">The entity declaration to emit.</param>
     /// <param name="fileName">Base filename of the source file containing this entity declaration.</param>
+    /// <param name="fileDoc">File-level documentation of that source file, or null.</param>
     /// <param name="allArchitectures">
     ///     All architecture declarations across all parsed files; filtered to those
     ///     whose entity name matches <paramref name="entity"/>.
@@ -116,6 +117,7 @@ internal sealed class VhdlEmitterSingleFile
         IMarkdownWriter writer,
         VhdlEntityDecl entity,
         string fileName,
+        VhdlDocComment? fileDoc,
         List<(VhdlArchitectureDecl Arch, string FileName)> allArchitectures,
         int depth)
     {
@@ -133,6 +135,7 @@ internal sealed class VhdlEmitterSingleFile
             writer.WriteParagraph(details);
         }
 
+        VhdlEmitter.WriteFileDescription(writer, fileDoc, fileName);
         VhdlEmitter.WriteTests(writer, entity.Doc, depth + 3);
 
         // Generics and Ports sections are emitted only when the entity declares at least one item
@@ -184,23 +187,36 @@ internal sealed class VhdlEmitterSingleFile
                 {
                     writer.WriteParagraph(archDetails);
                 }
+
+                // List the documented internals (types, constants, signals, processes); undocumented ones are omitted
+                if (VhdlEmitter.FormatArchitectureInternals(arch) is { } internals)
+                {
+                    writer.WriteParagraph(internals);
+                }
             }
         }
     }
 
     /// <summary>
-    ///     Emits the heading, summary, tests, types, constants, components, and subprograms for a
-    ///     single VHDL package into the shared single-file writer.
+    ///     Emits the heading, summary, file description, tests, types, constants, components, and
+    ///     subprograms for a single VHDL package into the shared single-file writer.
     /// </summary>
     /// <param name="writer">Markdown writer to emit into.</param>
     /// <param name="pkg">The package declaration to emit.</param>
     /// <param name="fileName">Base filename of the source file containing this package declaration.</param>
+    /// <param name="fileDoc">File-level documentation of that source file, or null.</param>
     /// <param name="depth">Base heading depth for the library root; package heading uses depth+2.</param>
-    private static void EmitPackageSection(IMarkdownWriter writer, VhdlPackageDecl pkg, string fileName, int depth)
+    private static void EmitPackageSection(
+        IMarkdownWriter writer,
+        VhdlPackageDecl pkg,
+        string fileName,
+        VhdlDocComment? fileDoc,
+        int depth)
     {
         writer.WriteHeading(depth + 2, pkg.Name);
 
         EmitPackageSummary(writer, pkg, fileName);
+        VhdlEmitter.WriteFileDescription(writer, fileDoc, fileName);
         VhdlEmitter.WriteTests(writer, pkg.Doc, depth + 3);
         EmitPackageTypes(writer, pkg, depth);
         EmitPackageConstants(writer, pkg, depth);

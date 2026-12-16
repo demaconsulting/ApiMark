@@ -35,6 +35,19 @@ sections:
               - VhdlBodySkipper_Collapse_ManyEndsBeforeSemicolon_ReadsEachTokenBoundedTimes
               - VhdlBodySkipper_Collapse_ValidEndClauseForms_Collapsed
               - VhdlBodySkipper_Collapse_StrayClosingParenthesisInGenerateCondition_IfGenerateMatched
+          - id: ApiMarkVhdl-VhdlBodySkipper-LocateArchitectureItems
+            title: VhdlBodySkipper shall report the source range of each type, subtype, constant, and signal declaration directly in an architecture's declarative part and the label of each labeled process directly in its statement part, shall not report items nested in subprograms, protected bodies, blocks, generates, or processes, and shall still replace the architecture body with a single body token.
+            justification: |
+              The documented internals of an architecture are parsed one declaration at a time,
+              so their positions must be found inside the body that is otherwise collapsed. Keeping
+              the single body token leaves the declaration parser and every existing file
+              unaffected. A declaration that nests parentheses deeper than the parser limit is not
+              reported, so a hostile file cannot overflow the parser through an architecture body.
+            tests:
+              - VhdlBodySkipper_Collapse_ArchitectureDeclarationsAndProcesses_ItemsReported
+              - VhdlBodySkipper_Collapse_NestedDeclarationsAndProcesses_NotReported
+              - VhdlBodySkipper_Collapse_ArchitectureItems_BodyStillOneToken
+              - VhdlBodySkipper_Collapse_DeeplyNestedArchitectureDeclaration_NotReported
           - id: ApiMarkVhdl-VhdlBodySkipper-KeepDeclarations
             title: VhdlBodySkipper shall pass design-unit headers, entity generic and port clauses, context clauses, package declarations, and package instantiations through unchanged.
             justification: |
@@ -114,7 +127,8 @@ sections:
               does not run the parser when the skipper reports an error, so the recursive rule
               never sees nesting far beyond real code and the tool is protected from a stack
               overflow on a malformed or hostile input file. Collapsed bodies never reach the
-              parser, so nesting inside them is not limited.
+              declaration parser, so nesting inside them is not limited; architecture declarations
+              that nest deeper are not located for parsing (see LocateArchitectureItems).
             tests:
               - VhdlBodySkipper_Collapse_ExcessiveParenthesisNesting_ReportsError
               - VhdlBodySkipper_Collapse_DeepNestingInsideBody_NotReported

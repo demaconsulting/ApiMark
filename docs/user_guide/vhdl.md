@@ -12,7 +12,8 @@ runtimes are required. There is no MSBuild integration for VHDL projects; use th
 ## Language Support
 
 ApiMark reads VHDL-2008 source files. It documents the declarations that make up the interface of a
-design: entity headers (generics and ports), architecture names, and package declarations. VHDL-2008
+design: entity headers (generics and ports), architecture names with their documented internals, and
+package declarations. VHDL-2008
 forms are accepted, including generic types, generic subprograms, and generic packages in generic
 clauses, generic packages with a generic map, package and subprogram instantiations, subprogram generic
 lists, extended identifiers, and bit-string literals with a length or sign. Generic types may also carry
@@ -31,7 +32,8 @@ is not terminated by its semicolon (an `end` clause holds only an optional closi
 or `package body`, an optional name, and the `;`). Statements inside a
 body are not syntax-checked, so a statement error that a simulator would report does not stop ApiMark
 from documenting the file. Declarations local to a body, such as a package declared inside a package
-body, are not documented.
+body, are not documented; the exception is the documented internals of an architecture (see
+*Architecture Internals* below).
 
 A file with a syntax error in the structure of a part that ApiMark reads (a design-unit header, an entity
 generic or port clause, or a package declaration, including a `generic`, `port`, `parameter` or
@@ -128,10 +130,58 @@ Each entity gets its own page containing:
   entity declares at least one generic
 - A ports table (name, direction, type, description), written only when the entity
   declares at least one port
-- An inline list of all architectures declared for that entity
+- An inline list of all architectures declared for that entity, each followed by a list of
+  its documented internals (see *Architecture Internals* below)
 
 An entity without generics or ports, such as a test bench, therefore has no empty
 Generics or Ports section.
+
+When the entity's file has an `@file` block (see *File Description* below), its description
+is shown after the entity's own description, before the first sub-heading.
+
+### Architecture Internals
+
+The internals of an architecture are an implementation detail, so only the **documented**
+ones are listed, as a bulleted list right after the architecture's line. An internal is
+documented when a `--!` block comment with a summary is placed directly before it; an
+internal without one is left out.
+
+The internals are the items written directly in the architecture:
+
+- `type` declarations (including enumeration and record types) and `subtype` declarations
+- `constant` declarations
+- `signal` declarations
+- **labeled** `process` statements (`label : process ...`); an unlabeled process has no name
+  and is never listed
+
+Items nested in a subprogram body, a protected type body, a block, a generate statement, or a
+process are not listed. An internal declaration that ApiMark cannot read (for example a
+protected type body) is left out without an error. Architecture internals are never checked
+by `--enforce-docs`, at any tier (see *Documentation Coverage Enforcement* below).
+
+```vhdl
+architecture rtl of counter is
+  --! State machine states.
+  type state_t is (idle, running);
+  --! Current state.
+  signal state : state_t;
+  signal scratch : std_logic;  -- undocumented: not listed
+begin
+  --! Advances the state on each clock edge.
+  advance : process (clk) begin
+  end process advance;
+end architecture rtl;
+```
+
+The architecture above is listed as:
+
+```markdown
+**rtl** (`counter.vhd`)
+
+- **state_t** (type `(idle, running)`): State machine states.
+- **state** (signal `state_t`): Current state.
+- **advance** (process): Advances the state on each clock edge.
+```
 
 ### Packages
 
@@ -142,6 +192,8 @@ Each package gets its own page. The following member kinds are documented:
 - Component declarations
 - Subprograms (procedures and functions) — subprograms get their own detail pages in
   gradual-disclosure format
+
+The file description of the package's file is shown after its description, as for entities.
 
 ## Doc Comments
 
@@ -155,6 +207,7 @@ component ports.
 | `@param <name>` | Description for a subprogram parameter, port, or generic |
 | `@return` | Description for a function return value |
 | `@test <text>` | One test the item performs, for example a check made by a test bench (one line per tag) |
+| `@file <name>` | Marks a `--!` block as the description of the whole file (see *File Description*) |
 
 If `@brief` is absent, the first non-empty line of the doc comment block becomes the
 summary. Missing descriptions render as *No description provided.* in the output.
@@ -186,6 +239,23 @@ The entity above gets the description paragraph and this Tests list:
 ```markdown
 - Output is low when input is high.
 - Output is high when input is low.
+```
+
+### File Description
+
+The first `--!` block that contains an `@file` line describes the file rather than the
+declaration after it. It is never attached to the next entity or package, even without a
+blank line in between, and the `@file` line itself is not shown. The description is shown,
+as ``File `name`: summary`` followed by its details, on the section or page of every entity
+and package declared in that file.
+
+```vhdl
+--! @file counter.vhd
+--! @brief File-level description of the counter unit.
+
+--! @brief Synchronous counter.
+entity counter is
+end entity counter;
 ```
 
 ### Line Breaks and Paragraphs
@@ -324,11 +394,12 @@ apimark vhdl --source "src/**/*" --output docs/api \
 - **Public-interface-only scope.** The check covers entities (and their
   generics/ports), architectures (their own summary only), and packages (and
   their exported types, constants, components, and subprogram declarations).
-- **Architecture internals are NOT checked.** Signals, variables, and
-  processes declared inside an architecture body are not parsed into the
-  ApiMark VHDL AST model today, so they cannot be — and are not — enforced.
-  This is a deliberate v1 scope decision, not a bug. Enforcing documentation
-  on architecture-internal declarations is a deferred future enhancement.
+- **Architecture internals are never checked.** The types, constants,
+  signals, and processes inside an architecture body are an implementation
+  detail: the documented ones are listed in the output (see *Architecture
+  Internals* above), and undocumented ones are simply left out. They are
+  not enforced at any tier, and VHDL has no `--visibility` option to change
+  that.
 - **CLI-only — no MSBuild support.** There is no MSBuild task support for
   VHDL projects at all (see *Prerequisites* above), so
   `--enforce-docs`/`--enforce-docs-severity` are reachable only through the

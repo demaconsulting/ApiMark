@@ -54,6 +54,14 @@ public class VhdlBodySkipperTests
         return result;
     }
 
+    /// <summary>Gets the source text of an architecture item from its first to its last token.</summary>
+    /// <param name="text">The VHDL text that was collapsed.</param>
+    /// <param name="tokens">The input tokens, which the item indexes.</param>
+    /// <param name="item">The architecture item.</param>
+    /// <returns>The source text of the item.</returns>
+    private static string ItemText(string text, IList<IToken> tokens, VhdlArchitectureItemSpan item) =>
+        text[tokens[item.FirstTokenIndex].StartIndex..(tokens[item.LastTokenIndex].StopIndex + 1)];
+
     /// <summary>Validates that an architecture full of nested statements becomes one body token ending at its final end.</summary>
     [Fact]
     public void VhdlBodySkipper_Collapse_ArchitectureWithStatements_CollapsesToOneBodyToken()
@@ -741,7 +749,26 @@ public class VhdlBodySkipperTests
     }
 
     /// <summary>
-    ///     Validates that an architecture header with something other than a name between <c>of</c> and
+    ///     Validates that an architecture declaration that nests parentheses deeper than the parser limit is
+    ///     collapsed without an error but not reported as an item, while a declaration at the limit is.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_DeeplyNestedArchitectureDeclaration_NotReported()
+    {
+        // Arrange
+        static string Nested(int depth) => new string('(', depth) + "0" + new string(')', depth);
+        var text = $"architecture a of e is constant deep : t := {Nested(VhdlBodySkipper.MaxParenthesisDepth + 1)}; " +
+                   $"constant ok : t := {Nested(VhdlBodySkipper.MaxParenthesisDepth)}; begin end;";
+        var tokens = new VhdlLexer(new AntlrInputStream(text)).GetAllTokens();
+
+        // Act
+        var result = VhdlBodySkipper.Collapse(tokens);
+
+        // Assert
+        Assert.Empty(result.Errors);
+        var item = Assert.Single(result.ArchitectureItems);
+        Assert.StartsWith("constant ok", ItemText(text, tokens, item), StringComparison.Ordinal);
+    }
     ///     <c>is</c> is not recognized and is passed through for the parser to report.
     /// </summary>
     [Fact]
@@ -1044,6 +1071,138 @@ public class VhdlBodySkipperTests
 
         // Assert
         Assert.EndsWith("end generate g; end architecture;] entity e2 is [end;]", Shape(text, result), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the type, subtype, constant and signal declarations of an architecture's declarative
+    ///     part and its labeled processes (plain and postponed) are reported in source order with their token
+    ///     ranges.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ArchitectureDeclarationsAndProcesses_ItemsReported()
+    {
+        // Arrange
+        const string text = """
+            architecture rtl of e is
+              type state_t is (idle, running);
+              type rec_t is record a : bit; b : bit; end record rec_t;
+              subtype byte_t is bit_vector(7 downto 0);
+              constant K : natural := 0;
+              signal s, t : bit := '0';
+              shared variable v : integer;
+            begin
+              s <= t;
+              p1 : process (s) begin end process p1;
+              p2 : postponed process (s) begin end postponed process p2;
+              process (s) begin end process;
+            end architecture rtl;
+            """;
+        var tokens = new VhdlLexer(new AntlrInputStream(text)).GetAllTokens();
+
+        // Act
+        var result = VhdlBodySkipper.Collapse(tokens);
+
+        // Assert: each declaration runs from its reserved word to its semicolon; a process is reported at its label
+        Assert.Empty(result.Errors);
+        var body = Assert.Single(result.Tokens, t => t.Type == VhdlLexer.BODY_BLOB);
+        Assert.All(result.ArchitectureItems, item => Assert.Equal(body.StartIndex, item.BodyStartIndex));
+        Assert.Equal(
+            new[]
+            {
+                "type state_t is (idle, running);",
+                "type rec_t is record a : bit; b : bit; end record rec_t;",
+                "subtype byte_t is bit_vector(7 downto 0);",
+                "constant K : natural := 0;",
+                "signal s, t : bit := '0';",
+            },
+            result.ArchitectureItems
+                .Where(i => i.Kind == VhdlArchitectureItemKind.Declaration)
+                .Select(i => ItemText(text, tokens, i)));
+        Assert.Equal(
+            new[] { "p1", "p2" },
+            result.ArchitectureItems
+                .Where(i => i.Kind == VhdlArchitectureItemKind.Process)
+                .Select(i => ItemText(text, tokens, i)));
+    }
+
+    /// <summary>
+    ///     Validates that declarations and processes nested in subprogram bodies, protected bodies, blocks,
+    ///     generates and processes, an entity class after a colon, and items outside architectures are not
+    ///     reported.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_NestedDeclarationsAndProcesses_NotReported()
+    {
+        // Arrange
+        const string text = """
+            entity e is
+              signal entity_signal : bit;
+            end entity e;
+            package body pb is
+              constant PB_CONSTANT : natural := 1;
+            end package body pb;
+            architecture rtl of e is
+              function f return bit is
+                constant LOCAL : bit := '0';
+              begin
+                return LOCAL;
+              end function f;
+              type pt is protected body
+                variable count : natural;
+              end protected body pt;
+              attribute keep of top : signal is true;
+              signal top : bit;
+            begin
+              b : block is
+                signal block_signal : bit;
+              begin
+                bp : process begin wait; end process bp;
+              end block b;
+              g : for i in 0 to 1 generate
+                gp : process begin wait; end process gp;
+              end generate g;
+              outer : process
+                constant PROCESS_CONSTANT : bit := '1';
+              begin
+                wait;
+              end process outer;
+            end architecture rtl;
+            """;
+        var tokens = new VhdlLexer(new AntlrInputStream(text)).GetAllTokens();
+
+        // Act
+        var result = VhdlBodySkipper.Collapse(tokens);
+
+        // Assert: only the protected type body, the top-level signal and the outer process are directly in the body
+        Assert.Empty(result.Errors);
+        Assert.Equal(
+            new[]
+            {
+                (VhdlArchitectureItemKind.Declaration, "type pt is protected body\n    variable count : natural;\n  end protected body pt;"),
+                (VhdlArchitectureItemKind.Declaration, "signal top : bit;"),
+                (VhdlArchitectureItemKind.Process, "outer"),
+            },
+            result.ArchitectureItems.Select(i => (i.Kind, ItemText(text, tokens, i).ReplaceLineEndings("\n"))));
+    }
+
+    /// <summary>
+    ///     Validates that recording architecture items leaves the collapsed body as one token with the same
+    ///     shape as before.
+    /// </summary>
+    [Fact]
+    public void VhdlBodySkipper_Collapse_ArchitectureItems_BodyStillOneToken()
+    {
+        // Arrange
+        const string text = "architecture a of e is signal s : bit; begin p : process begin end process p; end architecture a;";
+
+        // Act
+        var result = AssertCollapsed(text, 1);
+
+        // Assert
+        Assert.Equal(2, result.ArchitectureItems.Count);
+        Assert.Equal(
+            "architecture a of e is [signal s : bit; begin p : process begin end process p; end architecture a;]",
+            Shape(text, result));
     }
 
     /// <summary>Shared counter of token type reads that fails once a limit is exceeded.</summary>

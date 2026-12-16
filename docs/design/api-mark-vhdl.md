@@ -20,7 +20,7 @@ following units:
   Markdown documentation.
 - **VhdlAstModel** — group of immutable record types (`VhdlEntityDecl`,
   `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlTypeDecl`, `VhdlConstantDecl`,
-  `VhdlComponentDecl`, `VhdlSubprogramDecl`, `VhdlParamDecl`, `VhdlParamDoc`,
+  `VhdlSignalDecl`, `VhdlProcessDecl`, `VhdlComponentDecl`, `VhdlSubprogramDecl`, `VhdlParamDecl`, `VhdlParamDoc`,
   `VhdlPortDoc`, `VhdlGenericDoc`, `VhdlDocComment`, and the `VhdlSubprogramKind`
   enum) that represent the parsed VHDL AST.
 - **VhdlAstParser** — internal parser that pre-processes source lines to
@@ -157,6 +157,10 @@ N/A - not a safety-classified software item.
    collapses the design-unit bodies with VhdlBodySkipper, parses the remaining
    declarations with the generated VhdlDeclParser, and walks the parse tree to
    collect `VhdlEntityDecl`, `VhdlArchitectureDecl`, and `VhdlPackageDecl` records.
+   The type, subtype, constant, and signal declarations and labeled processes that
+   VhdlBodySkipper locates directly in each architecture body are parsed one at a
+   time into the architecture's internals (an item that does not parse is left out),
+   and the first `--!` block with an `@file` tag becomes the file's documentation.
 4. `VhdlAstParser` returns a `VhdlFileModel` containing all declarations
    found in the file, with associated doc comments extracted from --! annotations.
    When the file contains syntax errors, `VhdlAstParser.Parse` throws

@@ -1882,4 +1882,123 @@ public class VhdlAstParserTests
         .. Enumerable.Range(0, count).Select(i => $"package p{i} is"),
         .. Enumerable.Repeat("end package;", count),
     ];
+
+    /// <summary>
+    ///     Validates that the sequencer fixture's architecture internals are parsed with their doc comments:
+    ///     the enum and record types, the constant, the documented and undocumented signals and the labeled
+    ///     processes, but not the unlabeled process or the items nested in the function body or the generate.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ArchitectureInternals_ParsedWithDocComments()
+    {
+        // Arrange
+        var path = FixturePaths.SequencerVhd;
+
+        // Act
+        var model = VhdlAstParser.Parse(path);
+
+        // Assert
+        var arch = Assert.Single(model.Architectures);
+        Assert.Equal(new[] { "state_t", "status_t" }, arch.Types.Select(t => t.Name));
+        Assert.Equal("(idle, running)", arch.Types[0].Definition);
+        Assert.Equal("State machine states.", arch.Types[0].Doc?.Summary);
+        Assert.StartsWith("RECORD", arch.Types[1].Definition, StringComparison.Ordinal);
+        Assert.Equal("Status record of the sequencer.", arch.Types[1].Doc?.Summary);
+        var constant = Assert.Single(arch.Constants);
+        Assert.Equal(("RESET_VALUE", "NATURAL", "0"), (constant.Name, constant.TypeName, constant.Value));
+        Assert.Equal("Reset value of the counter.", constant.Doc?.Summary);
+        Assert.Equal(new[] { "state", "scratch" }, arch.Signals.Select(s => s.Name));
+        Assert.Equal(("state_t", "idle"), (arch.Signals[0].TypeName, arch.Signals[0].DefaultValue));
+        Assert.Equal("Current state.", arch.Signals[0].Doc?.Summary);
+        Assert.Null(arch.Signals[1].Doc);
+        Assert.Equal(new[] { "advance", "undocumented_proc" }, arch.Processes.Select(p => p.Label));
+        Assert.Equal("Advances the state on each clock edge.", arch.Processes[0].Doc?.Summary);
+        Assert.Null(arch.Processes[1].Doc);
+    }
+
+    /// <summary>
+    ///     Validates that an architecture item the declaration grammar does not accept (a protected type body,
+    ///     a malformed signal) is left out without an error while the other items are still parsed.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ArchitectureInternalNotMatchingGrammar_SkippedWithoutError()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end entity e;",
+            "architecture rtl of e is",
+            "  type counter_t is protected body",
+            "    variable count : natural := 0;",
+            "    impure function next_value return natural is begin count := count + 1; return count; end function;",
+            "  end protected body counter_t;",
+            "  signal broken : ;",
+            "  --! A good signal.",
+            "  signal good : bit;",
+            "begin",
+            "end architecture rtl;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var arch = Assert.Single(model.Architectures);
+        Assert.Empty(arch.Types);
+        var signal = Assert.Single(arch.Signals);
+        Assert.Equal("good", signal.Name);
+        Assert.Equal("A good signal.", signal.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that the first --! block with an @file tag is captured as the file's documentation, with the
+    ///     @file line removed, and that a blank line separates it from the entity's own doc comment.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_FileBlock_CapturedAsFileDoc()
+    {
+        // Arrange
+        var path = FixturePaths.SequencerVhd;
+
+        // Act
+        var model = VhdlAstParser.Parse(path);
+
+        // Assert
+        Assert.NotNull(model.FileDoc);
+        Assert.Equal("File-level description of the sequencer unit.", model.FileDoc.Summary);
+        Assert.Equal("The file holds the sequencer entity and its register-transfer architecture.", model.FileDoc.Details);
+        Assert.DoesNotContain("@file", model.FileDoc.Details, StringComparison.Ordinal);
+        Assert.Equal("Two-state sequencer entity.", Assert.Single(model.Entities).Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that an @file block written directly above an entity documents the file and is not
+    ///     attached to the entity, and that a file without an @file block has no file documentation.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_FileBlockAdjacentToEntity_NotEntityDoc()
+    {
+        // Arrange
+        string[] withFileBlock =
+        [
+            "--! @file adjacent.vhd",
+            "--! @brief The file.",
+            "entity adjacent is end entity adjacent;",
+        ];
+        string[] withoutFileBlock =
+        [
+            "--! @brief The entity.",
+            "entity plain is end entity plain;",
+        ];
+
+        // Act
+        var adjacent = ParseText(withFileBlock);
+        var plain = ParseText(withoutFileBlock);
+
+        // Assert
+        Assert.Equal("The file.", adjacent.FileDoc?.Summary);
+        Assert.Null(Assert.Single(adjacent.Entities).Doc);
+        Assert.Null(plain.FileDoc);
+        Assert.Equal("The entity.", Assert.Single(plain.Entities).Doc?.Summary);
+    }
 }

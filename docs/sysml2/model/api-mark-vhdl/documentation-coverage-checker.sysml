@@ -2,7 +2,7 @@ package ApiMarkVhdl_DocumentationCoverageChecker {
     private import SoftwareItemMetadata::*;
 
     part def DocumentationCoverageChecker {
-        doc /* DocumentationCoverageChecker scans entities, entity ports/generics, architectures (own summary only), and packages (and their exported types/constants/components/subprograms) for a missing documentation summary. Public-interface-only: architecture internals are not parsed into the AST model and are a deferred future enhancement. CLI-only: no MSBuild support. */
+        doc /* DocumentationCoverageChecker scans entities, entity ports/generics, architectures (own summary only), and packages (and their exported types/constants/components/subprograms) for a missing documentation summary. Public-interface-only: architecture internals are parsed and listed when documented but are deliberately never checked, at any tier. CLI-only: no MSBuild support. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/ApiMark.Vhdl/DocumentationCoverageChecker.cs");

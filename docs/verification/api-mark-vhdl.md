@@ -8,7 +8,8 @@ located in `test/ApiMark.Vhdl.Tests/Fixtures/`: `counter.vhd` (entity with gener
 ports, and inline doc comments), `mux.vhd` (entity with two architecture bodies),
 `common_types.vhd` (package with types, constants, components, and subprograms), and
 `inverter_tb.vhd` (test bench entity with no generics or ports, a Test Abstract paragraph,
-and `@test` tags). The
+and `@test` tags), and `sequencer.vhd` (an `@file` block and an architecture with documented,
+undocumented, and nested internals). The
 VHDL front end (VhdlLexer, VhdlBodySkipper, and the generated declaration parser on the
 ANTLR4 runtime) is used as-is so verification proves the interaction between VHDL parsing,
 doc comment extraction, and Markdown emission. Parser, lexer, and body-skipper unit tests
@@ -40,6 +41,10 @@ runtime is a NuGet package, and the generated lexer and parser are committed sou
 - A test bench entity documented with a Test Abstract and `@test` tags is rendered with the abstract
   as its own paragraph and the tests as a bulleted list under a Tests heading, with no empty Generics
   or Ports section and no literal `@test` text.
+- A file with an `@file` block and an architecture with internals is rendered with the file
+  description in the entity section and a list of only the documented architecture internals
+  (types, constants, signals, labeled processes), without undocumented or nested ones and without
+  literal `@file` text.
 - The parser throws `InvalidOperationException` when given a file with invalid VHDL syntax in the
   structure of a parsed declaration, an invalid character or an unterminated block comment, or an
   unclosed design unit, and accepts statement-level
@@ -95,6 +100,13 @@ detail page. Tested by `VhdlGenerator_Generate_FixtureFile_CreatesEntityPage`.
 label and its text, a Tests heading with the two `@test`
 descriptions as a bulleted list, no Generics or Ports heading, and no literal `@test` text. Tested by
 `VhdlGenerator_Generate_InverterTbFixture_RendersTestsWithoutEmptySections`.
+
+**Generator renders file description and architecture internals**: Verifies that the full pipeline,
+run in single-file format on `sequencer.vhd`, writes the ``File `sequencer.vhd`: ...`` paragraph,
+keeps the entity's own summary, lists exactly the documented enumeration and record types, constant,
+signal, and labeled process of the architecture, and writes no undocumented signal or process, no
+constant local to a function, no process nested in a generate, and no literal `@file` text. Tested by
+`VhdlGenerator_Generate_SequencerFixture_DocumentsFileAndArchitectureInternals`.
 
 **Emitter null factory throws**: Verifies that `VhdlEmitter.Emit(null!, ...)` throws
 `ArgumentNullException`. Tested by `VhdlEmitter_Emit_NullFactory_ThrowsArgumentNullException`.
@@ -153,6 +165,6 @@ comments are associated with generic declarations as well as port declarations. 
 `VhdlGenerator.CheckDocumentationCoverage` reports missing summaries on entities,
 generics, ports, packages, and their exported members, treats the `Public`,
 `PublicAndProtected`, and `All` enforcement tiers identically (since VHDL has no
-visibility concept), and never flags architecture-internal signals, variables, or
-processes (out of scope for v1). Full test-by-test detail is documented in the
+visibility concept), and never flags architecture-internal types, constants, signals, or
+processes (an implementation detail, at every tier). Full test-by-test detail is documented in the
 DocumentationCoverageChecker verification document under this subsystem.

@@ -762,4 +762,103 @@ public class VhdlEmitterSingleFileTests
         Assert.Contains(new HeadingOperation(4, "to_natural"), operations);
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Builds data with an entity, an architecture with documented and undocumented internals, a package,
+    ///     and file-level documentation on the file that declares them.
+    /// </summary>
+    private static (VhdlEmitter emitter, IReadOnlyList<VhdlFileModel> fileModels) BuildDataWithInternalsAndFileDoc()
+    {
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var entity = new VhdlEntityDecl(
+            "seq",
+            [],
+            [new VhdlPortDoc("clk", "IN", "std_logic", null)],
+            new VhdlDocComment("A sequencer.", "Entity details.", []) { Tests = ["Runs."] });
+        var arch = new VhdlArchitectureDecl("rtl", "seq", new VhdlDocComment("RTL.", null, []))
+        {
+            Types =
+            [
+                new VhdlTypeDecl("state_t", "(idle,\n    running)", new VhdlDocComment("States.", null, [])),
+                new VhdlTypeDecl("hidden_t", "(a, b)", null),
+            ],
+            Constants = [new VhdlConstantDecl("K", "natural", "0", new VhdlDocComment("A constant.", null, []))],
+            Signals =
+            [
+                new VhdlSignalDecl("state", "state_t", null, new VhdlDocComment("Current state.", null, [])),
+                new VhdlSignalDecl("scratch", "bit", "'0'", null),
+                new VhdlSignalDecl("flag", "bit", "'1'", new VhdlDocComment("A flag.", null, [])),
+            ],
+            Processes =
+            [
+                new VhdlProcessDecl("advance", new VhdlDocComment("Advances.", null, [])),
+                new VhdlProcessDecl("hidden_proc", new VhdlDocComment(null, null, [])),
+            ],
+        };
+        var pkg = new VhdlPackageDecl("seq_pkg", new VhdlDocComment("A package.", null, []), [], [], [], []);
+        var fileDoc = new VhdlDocComment("The file.", "File details.", []);
+        var fileModels = new List<VhdlFileModel> { new("seq.vhd", [entity], [arch], [pkg]) { FileDoc = fileDoc } };
+        return (new VhdlEmitter(options, fileModels), fileModels);
+    }
+
+    /// <summary>Gets the expected list of the documented internals of the architecture built by <see cref="BuildDataWithInternalsAndFileDoc"/>.</summary>
+    /// <returns>The expected Markdown list.</returns>
+    private static string ExpectedInternals() =>
+        "- **state_t** (type `(idle, running)`): States.\n" +
+        "- **K** (constant `natural` = `0`): A constant.\n" +
+        "- **state** (signal `state_t`): Current state.\n" +
+        "- **flag** (signal `bit` = `'1'`): A flag.\n" +
+        "- **advance** (process): Advances.";
+
+    /// <summary>
+    ///     Validates that the documented internals of an architecture are listed after its paragraph in
+    ///     single-file output, and that undocumented internals are left out.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_ArchitectureWithInternals_ListsDocumentedOnly()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithInternalsAndFileDoc();
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var archIndex = operations.IndexOf(new ParagraphOperation("**rtl** (`seq.vhd`): RTL."));
+        Assert.True(archIndex >= 0, "Expected the architecture paragraph");
+        Assert.Equal(new ParagraphOperation(ExpectedInternals()), operations[archIndex + 1]);
+        var paragraphs = operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.DoesNotContain(paragraphs, p => p.Contains("hidden_t", StringComparison.Ordinal));
+        Assert.DoesNotContain(paragraphs, p => p.Contains("scratch", StringComparison.Ordinal));
+        Assert.DoesNotContain(paragraphs, p => p.Contains("hidden_proc", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the file-level description is shown after the details of every entity and package
+    ///     declared in the file, before the Tests heading, in single-file output.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_FileDoc_ShownWithEntityAndPackage()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithInternalsAndFileDoc();
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var fileParagraph = new ParagraphOperation("File `seq.vhd`: The file.");
+        var entityFileIndex = operations.IndexOf(fileParagraph);
+        Assert.Equal(new ParagraphOperation("Entity details."), operations[entityFileIndex - 1]);
+        Assert.Equal(new ParagraphOperation("File details."), operations[entityFileIndex + 1]);
+        Assert.Equal("Tests", Assert.IsType<HeadingOperation>(operations[entityFileIndex + 2]).Text);
+        var pkgIndex = operations.FindIndex(o => o is HeadingOperation { Text: "seq_pkg" });
+        var pkgFileIndex = operations.FindIndex(pkgIndex, o => o.Equals(fileParagraph));
+        Assert.Equal(new ParagraphOperation("A package."), operations[pkgFileIndex - 1]);
+        Assert.Equal(new ParagraphOperation("File details."), operations[pkgFileIndex + 1]);
+    }
 }

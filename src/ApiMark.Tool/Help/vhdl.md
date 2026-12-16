@@ -79,6 +79,10 @@ Write `--!` lines just before an entity, package, or subprogram (full file:
 `@param NAME` describes a parameter of a function or procedure, and
 `@return` the result of a function. Each `@test` line describes one test
 and is listed under a Tests heading of the entity, package, or subprogram.
+The first block with an `@file` line describes the file; it is shown with
+each entity and package of that file. The types, constants, signals, and
+labeled processes in an architecture are listed with it only when they have
+a `--!` comment.
 A port or generic is described only by
 a `--!` comment at the end of its line; `@param` does not apply to it.
 Comment lines join into one paragraph; a blank `--!` line starts a new one.

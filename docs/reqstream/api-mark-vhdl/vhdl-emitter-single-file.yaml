@@ -17,6 +17,8 @@ sections:
               - ApiMarkVhdl-VhdlEmitterSingleFile-RejectCompactLevelBeforeOpening
               - ApiMarkVhdl-VhdlEmitterSingleFile-OmitEmptyEntitySections
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderTests
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RenderArchitectureInternals
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RenderFileDescription
             tests:
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesApiFileOnly
@@ -90,3 +92,19 @@ sections:
               - VhdlEmitterSingleFile_Emit_EntityWithoutTests_OmitsTestsHeading
               - VhdlEmitterSingleFile_Emit_Depth3WithTests_NoHeadingAboveH6
               - VhdlEmitterSingleFile_Emit_CompactMembersWithTests_TestsAreAnchoredEntries
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderArchitectureInternals
+            title: VhdlEmitterSingleFile shall list the documented types, constants, signals, and labeled processes of an architecture, each with its name, kind, declared type or definition, and summary, after that architecture's paragraph in the entity section, and shall leave out architecture internals without a doc comment summary.
+            justification: |
+              The documented internals explain how an architecture works, so readers and AI agents
+              should find them with the architecture. Undocumented internals are implementation
+              detail; listing them would add noise without information.
+            tests:
+              - VhdlEmitterSingleFile_Emit_ArchitectureWithInternals_ListsDocumentedOnly
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderFileDescription
+            title: VhdlEmitterSingleFile shall write the file-level description of a source file, naming the file, after the description and before the first sub-heading in the section of every entity and package declared in that file.
+            justification: |
+              A Doxygen @file block describes the source file as a whole. Showing it with each
+              design unit of the file keeps it visible in both output formats, which have no
+              per-file page.
+            tests:
+              - VhdlEmitterSingleFile_Emit_FileDoc_ShownWithEntityAndPackage

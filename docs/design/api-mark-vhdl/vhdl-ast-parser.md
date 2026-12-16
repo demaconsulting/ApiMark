@@ -67,6 +67,10 @@ rules, in outline:
   `subprogramInstDecl`, a nested `packageDecl` or `packageInstDecl`, or `otherDecl`
   (signal, shared variable, file, alias, attribute, disconnect, use, and group
   declarations, accepted but not documented).
+- `architectureItem : (typeDecl | subtypeDecl | constantDecl | signalDecl) EOF` — a second entry rule, used for one
+  declaration located by VhdlBodySkipper directly in an architecture's declarative part.
+  `signalDecl : SIGNAL identifierList COLON subtypeText BUS? (VAR_ASSIGN valueText)? SEMI` is used only here, so package
+  signals stay undocumented (`otherDecl`).
 - `subprogramSpec` covers `pure`/`impure` functions and procedures with an optional
   VHDL-2008 generic list (`subprogramHeader`) and an optional `parameter` keyword
   before the parameter list. The return part of a function is `returnText`: the
@@ -105,6 +109,15 @@ The tree walk reproduces the following rules for each model field:
   `IN`); class `constant` with mode none or `in` gives `IN`; `variable` and `file` ports are dropped.
 - **Architecture**: `identifier` text; the entity name is the entity reference with its tokens joined
   (no whitespace).
+- **Architecture internals**: for each item span whose `BodyStartIndex` equals the start index of the
+  architecture's `BODY_BLOB`, a process gives a `VhdlProcessDecl` (label text and the preceding doc
+  comment of the label line), and a declaration is parsed with `architectureItem` and gives a type or
+  subtype (as for a package), constants (as for a package), or signals (type and default value as
+  source text, one record per identifier, preceding doc comment). An item that fails to parse is left
+  out without an error. Internals are collected whether or not they are documented.
+- **File doc**: the first `--!` line whose text starts with the `@file` tag, expanded to its whole
+  contiguous `--!` block and parsed with `ParseDocCommentLines` (which drops `@file` lines); null when
+  the file has none.
 - **Package**: name and doc, then each top-level `packageItem`; nested packages are not visited.
 - **Type**: `typeDecl` with `IS typeDefinition`; the definition is source text; incomplete types are
   ignored.
@@ -156,8 +169,9 @@ returns its declaration model.
      `ThrowIfErrors(filePath)` turns it into the usual `InvalidOperationException`.
   6. Call `ThrowIfErrors(filePath)` so that any lexer or parser error throws
      before the tree is walked.
-  7. Create a `VhdlVisitor` with the source text and lines and call `Walk(tree)`;
-     return a `VhdlFileModel` built from its collected lists.
+  7. Create a `VhdlVisitor` with the source text, lines, input tokens, and
+     `collapsed.ArchitectureItems` and call `Walk(tree)`; return a `VhdlFileModel`
+     built from its collected lists, with `FileDoc` from `ExtractFileDocComment`.
 
 **VhdlDeclParserBase** (public abstract class in
 `src/ApiMark.Vhdl/VhdlAst/Grammar/VhdlDeclParserBase.cs`, base class of the generated
@@ -190,7 +204,19 @@ configurations, and contexts are ignored.
 declaration each, following the Extraction Semantics table. `VisitPackage` calls
 `ParsePackageItem` for each top-level item, which dispatches type, subtype,
 constant (`ParseConstantDeclaration`), component, and subprogram
-(`ParseSubprogramDecl`) declarations; all other items are ignored.
+(`ParseSubprogramDecl`) declarations; all other items are ignored. `VisitArchitecture`
+collects the architecture's internals from the item spans of its body.
+
+**VhdlVisitor.ParseArchitectureItem** (private): Parses one declaration span. It copies
+the span's default-channel tokens (`new CommonToken(token)`, so the file's tokens are not
+modified), creates a fresh `VhdlDeclParser` over
+`new CommonTokenStream(new ListTokenSource(copies))` (which supplies the end-of-file
+token) with a `BailErrorStrategy` and a fresh `CollectingErrorListener`, and calls
+`architectureItem()`. On a `ParseCanceledException` (a syntax error, or rules nested too
+deeply) or a recorded error (`CollectingErrorListener.HasErrors`) the item is skipped
+silently, because architecture bodies are not validated; otherwise it maps the item as
+described under Extraction Semantics. Each item is parsed once over its own tokens, so
+the work stays linear in the size of the file.
 
 **VhdlVisitor.ParseEntityGenerics** (private): Converts a `GenericClauseContext`
 (or null) into `List<VhdlGenericDoc>`; skips elements that `IsConstantGeneric`
@@ -230,7 +256,14 @@ that accumulates errors instead of writing them to `Console.Error`.
 
 **Preceding doc comment extraction** (`ExtractPrecedingDocComment`): walk backward
 from `declarationLine - 1`, collecting consecutive lines that begin with `--!` after
-trimming; reverse them and parse with `ParseDocCommentLines`.
+trimming (`GetDocCommentText`); return null when the block holds an `@file` line (it
+documents the file, never the declaration below it); otherwise reverse the lines and
+parse them with `ParseDocCommentLines`.
+
+**File doc comment extraction** (`ExtractFileDocComment`): find the first `--!` line
+whose text is the `@file` tag (`IsFileTag`: `@file` alone or followed by whitespace),
+expand it to its contiguous `--!` block, and parse the block with
+`ParseDocCommentLines`.
 
 **Inline trailing comment extraction** (`ExtractInlineTrailingComment`): scan the
 raw line at the given line number for the last `--!` occurrence and use the text
@@ -245,6 +278,7 @@ lines into a `VhdlDocComment`, recognizing `@brief`, `@param`, `@return`, and `@
 - `@test <text>` → one entry in `Tests`, in source order (`IsTestTag` accepts `@test` alone or followed
   by whitespace, so `@testing` stays text); a `@test` line without text is dropped. `@test` lines never
   reach `Details`.
+- `@file` lines are dropped (`IsFileTag`); they only mark the file-level block.
 - Non-tagged lines → `Details` (or `Summary` when no `@brief` is present)
 
 Details lines keep their line structure (joined with `\n`); single line breaks are not turned into
@@ -299,6 +333,8 @@ structured for declaration extraction and named independently. The statement of 
     and parser errors after a broken body would be noise);
   - the `VhdlDeclParserBase` nesting error when parser rules nest deeper than 1000
     levels (for example thousands of nested package declarations).
+- An architecture item that fails its own parse (`architectureItem`) is left out
+  without an error and does not affect the rest of the file.
 - Deeply nested input therefore always ends in an `InvalidOperationException` and can
   never overflow the call stack, which in .NET would end the whole process.
 - Statements inside design-unit bodies are not parsed, so statement-level syntax
@@ -313,16 +349,17 @@ structured for declaration extraction and named independently. The statement of 
 
 - **VhdlAstModel** (internal) — produces record instances (`VhdlFileModel`,
   `VhdlEntityDecl`, `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlTypeDecl`,
-  `VhdlConstantDecl`, `VhdlComponentDecl`, `VhdlSubprogramDecl`, `VhdlParamDecl`,
+  `VhdlConstantDecl`, `VhdlSignalDecl`, `VhdlProcessDecl`, `VhdlComponentDecl`, `VhdlSubprogramDecl`, `VhdlParamDecl`,
   `VhdlPortDoc`, `VhdlGenericDoc`, `VhdlDocComment`, `VhdlParamDoc`) defined there.
 - **VhdlLexer** (unit) — the generated `VhdlLexer` class that tokenizes the file.
 - **VhdlBodySkipper** (unit) — `VhdlBodySkipper.Collapse`, which replaces design-unit
-  bodies with body tokens and reports structural errors.
+  bodies with body tokens, locates the items directly in architecture bodies, and
+  reports structural errors.
 - **VhdlDeclParser** (generated from this unit's grammar) — the `VhdlDeclParser`
   class and its context types, derived from this unit's `VhdlDeclParserBase`.
 - **Antlr4.Runtime.Standard** (NuGet OTS) — provides `AntlrInputStream`,
-  `ListTokenSource`, `CommonTokenStream`, `Parser`, `ParserRuleContext`,
-  `ParseCanceledException`, and the error listener interfaces.
+  `ListTokenSource`, `CommonTokenStream`, `CommonToken`, `Parser`, `ParserRuleContext`,
+  `BailErrorStrategy`, `ParseCanceledException`, and the error listener interfaces.
 
 ### Callers
 

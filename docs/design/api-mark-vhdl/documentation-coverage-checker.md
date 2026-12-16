@@ -21,14 +21,14 @@ documentation summary. It powers the opt-in `--enforce-docs` CLI flag for the
   `PublicAndProtected`, and `All` purely for CLI vocabulary consistency with
   the `dotnet` and `cpp` subcommands, then discards the parsed value — all
   three behave identically.
-- **Architecture internals are not checked.** `VhdlArchitectureDecl` carries
-  only its own `Doc` — internal signals, variables, and processes are not
-  parsed into the AST model today, so there is nothing for this checker to
-  walk beyond the architecture declaration itself. This checker DOES check
-  the architecture's own summary (an architecture is a named, referenceable
-  declaration analogous to a class), but does NOT check anything inside it.
-  Enforcing documentation on architecture-internal signals/processes is a
-  deferred future enhancement.
+- **Architecture internals are never checked.** `VhdlArchitectureDecl`
+  carries the types, constants, signals, and labeled processes of the
+  architecture body (`Types`, `Constants`, `Signals`, `Processes`), and the
+  emitters list the documented ones, but they are an implementation detail,
+  so this checker deliberately does not check them at any tier. It DOES
+  check the architecture's own summary (an architecture is a named,
+  referenceable declaration analogous to a class). Undocumented internals
+  are simply left out of the output.
 - **CLI-only — no MSBuild support.** `ApiMarkTask` (MSBuild) has no VHDL
   language support at all today; VHDL documentation-coverage enforcement is
   reachable only through the `ApiMark.Tool` CLI directly.

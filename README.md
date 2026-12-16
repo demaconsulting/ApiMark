@@ -40,7 +40,7 @@ and give the resulting Markdown to an AI agent or ship it with your package.
 - ➕ **C++ Support** - `clang -ast-dump=json` + Doxygen-style comments, including test classes and methods
   declared with unit-test framework macros such as `TEST_CLASS`/`TEST_METHOD`
 - 🔶 **VHDL Support** - Entities, packages, and subprograms from a built-in VHDL-2008 parser + `--!` doc comments,
-  including `@test` lists for test benches
+  including `@test` lists for test benches, `@file` descriptions, and documented architecture internals
 - 🔧 **MSBuild Integration** - Auto-documents `.csproj` and `.vcxproj` builds
 - 🖥️ **CLI Tool** - `apimark` dotnet tool covering all languages
 - 🤖 **AI-Optimized** - Minimal noise, explicit navigation links

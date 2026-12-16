@@ -171,7 +171,10 @@ internal static partial class VhdlAstParser
     ///     <see cref="VhdlBodySkipper"/> collapses every design-unit body into one token, and the generated
     ///     <see cref="VhdlDeclParser"/> parses the remaining design-unit headers, entity generic and port
     ///     clauses, and package declarations. Statements inside bodies are not checked; only their
-    ///     structure (matching <c>end</c> clauses) and their characters are. The parser is not run when
+    ///     structure (matching <c>end</c> clauses) and their characters are. The type, subtype, constant and
+    ///     signal declarations that the body skipper locates directly in an architecture's declarative part
+    ///     are then parsed one at a time; a declaration the grammar does not accept is left out without an
+    ///     error, because architecture bodies are not validated. The parser is not run when
     ///     the body skipper reports an error, and <see cref="VhdlDeclParserBase"/> cancels the parse when
     ///     rules nest deeper than <see cref="VhdlDeclParserBase.MaxRuleDepth"/>, so deeply nested input is
     ///     reported as an error and can never overflow the call stack.
@@ -237,10 +240,13 @@ internal static partial class VhdlAstParser
 
         errorListener.ThrowIfErrors(filePath);
 
-        var visitor = new VhdlVisitor(sourceText, lines);
+        var visitor = new VhdlVisitor(sourceText, lines, tokens, collapsed.ArchitectureItems);
         visitor.Walk(tree);
 
-        return new VhdlFileModel(filePath, visitor.Entities, visitor.Architectures, visitor.Packages);
+        return new VhdlFileModel(filePath, visitor.Entities, visitor.Architectures, visitor.Packages)
+        {
+            FileDoc = visitor.ExtractFileDocComment(),
+        };
     }
 
     /// <summary>
@@ -248,7 +254,8 @@ internal static partial class VhdlAstParser
     ///     documented VHDL declarations.
     /// </summary>
     /// <remarks>
-    ///     Only top-level entities, architectures and package declarations are collected, in source order.
+    ///     Only top-level entities, architectures and package declarations are collected, in source order,
+    ///     together with the documented internals of each architecture (see <see cref="VisitArchitecture"/>).
     ///     Package bodies, package instantiations, configurations and contexts are accepted by the parser
     ///     but not documented. Text that is reported verbatim (types, default values, type definitions and
     ///     signatures) is copied from the source between the first and last token of a rule, so whitespace,
@@ -258,6 +265,8 @@ internal static partial class VhdlAstParser
     {
         private readonly string _sourceText;
         private readonly string[] _lines;
+        private readonly IList<IToken> _tokens;
+        private readonly IReadOnlyList<VhdlArchitectureItemSpan> _architectureItems;
 
         /// <summary>Gets the entity declarations collected during the tree walk.</summary>
         public List<VhdlEntityDecl> Entities { get; } = [];
@@ -268,13 +277,21 @@ internal static partial class VhdlAstParser
         /// <summary>Gets the package declarations collected during the tree walk.</summary>
         public List<VhdlPackageDecl> Packages { get; } = [];
 
-        /// <summary>Initializes the visitor with the raw source text and split lines.</summary>
+        /// <summary>Initializes the visitor with the raw source text, split lines, and architecture items.</summary>
         /// <param name="sourceText">Full raw text of the file (used for range-based type extraction).</param>
         /// <param name="lines">Source lines array (1-based via <c>lines[lineNum - 1]</c>).</param>
-        public VhdlVisitor(string sourceText, string[] lines)
+        /// <param name="tokens">All lexer tokens of the file, which the architecture item spans index.</param>
+        /// <param name="architectureItems">The items that the body skipper located directly in architecture bodies.</param>
+        public VhdlVisitor(
+            string sourceText,
+            string[] lines,
+            IList<IToken> tokens,
+            IReadOnlyList<VhdlArchitectureItemSpan> architectureItems)
         {
             _sourceText = sourceText;
             _lines = lines;
+            _tokens = tokens;
+            _architectureItems = architectureItems;
         }
 
         /// <summary>
@@ -475,8 +492,15 @@ internal static partial class VhdlAstParser
         }
 
         /// <summary>
-        ///     Collects an architecture declaration with its entity name and preceding doc comment.
+        ///     Collects an architecture declaration with its entity name, preceding doc comment and internals.
         /// </summary>
+        /// <remarks>
+        ///     The internals are the type, subtype, constant and signal declarations and the labeled processes
+        ///     that <see cref="VhdlBodySkipper"/> located directly in this architecture's body. Each
+        ///     declaration is parsed on its own with the <c>architectureItem</c> rule; one that the grammar
+        ///     does not accept is left out without an error. Internals are collected whether or not they are
+        ///     documented; the emitters decide which are shown.
+        /// </remarks>
         /// <param name="context">The architecture declaration.</param>
         private void VisitArchitecture(VhdlDeclParser.ArchitectureDeclContext context)
         {
@@ -484,7 +508,117 @@ internal static partial class VhdlAstParser
             var entityName = context.entityRef().GetText();
             var doc = ExtractPrecedingDocComment(context.Start.Line);
 
-            Architectures.Add(new VhdlArchitectureDecl(archName, entityName, doc));
+            var types = new List<VhdlTypeDecl>();
+            var constants = new List<VhdlConstantDecl>();
+            var signals = new List<VhdlSignalDecl>();
+            var processes = new List<VhdlProcessDecl>();
+            var bodyStart = context.BODY_BLOB().Symbol.StartIndex;
+            foreach (var span in _architectureItems.Where(s => s.BodyStartIndex == bodyStart))
+            {
+                if (span.Kind == VhdlArchitectureItemKind.Process)
+                {
+                    var label = _tokens[span.FirstTokenIndex];
+                    processes.Add(new VhdlProcessDecl(label.Text, ExtractPrecedingDocComment(label.Line)));
+                }
+                else
+                {
+                    ParseArchitectureItem(span, types, constants, signals);
+                }
+            }
+
+            Architectures.Add(new VhdlArchitectureDecl(archName, entityName, doc)
+            {
+                Types = types,
+                Constants = constants,
+                Signals = signals,
+                Processes = processes,
+            });
+        }
+
+        /// <summary>
+        ///     Parses one declaration located in an architecture body and appends it to the list that matches
+        ///     its form; leaves it out when the grammar does not accept it.
+        /// </summary>
+        /// <remarks>
+        ///     The declaration's default-channel tokens are copied (so the tokens of the file are not
+        ///     modified) and parsed by a fresh <see cref="VhdlDeclParser"/> that stops at the first error.
+        ///     Errors, including a parse canceled for nesting too deeply, are not reported, because
+        ///     architecture bodies are not validated.
+        /// </remarks>
+        /// <param name="span">The location of the declaration.</param>
+        /// <param name="types">Collects type and subtype declarations.</param>
+        /// <param name="constants">Collects constant declarations.</param>
+        /// <param name="signals">Collects signal declarations.</param>
+        private void ParseArchitectureItem(
+            VhdlArchitectureItemSpan span,
+            List<VhdlTypeDecl> types,
+            List<VhdlConstantDecl> constants,
+            List<VhdlSignalDecl> signals)
+        {
+            var itemTokens = new List<IToken>();
+            for (var i = span.FirstTokenIndex; i <= span.LastTokenIndex; i++)
+            {
+                if (_tokens[i].Channel == TokenConstants.DefaultChannel)
+                {
+                    itemTokens.Add(new CommonToken(_tokens[i]));
+                }
+            }
+
+            var listener = new CollectingErrorListener();
+            var parser = new VhdlDeclParser(new CommonTokenStream(new ListTokenSource(itemTokens)))
+            {
+                ErrorHandler = new BailErrorStrategy(),
+            };
+            parser.RemoveErrorListeners();
+            parser.AddErrorListener(listener);
+            VhdlDeclParser.ArchitectureItemContext item;
+            try
+            {
+                item = parser.architectureItem();
+            }
+            catch (ParseCanceledException)
+            {
+                // The declaration is not one the grammar documents, or it nests too deeply
+                return;
+            }
+
+            if (listener.HasErrors)
+            {
+                return;
+            }
+
+            if (item.typeDecl() is { } typeDecl)
+            {
+                // An incomplete type declaration (no 'is') is not documented
+                if (typeDecl.typeDefinition() is { } definition)
+                {
+                    types.Add(new VhdlTypeDecl(
+                        typeDecl.identifier().GetText(),
+                        GetSourceRange(definition),
+                        ExtractPrecedingDocComment(item.Start.Line)));
+                }
+            }
+            else if (item.subtypeDecl() is { } subtypeDecl)
+            {
+                types.Add(new VhdlTypeDecl(
+                    subtypeDecl.identifier().GetText(),
+                    GetSourceRange(subtypeDecl.subtypeText()),
+                    ExtractPrecedingDocComment(item.Start.Line)));
+            }
+            else if (item.constantDecl() is { } constantDecl)
+            {
+                ParseConstantDeclaration(item, constantDecl, constants);
+            }
+            else if (item.signalDecl() is { } signalDecl)
+            {
+                var typeName = GetSourceRange(signalDecl.subtypeText());
+                var value = signalDecl.valueText() is { } valueText ? GetSourceRange(valueText) : null;
+                var signalDoc = ExtractPrecedingDocComment(item.Start.Line);
+                foreach (var ident in signalDecl.identifierList().identifier())
+                {
+                    signals.Add(new VhdlSignalDecl(ident.GetText(), typeName, value, signalDoc));
+                }
+            }
         }
 
         /// <summary>
@@ -565,11 +699,11 @@ internal static partial class VhdlAstParser
         }
 
         /// <summary>Parses a constant declaration and appends one <see cref="VhdlConstantDecl"/> per identifier.</summary>
-        /// <param name="item">The package item that holds the declaration (its first line locates the doc comment).</param>
+        /// <param name="item">The package or architecture item that holds the declaration (its first line locates the doc comment).</param>
         /// <param name="constDecl">The constant declaration.</param>
         /// <param name="constants">Collects the parsed constant declarations.</param>
         private void ParseConstantDeclaration(
-            VhdlDeclParser.PackageItemContext item,
+            ParserRuleContext item,
             VhdlDeclParser.ConstantDeclContext constDecl,
             List<VhdlConstantDecl> constants)
         {
@@ -723,30 +857,78 @@ internal static partial class VhdlAstParser
         ///     collecting consecutive lines that begin with <c>--!</c> (after trimming leading whitespace),
         ///     and parses them into a <see cref="VhdlDocComment"/>.
         /// </summary>
+        /// <remarks>
+        ///     A block that contains an <c>@file</c> line documents the file (see
+        ///     <see cref="ExtractFileDocComment"/>), never the declaration below it.
+        /// </remarks>
         /// <param name="declarationLine">1-based line number of the declaration token.</param>
-        /// <returns>Parsed doc comment, or null if no preceding --! lines are found.</returns>
+        /// <returns>Parsed doc comment, or null if no preceding --! lines are found or they hold an @file tag.</returns>
         private VhdlDocComment? ExtractPrecedingDocComment(int declarationLine)
         {
             var commentLines = new List<string>();
             var line = declarationLine - 1;
-            while (line >= 1)
+            while (line >= 1 && GetDocCommentText(line) is { } text)
             {
-                var rawLine = _lines[line - 1]; // 0-indexed array, 1-based line number
-                var trimmed = rawLine.TrimStart();
-                if (trimmed.StartsWith("--!", StringComparison.Ordinal))
-                {
-                    var text = trimmed.Length > 3 ? trimmed[3..].TrimStart() : string.Empty;
-                    commentLines.Add(text);
-                    line--;
-                }
-                else
-                {
-                    break;
-                }
+                commentLines.Add(text);
+                line--;
+            }
+
+            if (commentLines.Exists(IsFileTag))
+            {
+                return null;
             }
 
             commentLines.Reverse();
             return ParseDocCommentLines(commentLines);
+        }
+
+        /// <summary>
+        ///     Extracts the file-level documentation: the first contiguous block of <c>--!</c> lines that
+        ///     contains an <c>@file</c> line, with the <c>@file</c> lines removed.
+        /// </summary>
+        /// <returns>The parsed doc comment, or null when the file has no <c>@file</c> block.</returns>
+        public VhdlDocComment? ExtractFileDocComment()
+        {
+            for (var line = 1; line <= _lines.Length; line++)
+            {
+                if (GetDocCommentText(line) is not { } text || !IsFileTag(text))
+                {
+                    continue;
+                }
+
+                // Expand to the whole contiguous block around the @file line
+                var first = line;
+                while (first > 1 && GetDocCommentText(first - 1) is not null)
+                {
+                    first--;
+                }
+
+                var commentLines = new List<string>();
+                for (var current = first; current <= _lines.Length && GetDocCommentText(current) is { } blockText; current++)
+                {
+                    commentLines.Add(blockText);
+                }
+
+                return ParseDocCommentLines(commentLines);
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        ///     Gets the text of a <c>--!</c> doc comment line, without the prefix and leading whitespace.
+        /// </summary>
+        /// <param name="line">1-based line number.</param>
+        /// <returns>The comment text, or null when the line is not a <c>--!</c> line.</returns>
+        private string? GetDocCommentText(int line)
+        {
+            var trimmed = _lines[line - 1].TrimStart(); // 0-indexed array, 1-based line number
+            if (!trimmed.StartsWith("--!", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return trimmed.Length > 3 ? trimmed[3..].TrimStart() : string.Empty;
         }
 
         /// <summary>
@@ -784,7 +966,8 @@ internal static partial class VhdlAstParser
         /// </summary>
         /// <remarks>
         ///     Each <c>@test</c> line adds one entry to <see cref="VhdlDocComment.Tests"/> and is removed
-        ///     from the details text; a <c>@test</c> line without text is dropped.
+        ///     from the details text; a <c>@test</c> line without text is dropped, and so is every
+        ///     <c>@file</c> line.
         /// </remarks>
         /// <param name="lines">Pre-extracted comment line texts (without the --! prefix).</param>
         /// <returns>A <see cref="VhdlDocComment"/> or null when <paramref name="lines"/> is empty.</returns>
@@ -836,6 +1019,10 @@ internal static partial class VhdlAstParser
                         tests.Add(ConvertInlineDoxygen(testText));
                     }
                 }
+                else if (IsFileTag(line))
+                {
+                    // The @file name only marks the file-level block; it is not part of the documentation text
+                }
                 else
                 {
                     bodyLines.Add(line);
@@ -869,6 +1056,13 @@ internal static partial class VhdlAstParser
         private static bool IsTestTag(string line) =>
             line.StartsWith("@test", StringComparison.Ordinal)
             && (line.Length == "@test".Length || char.IsWhiteSpace(line["@test".Length]));
+
+        /// <summary>Determines whether a doc comment line is an <c>@file</c> tag, with or without a file name.</summary>
+        /// <param name="line">The comment line text without the --! prefix and leading whitespace.</param>
+        /// <returns>True when the line is <c>@file</c> alone or followed by whitespace; false otherwise.</returns>
+        private static bool IsFileTag(string line) =>
+            line.StartsWith("@file", StringComparison.Ordinal)
+            && (line.Length == "@file".Length || char.IsWhiteSpace(line["@file".Length]));
     }
 
     /// <summary>
@@ -887,6 +1081,9 @@ internal static partial class VhdlAstParser
 
         /// <summary>The total number of errors, including those not kept in <see cref="_errors"/>.</summary>
         private int _errorCount;
+
+        /// <summary>Gets a value indicating whether any error was collected.</summary>
+        internal bool HasErrors => _errorCount > 0;
 
         /// <summary>Called by the ANTLR4 lexer when a syntax error is encountered; records the error.</summary>
         public void SyntaxError(

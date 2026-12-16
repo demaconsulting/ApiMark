@@ -19,14 +19,13 @@ namespace ApiMark.Vhdl;
 ///         consistency with the .NET and C++ subcommands, then discarded).
 ///     </para>
 ///     <para>
-///         <b>Architecture internals are not checked.</b> <see cref="VhdlArchitectureDecl"/>
-///         carries only its own <see cref="VhdlDocComment"/> — internal signals, variables, and
-///         processes are not parsed into the AST model today, so there is nothing for this
-///         checker to walk beyond the architecture declaration itself. This checker DOES check
-///         the architecture's own summary (an architecture is a named, referenceable
-///         declaration analogous to a class), but explicitly does NOT check anything inside it.
-///         Enforcing documentation on architecture-internal signals/processes is a deferred
-///         future enhancement, not a bug — see the VHDL design documentation.
+///         <b>Architecture internals are never checked.</b> The documented internals of an
+///         architecture (the types, subtypes, constants and signals of its declarative part and the
+///         labeled processes of its statement part) are parsed into <see cref="VhdlArchitectureDecl"/>
+///         and listed by the emitters, but they are an implementation detail, so this checker
+///         deliberately does not check them at any tier: <c>--enforce-docs</c> requires only the
+///         architecture's own summary (an architecture is a named, referenceable declaration
+///         analogous to a class). Undocumented internals are simply left out of the output.
 ///     </para>
 ///     <para>
 ///         The v1 bar for "documented" mirrors .NET/C++: a declaration is considered documented
@@ -62,9 +61,9 @@ internal static class DocumentationCoverageChecker
             }
 
             // Architecture bodies are named, referenceable declarations in their own right, so
-            // their own summary is checked — but their internals (signals/processes) are not
-            // parsed into the AST model today, so there is nothing further to walk here. See the
-            // remarks on this class for the deferred-enhancement rationale.
+            // their own summary is checked. Their internals (types, constants, signals, processes)
+            // are parsed but deliberately not checked at any tier: they are an implementation
+            // detail. See the remarks on this class.
             foreach (var architecture in file.Architectures)
             {
                 checkedCount++;

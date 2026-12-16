@@ -9,7 +9,9 @@
 // ApiMark documents (entity headers, architecture headers and package declarations) and the design-unit
 // headers it must accept to read a whole file. Before this parser runs, VhdlBodySkipper.cs replaces the
 // body of every entity, architecture, package body, configuration and context declaration with a single
-// BODY_BLOB token, so statements and expressions never reach this grammar.
+// BODY_BLOB token, so statements and expressions never reach this grammar. The type, subtype, constant and
+// signal declarations directly in an architecture's declarative part, which VhdlBodySkipper.cs locates inside
+// the collapsed body, are parsed one at a time by VhdlAstParser.cs with the architectureItem entry rule.
 //
 // Text that ApiMark reports verbatim (subtype indications, default values, type definitions, signatures)
 // is matched as a run of tokens with balanced parentheses rather than parsed; VhdlAstParser.cs then copies
@@ -283,6 +285,22 @@ signature
 // Declarations that may appear in a package but are not documented.
 otherDecl
     : (SIGNAL | SHARED | VARIABLE | FILE | ALIAS | ATTRIBUTE | DISCONNECT | USE | GROUP) skipToSemi SEMI
+    ;
+
+// ----------------------------------------------------------------------------------------------------------
+// Architecture items
+// ----------------------------------------------------------------------------------------------------------
+
+// Entry rule for one declaration from an architecture's declarative part, parsed on its own from the tokens
+// that VhdlBodySkipper.cs located inside the collapsed body. Only the declarations that ApiMark documents are
+// accepted; VhdlAstParser.cs leaves out an item that does not match without reporting an error.
+architectureItem
+    : (typeDecl | subtypeDecl | constantDecl | signalDecl) EOF
+    ;
+
+// Signal declaration; the signal kind 'bus' and the default value are optional.
+signalDecl
+    : SIGNAL identifierList COLON subtypeText BUS? (VAR_ASSIGN valueText)? SEMI
     ;
 
 // ----------------------------------------------------------------------------------------------------------
