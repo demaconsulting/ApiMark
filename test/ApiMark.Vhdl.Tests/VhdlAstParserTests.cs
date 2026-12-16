@@ -1978,7 +1978,8 @@ public class VhdlAstParserTests
         Assert.Equal(new[] { "state", "data_bus" }, arch.Signals.Select(s => s.Name));
         Assert.Equal(("bit", "'0'"), (arch.Signals[0].TypeName, arch.Signals[0].DefaultValue));
         Assert.Equal("Guarded state register.", arch.Signals[0].Doc?.Summary);
-        Assert.Equal(("resolved_bit", (string?)null), (arch.Signals[1].TypeName, arch.Signals[1].DefaultValue));
+        Assert.Equal("resolved_bit", arch.Signals[1].TypeName);
+        Assert.Null(arch.Signals[1].DefaultValue);
         Assert.Equal("Guarded shared bus.", arch.Signals[1].Doc?.Summary);
     }
 
