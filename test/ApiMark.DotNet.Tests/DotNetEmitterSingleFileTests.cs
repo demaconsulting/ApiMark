@@ -854,4 +854,49 @@ public class DotNetEmitterSingleFileTests
         Assert.DoesNotContain(signatures, s => s.Contains("private set", StringComparison.Ordinal));
         Assert.DoesNotContain(signatures, s => s.Contains("void?", StringComparison.Ordinal));
     }
+
+    /// <summary>Validates that a configured title replaces the default top heading text.</summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading()
+    {
+        // Arrange: a custom title at the default depth
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, Title = "Fixture Reference" };
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the first heading is the custom title at H1 and the default text is gone
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.Equal(new HeadingOperation(1, "Fixture Reference"), headings[0]);
+        Assert.DoesNotContain(headings, h => h.Text.Contains("API Reference", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that omitting the title leaves out the top heading and puts the namespace
+    ///     headings, and every heading below them, one level higher at the configured depth.
+    /// </summary>
+    /// <param name="depth">The configured heading depth.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void DotNetEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth(int depth)
+    {
+        // Arrange: omit the title at the given depth
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = depth, OmitTitle = true };
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext());
+
+        // Assert: no title, a namespace first at the depth, types one level below, members two below
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.DoesNotContain(headings, h => h.Text.Contains("API Reference", StringComparison.Ordinal));
+        Assert.Equal(depth, headings[0].Level);
+        Assert.Contains(new HeadingOperation(depth, "ApiMark.DotNet.Fixtures"), headings);
+        Assert.Contains(new HeadingOperation(depth + 1, "SampleClass"), headings);
+        Assert.Equal(depth + 2, headings.Max(h => h.Level));
+    }
 }

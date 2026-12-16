@@ -68,3 +68,12 @@ signature line appends `= <value>` when `CppField.Value` is populated (a
 **Field without value omits the equals sign**: Verifies that a field member section's
 signature line contains no `=` when `CppField.Value` is `null`. Tested by
 `CppEmitterSingleFile_Emit_FieldWithoutValue_SignatureContainsNoEquals`.
+
+**Custom title replaces the top heading**: Verifies that `EmitConfig.Title` is written as the
+H1 top heading and that no heading contains the default `API Reference` text. Tested by
+`CppEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading`.
+
+**Omitted title promotes every heading**: Verifies, at depth 1 (lowest boundary) and depth 3,
+that with `EmitConfig.OmitTitle` no title is written, the first heading is the namespace at the
+configured depth, the class is one level below it, and the member two levels below it. Tested
+by `CppEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth`.

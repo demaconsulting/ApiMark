@@ -29,7 +29,8 @@ and give the resulting Markdown to an AI agent or ship it with your package.
 
 - 📄 **Compact Markdown Output** - AI-friendly API reference from source code
 - 🔍 **Gradual Disclosure** - Index → namespace → type → member detail
-- 🗂️ **Multiple Output Formats** - Gradual-disclosure (file-per-type) or single `api.md` via `--format`
+- 🗂️ **Multiple Output Formats** - Gradual-disclosure (file-per-type) or single `api.md` via `--format`, with
+  `--depth`, `--title`, and `--no-title` to embed the single file in a larger document
 - 💡 **Example Code Blocks** - `<example><code>` (C#) and `@code`/`@endcode` (Doxygen) blocks rendered in output
 - 🔷 **C#/.NET Support** - Mono.Cecil + XML documentation comments, inherited-member listings, cross-assembly
   `<inheritdoc/>` and `<see cref>` links
@@ -126,6 +127,11 @@ apimark dotnet --assembly MyProject.dll --xml-doc MyProject.xml --output docs/ap
 
 # Generate a single-file API reference
 apimark dotnet --assembly MyProject.dll --xml-doc MyProject.xml --output docs/api --format single-file
+
+# Embed a single-file reference under an existing level-2 chapter heading: leave out the
+# top heading so that the namespaces start at level 3
+apimark dotnet --assembly MyProject.dll --xml-doc MyProject.xml --output docs/api --format single-file \
+  --no-title --depth 3
 
 # Generate API documentation from C++ public headers (document all headers under include/)
 apimark cpp --includes include/ --output docs/api

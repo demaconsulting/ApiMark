@@ -18,6 +18,8 @@ sections:
               - ApiMarkTool-Cli-Context-ParseApiHeaders
               - ApiMarkTool-Cli-Context-ParseCppNamedOptions
               - ApiMarkTool-Cli-Context-ParseDepthOption
+              - ApiMarkTool-Cli-Context-ParseTitleOption
+              - ApiMarkTool-Cli-Context-ParseNoTitleFlag
               - ApiMarkTool-Cli-Context-ParseResultsOption
               - ApiMarkTool-Cli-Context-OpenLogFileOnRequest
               - ApiMarkTool-Cli-Context-TrackErrorsViaWriteError

@@ -67,11 +67,13 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
     `WriteNamespaceOperatorsPage` as applicable.
 
 - **WriteApiPage**: `private void WriteApiPage(IMarkdownWriterFactory factory,
-  SortedDictionary<string, CppEmitter.NamespaceDeclarations> namespaces)` — writes
-  the library entrypoint `api.md`.
-  - *Parameters*: `IMarkdownWriterFactory factory`, sorted `namespaces` dictionary.
+  SortedDictionary<string, CppEmitter.NamespaceDeclarations> namespaces, string? title)` —
+  writes the library entrypoint `api.md`.
+  - *Parameters*: `IMarkdownWriterFactory factory`, sorted `namespaces` dictionary, and
+    `title` (`EmitConfig.Title`, passed down by `Emit`; `null` means the default).
   - *Preconditions*: `factory` must not be null.
-  - *Algorithm*: creates a writer at `("", "api")`, emits the library title heading,
+  - *Algorithm*: creates a writer at `("", "api")`, emits the H1 title heading (`title`, or
+    `{LibraryName} API Reference` when it is `null`),
     optional description paragraph, the namespace summary table (Namespace, Declarations,
     Description columns), and the file-naming path-convention appendix table. Emits a
     fallback paragraph when `namespaces` is empty.

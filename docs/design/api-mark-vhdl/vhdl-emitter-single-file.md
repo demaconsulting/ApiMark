@@ -19,7 +19,10 @@ file using heading levels offset by `EmitConfig.HeadingDepth`.
 
 **Output file layout** (single `api.md`):
 
-- H{depth} {library name} API Reference.
+- H{depth} {library name} API Reference, or `EmitConfig.Title` when supplied. When
+  `EmitConfig.OmitTitle` is set this heading is not written and `depth` is
+  `HeadingDepth - 1`, so the Entities and Packages headings are at `HeadingDepth` and
+  every other heading moves up one level.
 - H{depth+1} Entities section — written only when at least one entity is present;
   one H{depth+2} per entity, with H{depth+3} Generics (always written; uses
   `NoItemsPlaceholder` when empty), optional H{depth+3} Ports (omitted when the
@@ -49,7 +52,9 @@ file.
      duplicate-heading lint warnings caused by entities and packages sharing names.
   2. Create the output file via `factory.CreateMarkdown("", "api")` — called
      exactly once.
-  3. Write H{depth} library name heading and optional description.
+  3. Compute `depth` (`HeadingDepth`, or `HeadingDepth - 1` with `OmitTitle`); write
+     the H{depth} title heading (`config.Title` or `{LibraryName} API Reference`)
+     unless `OmitTitle` is set, then the optional description.
   4. Write Entities section: H{depth+1} heading, then for each entity delegate to
      `EmitEntitySection`.
   5. Write Packages section: H{depth+1} heading, then for each package delegate to

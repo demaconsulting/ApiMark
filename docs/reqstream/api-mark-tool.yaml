@@ -35,6 +35,21 @@ sections:
           - ApiMark_DotNetGeneration
           - ApiMark_VhdlGeneration
           - ApiMark_CppGeneration
+      - id: ApiMarkTool-ControlSingleFileHeadings
+        title: ApiMarkTool shall let the user replace the text of the top heading in both output formats, or leave the top heading out of single-file output so that the first heading written is at the --depth level.
+        tags: [system]
+        justification: |
+          A document that embeds the generated reference has its own chapter heading. A fixed
+          "{name} API Reference" heading either does not fit that document or repeats its
+          chapter heading, so users need to rename the top heading or leave it out.
+        children:
+          - ApiMarkTool-Program-RejectTitleWithNoTitle
+          - ApiMarkTool-Program-DeriveSingleFileDepthLimit
+          - ApiMarkTool-Program-ForwardHeadingOptions
+        tests:
+          - Program_Main_WithSingleFileAndTitle_WritesTitleHeading
+          - Program_Main_WithSingleFileNoTitleAndDepth4_ExitsZero
+          - Program_Main_WithTitleAndNoTitle_ReturnsNonZeroExitCode
       - id: ApiMarkTool-ReportExpectedErrors
         title: ApiMarkTool shall report an expected failure, such as an invalid argument or a file that cannot be written, as an `Error:` message with exit code 1 instead of crashing.
         tags: [system]

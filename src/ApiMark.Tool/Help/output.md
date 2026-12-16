@@ -37,6 +37,23 @@ examples:
     content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --depth 4'
     exit: 1
     expect: '--depth must be 1-3 for single-file output'
+  - name: title
+    kind: command
+    language: shell
+    description: Use your own text for the top heading.
+    content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --title "Counter reference"'
+  - name: no-title
+    kind: command
+    language: shell
+    description: Leave out the top heading and start at level 2, under a chapter heading of your own.
+    content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --no-title --depth 2'
+  - name: title-and-no-title
+    kind: command
+    language: shell
+    description: A new title and no title at once is an error. Exits 1.
+    content: '{{tool}} vhdl --source counter.vhd --output api --title Counters --no-title'
+    exit: 1
+    expect: 'Error: --title and --no-title cannot be used together.'
 ---
 The tool writes Markdown pages into the --output folder and creates the
 folder when it does not exist. The default format, gradual, writes a tree
@@ -77,6 +94,16 @@ not a limit on how deep the headings go, and no content is left out.
 Single-file output uses three more levels below the first heading, so it
 allows a depth of 1 to 3 only (example: [[#depth-too-deep]]). Gradual pages
 always start at level 1.
+
+The top heading is `NAME API Reference`, where NAME is the library or
+assembly name. --title TEXT replaces its text in both formats, on the
+index page of gradual output too (example: [[#title]]). --no-title leaves
+the top heading out of a single file and moves every other heading up one
+level, so the first heading, such as a namespace, is at the --depth level
+(example: [[#no-title]]); a depth of 1 to 4 is then allowed. Use it to put
+the reference under a chapter heading of your own. Gradual output ignores
+--no-title. --title and --no-title cannot be used together (example:
+[[#title-and-no-title]]).
 
 ## Names
 

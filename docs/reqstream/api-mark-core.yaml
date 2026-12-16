@@ -186,6 +186,8 @@ sections:
           - ApiMarkCore-EmitConfig-DefineFormat
           - ApiMarkCore-EmitConfig-DefineHeadingDepth
           - ApiMarkCore-EmitConfig-ValidateHeadingDepthRange
+          - ApiMarkCore-EmitConfig-DefineTitle
+          - ApiMarkCore-EmitConfig-DefineOmitTitle
         tests:
           - EmitConfig_DefaultFormat_IsGradualDisclosure
           - EmitConfig_DefaultHeadingDepth_IsOne

@@ -12,7 +12,10 @@ enums, and type aliases — into a single `api.md` file. All content is organize
 using heading levels offset by `EmitConfig.HeadingDepth`: H{depth} for the library
 title, H{depth+1} for each namespace, H{depth+2} for each type, free function, enum,
 or type alias, and H{depth+3} for individual members and class-scoped type aliases.
-Type links are omitted in single-file mode to prevent anchor collisions when all
+The library title text is `EmitConfig.Title` when one is supplied. When
+`EmitConfig.OmitTitle` is set, the title is left out and the base level is
+`HeadingDepth - 1`, so every other heading moves up one level and the namespace
+headings are at `HeadingDepth`. Type links are omitted in single-file mode to prevent anchor collisions when all
 members share a single file. The path convention appendix is also omitted because it
 only applies to the multi-file layout.
 
@@ -38,9 +41,11 @@ single `api.md` file.
 - *Parameters*: `IMarkdownWriterFactory factory`, `EmitConfig config`,
   `IContext context`.
 - *Returns*: `void`
-- *Algorithm*: Calls `EmitSingleFile(factory, config)` which creates one writer
-  via `factory.CreateMarkdown("", "api")`, writes the H{depth} library-name heading
-  in the form `{LibraryName} API Reference`, optional description paragraph, and
+- *Algorithm*: Calls `EmitSingleFile(factory, config)` which computes the base level
+  `depth` (`HeadingDepth`, or `HeadingDepth - 1` when `OmitTitle` is set), creates one
+  writer via `factory.CreateMarkdown("", "api")`, writes the H{depth} title heading
+  (`config.Title`, or `{LibraryName} API Reference` when it is `null`) unless
+  `OmitTitle` is set, the optional description paragraph, and
   iterates over namespaces. Within each namespace iteration, writes an H{depth+1}
   namespace heading (`nsDecls.DisplayName`) and an optional namespace summary
   paragraph, then calls `WriteSingleFileClassSection`,

@@ -30,6 +30,12 @@ into that writer at heading levels `HeadingDepth` (assembly title),
 `HeadingDepth+1` (namespace), `HeadingDepth+2` (type), and `HeadingDepth+3`
 (individual members).
 
+- The assembly title text is `EmitConfig.Title` when supplied, otherwise
+  `{AssemblyName} API Reference`. When `EmitConfig.OmitTitle` is set, the title is
+  not written and the base level becomes `HeadingDepth - 1`, so the namespace headings
+  are at `HeadingDepth` and every other heading moves up one level; the description
+  paragraph is still written first.
+
 - The introductory description paragraph is resolved via
   `DotNetEmitter.GetAssemblyDescription`, emitted immediately after the
   assembly-level H{depth} heading: an explicitly-supplied

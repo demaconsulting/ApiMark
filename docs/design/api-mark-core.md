@@ -87,8 +87,11 @@ configuration for the emit stage.
   it from CLI options; language emitters read it inside `IApiEmitter.Emit`.
 - *Contract*: `Format` (`OutputFormat`) — selects between
   `GradualDisclosure` (default) and `SingleFile`; `HeadingDepth` (`int`,
-  default 1) — absolute heading level for the top-level section in single-file
-  output.
+  default 1) — absolute heading level of the first heading in single-file
+  output, which every other heading moves with; `Title` (`string?`, default
+  `null`) — replacement text for the top heading in both formats;
+  `OmitTitle` (`bool`, default `false`) — leaves the single-file top heading
+  out and promotes every other heading by one level.
 
 **IContext (provided)**: Minimal output channel for informational and error messages.
 

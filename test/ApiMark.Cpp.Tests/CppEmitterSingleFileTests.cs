@@ -339,4 +339,48 @@ public class CppEmitterSingleFileTests
         Assert.Contains(signatures, s => s.Code.Contains("ComputedLimit;", StringComparison.Ordinal));
         Assert.DoesNotContain(signatures, s => s.Code.Contains('='));
     }
+
+    /// <summary>Validates that a configured title replaces the default top heading text.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading()
+    {
+        // Arrange: a custom title at the default depth
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, Title = "Probe Reference" };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the first heading is the custom title at H1 and the default text is gone
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.Equal(new HeadingOperation(1, "Probe Reference"), headings[0]);
+        Assert.DoesNotContain(headings, h => h.Text.Contains("API Reference", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that omitting the title leaves out the top heading and puts the namespace
+    ///     heading, and every heading below it, one level higher at the configured depth.
+    /// </summary>
+    /// <param name="depth">The configured heading depth.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void CppEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth(int depth)
+    {
+        // Arrange: omit the title at the given depth
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = depth, OmitTitle = true };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: no title, namespace first at the depth, class one level below, member two below
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.DoesNotContain(headings, h => h.Text.Contains("API Reference", StringComparison.Ordinal));
+        Assert.Equal(new HeadingOperation(depth, "testlib"), headings[0]);
+        Assert.Contains(new HeadingOperation(depth + 1, "Widget"), headings);
+        Assert.Contains(new HeadingOperation(depth + 2, "GetValue()"), headings);
+    }
 }

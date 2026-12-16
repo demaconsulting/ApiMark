@@ -109,11 +109,11 @@ internal sealed class DotNetEmitterGradualDisclosure
 
     /// <summary>Dispatches to <see cref="EmitGradualDisclosure"/>.</summary>
     /// <param name="factory">Factory for creating per-file Markdown writers.</param>
-    /// <param name="config">Output configuration (unused for gradual-disclosure format).</param>
+    /// <param name="config">Output configuration; only <see cref="EmitConfig.Title"/> is used, for the index page heading.</param>
     /// <param name="context">Output channel for informational messages (unused for gradual-disclosure format).</param>
     internal void Emit(IMarkdownWriterFactory factory, EmitConfig config, IContext context)
     {
-        EmitGradualDisclosure(factory);
+        EmitGradualDisclosure(factory, config.Title);
     }
 
     // =========================================================================
@@ -125,12 +125,14 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     one namespace summary per namespace, one type page per visible type, and
     ///     one detail page per visible member.
     /// </summary>
-    private void EmitGradualDisclosure(IMarkdownWriterFactory factory)
+    /// <param name="factory">Factory for creating per-file Markdown writers.</param>
+    /// <param name="title">Index page heading text, or <see langword="null"/> for the default.</param>
+    private void EmitGradualDisclosure(IMarkdownWriterFactory factory, string? title)
     {
-        // Write the top-level assembly index page with the assembly name as title
+        // Write the top-level assembly index page with the assembly name (or the configured title) as title
         using var apiWriter = factory.CreateMarkdown("", "api");
 
-        apiWriter.WriteHeading(1, _model.Assembly.Name.Name + " API Reference");
+        apiWriter.WriteHeading(1, title ?? _model.Assembly.Name.Name + " API Reference");
 
         // Prefer an explicitly-supplied LibraryDescription option over the compiled
         // AssemblyDescriptionAttribute, falling back to the attribute only when the option

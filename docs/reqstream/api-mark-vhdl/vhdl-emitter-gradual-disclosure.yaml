@@ -12,6 +12,7 @@ sections:
             children:
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-EmitSubprogramDetailPage
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-ReservedApiPageName
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-IndexUsesConfiguredTitle
             tests:
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesEntityPage
@@ -47,3 +48,10 @@ sections:
               - VhdlNames_IllegalAndDeviceNames_AreEscaped
               - VhdlNames_SameModel_IsDeterministic
               - VhdlFileNaming_Fixtures_AllPagesUniqueLegalAndLinked
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-IndexUsesConfiguredTitle
+            title: VhdlEmitterGradualDisclosure shall use the configured title text, when one is given, for the api.md index page heading instead of "{LibraryName} API Reference".
+            justification: |
+              The same title option names the reference in both output formats, so a project
+              that renames the reference sees the same name whichever format it publishes.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle

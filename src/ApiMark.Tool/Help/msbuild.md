@@ -51,6 +51,9 @@ Set them in a `PropertyGroup` of the project (snippet: [[#properties]]):
 
 - ApiMarkOutputDir: The folder; default api beside the project.
 - ApiMarkFormat: gradual (default) or single-file.
+- ApiMarkTitle: Text of the top heading, as --title.
+- ApiMarkNoTitle: true leaves out the top heading of a single file, as
+  --no-title.
 - ApiMarkVisibility, ApiMarkIncludeObsolete, ApiMarkLibraryName, and
   ApiMarkLibraryDescription: As the matching options.
 - ApiMarkEnforceDocs and ApiMarkEnforceDocsSeverity: As the matching

@@ -25,6 +25,9 @@ verification. Property-default compliance is enforced by the test assertions.
 - Setting `HeadingDepth` to a value greater than 6 throws `ArgumentOutOfRangeException`.
 - Setting `HeadingDepth` to a valid non-default value within 1–6 (e.g., `2` or `4`) is
   accepted and reflected by the property.
+- `EmitConfig.Title` defaults to `null`, stores a non-blank value as given, and rejects an
+  empty or white-space value with `ArgumentException`.
+- `EmitConfig.OmitTitle` defaults to `false` and can be set to `true`.
 
 ### Test Scenarios
 
@@ -63,3 +66,21 @@ the widened 1–6 valid range. This scenario is tested by
 `new EmitConfig { HeadingDepth = 2 }` succeeds and `HeadingDepth` reflects the
 supplied value, confirming the full selectable range. This scenario is tested by
 `EmitConfig_HeadingDepth_ValidNonDefault_SetsCorrectly`.
+
+**Title defaults to null**: Verifies that `new EmitConfig().Title` is `null`, so the
+emitters keep the default top heading text. This scenario is tested by
+`EmitConfig_DefaultTitle_IsNull`.
+
+**Title stores a non-blank value**: Verifies that `new EmitConfig { Title = "Probe Reference" }`
+reflects the supplied text. This scenario is tested by `EmitConfig_Title_ValidText_SetsCorrectly`.
+
+**Blank Title throws ArgumentException**: Verifies that an empty and a white-space-only
+title are both rejected at init time (boundary values of the non-blank invariant). This
+scenario is tested by `EmitConfig_Title_Blank_ThrowsArgumentException`.
+
+**OmitTitle defaults to false**: Verifies that `new EmitConfig().OmitTitle` is `false`, so
+the top heading is written by default. This scenario is tested by
+`EmitConfig_DefaultOmitTitle_IsFalse`.
+
+**OmitTitle can be set**: Verifies that `new EmitConfig { OmitTitle = true }` reflects the
+supplied value. This scenario is tested by `EmitConfig_OmitTitle_SetTrue_IsTrue`.

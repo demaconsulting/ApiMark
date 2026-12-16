@@ -690,4 +690,20 @@ public partial class CppEmitterGradualDisclosureTests
 
         Assert.True(checkedLinks > 10);
     }
+
+    /// <summary>Validates that a configured title replaces the default index page heading text.</summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle()
+    {
+        // Arrange: a custom title
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildRichData();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig { Title = "Probe Reference" }, new InMemoryContext());
+
+        // Assert: the index page heading is the custom title at H1
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.Equal(new HeadingOperation(1, "Probe Reference"), headings[0]);
+    }
 }

@@ -53,6 +53,14 @@ output directory. No external service, privileged configuration, or network acce
   because member headings in single-file output are at `depth+3` and depth 4 would produce H7.
 - `--format gradual --depth 4` is accepted and returns exit code zero (the single-file depth
   constraint does not apply to the gradual-disclosure format).
+- `--title` together with `--no-title` returns exit code 1 with
+  `Error: --title and --no-title cannot be used together.` in both formats, and nothing is
+  generated.
+- `--format single-file --title TEXT` writes `TEXT` as the top heading.
+- `--format single-file --no-title --depth 4` is accepted and the first heading is H4;
+  `--depth 5` with `--no-title` is rejected with `--depth must be 1-4 for single-file output`.
+- `--no-title` leaves the gradual-disclosure index heading unchanged.
+- The usage information lists `--title TEXT` and `--no-title`.
 - `apimark dotnet --enforce-docs <tier>` with `--enforce-docs-severity Warning` (the default)
   reports undocumented API items to the console but still returns exit code zero.
 - `apimark dotnet --enforce-docs <tier> --enforce-docs-severity Error` returns a non-zero
@@ -178,6 +186,33 @@ scenario is tested by `Program_Main_WithSingleFileFormatAndDepth4_ReturnsNonZero
 `--format gradual --depth 4` with a valid dotnet subcommand exits with code zero, confirming
 that the single-file depth constraint is not applied to the gradual-disclosure format. This
 scenario is tested by `Program_Main_WithGradualFormatAndDepth4_ExitsZero`.
+
+**Title with no-title is rejected**: Verifies, for single-file and gradual output, that
+`--title Reference --no-title` exits with code 1, prints
+`Error: --title and --no-title cannot be used together.`, and writes no `api.md`. This scenario
+is tested by `Program_Main_WithTitleAndNoTitle_ReturnsNonZeroExitCode`.
+
+**Title replaces the single-file top heading**: Verifies end to end that
+`--format single-file --title "Fixture Reference"` writes an `api.md` that starts with
+`# Fixture Reference` and contains no `API Reference` text. This scenario is tested by
+`Program_Main_WithSingleFileAndTitle_WritesTitleHeading`.
+
+**No-title raises the single-file depth limit by one**: Verifies that
+`--format single-file --no-title --depth 4` exits with code 0, writes no error, writes no title,
+and starts the output with an H4 heading (the new upper boundary). This scenario is tested by
+`Program_Main_WithSingleFileNoTitleAndDepth4_ExitsZero`.
+
+**No-title depth above the limit is rejected**: Verifies that
+`--format single-file --no-title --depth 5` exits with code 1 and reports
+`--depth must be 1-4 for single-file output`. This scenario is tested by
+`Program_Main_WithSingleFileNoTitleAndDepth5_ReturnsNonZeroExitCode`.
+
+**No-title leaves gradual output unchanged**: Verifies that `--format gradual --no-title`
+exits with code 0 and the `api.md` index page still starts with its default heading. This
+scenario is tested by `Program_Main_WithGradualAndNoTitle_KeepsIndexHeading`.
+
+**Help lists the heading options**: Verifies that the `--help` output lists `--title TEXT` and
+`--no-title`. This scenario is tested by `Program_Main_WithHelpFlag_ListsHeadingOptions`.
 
 **Enforce-docs with Warning severity reports violations but exits zero**: Verifies that
 `apimark dotnet --enforce-docs <tier>` with the default `Warning` severity prints the

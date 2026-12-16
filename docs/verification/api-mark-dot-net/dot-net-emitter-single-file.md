@@ -251,3 +251,13 @@ references render as code spans. Tested by `DotNetEmitterSingleFile_Emit_Overloa
 
 **Inheritance docs test class**: `DotNetEmitterInheritanceDocsTests` verifies the single-file output for
 inherited-member listings per declaring type and record primary-constructor summaries.
+
+**Custom title replaces the top heading**: Verifies that `EmitConfig.Title` is written as the
+H1 top heading and that no heading contains the default `API Reference` text. Tested by
+`DotNetEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading`.
+
+**Omitted title promotes every heading**: Verifies, at depth 1 (lowest boundary) and depth 3,
+that with `EmitConfig.OmitTitle` no title is written, the first heading is at the configured
+depth, the fixture namespace is at that depth, `SampleClass` is one level below it, and no
+heading is more than two levels below it. Tested by
+`DotNetEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth`.

@@ -95,15 +95,21 @@ internal sealed class DotNetEmitterSingleFile
     ///     introductory description paragraph resolved via
     ///     <see cref="DotNetEmitter.GetAssemblyDescription"/>, which prefers an explicitly-supplied
     ///     <see cref="DotNetGeneratorOptions.LibraryDescription"/> option over the compiled
-    ///     <see cref="System.Reflection.AssemblyDescriptionAttribute"/>.
+    ///     <see cref="System.Reflection.AssemblyDescriptionAttribute"/>. The title text is
+    ///     <see cref="EmitConfig.Title"/> when supplied; with <see cref="EmitConfig.OmitTitle"/>
+    ///     the title is left out and every other heading moves up one level, so the namespace
+    ///     headings are at the configured depth.
     /// </remarks>
     private void EmitSingleFile(IMarkdownWriterFactory factory, EmitConfig config)
     {
-        var depth = config.HeadingDepth;
+        var depth = config.OmitTitle ? config.HeadingDepth - 1 : config.HeadingDepth;
 
         // All output goes into a single api.md writer — no per-namespace or per-type files
         using var writer = factory.CreateMarkdown("", "api");
-        writer.WriteHeading(depth, _model.Assembly.Name.Name + " API Reference");
+        if (!config.OmitTitle)
+        {
+            writer.WriteHeading(depth, config.Title ?? _model.Assembly.Name.Name + " API Reference");
+        }
 
         // Prefer an explicitly-supplied LibraryDescription option over the compiled
         // AssemblyDescriptionAttribute, falling back to the attribute only when the option

@@ -85,12 +85,18 @@ the generator, and calls `Parse` then `Emit`.
   `XmlDoc` for dotnet, `Includes` for cpp, and at least one non-exclusion `--source` pattern
   (i.e. a pattern not prefixed with `!`) for vhdl; calls `context.WriteError` and `PrintHelp`
   if any are missing.
+- Rejects `--title` combined with `--no-title` (in either format) with
+  `context.WriteError("Error: --title and --no-title cannot be used together.")` and exits
+  without constructing the generator. Silently preferring one would hide a contradictory
+  configuration, for example from MSBuild properties merged from several files.
 - Enforces the single-file format depth constraint: if `Format` is `SingleFile` and
-  `HeadingDepth` is greater than 3, calls `context.WriteError` with a diagnostic naming
-  `--depth` and exits without constructing the generator. This check is placed here rather
-  than in `Context` because it is a cross-argument constraint (requiring knowledge of both
-  `--format` and `--depth`) that can only be evaluated after the full argument list is parsed.
-  The single-file emitters render member headings at `depth+3`; a depth above 3 would
+  `HeadingDepth` is greater than `GetMaxSingleFileDepth(context)`, calls
+  `context.WriteError` with the diagnostic `--depth must be 1-{max} for single-file output
+  (member headings would exceed H6 at depth {N}).` and exits without constructing the
+  generator. This check is placed here rather than in `Context` because it is a
+  cross-argument constraint (requiring knowledge of `--format`, `--depth`, and the heading
+  options) that can only be evaluated after the full argument list is parsed. The
+  single-file emitters render member headings at `depth+3`; a depth above the limit would
   produce H7+ headings unsupported by CommonMark.
 - Documentation-coverage enforcement dispatches polymorphically across all three
   languages: when `--enforce-docs` is set, `RunToolLogic` calls
@@ -107,8 +113,16 @@ the generator, and calls `Parse` then `Emit`.
   strictly between `Parse` and `Emit`.
 - Calls `CreateGenerator(context)`, then `generator.Parse(context)` to get an
   `IApiEmitter`, then `emitter.Emit(factory, emitConfig, context)` where
-  `emitConfig` is constructed from `context.Format` and `context.HeadingDepth`.
+  `emitConfig` is constructed from `context.Format`, `context.HeadingDepth`,
+  `context.Title`, and `context.NoTitle` (as `OmitTitle`).
   All exceptions are caught and routed to `context.WriteError`.
+
+**Program.GetMaxSingleFileDepth** (private static): Returns the largest `--depth` value
+that keeps every single-file heading at H6 or above: 3 (three levels below the first
+heading: namespace, type, member), plus 1 when `NoTitle` is set because the top heading
+level is removed. Deriving the limit from the deepest heading actually written lets an
+option that removes a level raise the limit, while the default message stays
+`--depth must be 1-3 for single-file output`.
 
 **Program.ReportDocumentationCoverage** (private static): Writes the
 documentation-coverage scan results to the context output stream, and signals

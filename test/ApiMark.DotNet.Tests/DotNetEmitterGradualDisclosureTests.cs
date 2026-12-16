@@ -1225,4 +1225,20 @@ public class DotNetEmitterGradualDisclosureTests
         var signature = factory.Writers[$"ApiMark.DotNet.Fixtures/AccessorShapes/{memberName}"].Operations.OfType<SignatureOperation>().First().Code;
         Assert.Equal(expected, signature);
     }
+
+    /// <summary>Validates that a configured title replaces the default index page heading text.</summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle()
+    {
+        // Arrange: a custom title
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig { Title = "Fixture Reference" }, new InMemoryContext());
+
+        // Assert: the index page heading is the custom title at H1
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.Equal(new HeadingOperation(1, "Fixture Reference"), headings[0]);
+    }
 }

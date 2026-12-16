@@ -11,7 +11,7 @@ EmitConfig and OutputFormat together define the shared output-configuration
 contract for the second stage of the generation pipeline. OutputFormat is a
 simple two-value enum that discriminates between the supported file-layout
 strategies; EmitConfig is a read-only value object that carries OutputFormat
-and the heading-depth setting. EmitConfig is constructed by the CLI or
+the heading settings (depth, title text, and whether the title is omitted). EmitConfig is constructed by the CLI or
 build-tool caller and passed to `IApiEmitter.Emit` so that the output format
 and heading depth can be chosen at emit time without coupling them to
 language-specific generator options.
@@ -37,7 +37,22 @@ further restricting the value before constructing `EmitConfig` (for example,
 single-file emitters render member headings at `HeadingDepth + 3`; callers must
 restrict the supplied value to 1–3 to keep member headings within H1–H6).
 Values outside 1–6 throw `ArgumentOutOfRangeException`. Ignored by `GradualDisclosure`
-emitters.
+emitters. The value is the level of the first heading; every other heading moves with it,
+so it is not a limit on how deep the output goes.
+
+**EmitConfig.Title**: `string?` — the text of the top heading, replacing the default
+`{library name} API Reference` text in both formats (the top heading of single-file output
+and the heading of the gradual-disclosure index page). Default: `null`, which keeps the
+default text. Invariant: never empty or white space; the `init` accessor throws
+`ArgumentException` for such text, because a heading needs visible text and leaving the
+heading out is the separate `OmitTitle` choice.
+
+**EmitConfig.OmitTitle**: `bool` — when `true`, single-file emitters leave out the top
+heading and promote every heading below it by one level, so the first heading they write
+is at `HeadingDepth`. Default: `false`. Ignored by `GradualDisclosure` emitters, whose
+index page always keeps its heading. `Title` and `OmitTitle` may both be set on the object;
+the rule that the two options cannot be combined belongs to the caller (Program), which
+knows how the user supplied them.
 
 **OutputFormat**: `enum` — discriminates between the two supported output
 strategies.
@@ -58,6 +73,8 @@ to a value less than 1 throws `ArgumentOutOfRangeException` (via
 `ArgumentOutOfRangeException.ThrowIfLessThan`). Setting it greater than 6 throws
 `ArgumentOutOfRangeException` (via `ArgumentOutOfRangeException.ThrowIfGreaterThan`).
 `Format` accepts any `OutputFormat` enum value and performs no range check.
+Setting `Title` to an empty or white-space string throws `ArgumentException`; `null` is
+accepted and means the default text. `OmitTitle` accepts either value.
 
 ### Dependencies
 
@@ -68,7 +85,10 @@ packages.
 ### Callers
 
 - **Program** — constructs an `EmitConfig` from the parsed `Context` (using
-  `Context.Format` and `Context.HeadingDepth`) and passes it to
-  `IApiEmitter.Emit`.
-- **ApiMarkTask** — passes `--format` and `--depth` CLI arguments to the
+  `Context.Format`, `Context.HeadingDepth`, `Context.Title`, and `Context.NoTitle`)
+  and passes it to `IApiEmitter.Emit`.
+- **ApiMarkTask** — passes `--format`, `--title`, and `--no-title` CLI arguments to the
   spawned tool process, which constructs `EmitConfig` inside `Program`.
+- **Single-file and gradual-disclosure emitters** (C++, .NET, VHDL) — read `Title` for
+  the top or index heading; the single-file emitters also read `HeadingDepth` and
+  `OmitTitle`.

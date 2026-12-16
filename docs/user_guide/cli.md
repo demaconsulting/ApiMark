@@ -17,6 +17,8 @@ Usage: apimark [OPTIONS] [LANGUAGE [LANGUAGE-OPTIONS]]
 | `--validate` | Run self-validation tests |
 | `--results <file>` | Write validation results to file (`.trx` or `.xml`); a missing folder is created |
 | `--depth <#>` | Level of the first heading, `1`–`6` (default: `1`); all other headings move with it (see below) |
+| `--title <text>` | Text of the top heading in both formats (default: `<library-name> API Reference`); not empty |
+| `--no-title` | Leave out the top heading of single-file output and move the other headings up one level |
 | `--log <file>` | Write all output to log file; a missing folder is created |
 
 The `--depth` value sets the level of the **first** heading of single-file output and of the self-validation
@@ -25,7 +27,8 @@ into `####`, and so on. It is not a limit on how deep the output goes, and no co
 pages always start at level 1. The value may be `1` to `6`, except that it is restricted to `1`–`3` when
 `--format single-file` is used (single-file output nests three more heading levels below the first, and Markdown has
 no heading deeper than level 6). A larger value with `single-file` exits with code `1` and the message
-`--depth must be 1-3 for single-file output`.
+`--depth must be 1-3 for single-file output`. With `--no-title` one more level is allowed (`1`–`4`), because the top
+heading level is removed; see *Single-File Headings* below.
 
 An option that takes a value never takes another option of the tool as its value:
 `--log --silent` is an error, not a log file named `--silent`. Any other value, even one
@@ -37,6 +40,33 @@ place of a value) and a log file that cannot be opened are found before `--silen
 such as a missing required option, a generation failure, or a results file that cannot be
 written, follows `--silent` and `--log`: `--silent` hides it from the console, `--log`
 writes it to the log file, and the exit code is still `1`.
+
+### Single-File Headings
+
+Single-file output (`--format single-file`) uses these heading levels, where `d` is the `--depth` value:
+
+| Level | Content |
+| --- | --- |
+| `d` | Top heading: `<library-name> API Reference`, or the `--title` text |
+| `d+1` | Namespace (.NET and C++), or the `Entities` / `Packages` group (VHDL) |
+| `d+2` | Type, free function, enum, or type alias (.NET and C++), or entity / package (VHDL) |
+| `d+3` | Member of a type, or a section of an entity or package (VHDL) |
+
+`--title <text>` replaces the text of the top heading. It applies to both formats: in gradual-disclosure output it
+is the heading of the `api.md` index page. An empty or white-space value is an error that points to `--no-title`.
+
+`--no-title` leaves the top heading out of single-file output and moves every other heading up one level, so the
+first heading written (a namespace, or the VHDL `Entities` group) is at level `d`. Use it to place the reference under
+a chapter heading of your own; the library description paragraph is still written first. Gradual-disclosure output
+ignores `--no-title`: its index page always keeps its heading.
+
+`--title` and `--no-title` cannot be used together: the run exits with code `1` and the message
+`Error: --title and --no-title cannot be used together.`
+
+```bash
+# Embed the reference under an existing "## API" chapter: namespaces become ###
+apimark --format single-file --no-title --depth 3 dotnet --assembly MyLib.dll --xml-doc MyLib.xml --output api
+```
 
 ## Built-in Help
 

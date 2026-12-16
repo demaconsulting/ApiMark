@@ -435,6 +435,10 @@ Single-file output is best suited for contexts where a complete, linear referenc
 preferred over a navigable multi-file tree, such as attaching documentation to a chat
 context window.
 
+The levels above are for the default `--depth 1`. `--depth` moves every heading, `--title`
+replaces the text of the top heading, and `--no-title` leaves the top heading out and moves
+every other heading up one level; see *Single-File Headings* in the *CLI Reference*.
+
 ## MSBuild Integration
 
 Add the `DemaConsulting.ApiMark.MSBuild` NuGet package to your `.csproj`:

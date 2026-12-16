@@ -177,6 +177,17 @@ controls the output format forwarded to the tool. Accepted values: `gradual`
 document). Defaults to empty — the tool uses its own default of `gradual` when
 not set.
 
+**ApiMarkTask.ApiMarkTitle**: `string?` — MSBuild property `$(ApiMarkTitle)`;
+forwarded as `--title` (with a literal leading `@` escaped as `@@`) when non-empty,
+replacing the default `{name} API Reference` top heading in both formats. Omitted when
+empty.
+
+**ApiMarkTask.ApiMarkNoTitle**: `bool` — MSBuild property `$(ApiMarkNoTitle)`; when
+true, the valueless `--no-title` flag is passed, which leaves out the top heading of
+single-file output. Defaults to `false`. The tool itself rejects `ApiMarkTitle` and
+`ApiMarkNoTitle` set together, so the task forwards both unchanged and the build fails
+with the tool's error message.
+
 **ApiMarkTask.ApiMarkOutputs**: `ITaskItem[]` — MSBuild item group
 `@(ApiMarkOutput)`; optional. When non-empty, the task spawns one child process
 per item. Each item's `OutputDir`, `Format`, and `Visibility` metadata override
@@ -319,7 +330,8 @@ whether the child process succeeded or failed.
   failure is caught by the same handler as a process-launch failure and
   reported through the same graceful path.
 
-**ApiMarkTask.PrepareArgumentsForProcess** (private static): Rewrites
+**ApiMarkTask.PrepareArgumentsForProcess** (internal static, so the unit tests can call
+it with a hand-ordered argument list): Rewrites
 consecutive `("--reference-paths", path)` pairs in the full logical argument
 list into a single `@<file>` response-file argument, to avoid operating-system
 command-line length limits for large, MSBuild-harvested `ApiMarkReferencePaths`
@@ -334,7 +346,8 @@ lists.
   is copied through unchanged. Each subsequent token is classified as either
   the `--reference-paths` flag (its following token is its path value, both
   extracted into the response file), a known zero-arity flag from
-  `ZeroArgFlags`, or any other flag immediately followed by its value token
+  `ZeroArgFlags` (`--include-obsolete` and `--no-title`; every valueless flag the
+  task emits must be listed there), or any other flag immediately followed by its value token
   (both copied through unchanged as a pair) — so a caller-supplied value that
   happens to equal `--reference-paths` verbatim (for example an unusual
   `ApiMarkLibraryDescription`) is correctly treated as a value and never

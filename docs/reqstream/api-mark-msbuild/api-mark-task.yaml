@@ -149,6 +149,24 @@ sections:
               Build authors need to opt in to including deprecated API surface in generated
               documentation without modifying the NuGet package reference or the build pipeline.
             tests: [ApiMarkTask_IncludeObsolete_True_ForwardsIncludeObsoleteFlag]
+          - id: ApiMarkMsbuild-ApiMarkTask-ForwardTitle
+            title: ApiMarkTask shall forward a non-empty ApiMarkTitle property to the tool as the --title argument for .NET and C++ builds.
+            justification: |
+              Projects that embed the generated reference in their own documentation need to
+              name its top heading from the build, as the tool's --title option does.
+            tests:
+              - ApiMarkTask_Title_Set_ForwardsTitleOption
+              - ApiMarkTargets_PassesHeadingPropertiesToTask
+          - id: ApiMarkMsbuild-ApiMarkTask-ForwardNoTitleFlag
+            title: ApiMarkTask shall forward the ApiMarkNoTitle property to the tool as the --no-title flag when true, without taking any other argument as its value.
+            justification: |
+              Projects that place the single-file reference under a chapter heading of their
+              own need to leave out the top heading from the build. A valueless flag that
+              took the next argument as its value would corrupt the command line.
+            tests:
+              - ApiMarkTask_NoTitle_True_ForwardsNoTitleFlag
+              - ApiMarkTargets_PassesHeadingPropertiesToTask
+              - ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardCppLibraryName
             title: ApiMarkTask shall forward the ApiMarkLibraryName property to the tool as the --library-name argument for C++ builds.
             justification: |

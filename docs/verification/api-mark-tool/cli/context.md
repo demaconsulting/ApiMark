@@ -310,3 +310,14 @@ case-insensitive resolution belong to `Program` (see its verification document).
 **Defaults**: `Context_Create_WithNoArguments_HasDefaultValues` additionally asserts
 `Visibility` is `null` (deferring to the per-language default applied by `Program`) and
 `ExternalLinks` is empty.
+
+**Title option**: `Context_Create_WithTitleOption_SetsTitle` — `--title "Probe Reference"` sets
+`Title`; without the option `Title` is `null`. `Context_Create_WithBlankTitle_ThrowsArgumentException`
+— an empty and a white-space value (boundary values) throw `ArgumentException` with the message
+`--title requires a non-empty title; use --no-title to omit the heading`.
+`Context_Create_WithTitleMissingValue_ThrowsArgumentException` — `--title` as the last argument
+reports `--title requires a title argument`.
+
+**No-title flag**: `Context_Create_WithNoTitleFlag_SetsNoTitle` — `--no-title` sets `NoTitle`;
+it is `false` by default. `Context_Create_LogFollowedByNoTitle_ThrowsMissingValueError` —
+`--log --no-title` reports a missing log file name, proving `--no-title` is a known option.

@@ -23,6 +23,8 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-EmitsMemberSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsTypeAliasSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsClassScopedTypeAliasSection
+              - ApiMarkCpp-CppEmitterSingleFile-UseConfiguredTitle
+              - ApiMarkCpp-CppEmitterSingleFile-OmitTitlePromotesHeadings
             tests: [CppEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter]
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
@@ -99,3 +101,18 @@ sections:
               using declarations such as size_type.
             tests:
               - CppEmitterSingleFile_Emit_ClassScopedTypeAlias_ContainsAliasSubEntry
+          - id: ApiMarkCpp-CppEmitterSingleFile-UseConfiguredTitle
+            title: CppEmitterSingleFile shall use the configured title text, when one is given, for the top heading instead of "{LibraryName} API Reference".
+            justification: |
+              A document that embeds the reference names its own sections; a fixed
+              "API Reference" heading would not fit it.
+            tests:
+              - CppEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading
+          - id: ApiMarkCpp-CppEmitterSingleFile-OmitTitlePromotesHeadings
+            title: CppEmitterSingleFile shall, when the title is omitted, leave out the top heading and write the namespace headings at the configured heading depth, with every heading below them one level higher.
+            justification: |
+              A document that already has a chapter heading for the reference would otherwise
+              show two headings in a row. Promoting every heading keeps the hierarchy intact
+              and lets the configured depth set the level of the first heading written.
+            tests:
+              - CppEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth

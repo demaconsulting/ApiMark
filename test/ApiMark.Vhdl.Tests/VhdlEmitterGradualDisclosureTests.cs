@@ -619,4 +619,20 @@ public partial class VhdlEmitterGradualDisclosureTests
         var paragraphs = pkgWriter.Operations.OfType<ParagraphOperation>().ToList();
         Assert.Contains(paragraphs, p => p.Text.Contains("my_pkg/my_func.md", StringComparison.Ordinal));
     }
+
+    /// <summary>Validates that a configured title replaces the default index page heading text.</summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle()
+    {
+        // Arrange: a custom title
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildMinimalData();
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig { Title = "Counter Reference" }, new InMemoryContext());
+
+        // Assert: the index page heading is the custom title at H1
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.Equal(new HeadingOperation(1, "Counter Reference"), headings[0]);
+    }
 }

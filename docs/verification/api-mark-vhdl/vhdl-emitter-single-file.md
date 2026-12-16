@@ -106,3 +106,12 @@ This scenario is tested by
 an explicit direction has the direction keyword prepended to the type name in the Type cell.
 This scenario is tested by
 `VhdlEmitterSingleFile_Emit_SubprogramWithDirectedParameter_TypeCellPrefixedWithDirection`.
+
+**Custom title replaces the top heading**: Verifies that `EmitConfig.Title` is written as the
+H1 top heading and that no heading contains the default `API Reference` text. This scenario is
+tested by `VhdlEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading`.
+
+**Omitted title promotes every heading**: Verifies, at depth 1 (lowest boundary) and depth 3,
+that with `EmitConfig.OmitTitle` no title is written, the `Entities` heading is first at the
+configured depth, the entity is one level below it, and its `Generics` section two levels below
+it. This scenario is tested by `VhdlEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsGroupAtDepth`.

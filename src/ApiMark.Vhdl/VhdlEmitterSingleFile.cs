@@ -20,14 +20,18 @@ internal sealed class VhdlEmitterSingleFile
 
     /// <summary>Emits all VHDL documentation into a single api.md file.</summary>
     /// <param name="factory">Factory for creating Markdown writers.</param>
-    /// <param name="config">Emit configuration (format and heading depth).</param>
+    /// <param name="config">
+    ///     Emit configuration: heading depth, title text, and whether the title is omitted. With
+    ///     <see cref="EmitConfig.OmitTitle"/> the title is left out and every other heading moves up
+    ///     one level, so the Entities and Packages headings are at the configured depth.
+    /// </param>
     /// <param name="context">Accepted for interface-signature consistency; not consumed by this implementation.</param>
     internal void Emit(IMarkdownWriterFactory factory, EmitConfig config, IContext context)
     {
         // Suppress unused parameter warning
         _ = context;
 
-        var depth = config.HeadingDepth;
+        var depth = config.OmitTitle ? config.HeadingDepth - 1 : config.HeadingDepth;
 
         var allEntities = _fileModels
             .SelectMany(f => f.Entities.Select(e => (Entity: e, FileName: Path.GetFileName(f.FilePath))))
@@ -46,7 +50,10 @@ internal sealed class VhdlEmitterSingleFile
         // "Parameters", and "Signature" under each entity and subprogram respectively.
         writer.WriteParagraph("<!-- markdownlint-disable MD024 -->");
 
-        writer.WriteHeading(depth, $"{_emitter.Options.LibraryName} API Reference");
+        if (!config.OmitTitle)
+        {
+            writer.WriteHeading(depth, config.Title ?? $"{_emitter.Options.LibraryName} API Reference");
+        }
 
         if (!string.IsNullOrWhiteSpace(_emitter.Options.Description))
         {

@@ -187,15 +187,27 @@ internal static class Program
             return;
         }
 
+        // Reject a contradictory heading configuration: --title replaces the top heading and
+        // --no-title removes it, so silently preferring one would hide a configuration error
+        // (for example from MSBuild properties merged from several files). This applies to both
+        // formats, because --title also sets the gradual-disclosure index heading.
+        if (context.Title is not null && context.NoTitle)
+        {
+            context.WriteError("Error: --title and --no-title cannot be used together.");
+            return;
+        }
+
         // Enforce the single-file format depth constraint: the single-file emitter writes member
         // headings at depth+3 (assembly at depth, namespace at depth+1, type at depth+2, member
         // at depth+3), so depth > 3 would produce H7+ headings which CommonMark does not support.
+        // Each option that removes a heading level from the deepest heading raises the limit.
         // This check lives here (not in Context) because it is a format-specific, cross-argument
-        // constraint discoverable only after both --format and --depth are known.
-        if (context.Format == OutputFormat.SingleFile && context.HeadingDepth > 3)
+        // constraint discoverable only after --format, --depth, and the heading options are known.
+        var maxSingleFileDepth = GetMaxSingleFileDepth(context);
+        if (context.Format == OutputFormat.SingleFile && context.HeadingDepth > maxSingleFileDepth)
         {
             context.WriteError(
-                $"--depth must be 1-3 for single-file output " +
+                $"--depth must be 1-{maxSingleFileDepth} for single-file output " +
                 $"(member headings would exceed H6 at depth {context.HeadingDepth}).");
             return;
         }
@@ -230,6 +242,8 @@ internal static class Program
             {
                 Format = context.Format,
                 HeadingDepth = context.HeadingDepth,
+                Title = context.Title,
+                OmitTitle = context.NoTitle,
             };
             emitter.Emit(factory, emitConfig, context);
         }
@@ -239,6 +253,26 @@ internal static class Program
         {
             context.WriteError($"Error: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    ///     Returns the largest <c>--depth</c> value that keeps every single-file heading at H6 or above.
+    /// </summary>
+    /// <param name="context">The parsed options; only the heading options are read.</param>
+    /// <returns>
+    ///     3 by default, because single-file output nests three levels below the first heading;
+    ///     one more with <c>--no-title</c>, which removes the top heading level.
+    /// </returns>
+    /// <remarks>
+    ///     The limit follows the deepest heading actually written rather than a fixed number, so an
+    ///     option that removes a heading level lets the caller start that much deeper. Stateless
+    ///     and thread-safe.
+    /// </remarks>
+    private static int GetMaxSingleFileDepth(Context context)
+    {
+        // Three levels below the first heading: namespace, type, member
+        const int DefaultMaxSingleFileDepth = 3;
+        return DefaultMaxSingleFileDepth + (context.NoTitle ? 1 : 0);
     }
 
     /// <summary>
@@ -573,7 +607,12 @@ internal static class Program
         context.WriteLine("  --depth N                  Level of the first heading, 1 to 6 (default: 1);");
         context.WriteLine("                             all other headings move with it, so it is not");
         context.WriteLine("                             a limit on how deep the output goes;");
-        context.WriteLine("                             1 to 3 with --format single-file");
+        context.WriteLine("                             1 to 3 with --format single-file, one more");
+        context.WriteLine("                             with --no-title");
+        context.WriteLine("  --title TEXT               Text of the top heading (default: NAME API");
+        context.WriteLine("                             Reference)");
+        context.WriteLine("  --no-title                 Leave out the top heading of a single file and");
+        context.WriteLine("                             move the other headings up one level");
         context.WriteLine("  --visibility VALUE         Public, PublicAndProtected, or All (default per");
         context.WriteLine("                             language)");
         context.WriteLine("  --enforce-docs TIER        Report undocumented items at TIER: Public,");

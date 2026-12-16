@@ -65,7 +65,13 @@ language may come before or after it, in any order (more in [[dotnet]],
 - --format VALUE: gradual (default) or single-file (more in [[output]]).
 - --depth N: Level of the first heading, 1 to 6; default 1. All other
   headings move with it, so it is not a limit on how deep the output goes.
-  With --format single-file only 1 to 3 is allowed (more in [[output]]).
+  With --format single-file only 1 to 3 is allowed, one more with
+  --no-title (more in [[output]]).
+- --title TEXT: Text of the top heading instead of `NAME API Reference`,
+  in both formats. It may not be empty.
+- --no-title: Leave out the top heading of single-file output and move the
+  other headings up one level. Gradual output keeps its heading. It cannot
+  be combined with --title.
 - --visibility VALUE: Public, PublicAndProtected, or All; default per
   language.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).

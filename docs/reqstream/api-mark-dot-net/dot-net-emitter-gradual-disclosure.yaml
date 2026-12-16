@@ -16,6 +16,13 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_ValidModel_ApiIndexContainsAssemblyNameHeading
               - DotNetGenerator_OutputFiles_FollowNamingConvention
               - DotNetGenerator_Generate_ApiMd_ListsAllNamespacesWithTypeCount
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexUsesConfiguredTitle
+            title: DotNetEmitterGradualDisclosure shall use the configured title text, when one is given, for the api.md index page heading instead of "{AssemblyName} API Reference".
+            justification: |
+              The same title option names the reference in both output formats, so a project
+              that renames the reference sees the same name whichever format it publishes.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitAssemblyDescription
             title: DotNetEmitterGradualDisclosure shall emit a paragraph following the assembly-level heading on the api.md index page containing an explicitly-supplied LibraryDescription option when present, falling back to the compiled AssemblyDescriptionAttribute value when LibraryDescription is null, empty, or consists only of whitespace.
             justification: |

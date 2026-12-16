@@ -90,6 +90,8 @@
       ApiMarkVisibility="$(ApiMarkVisibility)"
       ApiMarkIncludeObsolete="$(ApiMarkIncludeObsolete)"
       ApiMarkFormat="$(ApiMarkFormat)"
+      ApiMarkTitle="$(ApiMarkTitle)"
+      ApiMarkNoTitle="$(ApiMarkNoTitle)"
       ApiMarkAssemblyPath="$(ApiMarkAssemblyPath)"
       ApiMarkXmlDocPath="$(ApiMarkXmlDocPath)"
       ApiMarkExclude="$(ApiMarkExclude)"

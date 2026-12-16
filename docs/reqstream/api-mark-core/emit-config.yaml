@@ -40,3 +40,22 @@ sections:
               - EmitConfig_HeadingDepth_BelowMinimum_ThrowsArgumentOutOfRangeException
               - EmitConfig_HeadingDepth_AboveMaximum_ThrowsArgumentOutOfRangeException
               - EmitConfig_HeadingDepth_ValidNonDefault_SetsCorrectly
+          - id: ApiMarkCore-EmitConfig-DefineTitle
+            title: EmitConfig shall make the text of the top heading selectable, keeping the default text when none is given and rejecting empty or white-space text.
+            justification: |
+              Callers embedding the reference in a document of their own need to name the top
+              heading themselves rather than accept "{library name} API Reference". Keeping the
+              default when no text is given preserves existing output, and rejecting blank text
+              keeps every heading visible; leaving the heading out is a separate, explicit choice.
+            tests:
+              - EmitConfig_DefaultTitle_IsNull
+              - EmitConfig_Title_ValidText_SetsCorrectly
+              - EmitConfig_Title_Blank_ThrowsArgumentException
+          - id: ApiMarkCore-EmitConfig-DefineOmitTitle
+            title: EmitConfig shall make leaving out the top heading of single-file output selectable, defaulting to writing it.
+            justification: |
+              A document that already has its own chapter heading would otherwise show two
+              headings in a row. The default keeps the existing single-file output unchanged.
+            tests:
+              - EmitConfig_DefaultOmitTitle_IsFalse
+              - EmitConfig_OmitTitle_SetTrue_IsTrue

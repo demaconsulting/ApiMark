@@ -291,6 +291,26 @@ public class ApiMarkTask : Task
     public string? ApiMarkFormat { get; set; }
 
     /// <summary>
+    ///     Gets or sets the text of the top heading forwarded to the tool.
+    /// </summary>
+    /// <remarks>
+    ///     Maps to <c>$(ApiMarkTitle)</c> and is passed as <c>--title</c>. It replaces the default
+    ///     <c>{library name} API Reference</c> heading in both output formats. Optional — the
+    ///     <c>--title</c> flag is omitted when this property is empty.
+    /// </remarks>
+    public string? ApiMarkTitle { get; set; }
+
+    /// <summary>
+    ///     Gets or sets a value indicating whether the top heading of single-file output is left out.
+    /// </summary>
+    /// <remarks>
+    ///     When <c>true</c>, the <c>--no-title</c> flag is passed to the tool, which leaves out the
+    ///     top heading of single-file output and moves every other heading up one level. Maps to
+    ///     <c>$(ApiMarkNoTitle)</c>. Defaults to <c>false</c>.
+    /// </remarks>
+    public bool ApiMarkNoTitle { get; set; }
+
+    /// <summary>
     ///     Gets or sets an optional list of named output configurations for multi-format generation.
     /// </summary>
     /// <remarks>
@@ -581,9 +601,10 @@ public class ApiMarkTask : Task
         value.Length > 0 && value[0] == '@' ? "@" + value : value;
 
     /// <summary>
-    ///     Appends the common output and visibility arguments to <paramref name="args"/>,
+    ///     Appends the common output, visibility, and heading arguments to <paramref name="args"/>,
     ///     shared by both the .NET and C++ language paths: <c>--output</c>,
-    ///     <c>--visibility</c>, and <c>--include-obsolete</c>.
+    ///     <c>--visibility</c>, <c>--include-obsolete</c>, <c>--format</c>, <c>--title</c>, and
+    ///     <c>--no-title</c>.
     /// </summary>
     /// <param name="args">The argument list being built by <see cref="BuildArguments"/>.</param>
     private void AppendCommonArguments(List<string> args)
@@ -602,6 +623,13 @@ public class ApiMarkTask : Task
 
         // Optional: output format
         AppendOptionalArg(args, "--format", ApiMarkFormat);
+
+        // Optional: top heading text, or no top heading in single-file output
+        AppendOptionalArg(args, "--title", ApiMarkTitle);
+        if (ApiMarkNoTitle)
+        {
+            args.Add("--no-title");
+        }
     }
 
     /// <summary>
@@ -839,7 +867,7 @@ public class ApiMarkTask : Task
     ///     value (for example <see cref="ApiMarkLibraryDescription"/>) that happens to equal
     ///     <c>--reference-paths</c> verbatim must never be mistaken for the flag itself.
     /// </remarks>
-    private static readonly HashSet<string> ZeroArgFlags = ["--include-obsolete"];
+    private static readonly HashSet<string> ZeroArgFlags = ["--include-obsolete", "--no-title"];
 
     /// <summary>
     ///     Rewrites every <c>("--reference-paths", path)</c> option/value pair in
@@ -870,7 +898,7 @@ public class ApiMarkTask : Task
     ///     created (no <c>--reference-paths</c> pairs were present).
     /// </param>
     /// <returns>The argument list to actually pass to <see cref="RunToolProcess"/>.</returns>
-    private static IReadOnlyList<string> PrepareArgumentsForProcess(IReadOnlyList<string> toolArgs, out string? responseFilePath)
+    internal static IReadOnlyList<string> PrepareArgumentsForProcess(IReadOnlyList<string> toolArgs, out string? responseFilePath)
     {
         var responseFileLines = new List<string>();
         var remainingArgs = new List<string>();

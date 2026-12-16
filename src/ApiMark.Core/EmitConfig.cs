@@ -5,8 +5,9 @@ namespace ApiMark.Core;
 /// </summary>
 /// <remarks>
 ///     <see cref="EmitConfig"/> carries only the cross-language output concerns
-///     (<see cref="Format"/> and <see cref="HeadingDepth"/>); language-specific
-///     concerns such as visibility filtering remain on each generator's own options type.
+///     (<see cref="Format"/>, <see cref="HeadingDepth"/>, <see cref="Title"/>, and
+///     <see cref="OmitTitle"/>); language-specific concerns such as visibility filtering
+///     remain on each generator's own options type.
 /// </remarks>
 public sealed class EmitConfig
 {
@@ -18,14 +19,19 @@ public sealed class EmitConfig
     /// <summary>The backing field for <see cref="HeadingDepth"/>.</summary>
     private int _headingDepth = 1;
 
+    /// <summary>The backing field for <see cref="Title"/>.</summary>
+    private string? _title;
+
     /// <summary>
-    ///     Gets or inits the heading depth offset for the top-level heading in
+    ///     Gets or inits the level of the first heading in
     ///     <see cref="OutputFormat.SingleFile"/> output. A value of 1 (the default)
-    ///     produces an H1 top-level heading; a value of 2 produces H2, and so on.
-    ///     Only used when <see cref="Format"/> is <see cref="OutputFormat.SingleFile"/>.
+    ///     produces an H1 first heading; a value of 2 produces H2, and so on. Every other
+    ///     heading moves with it, so the value is not a limit on how deep the output goes.
+    ///     Only used when <see cref="Format"/> is <see cref="OutputFormat.SingleFile"/>;
+    ///     gradual-disclosure pages always start at H1.
     ///     Valid range: 1–6. The caller is responsible for ensuring that the chosen
     ///     depth is compatible with the number of heading levels the emitter will
-    ///     nest below the top-level heading (e.g. single-file emitters that add up
+    ///     nest below the first heading (e.g. single-file emitters that add up
     ///     to three additional levels must restrict the caller-supplied value to 1–3
     ///     to stay within the H1–H6 range supported by CommonMark).
     /// </summary>
@@ -44,4 +50,48 @@ public sealed class EmitConfig
             _headingDepth = value;
         }
     }
+
+    /// <summary>
+    ///     Gets or inits the text of the top heading, replacing the default
+    ///     <c>{library name} API Reference</c> text in both output formats (the top heading
+    ///     of single-file output and the heading of the gradual-disclosure index page).
+    /// </summary>
+    /// <remarks>
+    ///     <see langword="null"/> (the default) keeps the default text, so existing callers
+    ///     produce unchanged output. The text is written as given, so inline Markdown in it
+    ///     is passed through.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when the supplied value is empty or consists only of white space; a heading
+    ///     needs visible text, and <see cref="OmitTitle"/> is the way to leave the heading out.
+    /// </exception>
+    public string? Title
+    {
+        get => _title;
+        init
+        {
+            // Reject blank text: an empty heading is not valid Markdown, and leaving the
+            // heading out is a separate, explicit choice (OmitTitle)
+            if (value is not null && string.IsNullOrWhiteSpace(value))
+            {
+                throw new ArgumentException("Title must not be empty or white space.", nameof(value));
+            }
+
+            _title = value;
+        }
+    }
+
+    /// <summary>
+    ///     Gets or inits a value indicating whether the top heading of
+    ///     <see cref="OutputFormat.SingleFile"/> output is left out. Defaults to
+    ///     <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    ///     When <see langword="true"/>, single-file emitters skip the top heading and promote
+    ///     every heading below it by one level, so the first heading they write (for example
+    ///     a namespace) is at <see cref="HeadingDepth"/>. This lets callers embed the output
+    ///     under a chapter heading of their own. Gradual-disclosure output ignores this
+    ///     value: its index page always keeps its heading.
+    /// </remarks>
+    public bool OmitTitle { get; init; }
 }
