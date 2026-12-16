@@ -54,6 +54,11 @@ examples:
     content: '{{tool}} vhdl --source counter.vhd --output api --title Counters --no-title'
     exit: 1
     expect: 'Error: --title and --no-title cannot be used together.'
+  - name: compact-members
+    kind: command
+    language: shell
+    description: Keep members out of the table of contents; they become bold entries with anchors.
+    content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --compact-members'
 ---
 The tool writes Markdown pages into the --output folder and creates the
 folder when it does not exist. The default format, gradual, writes a tree
@@ -104,6 +109,28 @@ level, so the first heading, such as a namespace, is at the --depth level
 the reference under a chapter heading of your own. Gradual output ignores
 --no-title. --title and --no-title cannot be used together (example:
 [[#title-and-no-title]]).
+
+A single file uses the same levels for every language. With d the --depth
+value:
+
+- d: The top heading.
+- d+1: A namespace (.NET and C++), or Entities and Packages (VHDL).
+- d+2: A type, free function, enum, or alias, or an entity or package.
+- d+3: A member, or a section or subprogram of an entity or package.
+
+A table of contents of every heading lists every member. To keep it to
+namespaces and types, give pandoc `--toc-depth` the value d+2 (d+1 with
+--no-title); pandoc's own default is 3. For a renderer without such a
+limit, --compact-members writes the d+3 level as bold entries, not
+headings (example: [[#compact-members]]). Each entry has an anchor with
+the id its heading would have had, so links to members still work. The
+depth may then be one level deeper: 1 to 4, or 1 to 5 together with
+--no-title. Gradual output ignores --compact-members. A type or
+namespace heading that repeats the name of an earlier member, such as a
+member baz() and then a type Baz, gets the member's id instead of its own
+default id (baz-1); ApiMark writes no links to such headings. The anchors
+are inline HTML, so markdownlint rule MD033 must allow the a element if
+the output is linted.
 
 ## Names
 

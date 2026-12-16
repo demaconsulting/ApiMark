@@ -188,6 +188,11 @@ single-file output. Defaults to `false`. The tool itself rejects `ApiMarkTitle` 
 `ApiMarkNoTitle` set together, so the task forwards both unchanged and the build fails
 with the tool's error message.
 
+**ApiMarkTask.ApiMarkCompactMembers**: `bool` — MSBuild property
+`$(ApiMarkCompactMembers)`; when true, the valueless `--compact-members` flag is passed,
+which writes the members of single-file output as anchored bold entries instead of
+headings. Defaults to `false`.
+
 **ApiMarkTask.ApiMarkOutputs**: `ITaskItem[]` — MSBuild item group
 `@(ApiMarkOutput)`; optional. When non-empty, the task spawns one child process
 per item. Each item's `OutputDir`, `Format`, and `Visibility` metadata override
@@ -346,7 +351,7 @@ lists.
   is copied through unchanged. Each subsequent token is classified as either
   the `--reference-paths` flag (its following token is its path value, both
   extracted into the response file), a known zero-arity flag from
-  `ZeroArgFlags` (`--include-obsolete` and `--no-title`; every valueless flag the
+  `ZeroArgFlags` (`--include-obsolete`, `--no-title`, and `--compact-members`; every valueless flag the
   task emits must be listed there), or any other flag immediately followed by its value token
   (both copied through unchanged as a pair) — so a caller-supplied value that
   happens to equal `--reference-paths` verbatim (for example an unusual

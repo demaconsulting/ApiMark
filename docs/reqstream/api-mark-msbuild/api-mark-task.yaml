@@ -167,6 +167,16 @@ sections:
               - ApiMarkTask_NoTitle_True_ForwardsNoTitleFlag
               - ApiMarkTargets_PassesHeadingPropertiesToTask
               - ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine
+          - id: ApiMarkMsbuild-ApiMarkTask-ForwardCompactMembersFlag
+            title: ApiMarkTask shall forward the ApiMarkCompactMembers property to the tool as the --compact-members flag when true, without taking any other argument as its value.
+            justification: |
+              Projects that publish the single-file reference with a table of contents need to
+              keep members out of it from the build. A valueless flag that took the next argument
+              as its value would corrupt the command line.
+            tests:
+              - ApiMarkTask_CompactMembers_True_ForwardsCompactMembersFlag
+              - ApiMarkTargets_PassesHeadingPropertiesToTask
+              - ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardCppLibraryName
             title: ApiMarkTask shall forward the ApiMarkLibraryName property to the tool as the --library-name argument for C++ builds.
             justification: |

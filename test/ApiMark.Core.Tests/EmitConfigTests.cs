@@ -149,4 +149,26 @@ public sealed class EmitConfigTests
         // Assert: the property must reflect the supplied value
         Assert.True(config.OmitTitle);
     }
+
+    /// <summary>Verifies that <see cref="EmitConfig.CompactMembers"/> defaults to <see langword="false"/>.</summary>
+    [Fact]
+    public void EmitConfig_DefaultCompactMembers_IsFalse()
+    {
+        // Arrange / Act: construct EmitConfig with no explicit CompactMembers
+        var config = new EmitConfig();
+
+        // Assert: members are headings by default
+        Assert.False(config.CompactMembers);
+    }
+
+    /// <summary>Verifies that <see cref="EmitConfig.CompactMembers"/> can be set.</summary>
+    [Fact]
+    public void EmitConfig_CompactMembers_SetTrue_IsTrue()
+    {
+        // Arrange / Act: construct EmitConfig with CompactMembers set
+        var config = new EmitConfig { CompactMembers = true };
+
+        // Assert: the property must reflect the supplied value
+        Assert.True(config.CompactMembers);
+    }
 }

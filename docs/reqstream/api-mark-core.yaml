@@ -156,6 +156,22 @@ sections:
         tests:
           - SymbolNameRegistry_Resolve_CaseTwins_LowestKeyWinsAndOtherGetsSuffix
           - FileNameRules_IsLegalSegment_IllegalName_ReturnsFalse
+      - id: ApiMarkCore-CompactHeadingMarkdownWriter-ProvideCompactMemberEntries
+        title: ApiMark Core shall provide a Markdown writer that writes headings below a chosen level as anchored bold entries whose ids match the headings they replace, so emitters can shorten a table of contents without changing what they write.
+        tags: [system]
+        justification: |
+          Single-file output for a library with many members has a table of contents with one
+          entry per member. All three language emitters need the same way to keep members out of
+          the headings while links to them keep working, so it is one shared, tested writer.
+        children:
+          - ApiMarkCore-CompactHeadingMarkdownWriter-PassThroughShallowHeadings
+          - ApiMarkCore-CompactHeadingMarkdownWriter-WriteAnchoredEntry
+          - ApiMarkCore-CompactHeadingMarkdownWriter-UseDefaultHeadingIds
+          - ApiMarkCore-CompactHeadingMarkdownWriter-ForwardOtherWrites
+          - ApiMarkCore-CompactHeadingMarkdownWriter-HonorWriterContract
+        tests:
+          - CompactHeadingMarkdownWriter_WriteHeading_BelowMaxLevel_WritesAnchoredBoldEntry
+          - CompactHeadingMarkdownWriter_WriteHeading_RepeatedText_NumbersAnchorsLikeGitHub
       - id: ApiMarkCore-ProvideEmitterContract
         title: ApiMark Core shall provide a well-defined emitter contract.
         tags: [system]
@@ -188,6 +204,7 @@ sections:
           - ApiMarkCore-EmitConfig-ValidateHeadingDepthRange
           - ApiMarkCore-EmitConfig-DefineTitle
           - ApiMarkCore-EmitConfig-DefineOmitTitle
+          - ApiMarkCore-EmitConfig-DefineCompactMembers
         tests:
           - EmitConfig_DefaultFormat_IsGradualDisclosure
           - EmitConfig_DefaultHeadingDepth_IsOne

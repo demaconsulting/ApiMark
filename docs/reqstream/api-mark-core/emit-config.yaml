@@ -59,3 +59,12 @@ sections:
             tests:
               - EmitConfig_DefaultOmitTitle_IsFalse
               - EmitConfig_OmitTitle_SetTrue_IsTrue
+          - id: ApiMarkCore-EmitConfig-DefineCompactMembers
+            title: EmitConfig shall make writing the members of single-file output as compact entries instead of headings selectable, defaulting to headings.
+            justification: |
+              A table of contents built from the headings of a large library lists every member.
+              Callers that publish the single file with such a table of contents need to keep the
+              members out of it; the default keeps the existing output unchanged.
+            tests:
+              - EmitConfig_DefaultCompactMembers_IsFalse
+              - EmitConfig_CompactMembers_SetTrue_IsTrue

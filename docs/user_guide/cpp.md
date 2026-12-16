@@ -272,8 +272,9 @@ preferred over a navigable multi-file tree, such as attaching documentation to a
 context window.
 
 The levels above are for the default `--depth 1`. `--depth` moves every heading, `--title`
-replaces the text of the top heading, and `--no-title` leaves the top heading out and moves
-every other heading up one level; see *Single-File Headings* in the *CLI Reference*.
+replaces the text of the top heading, `--no-title` leaves the top heading out and moves
+every other heading up one level, and `--compact-members` writes the H4 members as anchored
+bold entries; see *Single-File Headings* in the *CLI Reference*.
 
 ## Documentation Coverage Enforcement
 

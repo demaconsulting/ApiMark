@@ -35,6 +35,11 @@ into that writer at heading levels `HeadingDepth` (assembly title),
   not written and the base level becomes `HeadingDepth - 1`, so the namespace headings
   are at `HeadingDepth` and every other heading moves up one level; the description
   paragraph is still written first.
+- When `EmitConfig.CompactMembers` is set, the writer is wrapped in
+  `CompactHeadingMarkdownWriter` with the maximum heading level `depth+2`, so namespaces and
+  types stay headings and every H{depth+3} heading (members and `Inherited Members`) is
+  written as an `<a id="{id}"></a>**{text}**` entry carrying the id the heading would have
+  had. Without the option no wrapper is created and the output is unchanged.
 
 - The introductory description paragraph is resolved via
   `DotNetEmitter.GetAssemblyDescription`, emitted immediately after the
@@ -157,6 +162,8 @@ this class.
 
 - **DotNetEmitter** — parent emitter providing shared static helpers.
 - **DotNetAstModel** — provides assembly data.
+- **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps the `api.md` writer when
+  `EmitConfig.CompactMembers` is set.
 - **TypeLinkResolver** — constructed with `generateLinks: false` to produce plain-text
   type names without Markdown link generation; used when rendering parameter type cells
   in single-file output.

@@ -28,6 +28,7 @@ verification. Property-default compliance is enforced by the test assertions.
 - `EmitConfig.Title` defaults to `null`, stores a non-blank value as given, and rejects an
   empty or white-space value with `ArgumentException`.
 - `EmitConfig.OmitTitle` defaults to `false` and can be set to `true`.
+- `EmitConfig.CompactMembers` defaults to `false` and can be set to `true`.
 
 ### Test Scenarios
 
@@ -84,3 +85,10 @@ the top heading is written by default. This scenario is tested by
 
 **OmitTitle can be set**: Verifies that `new EmitConfig { OmitTitle = true }` reflects the
 supplied value. This scenario is tested by `EmitConfig_OmitTitle_SetTrue_IsTrue`.
+
+**CompactMembers defaults to false**: Verifies that `new EmitConfig().CompactMembers` is
+`false`, so members are headings by default. This scenario is tested by
+`EmitConfig_DefaultCompactMembers_IsFalse`.
+
+**CompactMembers can be set**: Verifies that `new EmitConfig { CompactMembers = true }`
+reflects the supplied value. This scenario is tested by `EmitConfig_CompactMembers_SetTrue_IsTrue`.

@@ -15,7 +15,12 @@ or type alias, and H{depth+3} for individual members and class-scoped type alias
 The library title text is `EmitConfig.Title` when one is supplied. When
 `EmitConfig.OmitTitle` is set, the title is left out and the base level is
 `HeadingDepth - 1`, so every other heading moves up one level and the namespace
-headings are at `HeadingDepth`. Type links are omitted in single-file mode to prevent anchor collisions when all
+headings are at `HeadingDepth`. When `EmitConfig.CompactMembers` is set, the `api.md`
+writer is wrapped in `CompactHeadingMarkdownWriter` with the maximum heading level
+`depth+2`, so namespaces and types stay headings and every H{depth+3} heading (members and
+class-scoped type aliases) is written as an `<a id="{id}"></a>**{text}**` entry carrying the
+id the heading would have had; without the option no wrapper is created and the output is
+unchanged. Type links are omitted in single-file mode to prevent anchor collisions when all
 members share a single file. The path convention appendix is also omitted because it
 only applies to the multi-file layout.
 
@@ -119,6 +124,8 @@ to create the single `api.md` writer via `CreateMarkdown("", "api")`.
 - **CppAstModel** — consumes `CppClass`, `CppFunction`, `CppField`, `CppEnum`,
   and `CppTypeAlias` record types.
 - **IMarkdownWriterFactory** (ApiMarkCore) — supplies the single Markdown writer.
+- **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps that writer when
+  `EmitConfig.CompactMembers` is set.
 
 ### Callers
 

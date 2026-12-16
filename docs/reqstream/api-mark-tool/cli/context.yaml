@@ -139,6 +139,14 @@ sections:
                 tests:
                   - Context_Create_WithNoTitleFlag_SetsNoTitle
                   - Context_Create_LogFollowedByNoTitle_ThrowsMissingValueError
+              - id: ApiMarkTool-Cli-Context-ParseCompactMembersFlag
+                title: Context shall parse the --compact-members flag into the CompactMembers property, defaulting to false, and treat it as one of the tool's options so it is never taken as another option's value.
+                justification: |
+                  Users who publish single-file output with a table of contents need to keep the
+                  members out of it.
+                tests:
+                  - Context_Create_WithCompactMembersFlag_SetsCompactMembers
+                  - Context_Create_LogFollowedByCompactMembers_ThrowsMissingValueError
               - id: ApiMarkTool-Cli-Context-ParseResultsOption
                 title: Context shall parse the --results (alias --result) option and set ResultsFile to the specified path.
                 justification: |

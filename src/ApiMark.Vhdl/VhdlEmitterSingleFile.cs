@@ -21,9 +21,13 @@ internal sealed class VhdlEmitterSingleFile
     /// <summary>Emits all VHDL documentation into a single api.md file.</summary>
     /// <param name="factory">Factory for creating Markdown writers.</param>
     /// <param name="config">
-    ///     Emit configuration: heading depth, title text, and whether the title is omitted. With
+    ///     Emit configuration: heading depth, title text, whether the title is omitted, and whether
+    ///     members are compact. With
     ///     <see cref="EmitConfig.OmitTitle"/> the title is left out and every other heading moves up
-    ///     one level, so the Entities and Packages headings are at the configured depth.
+    ///     one level, so the Entities and Packages headings are at the configured depth. With
+    ///     <see cref="EmitConfig.CompactMembers"/> the sections of each entity and package
+    ///     (Generics, Ports, Architectures, Types, Constants, Components, and subprograms) are
+    ///     written as anchored bold entries instead of headings.
     /// </param>
     /// <param name="context">Accepted for interface-signature consistency; not consumed by this implementation.</param>
     internal void Emit(IMarkdownWriterFactory factory, EmitConfig config, IContext context)
@@ -43,11 +47,16 @@ internal sealed class VhdlEmitterSingleFile
             .SelectMany(f => f.Packages.Select(p => (Package: p, FileName: Path.GetFileName(f.FilePath))))
             .ToList();
 
-        using var writer = factory.CreateMarkdown("", "api");
+        // With compact members every heading below the entity/package level (depth+2) is written
+        // as an anchored bold entry instead
+        var fileWriter = factory.CreateMarkdown("", "api");
+        using var writer = config.CompactMembers
+            ? new CompactHeadingMarkdownWriter(fileWriter, depth + 2)
+            : fileWriter;
 
         // Emit a markdownlint disable directive for MD024 (duplicate headings) because
-        // API documentation legitimately repeats section names such as "Ports", "Architectures",
-        // "Parameters", and "Signature" under each entity and subprogram respectively.
+        // API documentation legitimately repeats section names such as "Generics", "Ports",
+        // and "Architectures" under each entity, and subprogram names across packages.
         writer.WriteParagraph("<!-- markdownlint-disable MD024 -->");
 
         if (!config.OmitTitle)
@@ -306,15 +315,24 @@ internal sealed class VhdlEmitterSingleFile
     }
 
     /// <summary>
-    ///     Emits a single subprogram sub-section within a package section, including summary,
-    ///     optional details, parameters table, return type, and signature.
+    ///     Emits a single subprogram sub-section within a package section, laid out like a C++ or
+    ///     .NET member: signature, summary, optional details, parameters table, and return value.
     /// </summary>
+    /// <remarks>
+    ///     The subprogram heading is the deepest heading (depth+3), the same level as C++ and .NET
+    ///     members, so a <c>--depth</c> that is valid for one front end is valid for all three and a
+    ///     table-of-contents depth cut-off hides the same kind of content in each. The parts below the
+    ///     heading are therefore a code block, paragraphs, and a table instead of sub-headings.
+    /// </remarks>
     /// <param name="writer">Markdown writer to emit into.</param>
     /// <param name="s">The subprogram declaration to emit.</param>
     /// <param name="depth">Base heading depth for the library root; subprogram heading uses depth+3.</param>
     private static void EmitSubprogramSection(IMarkdownWriter writer, VhdlSubprogramDecl s, int depth)
     {
         writer.WriteHeading(depth + 3, s.Name);
+
+        // Signature first, as a fenced vhdl code block, matching the C++ and .NET member layout
+        writer.WriteSignature("vhdl", s.Signature);
 
         // Summary paragraph
         var subSummary = VhdlEmitter.GetSummary(s.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
@@ -327,10 +345,9 @@ internal sealed class VhdlEmitterSingleFile
             writer.WriteParagraph(subDetails);
         }
 
-        // Parameters table at depth+4 if the subprogram has parsed formal parameters
+        // Parameters table (no heading) if the subprogram has parsed formal parameters
         if (s.Parameters.Count > 0)
         {
-            writer.WriteHeading(depth + 4, "Parameters");
             var headers = new[] { "Name", "Type", VhdlEmitter.DescriptionColumnHeader };
             var rows = s.Parameters.Select(p => new[]
             {
@@ -341,15 +358,10 @@ internal sealed class VhdlEmitterSingleFile
             writer.WriteTable(headers, rows);
         }
 
-        // Returns section at depth+4 if this is a function (ReturnType is non-null)
+        // Bold-labeled return value paragraph (no heading) if this is a function (ReturnType is non-null)
         if (s.ReturnType != null)
         {
-            writer.WriteHeading(depth + 4, "Returns");
-            writer.WriteParagraph(s.Doc?.Returns ?? VhdlEmitter.NoDescriptionPlaceholder);
+            writer.WriteParagraph($"**Returns:** {s.Doc?.Returns ?? VhdlEmitter.NoDescriptionPlaceholder}");
         }
-
-        // Signature section at depth+4 is always emitted as a fenced vhdl code block
-        writer.WriteHeading(depth + 4, "Signature");
-        writer.WriteSignature("vhdl", s.Signature);
     }
 }

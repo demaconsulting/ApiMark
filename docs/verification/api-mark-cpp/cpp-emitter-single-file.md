@@ -77,3 +77,23 @@ H1 top heading and that no heading contains the default `API Reference` text. Te
 that with `EmitConfig.OmitTitle` no title is written, the first heading is the namespace at the
 configured depth, the class is one level below it, and the member two levels below it. Tested
 by `CppEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth`.
+
+**Compact members turn members into anchored entries**: Verifies that with
+`EmitConfig.CompactMembers` the class stays an H3 heading, no heading is deeper than H3, and the
+member is written as an entry anchored with the id of its `GetValue()` heading. Tested by
+`CppEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries`.
+
+**Repeated member names get numbered anchors**: Verifies that `get()` in two classes is written
+with the anchors `get` and `get-1`, the ids GitHub gives the two `get()` headings of the default
+output. Tested by `CppEmitterSingleFile_Emit_CompactMembersRepeatedNames_GetNumberedAnchors`.
+
+**Pointer and operator members render literally**: Verifies that a class with the members
+`set(const char *)` (a parameter type as clang spells it) and `operator*(int)` is written with
+the entries `<a id="setconst-char-"></a>**set(const char \*)**` and
+`<a id="operatorint"></a>**operator\*(int)**`: each asterisk is escaped so the bold text is not
+broken, and the ids are those of the default member headings. Tested by
+`CppEmitterSingleFile_Emit_CompactMembersPointerAndOperator_EscapesEntryText`.
+
+**Default output has no anchors**: Verifies that without compact members the member is an H4
+heading and no paragraph contains an explicit anchor. Tested by
+`CppEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted`.

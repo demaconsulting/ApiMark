@@ -261,3 +261,16 @@ that with `EmitConfig.OmitTitle` no title is written, the first heading is at th
 depth, the fixture namespace is at that depth, `SampleClass` is one level below it, and no
 heading is more than two levels below it. Tested by
 `DotNetEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth`.
+
+**Compact members turn members into anchored entries**: Emits the fixture assembly with and
+without `EmitConfig.CompactMembers` and verifies that with it `SampleClass` stays an H3 heading,
+no heading is deeper than H3, every H4 heading of the default output (members and
+`Inherited Members`) became exactly one entry ending in `</a>**{heading text}**`, in the same
+order, with every `*` and `_` of the heading text escaped (the fixture operator
+`operator *(AllOperatorsStruct, AllOperatorsStruct)` is written as `operator \*(…)`), and all
+anchor ids are distinct. Tested by
+`DotNetEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries`.
+
+**Default output has no anchors**: Verifies that without compact members there are H4 member
+headings and no paragraph contains an explicit anchor. Tested by
+`DotNetEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted`.

@@ -114,14 +114,14 @@ the generator, and calls `Parse` then `Emit`.
 - Calls `CreateGenerator(context)`, then `generator.Parse(context)` to get an
   `IApiEmitter`, then `emitter.Emit(factory, emitConfig, context)` where
   `emitConfig` is constructed from `context.Format`, `context.HeadingDepth`,
-  `context.Title`, and `context.NoTitle` (as `OmitTitle`).
+  `context.Title`, `context.NoTitle` (as `OmitTitle`), and `context.CompactMembers`.
   All exceptions are caught and routed to `context.WriteError`.
 
-**Program.GetMaxSingleFileDepth** (private static): Returns the largest `--depth` value
-that keeps every single-file heading at H6 or above: 3 (three levels below the first
-heading: namespace, type, member), plus 1 when `NoTitle` is set because the top heading
-level is removed. Deriving the limit from the deepest heading actually written lets an
-option that removes a level raise the limit, while the default message stays
+**Program.GetMaxSingleFileDepth** (private static): Returns the largest `--depth` value that keeps every single-file
+heading at H6 or above: 3 (three levels below the first heading: namespace, type, member), plus 1 when `NoTitle` is set
+because the top heading level is removed, plus 1 when `CompactMembers` is set because the member level is written as
+entries, not headings (so the diagnostic names the type headings in that case). Deriving the limit from the deepest
+heading actually written lets an option that removes a level raise the limit, while the default message stays
 `--depth must be 1-3 for single-file output`.
 
 **Program.ReportDocumentationCoverage** (private static): Writes the

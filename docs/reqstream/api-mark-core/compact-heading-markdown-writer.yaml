@@ -1,0 +1,64 @@
+---
+# CompactHeadingMarkdownWriter unit requirements
+sections:
+  - title: ApiMarkCore Requirements
+    sections:
+      - title: CompactHeadingMarkdownWriter Requirements
+        requirements:
+          - id: ApiMarkCore-CompactHeadingMarkdownWriter-PassThroughShallowHeadings
+            title: CompactHeadingMarkdownWriter shall write headings at or above its configured maximum level unchanged as headings.
+            justification: |
+              Namespaces and types must stay headings so that a table of contents still lists
+              them; only the deeper member level is to be removed from it.
+            tests:
+              - CompactHeadingMarkdownWriter_WriteHeading_AtOrAboveMaxLevel_PassesThrough
+          - id: ApiMarkCore-CompactHeadingMarkdownWriter-WriteAnchoredEntry
+            title: CompactHeadingMarkdownWriter shall write a heading deeper than its configured maximum level as a bold paragraph preceded by an explicit anchor, at any level, and as a bold paragraph without an anchor when the text yields an empty id, escaping every * and _ of the text that is not already backslash-escaped so that the entry text renders literally.
+            justification: |
+              A bold entry keeps the member visible in the document without adding it to a table
+              of contents built from headings. The explicit anchor keeps the member addressable by
+              a link, and a member level deeper than H6 is never written as a heading. Member texts
+              such as the C++ set(const char *) or operator*(int) contain emphasis delimiters that
+              would otherwise end or nest the bold text, while text the emitters have already
+              escaped, such as Get\<T\>, must not be escaped twice.
+            tests:
+              - CompactHeadingMarkdownWriter_WriteHeading_BelowMaxLevel_WritesAnchoredBoldEntry
+              - CompactHeadingMarkdownWriter_WriteHeading_LevelAboveSix_IsCompacted
+              - CompactHeadingMarkdownWriter_WriteHeading_NoIdCharacters_WritesBoldWithoutAnchor
+              - CompactHeadingMarkdownWriter_WriteHeading_PointerParameter_EscapesAsterisk
+              - CompactHeadingMarkdownWriter_WriteHeading_OperatorAndUnderscore_EscapesDelimiters
+              - CompactHeadingMarkdownWriter_WriteHeading_AlreadyEscapedText_IsNotEscapedAgain
+              - CompactHeadingMarkdownWriter_WriteHeading_TrailingBackslash_IsEscaped
+          - id: ApiMarkCore-CompactHeadingMarkdownWriter-UseDefaultHeadingIds
+            title: CompactHeadingMarkdownWriter shall give each anchor the id that GitHub would give the same heading in the default document, where it is a heading, built from the unescaped heading text, counting every heading in writing order and numbering repeated ids -1, -2, and so on, so that no two anchors it writes share an id.
+            justification: |
+              Links written against the default output, where members are headings with
+              renderer-generated ids, must still reach the member when the member level is
+              compacted, and no two entries may claim the same id. The guarantee covers the
+              anchors only: a renderer numbers only the headings it sees, so a heading that stays
+              a heading and repeats the text of an earlier entry can get the id of that entry's
+              anchor. This is accepted because single-file output writes no links to its own
+              headings, and a link to the member still reaches the member, which comes first.
+            tests:
+              - CompactHeadingMarkdownWriter_WriteHeading_BelowMaxLevel_WritesAnchoredBoldEntry
+              - CompactHeadingMarkdownWriter_WriteHeading_RepeatedText_NumbersAnchorsLikeGitHub
+              - CompactHeadingMarkdownWriter_WriteHeading_PassThroughHeading_CountsTowardNumbering
+              - CompactHeadingMarkdownWriter_WriteHeading_GeneratedIdTaken_SkipsToNextNumber
+              - CompactHeadingMarkdownWriter_WriteHeading_EscapedGenericText_BuildsGitHubId
+              - CompactHeadingMarkdownWriter_WriteHeading_PointerParameter_EscapesAsterisk
+          - id: ApiMarkCore-CompactHeadingMarkdownWriter-ForwardOtherWrites
+            title: CompactHeadingMarkdownWriter shall forward every write other than a heading to the wrapped writer unchanged and in order.
+            justification: |
+              Only the member headings change; signatures, prose, tables, code blocks, and links
+              of the member must be written exactly as without compaction.
+            tests:
+              - CompactHeadingMarkdownWriter_OtherWrites_ForwardToInner
+          - id: ApiMarkCore-CompactHeadingMarkdownWriter-HonorWriterContract
+            title: CompactHeadingMarkdownWriter shall reject invalid constructor and heading arguments with argument exceptions, dispose the wrapped writer when it is disposed, and reject writes after disposal with ObjectDisposedException.
+            justification: |
+              The decorator stands in for the file writer, so callers must be able to rely on the
+              same Markdown writer contract, and the file it wraps must be flushed and closed.
+            tests:
+              - CompactHeadingMarkdownWriter_WriteHeading_InvalidArguments_Throw
+              - CompactHeadingMarkdownWriter_Dispose_DisposesInnerAndRejectsFurtherWrites
+              - CompactHeadingMarkdownWriter_Constructor_InvalidArguments_Throw

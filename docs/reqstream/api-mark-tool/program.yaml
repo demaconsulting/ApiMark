@@ -121,15 +121,18 @@ sections:
             tests:
               - Program_Main_WithTitleAndNoTitle_ReturnsNonZeroExitCode
           - id: ApiMarkTool-Program-DeriveSingleFileDepthLimit
-            title: Program shall allow --depth 1 to 3 for single-file output, one more level when --no-title is given, and reject a larger value with exit code 1 and a message stating the allowed range.
+            title: Program shall allow --depth 1 to 3 for single-file output, one more level each when --no-title or --compact-members is given, and reject a larger value with exit code 1 and a message stating the allowed range.
             justification: |
               Markdown has no heading deeper than level 6, and single-file output uses three
-              levels below its first heading. Leaving out the top heading removes one level, so
-              the caller may start one level deeper without any heading exceeding level 6.
+              levels below its first heading. Leaving out the top heading, or writing the member
+              level as entries instead of headings, removes one level each, so the caller may
+              start that much deeper without any heading exceeding level 6.
             tests:
               - Program_Main_WithSingleFileFormatAndDepth4_ReturnsNonZeroExitCode
               - Program_Main_WithSingleFileNoTitleAndDepth4_ExitsZero
               - Program_Main_WithSingleFileNoTitleAndDepth5_ReturnsNonZeroExitCode
+              - Program_Main_WithSingleFileNoTitleCompactMembersAndDepth5_ExitsZero
+              - Program_Main_WithSingleFileCompactMembersAndDepth5_ReturnsNonZeroExitCode
           - id: ApiMarkTool-Program-ForwardHeadingOptions
             title: Program shall pass --title and --no-title to the emitter, so that --title sets the top heading in both formats and --no-title leaves out the top heading of single-file output only.
             justification: |
@@ -139,6 +142,14 @@ sections:
               - Program_Main_WithSingleFileAndTitle_WritesTitleHeading
               - Program_Main_WithSingleFileNoTitleAndDepth4_ExitsZero
               - Program_Main_WithGradualAndNoTitle_KeepsIndexHeading
+              - Program_Main_WithHelpFlag_ListsHeadingOptions
+          - id: ApiMarkTool-Program-ForwardCompactMembers
+            title: Program shall pass --compact-members to the emitter, so that the members of single-file output are written as anchored bold entries instead of headings.
+            justification: |
+              The parsed option takes effect only when it reaches the emitter.
+            tests:
+              - Program_Main_WithSingleFileCompactMembers_WritesMembersAsAnchoredEntries
+              - Program_Main_WithSingleFileNoTitleCompactMembersAndDepth5_ExitsZero
               - Program_Main_WithHelpFlag_ListsHeadingOptions
           - id: ApiMarkTool-Program-AnswerHelpCommand
             title: Program shall answer the help command before the command-line options are parsed and return its exit code.

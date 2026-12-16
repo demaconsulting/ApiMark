@@ -19,6 +19,7 @@ sections:
           - ApiMarkMsbuild-ApiMarkTask-ForwardIncludeObsoleteFlag
           - ApiMarkMsbuild-ApiMarkTask-ForwardTitle
           - ApiMarkMsbuild-ApiMarkTask-ForwardNoTitleFlag
+          - ApiMarkMsbuild-ApiMarkTask-ForwardCompactMembersFlag
           - ApiMarkMsbuild-ApiMarkTask-SupportDisableProperty
           - ApiMarkMsbuild-ApiMarkTask-ForwardCppLibraryName
           - ApiMarkMsbuild-ApiMarkTask-ForwardCppDefines

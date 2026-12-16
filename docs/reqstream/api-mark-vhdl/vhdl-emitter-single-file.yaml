@@ -12,6 +12,8 @@ sections:
             children:
               - ApiMarkVhdl-VhdlEmitterSingleFile-UseConfiguredTitle
               - ApiMarkVhdl-VhdlEmitterSingleFile-OmitTitlePromotesHeadings
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RenderSubprogramLikeMember
+              - ApiMarkVhdl-VhdlEmitterSingleFile-CompactMembersAsAnchoredEntries
             tests:
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesApiFileOnly
@@ -30,3 +32,23 @@ sections:
               and lets the configured depth set the level of the first heading written.
             tests:
               - VhdlEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsGroupAtDepth
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderSubprogramLikeMember
+            title: VhdlEmitterSingleFile shall write each subprogram as one heading three levels below the top heading, followed by its signature as a vhdl code block, its description, a parameters table, and a bold Returns paragraph for functions, with no headings below the subprogram heading.
+            justification: |
+              Subprograms are the members of a package. Laying them out like C++ and .NET members
+              keeps the deepest heading at the same level in every language, so every --depth the
+              tool accepts produces valid headings and a table-of-contents depth limit hides the
+              same kind of content in each language.
+            tests:
+              - VhdlEmitterSingleFile_Emit_PackageWithSubprograms_SubprogramSectionStartsWithSignatureBlock
+              - VhdlEmitterSingleFile_Emit_Depth3WithSubprogram_NoHeadingAboveH6
+              - VhdlEmitterSingleFile_Emit_SubprogramWithParameters_EmitsParametersTableWithoutHeading
+              - VhdlEmitterSingleFile_Emit_FunctionSubprogram_EmitsReturnsParagraph
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-CompactMembersAsAnchoredEntries
+            title: VhdlEmitterSingleFile shall, when compact members are configured, keep the group, entity, and package headings and write every heading below them (sections and subprograms) as an anchored bold entry, and shall write no such entries otherwise.
+            justification: |
+              A table of contents built from the headings would otherwise list every section and
+              subprogram. The anchors keep links working, and the default output stays unchanged.
+            tests:
+              - VhdlEmitterSingleFile_Emit_CompactMembers_SectionsAreAnchoredEntries
+              - VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted

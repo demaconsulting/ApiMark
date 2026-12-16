@@ -383,4 +383,128 @@ public class CppEmitterSingleFileTests
         Assert.Contains(new HeadingOperation(depth + 1, "Widget"), headings);
         Assert.Contains(new HeadingOperation(depth + 2, "GetValue()"), headings);
     }
+
+    /// <summary>
+    ///     Validates that with compact members the namespace and class stay headings and each member
+    ///     becomes a bold entry whose anchor is the id the member heading would have had.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: types are still headings, the member is an anchored entry, and nothing is deeper than H3
+        var operations = factory.GetWriter("", "api").Operations;
+        var headings = operations.OfType<HeadingOperation>().ToList();
+        Assert.Contains(new HeadingOperation(3, "Widget"), headings);
+        Assert.DoesNotContain(headings, h => h.Text == "GetValue()");
+        Assert.Equal(3, headings.Max(h => h.Level));
+        // textlint:disable-next-line
+        Assert.Contains(new ParagraphOperation("<a id=\"getvalue\"></a>**GetValue()**"), operations);
+    }
+
+    /// <summary>
+    ///     Validates that members with the same name in different classes get the GitHub-numbered
+    ///     anchors the default member headings would get (get, get-1, ...), so links still resolve.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembersRepeatedNames_GetNumberedAnchors()
+    {
+        // Arrange: two classes that each have get()
+        static CppClass ClassWithGet(string name) => new(
+            name,
+            [],
+            [],
+            [new CppFunction("get", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, new CppDocComment("Gets.", null, [], null))],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            new CppDocComment("A class.", null, [], null));
+        var options = new CppGeneratorOptions { LibraryName = "Probe", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("probe", null);
+        ns.Classes.Add(ClassWithGet("alpha"));
+        ns.Classes.Add(ClassWithGet("beta"));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["probe"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var factory = new InMemoryMarkdownWriterFactory();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the second get() is numbered as GitHub numbers the second "get()" heading
+        var paragraphs = factory.GetWriter("", "api").Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains("<a id=\"get\"></a>**get()**", paragraphs);
+        Assert.Contains("<a id=\"get-1\"></a>**get()**", paragraphs);
+    }
+
+    /// <summary>
+    ///     Validates that with compact members the <c>*</c> of a pointer parameter and of an operator
+    ///     name is escaped in the entry text, so the entry renders literally, while each anchor keeps
+    ///     the id the member heading would have had.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembersPointerAndOperator_EscapesEntryText()
+    {
+        // Arrange: a class whose members are spelled as clang spells them
+        var doc = new CppDocComment("A member.", null, [], null);
+        var buffer = new CppClass(
+            "Buffer",
+            [],
+            [],
+            [
+                new CppFunction("set", "void", [new CppParameter("text", "const char *")], CppAccessibility.Public, false, false, false, false, false, false, null, doc),
+                new CppFunction("operator*", "Buffer", [new CppParameter("count", "int")], CppAccessibility.Public, false, false, false, false, false, false, null, doc),
+            ],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            new CppDocComment("A buffer.", null, [], null));
+        var options = new CppGeneratorOptions { LibraryName = "Probe", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("probe", null);
+        ns.Classes.Add(buffer);
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["probe"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var factory = new InMemoryMarkdownWriterFactory();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: each asterisk is escaped, and the ids are those of the default member headings
+        var paragraphs = factory.GetWriter("", "api").Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        // textlint:disable-next-line
+        Assert.Contains(@"<a id=""setconst-char-""></a>**set(const char \*)**", paragraphs);
+        // textlint:disable-next-line
+        Assert.Contains(@"<a id=""operatorint""></a>**operator\*(int)**", paragraphs);
+    }
+
+    /// <summary>Validates that the default configuration writes no explicit anchors, keeping the output unchanged.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: members are headings and no paragraph carries an anchor
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(4, "GetValue()"), operations);
+        Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
+    }
 }

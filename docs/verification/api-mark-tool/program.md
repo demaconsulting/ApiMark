@@ -60,7 +60,10 @@ output directory. No external service, privileged configuration, or network acce
 - `--format single-file --no-title --depth 4` is accepted and the first heading is H4;
   `--depth 5` with `--no-title` is rejected with `--depth must be 1-4 for single-file output`.
 - `--no-title` leaves the gradual-disclosure index heading unchanged.
-- The usage information lists `--title TEXT` and `--no-title`.
+- `--format single-file --compact-members` writes the members as anchored bold entries and no
+  member-level heading; with `--no-title` too, `--depth 5` is accepted, and with
+  `--compact-members` alone `--depth 5` is rejected with `--depth must be 1-4`.
+- The usage information lists `--title TEXT`, `--no-title`, and `--compact-members`.
 - `apimark dotnet --enforce-docs <tier>` with `--enforce-docs-severity Warning` (the default)
   reports undocumented API items to the console but still returns exit code zero.
 - `apimark dotnet --enforce-docs <tier> --enforce-docs-severity Error` returns a non-zero
@@ -211,8 +214,23 @@ and starts the output with an H4 heading (the new upper boundary). This scenario
 exits with code 0 and the `api.md` index page still starts with its default heading. This
 scenario is tested by `Program_Main_WithGradualAndNoTitle_KeepsIndexHeading`.
 
-**Help lists the heading options**: Verifies that the `--help` output lists `--title TEXT` and
-`--no-title`. This scenario is tested by `Program_Main_WithHelpFlag_ListsHeadingOptions`.
+**Help lists the heading options**: Verifies that the `--help` output lists `--title TEXT`,
+`--no-title`, and `--compact-members`. This scenario is tested by
+`Program_Main_WithHelpFlag_ListsHeadingOptions`.
+
+**Compact members end to end**: Verifies that `--format single-file --compact-members` exits
+with code 0 and writes an `api.md` with anchored bold entries and no `####` heading. This
+scenario is tested by `Program_Main_WithSingleFileCompactMembers_WritesMembersAsAnchoredEntries`.
+
+**No-title and compact members together allow depth 5**: Verifies that
+`--format single-file --no-title --compact-members --depth 5` (the new upper boundary) exits
+with code 0 and no error, starts with an H5 namespace heading, and writes `SampleClass` as H6.
+This scenario is tested by `Program_Main_WithSingleFileNoTitleCompactMembersAndDepth5_ExitsZero`.
+
+**Compact members alone reject depth 5**: Verifies that
+`--format single-file --compact-members --depth 5` exits with code 1 and reports
+`--depth must be 1-4 for single-file output`. This scenario is tested by
+`Program_Main_WithSingleFileCompactMembersAndDepth5_ReturnsNonZeroExitCode`.
 
 **Enforce-docs with Warning severity reports violations but exits zero**: Verifies that
 `apimark dotnet --enforce-docs <tier>` with the default `Warning` severity prints the

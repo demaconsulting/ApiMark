@@ -47,8 +47,9 @@ internal sealed class CppEmitterSingleFile
     ///     Structure: H{depth} library title (or <see cref="EmitConfig.Title"/>), H{depth+1} namespace,
     ///     H{depth+2} type/function/enum (with signature and member bullet list), H{depth+3} individual
     ///     class members. With <see cref="EmitConfig.OmitTitle"/> the title is left out and every
-    ///     other heading moves up one level. The convention appendix is omitted — it describes
-    ///     multi-file layout.
+    ///     other heading moves up one level. With <see cref="EmitConfig.CompactMembers"/> the member
+    ///     level is written as anchored bold entries instead of headings. The convention appendix is
+    ///     omitted — it describes multi-file layout.
     /// </remarks>
     internal void Emit(IMarkdownWriterFactory factory, EmitConfig config, IContext context)
     {
@@ -72,8 +73,12 @@ internal sealed class CppEmitterSingleFile
     {
         var depth = config.OmitTitle ? config.HeadingDepth - 1 : config.HeadingDepth;
 
-        // All output goes into the single api.md file
-        using var writer = factory.CreateMarkdown("", "api");
+        // All output goes into the single api.md file; with compact members every heading below
+        // the type level (depth+2) is written as an anchored bold entry instead
+        var fileWriter = factory.CreateMarkdown("", "api");
+        using var writer = config.CompactMembers
+            ? new CompactHeadingMarkdownWriter(fileWriter, depth + 2)
+            : fileWriter;
         if (!config.OmitTitle)
         {
             writer.WriteHeading(depth, config.Title ?? $"{_emitter.Options.LibraryName} API Reference");

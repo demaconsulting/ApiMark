@@ -50,6 +50,19 @@ sections:
           - Program_Main_WithSingleFileAndTitle_WritesTitleHeading
           - Program_Main_WithSingleFileNoTitleAndDepth4_ExitsZero
           - Program_Main_WithTitleAndNoTitle_ReturnsNonZeroExitCode
+      - id: ApiMarkTool-CompactSingleFileMembers
+        title: ApiMarkTool shall let the user write the members of single-file output as anchored entries instead of headings, so that a table of contents built from the headings lists namespaces and types only while links to members keep working.
+        tags: [system]
+        justification: |
+          A library with a hundred types gives a table of contents of a hundred or more member
+          entries, which hides the structure of the reference. Keeping members out of the
+          headings, without breaking links to them, keeps the table of contents short.
+        children:
+          - ApiMarkTool-Program-ForwardCompactMembers
+          - ApiMarkTool-Program-DeriveSingleFileDepthLimit
+        tests:
+          - Program_Main_WithSingleFileCompactMembers_WritesMembersAsAnchoredEntries
+          - Program_Main_WithSingleFileNoTitleCompactMembersAndDepth5_ExitsZero
       - id: ApiMarkTool-ReportExpectedErrors
         title: ApiMarkTool shall report an expected failure, such as an invalid argument or a file that cannot be written, as an `Error:` message with exit code 1 instead of crashing.
         tags: [system]

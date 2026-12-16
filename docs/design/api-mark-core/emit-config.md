@@ -11,7 +11,8 @@ EmitConfig and OutputFormat together define the shared output-configuration
 contract for the second stage of the generation pipeline. OutputFormat is a
 simple two-value enum that discriminates between the supported file-layout
 strategies; EmitConfig is a read-only value object that carries OutputFormat
-the heading settings (depth, title text, and whether the title is omitted). EmitConfig is constructed by the CLI or
+the heading settings (depth, title text, whether the title is omitted, and whether members
+are written compactly). EmitConfig is constructed by the CLI or
 build-tool caller and passed to `IApiEmitter.Emit` so that the output format
 and heading depth can be chosen at emit time without coupling them to
 language-specific generator options.
@@ -54,6 +55,12 @@ index page always keeps its heading. `Title` and `OmitTitle` may both be set on 
 the rule that the two options cannot be combined belongs to the caller (Program), which
 knows how the user supplied them.
 
+**EmitConfig.CompactMembers**: `bool` — when `true`, single-file emitters wrap their writer
+in `CompactHeadingMarkdownWriter` so namespaces and types stay headings and every heading
+below the type level is written as an anchored bold entry carrying the id the heading would
+have had. Default: `false`, which writes no wrapper and leaves the output unchanged. Ignored
+by `GradualDisclosure` emitters, whose pages list members in tables rather than headings.
+
 **OutputFormat**: `enum` — discriminates between the two supported output
 strategies.
 
@@ -74,7 +81,7 @@ to a value less than 1 throws `ArgumentOutOfRangeException` (via
 `ArgumentOutOfRangeException` (via `ArgumentOutOfRangeException.ThrowIfGreaterThan`).
 `Format` accepts any `OutputFormat` enum value and performs no range check.
 Setting `Title` to an empty or white-space string throws `ArgumentException`; `null` is
-accepted and means the default text. `OmitTitle` accepts either value.
+accepted and means the default text. `OmitTitle` and `CompactMembers` accept either value.
 
 ### Dependencies
 
@@ -85,10 +92,10 @@ packages.
 ### Callers
 
 - **Program** — constructs an `EmitConfig` from the parsed `Context` (using
-  `Context.Format`, `Context.HeadingDepth`, `Context.Title`, and `Context.NoTitle`)
-  and passes it to `IApiEmitter.Emit`.
-- **ApiMarkTask** — passes `--format`, `--title`, and `--no-title` CLI arguments to the
-  spawned tool process, which constructs `EmitConfig` inside `Program`.
+  `Context.Format`, `Context.HeadingDepth`, `Context.Title`, `Context.NoTitle`, and
+  `Context.CompactMembers`) and passes it to `IApiEmitter.Emit`.
+- **ApiMarkTask** — passes `--format`, `--title`, `--no-title`, and `--compact-members`
+  CLI arguments to the spawned tool process, which constructs `EmitConfig` inside `Program`.
 - **Single-file and gradual-disclosure emitters** (C++, .NET, VHDL) — read `Title` for
-  the top or index heading; the single-file emitters also read `HeadingDepth` and
-  `OmitTitle`.
+  the top or index heading; the single-file emitters also read `HeadingDepth`,
+  `OmitTitle`, and `CompactMembers`.

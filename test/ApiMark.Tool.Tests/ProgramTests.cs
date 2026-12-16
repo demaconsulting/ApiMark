@@ -1140,6 +1140,57 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     Validates that <c>--compact-members</c> writes the members of single-file output as anchored
+    ///     bold entries end to end, so no heading is deeper than the type level.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithSingleFileCompactMembers_WritesMembersAsAnchoredEntries()
+    {
+        // Act
+        var (exitCode, _, apiMarkdown) = RunDotNetFixture("--format", "single-file", "--compact-members");
+
+        // Assert: anchored entries are present and no member-level (####) heading is written
+        Assert.Equal(0, exitCode);
+        var lines = apiMarkdown.ReplaceLineEndings("\n").Split('\n');
+        Assert.Contains(lines, line => line.StartsWith("<a id=\"", StringComparison.Ordinal) && line.Contains("</a>**", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.StartsWith("#### ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that <c>--compact-members</c> and <c>--no-title</c> each raise the single-file
+    ///     depth limit by one: with both, <c>--depth 5</c> is accepted.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithSingleFileNoTitleCompactMembersAndDepth5_ExitsZero()
+    {
+        // Act
+        var (exitCode, error, apiMarkdown) = RunDotNetFixture(
+            "--format", "single-file", "--no-title", "--compact-members", "--depth", "5");
+
+        // Assert: accepted, the first heading (a namespace) is H5 and types are H6
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, error);
+        var firstHeading = apiMarkdown.ReplaceLineEndings("\n").Split('\n').First(line => line.StartsWith('#'));
+        Assert.StartsWith("##### ", firstHeading, StringComparison.Ordinal);
+        Assert.Contains("\n###### SampleClass", apiMarkdown.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--compact-members</c> alone allows a depth of 1 to 4, so <c>--depth 5</c>
+    ///     is rejected with the computed range.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithSingleFileCompactMembersAndDepth5_ReturnsNonZeroExitCode()
+    {
+        // Act
+        var (exitCode, error, _) = RunDotNetFixture("--format", "single-file", "--compact-members", "--depth", "5");
+
+        // Assert: the computed limit is reported
+        Assert.Equal(1, exitCode);
+        Assert.Contains("--depth must be 1-4 for single-file output", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Validates that the <c>--help</c> usage text lists the heading options.
     /// </summary>
     [Fact]
@@ -1156,11 +1207,12 @@ public class ProgramTests
             // Act
             var exitCode = Program.Main(["--help"]);
 
-            // Assert: both title options are listed
+            // Assert: the title and member-layout options are listed
             Assert.Equal(0, exitCode);
             var output = writer.ToString();
             Assert.Contains("--title TEXT", output, StringComparison.Ordinal);
             Assert.Contains("--no-title", output, StringComparison.Ordinal);
+            Assert.Contains("--compact-members", output, StringComparison.Ordinal);
         }
         finally
         {

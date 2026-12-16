@@ -25,6 +25,7 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-EmitsClassScopedTypeAliasSection
               - ApiMarkCpp-CppEmitterSingleFile-UseConfiguredTitle
               - ApiMarkCpp-CppEmitterSingleFile-OmitTitlePromotesHeadings
+              - ApiMarkCpp-CppEmitterSingleFile-CompactMembersAsAnchoredEntries
             tests: [CppEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter]
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
@@ -116,3 +117,15 @@ sections:
               and lets the configured depth set the level of the first heading written.
             tests:
               - CppEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth
+          - id: ApiMarkCpp-CppEmitterSingleFile-CompactMembersAsAnchoredEntries
+            title: CppEmitterSingleFile shall, when compact members are configured, keep namespace and type headings and write every member-level heading as an anchored bold entry whose id is the one the member heading would have had and whose text renders literally, and shall write no such entries otherwise.
+            justification: |
+              A table of contents built from the headings would otherwise list every member. The
+              anchors keep links to members working, and the default output stays unchanged. C++
+              member texts contain the * of pointer types and operator names, which must not
+              break the bold entry.
+            tests:
+              - CppEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries
+              - CppEmitterSingleFile_Emit_CompactMembersRepeatedNames_GetNumberedAnchors
+              - CppEmitterSingleFile_Emit_CompactMembersPointerAndOperator_EscapesEntryText
+              - CppEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted

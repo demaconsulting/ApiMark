@@ -321,3 +321,8 @@ reports `--title requires a title argument`.
 **No-title flag**: `Context_Create_WithNoTitleFlag_SetsNoTitle` — `--no-title` sets `NoTitle`;
 it is `false` by default. `Context_Create_LogFollowedByNoTitle_ThrowsMissingValueError` —
 `--log --no-title` reports a missing log file name, proving `--no-title` is a known option.
+
+**Compact-members flag**: `Context_Create_WithCompactMembersFlag_SetsCompactMembers` —
+`--compact-members` sets `CompactMembers`; it is `false` by default.
+`Context_Create_LogFollowedByCompactMembers_ThrowsMissingValueError` — `--log --compact-members`
+reports a missing log file name, proving `--compact-members` is a known option.

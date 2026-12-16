@@ -92,6 +92,7 @@
       ApiMarkFormat="$(ApiMarkFormat)"
       ApiMarkTitle="$(ApiMarkTitle)"
       ApiMarkNoTitle="$(ApiMarkNoTitle)"
+      ApiMarkCompactMembers="$(ApiMarkCompactMembers)"
       ApiMarkAssemblyPath="$(ApiMarkAssemblyPath)"
       ApiMarkXmlDocPath="$(ApiMarkXmlDocPath)"
       ApiMarkExclude="$(ApiMarkExclude)"

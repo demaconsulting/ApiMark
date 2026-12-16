@@ -5,9 +5,9 @@ namespace ApiMark.Core;
 /// </summary>
 /// <remarks>
 ///     <see cref="EmitConfig"/> carries only the cross-language output concerns
-///     (<see cref="Format"/>, <see cref="HeadingDepth"/>, <see cref="Title"/>, and
-///     <see cref="OmitTitle"/>); language-specific concerns such as visibility filtering
-///     remain on each generator's own options type.
+///     (<see cref="Format"/>, <see cref="HeadingDepth"/>, <see cref="Title"/>,
+///     <see cref="OmitTitle"/>, and <see cref="CompactMembers"/>); language-specific concerns
+///     such as visibility filtering remain on each generator's own options type.
 /// </remarks>
 public sealed class EmitConfig
 {
@@ -94,4 +94,19 @@ public sealed class EmitConfig
     ///     value: its index page always keeps its heading.
     /// </remarks>
     public bool OmitTitle { get; init; }
+
+    /// <summary>
+    ///     Gets or inits a value indicating whether members in <see cref="OutputFormat.SingleFile"/>
+    ///     output are written as compact entries instead of headings. Defaults to <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    ///     When <see langword="true"/>, single-file emitters keep namespaces and types as headings and
+    ///     write every heading below the type level (members, and the sections of VHDL entities and
+    ///     packages) as an anchored bold entry, using <see cref="CompactHeadingMarkdownWriter"/>, so a
+    ///     table of contents built from the headings lists namespaces and types only. The anchors carry
+    ///     the ids the default headings would have, so links to members still resolve. Gradual-disclosure
+    ///     output ignores this value: its pages list members in tables, not headings. When
+    ///     <see langword="false"/>, the output is unchanged.
+    /// </remarks>
+    public bool CompactMembers { get; init; }
 }

@@ -115,6 +115,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterSingleFile-OffsetHeadingsByHeadingDepth
           - ApiMarkDotNet-DotNetEmitterSingleFile-UseConfiguredTitle
           - ApiMarkDotNet-DotNetEmitterSingleFile-OmitTitlePromotesHeadings
+          - ApiMarkDotNet-DotNetEmitterSingleFile-CompactMembersAsAnchoredEntries
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitAssemblyDescription
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitNamespaceDocSummary
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitNamespaceDocRemarksAndExamples

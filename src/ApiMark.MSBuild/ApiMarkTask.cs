@@ -311,6 +311,18 @@ public class ApiMarkTask : Task
     public bool ApiMarkNoTitle { get; set; }
 
     /// <summary>
+    ///     Gets or sets a value indicating whether members of single-file output are written as
+    ///     compact entries instead of headings.
+    /// </summary>
+    /// <remarks>
+    ///     When <c>true</c>, the <c>--compact-members</c> flag is passed to the tool, which keeps
+    ///     namespaces and types as headings and writes members as anchored bold entries, so a table
+    ///     of contents lists namespaces and types only. Maps to <c>$(ApiMarkCompactMembers)</c>.
+    ///     Defaults to <c>false</c>.
+    /// </remarks>
+    public bool ApiMarkCompactMembers { get; set; }
+
+    /// <summary>
     ///     Gets or sets an optional list of named output configurations for multi-format generation.
     /// </summary>
     /// <remarks>
@@ -603,8 +615,8 @@ public class ApiMarkTask : Task
     /// <summary>
     ///     Appends the common output, visibility, and heading arguments to <paramref name="args"/>,
     ///     shared by both the .NET and C++ language paths: <c>--output</c>,
-    ///     <c>--visibility</c>, <c>--include-obsolete</c>, <c>--format</c>, <c>--title</c>, and
-    ///     <c>--no-title</c>.
+    ///     <c>--visibility</c>, <c>--include-obsolete</c>, <c>--format</c>, <c>--title</c>,
+    ///     <c>--no-title</c>, and <c>--compact-members</c>.
     /// </summary>
     /// <param name="args">The argument list being built by <see cref="BuildArguments"/>.</param>
     private void AppendCommonArguments(List<string> args)
@@ -629,6 +641,12 @@ public class ApiMarkTask : Task
         if (ApiMarkNoTitle)
         {
             args.Add("--no-title");
+        }
+
+        // Optional: members of a single file as compact entries instead of headings
+        if (ApiMarkCompactMembers)
+        {
+            args.Add("--compact-members");
         }
     }
 
@@ -867,7 +885,7 @@ public class ApiMarkTask : Task
     ///     value (for example <see cref="ApiMarkLibraryDescription"/>) that happens to equal
     ///     <c>--reference-paths</c> verbatim must never be mistaken for the flag itself.
     /// </remarks>
-    private static readonly HashSet<string> ZeroArgFlags = ["--include-obsolete", "--no-title"];
+    private static readonly HashSet<string> ZeroArgFlags = ["--include-obsolete", "--no-title", "--compact-members"];
 
     /// <summary>
     ///     Rewrites every <c>("--reference-paths", path)</c> option/value pair in

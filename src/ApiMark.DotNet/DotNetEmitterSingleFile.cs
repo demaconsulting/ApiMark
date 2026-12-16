@@ -98,14 +98,21 @@ internal sealed class DotNetEmitterSingleFile
     ///     <see cref="System.Reflection.AssemblyDescriptionAttribute"/>. The title text is
     ///     <see cref="EmitConfig.Title"/> when supplied; with <see cref="EmitConfig.OmitTitle"/>
     ///     the title is left out and every other heading moves up one level, so the namespace
-    ///     headings are at the configured depth.
+    ///     headings are at the configured depth. With <see cref="EmitConfig.CompactMembers"/> the
+    ///     member level (members and Inherited Members) is written as anchored bold entries instead
+    ///     of headings.
     /// </remarks>
     private void EmitSingleFile(IMarkdownWriterFactory factory, EmitConfig config)
     {
         var depth = config.OmitTitle ? config.HeadingDepth - 1 : config.HeadingDepth;
 
-        // All output goes into a single api.md writer — no per-namespace or per-type files
-        using var writer = factory.CreateMarkdown("", "api");
+        // All output goes into a single api.md writer — no per-namespace or per-type files. With
+        // compact members every heading below the type level (depth+2) is written as an anchored
+        // bold entry instead.
+        var fileWriter = factory.CreateMarkdown("", "api");
+        using var writer = config.CompactMembers
+            ? new CompactHeadingMarkdownWriter(fileWriter, depth + 2)
+            : fileWriter;
         if (!config.OmitTitle)
         {
             writer.WriteHeading(depth, config.Title ?? _model.Assembly.Name.Name + " API Reference");

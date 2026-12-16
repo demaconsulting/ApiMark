@@ -69,6 +69,13 @@ internal sealed class Context : IContext, IDisposable
     public bool NoTitle { get; private init; }
 
     /// <summary>
+    ///     Gets a value indicating whether <c>--compact-members</c> was supplied, which writes the
+    ///     members of single-file output as anchored bold entries instead of headings.
+    ///     Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool CompactMembers { get; private init; }
+
+    /// <summary>
     ///     Gets the language subcommand (<c>dotnet</c>, <c>cpp</c>, or null if not given).
     /// </summary>
     public string? Language { get; private init; }
@@ -241,6 +248,7 @@ internal sealed class Context : IContext, IDisposable
             HeadingDepth = parser.HeadingDepth,
             Title = parser.Title,
             NoTitle = parser.NoTitle,
+            CompactMembers = parser.CompactMembers,
             Language = parser.Language,
             Assembly = parser.Assembly,
             XmlDoc = parser.XmlDoc,
@@ -385,6 +393,7 @@ internal sealed class Context : IContext, IDisposable
             "--depth",
             "--title",
             "--no-title",
+            "--compact-members",
             "--format",
             "--assembly",
             "--xml-doc",
@@ -457,6 +466,11 @@ internal sealed class Context : IContext, IDisposable
         ///     Gets a value indicating whether the <c>--no-title</c> flag was specified.
         /// </summary>
         public bool NoTitle { get; private set; }
+
+        /// <summary>
+        ///     Gets a value indicating whether the <c>--compact-members</c> flag was specified.
+        /// </summary>
+        public bool CompactMembers { get; private set; }
 
         /// <summary>
         ///     Gets the language subcommand (<c>dotnet</c>, <c>cpp</c>, or null if not specified).
@@ -764,6 +778,10 @@ internal sealed class Context : IContext, IDisposable
 
                 case "--no-title":
                     NoTitle = true;
+                    return index;
+
+                case "--compact-members":
+                    CompactMembers = true;
                     return index;
 
                 case "--format":

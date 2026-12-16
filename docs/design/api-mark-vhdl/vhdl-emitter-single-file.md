@@ -33,8 +33,16 @@ file using heading levels offset by `EmitConfig.HeadingDepth`.
   - H{depth+3} Types — one paragraph per type declaration.
   - H{depth+3} Constants — one paragraph per constant declaration.
   - H{depth+3} Components — one paragraph per component declaration.
-  - H{depth+3} per subprogram, each containing H{depth+4} Parameters (table),
-    H{depth+4} Returns (functions only), and H{depth+4} Signature sub-sections.
+  - H{depth+3} per subprogram, laid out like a C++ or .NET member: the signature as a
+    fenced `vhdl` code block, the summary and details, a parameters table, and a
+    `**Returns:** {text}` paragraph for functions, with no sub-headings. H{depth+3} is
+    therefore the deepest heading, as in the other front ends, so every `--depth` the tool
+    accepts keeps the headings within H6.
+- With `EmitConfig.CompactMembers`, the writer is wrapped in `CompactHeadingMarkdownWriter`
+  with the maximum heading level `depth+2`: the group, entity, and package headings stay
+  headings, and every H{depth+3} heading (the Generics, Ports, Architectures, Types,
+  Constants, and Components sections and each subprogram) is written as an
+  `<a id="{id}"></a>**{text}**` entry. Without the option no wrapper is created.
 
 ### Key Methods
 
@@ -51,7 +59,8 @@ file.
   1. Write `<!-- markdownlint-disable MD024 -->` as the first output to suppress
      duplicate-heading lint warnings caused by entities and packages sharing names.
   2. Create the output file via `factory.CreateMarkdown("", "api")` — called
-     exactly once.
+     exactly once — and wrap it in `CompactHeadingMarkdownWriter` (maximum level
+     `depth+2`) when `EmitConfig.CompactMembers` is set.
   3. Compute `depth` (`HeadingDepth`, or `HeadingDepth - 1` with `OmitTitle`); write
      the H{depth} title heading (`config.Title` or `{LibraryName} API Reference`)
      unless `OmitTitle` is set, then the optional description.
@@ -81,9 +90,12 @@ per-package block within the single-file output.
 **VhdlEmitterSingleFile.EmitSubprogramSection** (private static): Writes the
 per-subprogram block within the single-file output.
 
-- H{depth+3} subprogram name, summary, details, optional Parameters table
-  (H{depth+4}), optional Returns section (H{depth+4}, functions only), Signature
-  fenced code block (H{depth+4}).
+- H{depth+3} subprogram name, then the signature as a fenced `vhdl` code block, summary,
+  details, the optional parameters table (no heading), and the `**Returns:** {text}`
+  paragraph for functions (no heading; the placeholder when no return text is documented).
+  The subprogram has no sub-headings, so it is the deepest heading, the same level as a C++
+  or .NET member. The gradual-disclosure subprogram pages keep their own section headings,
+  which start at H2 and cannot exceed H6.
 
 ### Error Handling
 
@@ -98,6 +110,8 @@ per-subprogram block within the single-file output.
   shared helpers (`GetSummary`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`,
   `NoItemsPlaceholder`).
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create the single Markdown writer.
+- **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps that writer when
+  `EmitConfig.CompactMembers` is set.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,
   `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlSubprogramDecl`, and
   `VhdlParamDecl` record types.

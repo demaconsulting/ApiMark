@@ -648,7 +648,7 @@ public class ApiMarkTaskTests
     public void ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine()
     {
         // Arrange: a hand-ordered list with each valueless flag directly before a pair
-        string[] toolArgs = ["dotnet", "--no-title", "--reference-paths", "/r1", "--reference-paths", "/r2"];
+        string[] toolArgs = ["dotnet", "--no-title", "--reference-paths", "/r1", "--compact-members", "--reference-paths", "/r2"];
 
         // Act
         var processArgs = ApiMarkTask.PrepareArgumentsForProcess(toolArgs, out var responseFilePath);
@@ -659,7 +659,7 @@ public class ApiMarkTaskTests
             Assert.NotNull(responseFilePath);
             string[] expectedLines = ["--reference-paths", "/r1", "--reference-paths", "/r2"];
             Assert.Equal(expectedLines, File.ReadAllLines(responseFilePath));
-            string[] expectedArgs = ["dotnet", "--no-title", $"@{responseFilePath}"];
+            string[] expectedArgs = ["dotnet", "--no-title", "--compact-members", $"@{responseFilePath}"];
             Assert.Equal(expectedArgs, processArgs);
         }
         finally
@@ -670,6 +670,39 @@ public class ApiMarkTaskTests
                 File.Delete(responseFilePath);
             }
         }
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> appends the <c>--compact-members</c>
+    ///     flag only when <see cref="ApiMarkTask.ApiMarkCompactMembers"/> is <c>true</c>.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_CompactMembers_True_ForwardsCompactMembersFlag()
+    {
+        // Arrange: one task with the flag and one without
+        var withFlag = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+            ApiMarkCompactMembers = true,
+        };
+        var withoutFlag = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+        };
+
+        // Act
+        var argsWith = withFlag.BuildArguments("dotnet");
+        var argsWithout = withoutFlag.BuildArguments("dotnet");
+
+        // Assert: the valueless flag appears exactly once when set and never otherwise
+        Assert.Single(argsWith, a => a == "--compact-members");
+        Assert.DoesNotContain("--compact-members", argsWithout);
     }
 
     /// <summary>

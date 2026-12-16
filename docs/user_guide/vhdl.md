@@ -230,17 +230,21 @@ All content is written to a single `api.md` file using a flat heading hierarchy:
 | Level | Content |
 | --- | --- |
 | H1 | Library name |
-| H2 | Entity or package name |
-| H3 | Member (subprogram, type, constant, component) with signature and description |
-| H4 | Individual parameter (name, type, description) |
+| H2 | `Entities` and `Packages` groups |
+| H3 | Entity or package name |
+| H4 | Section (`Generics`, `Ports`, `Architectures`, `Types`, `Constants`, `Components`) or subprogram |
+
+A subprogram is laid out like a C++ or .NET member: its signature as a `vhdl` code block, its description, a
+parameters table, and a `**Returns:**` paragraph for functions, with no headings below the subprogram heading.
 
 Single-file output is best suited for contexts where a complete, linear reference is
 preferred over a navigable multi-file tree, such as attaching documentation to a chat
 context window.
 
 The levels above are for the default `--depth 1`. `--depth` moves every heading, `--title`
-replaces the text of the top heading, and `--no-title` leaves the top heading out and moves
-every other heading up one level; see *Single-File Headings* in the *CLI Reference*.
+replaces the text of the top heading, `--no-title` leaves the top heading out and moves
+every other heading up one level, and `--compact-members` writes the H4 sections and
+subprograms as anchored bold entries; see *Single-File Headings* in the *CLI Reference*.
 
 ## Documentation Coverage Enforcement
 

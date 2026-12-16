@@ -316,6 +316,35 @@ public sealed class ContextTests
     }
 
     /// <summary>
+    ///     Validates that the --compact-members flag sets CompactMembers, which defaults to false.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithCompactMembersFlag_SetsCompactMembers()
+    {
+        // Act: parse with and without --compact-members
+        using var withFlag = Context.Create(["--compact-members"]);
+        using var withoutFlag = Context.Create([]);
+
+        // Assert: the flag sets CompactMembers; absent means false
+        Assert.True(withFlag.CompactMembers);
+        Assert.False(withoutFlag.CompactMembers);
+    }
+
+    /// <summary>
+    ///     Validates that --compact-members given in place of the value of another option is reported
+    ///     as a missing value, so the new flag is one of the known options.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFollowedByCompactMembers_ThrowsMissingValueError()
+    {
+        // Act: give --compact-members where the log file name belongs
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--log", "--compact-members"]));
+
+        // Assert: the missing-value error names the option and the option that took its place
+        Assert.Equal("--log requires a filename argument but got another flag '--compact-members'", exception.Message);
+    }
+
+    /// <summary>
     ///     Validates that --depth with a value outside the 1–6 range or a non-integer throws ArgumentException.
     /// </summary>
     [Theory]

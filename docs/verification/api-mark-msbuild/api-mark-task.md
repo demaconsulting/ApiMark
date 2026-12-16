@@ -452,17 +452,22 @@ escaped as `@@`, and that an empty title passes no `--title`. Tested by
 once and that the default adds nothing. Tested by `ApiMarkTask_NoTitle_True_ForwardsNoTitleFlag`.
 
 **Heading properties reach the task**: Arrange the source targets file as above. Act: read it.
-Expected: the file exists (failing otherwise) and contains `ApiMarkTitle="$(ApiMarkTitle)"` and
-`ApiMarkNoTitle="$(ApiMarkNoTitle)"` in the task invocation. Tested by
+Expected: the file exists (failing otherwise) and contains `ApiMarkTitle="$(ApiMarkTitle)"`,
+`ApiMarkNoTitle="$(ApiMarkNoTitle)"`, and `ApiMarkCompactMembers="$(ApiMarkCompactMembers)"` in the
+task invocation. Tested by
 `ApiMarkTargets_PassesHeadingPropertiesToTask`.
 
 **Valueless flags survive the response-file rewrite**: Arrange a hand-ordered argument list in
-which `--no-title` stands directly before a `--reference-paths` pair, followed by a second pair.
+which `--no-title` and `--compact-members` each stand directly before a `--reference-paths` pair.
 Act: call `PrepareArgumentsForProcess`. Expected: the response file holds both reference-path
-pairs and the returned arguments are the subcommand, `--no-title`, and the `@` response-file
-argument. A flag missing from `ZeroArgFlags` would take `--reference-paths` as its value and keep
+pairs and the returned arguments are the subcommand, `--no-title`, `--compact-members`, and the
+`@` response-file argument. A flag missing from `ZeroArgFlags` would take `--reference-paths` as its value and keep
 a pair out of the response file, so the scenario detects it. Tested by
 `ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine`.
+
+**Compact-members flag is forwarded**: Verifies that `ApiMarkCompactMembers=true` adds
+`--compact-members` exactly once and that the default adds nothing. Tested by
+`ApiMarkTask_CompactMembers_True_ForwardsCompactMembersFlag`.
 
 **Deferred: end-to-end Warning-severity package test**: A package-level test proving that
 default (Warning) severity findings surface as MSBuild warnings is deferred. The elevation logic is

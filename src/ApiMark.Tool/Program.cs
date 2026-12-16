@@ -206,9 +206,11 @@ internal static class Program
         var maxSingleFileDepth = GetMaxSingleFileDepth(context);
         if (context.Format == OutputFormat.SingleFile && context.HeadingDepth > maxSingleFileDepth)
         {
+            // With compact members the deepest headings are the type headings, not the member headings
+            var deepestHeadings = context.CompactMembers ? "type headings" : "member headings";
             context.WriteError(
                 $"--depth must be 1-{maxSingleFileDepth} for single-file output " +
-                $"(member headings would exceed H6 at depth {context.HeadingDepth}).");
+                $"({deepestHeadings} would exceed H6 at depth {context.HeadingDepth}).");
             return;
         }
 
@@ -244,6 +246,7 @@ internal static class Program
                 HeadingDepth = context.HeadingDepth,
                 Title = context.Title,
                 OmitTitle = context.NoTitle,
+                CompactMembers = context.CompactMembers,
             };
             emitter.Emit(factory, emitConfig, context);
         }
@@ -261,7 +264,8 @@ internal static class Program
     /// <param name="context">The parsed options; only the heading options are read.</param>
     /// <returns>
     ///     3 by default, because single-file output nests three levels below the first heading;
-    ///     one more with <c>--no-title</c>, which removes the top heading level.
+    ///     one more with <c>--no-title</c>, which removes the top heading level, and one more with
+    ///     <c>--compact-members</c>, which writes the member level as entries, not headings.
     /// </returns>
     /// <remarks>
     ///     The limit follows the deepest heading actually written rather than a fixed number, so an
@@ -272,7 +276,7 @@ internal static class Program
     {
         // Three levels below the first heading: namespace, type, member
         const int DefaultMaxSingleFileDepth = 3;
-        return DefaultMaxSingleFileDepth + (context.NoTitle ? 1 : 0);
+        return DefaultMaxSingleFileDepth + (context.NoTitle ? 1 : 0) + (context.CompactMembers ? 1 : 0);
     }
 
     /// <summary>
@@ -608,11 +612,13 @@ internal static class Program
         context.WriteLine("                             all other headings move with it, so it is not");
         context.WriteLine("                             a limit on how deep the output goes;");
         context.WriteLine("                             1 to 3 with --format single-file, one more");
-        context.WriteLine("                             with --no-title");
+        context.WriteLine("                             each with --no-title and --compact-members");
         context.WriteLine("  --title TEXT               Text of the top heading (default: NAME API");
         context.WriteLine("                             Reference)");
         context.WriteLine("  --no-title                 Leave out the top heading of a single file and");
         context.WriteLine("                             move the other headings up one level");
+        context.WriteLine("  --compact-members          Write the members of a single file as bold");
+        context.WriteLine("                             entries, not headings, for a short contents");
         context.WriteLine("  --visibility VALUE         Public, PublicAndProtected, or All (default per");
         context.WriteLine("                             language)");
         context.WriteLine("  --enforce-docs TIER        Report undocumented items at TIER: Public,");

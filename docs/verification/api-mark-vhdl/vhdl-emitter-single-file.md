@@ -20,7 +20,11 @@ configuration are required.
 - The single output file is keyed as `"api"`, confirming it is the expected api file.
 - Both entities and packages appear in the single api file output.
 - Architecture bodies are rendered inline within their entity section.
-- Subprogram sections include a Signature heading and an optional Parameters table.
+- Subprogram sections start with the signature code block and have no sub-headings: the
+  parameters table and the bold Returns paragraph follow without headings, so the
+  subprogram heading (depth+3) is the deepest heading and `--depth 3` stays within H6.
+- With compact members, sections and subprograms are anchored bold entries and no heading is
+  deeper than the entity or package level; by default no anchors are written.
 
 ### Test Scenarios
 
@@ -47,10 +51,17 @@ Signature.
 This scenario is tested by
 `VhdlEmitterSingleFile_Emit_PackageWithSubprograms_NoKindAttributionParagraph`.
 
-**Package with subprograms contains Signature heading**: Verifies that the subprogram section
-contains a Signature heading for the fenced VHDL code block.
+**Subprogram section starts with the signature block**: Verifies that the operation right
+after the H4 subprogram heading is the fenced `vhdl` signature and that no Signature heading
+is written.
 This scenario is tested by
-`VhdlEmitterSingleFile_Emit_PackageWithSubprograms_SubprogramSectionContainsSignatureHeading`.
+`VhdlEmitterSingleFile_Emit_PackageWithSubprograms_SubprogramSectionStartsWithSignatureBlock`.
+
+**Depth 3 keeps every heading within H6**: Regression test — with `HeadingDepth = 3` (the
+largest value the CLI accepts by default) and a package function with a parameter, emitting
+succeeds, the deepest heading is H6, and it is the subprogram heading. Before the subprogram
+layout change this wrote H7 and failed.
+This scenario is tested by `VhdlEmitterSingleFile_Emit_Depth3WithSubprogram_NoHeadingAboveH6`.
 
 **Entity with architecture produces Architectures section**: Verifies that an entity with an
 associated architecture body produces an Architectures sub-section in the api file.
@@ -82,15 +93,16 @@ an attribution paragraph naming the source file.
 This scenario is tested by
 `VhdlEmitterSingleFile_Emit_Package_SectionContainsPackageAttributionParagraph`.
 
-**Subprogram with parameters emits Parameters heading**: Verifies that a subprogram with
-formal parameters produces a Parameters heading and table.
+**Subprogram with parameters emits a parameters table without a heading**: Verifies that a
+subprogram with formal parameters produces the Name/Type/Description table and no Parameters
+heading.
 This scenario is tested by
-`VhdlEmitterSingleFile_Emit_SubprogramWithParameters_EmitsParametersHeading`.
+`VhdlEmitterSingleFile_Emit_SubprogramWithParameters_EmitsParametersTableWithoutHeading`.
 
-**Function subprogram emits Returns heading**: Verifies that a function subprogram produces
-a Returns heading.
+**Function subprogram emits a Returns paragraph**: Verifies that a function subprogram produces
+the paragraph `**Returns:** The natural value.` and no Returns heading.
 This scenario is tested by
-`VhdlEmitterSingleFile_Emit_FunctionSubprogram_EmitsReturnsHeading`.
+`VhdlEmitterSingleFile_Emit_FunctionSubprogram_EmitsReturnsParagraph`.
 
 **Parameters table has correct headers**: Verifies that the parameters table headers are
 Name, Type, Description (no Mode column).
@@ -115,3 +127,13 @@ tested by `VhdlEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading`.
 that with `EmitConfig.OmitTitle` no title is written, the `Entities` heading is first at the
 configured depth, the entity is one level below it, and its `Generics` section two levels below
 it. This scenario is tested by `VhdlEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsGroupAtDepth`.
+
+**Compact members turn sections into anchored entries**: Verifies that with
+`EmitConfig.CompactMembers` the package stays an H3 heading, no heading is deeper than H3, and
+the subprogram is written as `<a id="to_natural"></a>**to\_natural**`, with the underscore
+escaped and kept in the id. This scenario is tested
+by `VhdlEmitterSingleFile_Emit_CompactMembers_SectionsAreAnchoredEntries`.
+
+**Default output has no anchors**: Verifies that without compact members the subprogram is an
+H4 heading and no paragraph contains an explicit anchor, so the default output is unchanged.
+This scenario is tested by `VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted`.
