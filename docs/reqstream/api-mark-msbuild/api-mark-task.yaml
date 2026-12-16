@@ -362,7 +362,7 @@ sections:
             tests:
               - ApiMarkTask_DotNet_ExternalLinks_EmitsOneFlagPerEntry
               - ApiMarkTask_DotNet_ExternalLinks_EvaluatedPackageVersionPassesThroughUnchanged
-              - ApiMarkTargets_PassesExternalLinksToTask
+              - ApiMarkMsbuild_NuGetPackage_DotNetProject_ExternalLinks_LinksReferencedTypesToMappedDocs
           - id: ApiMarkMsbuild-ApiMarkTask-OmitUnsetVisibility
             title: ApiMarkTask shall omit the --visibility argument when ApiMarkVisibility is unset and the targets file shall not force a default value.
             justification: |
@@ -370,7 +370,7 @@ sections:
               Public for cpp and vhdl); forcing a value in MSBuild would override it.
             tests:
               - ApiMarkTask_VisibilityUnset_OmitsVisibilityArgument
-              - ApiMarkTargets_NoForcedVisibilityDefault
+              - ApiMarkMsbuild_NuGetPackage_DotNetProject_Visibility_UnsetKeepsToolDefaultAndSetValueIsForwarded
           - id: ApiMarkMsbuild-ApiMarkTask-VersionTokenPrecedence
             title: ApiMarkTask shall expand the {version} token in ApiMarkExternalLinks using ApiMarkLinkVersion, then PackageVersion, then Version, leave the token unchanged when none is set, and warn when PackageVersion and Version differ while external links are configured.
             justification: |
@@ -382,4 +382,4 @@ sections:
               - ApiMarkTask_LogVersionMismatchWarning_BothSetAndDifferent_LogsWarning
               - ApiMarkTask_LogVersionMismatchWarning_LinkVersionOverride_LogsNothing
               - ApiMarkTask_LogVersionMismatchWarning_NoMismatch_LogsNothing
-              - ApiMarkTargets_PassesVersionPropertiesToTask
+              - ApiMarkMsbuild_NuGetPackage_DotNetProject_VersionProperties_ExpandVersionTokenAndWarnOnMismatch
