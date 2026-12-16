@@ -344,6 +344,30 @@ public class TypeLinkResolverTests : IDisposable
     }
 
     /// <summary>
+    ///     Validates that a custom modifier (Cecil's <see cref="RequiredModifierType"/>, used for the
+    ///     <c>modreq(InAttribute)</c> the compiler wraps around an <c>in</c> parameter of a virtual
+    ///     member) is unwrapped together with the by-reference wrapper, so both the link text and the
+    ///     link target use the plain type name.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_RequiredModifierAroundByReference_ReturnsLinkWithPlainTypeName()
+    {
+        // Arrange: construct "SampleClass& modreq(InAttribute)", as Cecil reads a virtual `in` parameter
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: true);
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+        var typeDef = _assembly.MainModule.Types.First(t => t.Name == "SampleClass");
+        var inAttribute = _assembly.MainModule.ImportReference(typeof(System.Runtime.InteropServices.InAttribute));
+        var modifiedType = new RequiredModifierType(inAttribute, new ByReferenceType(typeDef));
+
+        // Act
+        var result = resolver.Linkify(modifiedType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes);
+
+        // Assert: no "&" or modifier text in the link, and the modifier type is not tracked as external
+        Assert.Equal("[SampleClass](SampleClass.md)", result);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>
     ///     Validates that an array type reference with <paramref name="isNullableAnnotated"/> set to
     ///     <see langword="true"/> produces a result ending with <c>[]?</c> — the array rank suffix
     ///     followed by the nullable marker.

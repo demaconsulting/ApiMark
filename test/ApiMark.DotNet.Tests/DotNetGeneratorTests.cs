@@ -24,6 +24,21 @@ public partial class DotNetGeneratorTests
 
     /// <summary>Expected headers for the Methods table — Member, Returns, and Description.</summary>
     private static readonly string[] MethodTableHeaders = ["Member", "Returns", "Description"];
+
+    /// <summary>Flattens every piece of text a recorded Markdown operation would write, for content scans.</summary>
+    /// <param name="operation">The recorded operation.</param>
+    /// <returns>All text carried by the operation, newline-joined.</returns>
+    private static string OperationText(MarkdownOperation operation) => operation switch
+    {
+        HeadingOperation h => h.Text,
+        SignatureOperation s => s.Code,
+        ParagraphOperation p => p.Text,
+        TableOperation t => string.Join('\n', t.Headers.Concat(t.Rows.SelectMany(r => r))),
+        CodeBlockOperation c => c.Code,
+        LinkOperation l => $"{l.Text}\n{l.RelativePath}",
+        _ => string.Empty,
+    };
+
     /// <summary>
     ///     Builds a <see cref="DotNetGeneratorOptions"/> pointing at the fixture assembly
     ///     with the specified visibility and obsolete settings.
@@ -3047,5 +3062,134 @@ public partial class DotNetGeneratorTests
 
         // Assert
         Assert.Equal(["", "A", "C"], roots);
+    }
+
+    /// <summary>
+    ///     Validates that a virtual method with an <c>in</c> parameter is listed on its type page with the
+    ///     <c>in</c> keyword (never the raw <c>modreq(InAttribute)</c> IL text) and with the summary from
+    ///     its XML doc comment, whose member ID uses the standard <c>@</c> by-reference marker
+    ///     (regression for issue #98).
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_TypePage_VirtualInParameter_RendersInKeywordAndXmlSummary()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the BeginContent row carries the in keyword and its documented summary
+        var operations = factory.Writers["ApiMark.DotNet.Fixtures/InParameterDevice"].Operations.ToList();
+        var methodsIndex = operations.FindIndex(op => op is HeadingOperation h && h.Text == "Methods");
+        Assert.True(methodsIndex >= 0, "Expected 'Methods' heading on InParameterDevice page");
+        var methodsTable = operations.Skip(methodsIndex + 1).OfType<TableOperation>().First();
+        var row = methodsTable.Rows.Single(r => r[0].Contains("BeginContent", StringComparison.Ordinal));
+        Assert.Contains("BeginContent(in InParameterEvent e)", row[0], StringComparison.Ordinal);
+        Assert.Equal("Called when a content scope begins.", row[2]);
+
+        // Assert: no custom-modifier text leaks into any page name or any emitted operation
+        Assert.DoesNotContain(factory.Writers.Keys, key => key.Contains("modreq", StringComparison.Ordinal));
+        Assert.DoesNotContain(operations, op => OperationText(op).Contains("modreq", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the member page of a virtual method with an <c>in</c> parameter shows the
+    ///     parameter description from its XML doc comment rather than the no-description placeholder.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_MemberPage_VirtualInParameter_ShowsParameterDescription()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: a table row (the parameters table) carries the documented description of "e"
+        var operations = factory.Writers["ApiMark.DotNet.Fixtures/InParameterDevice/BeginContent"].Operations.ToList();
+        var parameterRows = operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        Assert.Contains(parameterRows, r => r.Contains("The scope event."));
+        Assert.DoesNotContain(operations, op => OperationText(op).Contains("modreq", StringComparison.Ordinal));
+        Assert.DoesNotContain(operations, op => OperationText(op).Contains(DotNetEmitter.NoDescriptionPlaceholder, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a public type carrying <c>CompilerGeneratedAttribute</c> is skipped by default,
+    ///     with no type page and no listing on its namespace page.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_CompilerGeneratedAttributeType_IsExcluded()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions(ApiVisibility.All));
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.DoesNotContain(factory.Writers.Keys, key => key.Contains("CompilerGeneratedMarkedClass", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            factory.Writers["ApiMark.DotNet.Fixtures"].Operations,
+            op => OperationText(op).Contains("CompilerGeneratedMarkedClass", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the Test SDK's generated <c>AutoGeneratedProgram</c> entry point of a test
+    ///     assembly is skipped by default even at <see cref="ApiVisibility.All"/>, so the global namespace
+    ///     section (which it would be the only member of) disappears from single-file output, while
+    ///     ordinary user types are still documented (regression for issue #113).
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_TestSdkEntryPoint_OmitsAutoGeneratedProgramAndGlobalNamespace()
+    {
+        // Arrange: write a synthesized test-style executable and its XML documentation to a temp folder
+        var tempDir = Directory.CreateTempSubdirectory("ApiMarkEntryPointTest");
+        try
+        {
+            var dllPath = Path.Join(tempDir.FullName, "EntryPointFixture.dll");
+            var xmlPath = Path.Join(tempDir.FullName, "EntryPointFixture.xml");
+            using (var module = EntryPointModuleBuilder.Create(string.Empty, "AutoGeneratedProgram"))
+            {
+                module.Write(dllPath);
+            }
+
+            File.WriteAllText(
+                xmlPath,
+                """
+                <?xml version="1.0"?>
+                <doc>
+                    <assembly><name>EntryPointFixture</name></assembly>
+                    <members>
+                        <member name="T:Sample.App.Widget"><summary>A sample widget.</summary></member>
+                    </members>
+                </doc>
+                """);
+
+            var options = new DotNetGeneratorOptions
+            {
+                AssemblyPath = dllPath,
+                XmlDocPath = xmlPath,
+                Visibility = ApiVisibility.All,
+            };
+            var factory = new InMemoryMarkdownWriterFactory();
+            var generator = new DotNetGenerator(options);
+
+            // Act
+            generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+            // Assert: neither the generated program nor the global namespace appears; Widget does
+            var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+            Assert.DoesNotContain(headings, h => h.Contains("AutoGeneratedProgram", StringComparison.Ordinal));
+            Assert.DoesNotContain(headings, h => h.Contains("global namespace", StringComparison.Ordinal));
+            Assert.Contains(headings, h => h.Contains(EntryPointModuleBuilder.WidgetName, StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(tempDir.FullName, recursive: true);
+        }
     }
 }

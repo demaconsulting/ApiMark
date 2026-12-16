@@ -37,7 +37,7 @@ process dependencies are required.
   not throwing by `TypeNameSimplifier_Simplify_NullContextNamespace_DoesNotThrow`). Nested-namespace
   prefix stripping is verified by
   `TypeNameSimplifier_Simplify_ContextNamespaceTypes_NestedNamespace_StripsSharedPrefix`.
-- By-reference unwrapping, multi-dimensional arrays with per-position nullability,
+- By-reference and custom-modifier unwrapping, multi-dimensional arrays with per-position nullability,
   struct-constrained generic parameters with an inherited flag of 2, `NullableContext`
   inheritance (type, method, explicit override), and exhausted flag arrays are each verified by a
   dedicated test.
@@ -110,6 +110,11 @@ class, and synthesized by-reference wrappers around `string` and `List<string>` 
 `TypeNameSimplifier_Simplify_ByReferenceType_UnwrapsToElementTypeName` and
 `TypeNameSimplifier_Simplify_ByReferenceWithNullability_AnnotatesElementType`.
 
+**Custom modifiers are unwrapped (Rule 0)**: *Arrange*: a `RequiredModifierType` naming
+`InAttribute` around a `ByReferenceType` wrapping a fixture class, as Mono.Cecil reads an `in`
+parameter of a virtual member. *Act*: simplify. *Expected*: `SampleClass`, with neither `&` nor
+modifier text. Tested by
+`TypeNameSimplifier_Simplify_RequiredModifierAroundByReference_UnwrapsToElementTypeName`.
 **Multi-dimensional arrays**: *Arrange*: a rank-2 `int` array, and a rank-2 `string` array with
 flags `[2, 1]` and `[1, 2]`. *Act*: simplify. *Expected*: `int[,]`; `string[,]?` (array annotated)
 and `string?[,]` (element annotated). Tested by

@@ -167,6 +167,14 @@ sections:
             tests:
               - TypeLinkResolver_Linkify_ByReferenceType_ReturnsLinkWithPlainTypeName
               - TypeLinkResolver_Linkify_CursorWithByReference_ByRefConsumesNoFlag
+          - id: ApiMarkDotNet-TypeLinkResolver-UnwrapCustomModifiers
+            title: TypeLinkResolver shall resolve a type wrapped in compiler custom modifiers (modreq/modopt) as the modified type, so neither the link text nor the link target contains modifier text.
+            justification: |
+              The compiler wraps in and ref readonly parameters of virtual, abstract, and interface
+              members in custom modifiers; links must still point at the real type page and must not
+              list the modifier type as an external type.
+            tests:
+              - TypeLinkResolver_Linkify_RequiredModifierAroundByReference_ReturnsLinkWithPlainTypeName
           - id: ApiMarkDotNet-TypeLinkResolver-LinkGlobalNamespaceTypes
             title: TypeLinkResolver shall link a type declared in the global namespace to its page under the global-namespace folder.
             justification: |

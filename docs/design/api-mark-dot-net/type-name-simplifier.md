@@ -94,7 +94,10 @@ Simplification rules, numbered 0 through 7 (eight rules), applied in this order:
 0. **By-reference unwrapping** — a Mono.Cecil `ByReferenceType` (used for `ref`,
    `out` and `in` parameters) is unwrapped to its element type, which is then
    simplified. The wrapper consumes no nullable flag. Rendering the `ref`/`out`/`in`
-   keyword is the caller's responsibility (`DotNetEmitter.GetRefKindKeyword`).
+   keyword is the caller's responsibility (`DotNetEmitter.GetRefKindKeyword`). A custom
+   modifier wrapper (`IModifierType`: `modreq`/`modopt`, e.g. the `modreq(InAttribute)`
+   around an `in` parameter of a virtual member or `modreq(IsVolatile)` on a `volatile`
+   field) is unwrapped the same way and also consumes no flag, so modifier text never appears.
 1. **C# primitive aliases** — CLR primitive types are replaced by their C# keyword
    equivalents: `System.Int32` → `int`, `System.String` → `string`,
    `System.Boolean` → `bool`, `System.Void` → `void`, and so on for all standard

@@ -259,6 +259,7 @@ reviews:
       - src/ApiMark.DotNet/DotNetGenerator.cs
       - src/ApiMark.DotNet/DotNetGeneratorOptions.cs
       - test/ApiMark.DotNet.Tests/DotNetGeneratorTests.cs
+      - test/ApiMark.DotNet.Tests/EntryPointModuleBuilder.cs
       - test/ApiMark.DotNet.Tests/FixturePaths.cs
       - test/ApiMark.DotNet.Fixtures.External/**/*.cs
       - test/ApiMark.DotNet.Fixtures/ExternalInheritDocClass.cs
@@ -286,6 +287,7 @@ reviews:
       - docs/verification/api-mark-dot-net/dot-net-emitter.md
       - src/ApiMark.DotNet/DotNetEmitter.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterTests.cs
+      - test/ApiMark.DotNet.Tests/EntryPointModuleBuilder.cs
       - test/ApiMark.DotNet.Fixtures/**/*.cs
       - test/ApiMark.DotNet.Fixtures.External/**/*.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritedMembersTests.cs

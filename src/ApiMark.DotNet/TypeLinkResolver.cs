@@ -292,10 +292,17 @@ internal sealed class TypeLinkResolver
         // name. The ref/out/in keyword itself is the caller's responsibility (see
         // DotNetEmitter.GetRefKindKeyword) — unwrap to the underlying element type here so both
         // the display text and the computed link target use the real (un-suffixed) type name.
-        // The byref wrapper consumes no nullable flag.
+        // Custom modifiers (modreq/modopt, e.g. the modreq(InAttribute) wrapped around an `in`
+        // parameter of a virtual member) are unwrapped the same way so their raw IL text never
+        // reaches the output. Neither wrapper consumes a nullable flag.
         if (typeRef is ByReferenceType byRefType)
         {
             return Linkify(byRefType.ElementType, currentFolder, contextNamespace, externalTypes, nullability);
+        }
+
+        if (typeRef is IModifierType modifiedType)
+        {
+            return Linkify(modifiedType.ElementType, currentFolder, contextNamespace, externalTypes, nullability);
         }
 
         // Every other type position (except non-generic value types and Nullable<T>, which the

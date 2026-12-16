@@ -61,6 +61,8 @@ output location is needed.
 - Nullable flags are applied per position in pre-order (generic arguments, array elements); value types never receive
   `?`; exhausted flags fall back to the default.
 - A by-reference type resolves to its element type without a trailing `&` and consumes no nullable flag.
+- A custom-modified (`modreq`/`modopt`) type resolves to the modified type, with no modifier text in the link and
+  no external-type entry.
 - A type scoped to a module other than the documented module (a base type of a referenced assembly) is treated as
   external: plain text and tracked when unmapped, linked into the mapped documentation when mapped, and never rendered
   as a link into the documented tree.
@@ -290,6 +292,10 @@ Expected: `string?` — the wrapper consumes no flag. These scenarios are tested
 `TypeLinkResolver_Linkify_ByReferenceType_ReturnsLinkWithPlainTypeName` and
 `TypeLinkResolver_Linkify_CursorWithByReference_ByRefConsumesNoFlag`.
 
+**Custom modifiers**: Arrange a `RequiredModifierType` naming `InAttribute` around a
+`ByReferenceType` wrapping an intra-assembly type. Expected: `[SampleClass](SampleClass.md)` and no
+tracked external types. This scenario is tested by
+`TypeLinkResolver_Linkify_RequiredModifierAroundByReference_ReturnsLinkWithPlainTypeName`.
 **Global namespace type links to the global-namespace folder**: Arrange an intra-assembly type
 reference with an empty namespace. Act: call `Linkify`. Expected:
 `[GlobalNamespaceClass](global-namespace/GlobalNamespaceClass.md)`. Tested by

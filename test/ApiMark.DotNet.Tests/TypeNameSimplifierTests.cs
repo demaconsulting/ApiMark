@@ -90,6 +90,26 @@ public class TypeNameSimplifierTests
         Assert.Equal("SampleClass", result);
     }
 
+    /// <summary>
+    ///     Validates that a custom modifier (Cecil's <see cref="RequiredModifierType"/>, used for the
+    ///     <c>modreq(InAttribute)</c> the compiler wraps around an <c>in</c> parameter of a virtual
+    ///     member) is unwrapped together with the by-reference wrapper, so no IL modifier text appears.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_RequiredModifierAroundByReference_UnwrapsToElementTypeName()
+    {
+        // Arrange: construct "SampleClass& modreq(InAttribute)", as Cecil reads a virtual `in` parameter
+        var sampleClass = GetType("SampleClass");
+        var inAttribute = sampleClass.Module.ImportReference(typeof(System.Runtime.InteropServices.InAttribute));
+        var modifiedType = new RequiredModifierType(inAttribute, new ByReferenceType(sampleClass));
+
+        // Act
+        var result = TypeNameSimplifier.Simplify(modifiedType, "ApiMark.DotNet.Fixtures");
+
+        // Assert: neither the "&" marker nor the modifier text may appear in the simplified name
+        Assert.Equal("SampleClass", result);
+    }
+
     /// <summary>Validates that <c>Nullable&lt;T&gt;</c> value types are rendered as <c>T?</c>.</summary>
     [Fact]
     public void TypeNameSimplifier_Simplify_NullableValueTypes_UseQuestionMarkForm()
