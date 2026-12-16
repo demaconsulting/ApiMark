@@ -78,7 +78,7 @@ Write `--!` lines just before an entity, package, or subprogram (full file:
 [[#counter]]). `@brief` gives the summary (else the first line),
 `@param NAME` describes a parameter of a function or procedure, and
 `@return` the result of a function. Each `@test` line describes one test
-and is listed under a Tests heading of the entity, package, or subprogram.
+and is listed under Tests for the entity, package, or subprogram.
 The first block with an `@file` line describes the file; it is shown with
 each entity and package of that file. The types, constants, signals, and
 labeled processes in an architecture are listed with it only when they have
