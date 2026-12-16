@@ -2317,6 +2317,45 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that prose not indented past the first list item ends the list in <c>@details</c>: the prose
+    ///     becomes its own paragraph (also when it starts with an inline command), while an indented line continues
+    ///     the item, and a second list after the prose starts a new list block with its own base indentation.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DetailsWithTwoListsSeparatedByProse_RendersTwoListBlocks()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: a continuation line, prose between the lists and a second list with a deeper base indentation
+        const string header = """
+            #pragma once
+            /// @brief Modes.
+            /// @details Intro:
+            /// - a
+            ///   wrapped a
+            /// - b
+            /// Middle prose
+            /// continues.
+            ///   - c
+            ///   - d
+            /// @b Note: bold prose.
+            /// 1. e
+            void modes();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal(
+            "Intro:\n\n- a wrapped a\n- b\n\nMiddle prose continues.\n\n- c\n- d\n\n**Note**: bold prose.\n\n1. e",
+            docs["modes"]!.Details);
+    }
+
+    /// <summary>
     ///     Validates that wrapped <c>@details</c> prose without list items is still joined into one line, and that
     ///     summary text starting with a list-like marker is not split.
     /// </summary>

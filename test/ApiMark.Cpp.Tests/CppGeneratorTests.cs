@@ -2478,14 +2478,11 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             parsed.Emit(single, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
 
             // Assert
-            foreach (var factory in new[] { gradual, single })
-            {
-                var paragraphs = factory.Writers.Values
-                    .SelectMany(w => w.Operations.OfType<ParagraphOperation>())
-                    .Select(p => p.Text)
-                    .ToList();
-                Assert.Contains("Supported formats:\n\n- plain text\n- JSON", paragraphs);
-            }
+            var paragraphsPerFormat = new[] { gradual, single }.Select(factory => factory.Writers.Values
+                .SelectMany(w => w.Operations.OfType<ParagraphOperation>())
+                .Select(p => p.Text)
+                .ToList());
+            Assert.All(paragraphsPerFormat, paragraphs => Assert.Contains("Supported formats:\n\n- plain text\n- JSON", paragraphs));
         }
         finally
         {

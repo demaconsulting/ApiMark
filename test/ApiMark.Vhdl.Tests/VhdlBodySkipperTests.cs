@@ -769,6 +769,9 @@ public class VhdlBodySkipperTests
         var item = Assert.Single(result.ArchitectureItems);
         Assert.StartsWith("constant ok", ItemText(text, tokens, item), StringComparison.Ordinal);
     }
+
+    /// <summary>
+    ///     Validates that an architecture header with something other than a name between <c>of</c> and
     ///     <c>is</c> is not recognized and is passed through for the parser to report.
     /// </summary>
     [Fact]

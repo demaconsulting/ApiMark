@@ -385,7 +385,11 @@ to a member function a macro declares together with a hidden helper (for example
   then whitespace followed by text or by the end of the node, because clang splits `- @c json` into the
   text `" - "` and the command node) it is appended on a new line: the first item of the list
   is preceded by a blank line (unless it is the first text) and fixes the base indentation, and later
-  items are indented by their source indentation minus that base. Other text is joined with a space as
+  items are indented by their source indentation minus that base. Inside a list, a line-starting text that
+  is not an item and is indented past the base (including a whitespace-only text before an inline command
+  or HTML tag) continues the item and is joined with a space; one that is not indented past the base is
+  prose that ends the list: `InList` is cleared and the text starts a new paragraph after a blank line, so a
+  later list starts a new list block with its own base indentation. Other text is joined with a space as
   before. `NormalizeListText` then collapses whitespace runs per line, keeping each line's leading
   indentation. Text without list items gives the same result as the default mode.
 - **CollectVerbatimBlockText** — captures `@code` blocks as multi-line examples. clang exposes

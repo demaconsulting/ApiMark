@@ -327,8 +327,10 @@ indentation relative to the first item:
 bool parse(const char* text);
 ```
 
-Other lines are joined into one line, as before. Summary, parameter, return, and note texts are
-always one line.
+Inside a list, a line indented past the first item continues that item. A line that is not
+indented past the first item ends the list and starts a new paragraph, so a second list after
+that prose is a list of its own. Other lines are joined into one line, as before. Summary,
+parameter, return, and note texts are always one line.
 
 ## Example Code Blocks
 

@@ -95,8 +95,9 @@ spells one class name through its own `#define`, with hand-written special membe
   pasted names, and fixed names of macros that name nothing by an argument are kept.
 - In `@details` and `@remarks` text, bullet (`-`, `*`, `+`) and ordered (`1.`, `2)`) list items each
   start a new line, the list is preceded by a blank line when text comes before it, and nested items
-  keep their indentation relative to the first item; wrapped prose without list items, and the
-  summary, stay joined into one line.
+  keep their indentation relative to the first item; a line not indented past the first item ends the
+  list as a new paragraph, so a later list starts a new list block; wrapped prose without list items, and
+  the summary, stay joined into one line.
 
 ### Test Scenarios
 
@@ -343,6 +344,12 @@ and `1. @p x`, which clang splits into a bare marker text node and the inline no
 after `Formats:` and a blank line, rendered with code and bold emphasis, also when the previous item ends
 with an inline node.
 Tested by `ClangAstParser_Parse_DetailsListItemsStartingWithInlineNodes_RendersMarkdownList`.
+
+**Two lists separated by prose**: Verifies that in one `@details` block an indented line continues its
+item (`- a wrapped a`), that unindented prose after a list, also when it starts with `@b`, becomes its own
+paragraph after a blank line, and that a second list after that prose starts a new list block after a
+blank line without reusing the first list's base indentation.
+Tested by `ClangAstParser_Parse_DetailsWithTwoListsSeparatedByProse_RendersTwoListBlocks`.
 
 **Wrapped details prose stays one line**: Verifies that `@details` prose wrapped over three lines with
 extra inner spaces is joined into one single-spaced line, and that a brief whose second line starts with

@@ -4731,7 +4731,8 @@ internal sealed partial class ClangAstParser
     /// <param name="preserveLists">
     ///     When <see langword="true"/>, Markdown list item lines are kept on their own lines (with a blank
     ///     line before the list and nested indentation relative to the first item) instead of being joined
-    ///     into one line; other text is still joined with single spaces.
+    ///     into one line; a line indented past the first item continues the current item, while a line that
+    ///     is not ends the list and starts a new paragraph. Other text is still joined with single spaces.
     /// </param>
     /// <returns>
     ///     A joined string of all text node values, or <see langword="null"/> when none
@@ -4800,7 +4801,10 @@ internal sealed partial class ClangAstParser
         /// <summary>Gets a value indicating whether Markdown list item lines are kept on their own lines.</summary>
         public bool PreserveLists { get; init; }
 
-        /// <summary>Gets or sets a value indicating whether a list item has been appended (list-preserving mode).</summary>
+        /// <summary>
+        ///     Gets or sets a value indicating whether a list is open (list-preserving mode): set by the first list
+        ///     item and cleared by a following line that is not indented past that item.
+        /// </summary>
         public bool InList { get; set; }
 
         /// <summary>Gets or sets the source indentation of the first list item; nested items are indented relative to it.</summary>
@@ -4958,11 +4962,18 @@ internal sealed partial class ClangAstParser
                         // Clang emits one text node per source line, so a text node directly after another
                         // one, at the very start, or on a new source line after an inline node begins a line
                         // and may be a Markdown list item
-                        if (state.PreserveLists &&
-                            (state.LastWasText || IsWhiteSpaceOnly(builder) || StartsNewSourceLine(child)) &&
-                            ListItemRegex().IsMatch(text))
+                        var startsLine = state.LastWasText || IsWhiteSpaceOnly(builder) || StartsNewSourceLine(child);
+                        if (state.PreserveLists && startsLine && ListItemRegex().IsMatch(text))
                         {
                             AppendListItem(text, state);
+                        }
+                        else if (state.PreserveLists && startsLine && state.InList &&
+                                 GetIndent(text) <= state.ListBaseIndent)
+                        {
+                            // A line not indented past the first item is prose that ends the list: it starts
+                            // its own paragraph, and a later list starts a new list block
+                            state.InList = false;
+                            builder.Append("\n\n").Append(text.TrimStart());
                         }
                         else
                         {
@@ -5020,7 +5031,7 @@ internal sealed partial class ClangAstParser
     {
         var builder = state.Builder;
         var item = text.TrimStart();
-        var indent = text.Length - item.Length;
+        var indent = GetIndent(text);
         var separator = "\n";
         if (!state.InList)
         {
@@ -5037,6 +5048,14 @@ internal sealed partial class ClangAstParser
 
         builder.Append(' ', Math.Max(0, indent - state.ListBaseIndent)).Append(item);
     }
+
+    /// <summary>
+    ///     Gets the number of leading whitespace characters of a text node value; a whitespace-only value (the
+    ///     indentation before an inline command or HTML tag that starts a line) is all indentation.
+    /// </summary>
+    /// <param name="text">The raw text node value.</param>
+    /// <returns>The indentation width in characters.</returns>
+    private static int GetIndent(string text) => text.Length - text.TrimStart().Length;
 
     /// <summary>
     ///     Determines whether a comment node starts on a different source line than the node dumped before it.
