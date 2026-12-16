@@ -153,6 +153,7 @@ This scenario is tested by
 `include-macros/fixtures/MacroTestFixtures.h` at the `Public` tier reports exactly one
 violation, `Function: fixtures::MacroTestClass::UndocumentedTestMethod()`: the reserved
 `__GetTestMethodInfo_*` helpers, the reserved members of `PlainAfterMacro`, and the generated
-constructors and assignment operators of `MacroSuite_MacroCase_Test` are not reported, and the
-test methods documented by the comment above their macro use count as documented. This scenario
+constructors and assignment operators of `MacroSuite_MacroCase_Test` are not reported, the
+test methods documented by the comment above their macro use count as documented, and the
+documented hand-written constructors of `RenamedByMacro` are kept but not reported. This scenario
 is tested by `Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers`.

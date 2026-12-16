@@ -2039,6 +2039,25 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates that hand-written defaulted and deleted constructors whose name alone is
+    ///     spelled through a macro are still documented.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_HandWrittenSpecialMembersWithMacroSpelledName_KeepsConstructorPage()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert: the constructor page lists both the defaulted and the deleted constructor
+        Assert.True(
+            factory.Writers.TryGetValue("fixtures/RenamedByMacro/RenamedByMacro", out var writer),
+            "Expected constructor page for RenamedByMacro");
+        var signatures = writer.Operations.OfType<SignatureOperation>().ToList();
+        Assert.Contains(signatures, s => !s.Code.Contains("= delete", StringComparison.Ordinal));
+        Assert.Contains(signatures, s => s.Code.Contains("= delete", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     ///     Validates that the page of a method produced by a test-method macro renders the comment
     ///     written above the macro use.
     /// </summary>

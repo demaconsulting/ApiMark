@@ -1479,6 +1479,29 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that defaulted and deleted constructors written by hand are still returned
+    ///     when only their name is spelled through a macro.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_HandWrittenSpecialMembersWithMacroSpelledName_KeepsMembers()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var renamed = ParseMacroFixture().Classes.Single(c => c.Name == "RenamedByMacro");
+
+        // Assert: both the defaulted constructor and the deleted copy constructor are returned
+        var constructors = renamed.Members.Where(m => m.IsConstructor).ToList();
+        Assert.Equal(2, constructors.Count);
+        Assert.Contains(constructors, m => !m.IsDeleted && m.Parameters.Count == 0);
+        Assert.Contains(constructors, m => m.IsDeleted && m.Parameters.Count == 1);
+    }
+
+    /// <summary>
     ///     Validates that a method produced by a test-method macro, to which clang attaches no
     ///     comment, takes the <c>///</c> comment written above the macro use, with its Doxygen
     ///     commands interpreted.

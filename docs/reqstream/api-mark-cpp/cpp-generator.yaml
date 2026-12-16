@@ -339,7 +339,8 @@ sections:
               CppGenerator shall leave constructors, destructors, and copy and move assignment operators
               that are deleted, defaulted, or implicit and produced by a macro expansion out of the
               generated documentation and out of documentation-coverage checks, and shall keep
-              documenting such members written directly in a header.
+              documenting such members written by hand in a header, including members whose name alone
+              is spelled through a macro.
             justification: |
               The special members a test macro generates are boilerplate no reader calls; documenting
               them clutters every test class page and makes documentation coverage unreachable. Members
@@ -349,15 +350,19 @@ sections:
             tests:
               - CppGenerator_Generate_MacroTestCase_OmitsGeneratedSpecialMembers
               - CppGenerator_Generate_ClassAfterMacroUse_KeepsUserDeletedCopyConstructor
+              - CppGenerator_Generate_HandWrittenSpecialMembersWithMacroSpelledName_KeepsConstructorPage
               - Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers
           - id: ApiMarkCpp-CppGenerator-RenderMacroUseSiteDocComments
             title: >-
-              CppGenerator shall render, for a declaration produced by a macro expansion that has no doc
-              comment of its own, the doc comment written on the lines immediately above the macro use.
+              CppGenerator shall render, for a class, member function, field, free function, enum, or
+              type alias produced by a macro expansion that has no doc comment of its own, the doc
+              comment written on the lines immediately above the macro use.
             justification: |
               Authors document each test where they write it, above the TEST_METHOD line. Rendering that
               comment lets readers see what each test verifies, and keeps documented tests from being
-              reported as undocumented.
+              reported as undocumented. Enum values and concepts do not take the comment, because it
+              describes the enum as a whole rather than each of its values, and test-framework macros do
+              not produce concepts.
             children:
               - ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment
             tests:

@@ -193,23 +193,29 @@ sections:
             title: >-
               ClangAstParser shall omit constructors, destructors, and copy and move assignment
               operators that are deleted, defaulted, or implicit and produced by a macro expansion,
-              and shall keep such members written directly in a header.
+              and shall keep such members written by hand in a header, including members whose name
+              alone is spelled through a macro.
             justification: |
               Test macros such as GoogleTest's TEST make each generated class non-copyable with deleted
               and defaulted special members that no reader calls. The same members written by hand are
-              deliberate API decisions (for example a non-copyable type), so they stay documented.
+              deliberate API decisions (for example a non-copyable type), so they stay documented, even
+              when the class name they repeat comes from a macro.
             tests:
               - ClangAstParser_Parse_MacroTestCase_OmitsGeneratedSpecialMembers
               - ClangAstParser_Parse_UserWrittenDeletedMemberAfterMacroUse_KeepsMember
+              - ClangAstParser_Parse_HandWrittenSpecialMembersWithMacroSpelledName_KeepsMembers
           - id: ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment
             title: >-
-              ClangAstParser shall give a declaration produced by a macro expansion that has no doc
-              comment of its own the /// or /** */ doc comment on the lines immediately above the
-              macro use, interpreted with the same Doxygen commands as any other doc comment.
+              ClangAstParser shall give a class, member function, field, free function, enum, or type
+              alias produced by a macro expansion that has no doc comment of its own the /// or /** */
+              doc comment on the lines immediately above the macro use, interpreted with the same
+              Doxygen commands as any other doc comment.
             justification: |
               Authors document a test method by writing a comment above the TEST_METHOD line, but clang
               does not attach that comment to a method the macro produces together with a hidden
-              helper. Without it every such method would be reported as undocumented.
+              helper. Without it every such method would be reported as undocumented. Enum values and
+              concepts do not take the comment: a comment above the macro use describes the enum as a
+              whole, not each of its values, and test-framework macros do not produce concepts.
             children:
               - Clang-AstDump-ExposesDocComments
             tests:

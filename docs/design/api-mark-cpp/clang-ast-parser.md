@@ -140,8 +140,11 @@ to a member function a macro declares together with a hidden helper (for example
   it comes from a macro. Declaration parsers apply it only when clang attached no
   comment of their own (`doc ??= GetUseSiteDoc()`), in `BuildClass` (read before the
   members are walked), `ParseMethod`, `ParseFreeFunction`, `ParseField`, `ParseEnum`,
-  `ParseTypeAlias`, and `HandleTypeAliasInClass`. Every undocumented declaration from
-  one macro use shares that use's comment.
+  `ParseTypeAlias`, and `HandleTypeAliasInClass`. So every undocumented class,
+  member function, field, free function, enum, or type alias from one macro use
+  shares that use's comment. Enum values (`AddEnumConstantValue`) and concepts
+  (`ParseConcept`) never take it: the comment above a macro use describes the enum,
+  not each of its values, and a concept keeps only the comment clang attaches.
 
 #### AST walking
 
@@ -208,8 +211,13 @@ to a member function a macro declares together with a hidden helper (for example
   (`explicitlyDefaulted`), or implicit (`isImplicit`), and is a constructor, a
   destructor, or an `operator=` whose single parameter type is the enclosing class
   (`IsClassReferenceType` removes `const`, `volatile`, references, whitespace, template
-  arguments, and namespace qualification before comparing). A user-written `= delete`
-  member has no expansion location, so it is still documented.
+  arguments, and namespace qualification before comparing). A deleted or defaulted
+  member must also end inside the macro expansion (`IsRangeEndInMacro`: `range.end`
+  carries `spellingLoc` and `expansionLoc`). A user-written member ends at a token
+  written in the header (its `default`, `delete`, or last token), which clang prints
+  as a bare location, so it is still documented even when its name alone is spelled
+  through a macro (`#define NAME Widget` then `NAME() = default;`). An implicit member
+  has no tokens of its own and follows the origin of its class.
 - **ParseField** — builds `CppField` records for instance and static members.
   `VarDecl` nodes (static class members) and `FieldDecl` nodes are both inspected
   for a `constexpr` flag (`node.constexpr`); when the field is `constexpr`, the

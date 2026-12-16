@@ -211,7 +211,8 @@ public:
 };
 ```
 
-Every undocumented declaration produced by one macro use shares that comment.
+Every undocumented class, member function, field, free function, enum, or type alias produced by one
+macro use shares that comment. Enum values and concepts do not take it.
 
 Some declarations are left out:
 
@@ -221,7 +222,8 @@ Some declarations are left out:
   left out with its contents.
 - **Generated special members** — deleted, defaulted, or implicit constructors, destructors, and copy
   and move assignment operators produced by a macro are not documented. The same members written in
-  the header itself, such as `Widget(const Widget&) = delete;`, are still documented.
+  the header itself, such as `Widget(const Widget&) = delete;`, are still documented, even when the
+  class name in them is spelled through a macro.
 
 ## Doc Comments
 

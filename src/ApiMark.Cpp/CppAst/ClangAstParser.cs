@@ -1458,6 +1458,15 @@ internal sealed partial class ClangAstParser
     /// <param name="prefix">Arguments to prepend before all clang flags (may be empty).</param>
     /// <param name="timeoutMilliseconds">The maximum time to wait for clang to exit.</param>
     /// <param name="errors">Receives the error lines clang printed to stderr.</param>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the comment-only clang run cannot be started, times out, or exits non-zero
+    ///     without writing JSON.
+    /// </exception>
+    /// <exception cref="IOException">Thrown when the temporary header cannot be written or deleted.</exception>
+    /// <exception cref="UnauthorizedAccessException">
+    ///     Thrown when access to the temporary header is denied.
+    /// </exception>
+    /// <exception cref="JsonException">Thrown when the comment-only clang run's output is not valid JSON.</exception>
     private void LoadUseSiteDocs(
         string fileName,
         IReadOnlyList<string> prefix,
@@ -1663,6 +1672,11 @@ internal sealed partial class ClangAstParser
     /// <exception cref="InvalidOperationException">
     ///     Thrown when clang cannot be started, times out, or exits non-zero without writing JSON.
     /// </exception>
+    /// <exception cref="IOException">Thrown when the temporary header cannot be written or deleted.</exception>
+    /// <exception cref="UnauthorizedAccessException">
+    ///     Thrown when access to the temporary header is denied.
+    /// </exception>
+    /// <exception cref="JsonException">Thrown when clang's output is not valid JSON.</exception>
     private static CppDocComment?[] ParseUseSiteComments(
         string fileName,
         IReadOnlyList<string> prefix,
@@ -1731,6 +1745,11 @@ internal sealed partial class ClangAstParser
     ///     Returns the doc comment above the macro use that produced the declaration being walked,
     ///     or <see langword="null"/> when it was not produced by a macro or the use has none.
     /// </summary>
+    /// <remarks>
+    ///     Applied to classes, member functions, fields, free functions, enums, and type aliases
+    ///     that have no comment of their own. Enum values and concepts never take it: the comment
+    ///     above a macro use describes the enum as a whole, not each of its values.
+    /// </remarks>
     /// <returns>The use-site documentation, or <see langword="null"/>.</returns>
     private CppDocComment? GetUseSiteDoc() =>
         _currentOrigin is { FromMacro: true } origin &&
@@ -3129,8 +3148,13 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <remarks>
     ///     Test-framework macros (such as GoogleTest's <c>TEST</c>) declare these members to make
-    ///     the generated class non-copyable; they are implementation detail, not API. The same
-    ///     members written directly in a header, without a macro, are still documented.
+    ///     the generated class non-copyable; they are implementation detail, not API. A member is
+    ///     produced by a macro only when both its name and the end of its source range (the
+    ///     <c>default</c>, <c>delete</c>, or last token) are inside a macro expansion: a member
+    ///     written by hand whose name alone is spelled through a macro (such as
+    ///     <c>CLASS_NAME() = default;</c>) ends at a token written in the header, so it is still
+    ///     documented, as are the same members written without any macro. An implicit member has
+    ///     no tokens of its own and follows the origin of its class.
     /// </remarks>
     /// <param name="node">The member JSON node.</param>
     /// <param name="kind">The member node kind.</param>
@@ -3139,10 +3163,17 @@ internal sealed partial class ClangAstParser
     /// <returns><see langword="true"/> for a macro-generated special member.</returns>
     private bool IsMacroGeneratedSpecialMember(JsonElement node, string kind, string name, string className)
     {
+        var isImplicit = GetBoolProperty(node, IsImplicitProperty);
         if (_currentOrigin is not { FromMacro: true } ||
-            !(GetBoolProperty(node, "explicitlyDeleted") ||
-              node.TryGetProperty("explicitlyDefaulted", out _) ||
-              GetBoolProperty(node, IsImplicitProperty)))
+            !(isImplicit ||
+              GetBoolProperty(node, "explicitlyDeleted") ||
+              node.TryGetProperty("explicitlyDefaulted", out _)))
+        {
+            return false;
+        }
+
+        // A hand-written member ends at a token written in the header, even when its name is from a macro
+        if (!isImplicit && !IsRangeEndInMacro(node))
         {
             return false;
         }
@@ -3164,6 +3195,21 @@ internal sealed partial class ClangAstParser
             .ToList();
         return parameterTypes.Count == 1 && IsClassReferenceType(parameterTypes[0], className);
     }
+
+    /// <summary>Returns whether the end of a node's source range is inside a macro expansion.</summary>
+    /// <remarks>
+    ///     clang prints a location inside a macro expansion as an object with
+    ///     <c>spellingLoc</c> and <c>expansionLoc</c> members; a location written directly in a
+    ///     file is printed bare, without them.
+    /// </remarks>
+    /// <param name="node">The declaration JSON node.</param>
+    /// <returns><see langword="true"/> when <c>range.end</c> is a macro location.</returns>
+    private static bool IsRangeEndInMacro(JsonElement node) =>
+        node.TryGetProperty("range", out var range) &&
+        range.ValueKind == JsonValueKind.Object &&
+        range.TryGetProperty("end", out var end) &&
+        end.ValueKind == JsonValueKind.Object &&
+        end.TryGetProperty("expansionLoc", out _);
 
     /// <summary>
     ///     Returns whether a parameter type names the class itself, ignoring <c>const</c>,

@@ -48,4 +48,18 @@ public:
     struct _ReservedDetail {};
 };
 
+/// Spells the name of RenamedByMacro, so its hand-written members have names from a macro.
+#define MACRO_FIXTURE_CLASS_NAME RenamedByMacro
+
+/// @brief A class whose name is spelled through a macro, with hand-written special members.
+class MACRO_FIXTURE_CLASS_NAME {
+public:
+    /// @brief Creates an instance.
+    MACRO_FIXTURE_CLASS_NAME() = default;
+
+    /// @brief Copying is not allowed.
+    /// @param other The instance that cannot be copied.
+    MACRO_FIXTURE_CLASS_NAME(const MACRO_FIXTURE_CLASS_NAME& other) = delete;
+};
+
 } // namespace fixtures

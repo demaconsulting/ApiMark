@@ -20,7 +20,8 @@ Macro tests parse the separate `test/ApiMark.Cpp.Fixtures/include-macros/` root,
 system include path and is never a public include root, like a real test framework; the tests
 need neither Visual Studio nor GoogleTest. The framework header expands a namespace from its own
 header, pastes tokens into reserved helper names, nests macros, and generates defaulted and deleted
-special members, as the Microsoft C++ unit test framework and GoogleTest do.
+special members, as the Microsoft C++ unit test framework and GoogleTest do. The fixture header also
+spells one class name through its own `#define`, with hand-written special members.
 
 ### Acceptance Criteria
 
@@ -63,10 +64,12 @@ special members, as the Microsoft C++ unit test framework and GoogleTest do.
 - Declarations whose names begin with two underscores or with an underscore and an uppercase letter
   are omitted; a name with an underscore and a lowercase letter is kept.
 - Deleted, defaulted, or implicit constructors and assignment operators produced by a macro are
-  omitted; a deleted member written directly in a header is kept.
-- A macro-produced declaration without a doc comment of its own takes the `///` or `/** */` comment
-  immediately above the macro use, with Doxygen commands interpreted; a comment separated from the
-  macro use by a blank line is not used.
+  omitted; a deleted member written directly in a header is kept, and so are defaulted and deleted
+  constructors written by hand whose name alone is spelled through a macro.
+- A macro-produced class, member function, field, free function, enum, or type alias without a doc
+  comment of its own takes the `///` or `/** */` comment immediately above the macro use, with Doxygen
+  commands interpreted; a comment separated from the macro use by a blank line is not used. Enum values
+  and concepts do not take it.
 
 ### Test Scenarios
 
@@ -259,6 +262,13 @@ move constructors and assignment operators. Tested by
 **User-written deleted member kept**: Verifies that the deleted copy constructor written directly in
 `PlainAfterMacro` is returned and marked deleted. Tested by
 `ClangAstParser_Parse_UserWrittenDeletedMemberAfterMacroUse_KeepsMember`.
+
+**Hand-written special members with a macro-spelled name kept**: Verifies that `RenamedByMacro`, whose
+name is spelled through a `#define` in `MacroTestFixtures.h`, keeps its hand-written defaulted
+constructor and deleted copy constructor, because their `= default` and `= delete` tokens are written
+in the header rather than produced by the macro. Regression test for members being hidden when only
+their name came from a macro. Tested by
+`ClangAstParser_Parse_HandWrittenSpecialMembersWithMacroSpelledName_KeepsMembers`.
 
 **Comment above a macro use documents the method**: Verifies that `DocumentedTestMethod`, to which
 clang attaches no comment, takes the `///` comment above its test-method macro line, with the

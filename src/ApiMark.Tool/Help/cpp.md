@@ -172,11 +172,12 @@ operators, fields, static data members, nested classes and class
 templates, and `using` aliases. Union members follow the same --visibility
 rules as struct members (public by default).
 
-Declarations a macro produces, such as test classes and methods of
-`TEST_CLASS` and `TEST_METHOD`, are documented under the header that uses
-the macro, with a `///` or `/** */` comment just above the macro use. Give
-clang the framework's include folder with `-isystem` (example:
-[[#test-framework]]).
+Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD` test
+classes and methods, are documented under the header that uses the macro.
+Undocumented classes, functions, fields, enums, and aliases among them take
+the `///` or `/** */` comment above the macro use (not enum values or
+concepts). Give clang the framework's include folder with `-isystem`
+([[#test-framework]]).
 
 ## What is not documented
 
@@ -185,9 +186,9 @@ clang the framework's include folder with `-isystem` (example:
 outside a class, macro definitions, explicit and partial specializations,
 destructors, friend declarations, enums and `typedef` declarations inside a
 class, and any declaration inside an `extern "C"` block. The tool skips them
-without a warning, even when they have Doxygen comments. Nor are reserved
-names (`__name`, `_Name`), or deleted, defaulted, or implicit constructors
-and assignment operators that a macro produces.
+without a warning, even when they have Doxygen comments. So are reserved
+names (`__name`, `_Name`) and deleted, defaulted, or implicit special
+members from macros.
 
 ## Finding clang
 

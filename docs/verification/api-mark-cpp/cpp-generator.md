@@ -54,7 +54,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
 - Classes and methods declared with test-framework macros get pages under the header that uses the
   macro, and a class after a macro use is still documented.
 - Reserved-name helpers and the deleted or defaulted special members a macro generates get no pages and
-  are not listed, while a deleted member written directly in a header keeps its `= delete` page.
+  are not listed, while a deleted member written directly in a header keeps its `= delete` page, and
+  hand-written constructors whose name alone is spelled through a macro keep their page.
 - A macro-produced method page renders the comment written above the macro use.
 
 ### Test Scenarios
@@ -262,6 +263,11 @@ constructor page nor an operators page. Tested by
 **User-written deleted constructor documented**: Verifies that the `PlainAfterMacro` constructor page
 shows the deleted copy constructor with `= delete`. Tested by
 `CppGenerator_Generate_ClassAfterMacroUse_KeepsUserDeletedCopyConstructor`.
+
+**Hand-written constructors with a macro-spelled name documented**: Verifies that the `RenamedByMacro`
+constructor page, for a class whose name is spelled through a `#define`, lists both its hand-written
+defaulted constructor and its deleted copy constructor. Tested by
+`CppGenerator_Generate_HandWrittenSpecialMembersWithMacroSpelledName_KeepsConstructorPage`.
 
 **Comment above a macro use rendered**: Verifies that the `DocumentedTestMethod` page renders the
 summary of the comment written above its macro use. Tested by

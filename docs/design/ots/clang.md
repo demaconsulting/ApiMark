@@ -54,7 +54,9 @@ users to control the exact compiler version used for parsing.
   byte-order mark) and its `"tokLen"`; inside a macro expansion they carry `"spellingLoc"` and
   `"expansionLoc"` instead. `ClangAstParser` uses these on `ConceptDecl` nodes to read the
   template header and constraint expression of a C++20 concept from the header text, because
-  the JSON AST has no spelling for the constraint expression.
+  the JSON AST has no spelling for the constraint expression. It also checks whether a deleted
+  or defaulted special member's `"range"` `"end"` is inside a macro expansion, to tell a member a
+  macro generates from one written by hand whose name alone is spelled through a macro.
 - **Target selection** — a `--target=<triple>` argument passed through `--clang-arg` (for example
   `--target=arm-none-eabi`) makes clang parse the headers for that target, with its builtins and predefined
   macros, so headers for embedded or cross-compiled targets can be documented on any host.
