@@ -136,6 +136,107 @@ public class VhdlGeneratorTests
         Assert.DoesNotContain(factory.Writers.Keys, k => k.Contains("_arch", StringComparison.Ordinal));
     }
 
+    /// <summary>Validates that a test bench with @test tags renders a Tests list and no empty sections or literal tags.</summary>
+    [Fact]
+    public void VhdlGenerator_Generate_InverterTbFixture_RendersTestsWithoutEmptySections()
+    {
+        // Arrange: the inverter_tb fixture is the issue example (no generics or ports, a Test Abstract, two @test tags)
+        var options = new VhdlGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            WorkingDirectory = FixturePaths.FixturesDirectory,
+            Sources = ["inverter_tb.vhd"],
+        };
+        var generator = new VhdlGenerator(options);
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        generator.Parse(context).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, context);
+
+        // Assert: the abstract and the Tests list are rendered, with no empty sections and no literal @test text
+        Assert.Empty(context.Errors);
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+        var paragraphs = operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains("Tests", headings);
+        Assert.DoesNotContain("Generics", headings);
+        Assert.DoesNotContain("Ports", headings);
+        Assert.Contains("**Test Abstract**\n\nDrives the input high and low and checks the output.", paragraphs);
+        Assert.Contains("- Output is low when input is high.\n- Output is high when input is low.", paragraphs);
+        Assert.DoesNotContain(paragraphs, p => p.Contains("@test", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the sequencer fixture renders its @file description with the entity and lists only
+    ///     the documented architecture internals, leaving out undocumented and nested ones.
+    /// </summary>
+    [Fact]
+    public void VhdlGenerator_Generate_SequencerFixture_DocumentsFileAndArchitectureInternals()
+    {
+        // Arrange: the sequencer fixture is the issue example (an @file block and an architecture with internals)
+        var options = new VhdlGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            WorkingDirectory = FixturePaths.FixturesDirectory,
+            Sources = ["sequencer.vhd"],
+        };
+        var generator = new VhdlGenerator(options);
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        generator.Parse(context).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, context);
+
+        // Assert
+        Assert.Empty(context.Errors);
+        var paragraphs = factory.GetWriter("", "api").Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains("File `sequencer.vhd`: File-level description of the sequencer unit.", paragraphs);
+        Assert.Contains("Two-state sequencer entity.", paragraphs);
+        Assert.DoesNotContain(paragraphs, p => p.Contains("@file", StringComparison.Ordinal));
+        var internals = Assert.Single(paragraphs, p => p.StartsWith("- **state_t**", StringComparison.Ordinal));
+        Assert.Equal(
+            new[]
+            {
+                "- **state_t** (type `(idle, running)`): State machine states.",
+                "- **status_t** (type `RECORD state : state_t; ticks : NATURAL; END RECORD status_t`): Status record of the sequencer.",
+                "- **RESET_VALUE** (constant `NATURAL` = `0`): Reset value of the counter.",
+                "- **state** (signal `state_t` = `idle`): Current state.",
+                "- **advance** (process): Advances the state on each clock edge.",
+            },
+            internals.Split('\n'));
+        Assert.DoesNotContain(paragraphs, p => p.Contains("scratch", StringComparison.Ordinal));
+        Assert.DoesNotContain(paragraphs, p => p.Contains("undocumented_proc", StringComparison.Ordinal));
+        Assert.DoesNotContain(paragraphs, p => p.Contains("LOCAL_LIMIT", StringComparison.Ordinal));
+        Assert.DoesNotContain(paragraphs, p => p.Contains("nested_proc", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that the mode_select fixture renders its doc comment lists as Markdown lists.</summary>
+    [Fact]
+    public void VhdlGenerator_Generate_ModeSelectFixture_RendersMarkdownLists()
+    {
+        // Arrange: the mode_select fixture has a bullet list (with a nested item) and an ordered list directly after text
+        var options = new VhdlGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            WorkingDirectory = FixturePaths.FixturesDirectory,
+            Sources = ["mode_select.vhd"],
+        };
+        var generator = new VhdlGenerator(options);
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        generator.Parse(context).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, context);
+
+        // Assert: a blank line separates each list from the text before it, and items stay on their own lines
+        Assert.Empty(context.Errors);
+        var paragraphs = factory.GetWriter("", "api").Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        var details = Assert.Single(paragraphs, p => p.StartsWith("The inverter supports these modes:", StringComparison.Ordinal));
+        Assert.Contains("these modes:\n\n- normal\n- inverted\n  - inverted with hold\n", details, StringComparison.Ordinal);
+        Assert.Contains("in this order:\n\n1. reset\n2. configure", details, StringComparison.Ordinal);
+    }
+
     /// <summary>Validates that a file that fails to parse emits an error and is skipped while valid files still produce output.</summary>
     [Fact]
     public void VhdlGenerator_Parse_InvalidVhdlFile_EmitsErrorAndSkipsFile()

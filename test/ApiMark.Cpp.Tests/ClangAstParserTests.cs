@@ -2245,4 +2245,153 @@ public partial class ClangAstParserTests
         Assert.Contains(testClass.Members, m => m.Name == "set_width");
         Assert.Contains(testClass.Members, m => m.Name == "TestCount");
     }
+
+    /// <summary>
+    ///     Validates that bullet, nested and ordered list items in <c>@details</c> become a Markdown list: a blank
+    ///     line before the first item, one item per line and nested items indented relative to the first item.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DetailsWithList_RendersMarkdownList()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: the issue example plus a nested item and ordered items
+        const string header = """
+            #pragma once
+            /// @brief Parses input.
+            /// @details Supported formats:
+            /// - plain text
+            ///   - nested
+            /// 1. JSON
+            /// 2) YAML
+            bool parse(const char* text);
+
+            /// @brief Lists only.
+            /// @remarks
+            /// * first
+            /// + second
+            void listOnly();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal("Parses input.", docs["parse"]!.Summary);
+        Assert.Equal("Supported formats:\n\n- plain text\n  - nested\n1. JSON\n2) YAML", docs["parse"]!.Details);
+        Assert.Equal("* first\n+ second", docs["listOnly"]!.Details);
+    }
+
+    /// <summary>
+    ///     Validates that list items in <c>@details</c> that start with an inline command or an HTML tag (which clang
+    ///     splits into a bare <c>" - "</c> text node and the command node) are kept as Markdown list items with one
+    ///     space between the marker and the inline node, for bullet, ordered and nested items, also when the previous
+    ///     item ends with an inline command or HTML tag.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DetailsListItemsStartingWithInlineNodes_RendersMarkdownList()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: each item starts with an inline command or HTML tag and ends without trailing text
+        const string header = """
+            #pragma once
+            /// @brief Formats.
+            /// @details Formats:
+            /// - @c json
+            /// - <b>xml</b>
+            /// - @b bold
+            /// - @e em
+            /// 1. @p x
+            /// 2) <i>html</i>
+            ///   - <em>nested</em>
+            void format(int x);
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal(
+            "Formats:\n\n- `json`\n- **xml**\n- **bold**\n- *em*\n1. `x`\n2) *html*\n  - *nested*",
+            docs["format"]!.Details);
+    }
+
+    /// <summary>
+    ///     Validates that prose not indented past the first list item ends the list in <c>@details</c>: the prose
+    ///     becomes its own paragraph (also when it starts with an inline command), while an indented line continues
+    ///     the item, and a second list after the prose starts a new list block with its own base indentation.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DetailsWithTwoListsSeparatedByProse_RendersTwoListBlocks()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: a continuation line, prose between the lists and a second list with a deeper base indentation
+        const string header = """
+            #pragma once
+            /// @brief Modes.
+            /// @details Intro:
+            /// - a
+            ///   wrapped a
+            /// - b
+            /// Middle prose
+            /// continues.
+            ///   - c
+            ///   - d
+            /// @b Note: bold prose.
+            /// 1. e
+            void modes();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal(
+            "Intro:\n\n- a wrapped a\n- b\n\nMiddle prose continues.\n\n- c\n- d\n\n**Note**: bold prose.\n\n1. e",
+            docs["modes"]!.Details);
+    }
+
+    /// <summary>
+    ///     Validates that wrapped <c>@details</c> prose without list items is still joined into one line, and that
+    ///     summary text starting with a list-like marker is not split.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DetailsWithoutList_StaysSingleLine()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Wrapped brief
+            /// - not a list here.
+            /// @details First line of the details
+            /// continues on the next line   with  extra spaces
+            /// and ends here.
+            void wrapped();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal("Wrapped brief - not a list here.", docs["wrapped"]!.Summary);
+        Assert.Equal(
+            "First line of the details continues on the next line with extra spaces and ends here.",
+            docs["wrapped"]!.Details);
+    }
 }

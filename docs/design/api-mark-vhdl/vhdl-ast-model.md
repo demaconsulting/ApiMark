@@ -16,7 +16,9 @@ and consumed by the VHDL emitters.
 **VhdlParamDoc**: `(string Name, string Description)` — one entry per `@param` tag.
 
 **VhdlDocComment**: `(string? Summary, string? Details, IReadOnlyList<VhdlParamDoc> Params,
-string? Returns)` — structured doc comment extracted from `--!` comment blocks.
+string? Returns)` — structured doc comment extracted from `--!` comment blocks. The init-only
+property `IReadOnlyList<string> Tests` (default empty) holds one description per `@test` tag, in
+source order; it is an init property so that existing positional constructions stay valid.
 
 **VhdlPortDoc**: `(string Name, string Direction, string TypeName, VhdlDocComment? Doc)` —
 a single port in an entity.
@@ -28,7 +30,19 @@ VhdlDocComment? Doc)` — a single generic in an entity.
 IReadOnlyList<VhdlPortDoc> Ports, VhdlDocComment? Doc)` — an entity declaration.
 
 **VhdlArchitectureDecl**: `(string Name, string EntityName, VhdlDocComment? Doc)` —
-an architecture body declaration.
+an architecture body declaration. The init-only properties `Types`
+(`IReadOnlyList<VhdlTypeDecl>`), `Constants` (`IReadOnlyList<VhdlConstantDecl>`),
+`Signals` (`IReadOnlyList<VhdlSignalDecl>`), and `Processes`
+(`IReadOnlyList<VhdlProcessDecl>`), each empty by default, hold the internals directly
+in the architecture's declarative part (types, subtypes, constants, signals) and
+statement part (labeled processes), in source order, documented or not; items nested in
+subprograms, blocks, generates, or processes are not included.
+
+**VhdlSignalDecl**: `(string Name, string TypeName, string? DefaultValue,
+VhdlDocComment? Doc)` — a signal declaration in an architecture's declarative part.
+
+**VhdlProcessDecl**: `(string Label, VhdlDocComment? Doc)` — a labeled process
+statement in an architecture's statement part.
 
 **VhdlPackageDecl**: `(string Name, VhdlDocComment? Doc, IReadOnlyList<VhdlTypeDecl> Types,
 IReadOnlyList<VhdlConstantDecl> Constants, IReadOnlyList<VhdlComponentDecl> Components,
@@ -60,11 +74,15 @@ a subprogram (procedure or function) declaration within a package.
 **VhdlFileModel**: `(string FilePath, IReadOnlyList<VhdlEntityDecl> Entities,
 IReadOnlyList<VhdlArchitectureDecl> Architectures,
 IReadOnlyList<VhdlPackageDecl> Packages)` — all declarations extracted from one
-VHDL source file.
+VHDL source file. The init-only property `VhdlDocComment? FileDoc` (null by default)
+holds the file-level documentation from the first `--!` block that contains an `@file`
+tag.
 
 Design invariants:
 
-- All records use C# positional record syntax for conciseness.
+- All records use C# positional record syntax for conciseness; properties added later
+  (`Tests`, the architecture internals, `FileDoc`) are init-only properties with a
+  default, so existing positional constructions stay valid.
 - `IReadOnlyList<T>` is used for all collections to prevent mutation after construction.
 - All text fields are pre-normalized by `VhdlAstParser` before being stored in the records.
 - `null` means "no documentation found" for all optional doc fields.

@@ -29,28 +29,28 @@ internal sealed class VhdlEmitterGradualDisclosure
 
         // Collect all entities, architectures (with source filename), packages across all files
         var allEntities = _fileModels
-            .SelectMany(f => f.Entities.Select(e => (Entity: e, FileName: Path.GetFileName(f.FilePath))))
+            .SelectMany(f => f.Entities.Select(e => (Entity: e, FileName: Path.GetFileName(f.FilePath), f.FileDoc)))
             .ToList();
         var allArchitectures = _fileModels
             .SelectMany(f => f.Architectures.Select(a => (Arch: a, FileName: Path.GetFileName(f.FilePath))))
             .ToList();
         var allPackages = _fileModels
-            .SelectMany(f => f.Packages.Select(p => (Package: p, FileName: Path.GetFileName(f.FilePath))))
+            .SelectMany(f => f.Packages.Select(p => (Package: p, FileName: Path.GetFileName(f.FilePath), f.FileDoc)))
             .ToList();
 
         // Emit api.md index page
         EmitApiIndexPage(factory, allEntities.Select(t => t.Entity).ToList(), allPackages.Select(t => t.Package).ToList(), config.Title);
 
         // Emit entity detail pages
-        foreach (var (entity, fileName) in allEntities)
+        foreach (var (entity, fileName, fileDoc) in allEntities)
         {
-            EmitEntityPage(factory, entity, fileName, allArchitectures);
+            EmitEntityPage(factory, entity, fileName, fileDoc, allArchitectures);
         }
 
         // Emit package detail pages and per-subprogram detail files
-        foreach (var (pkg, fileName) in allPackages)
+        foreach (var (pkg, fileName, fileDoc) in allPackages)
         {
-            EmitPackagePage(factory, pkg, fileName);
+            EmitPackagePage(factory, pkg, fileName, fileDoc);
         }
     }
 
@@ -99,12 +99,13 @@ internal sealed class VhdlEmitterGradualDisclosure
     }
 
     /// <summary>
-    ///     Emits the detail page for a single VHDL entity, including its summary, generics,
-    ///     ports, and the architectures that implement it.
+    ///     Emits the detail page for a single VHDL entity, including its summary, file description, tests,
+    ///     generics, ports, and the architectures that implement it.
     /// </summary>
     /// <param name="factory">Factory for creating the per-entity Markdown writer.</param>
     /// <param name="entity">The entity declaration to emit.</param>
     /// <param name="fileName">Base filename of the source file containing this entity declaration.</param>
+    /// <param name="fileDoc">File-level documentation of that source file, or null.</param>
     /// <param name="allArchitectures">
     ///     All architecture declarations across all parsed files; filtered to those
     ///     whose entity name matches <paramref name="entity"/>.
@@ -113,6 +114,7 @@ internal sealed class VhdlEmitterGradualDisclosure
         IMarkdownWriterFactory factory,
         VhdlEntityDecl entity,
         string fileName,
+        VhdlDocComment? fileDoc,
         List<(VhdlArchitectureDecl Arch, string FileName)> allArchitectures)
     {
         using var writer = factory.CreateMarkdown(_emitter.Names.Directory(entity), _emitter.Names.Name(entity));
@@ -130,9 +132,13 @@ internal sealed class VhdlEmitterGradualDisclosure
             writer.WriteParagraph(details);
         }
 
-        writer.WriteHeading(2, "Generics");
+        VhdlEmitter.WriteFileDescription(writer, fileDoc, fileName);
+        VhdlEmitter.WriteTests(writer, entity.Doc, 2);
+
+        // Generics and Ports sections are emitted only when the entity declares at least one item
         if (entity.Generics.Count > 0)
         {
+            writer.WriteHeading(2, "Generics");
             var headers = new[] { "Name", "Type", "Default", VhdlEmitter.DescriptionColumnHeader };
             var rows = entity.Generics.Select(g => new[]
             {
@@ -142,10 +148,6 @@ internal sealed class VhdlEmitterGradualDisclosure
                 VhdlEmitter.GetSummary(g.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder,
             });
             writer.WriteTable(headers, rows);
-        }
-        else
-        {
-            writer.WriteParagraph(VhdlEmitter.NoItemsPlaceholder);
         }
 
         if (entity.Ports.Count > 0)
@@ -183,6 +185,12 @@ internal sealed class VhdlEmitterGradualDisclosure
                 {
                     writer.WriteParagraph(archDetails);
                 }
+
+                // List the documented internals (types, constants, signals, processes); undocumented ones are omitted
+                if (VhdlEmitter.FormatArchitectureInternals(arch) is { } internals)
+                {
+                    writer.WriteParagraph(internals);
+                }
             }
         }
     }
@@ -194,13 +202,16 @@ internal sealed class VhdlEmitterGradualDisclosure
     /// <param name="factory">Factory for creating Markdown writers for the package page and subprogram pages.</param>
     /// <param name="pkg">The package declaration to emit.</param>
     /// <param name="fileName">Base filename of the source file containing this package declaration.</param>
-    private void EmitPackagePage(IMarkdownWriterFactory factory, VhdlPackageDecl pkg, string fileName)
+    /// <param name="fileDoc">File-level documentation of that source file, or null.</param>
+    private void EmitPackagePage(IMarkdownWriterFactory factory, VhdlPackageDecl pkg, string fileName, VhdlDocComment? fileDoc)
     {
         var names = _emitter.Names;
         using var writer = factory.CreateMarkdown(names.Directory(pkg), names.Name(pkg));
         writer.WriteHeading(1, pkg.Name);
 
         EmitPackageSummary(writer, pkg, fileName);
+        VhdlEmitter.WriteFileDescription(writer, fileDoc, fileName);
+        VhdlEmitter.WriteTests(writer, pkg.Doc, 2);
         EmitPackageTypes(writer, pkg);
         EmitPackageConstants(writer, pkg);
         EmitPackageComponents(writer, pkg);
@@ -348,7 +359,7 @@ internal sealed class VhdlEmitterGradualDisclosure
 
     /// <summary>
     ///     Emits the per-subprogram detail file for a single VHDL subprogram within a package,
-    ///     including attribution, summary, parameters, return type, and signature.
+    ///     including attribution, summary, tests, parameters, return type, and signature.
     /// </summary>
     /// <param name="factory">Factory for creating the per-subprogram Markdown writer.</param>
     /// <param name="pkg">The owning package declaration, used for attribution.</param>
@@ -375,6 +386,8 @@ internal sealed class VhdlEmitterGradualDisclosure
         {
             subWriter.WriteParagraph(subDetails);
         }
+
+        VhdlEmitter.WriteTests(subWriter, s.Doc, 2);
 
         // Parameters table if the subprogram has parsed formal parameters
         if (s.Parameters.Count > 0)

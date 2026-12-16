@@ -93,6 +93,11 @@ spells one class name through its own `#define`, with hand-written special membe
 - A declaration whose name is fixed by an undocumented header's macro is omitted when the same macro use declares
   something named by an argument (the test-method-initialize and module-initialize guards); argument names,
   pasted names, and fixed names of macros that name nothing by an argument are kept.
+- In `@details` and `@remarks` text, bullet (`-`, `*`, `+`) and ordered (`1.`, `2)`) list items each
+  start a new line, the list is preceded by a blank line when text comes before it, and nested items
+  keep their indentation relative to the first item; a line not indented past the first item ends the
+  list as a new paragraph, so a later list starts a new list block; wrapped prose without list items, and
+  the summary, stay joined into one line.
 
 ### Test Scenarios
 
@@ -327,6 +332,28 @@ without a comment produces an undocumented declaration: the data member `MacroCo
 `ClangAstParser_Parse_MacroProducedFreeFunction_UsesCommentAboveMacroUse`,
 `ClangAstParser_Parse_MacroProducedEnum_UsesCommentAboveMacroUse`, and
 `ClangAstParser_Parse_MacroProducedTypeAlias_UsesCommentAboveMacroUse`.
+
+**Lists in details rendered as Markdown lists**: Verifies that the issue example
+(`@details Supported formats:` followed by `- plain text`), plus a nested `  - nested` item and `1.`/`2)`
+ordered items, gives the details `Supported formats:\n\n- plain text\n  - nested\n1. JSON\n2) YAML`, and
+that a `@remarks` block holding only `*`/`+` items gives `* first\n+ second` with no leading blank line.
+Tested by `ClangAstParser_Parse_DetailsWithList_RendersMarkdownList`.
+
+**List items starting with inline nodes**: Verifies that the `@details` items `- @c json`, `- <b>xml</b>`
+and `1. @p x`, which clang splits into a bare marker text node and the inline node, stay three list items
+after `Formats:` and a blank line, rendered with code and bold emphasis, also when the previous item ends
+with an inline node.
+Tested by `ClangAstParser_Parse_DetailsListItemsStartingWithInlineNodes_RendersMarkdownList`.
+
+**Two lists separated by prose**: Verifies that in one `@details` block an indented line continues its
+item (`- a wrapped a`), that unindented prose after a list, also when it starts with `@b`, becomes its own
+paragraph after a blank line, and that a second list after that prose starts a new list block after a
+blank line without reusing the first list's base indentation.
+Tested by `ClangAstParser_Parse_DetailsWithTwoListsSeparatedByProse_RendersTwoListBlocks`.
+
+**Wrapped details prose stays one line**: Verifies that `@details` prose wrapped over three lines with
+extra inner spaces is joined into one single-spaced line, and that a brief whose second line starts with
+`- ` is still one summary line. Tested by `ClangAstParser_Parse_DetailsWithoutList_StaysSingleLine`.
 
 **Known integration-only gap**: Non-zero exit and malformed JSON paths are not isolated by the
 current implementation without adding a process seam, so those behaviors remain covered only by

@@ -21,6 +21,17 @@ configuration are required.
 - The api index page content includes the library name as a heading.
 - When an entity has architectures that implement it, the entity detail page includes an
   Architectures section rendered inline (not as separate files).
+- An entity page's Generics and Ports sections are written only when the entity declares at
+  least one generic or port, respectively; no empty-section placeholder is written.
+- The `@test` descriptions of an entity, package, or subprogram are written as a bulleted list
+  under an H2 Tests heading on the item's page, after its description; no Tests heading is
+  written on the page of an item without test descriptions.
+- The documented types, constants, signals, and labeled processes of an architecture are written
+  as one bulleted list right after the architecture's paragraph on the entity page; undocumented
+  internals are not written.
+- The file-level description is written as ``File `name`: summary`` plus its details after the
+  description on the page of every entity and package declared in the file, before the first H2
+  heading, and not on the api index page.
 
 ### Test Scenarios
 
@@ -79,3 +90,48 @@ the index links to the moved pages. Tested by
 **Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
 H1 heading of the `api.md` index page. Tested by
 `VhdlEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle`.
+
+**Entity with no generics omits Generics section**: Verifies that the page of an entity with ports
+but no generic declarations has no Generics heading and no `*None.*` placeholder paragraph, while
+its Ports section is still written.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_EntityWithNoGenerics_OmitsGenericsSection`.
+
+**Entity with no ports omits Ports section**: Verifies that the page of an entity with generics but
+no port declarations has no Ports heading, while its Generics section is still written.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_EntityWithNoPorts_OmitsPortsSection`.
+
+**Entity with generics emits Generics table**: Verifies that the page of an entity with a generic
+has a Generics heading followed directly by a table row holding the generic's name, type, default
+value, and summary.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_EntityWithGenerics_EmitsGenericsTable`.
+
+**Entity page with tests emits Tests list**: Verifies that the page of an entity whose doc comment
+has two test descriptions has an H2 Tests heading directly after its details paragraph, followed by
+the paragraph `- Output is low.\n- Output is high.` and then the Ports heading.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_EntityWithTests_EmitsTestsList`.
+
+**Package and subprogram pages with tests emit Tests lists**: Verifies that the package page has an
+H2 Tests list before its Subprograms section and that the subprogram detail page has an H2 Tests list
+before its Parameters heading.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_SubprogramWithTests_DetailPageEmitsTestsList`.
+
+**Pages without tests omit Tests heading**: Verifies that no page has a Tests heading when the
+entity, package, and subprogram doc comments have no test descriptions.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_EntityWithoutTests_OmitsTestsHeading`.
+
+**Architecture internals list documented items only**: Verifies that on the entity page the
+architecture paragraph is followed by exactly one list paragraph holding the documented internals in
+the order types, constants, signals, processes, and that the undocumented signal and process do not
+appear. This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_ArchitectureWithInternals_ListsDocumentedOnly`.
+
+**File description on entity and package pages**: Verifies that the file description paragraph and its
+details follow the entity details and come right before the H2 Tests heading on the entity page, that
+they also follow the description on the package page, and that the api index page does not show them.
+This scenario is tested by `VhdlEmitterGradualDisclosure_Emit_FileDoc_ShownOnEntityPage`.

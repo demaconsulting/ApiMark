@@ -115,6 +115,147 @@ public class VhdlAstParserTests
         }
     }
 
+    /// <summary>Validates that @test tags are collected in source order and removed from the details text.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails()
+    {
+        // Arrange: the inverter_tb fixture has a Test Abstract paragraph followed by two @test lines
+        var path = FixturePaths.InverterTbVhd;
+
+        // Act
+        var entity = Assert.Single(VhdlAstParser.Parse(path).Entities);
+
+        // Assert: the tests are collected in order and the abstract stays as its own details paragraph
+        Assert.NotNull(entity.Doc);
+        Assert.Equal("Simple inverter.", entity.Doc.Summary);
+        Assert.Equal(
+            new[] { "Output is low when input is high.", "Output is high when input is low." },
+            entity.Doc.Tests);
+        Assert.Equal("**Test Abstract**\n\nDrives the input high and low and checks the output.", entity.Doc.Details);
+    }
+
+    /// <summary>
+    ///     Validates that a line holding only a bold or emphasis label becomes its own paragraph, separated by blank
+    ///     lines from the text before and after it.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_LabelLineFollowedByText_SeparateParagraph()
+    {
+        // Act: label forms with and without a colon, labels directly after text, a label already followed by a
+        // blank line, a label at the end, and a label inside a fenced block
+        var model = ParseText(
+            "--! @brief Summary.",
+            "--! **Test Abstract**",
+            "--! Drives the input.",
+            "--! __Inputs:__",
+            "--! Clock and reset.",
+            "--! *Note*:",
+            "--! Synchronous.",
+            "--! @b Outputs",
+            "--! Count value.",
+            "--! **Already separated**",
+            "--!",
+            "--! Text.",
+            "--! ```",
+            "--! **fenced**",
+            "--! a <= b;",
+            "--! ```",
+            "--! **Trailing**",
+            "ENTITY labeled IS",
+            "END ENTITY labeled;");
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.NotNull(entity.Doc);
+        Assert.Equal(
+            string.Join(
+                "\n",
+                "**Test Abstract**",
+                "",
+                "Drives the input.",
+                "",
+                "__Inputs:__",
+                "",
+                "Clock and reset.",
+                "",
+                "*Note*:",
+                "",
+                "Synchronous.",
+                "",
+                "**Outputs**",
+                "",
+                "Count value.",
+                "",
+                "**Already separated**",
+                "",
+                "Text.",
+                "```vhdl",
+                "**fenced**",
+                "a <= b;",
+                "```",
+                "",
+                "**Trailing**"),
+            entity.Doc.Details);
+    }
+
+    /// <summary>Validates that ordinary wrapped prose, including inline emphasis, keeps its single line breaks.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_WrappedProse_SoftBreaksUnchanged()
+    {
+        // Act: wrapped prose lines, one starting and one ending with emphasis but not solely a label
+        var model = ParseText(
+            "--! @brief Summary.",
+            "--! Counts clock edges and",
+            "--! **wraps** at the limit,",
+            "--! then sets **done**",
+            "--! **a** and **b**",
+            "--! until reset.",
+            "ENTITY wrapped IS",
+            "END ENTITY wrapped;");
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.NotNull(entity.Doc);
+        Assert.Equal(
+            "Counts clock edges and\n**wraps** at the limit,\nthen sets **done**\n**a** and **b**\nuntil reset.",
+            entity.Doc.Details);
+    }
+
+    /// <summary>Validates that inline commands in @test text are converted and that a @test tag without text is dropped.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_TestTagWithInlineCommand_Converted()
+    {
+        // Act: a @test with an inline command, a bare @test, and a @testing word that is not a tag
+        var model = ParseText(
+            "--! @brief Summary.",
+            "--! @test Checks @c q after reset.",
+            "--! @test",
+            "--! @testing is ordinary text.",
+            "ENTITY tagged IS",
+            "END ENTITY tagged;");
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.NotNull(entity.Doc);
+        Assert.Equal(new[] { "Checks `q` after reset." }, entity.Doc.Tests);
+        Assert.Equal("@testing is ordinary text.", entity.Doc.Details);
+    }
+
+    /// <summary>Validates that a doc comment without @test tags has an empty Tests list.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_DocCommentWithoutTestTags_TestsEmpty()
+    {
+        // Arrange: counter.vhd documents its entity without any @test tag
+        var path = FixturePaths.CounterVhd;
+
+        // Act
+        var entity = Assert.Single(VhdlAstParser.Parse(path).Entities);
+
+        // Assert
+        Assert.NotNull(entity.Doc);
+        Assert.Empty(entity.Doc.Tests);
+    }
+
     /// <summary>Validates that the parser returns a non-null entity from the fixture file.</summary>
     [Fact]
     public void VhdlAstParser_Parse_FixtureFile_ReturnsEntity()
@@ -1741,4 +1882,297 @@ public class VhdlAstParserTests
         .. Enumerable.Range(0, count).Select(i => $"package p{i} is"),
         .. Enumerable.Repeat("end package;", count),
     ];
+
+    /// <summary>
+    ///     Validates that the sequencer fixture's architecture internals are parsed with their doc comments:
+    ///     the enum and record types, the constant, the documented and undocumented signals and the labeled
+    ///     processes, but not the unlabeled process or the items nested in the function body or the generate.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ArchitectureInternals_ParsedWithDocComments()
+    {
+        // Arrange
+        var path = FixturePaths.SequencerVhd;
+
+        // Act
+        var model = VhdlAstParser.Parse(path);
+
+        // Assert
+        var arch = Assert.Single(model.Architectures);
+        Assert.Equal(new[] { "state_t", "status_t" }, arch.Types.Select(t => t.Name));
+        Assert.Equal("(idle, running)", arch.Types[0].Definition);
+        Assert.Equal("State machine states.", arch.Types[0].Doc?.Summary);
+        Assert.StartsWith("RECORD", arch.Types[1].Definition, StringComparison.Ordinal);
+        Assert.Equal("Status record of the sequencer.", arch.Types[1].Doc?.Summary);
+        var constant = Assert.Single(arch.Constants);
+        Assert.Equal(("RESET_VALUE", "NATURAL", "0"), (constant.Name, constant.TypeName, constant.Value));
+        Assert.Equal("Reset value of the counter.", constant.Doc?.Summary);
+        Assert.Equal(new[] { "state", "scratch" }, arch.Signals.Select(s => s.Name));
+        Assert.Equal(("state_t", "idle"), (arch.Signals[0].TypeName, arch.Signals[0].DefaultValue));
+        Assert.Equal("Current state.", arch.Signals[0].Doc?.Summary);
+        Assert.Null(arch.Signals[1].Doc);
+        Assert.Equal(new[] { "advance", "undocumented_proc" }, arch.Processes.Select(p => p.Label));
+        Assert.Equal("Advances the state on each clock edge.", arch.Processes[0].Doc?.Summary);
+        Assert.Null(arch.Processes[1].Doc);
+    }
+
+    /// <summary>
+    ///     Validates that an architecture item the declaration grammar does not accept (a protected type body,
+    ///     a malformed signal) is left out without an error while the other items are still parsed.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ArchitectureInternalNotMatchingGrammar_SkippedWithoutError()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end entity e;",
+            "architecture rtl of e is",
+            "  type counter_t is protected body",
+            "    variable count : natural := 0;",
+            "    impure function next_value return natural is begin count := count + 1; return count; end function;",
+            "  end protected body counter_t;",
+            "  signal broken : ;",
+            "  --! A good signal.",
+            "  signal good : bit;",
+            "begin",
+            "end architecture rtl;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var arch = Assert.Single(model.Architectures);
+        Assert.Empty(arch.Types);
+        var signal = Assert.Single(arch.Signals);
+        Assert.Equal("good", signal.Name);
+        Assert.Equal("A good signal.", signal.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that documented architecture signals with the signal kind <c>register</c> or <c>bus</c> are
+    ///     parsed, with the signal kind excluded from the type name and the default value kept.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ArchitectureSignalWithSignalKind_Parsed()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end entity e;",
+            "architecture rtl of e is",
+            "  --! Guarded state register.",
+            "  signal state : bit register := '0';",
+            "  --! Guarded shared bus.",
+            "  signal data_bus : resolved_bit bus;",
+            "begin",
+            "end architecture rtl;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var arch = Assert.Single(model.Architectures);
+        Assert.Equal(new[] { "state", "data_bus" }, arch.Signals.Select(s => s.Name));
+        Assert.Equal(("bit", "'0'"), (arch.Signals[0].TypeName, arch.Signals[0].DefaultValue));
+        Assert.Equal("Guarded state register.", arch.Signals[0].Doc?.Summary);
+        Assert.Equal("resolved_bit", arch.Signals[1].TypeName);
+        Assert.Null(arch.Signals[1].DefaultValue);
+        Assert.Equal("Guarded shared bus.", arch.Signals[1].Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that the first --! block with an @file tag is captured as the file's documentation, with the
+    ///     @file line removed, and that a blank line separates it from the entity's own doc comment.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_FileBlock_CapturedAsFileDoc()
+    {
+        // Arrange
+        var path = FixturePaths.SequencerVhd;
+
+        // Act
+        var model = VhdlAstParser.Parse(path);
+
+        // Assert
+        Assert.NotNull(model.FileDoc);
+        Assert.Equal("File-level description of the sequencer unit.", model.FileDoc.Summary);
+        Assert.Equal("The file holds the sequencer entity and its register-transfer architecture.", model.FileDoc.Details);
+        Assert.DoesNotContain("@file", model.FileDoc.Details, StringComparison.Ordinal);
+        Assert.Equal("Two-state sequencer entity.", Assert.Single(model.Entities).Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that an @file block written directly above an entity documents the file and is not
+    ///     attached to the entity, and that a file without an @file block has no file documentation.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_FileBlockAdjacentToEntity_NotEntityDoc()
+    {
+        // Arrange
+        string[] withFileBlock =
+        [
+            "--! @file adjacent.vhd",
+            "--! @brief The file.",
+            "entity adjacent is end entity adjacent;",
+        ];
+        string[] withoutFileBlock =
+        [
+            "--! @brief The entity.",
+            "entity plain is end entity plain;",
+        ];
+
+        // Act
+        var adjacent = ParseText(withFileBlock);
+        var plain = ParseText(withoutFileBlock);
+
+        // Assert
+        Assert.Equal("The file.", adjacent.FileDoc?.Summary);
+        Assert.Null(Assert.Single(adjacent.Entities).Doc);
+        Assert.Null(plain.FileDoc);
+        Assert.Equal("The entity.", Assert.Single(plain.Entities).Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that bullet, nested and ordered lists in the details get a blank line before them when they
+    ///     directly follow text, keep one item per line and keep the nested item's relative indentation.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_DetailsWithLists_BlankLineBeforeListAndNestingKept()
+    {
+        // Arrange
+        var path = FixturePaths.ModeSelectVhd;
+
+        // Act
+        var model = VhdlAstParser.Parse(path);
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.Equal("Inverter with selectable modes.", entity.Doc?.Summary);
+        Assert.Equal(
+            "The inverter supports these modes:\n\n- normal\n- inverted\n  - inverted with hold\n\n"
+            + "The modes are selected in this order:\n\n1. reset\n2. configure",
+            entity.Doc?.Details);
+    }
+
+    /// <summary>Validates that a bullet list directly after a text line is separated from it by a blank line.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_BulletListAfterText_BlankLineInserted()
+    {
+        // Arrange: the issue example
+        string[] source =
+        [
+            "--! @brief Inverter.",
+            "--! The inverter supports these modes:",
+            "--! - normal",
+            "--! * inverted",
+            "--! + held",
+            "entity inv is end entity inv;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal(
+            "The inverter supports these modes:\n\n- normal\n* inverted\n+ held",
+            Assert.Single(model.Entities).Doc?.Details);
+    }
+
+    /// <summary>Validates that ordered lists with <c>N.</c> and <c>N)</c> markers directly after text get a blank line.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_OrderedListAfterText_BlankLineInserted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "--! @brief Sequence.",
+            "--! Steps:",
+            "--! 1. reset",
+            "--! 2) run",
+            "entity seq is end entity seq;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal("Steps:\n\n1. reset\n2) run", Assert.Single(model.Entities).Doc?.Details);
+    }
+
+    /// <summary>Validates that nested list items keep their indentation relative to the enclosing item.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_NestedListItems_IndentationKept()
+    {
+        // Arrange
+        string[] source =
+        [
+            "--! @brief Nested.",
+            "--! Options:",
+            "--! - outer",
+            "--!   - inner",
+            "--!     1. deepest",
+            "--! - second outer",
+            "entity nest is end entity nest;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal(
+            "Options:\n\n- outer\n  - inner\n    1. deepest\n- second outer",
+            Assert.Single(model.Entities).Doc?.Details);
+    }
+
+    /// <summary>Validates that a list already preceded by a blank line is left unchanged (no second blank line).</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ListAfterBlankLine_Unchanged()
+    {
+        // Arrange
+        string[] source =
+        [
+            "--! @brief Modes.",
+            "--! The modes are:",
+            "--!",
+            "--! - normal",
+            "--! - inverted",
+            "entity modes is end entity modes;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal("The modes are:\n\n- normal\n- inverted", Assert.Single(model.Entities).Doc?.Details);
+    }
+
+    /// <summary>
+    ///     Validates that a comment indented uniformly after <c>--!</c> is dedented as a block, so it does not turn
+    ///     into an indented code block, and that lines inside a list are not split by extra blank lines.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_UniformlyIndentedComment_DedentedNotCode()
+    {
+        // Arrange
+        string[] source =
+        [
+            "--!     @brief Indented.",
+            "--!     Detail text:",
+            "--!     - item one",
+            "--!       continued item text",
+            "--!     - item two",
+            "entity indented is end entity indented;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var doc = Assert.Single(model.Entities).Doc;
+        Assert.Equal("Indented.", doc?.Summary);
+        Assert.Equal("Detail text:\n\n- item one\n  continued item text\n- item two", doc?.Details);
+    }
 }

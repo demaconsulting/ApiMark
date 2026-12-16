@@ -37,6 +37,14 @@ sections:
           - ApiMarkVhdl-VhdlAstParser-IgnoreBodyContents
           - ApiMarkVhdl-VhdlAstParser-RenderInlineEmphasis
           - ApiMarkVhdl-VhdlAstParser-CodeBlockLanguage
+          - ApiMarkVhdl-VhdlAstParser-ParseTestTags
+          - ApiMarkVhdl-VhdlAstParser-SeparateLabelParagraphs
+          - ApiMarkVhdl-VhdlAstParser-ParseArchitectureInternals
+          - ApiMarkVhdl-VhdlAstParser-ParseFileDocComment
+          - ApiMarkVhdl-VhdlAstParser-PreserveMarkdownLists
         tests:
           - VhdlGenerator_Generate_FixtureFile_CreatesApiEntrypoint
+          - VhdlGenerator_Generate_InverterTbFixture_RendersTestsWithoutEmptySections
+          - VhdlGenerator_Generate_SequencerFixture_DocumentsFileAndArchitectureInternals
+          - VhdlGenerator_Generate_ModeSelectFixture_RendersMarkdownLists
           - ApiMark_VhdlGeneration

@@ -15,6 +15,10 @@ sections:
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderSubprogramLikeMember
               - ApiMarkVhdl-VhdlEmitterSingleFile-CompactMembersAsAnchoredEntries
               - ApiMarkVhdl-VhdlEmitterSingleFile-RejectCompactLevelBeforeOpening
+              - ApiMarkVhdl-VhdlEmitterSingleFile-OmitEmptyEntitySections
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RenderTests
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RenderArchitectureInternals
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RenderFileDescription
             tests:
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesApiFileOnly
@@ -61,3 +65,46 @@ sections:
               is created and no open writer is left undisposed.
             tests:
               - VhdlEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-OmitEmptyEntitySections
+            title: VhdlEmitterSingleFile shall omit an entity's Generics section when the entity declares no generics and its Ports section when the entity declares no ports.
+            justification: |
+              An empty section with a "None" placeholder adds noise to the generated documentation without
+              conveying information; test bench entities, for example, typically declare neither generics nor
+              ports. Showing only the sections that have content keeps entity sections consistent with the
+              other declaration sections, which are already left out when empty.
+            tests:
+              - VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_OmitsGenericsSection
+              - VhdlEmitterSingleFile_Emit_EntityWithNoPorts_OmitsPortsSection
+              - VhdlEmitterSingleFile_Emit_EntityWithGenerics_EmitsGenericsTable
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderTests
+            title: VhdlEmitterSingleFile shall write the test descriptions of an entity or package as a bulleted list under a Tests heading in that item's section, and those of a subprogram as a bulleted list after a bold Tests label, in both cases after the item's description, and shall write neither for an item without test descriptions.
+            justification: |
+              Readers of a test bench's documentation need to see which behaviors it checks. A list
+              under its own heading keeps the tests apart from the description and is easy for both
+              people and AI agents to scan; entities, packages, and subprograms are the items with
+              their own section, so they are the items whose tests are listed. The subprogram
+              heading is the deepest heading, like a C++ or .NET member, so its tests use a bold
+              label like its Returns paragraph; this keeps every --depth within H6 and lets
+              compact members turn the entity and package Tests headings into anchored entries.
+            tests:
+              - VhdlEmitterSingleFile_Emit_EntityWithTests_EmitsTestsList
+              - VhdlEmitterSingleFile_Emit_SubprogramWithTests_EmitsTestsList
+              - VhdlEmitterSingleFile_Emit_EntityWithoutTests_OmitsTestsHeading
+              - VhdlEmitterSingleFile_Emit_Depth3WithTests_NoHeadingAboveH6
+              - VhdlEmitterSingleFile_Emit_CompactMembersWithTests_TestsAreAnchoredEntries
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderArchitectureInternals
+            title: VhdlEmitterSingleFile shall list the documented types, constants, signals, and labeled processes of an architecture, each with its name, kind, declared type or definition, and summary, after that architecture's paragraph in the entity section, and shall leave out architecture internals without a doc comment summary.
+            justification: |
+              The documented internals explain how an architecture works, so readers and AI agents
+              should find them with the architecture. Undocumented internals are implementation
+              detail; listing them would add noise without information.
+            tests:
+              - VhdlEmitterSingleFile_Emit_ArchitectureWithInternals_ListsDocumentedOnly
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderFileDescription
+            title: VhdlEmitterSingleFile shall write the file-level description of a source file, naming the file, after the description and before the first sub-heading in the section of every entity and package declared in that file.
+            justification: |
+              A Doxygen @file block describes the source file as a whole. Showing it with each
+              design unit of the file keeps it visible in both output formats, which have no
+              per-file page.
+            tests:
+              - VhdlEmitterSingleFile_Emit_FileDoc_ShownWithEntityAndPackage

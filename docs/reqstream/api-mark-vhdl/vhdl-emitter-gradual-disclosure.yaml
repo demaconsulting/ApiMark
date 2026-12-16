@@ -13,6 +13,10 @@ sections:
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-EmitSubprogramDetailPage
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-ReservedApiPageName
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-IndexUsesConfiguredTitle
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-OmitEmptyEntitySections
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderTests
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderArchitectureInternals
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderFileDescription
             tests:
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesEntityPage
@@ -55,3 +59,41 @@ sections:
               that renames the reference sees the same name whichever format it publishes.
             tests:
               - VhdlEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-OmitEmptyEntitySections
+            title: VhdlEmitterGradualDisclosure shall omit the Generics section from an entity page when the entity declares no generics and the Ports section when the entity declares no ports.
+            justification: |
+              An empty section with a "None" placeholder adds noise to the generated documentation without
+              conveying information; test bench entities, for example, typically declare neither generics nor
+              ports. Showing only the sections that have content keeps entity pages consistent with the
+              other declaration pages, which already leave out empty sections.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_EntityWithNoGenerics_OmitsGenericsSection
+              - VhdlEmitterGradualDisclosure_Emit_EntityWithNoPorts_OmitsPortsSection
+              - VhdlEmitterGradualDisclosure_Emit_EntityWithGenerics_EmitsGenericsTable
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderTests
+            title: VhdlEmitterGradualDisclosure shall write the test descriptions of an entity, package, or subprogram as a bulleted list under a Tests heading on that item's page, after its description, and shall write no Tests heading on the page of an item without test descriptions.
+            justification: |
+              Readers of a test bench's documentation need to see which behaviors it checks. A list
+              under its own heading keeps the tests apart from the description and is easy for both
+              people and AI agents to scan; entities, packages, and subprograms are the items with
+              their own page, so they are the items whose tests are listed.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_EntityWithTests_EmitsTestsList
+              - VhdlEmitterGradualDisclosure_Emit_SubprogramWithTests_DetailPageEmitsTestsList
+              - VhdlEmitterGradualDisclosure_Emit_EntityWithoutTests_OmitsTestsHeading
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderArchitectureInternals
+            title: VhdlEmitterGradualDisclosure shall list the documented types, constants, signals, and labeled processes of an architecture, each with its name, kind, declared type or definition, and summary, after that architecture's paragraph on the entity page, and shall leave out architecture internals without a doc comment summary.
+            justification: |
+              The documented internals explain how an architecture works, so readers and AI agents
+              should find them with the architecture. Undocumented internals are implementation
+              detail; listing them would add noise without information.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_ArchitectureWithInternals_ListsDocumentedOnly
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderFileDescription
+            title: VhdlEmitterGradualDisclosure shall write the file-level description of a source file, naming the file, after the description and before the first sub-heading on the page of every entity and package declared in that file.
+            justification: |
+              A Doxygen @file block describes the source file as a whole. Showing it with each
+              design unit of the file keeps it visible in both output formats, which have no
+              per-file page.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_FileDoc_ShownOnEntityPage

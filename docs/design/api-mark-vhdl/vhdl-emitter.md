@@ -9,7 +9,7 @@
 
 VhdlEmitter implements `IApiEmitter`, validates the mandatory `factory` argument,
 and dispatches to `VhdlEmitterGradualDisclosure` or `VhdlEmitterSingleFile` based
-on `config.Format`. It also holds shared constants and a helper used by both
+on `config.Format`. It also holds shared constants and helpers used by both
 format-specific emitters.
 
 ### Data Model
@@ -22,8 +22,8 @@ format-specific emitters.
   shared by both format-specific emitters.
 - `NoDescriptionPlaceholder`: `internal const string` — `"*No description provided.*"`;
   cell text used when no summary is available.
-- `NoItemsPlaceholder`: `internal const string` — `"*None.*"`; placeholder text used
-  when a section has no items.
+- `TestsHeading`: `internal const string` — `"Tests"`; heading of the list of `@test`
+  descriptions written by `WriteTests`.
 - `ObjectClassKeywords`: `private static readonly HashSet<string>` — set of VHDL
   object-class keywords (`SIGNAL`, `VARIABLE`, `CONSTANT`, `FILE`) stripped from
   parameter modes by `FormatParamType`.
@@ -69,6 +69,52 @@ type string for display in the parameters table.
   prepended to the type name (e.g. `OUT STD_LOGIC`); bare type names are returned
   as-is.
 
+**VhdlEmitter.WriteTests** (internal static): Writes the Tests section shared by both
+format-specific emitters for entities, packages, and subprograms.
+
+- *Parameters*: `IMarkdownWriter writer`, `VhdlDocComment? doc` — may be null; `int level` —
+  heading level of the Tests heading.
+- *Returns*: `void`.
+- *Algorithm*: when `doc` is null or `doc.Tests` is empty, writes nothing. Otherwise writes
+  the heading `TestsHeading` at `level`, then one paragraph holding one `- {description}`
+  line per test, joined with `\n`, in source order (a Markdown bulleted list).
+- Other items (ports, generics, architectures, types, constants, components) never get a
+  Tests section: their `@test` descriptions are parsed but not written.
+
+**VhdlEmitter.WriteTestsParagraph** (internal static): Writes the tests of a single-file
+subprogram, whose heading is the deepest heading, without a heading.
+
+- *Parameters*: `IMarkdownWriter writer`, `VhdlDocComment? doc` — may be null.
+- *Returns*: `void`.
+- *Algorithm*: when `doc` is null or `doc.Tests` is empty, writes nothing. Otherwise writes
+  the paragraph `**Tests:**`, then the same bulleted-list paragraph as `WriteTests`.
+
+**VhdlEmitter.WriteFileDescription** (internal static): Writes the file-level description
+shared by both format-specific emitters for every entity and package of a file.
+
+- *Parameters*: `IMarkdownWriter writer`, `VhdlDocComment? fileDoc` — the file's `@file`
+  doc, may be null; `string fileName` — base name of the source file.
+- *Returns*: `void`.
+- *Algorithm*: when `fileDoc` is null or has no summary, writes nothing. Otherwise writes
+  the paragraph ``File `{fileName}`: {summary}`` and, when present, the details as a
+  second paragraph.
+
+**VhdlEmitter.FormatArchitectureInternals** (internal static): Formats the documented
+internals of an architecture.
+
+- *Parameters*: `VhdlArchitectureDecl arch`.
+- *Returns*: `string?` — a Markdown bulleted list (lines joined with `\n`), or `null` when
+  no internal has a non-empty summary.
+- *Algorithm*: takes the types, constants, signals, and processes with a summary, in that
+  order and each in source order, one line each:
+  ``- **{name}** (type `{definition}`): {summary}``,
+  ``- **{name}** (constant `{type}` = `{value}`): {summary}``,
+  ``- **{name}** (signal `{type}` = `{value}`): {summary}`` (the `= ...` part only when a
+  value is declared), and `- **{label}** (process): {summary}`. Runs of whitespace in the
+  code texts are collapsed to one space so that each item stays on one line. Internals
+  without a summary are implementation detail and are left out; their details are not
+  written.
+
 **VhdlNames** (internal): Builds the `SymbolNameRegistry` for the parsed model. Every entity, package and
 subprogram page name comes from it and is escaped exactly once; reserved device names (for example `aux`) get a
 `_` suffix. `api` is reserved for the index page. An entity and a package with the same name, and names that differ
@@ -92,7 +138,8 @@ See `docs/design/api-mark-core/file-naming-rules.md`.
 - **VhdlEmitterSingleFile** (internal) — instantiated and called when
   `config.Format` is `SingleFile`.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,
-  `VhdlArchitectureDecl`, `VhdlPackageDecl`, and `VhdlDocComment` record types.
+  `VhdlArchitectureDecl` (with its internals: `VhdlTypeDecl`, `VhdlConstantDecl`,
+  `VhdlSignalDecl`, `VhdlProcessDecl`), `VhdlPackageDecl`, and `VhdlDocComment` record types.
 
 ### Callers
 

@@ -24,7 +24,48 @@ namespace ApiMark.Vhdl.VhdlAst;
 /// <param name="ErrorCount">
 ///     The total number of errors found, including those not kept in <paramref name="Errors"/>.
 /// </param>
-internal sealed record VhdlBodySkipResult(IList<IToken> Tokens, IReadOnlyList<string> Errors, int ErrorCount);
+/// <param name="ArchitectureItems">
+///     The type, subtype, constant and signal declarations directly in the declarative part of each
+///     architecture body, and the labeled processes directly in its statement part, in source order. Items
+///     nested in subprograms, blocks, generates, processes or other constructs are not reported.
+/// </param>
+internal sealed record VhdlBodySkipResult(
+    IList<IToken> Tokens,
+    IReadOnlyList<string> Errors,
+    int ErrorCount,
+    IReadOnlyList<VhdlArchitectureItemSpan> ArchitectureItems);
+
+/// <summary>The kind of an item located directly in an architecture body by <see cref="VhdlBodySkipper"/>.</summary>
+internal enum VhdlArchitectureItemKind
+{
+    /// <summary>A type, subtype, constant or signal declaration in the architecture's declarative part.</summary>
+    Declaration,
+
+    /// <summary>A labeled process statement in the architecture's statement part.</summary>
+    Process,
+}
+
+/// <summary>
+///     The location of one item directly in an architecture body, found by <see cref="VhdlBodySkipper.Collapse"/>.
+/// </summary>
+/// <param name="BodyStartIndex">
+///     The character start index of the architecture body, which equals the
+///     <see cref="IToken.StartIndex"/> of the <see cref="VhdlLexer.BODY_BLOB"/> token that replaces it.
+/// </param>
+/// <param name="Kind">The kind of item.</param>
+/// <param name="FirstTokenIndex">
+///     Index in the input token list of the first token of the item: the reserved word that starts a
+///     declaration, or the label of a process.
+/// </param>
+/// <param name="LastTokenIndex">
+///     Index in the input token list of the last token of the item: the semicolon that ends a declaration, or
+///     the label of a process (the same as <paramref name="FirstTokenIndex"/>).
+/// </param>
+internal sealed record VhdlArchitectureItemSpan(
+    int BodyStartIndex,
+    VhdlArchitectureItemKind Kind,
+    int FirstTokenIndex,
+    int LastTokenIndex);
 
 /// <summary>
 ///     Replaces the body of every entity, architecture, package body, configuration and context declaration
@@ -47,6 +88,19 @@ internal sealed record VhdlBodySkipResult(IList<IToken> Tokens, IReadOnlyList<st
 ///         unchanged because their content is documented. Everything outside a recognized design-unit header
 ///         (context clauses, package declarations and instantiations, and anything unexpected) is also passed
 ///         through, so the parser reports it when it is not valid.
+///     </para>
+///     <para>
+///         While it scans an architecture body, the class also records where each item directly in the body
+///         is: a <c>type</c>, <c>subtype</c>, <c>constant</c> or <c>signal</c> declaration that starts the
+///         body or follows a semicolon in the declarative part (before the first <c>begin</c> outside any
+///         construct), and the label of each labeled <c>process</c> or <c>postponed process</c> statement in
+///         the statement part. "Directly" means outside parentheses with no construct open, so the
+///         declarations and processes of subprogram bodies, blocks, generates, processes and protected bodies
+///         are not recorded, and neither is an entity class after a colon (<c>attribute a of s : signal</c>).
+///         A declaration is recorded from its reserved word to the semicolon (or the end clause, for record,
+///         physical and protected types) that ends it, unless it nests parentheses deeper than
+///         <see cref="MaxParenthesisDepth"/>. The body is still collapsed into one token; the recorded items
+///         let <c>VhdlAstParser</c> parse each declaration on its own.
 ///     </para>
 ///     <para>
 ///         The class reports, rather than silently recovers from, a body that is not closed before the end of
@@ -132,8 +186,11 @@ internal static class VhdlBodySkipper
     /// <summary>How the body of a design unit is scanned.</summary>
     private enum BodyMode
     {
-        /// <summary>Entity, architecture, package body and context bodies.</summary>
+        /// <summary>Entity, package body and context bodies.</summary>
         Normal,
+
+        /// <summary>Architecture bodies, scanned like <see cref="Normal"/> bodies while their items are recorded.</summary>
+        Architecture,
 
         /// <summary>Configuration bodies, where every <c>for</c> opens a block or component configuration.</summary>
         Configuration,
@@ -160,7 +217,7 @@ internal static class VhdlBodySkipper
         ArgumentNullException.ThrowIfNull(tokens);
         var scanner = new Scanner(tokens);
         scanner.Run();
-        return new VhdlBodySkipResult(scanner.Output, scanner.Errors, scanner.ErrorCount);
+        return new VhdlBodySkipResult(scanner.Output, scanner.Errors, scanner.ErrorCount, scanner.ArchitectureItems);
     }
 
     /// <summary>
@@ -189,6 +246,28 @@ internal static class VhdlBodySkipper
         ///     for any generate statement (closed by <c>end generate</c>), otherwise <see cref="Kind"/>.
         /// </summary>
         public ConstructKind MatchClass => IsAnyGenerate ? ConstructKind.Generate : Kind;
+    }
+
+    /// <summary>
+    ///     The state of the item recording during the scan of one architecture body.
+    /// </summary>
+    /// <param name="bodyStartIndex">The character start index of the body's first token.</param>
+    private sealed class ArchitectureItemState(int bodyStartIndex)
+    {
+        /// <summary>Gets the character start index of the body's first token.</summary>
+        public int BodyStartIndex { get; } = bodyStartIndex;
+
+        /// <summary>Gets or sets a value indicating whether the scan has reached the statement part.</summary>
+        public bool InStatements { get; set; }
+
+        /// <summary>
+        ///     Gets or sets the position of the reserved word that starts the declaration being scanned, or
+        ///     <c>-1</c> when none is pending.
+        /// </summary>
+        public int PendingDeclaration { get; set; } = -1;
+
+        /// <summary>Gets or sets the deepest parenthesis nesting seen in the pending declaration.</summary>
+        public int PendingDepth { get; set; }
     }
 
     /// <summary>
@@ -316,6 +395,9 @@ internal static class VhdlBodySkipper
         /// <summary>Gets the total number of errors found, including those not kept in <see cref="Errors"/>.</summary>
         public int ErrorCount { get; private set; }
 
+        /// <summary>Gets the items found directly in architecture bodies, in source order.</summary>
+        public List<VhdlArchitectureItemSpan> ArchitectureItems { get; } = [];
+
         /// <summary>
         ///     Records an error: keeps it when fewer than <see cref="VhdlAstParser.MaxReportedErrors"/> errors are
         ///     kept, and counts it in every case, so that memory use stays bounded however many errors a file has.
@@ -417,6 +499,7 @@ internal static class VhdlBodySkipper
 
                 case VhdlLexer.ARCHITECTURE when IsName(position + 1) && TypeAt(position + 2) == VhdlLexer.OF:
                     unit = $"architecture {_code[position + 1].Text}";
+                    mode = BodyMode.Architecture;
                     return FindHeaderIs(position + 3);
 
                 case VhdlLexer.CONFIGURATION when IsName(position + 1) && TypeAt(position + 2) == VhdlLexer.OF:
@@ -621,6 +704,9 @@ internal static class VhdlBodySkipper
             var stack = new ConstructStack();
             var depth = 0;
 
+            // Only architecture bodies record the items directly in them
+            var items = mode == BodyMode.Architecture ? new ArchitectureItemState(_code[start].StartIndex) : null;
+
             // The reserved word (for, if, elsif, else or case) that the next generate would belong to: the last
             // one seen outside parentheses since the last semicolon, begin or generate
             var introducer = TokenConstants.InvalidType;
@@ -640,11 +726,26 @@ internal static class VhdlBodySkipper
                         return next;
                     }
 
+                    // The end clause of a record, physical or protected type ends a pending declaration
+                    if (items is { PendingDeclaration: >= 0 }
+                        && depth == 0
+                        && stack.Top is null
+                        && TypeAt(next - 1) == VhdlLexer.SEMI)
+                    {
+                        RecordDeclaration(items, next - 1);
+                    }
+
                     p = next;
                     continue;
                 }
 
                 depth = NextDepth(token, depth);
+
+                // Items are tracked before the token opens a construct, so a process is seen at the top level
+                if (items is not null)
+                {
+                    TrackArchitectureItem(items, stack, p, start, type, depth);
+                }
 
                 // Constructs only open outside parentheses (generic lists can hold subprogram specifications)
                 if (depth == 0)
@@ -672,6 +773,108 @@ internal static class VhdlBodySkipper
             AddError(
                 $"line {header.Line}:{header.Column} design unit '{unit}' is not closed before end of file{innermost}");
             return _code.Count;
+        }
+
+        /// <summary>
+        ///     Records the items directly in an architecture body as the scan reaches each token.
+        /// </summary>
+        /// <remarks>
+        ///     Only tokens outside parentheses with no construct open are considered. In the declarative part
+        ///     (before the first such <c>begin</c>), a <c>type</c>, <c>subtype</c>, <c>constant</c> or
+        ///     <c>signal</c> at the start of the body or after a semicolon starts a declaration, which the next
+        ///     such semicolon ends. In the statement part, a <c>process</c> preceded by a label and a colon
+        ///     (and optionally <c>postponed</c>) at the start of a statement is recorded at its label. The
+        ///     declaration keywords and <c>process</c> read at most four previous token types, so the scan
+        ///     stays linear in the number of tokens.
+        /// </remarks>
+        /// <param name="items">The recording state of the architecture body.</param>
+        /// <param name="stack">The open constructs (not yet updated for the token).</param>
+        /// <param name="p">Position of the token.</param>
+        /// <param name="start">Position of the first body token.</param>
+        /// <param name="type">Type of the token.</param>
+        /// <param name="depth">Parenthesis depth after the token.</param>
+        private void TrackArchitectureItem(ArchitectureItemState items, ConstructStack stack, int p, int start, int type, int depth)
+        {
+            if (items.PendingDeclaration >= 0)
+            {
+                items.PendingDepth = Math.Max(items.PendingDepth, depth);
+            }
+
+            if (depth != 0 || stack.Top is not null)
+            {
+                return;
+            }
+
+            if (items.InStatements)
+            {
+                if (type == VhdlLexer.PROCESS)
+                {
+                    RecordProcess(items, p);
+                }
+
+                return;
+            }
+
+            switch (type)
+            {
+                case VhdlLexer.BEGIN:
+                    // The declarative part ends; a declaration without its semicolon is not recorded
+                    items.InStatements = true;
+                    items.PendingDeclaration = -1;
+                    break;
+                case VhdlLexer.SEMI when items.PendingDeclaration >= 0:
+                    RecordDeclaration(items, p);
+                    break;
+                case VhdlLexer.TYPE or VhdlLexer.SUBTYPE or VhdlLexer.CONSTANT or VhdlLexer.SIGNAL
+                    when items.PendingDeclaration < 0 && (p == start || TypeAt(p - 1) == VhdlLexer.SEMI):
+                    items.PendingDeclaration = p;
+                    items.PendingDepth = 0;
+                    break;
+            }
+        }
+
+        /// <summary>
+        ///     Records the pending declaration of an architecture body, which ends at a semicolon, unless it
+        ///     nests parentheses deeper than <see cref="MaxParenthesisDepth"/>.
+        /// </summary>
+        /// <param name="items">The recording state of the architecture body, with a pending declaration.</param>
+        /// <param name="semicolon">Position of the semicolon that ends the declaration.</param>
+        private void RecordDeclaration(ArchitectureItemState items, int semicolon)
+        {
+            if (items.PendingDepth <= MaxParenthesisDepth)
+            {
+                ArchitectureItems.Add(new VhdlArchitectureItemSpan(
+                    items.BodyStartIndex,
+                    VhdlArchitectureItemKind.Declaration,
+                    _codeIndex[items.PendingDeclaration],
+                    _codeIndex[semicolon]));
+            }
+
+            items.PendingDeclaration = -1;
+        }
+
+        /// <summary>
+        ///     Records a process statement in the statement part of an architecture body when it is labeled
+        ///     (<c>label : [postponed] process</c>) and the label starts a statement.
+        /// </summary>
+        /// <param name="items">The recording state of the architecture body, in its statement part.</param>
+        /// <param name="p">Position of the reserved word <c>process</c>.</param>
+        private void RecordProcess(ArchitectureItemState items, int p)
+        {
+            var colon = TypeAt(p - 1) == VhdlLexer.POSTPONED ? p - 2 : p - 1;
+            var label = colon - 1;
+            if (TypeAt(colon) != VhdlLexer.COLON
+                || !IsName(label)
+                || TypeAt(label - 1) is not (VhdlLexer.SEMI or VhdlLexer.BEGIN))
+            {
+                return;
+            }
+
+            ArchitectureItems.Add(new VhdlArchitectureItemSpan(
+                items.BodyStartIndex,
+                VhdlArchitectureItemKind.Process,
+                _codeIndex[label],
+                _codeIndex[label]));
         }
 
         /// <summary>

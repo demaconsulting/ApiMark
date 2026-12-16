@@ -17,14 +17,18 @@ sections:
               - Check_UndocumentedEntity_ReportsEntityGenericAndPortViolations
               - Check_UndocumentedPackage_ReportsPackageAndMemberViolations
           - id: ApiMarkVhdl-DocumentationCoverageChecker-ExcludeArchitectureInternals
-            title: DocumentationCoverageChecker shall NOT check architecture-internal signals, variables, or processes, since they are not parsed into the VHDL AST model today.
+            title: DocumentationCoverageChecker shall not check the declarations and processes inside architecture bodies at any enforcement tier.
             justification: |
-              This is a deliberate, documented v1 scope boundary rather than
-              a bug: VhdlArchitectureDecl carries only its own summary today,
-              with no internal-declaration model to walk. Enforcing
-              documentation on architecture internals is a deferred future
-              enhancement, tracked in the design documentation.
-            tests: [Check_ArchitectureInternalSignal_IsNeverFlagged]
+              Architecture internals (types, constants, signals, and processes)
+              are an implementation detail rather than part of a design unit's
+              interface. Documented internals are listed in the output, but
+              requiring documentation on every internal signal would make
+              --enforce-docs impractical for real designs, and VHDL has no
+              visibility concept that could make the requirement opt-in, so
+              the internals are never checked.
+            tests:
+              - Check_ArchitectureInternalSignal_IsNeverFlagged
+              - Check_ArchitectureInternalsAtTierAll_NeverFlagged
           - id: ApiMarkVhdl-DocumentationCoverageChecker-TreatAllThreeTiersIdentically
             title: VhdlGenerator.CheckDocumentationCoverage shall accept Public, PublicAndProtected, and All as valid enforcement-tier values (for CLI vocabulary consistency with dotnet and cpp) but treat all three identically, since VHDL has no visibility concept.
             justification: |

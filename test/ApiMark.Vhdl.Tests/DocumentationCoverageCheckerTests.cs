@@ -10,7 +10,8 @@ namespace ApiMark.Vhdl.Tests;
 ///     the zero-violation and tier-parity scenarios, and the dedicated
 ///     <c>undocumented.vhd</c> fixture (entity/generic/port/package/type/constant/component/
 ///     subprogram each intentionally missing a doc comment, plus an architecture with an
-///     intentionally undocumented internal signal) for violation-kind and scope-boundary
+///     intentionally undocumented internal signal) and <c>sequencer.vhd</c> (undocumented
+///     architecture internals) for violation-kind and scope-boundary
 ///     scenarios.
 /// </remarks>
 public class DocumentationCoverageCheckerTests
@@ -90,15 +91,15 @@ public class DocumentationCoverageCheckerTests
 
     /// <summary>
     ///     Validates the public-interface-only scope boundary: an undocumented
-    ///     architecture-internal signal is never flagged, because architecture internals are
-    ///     not parsed into the AST model at all — this is a deliberate v1 scope decision, not a
-    ///     bug (see the design documentation and <see cref="DocumentationCoverageChecker"/> remarks).
+    ///     architecture-internal signal is never flagged. The signal is parsed into the AST model,
+    ///     but architecture internals are an implementation detail that the checker deliberately
+    ///     does not check (see the design documentation and <see cref="DocumentationCoverageChecker"/> remarks).
     /// </summary>
     [Fact]
     public void Check_ArchitectureInternalSignal_IsNeverFlagged()
     {
         // Arrange — undocumented.vhd's architecture declares an intentionally undocumented
-        // internal signal ("internal_undocumented_signal") that is not parsed by VhdlAstParser
+        // internal signal ("internal_undocumented_signal"), which VhdlAstParser parses
         var generator = new VhdlGenerator(BuildOptions("undocumented.vhd"));
         generator.Parse(new InMemoryContext());
 
@@ -109,6 +110,27 @@ public class DocumentationCoverageCheckerTests
         // only the architecture's own (documented) summary is checked, not its internals
         Assert.DoesNotContain(result.UndocumentedItems, i => i.DisplayName.Contains("internal_undocumented_signal", StringComparison.Ordinal));
         Assert.DoesNotContain(result.UndocumentedItems, i => i.Kind == "Signal");
+    }
+
+    /// <summary>
+    ///     Validates that undocumented architecture internals (a signal and a labeled process in the
+    ///     sequencer fixture) are not flagged or counted even at the <c>All</c> tier.
+    /// </summary>
+    [Fact]
+    public void Check_ArchitectureInternalsAtTierAll_NeverFlagged()
+    {
+        // Arrange — sequencer.vhd has a documented entity, ports and architecture, and an
+        // architecture with the undocumented internals "scratch" and "undocumented_proc"
+        var generator = new VhdlGenerator(BuildOptions("sequencer.vhd"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("All");
+
+        // Assert — only the entity, its three ports and the architecture are checked
+        Assert.False(result.HasViolations);
+        Assert.Empty(result.UndocumentedItems);
+        Assert.Equal(5, result.CheckedCount);
     }
 
     /// <summary>

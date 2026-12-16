@@ -49,7 +49,8 @@ examples:
 `{{tool}} vhdl` documents VHDL entities with their generics, ports, and
 architectures, and packages with their types, constants, components, and
 subprograms. It parses the source files itself; it needs no simulator or
-other tool.
+other tool. An entity gets a generics or ports table only when it has
+generics or ports.
 
 ```shell
 {{tool}} vhdl --source "*.vhd" --output api
@@ -76,7 +77,16 @@ shell does not expand them.
 Write `--!` lines just before an entity, package, or subprogram (full file:
 [[#counter]]). `@brief` gives the summary (else the first line),
 `@param NAME` describes a parameter of a function or procedure, and
-`@return` the result of a function. A port or generic is described only by
+`@return` the result of a function. Each `@test` line describes one test
+and is listed under Tests for the entity, package, or subprogram.
+The first block with an `@file` line describes the file; it is shown with
+each entity and package of that file. The types, constants, signals, and
+labeled processes in an architecture are listed with it only when they have
+a `--!` comment.
+A port or generic is described only by
 a `--!` comment at the end of its line; `@param` does not apply to it.
+Comment lines join into one paragraph; a blank `--!` line starts a new one.
+A line holding only a label such as `**Test Abstract**` stays its own paragraph.
+Lines starting with `- ` or `1. ` form a list; no blank `--!` line is needed before it.
 
 There is no MSBuild support for VHDL; run the tool from a script or CI.

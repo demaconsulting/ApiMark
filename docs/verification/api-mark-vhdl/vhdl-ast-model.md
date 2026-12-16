@@ -17,6 +17,15 @@ configuration are required.
   demonstrated indirectly by the parser and emitter tests that assert on those fields.
 - No `ArgumentNullException` or invalid-cast exception is raised when model records are
   constructed and accessed by the surrounding pipeline.
+- `VhdlDocComment.Tests` is empty for a doc comment built without test descriptions and holds the
+  parsed `@test` descriptions in source order otherwise, as demonstrated by
+  `VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails` and the emitter tests that build
+  doc comments without it.
+- `VhdlArchitectureDecl.Types`, `Constants`, `Signals`, and `Processes` and `VhdlFileModel.FileDoc`
+  hold the parsed architecture internals and file documentation and default to empty and null when
+  not set, as demonstrated by `VhdlAstParser_Parse_ArchitectureInternals_ParsedWithDocComments`,
+  `VhdlAstParser_Parse_FileBlock_CapturedAsFileDoc`, and the emitter tests that build the records
+  without them.
 
 ### Test Scenarios
 

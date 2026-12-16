@@ -13,10 +13,14 @@ configuration, and context declaration in a VHDL token stream with a single
 structural errors it finds. The declaration
 parser therefore only has to describe design-unit headers, entity generic and port
 clauses, and package declarations, and never sees VHDL statements or local
-declarations.
+declarations. While it scans an architecture body, it also locates the type, subtype,
+constant, and signal declarations directly in the declarative part and the labeled
+processes directly in the statement part, so that VhdlAstParser can parse those items
+one at a time without the body ever reaching the declaration parser.
 
 The unit is the hand-written internal static class `VhdlBodySkipper` with its result
-record `VhdlBodySkipResult`, both in `src/ApiMark.Vhdl/VhdlAst/VhdlBodySkipper.cs`.
+record `VhdlBodySkipResult` and the item records `VhdlArchitectureItemSpan` and
+`VhdlArchitectureItemKind`, all in `src/ApiMark.Vhdl/VhdlAst/VhdlBodySkipper.cs`.
 
 ### Data Model
 
@@ -33,6 +37,19 @@ record `VhdlBodySkipResult`, both in `src/ApiMark.Vhdl/VhdlAst/VhdlBodySkipper.c
 - `ErrorCount` (`int`) — the total number of errors found, including those not kept in
   `Errors`. Keeping only the first errors bounds the memory used by a file with an
   error at almost every character.
+- `ArchitectureItems` (`IReadOnlyList<VhdlArchitectureItemSpan>`) — the items found
+  directly in architecture bodies, in source order (see *Architecture items* below).
+
+**VhdlArchitectureItemSpan** (internal sealed record):
+
+- `BodyStartIndex` (`int`) — the character start index of the architecture body,
+  which equals the `StartIndex` of the `BODY_BLOB` token that replaces it, so the
+  parser can match the items to their architecture.
+- `Kind` (`VhdlArchitectureItemKind`) — `Declaration` (a `type`, `subtype`,
+  `constant`, or `signal` declaration) or `Process` (a labeled process statement).
+- `FirstTokenIndex`, `LastTokenIndex` (`int`) — indexes in the input token list of the
+  first and last token of the item: from the reserved word to the semicolon that ends a
+  declaration, or the label token (both indexes) of a process.
 
 **Body token invariants**: a `BODY_BLOB` token is a `CommonToken` on the default
 channel whose token source and input stream are those of the first body token, whose
@@ -51,7 +68,7 @@ text is the placeholder `<design unit body>` so that parser messages stay short.
 **Scan state** (private nested `Scanner`, one per call): the input tokens, the list of
 default-channel tokens and their input indexes, the output list, the error list (at
 most 100 entries, filled by `AddError`) and the error count, and
-the next input index to copy.
+the next input index to copy, and the architecture items found.
 Each body scan keeps a stack of `OpenConstruct(Kind, Line)` entries, where `Kind` is
 one of `If`, `Case`, `Loop`, `Process`, `Block`, `Generate`, `Record`, `Units`,
 `Protected`, `Component`, `Subprogram`, `Package`, or `ForConfiguration`, and an `If`
@@ -167,6 +184,25 @@ and similar parenthesized text do not open scopes.
   out of scope, so an end clause that does not match the constructs it closes is not
   reported; the only structural errors of a body are errors 3, 4, and 5 under Error
   Handling.
+- *Architecture items* (`TrackArchitectureItem`, architecture bodies only): each token
+  is considered before it can open a construct, and only when it is at parenthesis
+  depth 0 with the stack empty (directly in the body):
+  - before the first such `begin` (the declarative part), a `type`, `subtype`,
+    `constant`, or `signal` that is the first body token or follows a `;` starts a
+    pending declaration, and the next such `;` ends it. A record, physical, or
+    protected type opens a construct, so its own semicolons are inside it; its end
+    clause, when it empties the stack and ends with `;`, ends the declaration. The
+    `begin` drops a pending declaration that has no semicolon. A declaration whose
+    parentheses nest deeper than `MaxParenthesisDepth` is not recorded, so the
+    per-item parse is protected like the main parse;
+  - after that `begin` (the statement part), a `process` preceded by `label :` or
+    `label : postponed`, where the label follows a `;` or the `begin`, is recorded at
+    its label token.
+
+  Items inside subprogram bodies, protected bodies, blocks, generates, processes, and
+  nested packages are not at the top level, so they are never recorded; nor is an
+  entity class after a colon (`attribute a of s : signal is ...`), which does not
+  follow a `;`. The body is still collapsed into one token.
 - *Collapse* (`CollapseBody`): copy the tokens before the body and append one body
   token spanning the body.
 
@@ -178,7 +214,8 @@ scan, so no backward scan is needed. Each default-channel token is therefore vis
 stack of open constructs answers "is an entry of this match class open?" from its per-class counts in constant time, so
 an end clause that matches no entry costs nothing, and popping to a matching entry visits only the entries it removes.
 Each entry is pushed once and removed at most once, so `Collapse` is linear in the number of tokens however deeply a
-body nests and however many end clauses match nothing.
+body nests and however many end clauses match nothing. Recording architecture items reads at most four previous token
+types for a declaration keyword or a `process`, and one for an end clause, so it keeps the scan linear.
 
 ### Error Handling
 

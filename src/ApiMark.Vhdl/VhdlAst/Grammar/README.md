@@ -15,7 +15,9 @@ Hand-written (reviewed):
 - `VhdlLexerBase.cs` - base class of the generated lexer; tells an attribute tick from the start of a
   character literal.
 - `VhdlDeclParser.g4` - ANTLR4 parser grammar for design-unit headers, entity generic and port clauses,
-  and package declarations.
+  and package declarations. Its `architectureItem` entry rule parses one type, subtype, constant or
+  signal declaration from an architecture's declarative part, which `VhdlAstParser` runs for each item
+  that the body skipper locates.
 - `VhdlDeclParserBase.cs` - base class of the generated parser; cancels the parse with a reported error
   when rules nest too deeply, so that deeply nested input cannot overflow the call stack.
 - `PROVENANCE.md` - clean-room statement for the grammars.

@@ -2,13 +2,12 @@
 
 ### Verification Approach
 
-`VhdlAstParser` is verified with unit tests in `test/ApiMark.Vhdl.Tests/VhdlAstParserTests.cs`
-that parse three fixture files (`counter.vhd`, `mux.vhd`, `common_types.vhd`) and short VHDL sources
-written by the tests to temporary `.vhd` files, and assert on the resulting `VhdlFileModel` or on the
-message of the thrown exception. The real VhdlLexer, VhdlBodySkipper, and generated VhdlDeclParser run
-on the ANTLR4 runtime as real dependencies; no mocking or stubbing is applied, so the tests verify the
-whole parsing pipeline as used by VhdlGenerator. The lexer and the body skipper also have their own unit
-tests (see *VhdlLexer* and *VhdlBodySkipper*).
+`VhdlAstParser` is verified with unit tests in `test/ApiMark.Vhdl.Tests/VhdlAstParserTests.cs` that parse fixture files
+(`counter.vhd`, `mux.vhd`, `common_types.vhd`, `inverter_tb.vhd`, `sequencer.vhd`, `mode_select.vhd`) and short VHDL
+sources written by the tests to temporary `.vhd` files, and assert on the resulting `VhdlFileModel` or on the message of
+the thrown exception. The real VhdlLexer, VhdlBodySkipper, and generated VhdlDeclParser run on the ANTLR4 runtime as
+real dependencies; no mocking or stubbing is applied, so the tests verify the whole parsing pipeline as used by
+VhdlGenerator. The lexer and the body skipper also have their own unit tests (see *VhdlLexer* and *VhdlBodySkipper*).
 
 ### Test Environment
 
@@ -35,7 +34,26 @@ directory; each test deletes its file.
   subprogram instantiations; subprogram generic lists; extended identifiers; bit-string literals; block
   comments; tool directives; VHDL-2008 generate statements) and VHDL-2019 formal generic type
   definitions are accepted.
-- Body contents (statements, local packages) are neither documented nor syntax-checked.
+- Body contents (statements, local packages) are neither documented nor syntax-checked, apart from the
+  architecture internals below.
+- The types, subtypes, constants, and signals directly in an architecture's declarative part and its
+  labeled processes are parsed with their preceding doc comments, documented or not; the unlabeled
+  process and the items nested in a function body or a generate are not; an architecture item the
+  grammar does not accept (a protected type body, a signal without a type) is left out without an error.
+- The first `--!` block with an `@file` line becomes the file documentation without the `@file` line and
+  is never attached to the declaration that follows, even when no blank line separates them; a file
+  without such a block has no file documentation.
+- `@test` lines of a doc comment are collected, in source order and with inline commands converted,
+  into the test descriptions and never appear in the details text; a `@test` line without text is
+  dropped, and a word such as `@testing` stays text.
+- A details line holding only a bold or emphasis label (with or without a colon, including one
+  produced by `@b`) is preceded by a blank line when it directly follows a non-blank line outside a
+  list, and followed by a blank line when a non-blank line follows it; wrapped prose, a label already
+  separated by blank lines, and fenced code lines are unchanged.
+- Doc comment lines are dedented by the indentation common to the block, so nested list items keep their
+  relative indentation and a block indented as a whole is not turned into indented code. A bullet
+  (`-`, `*`, `+`) or ordered (`1.`, `2)`) list item directly after a text line outside a list gets a
+  blank line before it; items stay one per line; a list already preceded by a blank line is unchanged.
 - Syntax errors in the declaration structure of parsed declarations (including a malformed optional
   generic, port, parameter, or generic map clause in an entity or component header, a package header,
   an instantiation, a subprogram declaration, or a protected type, which is never skipped as part of a
@@ -150,6 +168,49 @@ port comments while backtick spans, fenced blocks, and e-mail-like text are unto
 
 **Code block language**: Verifies `@code`, `@code{.py}`, and a bare fence in details become fences tagged
 `vhdl`, `py`, and `vhdl`. Tested by `VhdlAstParser_Parse_CodeBlocks_FencedWithLanguage`.
+
+**Test tags collected**: Verifies that parsing the `inverter_tb.vhd` fixture gives the entity the two
+`@test` descriptions in source order and the details `**Test Abstract**\n\nDrives the input high and low
+and checks the output.` (the label as its own paragraph), with no `@test` text. Tested by
+`VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails`.
+
+**Label line followed by text**: Verifies that `**Test Abstract**`, `__Inputs:__`, `*Note*:`, and
+`@b Outputs`, each followed by a text line, are each followed by a blank line, while a label already
+followed by a blank line, a label ending the block, and a `**fenced**` line inside a fenced block are
+unchanged. Tested by `VhdlAstParser_Parse_LabelLineFollowedByText_SeparateParagraph`.
+
+**Wrapped prose unchanged**: Verifies that wrapped prose lines, including lines that start or end with
+emphasis or hold two emphasized words, are joined with single line breaks and no blank line is inserted.
+Tested by `VhdlAstParser_Parse_WrappedProse_SoftBreaksUnchanged`.
+
+**Lists in details from fixture**: Verifies that parsing the `mode_select.vhd` fixture gives the details
+`The inverter supports these modes:\n\n- normal\n- inverted\n  - inverted with hold\n\nThe modes are
+selected in this order:\n\n1. reset\n2. configure`. Tested by
+`VhdlAstParser_Parse_DetailsWithLists_BlankLineBeforeListAndNestingKept`.
+
+**Bullet list after text**: Verifies that the issue example with `-`, `*`, and `+` items directly after a
+text line gets one blank line before the first item. Tested by
+`VhdlAstParser_Parse_BulletListAfterText_BlankLineInserted`.
+
+**Ordered list after text**: Verifies that `1.` and `2)` items directly after a text line get one blank
+line before the first item. Tested by `VhdlAstParser_Parse_OrderedListAfterText_BlankLineInserted`.
+
+**Nested list items**: Verifies that items indented by two and four spaces keep that indentation relative
+to the outer items. Tested by `VhdlAstParser_Parse_NestedListItems_IndentationKept`.
+
+**List after blank line unchanged**: Verifies that a list already separated from the text by a blank
+`--!` line gets no second blank line. Tested by `VhdlAstParser_Parse_ListAfterBlankLine_Unchanged`.
+
+**Uniformly indented comment**: Verifies that a block written as `--!     text` is dedented as a whole (no
+indented code), its `@brief` is still recognized, and an indented continuation line of an item stays in
+the list. Tested by `VhdlAstParser_Parse_UniformlyIndentedComment_DedentedNotCode`.
+
+**Test tag inline commands and bare tags**: Verifies that `@c q` in a `@test` text becomes `` `q` ``,
+that a bare `@test` line is dropped, and that a line starting with `@testing` stays in the details.
+Tested by `VhdlAstParser_Parse_TestTagWithInlineCommand_Converted`.
+
+**No test tags**: Verifies that the `counter.vhd` entity, documented without `@test` tags, has an empty
+test list. Tested by `VhdlAstParser_Parse_DocCommentWithoutTestTags_TestsEmpty`.
 
 **Type and value text preserved verbatim**: Verifies that a generic type with internal spaces, a
 default value, a constant type, and a multi-line constant value are reported exactly as written. Tested
@@ -351,3 +412,29 @@ guard), instead of overflowing the call stack. Tested by
 
 **Nested packages below the limit**: Verifies that 300 nested package declarations are parsed and the
 outermost package is reported. Tested by `VhdlAstParser_Parse_NestedPackagesBelowLimit_Parsed`.
+
+**Architecture internals**: Verifies, on the `sequencer.vhd` fixture, that the architecture has the
+enumeration type `state_t` (definition `(idle, running)`) and the record type `status_t`, the constant
+`RESET_VALUE` (`NATURAL`, `0`), the signals `state` (`state_t`, default `idle`) and `scratch` (no doc),
+and the processes `advance` and `undocumented_proc` (no doc), each documented item with its summary,
+and that the unlabeled process, the constant in the function body, and the process in the generate are
+not collected. Tested by `VhdlAstParser_Parse_ArchitectureInternals_ParsedWithDocComments`.
+
+**Architecture item not matching the grammar**: Verifies that a protected type body and a signal without
+a type in an architecture are left out without an error, while the documented signal after them is
+parsed with its summary. Tested by
+`VhdlAstParser_Parse_ArchitectureInternalNotMatchingGrammar_SkippedWithoutError`.
+
+**Architecture signal with a signal kind**: Verifies that the documented architecture signals
+`state : bit register := '0'` and `data_bus : resolved_bit bus` are parsed with their summaries, the type
+names `bit` and `resolved_bit` (without the signal kind), and the default value `'0'` for `state` only.
+Tested by `VhdlAstParser_Parse_ArchitectureSignalWithSignalKind_Parsed`.
+
+**File doc comment**: Verifies, on the `sequencer.vhd` fixture, that the `@file` block gives the file
+documentation (summary from `@brief`, details from the following lines, no `@file` text) and that the
+entity keeps its own doc comment. Tested by `VhdlAstParser_Parse_FileBlock_CapturedAsFileDoc`.
+
+**File block directly above an entity**: Verifies that an `@file` block with no blank line before the
+entity documents the file and leaves the entity without a doc comment, and that a file without an
+`@file` block has no file documentation while its entity keeps its doc comment. Tested by
+`VhdlAstParser_Parse_FileBlockAdjacentToEntity_NotEntityDoc`.

@@ -25,6 +25,17 @@ configuration are required.
   subprogram heading (depth+3) is the deepest heading and `--depth 3` stays within H6.
 - With compact members, sections and subprograms are anchored bold entries and no heading is
   deeper than the entity or package level; by default no anchors are written.
+- An entity's Generics and Ports sections are written only when the entity declares at least
+  one generic or port, respectively; no empty-section placeholder is written.
+- The `@test` descriptions of an entity or package are written as a bulleted list under a Tests
+  heading one level below the item's heading, and those of a subprogram after a bold
+  `**Tests:**` label with no heading, in both cases after the item's description; nothing is
+  written for an item without test descriptions.
+- The documented types, constants, signals, and labeled processes of an architecture are written
+  as one bulleted list right after the architecture's paragraph, in that order, with code texts on
+  one line; undocumented internals are not written.
+- The file-level description is written as ``File `name`: summary`` plus its details after the
+  description of every entity and package declared in the file, before the first sub-heading.
 
 ### Test Scenarios
 
@@ -73,15 +84,51 @@ contains both the bold architecture name and the source filename in backticks.
 This scenario is tested by
 `VhdlEmitterSingleFile_Emit_EntityWithArchitecture_ArchitectureParagraphContainsFilename`.
 
-**Entity with no generics emits Generics heading**: Verifies that the Generics heading is
-always written even when an entity has no generic declarations.
+**Entity with no generics omits Generics section**: Verifies that an entity with ports but no
+generic declarations has no Generics heading and no `*None.*` placeholder paragraph, while its
+Ports section is still written.
 This scenario is tested by
-`VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_EmitsGenericsHeading`.
+`VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_OmitsGenericsSection`.
 
-**Entity with no generics emits none-placeholder**: Verifies that the Generics section
-contains the `NoItemsPlaceholder` paragraph when no generics are present.
+**Entity with no ports omits Ports section**: Verifies that an entity with generics but no port
+declarations has no Ports heading, while its Generics section is still written.
 This scenario is tested by
-`VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_EmitsNonePlaceholderInGenericsSection`.
+`VhdlEmitterSingleFile_Emit_EntityWithNoPorts_OmitsPortsSection`.
+
+**Entity with generics emits Generics table**: Verifies that an entity with a generic produces a
+Generics heading followed directly by a table row holding the generic's name, type, default value,
+and summary.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_EntityWithGenerics_EmitsGenericsTable`.
+
+**Entity with tests emits Tests list**: Verifies that an entity whose doc comment has two test
+descriptions gets an H{depth+3} Tests heading directly after its details paragraph, followed by the
+paragraph `- Output is low.\n- Output is high.` and then the Ports heading.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_EntityWithTests_EmitsTestsList`.
+
+**Package and subprogram with tests emit Tests lists**: Verifies that a package with a test
+description gets an H{depth+3} Tests list in its section and that its subprogram gets no Tests
+heading but a `**Tests:**` paragraph after its summary, followed by the list and then the
+parameters table.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_SubprogramWithTests_EmitsTestsList`.
+
+**Tests at depth 3 stay within H6**: Verifies that with `HeadingDepth = 3` the entity and package
+Tests headings and the subprogram heading are H6 and no heading is deeper.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_Depth3WithTests_NoHeadingAboveH6`.
+
+**Compact members turn Tests headings into anchored entries**: Verifies that with compact members
+no Tests heading is written, the entity and package Tests sections are anchored `**Tests**`
+entries, the subprogram keeps its `**Tests:**` label, and all three lists are written.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_CompactMembersWithTests_TestsAreAnchoredEntries`.
+
+**Items without tests omit Tests heading**: Verifies that no Tests heading is written when the
+entity, package, and subprogram doc comments have no test descriptions.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_EntityWithoutTests_OmitsTestsHeading`.
 
 **Entity section contains attribution paragraph**: Verifies that the entity section includes
 an attribution paragraph naming the source file.
@@ -143,3 +190,15 @@ This scenario is tested by `VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEm
 level of H7), `Emit` throws `ArgumentOutOfRangeException` and the factory has created no
 writer, so no `api.md` writer is opened and left undisposed. This scenario is tested by
 `VhdlEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter`.
+
+**Architecture internals list documented items only**: Verifies that an architecture with documented
+and undocumented types, constants, signals, and processes is followed by exactly one list paragraph
+holding the documented items in the order types, constants, signals, processes (a multi-line type
+definition on one line, a signal value only when declared), and that the undocumented type, signal,
+and process (one with an empty summary) do not appear. This scenario is tested by
+`VhdlEmitterSingleFile_Emit_ArchitectureWithInternals_ListsDocumentedOnly`.
+
+**File description with entity and package**: Verifies that the file description paragraph and its
+details follow the entity details and come right before the entity's Tests heading, and that they
+also follow the description of the package declared in the same file. This scenario is tested by
+`VhdlEmitterSingleFile_Emit_FileDoc_ShownWithEntityAndPackage`.

@@ -258,38 +258,223 @@ public class VhdlEmitterSingleFileTests
             p.Text.Contains("`test.vhd`", StringComparison.Ordinal));
     }
 
-    /// <summary>Validates that an entity with no generics still emits a Generics section heading in single-file output.</summary>
-    [Fact]
-    public void VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_EmitsGenericsHeading()
+    /// <summary>Builds data with a single entity that declares the given generics and ports.</summary>
+    /// <param name="generics">Generics declared by the entity.</param>
+    /// <param name="ports">Ports declared by the entity.</param>
+    private static (VhdlEmitter emitter, IReadOnlyList<VhdlFileModel> fileModels) BuildEntityData(
+        IReadOnlyList<VhdlGenericDoc> generics,
+        IReadOnlyList<VhdlPortDoc> ports)
     {
-        // Arrange
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var entity = new VhdlEntityDecl("MyEntity", generics, ports, new VhdlDocComment("A test entity.", null, []));
+        var fileModels = new List<VhdlFileModel> { new("test.vhd", [entity], [], []) };
+        return (new VhdlEmitter(options, fileModels), fileModels);
+    }
+
+    /// <summary>Validates that an entity with no generics omits the Generics section in single-file output.</summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_OmitsGenericsSection()
+    {
+        // Arrange: an entity with a port but no generics
         var factory = new InMemoryMarkdownWriterFactory();
-        var (emitter, fileModels) = BuildMinimalData();
+        var (emitter, fileModels) = BuildEntityData([], [new VhdlPortDoc("clk", "in", "std_logic", null)]);
 
         // Act
         new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
 
-        // Assert: Generics heading must appear even when the entity has no generics
+        // Assert: no Generics heading and no empty-section placeholder, while the Ports section is still emitted
         var apiWriter = factory.GetWriter("", "api");
         var headings = apiWriter.Operations.OfType<HeadingOperation>().ToList();
+        Assert.DoesNotContain(headings, h => h.Text.Equals("Generics", StringComparison.Ordinal));
+        Assert.Contains(headings, h => h.Text.Equals("Ports", StringComparison.Ordinal));
+        var paragraphs = apiWriter.Operations.OfType<ParagraphOperation>().ToList();
+        Assert.DoesNotContain(paragraphs, p => p.Text.Equals("*None.*", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that an entity with no ports omits the Ports section in single-file output.</summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_EntityWithNoPorts_OmitsPortsSection()
+    {
+        // Arrange: an entity with a generic but no ports
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildEntityData([new VhdlGenericDoc("WIDTH", "natural", "8", null)], []);
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: no Ports heading, while the Generics section is still emitted
+        var apiWriter = factory.GetWriter("", "api");
+        var headings = apiWriter.Operations.OfType<HeadingOperation>().ToList();
+        Assert.DoesNotContain(headings, h => h.Text.Equals("Ports", StringComparison.Ordinal));
         Assert.Contains(headings, h => h.Text.Equals("Generics", StringComparison.Ordinal));
     }
 
-    /// <summary>Validates that an entity with no generics emits a none-placeholder paragraph in single-file output.</summary>
+    /// <summary>Validates that an entity with generics emits a Generics heading followed by the generics table in single-file output.</summary>
     [Fact]
-    public void VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_EmitsNonePlaceholderInGenericsSection()
+    public void VhdlEmitterSingleFile_Emit_EntityWithGenerics_EmitsGenericsTable()
     {
         // Arrange
         var factory = new InMemoryMarkdownWriterFactory();
-        var (emitter, fileModels) = BuildMinimalData();
+        var (emitter, fileModels) = BuildEntityData(
+            [new VhdlGenericDoc("WIDTH", "natural", "8", new VhdlDocComment("Bus width.", null, []))],
+            []);
 
         // Act
         new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
 
-        // Assert: none-placeholder paragraph must appear in the api output
-        var apiWriter = factory.GetWriter("", "api");
-        var paragraphs = apiWriter.Operations.OfType<ParagraphOperation>().ToList();
-        Assert.Contains(paragraphs, p => p.Text.Equals(VhdlEmitter.NoItemsPlaceholder, StringComparison.Ordinal));
+        // Assert: the operation after the Generics heading is a table holding the generic row
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var headingIndex = operations.FindIndex(o => o is HeadingOperation h && h.Text.Equals("Generics", StringComparison.Ordinal));
+        Assert.True(headingIndex >= 0, "Expected a Generics heading");
+        var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
+        var row = Assert.Single(table.Rows);
+        Assert.Equal(new[] { "WIDTH", "natural", "8", "Bus width." }, row);
+    }
+
+    /// <summary>Builds data with an entity and a package subprogram whose doc comments carry the given @test descriptions.</summary>
+    /// <param name="tests">Test descriptions for the entity, the package, and the subprogram.</param>
+    private static (VhdlEmitter emitter, IReadOnlyList<VhdlFileModel> fileModels) BuildDataWithTests(IReadOnlyList<string> tests)
+    {
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var entity = new VhdlEntityDecl(
+            "MyEntity",
+            [],
+            [new VhdlPortDoc("clk", "IN", "std_logic", null)],
+            new VhdlDocComment("A test entity.", "Entity details.", []) { Tests = tests });
+        var subprogram = new VhdlSubprogramDecl(
+            "my_proc",
+            VhdlSubprogramKind.Procedure,
+            "PROCEDURE my_proc(v : IN INTEGER)",
+            [new VhdlParamDecl("v", "IN", "INTEGER")],
+            null,
+            new VhdlDocComment("A procedure.", null, []) { Tests = tests });
+        var pkg = new VhdlPackageDecl(
+            "my_pkg",
+            new VhdlDocComment("A test package.", null, []) { Tests = tests },
+            [],
+            [],
+            [],
+            [subprogram]);
+        var fileModels = new List<VhdlFileModel> { new("test.vhd", [entity], [], [pkg]) };
+        return (new VhdlEmitter(options, fileModels), fileModels);
+    }
+
+    /// <summary>Validates that an entity with @test descriptions gets a Tests heading and bulleted list after its details in single-file output.</summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_EntityWithTests_EmitsTestsList()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithTests(["Output is low.", "Output is high."]);
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = 1 }, new InMemoryContext());
+
+        // Assert: the entity's Tests heading (depth+3) follows the details and is followed by the list, then Ports
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var entityIndex = operations.FindIndex(o => o is HeadingOperation { Text: "MyEntity" });
+        var testsIndex = operations.FindIndex(entityIndex, o => o is HeadingOperation { Text: "Tests" });
+        Assert.True(testsIndex > entityIndex, "Expected a Tests heading in the entity section");
+        Assert.Equal(4, ((HeadingOperation)operations[testsIndex]).Level);
+        Assert.Equal(new ParagraphOperation("Entity details."), operations[testsIndex - 1]);
+        Assert.Equal(new ParagraphOperation("- Output is low.\n- Output is high."), operations[testsIndex + 1]);
+        Assert.Equal(new HeadingOperation(4, "Ports"), operations[testsIndex + 2]);
+    }
+
+    /// <summary>
+    ///     Validates that a package with @test descriptions gets a Tests heading in its section and that a
+    ///     subprogram, whose heading is the deepest heading, gets a bold Tests label and list instead in
+    ///     single-file output.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_SubprogramWithTests_EmitsTestsList()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithTests(["Clears the vector."]);
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = 1 }, new InMemoryContext());
+
+        // Assert: the package Tests heading is at depth+3
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var pkgIndex = operations.FindIndex(o => o is HeadingOperation { Text: "my_pkg" });
+        var pkgTestsIndex = operations.FindIndex(pkgIndex, o => o is HeadingOperation { Text: "Tests" });
+        Assert.Equal(new HeadingOperation(4, "Tests"), operations[pkgTestsIndex]);
+        Assert.Equal(new ParagraphOperation("- Clears the vector."), operations[pkgTestsIndex + 1]);
+
+        // Assert: the subprogram has no Tests heading; a bold label and the list follow its summary, then the parameters table
+        var subIndex = operations.FindIndex(o => o is HeadingOperation { Text: "my_proc" });
+        Assert.True(subIndex > pkgTestsIndex, "Expected the subprogram section after the package Tests section");
+        Assert.DoesNotContain(operations.Skip(subIndex), o => o is HeadingOperation { Text: "Tests" });
+        var subTestsIndex = operations.FindIndex(subIndex, o => o is ParagraphOperation { Text: "**Tests:**" });
+        Assert.True(subTestsIndex > subIndex, "Expected a bold Tests label in the subprogram section");
+        Assert.Equal(new ParagraphOperation("A procedure."), operations[subTestsIndex - 1]);
+        Assert.Equal(new ParagraphOperation("- Clears the vector."), operations[subTestsIndex + 1]);
+        Assert.IsType<TableOperation>(operations[subTestsIndex + 2]);
+    }
+
+    /// <summary>
+    ///     Validates that at the deepest depth the CLI allows by default, a package and a subprogram with
+    ///     @test descriptions keep every heading within H6 in single-file output.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_Depth3WithTests_NoHeadingAboveH6()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithTests(["Clears the vector."]);
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = 3 };
+
+        // Act: writing an H7 would throw, as the file writer does
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the entity and package Tests headings and the subprogram heading are at H6, nothing deeper
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.Equal(6, headings.Max(h => h.Level));
+        Assert.Equal(2, headings.Count(h => h == new HeadingOperation(6, "Tests")));
+        Assert.Contains(new HeadingOperation(6, "my_proc"), headings);
+    }
+
+    /// <summary>
+    ///     Validates that with compact members the entity and package Tests headings become anchored bold
+    ///     entries while the subprogram keeps its bold Tests label and list in single-file output.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_CompactMembersWithTests_TestsAreAnchoredEntries()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithTests(["Clears the vector."]);
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, config, new InMemoryContext());
+
+        // Assert: no Tests heading, two anchored Tests entries, the subprogram label, and three lists
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        Assert.DoesNotContain(operations, o => o is HeadingOperation { Text: "Tests" });
+        Assert.Equal(3, operations.OfType<HeadingOperation>().Max(h => h.Level));
+        Assert.Equal(2, operations.OfType<ParagraphOperation>().Count(p =>
+            p.Text.StartsWith("<a id=", StringComparison.Ordinal) && p.Text.EndsWith("></a>**Tests**", StringComparison.Ordinal)));
+        Assert.Single(operations, o => o is ParagraphOperation { Text: "**Tests:**" });
+        Assert.Equal(3, operations.Count(o => o is ParagraphOperation { Text: "- Clears the vector." }));
+    }
+
+    /// <summary>Validates that no Tests heading is written when no doc comment has @test descriptions in single-file output.</summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_EntityWithoutTests_OmitsTestsHeading()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithTests([]);
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
+        Assert.DoesNotContain(headings, h => h.Text.Equals("Tests", StringComparison.Ordinal));
     }
 
     /// <summary>Validates that an entity section includes an attribution paragraph naming the source file in single-file output.</summary>
@@ -494,9 +679,9 @@ public class VhdlEmitterSingleFileTests
     [InlineData(3)]
     public void VhdlEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsGroupAtDepth(int depth)
     {
-        // Arrange: omit the title at the given depth
+        // Arrange: omit the title at the given depth, for an entity with a generic so it has a Generics section
         var factory = new InMemoryMarkdownWriterFactory();
-        var (emitter, fileModels) = BuildMinimalData();
+        var (emitter, fileModels) = BuildEntityData([new VhdlGenericDoc("WIDTH", "natural", "8", null)], []);
         var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = depth, OmitTitle = true };
 
         // Act
@@ -576,5 +761,104 @@ public class VhdlEmitterSingleFileTests
         var operations = factory.GetWriter("", "api").Operations;
         Assert.Contains(new HeadingOperation(4, "to_natural"), operations);
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Builds data with an entity, an architecture with documented and undocumented internals, a package,
+    ///     and file-level documentation on the file that declares them.
+    /// </summary>
+    private static (VhdlEmitter emitter, IReadOnlyList<VhdlFileModel> fileModels) BuildDataWithInternalsAndFileDoc()
+    {
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var entity = new VhdlEntityDecl(
+            "seq",
+            [],
+            [new VhdlPortDoc("clk", "IN", "std_logic", null)],
+            new VhdlDocComment("A sequencer.", "Entity details.", []) { Tests = ["Runs."] });
+        var arch = new VhdlArchitectureDecl("rtl", "seq", new VhdlDocComment("RTL.", null, []))
+        {
+            Types =
+            [
+                new VhdlTypeDecl("state_t", "(idle,\n    running)", new VhdlDocComment("States.", null, [])),
+                new VhdlTypeDecl("hidden_t", "(a, b)", null),
+            ],
+            Constants = [new VhdlConstantDecl("K", "natural", "0", new VhdlDocComment("A constant.", null, []))],
+            Signals =
+            [
+                new VhdlSignalDecl("state", "state_t", null, new VhdlDocComment("Current state.", null, [])),
+                new VhdlSignalDecl("scratch", "bit", "'0'", null),
+                new VhdlSignalDecl("flag", "bit", "'1'", new VhdlDocComment("A flag.", null, [])),
+            ],
+            Processes =
+            [
+                new VhdlProcessDecl("advance", new VhdlDocComment("Advances.", null, [])),
+                new VhdlProcessDecl("hidden_proc", new VhdlDocComment(null, null, [])),
+            ],
+        };
+        var pkg = new VhdlPackageDecl("seq_pkg", new VhdlDocComment("A package.", null, []), [], [], [], []);
+        var fileDoc = new VhdlDocComment("The file.", "File details.", []);
+        var fileModels = new List<VhdlFileModel> { new("seq.vhd", [entity], [arch], [pkg]) { FileDoc = fileDoc } };
+        return (new VhdlEmitter(options, fileModels), fileModels);
+    }
+
+    /// <summary>Gets the expected list of the documented internals of the architecture built by <see cref="BuildDataWithInternalsAndFileDoc"/>.</summary>
+    /// <returns>The expected Markdown list.</returns>
+    private static string ExpectedInternals() =>
+        "- **state_t** (type `(idle, running)`): States.\n" +
+        "- **K** (constant `natural` = `0`): A constant.\n" +
+        "- **state** (signal `state_t`): Current state.\n" +
+        "- **flag** (signal `bit` = `'1'`): A flag.\n" +
+        "- **advance** (process): Advances.";
+
+    /// <summary>
+    ///     Validates that the documented internals of an architecture are listed after its paragraph in
+    ///     single-file output, and that undocumented internals are left out.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_ArchitectureWithInternals_ListsDocumentedOnly()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithInternalsAndFileDoc();
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var archIndex = operations.IndexOf(new ParagraphOperation("**rtl** (`seq.vhd`): RTL."));
+        Assert.True(archIndex >= 0, "Expected the architecture paragraph");
+        Assert.Equal(new ParagraphOperation(ExpectedInternals()), operations[archIndex + 1]);
+        var paragraphs = operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.DoesNotContain(paragraphs, p => p.Contains("hidden_t", StringComparison.Ordinal));
+        Assert.DoesNotContain(paragraphs, p => p.Contains("scratch", StringComparison.Ordinal));
+        Assert.DoesNotContain(paragraphs, p => p.Contains("hidden_proc", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the file-level description is shown after the details of every entity and package
+    ///     declared in the file, before the Tests heading, in single-file output.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_FileDoc_ShownWithEntityAndPackage()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithInternalsAndFileDoc();
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var fileParagraph = new ParagraphOperation("File `seq.vhd`: The file.");
+        var entityFileIndex = operations.IndexOf(fileParagraph);
+        Assert.Equal(new ParagraphOperation("Entity details."), operations[entityFileIndex - 1]);
+        Assert.Equal(new ParagraphOperation("File details."), operations[entityFileIndex + 1]);
+        Assert.Equal("Tests", Assert.IsType<HeadingOperation>(operations[entityFileIndex + 2]).Text);
+        var pkgIndex = operations.FindIndex(o => o is HeadingOperation { Text: "seq_pkg" });
+        var pkgFileIndex = operations.FindIndex(pkgIndex, o => o.Equals(fileParagraph));
+        Assert.Equal(new ParagraphOperation("A package."), operations[pkgFileIndex - 1]);
+        Assert.Equal(new ParagraphOperation("File details."), operations[pkgFileIndex + 1]);
     }
 }

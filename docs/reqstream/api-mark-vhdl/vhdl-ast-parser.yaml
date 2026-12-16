@@ -219,7 +219,7 @@ sections:
               - VhdlAstParser_Parse_BitStringBlockCommentToolDirective_Accepted
               - VhdlAstParser_Parse_ArchitectureWith2008Generates_Parsed
           - id: ApiMarkVhdl-VhdlAstParser-IgnoreBodyContents
-            title: VhdlAstParser shall document only the declarations visible outside design-unit bodies, accepting the statements and local declarations of entity, architecture, package body, configuration, and context bodies without documenting or syntax-checking them.
+            title: VhdlAstParser shall document only the declarations visible outside design-unit bodies, apart from the architecture internals of ApiMarkVhdl-VhdlAstParser-ParseArchitectureInternals, accepting the statements and local declarations of entity, architecture, package body, configuration, and context bodies without documenting or syntax-checking them.
             justification: |
               ApiMark documents the public interface of VHDL design units. Declarations local
               to a body (for example a package declared inside a package body) are not part of
@@ -243,3 +243,66 @@ sections:
             justification: |
               A language tag enables syntax highlighting of examples.
             tests: [VhdlAstParser_Parse_CodeBlocks_FencedWithLanguage]
+          - id: ApiMarkVhdl-VhdlAstParser-ParseTestTags
+            title: VhdlAstParser shall collect the text of each @test line of a --! doc comment block as a test description, in source order, and shall not include @test lines in the doc comment's details text.
+            justification: |
+              Test bench entities, and the packages and subprograms that support them, describe the
+              checks they perform with Doxygen @test tags. Shown as literal text, the tags clutter the
+              description and hide the list of tests; collected separately, they can be shown as a
+              list of the behaviors the test bench verifies. A @test line without text describes no
+              test and is dropped.
+            tests:
+              - VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails
+              - VhdlAstParser_Parse_TestTagWithInlineCommand_Converted
+              - VhdlAstParser_Parse_DocCommentWithoutTestTags_TestsEmpty
+          - id: ApiMarkVhdl-VhdlAstParser-ParseArchitectureInternals
+            title: VhdlAstParser shall parse the type, subtype, constant, and signal declarations directly in an architecture's declarative part and the labeled processes directly in its statement part, with their preceding doc comments, shall not parse items nested in subprograms, blocks, generates, or processes, and shall leave out an architecture item it cannot parse without reporting an error.
+            justification: |
+              Authors document the state types, constants, signals, and processes of an
+              architecture to explain how it works, and that documentation should appear with
+              the architecture. Items nested inside other constructs are local detail. Architecture
+              bodies have never been syntax-checked, so an item that the declaration grammar does
+              not accept is left out rather than turning a file that documents today into a
+              failure.
+            children:
+              - ApiMarkVhdl-VhdlBodySkipper-LocateArchitectureItems
+            tests:
+              - VhdlAstParser_Parse_ArchitectureInternals_ParsedWithDocComments
+              - VhdlAstParser_Parse_ArchitectureInternalNotMatchingGrammar_SkippedWithoutError
+              - VhdlAstParser_Parse_ArchitectureSignalWithSignalKind_Parsed
+          - id: ApiMarkVhdl-VhdlAstParser-ParseFileDocComment
+            title: VhdlAstParser shall take the first --! doc comment block that contains an @file line as the documentation of the file, without the @file line, and shall not attach that block to the declaration that follows it.
+            justification: |
+              A Doxygen @file block describes the whole source file rather than the entity or
+              package below it. Without this rule the block is lost when a blank line follows it,
+              or wrongly becomes the documentation of the next declaration when it does not.
+            tests:
+              - VhdlAstParser_Parse_FileBlock_CapturedAsFileDoc
+              - VhdlAstParser_Parse_FileBlockAdjacentToEntity_NotEntityDoc
+          - id: ApiMarkVhdl-VhdlAstParser-SeparateLabelParagraphs
+            title: VhdlAstParser shall render a doc comment details line consisting solely of a bold or emphasis label, optionally ending with a colon, as its own paragraph separated from the text before and after it, and shall keep other consecutive details lines and fenced code block lines unchanged.
+            justification: |
+              Authors head a block of text with a label such as **Test Abstract** on its own --!
+              line. Under Markdown soft-break rules the label would run into the text above and below
+              it and lose its role as a heading of that text, so it is kept as a separate paragraph. Ordinary
+              prose is often wrapped over several --! lines and must still read as one paragraph, and
+              code must stay as written.
+            tests:
+              - VhdlAstParser_Parse_LabelLineFollowedByText_SeparateParagraph
+              - VhdlAstParser_Parse_WrappedProse_SoftBreaksUnchanged
+              - VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails
+          - id: ApiMarkVhdl-VhdlAstParser-PreserveMarkdownLists
+            title: VhdlAstParser shall render bullet and ordered list items in doc comment details text as a Markdown list, with a blank line before a list that directly follows a text line, one item per line, and nested items indented relative to the enclosing item.
+            justification: |
+              Authors write lists in --! comments without a blank line after the introducing text
+              and indent nested items. Without a blank line Markdown renderers join the items onto
+              the preceding paragraph, and without the relative indentation nested items lose
+              their nesting. A list that already follows a blank line, and a block that is indented
+              as a whole after the --! prefix, must not change meaning.
+            tests:
+              - VhdlAstParser_Parse_DetailsWithLists_BlankLineBeforeListAndNestingKept
+              - VhdlAstParser_Parse_BulletListAfterText_BlankLineInserted
+              - VhdlAstParser_Parse_OrderedListAfterText_BlankLineInserted
+              - VhdlAstParser_Parse_NestedListItems_IndentationKept
+              - VhdlAstParser_Parse_ListAfterBlankLine_Unchanged
+              - VhdlAstParser_Parse_UniformlyIndentedComment_DedentedNotCode

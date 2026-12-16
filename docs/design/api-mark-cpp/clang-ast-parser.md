@@ -366,7 +366,8 @@ to a member function a macro declares together with a hidden helper (for example
 
 - **ParseFullComment** — converts `FullComment` nodes into `CppDocComment`.
 - **HandleBlockCommandComment** — processes `@brief`, `@details`, `@remarks`,
-  `@return`, `@returns`, and `@note`.
+  `@return`, `@returns`, and `@note`. Only `@details`/`@remarks` text is collected with
+  `preserveLists: true`.
 - **HandleParamCommandComment** — extracts `@param` entries and, for `TParamCommandComment`
   nodes, `@tparam` entries into `CppDocComment.TemplateParams`.
 - **CollectText / CollectTextNodes** — flatten text-comment content; render `InlineCommandComment`
@@ -374,6 +375,23 @@ to a member function a macro declares together with a hidden helper (for example
   argument word is never dropped) and flat `HTMLStartTagComment`/`HTMLEndTagComment` pairs for
   `b`/`strong`/`i`/`em` (each tag instance is tracked on a stack so nested same-family tags match
   one-for-one; unmatched end tags are ignored and unclosed tags have their markers removed).
+  By default every whitespace run collapses to one space (`WhitespaceRunRegex`).
+- **List-preserving mode** (`CollectText(node, preserveLists: true)`, `CommentTextState.PreserveLists`,
+  `InList`, `ListBaseIndent`, `AppendListItem`, `NormalizeListText`) — clang emits one `TextComment` per
+  source line of a paragraph, so a `TextComment` directly after another one, the first text of the
+  block, or a `TextComment` whose `loc` carries a `line` (clang's JSON dump writes `line` only when it
+  changes, so this marks text on a new source line after an inline command or HTML tag) starts a source
+  line. When such a text matches `ListItemRegex` (optional indentation, then `-`, `*`, `+`, `N.` or `N)`,
+  then whitespace followed by text or by the end of the node, because clang splits `- @c json` into the
+  text `" - "` and the command node) it is appended on a new line: the first item of the list
+  is preceded by a blank line (unless it is the first text) and fixes the base indentation, and later
+  items are indented by their source indentation minus that base. Inside a list, a line-starting text that
+  is not an item and is indented past the base (including a whitespace-only text before an inline command
+  or HTML tag) continues the item and is joined with a space; one that is not indented past the base is
+  prose that ends the list: `InList` is cleared and the text starts a new paragraph after a blank line, so a
+  later list starts a new list block with its own base indentation. Other text is joined with a space as
+  before. `NormalizeListText` then collapses whitespace runs per line, keeping each line's leading
+  indentation. Text without list items gives the same result as the default mode.
 - **CollectVerbatimBlockText** — captures `@code` blocks as multi-line examples. clang exposes
   `@code{.py}` as a first verbatim line `{.py}`; it is removed from the code and its language,
   sanitized to letters, digits, and `+#-_`, is stored in the `CppDocComment.ExampleLanguage` init
