@@ -18,7 +18,8 @@ N/A - the standard .NET test runner is sufficient; the tests use only in-memory 
 - Deeper headings become `<a id="{id}"></a>**{text}**` paragraphs, at any level including
   levels above 6, and `**{text}**` when the id is empty. Every `*` and `_` of the text that is
   not already backslash-escaped is escaped, so the text renders literally; existing escapes are
-  kept, and the id is built from the unescaped text.
+  kept, and the id is built from the unescaped text. Leading and trailing spaces and tabs are
+  stripped from both the entry text and the id, and text of only spaces writes nothing.
 - Ids are the GitHub ids of the headings in the default output: repeats are numbered `-1`,
   `-2`, passed-through headings count toward the numbering, and an id taken by an earlier
   repeat is skipped.
@@ -52,6 +53,20 @@ heading whose own id is `get-1` gets `get-1-1`. Tested by
 `Convert\<TOut\>(Func\<T, TOut\> map)` gets the GitHub id, with the backslashes, angle
 brackets, parentheses, and comma removed and the two spaces turned into hyphens. Tested by
 `CompactHeadingMarkdownWriter_WriteHeading_EscapedGenericText_BuildsGitHubId`.
+
+**Surrounding spaces**: Verifies that `\tget()` (leading space and tab, trailing space) is
+written as `<a id="get"></a>**get()**`, with no leading or trailing hyphen in the id and the
+delimiters touching the text, and that a following `get()` is numbered `get-1` as its repeat.
+Tested by `CompactHeadingMarkdownWriter_WriteHeading_SurroundingSpaces_StrippedFromIdAndEntry`.
+
+**Only spaces**: Verifies that a compacted heading of only spaces writes nothing, because the
+empty entry `****` would be a thematic break. Tested by
+`CompactHeadingMarkdownWriter_WriteHeading_OnlySpaces_WritesNothing`.
+
+**Case and punctuation**: Verifies that `Try-Parse Is_Valid?` gets the GitHub id
+`try-parse-is_valid`: upper case folded, the question mark removed, the hyphen and underscore
+kept, and the inner space turned into a hyphen. Tested by
+`CompactHeadingMarkdownWriter_WriteHeading_MixedCaseAndPunctuation_BuildsGitHubId`.
 
 **Text without id characters**: Verifies that `+=` is written as `**+=**` with no anchor.
 Tested by `CompactHeadingMarkdownWriter_WriteHeading_NoIdCharacters_WritesBoldWithoutAnchor`.

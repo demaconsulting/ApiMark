@@ -130,6 +130,69 @@ public sealed class CompactHeadingMarkdownWriterTests
             Assert.Single(inner.Operations));
     }
 
+    /// <summary>
+    ///     Validates that the spaces around the heading text are stripped before the id is built, as
+    ///     GitHub and pandoc strip them from heading content, so the id has no leading or trailing
+    ///     hyphen and the bold delimiters touch the text.
+    /// </summary>
+    [Fact]
+    public void CompactHeadingMarkdownWriter_WriteHeading_SurroundingSpaces_StrippedFromIdAndEntry()
+    {
+        // Arrange
+        var inner = new InMemoryMarkdownWriter();
+        using var writer = new CompactHeadingMarkdownWriter(inner, 3);
+
+        // Act: the same member with and without surrounding spaces and tabs
+        writer.WriteHeading(4, " \tget() ");
+        writer.WriteHeading(4, "get()");
+
+        // Assert: both count as the heading "get()", so the second is the first repeat
+        MarkdownOperation[] expected =
+        [
+            new ParagraphOperation("<a id=\"get\"></a>**get()**"),
+            new ParagraphOperation("<a id=\"get-1\"></a>**get()**"),
+        ];
+        Assert.Equal(expected, inner.Operations);
+    }
+
+    /// <summary>
+    ///     Validates that a compacted heading of only spaces writes nothing, because the empty bold
+    ///     entry would render as a thematic break.
+    /// </summary>
+    [Fact]
+    public void CompactHeadingMarkdownWriter_WriteHeading_OnlySpaces_WritesNothing()
+    {
+        // Arrange
+        var inner = new InMemoryMarkdownWriter();
+        using var writer = new CompactHeadingMarkdownWriter(inner, 3);
+
+        // Act
+        writer.WriteHeading(4, "   ");
+
+        // Assert
+        Assert.Empty(inner.Operations);
+    }
+
+    /// <summary>
+    ///     Validates the id rules shared with GitHub: upper case is folded, punctuation is removed,
+    ///     and hyphens, underscores, and inner spaces are kept as hyphens, underscores, and hyphens.
+    /// </summary>
+    [Fact]
+    public void CompactHeadingMarkdownWriter_WriteHeading_MixedCaseAndPunctuation_BuildsGitHubId()
+    {
+        // Arrange
+        var inner = new InMemoryMarkdownWriter();
+        using var writer = new CompactHeadingMarkdownWriter(inner, 3);
+
+        // Act
+        writer.WriteHeading(4, "Try-Parse Is_Valid?");
+
+        // Assert: the case is folded, the question mark dropped, and the inner space made a hyphen
+        Assert.Equal(
+            new ParagraphOperation(@"<a id=""try-parse-is_valid""></a>**Try-Parse Is\_Valid?**"),
+            Assert.Single(inner.Operations));
+    }
+
     /// <summary>Validates that text with no id characters is written as a bold entry without an anchor.</summary>
     [Fact]
     public void CompactHeadingMarkdownWriter_WriteHeading_NoIdCharacters_WritesBoldWithoutAnchor()

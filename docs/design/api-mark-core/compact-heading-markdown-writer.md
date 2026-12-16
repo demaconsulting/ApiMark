@@ -63,7 +63,10 @@ thread-safe.
      `RegisterAnchor`. Every heading is registered, passed through or not, in writing order,
      which is the order a renderer numbers the headings of the default output.
   3. When `level <= _maxHeadingLevel`, forward to `_inner.WriteHeading(level, text)`.
-  4. Otherwise escape the text with `EscapeEmphasisDelimiters` and write
+  4. Otherwise strip the leading and trailing spaces and tabs with `TrimHeadingContent`, as a
+     renderer strips them from heading content and because `**` next to a space does not open
+     or close bold text; write nothing when no text remains, because `****` alone would be a
+     thematic break. Escape the stripped text with `EscapeEmphasisDelimiters` and write
      `<a id="{id}"></a>**{escaped text}**` with `_inner.WriteParagraph`, or
      `**{escaped text}**` when the id is empty.
 - *Postconditions*: the id of a compacted entry is the id GitHub would give the same heading
@@ -71,12 +74,18 @@ thread-safe.
   reaches the entry, and the entry text renders literally: `set(const char *)` is written as
   `**set(const char \*)**`, not as broken emphasis.
 
-**BuildHeadingAnchor(heading)** (internal static): the GitHub base id — lower-case; letters,
-digits, hyphens, and underscores kept; spaces turned into hyphens; every other character,
-including the backslash of Markdown escapes such as `\<`, removed. Pandoc produces the same ids
-with its `gfm_auto_identifiers` extension. The algorithm matches the copy in
-`DotNetEmitterGradualDisclosure.BuildHeadingAnchor`; the gradual emitter keeps its own copy so
-that this change does not touch it.
+**BuildHeadingAnchor(heading)** (internal static): the GitHub base id — leading and trailing
+spaces and tabs stripped first (GitHub and pandoc build the id from the parsed heading content,
+which has none, so replacing them would add a leading or trailing hyphen); then lower-case;
+letters, digits, hyphens, and underscores kept; spaces turned into hyphens; every other
+character, including the backslash of Markdown escapes such as `\<`, removed. Pandoc produces
+the same ids with its `gfm_auto_identifiers` extension. Apart from the strip, which changes
+nothing for emitter headings because they never start or end with a space, the algorithm
+matches the copy in `DotNetEmitterGradualDisclosure.BuildHeadingAnchor`; the gradual emitter
+keeps its own copy so that this change does not touch it.
+
+**TrimHeadingContent(heading)** (private static): removes the leading and trailing spaces and
+tabs, the only characters CommonMark strips from ATX heading content.
 
 **EscapeEmphasisDelimiters(text)** (internal static): backslash-escapes every `*` and `_`
 that is not already escaped, because inside `**` delimiters they would end or nest the

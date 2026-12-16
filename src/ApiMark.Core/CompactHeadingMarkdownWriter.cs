@@ -18,7 +18,9 @@ namespace ApiMark.Core;
 ///     <para>
 ///         The anchor id is the one a renderer would give the heading in the default output, so a link
 ///         written against the default output still reaches the entry. Ids follow the GitHub algorithm
-///         (also used by pandoc with <c>gfm_auto_identifiers</c>): the text is lower-cased, every
+///         (also used by pandoc with <c>gfm_auto_identifiers</c>): the leading and trailing spaces
+///         and tabs that the renderer strips from heading content are removed, the text is
+///         lower-cased, every
 ///         character other than letters, digits, spaces, hyphens, and underscores is removed, spaces
 ///         become hyphens, and a repeated id gets <c>-1</c>, <c>-2</c>, and so on. Every heading text,
 ///         passed through or compacted, is counted in one document-wide table in writing order, exactly
@@ -36,7 +38,8 @@ namespace ApiMark.Core;
 ///         so only links written by hand against the default output are affected.
 ///     </para>
 ///     <para>
-///         The entry text is the heading text with every <c>*</c> and <c>_</c> that is not already
+///         The entry text is the heading text, stripped of leading and trailing spaces and tabs as
+///         heading content is, with every <c>*</c> and <c>_</c> that is not already
 ///         backslash-escaped escaped, so that the text renders literally between the <c>**</c>
 ///         delimiters, as it does in a heading (for example the C++ member <c>set(const char *)</c>).
 ///         The anchor id is built from the unescaped text, so it is the id of the heading.
@@ -125,7 +128,10 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
     ///     Heading level, at least 1. Levels up to the maximum are passed to the inner writer, which
     ///     accepts 1–6; deeper levels are never written as headings, so they may exceed 6.
     /// </param>
-    /// <param name="text">Heading text. Must not be null or empty.</param>
+    /// <param name="text">
+    ///     Heading text. Must not be null or empty. A compacted heading whose text is only spaces and
+    ///     tabs writes nothing, because the empty bold entry <c>****</c> would render as a thematic break.
+    /// </param>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="level"/> is less than 1.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="text"/> is empty.</exception>
@@ -152,9 +158,18 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
             return;
         }
 
+        // A renderer strips the spaces around heading content, and ** next to a space does not open
+        // or close bold text, so the entry uses the stripped text; with nothing left, **** alone
+        // would be a thematic break, so nothing is written
+        var content = TrimHeadingContent(text);
+        if (content.Length == 0)
+        {
+            return;
+        }
+
         // Deeper headings become a bold entry with an explicit anchor carrying the heading's id; the
         // text is escaped so that a * or _ in it does not end or start emphasis inside the bold
-        var entry = EscapeEmphasisDelimiters(text);
+        var entry = EscapeEmphasisDelimiters(content);
         _inner.WriteParagraph(anchor.Length == 0 ? $"**{entry}**" : $"<a id=\"{anchor}\"></a>**{entry}**");
     }
 
@@ -214,17 +229,23 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
     }
 
     /// <summary>
-    ///     Builds the GitHub-style base id of a heading: lower-case, every character other than
+    ///     Builds the GitHub-style base id of a heading: the leading and trailing spaces and tabs a
+    ///     renderer strips from heading content removed, then lower-case, every character other than
     ///     letters, digits, spaces, hyphens, and underscores removed (including Markdown escapes such
     ///     as the backslash of <c>\&lt;</c>), and spaces replaced by hyphens.
     /// </summary>
     /// <param name="heading">The heading text as written. Must not be null.</param>
     /// <returns>The base id without the leading <c>#</c>; empty when no character is kept.</returns>
-    /// <remarks>Pure and thread-safe.</remarks>
+    /// <remarks>
+    ///     The strip comes first because GitHub and pandoc build the id from the parsed heading
+    ///     content, which never starts or ends with a space; replacing those spaces would add a
+    ///     leading or trailing hyphen the rendered id does not have. Pure and thread-safe.
+    /// </remarks>
     internal static string BuildHeadingAnchor(string heading)
     {
-        var builder = new StringBuilder(heading.Length);
-        foreach (var c in heading.ToLowerInvariant())
+        var content = TrimHeadingContent(heading);
+        var builder = new StringBuilder(content.Length);
+        foreach (var c in content.ToLowerInvariant())
         {
             if (c == ' ')
             {
@@ -238,6 +259,18 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
 
         return builder.ToString();
     }
+
+    /// <summary>
+    ///     Removes the leading and trailing spaces and tabs that a CommonMark renderer strips from
+    ///     the content of an ATX heading.
+    /// </summary>
+    /// <param name="heading">The heading text as written. Must not be null.</param>
+    /// <returns>The heading content as the renderer parses it; empty when the text is only spaces and tabs.</returns>
+    /// <remarks>
+    ///     Only spaces and tabs are removed, as CommonMark specifies; any other whitespace character
+    ///     is kept as content. Pure and thread-safe.
+    /// </remarks>
+    private static string TrimHeadingContent(string heading) => heading.Trim(' ', '\t');
 
     /// <summary>
     ///     Backslash-escapes every <c>*</c> and <c>_</c> of <paramref name="text"/> that is not

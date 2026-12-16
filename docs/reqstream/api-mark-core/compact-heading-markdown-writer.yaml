@@ -13,7 +13,7 @@ sections:
             tests:
               - CompactHeadingMarkdownWriter_WriteHeading_AtOrAboveMaxLevel_PassesThrough
           - id: ApiMarkCore-CompactHeadingMarkdownWriter-WriteAnchoredEntry
-            title: CompactHeadingMarkdownWriter shall write a heading deeper than its configured maximum level as a bold paragraph preceded by an explicit anchor, at any level, and as a bold paragraph without an anchor when the text yields an empty id, escaping every * and _ of the text that is not already backslash-escaped so that the entry text renders literally.
+            title: CompactHeadingMarkdownWriter shall write a heading deeper than its configured maximum level as a bold paragraph preceded by an explicit anchor, at any level, and as a bold paragraph without an anchor when the text yields an empty id, stripping the leading and trailing spaces and tabs of the text as a renderer strips them from heading content and writing nothing when no text remains, and escaping every * and _ of the text that is not already backslash-escaped so that the entry text renders literally.
             justification: |
               A bold entry keeps the member visible in the document without adding it to a table
               of contents built from headings. The explicit anchor keeps the member addressable by
@@ -29,6 +29,8 @@ sections:
               - CompactHeadingMarkdownWriter_WriteHeading_OperatorAndUnderscore_EscapesDelimiters
               - CompactHeadingMarkdownWriter_WriteHeading_AlreadyEscapedText_IsNotEscapedAgain
               - CompactHeadingMarkdownWriter_WriteHeading_TrailingBackslash_IsEscaped
+              - CompactHeadingMarkdownWriter_WriteHeading_SurroundingSpaces_StrippedFromIdAndEntry
+              - CompactHeadingMarkdownWriter_WriteHeading_OnlySpaces_WritesNothing
           - id: ApiMarkCore-CompactHeadingMarkdownWriter-UseDefaultHeadingIds
             title: CompactHeadingMarkdownWriter shall give each anchor the id that GitHub would give the same heading in the default document, where it is a heading, built from the unescaped heading text, counting every heading in writing order and numbering repeated ids -1, -2, and so on, so that no two anchors it writes share an id.
             justification: |
@@ -45,6 +47,8 @@ sections:
               - CompactHeadingMarkdownWriter_WriteHeading_PassThroughHeading_CountsTowardNumbering
               - CompactHeadingMarkdownWriter_WriteHeading_GeneratedIdTaken_SkipsToNextNumber
               - CompactHeadingMarkdownWriter_WriteHeading_EscapedGenericText_BuildsGitHubId
+              - CompactHeadingMarkdownWriter_WriteHeading_MixedCaseAndPunctuation_BuildsGitHubId
+              - CompactHeadingMarkdownWriter_WriteHeading_SurroundingSpaces_StrippedFromIdAndEntry
               - CompactHeadingMarkdownWriter_WriteHeading_PointerParameter_EscapesAsterisk
           - id: ApiMarkCore-CompactHeadingMarkdownWriter-ForwardOtherWrites
             title: CompactHeadingMarkdownWriter shall forward every write other than a heading to the wrapped writer unchanged and in order.
