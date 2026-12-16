@@ -39,7 +39,7 @@ internal static class DocumentationCoverageChecker
 {
     /// <summary>
     ///     Scans <paramref name="namespaceDecls"/> for classes, functions, fields, enums, enum
-    ///     values, type aliases, and concepts at or above <paramref name="visibility"/> that lack a
+    ///     values, type aliases, concepts, and namespace-scope variables at or above <paramref name="visibility"/> that lack a
     ///     non-empty Doxygen summary.
     /// </summary>
     /// <param name="namespaceDecls">The namespace declarations collected by <see cref="CppGenerator.Parse"/>.</param>
@@ -85,6 +85,15 @@ internal static class DocumentationCoverageChecker
             foreach (var concept in ns.Concepts.Where(c => includeDeprecated || !c.IsDeprecated))
             {
                 CheckConcept(concept, ns.DisplayName, undocumented, ref checkedCount);
+            }
+
+            foreach (var variable in ns.Variables.Where(v => includeDeprecated || !v.IsDeprecated))
+            {
+                checkedCount++;
+                if (string.IsNullOrWhiteSpace(variable.Doc?.Summary))
+                {
+                    undocumented.Add(new UndocumentedApiItem("Variable", $"{ns.DisplayName}::{variable.Name}"));
+                }
             }
         }
 

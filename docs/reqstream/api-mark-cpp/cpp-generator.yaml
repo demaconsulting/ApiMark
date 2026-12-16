@@ -304,6 +304,29 @@ sections:
               - CppGenerator_Generate_ConceptPage_ContainsDeclarationAndSummary
               - CppGenerator_Generate_NamespacePage_ListsConcepts
               - CppGenerator_SingleFile_Concept_AppearsInOutput
+          - id: ApiMarkCpp-CppGenerator-DocumentNamespaceVariables
+            title: >-
+              CppGenerator shall document namespace-scope variables and variable templates declared in
+              the documented API surface, showing each one's type, its constexpr, inline, static, or
+              extern qualifiers, its template parameters, the value of a constexpr variable initialized
+              with a simple literal of at most 64 characters, and its Doxygen summary, in both output
+              formats.
+            justification: |
+              Namespace-scope constants such as inline constexpr limits are public API that callers
+              read and pass around. Skipping them silently hid documented API surface. A computed
+              initializer is not shown because folding it would misrepresent the source, and a longer
+              literal is left out rather than cut, because a cut literal is not valid C++ and would
+              mislead the reader. The out-of-line definition of a static data member is not a separate
+              variable: the member is already documented as a field of its class.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseNamespaceVariables
+            tests:
+              - CppGenerator_Generate_NamespacePage_ListsVariables
+              - CppGenerator_Generate_VariablePage_ContainsDeclarationAndSummary
+              - CppGenerator_Generate_VariablePages_ShowDeclarationsAsWritten
+              - CppGenerator_Generate_VariableTemplatePage_ContainsTemplateHeader
+              - CppGenerator_Generate_DeprecatedVariable_ExcludedByDefault
+              - CppGenerator_SingleFile_Variable_AppearsInOutput
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test

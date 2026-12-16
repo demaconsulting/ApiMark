@@ -277,6 +277,39 @@ public record CppConcept(
     CppSourceLocation? Location,
     CppDocComment? Doc);
 
+/// <summary>Represents a namespace-scope C++ variable or variable template.</summary>
+/// <remarks>
+///     Namespace-scope constants such as <c>inline constexpr int max_widgets = 16;</c> are part of a
+///     library's public API, so readers need their type, qualifiers, and (for a simple literal) value.
+/// </remarks>
+/// <param name="Name">The unqualified variable name.</param>
+/// <param name="TypeName">
+///     The variable type as clang reports it in <c>type.qualType</c>; for a <c>constexpr</c> variable it
+///     includes the implied top-level <c>const</c> (e.g. <c>const int</c>).
+/// </param>
+/// <param name="TemplateParams">The template parameters of a variable template; empty otherwise.</param>
+/// <param name="IsConstexpr"><see langword="true"/> when the variable is declared <c>constexpr</c>.</param>
+/// <param name="IsInline"><see langword="true"/> when the variable is declared <c>inline</c>.</param>
+/// <param name="StorageClass">The storage class (<c>static</c> or <c>extern</c>), or <see langword="null"/> when none is written.</param>
+/// <param name="Value">
+///     The literal initializer as display text, populated under the same rule as <see cref="CppField.Value"/>
+///     (a single simple literal of at most 64 characters on a <c>constexpr</c> variable), otherwise <see langword="null"/>.
+/// </param>
+/// <param name="IsDeprecated"><see langword="true"/> when the variable carries a <c>[[deprecated]]</c> attribute.</param>
+/// <param name="Location">Source location of the variable declaration, or <see langword="null"/> when unavailable.</param>
+/// <param name="Doc">Doxygen documentation attached to this variable, or <see langword="null"/> when absent.</param>
+public record CppVariable(
+    string Name,
+    string TypeName,
+    IReadOnlyList<CppTemplateParam> TemplateParams,
+    bool IsConstexpr,
+    bool IsInline,
+    string? StorageClass,
+    string? Value,
+    bool IsDeprecated,
+    CppSourceLocation? Location,
+    CppDocComment? Doc);
+
 /// <summary>
 ///     Groups all owned declarations contributed by a single C++ namespace (or the global namespace).
 /// </summary>
@@ -302,7 +335,11 @@ public record CppNamespaceDecl(
     IReadOnlyList<CppEnum> Enums,
     IReadOnlyList<CppTypeAlias> TypeAliases,
     IReadOnlyList<CppConcept> Concepts,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>Gets all owned namespace-scope variables and variable templates contributed to this namespace.</summary>
+    public IReadOnlyList<CppVariable> Variables { get; init; } = [];
+}
 
 /// <summary>Encapsulates the complete parsed result returned by <see cref="ClangAstParser"/>.</summary>
 /// <param name="Namespaces">

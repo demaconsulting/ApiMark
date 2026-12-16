@@ -29,7 +29,8 @@ Cpp emitters.
 | `CppEnum` | Scoped or unscoped enum: name, values, deprecated flag, location, doc. |
 | `CppTypeAlias` | `using` alias: name, underlying type, deprecated flag, location, doc. |
 | `CppConcept` | C++20 concept: name, template params, header, constraint, deprecated flag, location, doc. |
-| `CppNamespaceDecl` | Namespace: qualified name, classes, free functions, enums, type aliases, concepts, doc. |
+| `CppVariable` | Namespace-scope variable or variable template (members listed below the table). |
+| `CppNamespaceDecl` | Namespace: qualified name, classes, functions, enums, aliases, concepts, doc, variables. |
 | `CppCompilationResult` | Parsed namespaces plus clang error/fatal-error lines. |
 
 The members of the larger model types are:
@@ -37,6 +38,8 @@ The members of the larger model types are:
 - `CppField`: name, type, accessibility, static/deprecated flags, location, doc, optional compile-time literal value.
 - `CppFunction`: name, return type, parameters, accessibility, static/virtual/constructor/variadic/deprecated/deleted
   flags, location, doc.
+- `CppVariable`: name, type, template params, constexpr/inline flags, storage class, optional literal value,
+  deprecated flag, location, doc.
 - `CppClass`: name, base types, template params, members, fields, nested classes, type aliases, deprecated/final flags,
   location, doc.
 
@@ -49,8 +52,12 @@ determines the field is `constexpr` and literal-initialized with a single simple
 literal (integer, floating-point, character, boolean, or string), including a
 leading unary `+`/`-` directly over a literal (e.g. `-5`); it is `null` for
 computed expressions (e.g. `2 * 21`), references to other named constants,
-non-`constexpr` fields, and fields with no initializer. Both C++ emitters append
-`= {Value}` to the field signature line when it is non-null.
+non-`constexpr` fields, fields with no initializer, and literals longer than 64
+characters (omitted rather than cut). Both C++ emitters append `= {Value}` to the field
+signature line when it is non-null. `CppVariable.Value` follows the same rule.
+
+New collections are added as `init` properties with an empty default (such as
+`CppNamespaceDecl.Variables`), so existing positional constructors keep compiling.
 
 `CppConcept.TemplateHeader` is always set: it is the template header as written
 in the header (whitespace runs collapsed), or one synthesized from the parameter

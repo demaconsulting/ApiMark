@@ -38,7 +38,7 @@ enforcement.
   `fixtures::SampleClass::Refresh()`, including its empty parameter-signature
   suffix.
 - Every violation is labeled with the correct `Kind` string, and every
-  `Class`, `Function`, `Field`, `Enum`, `EnumValue`, `TypeAlias`, and `Concept` kind
+  `Class`, `Function`, `Field`, `Enum`, `EnumValue`, `TypeAlias`, `Concept`, and `Variable` kind
   the checker can produce is exercised against a genuinely undocumented
   declaration of that kind.
 - Undocumented overloaded constructors, methods, and free functions are each
@@ -161,3 +161,7 @@ test methods and the macro-produced field `retryCount`, free function `RegisterA
 as documented, while the same macros used without a comment are reported; and the documented
 hand-written constructors of `RenamedByMacro` are kept but not reported. This scenario
 is tested by `Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers`.
+
+**Undocumented variable is reported as a Variable**: Verifies that the undocumented
+`extern int undocumented_variable;` of `UndocumentedKindsFixture.h` is reported as
+`Variable: fixtures::undocumented_variable`. Tested by `Check_UndocumentedVariable_ReportsVariableKind`.

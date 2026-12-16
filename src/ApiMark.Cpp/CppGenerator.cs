@@ -371,6 +371,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
         CollectNamespaceEnums(ns, result, nsKey, displayName);
         CollectNamespaceTypeAliases(ns, result, nsKey, displayName);
         CollectNamespaceConcepts(ns, result, nsKey, displayName);
+        CollectNamespaceVariables(ns, result, nsKey, displayName);
     }
 
     /// <summary>Collects owned classes from <paramref name="ns"/> into <paramref name="result"/>, applying the deprecated filter.</summary>
@@ -490,6 +491,29 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
 
             EnsureNamespace(result, nsKey, displayName, ns.Doc);
             result[nsKey].Concepts.Add(concept);
+        }
+    }
+
+    /// <summary>Collects owned namespace-scope variables from <paramref name="ns"/> into <paramref name="result"/>, applying the deprecated filter.</summary>
+    /// <param name="ns">The namespace declaration to collect from.</param>
+    /// <param name="result">Dictionary that accumulates declarations grouped by namespace key.</param>
+    /// <param name="nsKey">The file-path-compatible namespace key.</param>
+    /// <param name="displayName">The C++ qualified namespace name used as the Markdown page heading.</param>
+    private void CollectNamespaceVariables(
+        CppNamespaceDecl ns,
+        SortedDictionary<string, CppEmitter.NamespaceDeclarations> result,
+        string nsKey,
+        string displayName)
+    {
+        foreach (var variable in ns.Variables)
+        {
+            if (!_options.IncludeDeprecated && variable.IsDeprecated)
+            {
+                continue;
+            }
+
+            EnsureNamespace(result, nsKey, displayName, ns.Doc);
+            result[nsKey].Variables.Add(variable);
         }
     }
 

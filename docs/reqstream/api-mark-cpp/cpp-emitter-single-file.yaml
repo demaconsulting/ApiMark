@@ -28,6 +28,7 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-CompactMembersAsAnchoredEntries
               - ApiMarkCpp-CppEmitterSingleFile-RejectCompactLevelBeforeOpening
               - ApiMarkCpp-CppEmitterSingleFile-EmitsConceptSection
+              - ApiMarkCpp-CppEmitterSingleFile-EmitsVariableSection
             tests: [CppEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter]
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
@@ -147,3 +148,10 @@ sections:
             tests:
               - CppEmitterSingleFile_Emit_Concept_ContainsConceptSection
               - CppEmitterSingleFile_Emit_CompactMembersConcept_StaysTypeHeadingWithDeclaration
+          - id: ApiMarkCpp-CppEmitterSingleFile-EmitsVariableSection
+            title: CppEmitterSingleFile shall emit a section for each documented namespace-scope variable showing its declaration and summary.
+            justification: |
+              The single-file reference must cover the same declarations as the gradual-disclosure tree;
+              without variable sections, namespace-scope constants would be missing from it.
+            tests:
+              - CppEmitterSingleFile_Emit_Variable_ContainsVariableSection

@@ -25,6 +25,7 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceLevelTypeAliasPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitClassScopedTypeAliasPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitConceptPage
+              - ApiMarkCpp-CppEmitterGradualDisclosure-EmitVariablePage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitClassOperatorsPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceOperatorsPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-LegalFileNames
@@ -176,3 +177,15 @@ sections:
               - CppEmitterGradualDisclosure_Emit_Concept_CreatesConceptPage
               - CppEmitterGradualDisclosure_Emit_Concept_NamespacePageListsConcept
               - CppEmitterGradualDisclosure_Emit_ConceptWithoutSourceText_ShowsPlaceholderConstraint
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitVariablePage
+            title: >-
+              CppEmitterGradualDisclosure shall produce a detail page for each namespace-scope variable
+              showing its declaration and summary, and list the variable with its type on the namespace
+              summary page.
+            justification: |
+              A namespace-scope variable is a named part of a library's API. A page per variable,
+              reachable from the namespace summary, lets readers and AI agents navigate to it by name
+              like any other namespace-level declaration.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_Variable_CreatesVariablePage
+              - CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable

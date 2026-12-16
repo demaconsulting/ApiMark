@@ -1654,5 +1654,142 @@ public partial class ClangAstParserTests
         Assert.Equal("The handle of a widget, declared by a macro.", fixturesNs.TypeAliases.Single(a => a.Name == "WidgetHandle").Doc?.Summary);
         Assert.Null(fixturesNs.TypeAliases.Single(a => a.Name == "UndocumentedHandle").Doc);
     }
+
+    /// <summary>Parses one header under <c>include/fixtures/</c> and returns its <c>fixtures</c> namespace.</summary>
+    /// <param name="headerFileName">The header file name.</param>
+    /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
+    private static CppNamespaceDecl ParseFixtureHeader(string headerFileName)
+    {
+        var header = Path.Join(FixturePaths.GetFixtureNamespaceDir(), headerFileName);
+        var result = ClangAstParser.Parse([header], BuildOptions());
+        Assert.Empty(result.Errors);
+        return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+    }
+
+    /// <summary>
+    ///     Validates that a namespace-scope <c>inline constexpr</c> variable is returned with its type,
+    ///     qualifiers, literal value, and doc comment.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_NamespaceVariable_ReturnsQualifiersAndValue()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        var variable = Assert.Single(fixturesNs.Variables, v => v.Name == "MaxWidgets");
+        Assert.Equal("const int", variable.TypeName);
+        Assert.True(variable.IsConstexpr);
+        Assert.True(variable.IsInline);
+        Assert.Null(variable.StorageClass);
+        Assert.Equal("16", variable.Value);
+        Assert.Equal("The largest number of widgets a panel can hold.", variable.Doc?.Summary);
+    }
+
+    /// <summary>Validates that an <c>extern</c> variable is returned with its storage class and no value.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ExternVariable_ReturnsStorageClass()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        var variable = Assert.Single(fixturesNs.Variables, v => v.Name == "WidgetCounter");
+        Assert.Equal("extern", variable.StorageClass);
+        Assert.False(variable.IsConstexpr);
+        Assert.Null(variable.Value);
+    }
+
+    /// <summary>
+    ///     Validates that the value of a constexpr variable is not shown when its initializer is
+    ///     computed or when its literal is longer than 64 characters.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ComputedAndLongLiteralVariables_HaveNullValue()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        Assert.Null(fixturesNs.Variables.Single(v => v.Name == "ComputedWidgets").Value);
+        Assert.Null(fixturesNs.Variables.Single(v => v.Name == "LongBanner").Value);
+        Assert.Equal("\"widget\"", fixturesNs.Variables.Single(v => v.Name == "DefaultWidgetName").Value);
+    }
+
+    /// <summary>Validates that a variable template is returned with its template parameters and doc comment.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_VariableTemplate_ReturnsTemplateParameters()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        var variable = Assert.Single(fixturesNs.Variables, v => v.Name == "Pi");
+        Assert.Equal("T", Assert.Single(variable.TemplateParams).Name);
+        Assert.Equal("The value of pi in the requested type.", variable.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that the out-of-line definition of a static data member is not returned as a
+    ///     namespace variable, while the member stays a field of its class.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_OutOfLineStaticMemberDefinition_IsNotVariable()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        Assert.DoesNotContain(fixturesNs.Variables, v => v.Name == "count");
+        Assert.Contains(fixturesNs.Classes.Single(c => c.Name == "VarHost").Fields, f => f.Name == "count");
+    }
+
+    /// <summary>Validates that a <c>[[deprecated]]</c> variable is returned marked deprecated.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_DeprecatedVariable_IsMarkedDeprecated()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        Assert.True(fixturesNs.Variables.Single(v => v.Name == "OldMaxWidgets").IsDeprecated);
+        Assert.False(fixturesNs.Variables.Single(v => v.Name == "MaxWidgets").IsDeprecated);
+    }
 }
 

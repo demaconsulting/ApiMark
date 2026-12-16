@@ -167,13 +167,19 @@ constructs.
 - **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint
   expression (as written in the header), and doc comment; parse with `--cpp-standard c++20`
 - **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations
+- **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`,
+  `inline`, and `constexpr` qualifiers, template parameters, and doc comment; the out-of-line definition
+  of a static data member is documented only as the field of its class
 
 Constructs are filtered by the `--api-headers` patterns — only declarations from
-matched headers appear in the output. `static constexpr` fields with a simple literal
-initializer (e.g. `static constexpr int MaxCount = 42;`) render their value in the
-signature, including when the literal has a leading unary `+`/`-` directly over it
-(e.g. `static constexpr int Offset = -5;` still renders as a literal); computed
-initializers are not folded and render without a value.
+matched headers appear in the output. `static constexpr` fields and `constexpr` variables
+with a simple literal initializer (e.g. `static constexpr int MaxCount = 42;` or
+`inline constexpr int max_widgets = 16;`) render their value in the signature, including
+when the literal has a leading unary `+`/`-` directly over it (e.g.
+`static constexpr int Offset = -5;` still renders as a literal). Computed initializers
+(such as `2 * 21` or `T(3.14L)`) are not folded and render without a value, and a literal
+longer than 64 characters is left out rather than cut, because a shortened literal would
+not be valid C++.
 
 ## Declarations Produced by Macros
 
@@ -316,10 +322,11 @@ A hierarchy of Markdown files designed for incremental context loading.
 | File | Description |
 | --- | --- |
 | `api.md` | Root index — lists all namespaces with type counts and one-line summaries |
-| `{namespace}.md` | Namespace summary — lists types, enums, aliases, concepts, and functions with summaries |
+| `{namespace}.md` | Namespace summary — types, enums, aliases, concepts, functions, and variables with summaries |
 | `{namespace}/{type}.md` | Type page — members grouped by kind with signatures and doc comment details |
 | `{namespace}/{alias}.md` | Type alias page — `using` declaration, underlying type, and doc comment |
 | `{namespace}/{concept}.md` | Concept page — template header, constraint expression, and doc comment |
+| `{namespace}/{variable}.md` | Variable page — declaration with qualifiers and value, and doc comment |
 | `{namespace}/{type}/{member}.md` | Member detail page — full signature, parameters, return value, remarks, example |
 | `{namespace}/{type}/{nested-type}.md` | Nested type page — same structure as a top-level type page |
 | `{namespace}/{type}/{alias}.md` | Class-scoped type alias page — alias declared inside a class body |
@@ -371,7 +378,8 @@ whatever comments exist today. This is opt-in and disabled by default.
 
 Pass `--enforce-docs <tier>` to enable the check, where `<tier>` is one of:
 
-- `Public` — flags public classes, functions, fields, enums, type aliases, and concepts missing a summary.
+- `Public` — flags public classes, functions, fields, enums, type aliases, concepts, and namespace-scope variables
+  missing a summary.
 - `PublicAndProtected` — additionally flags protected class members.
 - `All` — flags every declaration regardless of access specifier.
 

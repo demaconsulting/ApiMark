@@ -102,6 +102,39 @@ public class CppEmitterTests
         Assert.Equal("class Circle", result);
     }
 
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> writes the storage class,
+    ///     drops the top-level <c>const</c> that <c>constexpr</c> implies, and binds a pointer to its name.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten()
+    {
+        // Arrange
+        var externVariable = new CppVariable("counter", "int", [], false, false, "extern", null, false, null, null);
+        var staticVariable = new CppVariable("hits", "long", [], false, false, "static", null, false, null, null);
+        var pointerVariable = new CppVariable("name", "const char *const", [], true, true, null, "\"w\"", false, null, null);
+
+        // Act / Assert
+        Assert.Equal("extern int counter;", CppEmitter.BuildVariableDeclaration(externVariable));
+        Assert.Equal("static long hits;", CppEmitter.BuildVariableDeclaration(staticVariable));
+        Assert.Equal("inline constexpr const char *name = \"w\";", CppEmitter.BuildVariableDeclaration(pointerVariable));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildTemplateHeader"/> writes a header for template
+    ///     parameters, <c>template &lt;&gt;</c> for an explicit specialization, and nothing otherwise.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader()
+    {
+        // Act / Assert
+        Assert.Equal(
+            "template <typename T, typename U>",
+            CppEmitter.BuildTemplateHeader([new CppTemplateParam("T"), new CppTemplateParam("U")], isSpecialization: false));
+        Assert.Equal("template <>", CppEmitter.BuildTemplateHeader([], isSpecialization: true));
+        Assert.Equal(string.Empty, CppEmitter.BuildTemplateHeader([], isSpecialization: false));
+    }
+
     /// <summary>Validates that <see cref="CppEmitter.BuildClassDeclaration"/> appends "final" for a final class.</summary>
     [Fact]
     public void CppEmitter_BuildClassDeclaration_FinalClass_AppendsFinalKeyword()

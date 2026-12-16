@@ -148,8 +148,8 @@ to a member function a macro declares together with a hidden helper (for example
   it comes from a macro. Declaration parsers apply it only when clang attached no
   comment of their own (`doc ??= GetUseSiteDoc()`), in `BuildClass` (read before the
   members are walked), `ParseMethod`, `ParseFreeFunction`, `ParseField`, `ParseEnum`,
-  `ParseTypeAlias`, and `HandleTypeAliasInClass`. So every undocumented class,
-  member function, field, free function, enum, or type alias from one macro use
+  `ParseTypeAlias`, `HandleTypeAliasInClass`, and `ParseVariable`. So every undocumented class,
+  member function, field, free function, enum, type alias, or variable from one macro use
   shares that use's comment. Enum values (`AddEnumConstantValue`) and concepts
   (`ParseConcept`) never take it: the comment above a macro use describes the enum,
   not each of its values, and a concept keeps only the comment clang attaches.
@@ -159,8 +159,8 @@ to a member function a macro declares together with a hidden helper (for example
 - **WalkTranslationUnit** — starts traversal at the root `inner` array.
 - **WalkNodes** — updates current-file tracking and dispatches each child node by
   `kind` (`NamespaceDecl`, `ClassTemplateDecl`, `CXXRecordDecl`, `EnumDecl`,
-  `TypeAliasDecl`, `FunctionDecl`, `FunctionTemplateDecl`, `ConceptDecl`); other
-  kinds are skipped.
+  `TypeAliasDecl`, `FunctionDecl`, `FunctionTemplateDecl`, `ConceptDecl`, `VarDecl`,
+  `VarTemplateDecl`); other kinds are skipped.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace
   with a reserved name is skipped with its contents.
 - **WalkClassTemplate** — collects template parameters before delegating the
@@ -184,6 +184,19 @@ to a member function a macro declares together with a hidden helper (for example
 - **ParseEnum** — builds `CppEnum` and enumerator records, including per-value
   comments.
 - **ParseTypeAlias** — builds namespace-level `CppTypeAlias` records.
+- **ParseVariable** — builds namespace-level `CppVariable` records from `VarDecl` nodes:
+  the type from `type.qualType` (which already holds the implied `const` of a `constexpr`
+  variable), the `constexpr` and `inline` flags, `storageClass` (`static` or `extern`),
+  deprecation, and the doc comment (the variable's own, else the enclosing template's, else
+  the use-site comment). The value is read only for a `constexpr` variable, through
+  `ExtractLiteralValue`. A `VarDecl` with `parentDeclContextId` is the out-of-line definition
+  of a static data member (`inline int Host::count = 0;`), which is already a field of its
+  class, so it is skipped, as are implicit and reserved-name variables.
+- **ParseVariableTemplate** — collects the parameters of a `VarTemplateDecl` and passes its
+  first `VarDecl` to `ParseVariable`; later children (specializations) are not documented.
+- **CollectTemplateParams / TryParseTemplateParam** — read the `TemplateTypeParmDecl`,
+  `NonTypeTemplateParmDecl`, and `TemplateTemplateParmDecl` children of a template
+  declaration as `CppTemplateParam` records, in declaration order.
 - **ParseConcept** — builds namespace-level `CppConcept` records for C++20
   `ConceptDecl` nodes (concepts may only be declared at namespace scope): template
   parameter names from `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and
@@ -230,9 +243,13 @@ to a member function a macro declares together with a hidden helper (for example
   `VarDecl` nodes (static class members) and `FieldDecl` nodes are both inspected
   for a `constexpr` flag (`node.constexpr`); when the field is `constexpr`, the
   sole non-comment/non-attribute child of `inner` (the initializer expression, if
-  any) is passed to `ExtractConstexprFieldValue` and the resulting display string
+  any) is passed to `ExtractLiteralValue` and the resulting display string
   (or `null`) is stored as `CppField.Value`. Non-`constexpr` initializers are never
   inspected, since they are not guaranteed to be compile-time constant.
+- **ExtractLiteralValue** — returns the value `ExtractConstexprFieldValue` recovers, or
+  `null` when it is longer than `MaxLiteralValueLength` (64) characters. A longer literal is
+  omitted rather than cut, because a cut literal is not valid C++ and misrepresents the
+  value. Fields and namespace-scope variables share it, so they follow one rule.
 - **ExtractConstexprFieldValue** — recursively unwraps pure pass-through wrapper
   nodes clang inserts around literals (`ImplicitCastExpr`, `ConstantExpr`,
   `MaterializeTemporaryExpr`, `ExprWithCleanups`), then renders a display string
@@ -325,7 +342,7 @@ to a member function a macro declares together with a hidden helper (for example
   `null` when it is reserved for the C++ implementation: it begins with two
   underscores or with an underscore and an ASCII uppercase letter. Used instead of
   `GetName` for namespaces, classes (including nested classes and templates),
-  methods, fields, free functions, enums, enumerators, type aliases, and concepts, so
+  methods, fields, free functions, enums, enumerators, type aliases, concepts, and variables, so
   reserved declarations are never documented or counted by documentation coverage.
   Template and function parameter names are not filtered.
 

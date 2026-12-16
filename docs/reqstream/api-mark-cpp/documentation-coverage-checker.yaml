@@ -6,7 +6,7 @@ sections:
       - title: DocumentationCoverageChecker Requirements
         requirements:
           - id: ApiMarkCpp-DocumentationCoverageChecker-ScanAtVisibilityTier
-            title: DocumentationCoverageChecker shall scan parsed namespace declarations for classes, functions, fields, enums, type aliases, and concepts lacking a non-empty Doxygen summary, at a caller-supplied visibility tier independent of the emission visibility tier.
+            title: DocumentationCoverageChecker shall scan parsed namespace declarations for classes, functions, fields, enums, type aliases, concepts, and namespace-scope variables lacking a non-empty Doxygen summary, at a caller-supplied visibility tier independent of the emission visibility tier.
             justification: |
               Enforcement projects may want to check documentation
               completeness at a different visibility tier than the one used
@@ -19,7 +19,7 @@ sections:
               - Check_PublicAndProtectedTier_SurfacesProtectedMembersNotSeenAtPublic
               - Check_UndocumentedConcept_ReportsConceptKind
           - id: ApiMarkCpp-DocumentationCoverageChecker-DetectMissingSummaryByKind
-            title: DocumentationCoverageChecker shall classify each undocumented item it finds by kind (class, function, field, enum, enum value, type alias, or concept) and report its qualified display name.
+            title: DocumentationCoverageChecker shall classify each undocumented item it finds by kind (class, function, field, enum, enum value, type alias, concept, or variable) and report its qualified display name.
             justification: |
               A documentation-coverage report is only actionable if it names
               exactly which declaration is missing a summary and what kind of
@@ -32,6 +32,7 @@ sections:
             tests:
               - Check_VariousDeclarationKinds_ReportsExpectedKindLabels
               - Check_UndocumentedConcept_ReportsConceptKind
+              - Check_UndocumentedVariable_ReportsVariableKind
               - Check_OverloadedUndocumentedConstructor_ReportsDistinctParameterSignature
               - Check_OverloadedUndocumentedMethod_ReportsDistinctParameterSignature
               - Check_OverloadedUndocumentedFreeFunction_ReportsDistinctParameterSignature

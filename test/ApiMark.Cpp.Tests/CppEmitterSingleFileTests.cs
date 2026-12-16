@@ -275,6 +275,46 @@ public class CppEmitterSingleFileTests
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
 
+    /// <summary>Validates that a namespace-scope variable template is emitted as an H3 section with its declaration.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_Variable_ContainsVariableSection()
+    {
+        // Arrange: build a namespace with a single documented variable template
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Variables.Add(new CppVariable(
+            "pi",
+            "const T",
+            [new CppTemplateParam("T")],
+            true,
+            true,
+            null,
+            null,
+            false,
+            null,
+            new CppDocComment("Pi in the requested type.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: the variable name is an H3 heading, followed by its declaration and summary
+        var writer = factory.GetWriter("", "api");
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 3 && h.Text == "pi");
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code == "// testlib::pi\ntemplate <typename T>\ninline constexpr T pi;");
+        Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "Pi in the requested type.");
+    }
+
     /// <summary>Validates that class-scoped type aliases appear as sub-entries below the owning class.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_ClassScopedTypeAlias_ContainsAliasSubEntry()

@@ -15,7 +15,8 @@ Tests run with the standard xUnit.net test runner.
 
 - `CppEmitterSingleFile.Emit` creates exactly one writer keyed as `("", "api")`.
 - The api file contains the library-name heading and namespace headings.
-- The api file emits class, free-function, enum, namespace-level type-alias, and concept sections when present.
+- The api file emits class, free-function, enum, namespace-level type-alias, concept, and variable sections when
+  present.
 - Class-scoped type aliases appear as H{depth+3} sub-entries within their owning class section.
 - Member headings respect non-default heading-depth offsets.
 - A field signature line appends `= <value>` when `CppField.Value` is populated, and omits
@@ -111,3 +112,7 @@ heading and no paragraph contains an explicit anchor. Tested by
 `Emit` throws `ArgumentOutOfRangeException` and the factory has created no writer, so no
 `api.md` writer is opened and left undisposed. Tested by
 `CppEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter`.
+
+**Emit variable section**: Verifies that a namespace-scope variable template is rendered as an H3 section
+whose declaration is `template <typename T>` followed by `inline constexpr T pi;`, with its summary. Tested by
+`CppEmitterSingleFile_Emit_Variable_ContainsVariableSection`.

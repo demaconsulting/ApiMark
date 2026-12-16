@@ -34,6 +34,8 @@ enum class UndocumentedKindsEnum {
 
 using undocumented_alias_t = int;
 
+extern int undocumented_variable;
+
 void UndocumentedFreeFunction();
 
 void UndocumentedFreeFunction(int value);

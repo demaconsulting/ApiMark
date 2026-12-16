@@ -196,6 +196,26 @@ public partial class CppFileNamingTests
         Assert.Equal("lib/Sortable-2", names.Path(CppNames.ConceptKey(ns, "Sortable")));
     }
 
+    /// <summary>A variable with the same name as a concept gets its own page after the concept.</summary>
+    [Fact]
+    public void CppNames_VariableSameNameAsConcept_IsSeparatedAfterConcept()
+    {
+        // Arrange
+        var lib = Ns("lib");
+        lib.Concepts.Add(new CppConcept("Limit", [new CppTemplateParam("T")], "template <typename T>", "true", false, null, null));
+        lib.Variables.Add(new CppVariable("Limit", "const int", [], true, true, null, "4", false, null, null));
+        lib.Variables.Add(new CppVariable("width", "int", [], false, false, "extern", null, false, null, null));
+
+        // Act
+        var names = CppNames.Build(Decls(("lib", lib)));
+        var ns = CppNames.NamespaceKey("lib");
+
+        // Assert: the concept keeps the plain name; the variable gets the next suffix
+        Assert.Equal("lib/Limit", names.Path(CppNames.ConceptKey(ns, "Limit")));
+        Assert.Equal("lib/Limit-2", names.Path(CppNames.VariableKey(ns, "Limit")));
+        Assert.Equal("lib/width", names.Path(CppNames.VariableKey(ns, "width")));
+    }
+
     /// <summary>Declarations that differ only by case are separate pages; the first in ordinal order keeps the plain name.</summary>
     [Fact]
     public void CppNames_CaseTwinClasses_SecondGetsSuffix()

@@ -502,6 +502,106 @@ internal sealed class CppEmitter : IApiEmitter
         $"{concept.TemplateHeader}\nconcept {concept.Name} = {concept.ConstraintExpression ?? "..."};";
 
     /// <summary>
+    ///     Builds the <c>template &lt;...&gt;</c> header line of a template declaration from its
+    ///     parameters.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by every templated declaration (classes, functions, aliases, and variables) so each
+    ///     shows its template header the same way. An explicit specialization has no parameters and
+    ///     shows <c>template &lt;&gt;</c>.
+    /// </remarks>
+    /// <param name="templateParams">The template parameters, in declaration order.</param>
+    /// <param name="isSpecialization">Whether the declaration is an explicit or partial specialization.</param>
+    /// <returns>
+    ///     A header such as <c>template &lt;typename T&gt;</c>, <c>template &lt;&gt;</c> for an explicit
+    ///     specialization, or an empty string for a declaration that is not a template.
+    /// </returns>
+    internal static string BuildTemplateHeader(IReadOnlyList<CppTemplateParam> templateParams, bool isSpecialization)
+    {
+        if (templateParams.Count == 0)
+        {
+            return isSpecialization ? "template <>" : string.Empty;
+        }
+
+        return $"template <{string.Join(", ", templateParams.Select(tp => $"typename {tp.Name}"))}>";
+    }
+
+    /// <summary>
+    ///     Builds the declaration of a namespace-scope variable for display in a signature block,
+    ///     preceded by its template header when it is a variable template.
+    /// </summary>
+    /// <remarks>
+    ///     The qualifiers are written in the order <c>extern</c>/<c>static</c>, <c>inline</c>,
+    ///     <c>constexpr</c>. clang reports the type of a <c>constexpr</c> variable with the implied
+    ///     top-level <c>const</c>, which is dropped so the declaration reads as written
+    ///     (<c>inline constexpr int max_widgets = 16;</c>).
+    /// </remarks>
+    /// <param name="variable">The variable to produce a declaration for.</param>
+    /// <returns>A declaration such as <c>inline constexpr int MaxWidgets = 16;</c>.</returns>
+    internal static string BuildVariableDeclaration(CppVariable variable)
+    {
+        var sb = new System.Text.StringBuilder();
+        var templateHeader = BuildTemplateHeader(variable.TemplateParams, isSpecialization: false);
+        if (templateHeader.Length > 0)
+        {
+            sb.Append(templateHeader).Append('\n');
+        }
+
+        if (variable.StorageClass is "extern" or "static")
+        {
+            sb.Append(variable.StorageClass).Append(' ');
+        }
+
+        if (variable.IsInline)
+        {
+            sb.Append("inline ");
+        }
+
+        if (variable.IsConstexpr)
+        {
+            sb.Append("constexpr ");
+        }
+
+        // Pointer and reference types bind to the name without a space, as clang prints them
+        var typeName = SimplifyTypeName(variable.TypeName);
+        if (variable.IsConstexpr)
+        {
+            typeName = RemoveImpliedConst(typeName);
+        }
+
+        sb.Append(typeName);
+        if (!typeName.EndsWith('*') && !typeName.EndsWith('&'))
+        {
+            sb.Append(' ');
+        }
+
+        sb.Append(variable.Name);
+        if (variable.Value != null)
+        {
+            sb.Append(" = ").Append(variable.Value);
+        }
+
+        sb.Append(';');
+        return sb.ToString();
+    }
+
+    /// <summary>
+    ///     Removes the top-level <c>const</c> that <c>constexpr</c> implies from a clang type string.
+    /// </summary>
+    /// <param name="typeName">The type, such as <c>const int</c> or <c>const char *const</c>.</param>
+    /// <returns>The type without its top-level <c>const</c>, such as <c>int</c> or <c>const char *</c>.</returns>
+    private static string RemoveImpliedConst(string typeName)
+    {
+        // A pointer's top-level const follows the last '*'; any other type's precedes the type
+        if (typeName.EndsWith("*const", StringComparison.Ordinal))
+        {
+            return typeName[..^"const".Length];
+        }
+
+        return typeName.StartsWith("const ", StringComparison.Ordinal) ? typeName["const ".Length..] : typeName;
+    }
+
+    /// <summary>
     ///     Simplifies a C++ type display name by replacing verbose internal STL names
     ///     with their idiomatic user-facing spellings.
     /// </summary>
@@ -691,6 +791,9 @@ internal sealed class CppEmitter : IApiEmitter
 
         /// <summary>Gets the list of owned C++20 concepts declared in this namespace.</summary>
         public List<CppConcept> Concepts { get; } = [];
+
+        /// <summary>Gets the list of owned namespace-scope variables and variable templates declared in this namespace.</summary>
+        public List<CppVariable> Variables { get; } = [];
     }
 }
 

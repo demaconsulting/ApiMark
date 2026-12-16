@@ -23,6 +23,8 @@ Tests run with the standard xUnit.net test runner.
   provided.
 - `CppConcept` stores its name, template parameters, template header, constraint expression,
   and deprecated flag.
+- `CppVariable` stores its name, type, template parameters, qualifiers, and storage class, and
+  `CppNamespaceDecl.Variables` is empty unless supplied.
 
 ### Test Scenarios
 
@@ -121,3 +123,8 @@ fully-qualified namespace name in `QualifiedName` correctly. Tested by
 **CppCompilationResult stores namespaces and errors**: Verifies that `CppCompilationResult` stores
 the namespace list in `Namespaces` and the error string collection in `Errors` correctly. Tested by
 `CppCompilationResult_Construction_SetsNamespacesAndErrors`.
+
+**CppVariable and the namespace Variables default**: Verifies that constructing `CppVariable` stores its
+properties and that a `CppNamespaceDecl` built without variables has an empty `Variables` list, while one
+built `with { Variables = ... }` holds them. Tested by
+`CppVariable_Construction_SetsPropertiesAndNamespaceDefaultsToEmpty`.

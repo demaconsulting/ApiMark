@@ -27,16 +27,16 @@ and dedicated pages for enums, type aliases, concepts, and grouped operator over
 | Enum | `{Namespace}/{EnumName}.md` |
 | Type alias | `{Namespace}/{AliasName}.md` |
 | Concept | `{Namespace}/{ConceptName}.md` |
+| Variable | `{Namespace}/{VariableName}.md` |
 | Operators (class) | `{Namespace}/{TypeName}/operators.md` |
 | Operators (namespace) | `{Namespace}/operators.md` |
 
-Every `{...}` segment is the name approved by the shared `SymbolNameRegistry` (see `CppNames`;
-namespace keys, type, member, enum, alias, function, and concept names), so `Foo<int>` is written as `Foo{int}.md`
-and a type named `Aux` as `Aux_.md`. Relative links in tables use the same approved names while link text
-keeps the raw name. Names are escaped exactly once, when registered; collisions (case twins, a class and
-a function with one name, a declaration named `operators` or a namespace named `api`) are resolved up
-front by the registry using `-N` suffixes as a last resort. See `docs/design/api-mark-core/file-naming-rules.md`.
-The global namespace key (`global`) is already legal and unchanged.
+Every `{...}` segment is the name approved by the shared `SymbolNameRegistry` (see `CppNames`; namespace keys, type,
+member, enum, alias, function, concept, and variable names), so `Foo<int>` is written as `Foo{int}.md` and a type named
+`Aux` as `Aux_.md`. Relative links in tables use the same approved names while link text keeps the raw name. Names are
+escaped exactly once, when registered; collisions (case twins, a class and a function with one name, a declaration named
+`operators` or a namespace named `api`) are resolved up front by the registry using `-N` suffixes as a last resort. See
+`docs/design/api-mark-core/file-naming-rules.md`. The global namespace key (`global`) is already legal and unchanged.
 
 **CppEmitterGradualDisclosure instance fields** (private): state supplied at construction.
 
@@ -55,7 +55,7 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
 
 - **Emit / EmitGradualDisclosure**: `public void Emit(IMarkdownWriterFactory factory,
   EmitConfig config, IContext context)` — writes `api.md`, then iterates namespaces,
-  types, nested types, free functions, enums, aliases, concepts, and operator groups.
+  types, nested types, free functions, enums, aliases, concepts, variables, and operator groups.
 
   - *Parameters*: `IMarkdownWriterFactory factory`, `EmitConfig config`,
     `IContext context`.
@@ -64,7 +64,7 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Algorithm*: calls `WriteApiPage`, then for each namespace calls
     `WriteNamespacePage`, then for each class calls `WriteTypePage` and
     `WriteNestedTypePages`, then calls `WriteFreeFunctionPage`,
-    `WriteEnumPage`, `WriteTypeAliasPage`, `WriteConceptPage`, `WriteClassOperatorsPage`, and
+    `WriteEnumPage`, `WriteTypeAliasPage`, `WriteConceptPage`, `WriteVariablePage`, `WriteClassOperatorsPage`, and
     `WriteNamespaceOperatorsPage` as applicable.
 
 - **WriteApiPage**: `private void WriteApiPage(IMarkdownWriterFactory factory,
@@ -77,7 +77,7 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
     `{LibraryName} API Reference` when it is `null`),
     optional description paragraph, the namespace summary table (Namespace, Declarations,
     Description columns; Declarations counts the namespace's classes, enums, free functions,
-    type aliases, and concepts), and the file-naming path-convention appendix table. Emits a
+    type aliases, concepts, and variables), and the file-naming path-convention appendix table. Emits a
     fallback paragraph when `namespaces` is empty.
 
 - **WriteNamespacePage**: `private static void WriteNamespacePage(IMarkdownWriterFactory factory,
@@ -87,7 +87,8 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
     `CppTypeLinkResolver cppResolver`.
   - *Preconditions*: `factory`, `nsKey`, and `nsDecls` must not be null.
   - *Algorithm*: creates a writer at `("", nsKey)`, emits an H1 namespace heading, then
-    emits Types, Enums, Type Aliases, Concepts, Functions, and Operators sub-tables in that order —
+    emits Types, Enums, Type Aliases, Concepts, Functions, Operators, and Variables sub-tables in that order (the
+    Variables table has Variable, Type, and Description columns) —
     each sub-table is omitted when the corresponding collection is empty. Accumulates external
     type references for the trailing External Types section.
 
@@ -137,6 +138,16 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
     declaration in a signature block, then summary, details, note, example, and External Types
     section. Calls `cppResolver.Linkify` on the underlying type to track any external
     type references.
+
+- **WriteVariablePage**: `private void WriteVariablePage(IMarkdownWriterFactory factory,
+  string parentKey, string nsDisplayName, CppVariable variable, CppTypeLinkResolver cppResolver)` —
+  writes a documentation page for a namespace-scope variable or variable template.
+  - *Preconditions*: `factory` and `variable` must not be null.
+  - *Algorithm*: creates a writer at the approved `CppNames.VariableKey` path, emits an H1
+    heading and a signature block with the qualified-name comment, the optional `#include`
+    line, and `CppEmitter.BuildVariableDeclaration`, then the doc body (summary or
+    placeholder, details, note, example) through `WriteDocBody`, and the External Types
+    section for the variable type.
 
 - **WriteConceptPage**: `private void WriteConceptPage(IMarkdownWriterFactory factory,
   string parentKey, string nsDisplayName, CppConcept concept)` — writes a documentation page

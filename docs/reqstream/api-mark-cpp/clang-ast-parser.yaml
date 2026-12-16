@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -61,7 +61,7 @@ sections:
               ClangAstParser shall extract a literal display value for constexpr fields
               whose initializer is a single simple-literal expression, or a leading unary
               +/- directly over such a literal (e.g. -5), and shall leave the value unset
-              for computed expressions.
+              for computed expressions and for literals longer than 64 characters.
             justification: |
               Readers and AI agents need to see the actual value of a compile-time constant
               field to use the API correctly without opening the header. Folding or
@@ -78,6 +78,7 @@ sections:
               - ClangAstParser_Parse_FixtureHeaders_ConstexprBoolField_HasBooleanValue
               - ClangAstParser_Parse_FixtureHeaders_ConstexprCharField_EscapesNulCharacter
               - ClangAstParser_Parse_FixtureHeaders_ConstexprNegativeIntField_HasNumericValue
+              - ClangAstParser_Parse_ComputedAndLongLiteralVariables_HaveNullValue
               - ClangAstParser_Parse_FixtureHeaders_ConstexprFloatingField_HasDecimalValue
               - ClangAstParser_Parse_FixtureHeaders_ConstexprDoubleNegatedField_HasNullValue
           - id: ApiMarkCpp-ClangAstParser-ConfigurableTimeout
@@ -226,3 +227,20 @@ sections:
               - ClangAstParser_Parse_MacroProducedFreeFunction_UsesCommentAboveMacroUse
               - ClangAstParser_Parse_MacroProducedEnum_UsesCommentAboveMacroUse
               - ClangAstParser_Parse_MacroProducedTypeAlias_UsesCommentAboveMacroUse
+          - id: ApiMarkCpp-ClangAstParser-ParseNamespaceVariables
+            title: >-
+              ClangAstParser shall return each owned namespace-scope variable and variable template with
+              its type, constexpr, inline, and storage-class qualifiers, template parameters, literal
+              value, deprecation, and doc comment, and shall not return the out-of-line definition of a
+              static data member as a variable.
+            justification: |
+              The generator documents namespace-scope variables from the parse result, so the parser
+              must report them with everything their declaration shows. The out-of-line definition of
+              a static data member repeats a member that is already returned as a field of its class.
+            tests:
+              - ClangAstParser_Parse_NamespaceVariable_ReturnsQualifiersAndValue
+              - ClangAstParser_Parse_ExternVariable_ReturnsStorageClass
+              - ClangAstParser_Parse_ComputedAndLongLiteralVariables_HaveNullValue
+              - ClangAstParser_Parse_VariableTemplate_ReturnsTemplateParameters
+              - ClangAstParser_Parse_OutOfLineStaticMemberDefinition_IsNotVariable
+              - ClangAstParser_Parse_DeprecatedVariable_IsMarkedDeprecated

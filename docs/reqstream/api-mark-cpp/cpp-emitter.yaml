@@ -20,6 +20,7 @@ sections:
               - ApiMarkCpp-CppEmitter-RejectNullFactory
               - ApiMarkCpp-CppEmitter-FileNames
               - ApiMarkCpp-CppEmitter-BuildClassDeclaration
+              - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             tests:
               - CppEmitter_Emit_GradualDisclosureFormat_ProducesMultipleFiles
@@ -55,6 +56,7 @@ sections:
             tests:
               - CppNames_ClassEnumAliasFunctionSameName_AreSeparatedInKindOrder
               - CppNames_ConceptSameNameAsFunction_IsSeparatedAfterFunction
+              - CppNames_VariableSameNameAsConcept_IsSeparatedAfterConcept
               - CppNames_CaseTwinClasses_SecondGetsSuffix
               - CppNames_ReservedNames_AreNeverTaken
               - CppNames_TemplateAndDeviceNames_AreEscapedOnce
@@ -77,6 +79,18 @@ sections:
               - CppEmitter_BuildClassDeclaration_FinalClass_AppendsFinalKeyword
               - CppEmitter_BuildClassDeclaration_WithBaseTypes_AppendsInheritanceList
               - CppEmitter_BuildClassDeclaration_FinalClassWithBaseTypes_AppendsFinalAndInheritance
+          - id: ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
+            title: >-
+              CppEmitter shall render the template header of a templated declaration (template <> for
+              an explicit specialization) and the declaration of a namespace-scope variable as written,
+              with its storage class, inline, and constexpr qualifiers and its value.
+            justification: |
+              Both output formats show the same declaration text for a variable or template, so the
+              text is built once. clang reports the implied const of a constexpr variable as part of its
+              type; repeating it would not read as the header was written.
+            tests:
+              - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
+              - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
           - id: ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             title: >-
               CppEmitter shall emit an External Types section listing referenced

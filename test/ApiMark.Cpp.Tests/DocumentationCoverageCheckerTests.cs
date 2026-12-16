@@ -96,6 +96,22 @@ public class DocumentationCoverageCheckerTests
         Assert.Contains("Enum", kinds);
         Assert.Contains("EnumValue", kinds);
         Assert.Contains("TypeAlias", kinds);
+        Assert.Contains("Variable", kinds);
+    }
+
+    /// <summary>Validates that an undocumented namespace-scope variable is reported with its qualified name.</summary>
+    [Fact]
+    public void Check_UndocumentedVariable_ReportsVariableKind()
+    {
+        // Arrange — UndocumentedKindsFixture.h declares an undocumented extern variable
+        var generator = new CppGenerator(BuildOptions("UndocumentedKindsFixture.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Variable", DisplayName: "fixtures::undocumented_variable" });
     }
 
     /// <summary>

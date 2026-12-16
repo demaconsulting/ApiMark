@@ -280,6 +280,29 @@ public class CppAstModelTests
         Assert.Equal("mylib::rendering", ns.QualifiedName);
     }
 
+    /// <summary>
+    ///     Validates that <see cref="CppVariable"/> stores its properties and that
+    ///     <see cref="CppNamespaceDecl.Variables"/> defaults to empty when not supplied.
+    /// </summary>
+    [Fact]
+    public void CppVariable_Construction_SetsPropertiesAndNamespaceDefaultsToEmpty()
+    {
+        // Arrange / Act
+        var variable = new CppVariable("pi", "const T", [new CppTemplateParam("T")], true, true, null, null, false, null, null);
+        var empty = new CppNamespaceDecl("mylib", [], [], [], [], [], null);
+        var withVariable = empty with { Variables = [variable] };
+
+        // Assert
+        Assert.Equal("pi", variable.Name);
+        Assert.Equal("const T", variable.TypeName);
+        Assert.Equal("T", Assert.Single(variable.TemplateParams).Name);
+        Assert.True(variable.IsConstexpr);
+        Assert.True(variable.IsInline);
+        Assert.Null(variable.StorageClass);
+        Assert.Empty(empty.Variables);
+        Assert.Same(variable, Assert.Single(withVariable.Variables));
+    }
+
     /// <summary>Validates that <see cref="CppCompilationResult"/> stores Namespaces and Errors correctly.</summary>
     [Fact]
     public void CppCompilationResult_Construction_SetsNamespacesAndErrors()

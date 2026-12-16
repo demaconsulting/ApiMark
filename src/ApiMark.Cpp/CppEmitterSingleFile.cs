@@ -143,6 +143,12 @@ internal sealed class CppEmitterSingleFile
             {
                 WriteSingleFileConceptSection(writer, depth, nsDisplay, concept);
             }
+
+            // Emit each namespace-scope variable as an H{depth+2} section
+            foreach (var variable in nsDecls.Variables.OrderBy(v => v.Name, StringComparer.Ordinal))
+            {
+                WriteSingleFileVariableSection(writer, depth, nsDisplay, variable);
+            }
         }
     }
 
@@ -428,6 +434,39 @@ internal sealed class CppEmitterSingleFile
 
         // Emit extended details when the doc comment contains a @details or @remarks block
         var details = CppEmitter.GetDetails(concept.Doc);
+        if (!string.IsNullOrEmpty(details))
+        {
+            writer.WriteParagraph(details);
+        }
+    }
+
+    /// <summary>
+    ///     Emits an H{depth+2} section for a single namespace-scope variable or variable template.
+    /// </summary>
+    /// <remarks>
+    ///     Mirrors the content of the gradual-disclosure variable page: a heading, a fenced <c>cpp</c>
+    ///     block with the qualified name and the declaration, the summary paragraph (or the
+    ///     no-description placeholder), and any extended details.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to write to.</param>
+    /// <param name="depth">Heading depth offset from the library-level heading.</param>
+    /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
+    /// <param name="variable">The variable to emit.</param>
+    private static void WriteSingleFileVariableSection(
+        IMarkdownWriter writer,
+        int depth,
+        string nsDisplay,
+        CppVariable variable)
+    {
+        writer.WriteHeading(depth + 2, variable.Name);
+
+        var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? variable.Name : $"{nsDisplay}::{variable.Name}";
+        writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildVariableDeclaration(variable)}");
+
+        var summary = CppEmitter.GetSummary(variable.Doc);
+        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+
+        var details = CppEmitter.GetDetails(variable.Doc);
         if (!string.IsNullOrEmpty(details))
         {
             writer.WriteParagraph(details);

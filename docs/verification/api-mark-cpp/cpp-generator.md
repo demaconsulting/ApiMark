@@ -57,6 +57,10 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   are not listed, while a deleted member written directly in a header keeps its `= delete` page, and
   hand-written constructors whose name alone is spelled through a macro keep their page.
 - A macro-produced method page renders the comment written above the macro use.
+- Namespace-scope variables and variable templates get their own page whose declaration reads as written
+  (`inline constexpr int MaxWidgets = 16;`, `extern int WidgetCounter;`, a template header before a
+  variable template), are listed with their type in a Variables table on the namespace page, appear as
+  single-file sections, and follow the deprecated filter.
 
 ### Test Scenarios
 
@@ -272,3 +276,17 @@ defaulted constructor and its deleted copy constructor. Tested by
 **Comment above a macro use rendered**: Verifies that the `DocumentedTestMethod` page renders the
 summary of the comment written above its macro use. Tested by
 `CppGenerator_Generate_MacroTestMethod_RendersCommentAboveMacroUse`.
+
+**Namespace-scope variables are documented**: Verifies, over `VariableFixtures.h`, that the namespace
+page lists `MaxWidgets` and `Pi` in a Variables table; that the `MaxWidgets` page shows
+`inline constexpr int MaxWidgets = 16;` and its summary; that `DefaultWidgetName`,
+`WidgetCounter`, and `ComputedWidgets` read `inline constexpr const char *DefaultWidgetName = "widget";`,
+`extern int WidgetCounter;`, and `constexpr int ComputedWidgets;`; that `Pi` shows
+`template <typename T>` before `inline constexpr T Pi;`; that the deprecated `OldMaxWidgets` has a page
+only when deprecated declarations are included; and that single-file output has a `MaxWidgets` section.
+Tested by `CppGenerator_Generate_NamespacePage_ListsVariables`,
+`CppGenerator_Generate_VariablePage_ContainsDeclarationAndSummary`,
+`CppGenerator_Generate_VariablePages_ShowDeclarationsAsWritten`,
+`CppGenerator_Generate_VariableTemplatePage_ContainsTemplateHeader`,
+`CppGenerator_Generate_DeprecatedVariable_ExcludedByDefault`, and
+`CppGenerator_SingleFile_Variable_AppearsInOutput`.

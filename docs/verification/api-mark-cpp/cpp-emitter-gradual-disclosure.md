@@ -21,6 +21,8 @@ Tests run with the standard xUnit.net test runner.
   summary page lists the concept in a Concepts table linking to that page.
 - When a concept's constraint text could not be recovered, its declaration shows the template header it
   was given (synthesized from the parameter names) and `...` for the constraint.
+- The emitter creates a variable page with the variable's declaration and summary, and the namespace summary
+  page lists the variable with its type in a Variables table linking to that page.
 - Members whose names differ only in case get distinct pages (`-2` suffix).
 - Empty namespace collections still produce an `api.md` fallback page.
 - The api index page heading contains the configured library name.
@@ -134,3 +136,9 @@ contains no `=` when `CppField.Value` is `null`. Tested by
 **Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
 H1 heading of the `api.md` index page. Tested by
 `CppEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle`.
+
+**Variable page and namespace listing**: Verifies, with a synthetic model and no clang, that a
+namespace-scope variable gets a page whose signature block is `// testlib::max_widgets` followed by
+`inline constexpr int max_widgets = 16;` with its summary, and that the namespace page lists it in a
+Variables table with its type. Tested by `CppEmitterGradualDisclosure_Emit_Variable_CreatesVariablePage`
+and `CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable`.

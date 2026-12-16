@@ -20,7 +20,12 @@ Tests run with the standard xUnit.net test runner.
   legal forms once, and collisions are resolved up front.
 - A concept with the same name as a function gets its own page after the function (kind order class, enum, alias,
   function, concept).
+- A variable with the same name as a concept gets its own page after the concept (kind order class, enum, alias,
+  function, concept, variable).
 - `BuildClassDeclaration` renders non-final, final, and inherited class declarations correctly.
+- `BuildVariableDeclaration` writes the storage class, `inline`, and `constexpr`, drops the top-level `const` a
+  `constexpr` variable implies, and binds a pointer to its name; `BuildTemplateHeader` writes `template <...>`,
+  `template <>` for an explicit specialization, and nothing for a declaration that is not a template.
 - `WriteCombinedMemberPage` emits one shared page for all overloads of a member name.
 - `WriteCombinedMemberPage` rejects a `members` list containing fewer than two elements with `ArgumentException`.
 - `GetIncludePath` returns a root-relative path when the source file is under a configured public root; returns the full
@@ -106,3 +111,13 @@ Tested by `CppEmitter_WriteExternalTypesSection_EmptySet_WritesNothing`.
 `final` and with a public base type produces a declaration string containing both the `final`
 keyword and the inheritance list in the correct order. Tested by
 `CppEmitter_BuildClassDeclaration_FinalClassWithBaseTypes_AppendsFinalAndInheritance`.
+
+**Variable named like a concept**: Verifies that a variable and a concept with one name each get a page, the
+concept keeping the plain name and the variable receiving `-2`. Tested by
+`CppNames_VariableSameNameAsConcept_IsSeparatedAfterConcept`.
+
+**Variable declarations and template headers**: Verifies `extern int counter;`, `static long hits;`, and
+`inline constexpr const char *name = "w";` from hand-built variables, and the template headers
+`template <typename T, typename U>`, `template <>`, and the empty header. Tested by
+`CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten` and
+`CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader`.

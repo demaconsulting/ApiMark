@@ -70,6 +70,11 @@ spells one class name through its own `#define`, with hand-written special membe
   comment of its own takes the `///` or `/** */` comment immediately above the macro use, with Doxygen
   commands interpreted; a comment separated from the macro use by a blank line is not used. Enum values
   and concepts do not take it.
+- Every owned namespace-scope variable and variable template is returned with its type, `constexpr`,
+  `inline`, and storage-class qualifiers, template parameters, deprecation, and doc comment; a
+  `constexpr` variable keeps its simple literal value, which is left `null` for a computed initializer
+  or a literal longer than 64 characters (the same rule applies to constexpr fields). The out-of-line
+  definition of a static data member is not returned as a variable.
 
 ### Test Scenarios
 
@@ -298,6 +303,27 @@ without a comment produces an undocumented declaration: the data member `MacroCo
 **Known integration-only gap**: Non-zero exit and malformed JSON paths are not isolated by the
 current implementation without adding a process seam, so those behaviors remain covered only by
 real-process integration when reproducible in environment-specific failure cases.
+
+**Namespace variable qualifiers and value**: Verifies that `MaxWidgets` in `VariableFixtures.h` is
+returned with type `const int`, `constexpr` and `inline` set, no storage class, value `16`, and its
+summary. Tested by `ClangAstParser_Parse_NamespaceVariable_ReturnsQualifiersAndValue`.
+
+**Extern variable**: Verifies that `WidgetCounter` is returned with storage class `extern` and no value.
+Tested by `ClangAstParser_Parse_ExternVariable_ReturnsStorageClass`.
+
+**Computed and long literal values omitted**: Verifies that the computed `ComputedWidgets` and the
+`LongBanner` literal (longer than 64 characters) have no value while `DefaultWidgetName` keeps `"widget"`. Tested by
+`ClangAstParser_Parse_ComputedAndLongLiteralVariables_HaveNullValue`.
+
+**Variable template parameters**: Verifies that the variable template `Pi` is returned with its
+parameter `T` and its summary. Tested by `ClangAstParser_Parse_VariableTemplate_ReturnsTemplateParameters`.
+
+**Out-of-line static member definition**: Verifies that `inline int VarHost::count = 0;` is not
+returned as a variable while `count` stays a field of `VarHost`. Tested by
+`ClangAstParser_Parse_OutOfLineStaticMemberDefinition_IsNotVariable`.
+
+**Deprecated variable**: Verifies that `[[deprecated]]` `OldMaxWidgets` is marked deprecated. Tested by
+`ClangAstParser_Parse_DeprecatedVariable_IsMarkedDeprecated`.
 
 ### ClangDiscovery
 

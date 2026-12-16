@@ -297,6 +297,69 @@ public partial class CppEmitterGradualDisclosureTests
         return factory;
     }
 
+    /// <summary>
+    ///     Emits a namespace that holds one documented <c>inline constexpr</c> variable and returns the
+    ///     in-memory output.
+    /// </summary>
+    /// <returns>The factory holding the generated pages.</returns>
+    private static InMemoryMarkdownWriterFactory EmitVariableData()
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Variables.Add(new CppVariable(
+            "max_widgets",
+            "const int",
+            [],
+            true,
+            true,
+            null,
+            "16",
+            false,
+            null,
+            new CppDocComment("The widget limit.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+        return factory;
+    }
+
+    /// <summary>Validates that a namespace-scope variable receives its own page with its declaration and summary.</summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_Variable_CreatesVariablePage()
+    {
+        // Arrange / Act
+        var factory = EmitVariableData();
+
+        // Assert
+        var writer = factory.GetWriter("testlib", "max_widgets");
+        Assert.Equal("max_widgets", writer.Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code == "// testlib::max_widgets\ninline constexpr int max_widgets = 16;");
+        Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "The widget limit.");
+    }
+
+    /// <summary>Validates that the namespace page lists a variable in a Variables table with its type.</summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable()
+    {
+        // Arrange / Act
+        var factory = EmitVariableData();
+
+        // Assert
+        var writer = factory.GetWriter("", "testlib");
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Variables");
+        var rows = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        Assert.Contains(rows, row => row[0] == "[max_widgets](testlib/max_widgets.md)" && row[1] == "const int" && row[2] == "The widget limit.");
+    }
+
     /// <summary>Validates that a namespace-level concept receives its own page with its declaration and summary.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_Concept_CreatesConceptPage()

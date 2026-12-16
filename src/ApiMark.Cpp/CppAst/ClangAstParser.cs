@@ -1889,6 +1889,14 @@ internal sealed partial class ClangAstParser
                 case "ConceptDecl":
                     ParseConcept(node, nsQualName);
                     break;
+
+                case "VarDecl":
+                    ParseVariable(node, nsQualName, [], null);
+                    break;
+
+                case "VarTemplateDecl":
+                    ParseVariableTemplate(node, nsQualName);
+                    break;
             }
         }
     }
@@ -2713,6 +2721,164 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
+    ///     Parses a namespace-scope <c>VarDecl</c> node into a <see cref="CppVariable"/> and adds it to
+    ///     the appropriate namespace builder.
+    /// </summary>
+    /// <remarks>
+    ///     Namespace-scope constants and globals are part of a library's API. A <c>VarDecl</c> that
+    ///     carries <c>parentDeclContextId</c> is the out-of-line definition of a static data member
+    ///     (for example <c>inline int Host::count = 0;</c>); that member is already documented as a
+    ///     field of its class, so the definition is skipped. The literal initializer is read only for a
+    ///     <c>constexpr</c> variable, under the same rule as constexpr fields
+    ///     (<see cref="ExtractLiteralValue"/>).
+    /// </remarks>
+    /// <param name="node">The <c>VarDecl</c> JSON node.</param>
+    /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
+    /// <param name="templateParams">The parameters of the enclosing variable template; empty for a plain variable.</param>
+    /// <param name="fallbackDoc">The doc comment of the enclosing variable template, used when the variable has none.</param>
+    private void ParseVariable(
+        JsonElement node,
+        string nsQualName,
+        IReadOnlyList<CppTemplateParam> templateParams,
+        CppDocComment? fallbackDoc)
+    {
+        // Skip unowned, compiler-synthesized, and out-of-line static member definitions
+        if (!IsOwned(_currentFile) ||
+            GetBoolProperty(node, IsImplicitProperty) ||
+            node.TryGetProperty("parentDeclContextId", out _))
+        {
+            return;
+        }
+
+        var name = GetDeclarationName(node);
+        if (string.IsNullOrEmpty(name))
+        {
+            return;
+        }
+
+        var isConstexpr = GetBoolProperty(node, "constexpr");
+        var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
+        var location = GetCurrentSourceLocation();
+        CppDocComment? doc = null;
+        string? value = null;
+
+        // The inner children are the doc comment, attributes, and the initializer expression
+        if (node.TryGetProperty(InnerProperty, out var inner))
+        {
+            foreach (var child in inner.EnumerateArray())
+            {
+                switch (GetKind(child))
+                {
+                    case FullCommentKind:
+                        doc = ParseFullComment(child);
+                        break;
+                    case DeprecatedAttrKind:
+                        isDeprecated = true;
+                        break;
+                    default:
+                        if (isConstexpr)
+                        {
+                            value ??= ExtractLiteralValue(child);
+                        }
+
+                        break;
+                }
+            }
+        }
+
+        // A variable a macro produces takes the comment above the macro use when clang attaches none
+        var variable = new CppVariable(
+            name,
+            GetQualType(node),
+            templateParams,
+            isConstexpr,
+            GetBoolProperty(node, "inline"),
+            GetStorageClass(node),
+            value,
+            isDeprecated,
+            location,
+            doc ?? fallbackDoc ?? GetUseSiteDoc());
+        GetNsBuilder(nsQualName).Variables.Add(variable);
+    }
+
+    /// <summary>
+    ///     Parses a <c>VarTemplateDecl</c> node by collecting its template parameters and passing its
+    ///     templated <c>VarDecl</c> to <see cref="ParseVariable"/>.
+    /// </summary>
+    /// <remarks>
+    ///     clang attaches the doc comment to the templated <c>VarDecl</c> and to the template itself;
+    ///     the variable's own comment wins and the template's is the fallback.
+    /// </remarks>
+    /// <param name="node">The <c>VarTemplateDecl</c> JSON node.</param>
+    /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
+    private void ParseVariableTemplate(JsonElement node, string nsQualName)
+    {
+        if (!node.TryGetProperty(InnerProperty, out var inner))
+        {
+            return;
+        }
+
+        var templateParams = CollectTemplateParams(inner);
+        var templateDoc = inner.EnumerateArray()
+            .Where(child => GetKind(child) == FullCommentKind)
+            .Select(ParseFullComment)
+            .FirstOrDefault(d => d != null);
+
+        // Only the first VarDecl is the templated variable; later children are specializations
+        var templated = inner.EnumerateArray().FirstOrDefault(child => GetKind(child) == "VarDecl");
+        if (templated.ValueKind == JsonValueKind.Object)
+        {
+            UpdateCurrentFile(templated);
+            ParseVariable(templated, nsQualName, templateParams, templateDoc);
+        }
+    }
+
+    /// <summary>
+    ///     Collects the template parameters declared in the <c>inner</c> array of a template
+    ///     declaration, in declaration order.
+    /// </summary>
+    /// <param name="inner">The <c>inner</c> JSON array of a template declaration.</param>
+    /// <returns>The template parameters; empty when none are declared.</returns>
+    private static List<CppTemplateParam> CollectTemplateParams(JsonElement inner)
+    {
+        var templateParams = new List<CppTemplateParam>();
+        foreach (var child in inner.EnumerateArray())
+        {
+            if (TryParseTemplateParam(child, out var templateParam))
+            {
+                templateParams.Add(templateParam);
+            }
+        }
+
+        return templateParams;
+    }
+
+    /// <summary>
+    ///     Reads one template parameter from a <c>TemplateTypeParmDecl</c>,
+    ///     <c>NonTypeTemplateParmDecl</c>, or <c>TemplateTemplateParmDecl</c> node.
+    /// </summary>
+    /// <param name="node">The JSON node to read.</param>
+    /// <param name="templateParam">Receives the parameter when the node is a named template parameter.</param>
+    /// <returns><see langword="true"/> when <paramref name="node"/> is a named template parameter.</returns>
+    private static bool TryParseTemplateParam(JsonElement node, out CppTemplateParam templateParam)
+    {
+        templateParam = null!;
+        if (GetKind(node) is not ("TemplateTypeParmDecl" or "NonTypeTemplateParmDecl" or "TemplateTemplateParmDecl"))
+        {
+            return false;
+        }
+
+        var name = GetName(node);
+        if (string.IsNullOrEmpty(name))
+        {
+            return false;
+        }
+
+        templateParam = new CppTemplateParam(name);
+        return true;
+    }
+
+    /// <summary>
     ///     Parses a C++20 <c>ConceptDecl</c> node into a <see cref="CppConcept"/> and adds it to
     ///     the appropriate namespace builder.
     /// </summary>
@@ -3189,7 +3355,7 @@ internal sealed partial class ClangAstParser
                         // non-constexpr initializers are not guaranteed to be compile-time constant
                         if (isConstexpr)
                         {
-                            value ??= ExtractConstexprFieldValue(child);
+                            value ??= ExtractLiteralValue(child);
                         }
 
                         break;
@@ -3300,6 +3466,26 @@ internal sealed partial class ClangAstParser
     /// <returns>The compiled regular expression.</returns>
     [GeneratedRegex(@"\b(?:const|volatile)\b|[&\s]")]
     private static partial Regex CvRefQualifierRegex();
+
+    /// <summary>
+    ///     The longest literal initializer, in characters, shown as the value of a constexpr field or
+    ///     variable. A longer literal is omitted rather than shortened, because a cut literal is not
+    ///     valid C++ and misrepresents the value.
+    /// </summary>
+    private const int MaxLiteralValueLength = 64;
+
+    /// <summary>
+    ///     Extracts the display value of a constexpr field or variable initializer: the simple literal
+    ///     recovered by <see cref="ExtractConstexprFieldValue"/>, omitted when it is longer than
+    ///     <see cref="MaxLiteralValueLength"/> characters.
+    /// </summary>
+    /// <param name="node">The initializer expression node.</param>
+    /// <returns>The literal display text, or <see langword="null"/> when there is none or it is too long.</returns>
+    private static string? ExtractLiteralValue(JsonElement node)
+    {
+        var value = ExtractConstexprFieldValue(node);
+        return value is { Length: > MaxLiteralValueLength } ? null : value;
+    }
 
     /// <summary>
     ///     Extracts a display string for a <c>constexpr</c> field's initializer expression,
@@ -4379,6 +4565,9 @@ internal sealed partial class ClangAstParser
         /// <summary>Gets the mutable list of concepts being accumulated.</summary>
         public List<CppConcept> Concepts { get; } = [];
 
+        /// <summary>Gets the mutable list of namespace-scope variables being accumulated.</summary>
+        public List<CppVariable> Variables { get; } = [];
+
         /// <summary>
         ///     Builds an immutable <see cref="CppNamespaceDecl"/> from the accumulated
         ///     declarations.
@@ -4388,7 +4577,10 @@ internal sealed partial class ClangAstParser
         {
             // Namespace-level doc comments are not reliably exposed in the clang JSON
             // AST dump for plain namespace declarations, so Doc is always null here
-            return new CppNamespaceDecl(QualifiedName, Classes, FreeFunctions, Enums, TypeAliases, Concepts, Doc: null);
+            return new CppNamespaceDecl(QualifiedName, Classes, FreeFunctions, Enums, TypeAliases, Concepts, Doc: null)
+            {
+                Variables = Variables,
+            };
         }
     }
 }

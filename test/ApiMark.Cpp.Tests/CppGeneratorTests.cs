@@ -2075,4 +2075,102 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             writer.Operations.OfType<ParagraphOperation>(),
             p => p.Text.Contains("Verifies that a macro-produced method takes its comment.", StringComparison.Ordinal));
     }
+
+    /// <summary>Returns the single signature code block written on a page of <paramref name="factory"/>.</summary>
+    /// <param name="factory">The factory holding the page.</param>
+    /// <param name="page">The page key.</param>
+    /// <returns>The code of the page's signature block.</returns>
+    private static string GetSignature(InMemoryMarkdownWriterFactory factory, string page)
+    {
+        Assert.True(factory.Writers.TryGetValue(page, out var writer), $"Expected page '{page}'");
+        return Assert.Single(writer.Operations.OfType<SignatureOperation>()).Code;
+    }
+
+    /// <summary>Validates that the namespace page lists namespace-scope variables in a Variables table.</summary>
+    [Fact]
+    public void CppGenerator_Generate_NamespacePage_ListsVariables()
+    {
+        // Arrange
+        var writer = _fixture.PublicFactory.Writers["fixtures"];
+
+        // Assert: a Variables heading is followed by a table linking each variable page
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Variables");
+        var cells = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(cells, cell => cell.Contains("[MaxWidgets](fixtures/MaxWidgets.md)", StringComparison.Ordinal));
+        Assert.Contains(cells, cell => cell.Contains("[Pi](fixtures/Pi.md)", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that a variable page shows the declaration with its qualifiers and value, and the summary.</summary>
+    [Fact]
+    public void CppGenerator_Generate_VariablePage_ContainsDeclarationAndSummary()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Act
+        var signature = GetSignature(factory, "fixtures/MaxWidgets");
+
+        // Assert
+        Assert.Contains("// fixtures::MaxWidgets", signature, StringComparison.Ordinal);
+        Assert.Contains("inline constexpr int MaxWidgets = 16;", signature, StringComparison.Ordinal);
+        Assert.Contains(
+            factory.Writers["fixtures/MaxWidgets"].Operations.OfType<ParagraphOperation>(),
+            p => p.Text == "The largest number of widgets a panel can hold.");
+    }
+
+    /// <summary>
+    ///     Validates that variable declarations read as written: a constexpr pointer keeps the const of
+    ///     the characters it points to, an extern variable shows its storage class, and a computed value is not shown.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_VariablePages_ShowDeclarationsAsWritten()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.Contains(
+            "inline constexpr const char *DefaultWidgetName = \"widget\";",
+            GetSignature(factory, "fixtures/DefaultWidgetName"),
+            StringComparison.Ordinal);
+        Assert.Contains("extern int WidgetCounter;", GetSignature(factory, "fixtures/WidgetCounter"), StringComparison.Ordinal);
+        Assert.Contains("constexpr int ComputedWidgets;", GetSignature(factory, "fixtures/ComputedWidgets"), StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that a variable template page shows the template header before the declaration.</summary>
+    [Fact]
+    public void CppGenerator_Generate_VariableTemplatePage_ContainsTemplateHeader()
+    {
+        // Act
+        var signature = GetSignature(_fixture.PublicFactory, "fixtures/Pi");
+
+        // Assert
+        Assert.Contains("template <typename T>\ninline constexpr T Pi;", signature, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a deprecated variable is excluded by default and documented when deprecated
+    ///     declarations are included.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DeprecatedVariable_ExcludedByDefault()
+    {
+        // Assert
+        Assert.False(_fixture.PublicFactory.Writers.ContainsKey("fixtures/OldMaxWidgets"));
+        Assert.True(_fixture.WithDeprecatedFactory.Writers.ContainsKey("fixtures/OldMaxWidgets"));
+    }
+
+    /// <summary>Validates that single-file output contains a section for each namespace-scope variable.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_Variable_AppearsInOutput()
+    {
+        // Arrange
+        var writer = _fixture.PublicSingleFileFactory.Writers["api"];
+
+        // Assert
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "MaxWidgets");
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("// fixtures::MaxWidgets\ninline constexpr int MaxWidgets = 16;", StringComparison.Ordinal));
+    }
 }

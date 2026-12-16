@@ -24,6 +24,7 @@ accumulator populated during `CppGenerator.Parse`.
 - `TypeAliases`: `List<CppTypeAlias>` — owned namespace-level aliases.
 - `FreeFunctions`: `List<CppFunction>` — owned free functions.
 - `Concepts`: `List<CppConcept>` — owned C++20 concepts.
+- `Variables`: `List<CppVariable>` — owned namespace-scope variables and variable templates.
 
 **CppExternalTypeInfo** (internal record, defined in `CppExternalTypeInfo.cs`):
 per-page external-type entry emitted in an `External Types` section — see
@@ -118,6 +119,14 @@ supplies non-null values).
 - **BuildConceptDeclaration** — renders a C++20 concept as its template header and
   `concept Name = constraint;` on the next line (`...` when the constraint is
   unknown); shared by both output formats.
+- **BuildTemplateHeader** — renders `template <...>` from a parameter list, `template <>` for
+  an explicit specialization, or an empty string for a declaration that is not a template;
+  shared by every templated declaration.
+- **BuildVariableDeclaration** — renders a namespace-scope variable as written: the template
+  header line (for a variable template), then `extern`/`static`, `inline`, `constexpr`, the
+  type, the name, and `= value` when known. For a `constexpr` variable the implied top-level
+  `const` clang includes in the type is removed (a leading `const`, or a pointer's trailing
+  `const`), and a pointer or reference type binds to the name without a space.
 - **SimplifyTypeName** — replaces verbose clang STL spellings with user-facing
   equivalents such as `std::string`.
 
@@ -127,9 +136,9 @@ supplies non-null values).
   and is escaped exactly once (reserved device names get a `_` suffix; template brackets become `{`/`}`;
   other illegal characters become `_`). Collisions are resolved up front: `operators` and `api` are reserved,
   case twins and same-named declarations receive `-N` as a last resort. Namespace-level declarations with one
-  name are separated in the kind order class, enum, alias, function, concept (`ConceptKey` registers concept
-  pages after functions). Concepts are not types, so they are not added to the known-type map used for type
-  links. Tests are clang-free (synthetic models).
+  name are separated in the kind order class, enum, alias, function, concept, variable (`ConceptKey` registers
+  concept pages after functions and `VariableKey` variable pages after concepts). Concepts and variables are not
+  types, so they are not added to the known-type map used for type links. Tests are clang-free (synthetic models).
 - **IsOperatorName** — true only for real operator overload names (`operator` followed by a symbol,
   space, or end), so identifiers such as `operators` or `operator_count` are ordinary members.
 - **WriteCombinedMemberPage** — writes one shared page for overloaded members; its folder and file name

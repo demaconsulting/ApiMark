@@ -57,8 +57,9 @@ single `api.md` file.
   namespace heading (`nsDecls.DisplayName`) and an optional namespace summary
   paragraph, then calls `WriteSingleFileClassSection`,
   `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`,
-  `WriteSingleFileTypeAliasSection`, and `WriteSingleFileConceptSection` (concepts
-  sorted by name, after the type aliases).
+  `WriteSingleFileTypeAliasSection`, `WriteSingleFileConceptSection` (concepts
+  sorted by name, after the type aliases), and `WriteSingleFileVariableSection`
+  (variables sorted by name, after the concepts).
 
 **WriteSingleFileClassSection** (private): Emits an H{depth+2} section for a
 class.
@@ -93,6 +94,12 @@ for a namespace-level C++20 concept.
   (template header and constraint), a summary paragraph (or the no-description
   placeholder), and the extended details when present. Mirrors the content of the
   gradual-disclosure concept page.
+
+**WriteSingleFileVariableSection** (private static): Emits an H{depth+2} section
+for a namespace-scope variable or variable template: the name heading, a fenced `cpp`
+block with the qualified-name comment and `CppEmitter.BuildVariableDeclaration`, the
+summary paragraph (or the no-description placeholder), and the extended details when
+present. Mirrors the gradual-disclosure variable page.
 
 **WriteSingleFileMemberSection** (private static): Emits an H{depth+3} section
 for a single class member (constructor, method, or field), including a fenced-code
