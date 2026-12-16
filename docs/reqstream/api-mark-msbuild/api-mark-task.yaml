@@ -156,7 +156,7 @@ sections:
               name its top heading from the build, as the tool's --title option does.
             tests:
               - ApiMarkTask_Title_Set_ForwardsTitleOption
-              - ApiMarkTargets_PassesHeadingPropertiesToTask
+              - ApiMarkMsbuild_NuGetPackage_DotNetProject_TitleProperties_SetOrLeaveOutTopHeading
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardNoTitleFlag
             title: ApiMarkTask shall forward the ApiMarkNoTitle property to the tool as the --no-title flag when true, without taking any other argument as its value.
             justification: |
@@ -165,7 +165,7 @@ sections:
               took the next argument as its value would corrupt the command line.
             tests:
               - ApiMarkTask_NoTitle_True_ForwardsNoTitleFlag
-              - ApiMarkTargets_PassesHeadingPropertiesToTask
+              - ApiMarkMsbuild_NuGetPackage_DotNetProject_TitleProperties_SetOrLeaveOutTopHeading
               - ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardCompactMembersFlag
             title: ApiMarkTask shall forward the ApiMarkCompactMembers property to the tool as the --compact-members flag when true, without taking any other argument as its value.
@@ -175,7 +175,7 @@ sections:
               as its value would corrupt the command line.
             tests:
               - ApiMarkTask_CompactMembers_True_ForwardsCompactMembersFlag
-              - ApiMarkTargets_PassesHeadingPropertiesToTask
+              - ApiMarkMsbuild_NuGetPackage_DotNetProject_CompactMembers_WritesMembersAsAnchoredEntries
               - ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardCppLibraryName
             title: ApiMarkTask shall forward the ApiMarkLibraryName property to the tool as the --library-name argument for C++ builds.

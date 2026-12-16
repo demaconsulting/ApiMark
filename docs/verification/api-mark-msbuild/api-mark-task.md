@@ -37,6 +37,9 @@ MSBuild and VC++ tools installed; those tests skip gracefully when the package i
 - `ApiMarkOutputDir` is forwarded as `--output` in all cases.
 - `ApiMarkVisibility` is forwarded as `--visibility` when set.
 - `ApiMarkIncludeObsolete` is forwarded as `--include-obsolete` when true.
+- A non-empty `ApiMarkTitle` is forwarded as `--title`, and `ApiMarkNoTitle` and `ApiMarkCompactMembers` are
+  forwarded as the valueless `--no-title` and `--compact-members` flags when true; a packaged single-file build
+  shows each property changing the generated headings.
 - For the `dotnet` language, `ApiMarkExclude` is split on `;` and each non-empty
   trimmed entry is forwarded as a separate `--exclude` argument.
 - For the `dotnet` language, `ApiMarkReferencePaths` is split on `;` and each
@@ -451,11 +454,18 @@ escaped as `@@`, and that an empty title passes no `--title`. Tested by
 **No-title flag is forwarded**: Verifies that `ApiMarkNoTitle=true` adds `--no-title` exactly
 once and that the default adds nothing. Tested by `ApiMarkTask_NoTitle_True_ForwardsNoTitleFlag`.
 
-**Heading properties reach the task**: Arrange the source targets file as above. Act: read it.
-Expected: the file exists (failing otherwise) and contains `ApiMarkTitle="$(ApiMarkTitle)"`,
-`ApiMarkNoTitle="$(ApiMarkNoTitle)"`, and `ApiMarkCompactMembers="$(ApiMarkCompactMembers)"` in the
-task invocation. Tested by
-`ApiMarkTargets_PassesHeadingPropertiesToTask`.
+**Packaged build forwards the title properties**: End-to-end package integration test. Arrange the
+`SampleLib` fixture. Act: build single-file output with `ApiMarkTitle` set to a distinctive title, then again
+with `ApiMarkNoTitle=true`. Expected: the first `api.md` opens with that title as its level-1 heading, keeps the
+`SampleLib` namespace at level 2, and has no default `API Reference` heading; the second opens with the
+`SampleLib` namespace at level 1 and the `SampleClass` type at level 2, with no `API Reference` heading. Tested
+by `ApiMarkMsbuild_NuGetPackage_DotNetProject_TitleProperties_SetOrLeaveOutTopHeading`.
+
+**Packaged build forwards ApiMarkCompactMembers**: End-to-end package integration test. Arrange the `SampleLib`
+fixture. Act: build single-file output with `ApiMarkCompactMembers=true`. Expected: the build succeeds, the
+`SampleClass` type is still a level-3 heading, no heading is deeper than level 3, and the `Name` property is
+written as an anchored bold entry (`<a id="..."></a>**Name**`). Tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_CompactMembers_WritesMembersAsAnchoredEntries`.
 
 **Valueless flags survive the response-file rewrite**: Arrange a hand-ordered argument list in
 which `--no-title` and `--compact-members` each stand directly before a `--reference-paths` pair.
