@@ -108,7 +108,9 @@ present. Mirrors the gradual-disclosure variable page.
 for a single class member (constructor, method, or field), including a fenced-code
 signature block, summary, parameters table (when applicable), Returns line (for
 non-void non-constructor methods), and example block (when present). For a field
-member, the signature line is `CppEmitter.BuildFieldDeclaration`: the field name inside
+member, the signature is `CppEmitter.BuildFunctionDeclaration` for a function (the template header first for a
+member function template or constructor template, followed after the summary by the template parameter table),
+and for a field member, the signature line is `CppEmitter.BuildFieldDeclaration`: the field name inside
 its declarator (`void (*callback)(int);`, `int values[4];`) followed by `= {Value}` when
 `CppField.Value` is non-null (i.e. the field is a `constexpr`/literal-initialized
 constant). This is implemented by the private `WriteSingleFileFieldMemberBody` helper,

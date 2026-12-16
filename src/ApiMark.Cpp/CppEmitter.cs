@@ -383,6 +383,26 @@ internal sealed partial class CppEmitter : IApiEmitter
     }
 
     /// <summary>
+    ///     Builds the declaration of a function, method, or constructor for display in a signature block:
+    ///     the template header of a function template on its own line, then the signature.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by free-function pages and class member pages in both output formats, so a member
+    ///     function template shows its template header the same way a free function template does.
+    /// </remarks>
+    /// <param name="fn">The function to produce a declaration for.</param>
+    /// <returns>
+    ///     A declaration such as <c>template &lt;typename T&gt;\nT as()</c>, or <see cref="BuildMethodSignature"/>
+    ///     alone for a function that is not a template.
+    /// </returns>
+    internal static string BuildFunctionDeclaration(CppFunction fn)
+    {
+        var templateHeader = BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
+        var signature = BuildMethodSignature(fn);
+        return templateHeader.Length > 0 ? $"{templateHeader}\n{signature}" : signature;
+    }
+
+    /// <summary>
     ///     Builds the class declaration line for a <see cref="CppClass"/> for display in the
     ///     signature block of its type page, appending <c>final</c> when the class is marked
     ///     final and base class names when inheritance is present.

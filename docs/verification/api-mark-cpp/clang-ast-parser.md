@@ -101,7 +101,6 @@ which print the same type spellings for them; on targets that do not support a c
   keep their indentation relative to the first item; a line not indented past the first item ends the
   list as a new paragraph, so a later list starts a new list block; wrapped prose without list items, and
   the summary, stay joined into one line.
-
 - A function, method, parameter, field, variable, or typedef declared with a calling convention (`__cdecl`,
   `__stdcall`, `__fastcall`, `__vectorcall`, `__thiscall`, or `__attribute__((cdecl))`) is returned with its
   return type and its types without the convention.
@@ -109,6 +108,10 @@ which print the same type spellings for them; on targets that do not support a c
   definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace, or a module-cleanup macro
   that declares a prototype and a definition) is returned once, with the definition's parameter names and doc comment,
   the declaration's default argument, and the enum's values.
+- A member function template, a static member template, a constructor template, and a protected member template are
+  returned once each with their template parameters as written, their access, the templated signature, and their
+  `@tparam` docs, and the instantiations clang adds after them are not returned; a using-declaration naming a base
+  member template adds it to the derived class with the using-declaration's access and comment.
 
 ### Test Scenarios
 
@@ -491,6 +494,17 @@ macro, which mirrors CppUnitTest.h's `TEST_MODULE_CLEANUP` (a `__stdcall` protot
 `__stdcall` definition head), is returned once with the return type `void` and the comment above the macro use, and that
 no `_ONLY_ONE_` guard is returned. Regression test for the function being listed twice. Tested by
 `ClangAstParser_Parse_MacroModuleCleanup_ReturnedOnceWithVoidReturn`.
+
+**Member function templates returned once**: Verifies that `TemplateMemberWidget` in `MemberTemplateFixtures.h` has one
+`as` (return type `T`, parameter `typename T`, `@tparam` text `The target type.`), one static `make` with the
+parameters `typename T` and `int N = 2` and the parameter type `T`, one constructor template with parameter `U`, and
+a protected `protected_as`. The fixture's inline function instantiates `as<int>` and `make<long>`, so the test
+fails if an instantiation (which clang 18 does not mark) is returned. Tested by
+`ClangAstParser_Parse_MemberFunctionTemplates_ReturnedWithTemplateParameters`.
+
+**Using-declaration of a member template**: Verifies that `TemplateMemberDerived`, a private `TemplateMemberWidget`
+subclass, has a public `as` with the template parameter `T` and the using-declaration's summary. Tested by
+`ClangAstParser_Parse_UsingDeclaration_MemberFunctionTemplate_AddedToDerived`.
 
 ### ClangDiscovery
 

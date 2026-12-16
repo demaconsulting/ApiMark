@@ -2580,4 +2580,59 @@ public partial class ClangAstParserTests
         Assert.Equal("Cleans up the test module.", cleanup.Doc?.Summary);
         Assert.DoesNotContain(fixturesNs.FreeFunctions, f => f.Name.Contains("_ONLY_ONE_", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Validates that member function templates, a static member template, a constructor template, and a
+    ///     protected member template are returned once each with their template parameters and docs, and
+    ///     that the instantiations clang adds after them are not returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MemberFunctionTemplates_ReturnedWithTemplateParameters()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var widget = ParseFixtureHeader("MemberTemplateFixtures.h").Classes.Single(c => c.Name == "TemplateMemberWidget");
+
+        // Assert: one entry per template, with the templated signature rather than an instantiation
+        var asMethod = Assert.Single(widget.Members, m => m.Name == "as");
+        Assert.Equal("T", asMethod.ReturnTypeName);
+        Assert.Equal("typename T", Assert.Single(asMethod.TemplateParams).Declaration);
+        Assert.Equal("The target type.", Assert.Single(asMethod.Doc!.TemplateParams).Description);
+        var make = Assert.Single(widget.Members, m => m.Name == "make");
+        Assert.True(make.IsStatic);
+        Assert.Equal(["typename T", "int N = 2"], make.TemplateParams.Select(p => p.Declaration));
+        Assert.Equal("T", Assert.Single(make.Parameters).TypeName);
+        var constructor = Assert.Single(widget.Members, m => m.IsConstructor);
+        Assert.Equal("U", Assert.Single(constructor.TemplateParams).Name);
+        Assert.Equal("U", Assert.Single(constructor.Parameters).TypeName);
+        Assert.Equal(CppAccessibility.Protected, Assert.Single(widget.Members, m => m.Name == "protected_as").Accessibility);
+    }
+
+    /// <summary>
+    ///     Validates that a using-declaration naming a base member function template adds it to the derived
+    ///     class with the using-declaration's access and comment and the template's parameters.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_UsingDeclaration_MemberFunctionTemplate_AddedToDerived()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("MemberTemplateFixtures.h").Classes.Single(c => c.Name == "TemplateMemberDerived");
+
+        // Assert
+        var asMethod = Assert.Single(derived.Members, m => m.Name == "as");
+        Assert.Equal(CppAccessibility.Public, asMethod.Accessibility);
+        Assert.Equal("T", Assert.Single(asMethod.TemplateParams).Name);
+        Assert.Equal("Converts the value, exposed from the base class.", asMethod.Doc?.Summary);
+    }
 }

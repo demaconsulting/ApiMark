@@ -37,6 +37,7 @@ sections:
           - ApiMarkCpp-CppGenerator-RenderFieldDeclaratorsAsWritten
           - ApiMarkCpp-CppGenerator-OmitCallingConventions
           - ApiMarkCpp-CppGenerator-DocumentEachEntityOnce
+          - ApiMarkCpp-CppGenerator-DocumentMemberFunctionTemplates
           - ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
           - ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
           - ApiMarkCpp-CppGenerator-RenderTemplateParametersAsDeclared

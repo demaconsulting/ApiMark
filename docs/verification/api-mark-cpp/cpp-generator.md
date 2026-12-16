@@ -83,6 +83,9 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
 - Functions, methods, and function-pointer types declared with a calling convention are shown with their return type
   and without the convention.
 - A function declared and then defined (also by a module-cleanup macro) is listed once and gets one page.
+- Member function templates and constructor templates are listed on the type page and get pages (and single-file
+  sections) with their template header and Template Parameters table; a base member template named by a
+  using-declaration is documented on the derived type.
 
 ### Test Scenarios
 
@@ -406,3 +409,13 @@ macro declares twice, has one row in the `fixtures` namespace tables and one pag
 `void ModuleCleanup()` and which has no per-overload H2 section, and that single-file output has one
 `redeclared_sum(int, int)` heading. Regression test for `TEST_MODULE_*` functions listed twice. Tested by
 `CppGenerator_Generate_MacroModuleCleanup_DocumentedOnce` and `CppGenerator_SingleFile_RedeclaredFunction_AppearsOnce`.
+
+**Member function templates documented**: Verifies that the `TemplateMemberWidget` page lists
+`[as()](TemplateMemberWidget/as.md)`, that the `as` page ends with `template <typename T>` and `T as()` and lists `T`
+with `The target type.`, that the constructor page ends with `template <typename U>` and
+`TemplateMemberWidget(U value)`, that `fixtures/TemplateMemberDerived/as` is written, and that the protected
+`protected_as` has no page at the Public tier; and that single-file output shows `template <typename T, int N = 2>`
+before `static T make(T seed)` with a `Template Parameter` table listing `T` with its `@tparam` text and `N` with the
+placeholder. Regression test for member function templates being skipped. Tested by
+`CppGenerator_Generate_MemberFunctionTemplates_DocumentedOnTypePage` and
+`CppGenerator_SingleFile_MemberFunctionTemplate_ShowsTemplateParameters`.

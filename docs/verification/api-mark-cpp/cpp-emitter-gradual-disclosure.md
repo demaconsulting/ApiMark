@@ -31,6 +31,7 @@ Tests run with the standard xUnit.net test runner.
 - A field signature line appends `= <value>` when `CppField.Value` is populated, and omits
   it otherwise.
 - A field signature line puts the field name inside a function-pointer declarator and before array bounds.
+- A member function template's page shows its template header before the signature and a Template Parameters table.
 - **Test Scenarios additions (see below)**: legal-name emission is verified without clang.
 
 ### Test Scenarios
@@ -162,3 +163,8 @@ and `CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable`.
 `traits`, `traits2`, `traits<int>`, and `traits<T *>`, that the namespace Types table lists `traits`,
 `traits<T *>`, `traits<int>`, then `traits2`. Tested by
 `CppEmitterGradualDisclosure_Emit_Specializations_FollowTheirPrimaryInTypesTable`.
+
+**Member function template page**: Verifies, with a synthetic model, that the page of the member template `as` has the
+signature `// testlib::Holder::as`, `template <typename T>`, `T as()` and a `Template Parameters` heading whose table
+lists `T` with `The target type.`. Tested by
+`CppEmitterGradualDisclosure_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters`.

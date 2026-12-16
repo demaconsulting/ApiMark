@@ -606,6 +606,35 @@ public class CppEmitterSingleFileTests
         Assert.Contains(signatures, s => s.Code == "// testlib::Holder::values\nint values[4];");
     }
 
+    /// <summary>
+    ///     Validates that a member function template's section shows its template header before the signature
+    ///     and a Template Parameter table with the <c>@tparam</c> description.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters()
+    {
+        // Arrange: a class with one documented member function template
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var doc = new CppDocComment("Converts the value.", null, [], "The value.") { TemplateParams = [new CppParamDoc("T", "The target type.")] };
+        var asMethod = new CppFunction("as", "T", [], CppAccessibility.Public, false, false, false, false, false, false, null, doc)
+        {
+            TemplateParams = [new CppTemplateParam("T") { Declaration = "typename T" }],
+        };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass("Holder", [], [], [asMethod], [], [], [], false, false, null, new CppDocComment("Holds.", null, [], null)));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(operations.OfType<SignatureOperation>(), s => s.Code == "// testlib::Holder::as\ntemplate <typename T>\nT as()");
+        Assert.Contains(operations.OfType<TableOperation>(), t => t.Headers[0] == "Template Parameter" && t.Rows.Any(r => r[0] == "T" && r[1] == "The target type."));
+    }
+
     /// <summary>Validates that a configured title replaces the default top heading text.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading()

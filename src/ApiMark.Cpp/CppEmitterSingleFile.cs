@@ -551,14 +551,17 @@ internal sealed class CppEmitterSingleFile
         CppFunction fn,
         string memberSummary)
     {
-        // Build fully-qualified comment + unqualified signature — matches gradual page style
+        // Build fully-qualified comment + unqualified signature — matches gradual page style; a member
+        // function template shows its template header on the line before the signature
         var qualifiedName = string.IsNullOrEmpty(nsDisplay)
             ? $"{className}::{fn.Name}"
             : $"{nsDisplay}::{className}::{fn.Name}";
-        var fnSig = CppEmitter.BuildMethodSignature(fn);
+        var fnSig = CppEmitter.BuildFunctionDeclaration(fn);
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{fnSig}");
 
         writer.WriteParagraph(!string.IsNullOrEmpty(memberSummary) ? memberSummary : CppEmitter.NoDescriptionPlaceholder);
+
+        CppEmitter.WriteTemplateParametersSection(writer, 0, fn.TemplateParams, fn.Doc);
 
         if (fn.Parameters.Count > 0)
         {

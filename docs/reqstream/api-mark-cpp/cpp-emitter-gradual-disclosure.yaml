@@ -88,6 +88,7 @@ sections:
             children:
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldConstantValue
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldDeclarator
+              - ApiMarkCpp-CppEmitterGradualDisclosure-ShowMemberTemplateHeader
             tests:
               - CppEmitterGradualDisclosure_Emit_MethodMember_CreatesMemberDetailPage
               - CppEmitterGradualDisclosure_Emit_CaseTwinMembers_GetDistinctPages
@@ -101,6 +102,16 @@ sections:
             tests:
               - CppEmitterGradualDisclosure_Emit_FunctionPointerField_NameInsideDeclarator
               - CppEmitterGradualDisclosure_Emit_ArrayField_NameBeforeBounds
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-ShowMemberTemplateHeader
+            title: >-
+              CppEmitterGradualDisclosure shall show the template header of a member function template on
+              its member page before the signature, followed by a Template Parameters table with the
+              @tparam descriptions.
+            justification: |
+              A member function template cannot be called correctly without knowing its template
+              parameters and what they mean, the same as a free function template.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldConstantValue
             title: >-
               CppEmitterGradualDisclosure shall append "= value" to a field's signature

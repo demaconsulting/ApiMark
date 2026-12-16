@@ -233,8 +233,10 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   CppFunctionWriteContext ctx)` — write the H1 heading and body for a class method page.
   - *Parameters*: writer, method, context bundling namespace, class name, resolver, folder,
     external types, and heading level.
-  - *Algorithm*: emits a qualified-name comment + signature block, summary, details, note,
-    example, optional Parameters table, and optional Returns section.
+  - *Algorithm*: emits a qualified-name comment + signature block (`CppEmitter.BuildFunctionDeclaration`, so a
+    member function template or constructor template shows its template header first), summary, details, note,
+    example, the Template Parameters table of a template (`CppEmitter.WriteTemplateParametersSection` at the
+    parameters heading level), optional Parameters table, and optional Returns section.
 
 - **WriteFieldPage / WriteFieldContent**: `private static void WriteFieldPage(...)` and
   `internal static void WriteFieldContent(IMarkdownWriter writer, string nsDisplayName,

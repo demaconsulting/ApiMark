@@ -404,4 +404,37 @@ public class DocumentationCoverageCheckerTests
             ],
             reported);
     }
+
+    /// <summary>Validates that an undocumented member function template is reported as a <c>Function</c> with its parameter signature.</summary>
+    [Fact]
+    public void Check_UndocumentedMemberFunctionTemplate_ReportsFunctionKind()
+    {
+        // Arrange — UndocumentedKindsClass declares an undocumented member function template
+        var generator = new CppGenerator(BuildOptions("UndocumentedKindsFixture.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Function", DisplayName: "fixtures::UndocumentedKindsClass::UndocumentedTemplate(T)" });
+    }
+
+    /// <summary>
+    ///     Validates that a documented member function template whose template parameter has no <c>@tparam</c>
+    ///     is not reported, because <c>@tparam</c> completeness is not checked, the same as <c>@param</c>.
+    /// </summary>
+    [Fact]
+    public void Check_TemplateWithoutTparamDescription_ReportsNoViolation()
+    {
+        // Arrange — MemberTemplateFixtures.h documents every declaration, but make's N has no @tparam
+        var generator = new CppGenerator(BuildOptions("MemberTemplateFixtures.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("All");
+
+        // Assert
+        Assert.Empty(result.UndocumentedItems);
+    }
 }

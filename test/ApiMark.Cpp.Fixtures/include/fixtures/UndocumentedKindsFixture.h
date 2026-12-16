@@ -25,6 +25,9 @@ public:
 
     void DoWork(int count);
 
+    template <typename T>
+    void UndocumentedTemplate(T value);
+
     int UndocumentedField;
 
     enum class UndocumentedNestedEnum {

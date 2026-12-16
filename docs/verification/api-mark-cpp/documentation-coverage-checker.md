@@ -56,6 +56,8 @@ enforcement.
   tier value, falls back to `CppGeneratorOptions.EnforceDocsVisibility` when
   the method parameter is `null` or an empty string, and throws
   `InvalidOperationException` when no tier is configured by either source.
+- An undocumented member function template is reported as a `Function`; a documented template whose template
+  parameter has no `@tparam` text is not reported.
 
 ### Test Scenarios
 
@@ -174,3 +176,12 @@ is tested by `Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers`.
 `UndocumentedKindsClass` is reported as `Enum: fixtures::UndocumentedKindsClass::UndocumentedNestedEnum` and
 its value as `EnumValue: fixtures::UndocumentedKindsClass::UndocumentedNestedEnum::Value`. Tested by
 `Check_UndocumentedNestedEnum_ReportsEnumKind`.
+
+**Undocumented member function template is reported as a Function**: Verifies that the undocumented
+`template <typename T> void UndocumentedTemplate(T value);` of `UndocumentedKindsClass` is reported as
+`Function: fixtures::UndocumentedKindsClass::UndocumentedTemplate(T)`. Tested by
+`Check_UndocumentedMemberFunctionTemplate_ReportsFunctionKind`.
+
+**Missing `@tparam` is not reported**: Verifies that `MemberTemplateFixtures.h`, whose `make` documents `T` but not
+`N` with `@tparam`, reports no undocumented item at the `All` tier, because `@tparam` completeness is not checked,
+the same as `@param`. Tested by `Check_TemplateWithoutTparamDescription_ReportsNoViolation`.

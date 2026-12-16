@@ -167,29 +167,28 @@ the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
 Namespaces (with `extern "C"` blocks); defined classes, structs, and
 unions; class templates and their explicit and partial specializations;
 enums; `using` and `typedef` aliases and alias templates; concepts
-(C++20); and functions, variables, and their templates. In a class: constructors, methods, operators, fields
-(anonymous union members too), static data members, public nested types
-and aliases, and base members named by `using Base::f;`. Union members
-are public by default. Template parameters are shown as declared;
-`constexpr` variable values only up to 64 characters. Calling conventions
-(`__stdcall`) are left out, and a declaration and its definition share one
+(C++20); and functions, variables, and their templates. In a class:
+constructors, methods, operators, and their templates, fields (anonymous
+union members too), static data members, public nested types and
+aliases, and base members named by `using Base::f;`. Union members are
+public by default. Template parameters are shown as declared;
+`constexpr` variable values only up to 64 characters. Calling
+conventions are left out; a declaration and its definition share one
 entry.
 
 Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD`
-tests, are documented under the header that uses the macro, and take the
-`///` or `/** */` comment above the macro use when they have none (not
-enum values or concepts); guards such as `YOU_CAN_ONLY_...` are left
-out. Give clang the framework's include folder with `-isystem`
-([[#test-framework]]).
+tests, are documented under the header that uses the macro, with the
+`///` or `/** */` comment above the macro use when they have none;
+guards such as `YOU_CAN_ONLY_...` are left out. Give clang the
+framework's include folder with `-isystem` ([[#test-framework]]).
 
 ## What is not documented
 
-Member function templates, specializations in a class or of variable
-templates, fields of `typedef struct {...} T;`, `using` of types,
-inheriting constructors, dependent `using Base<T>::f;`, macros,
-destructors, and friends are skipped silently, even if documented, as
-are reserved names (`__name`, `_Name`) and deleted,
-defaulted, or implicit special members from macros.
+Specializations in a class or of variable templates, fields of
+`typedef struct {...} T;`, `using` of types, inheriting constructors,
+dependent `using Base<T>::f;`, macros, destructors, and friends are
+skipped silently, even if documented, as are reserved names (`__name`,
+`_Name`) and the special members a macro generates.
 
 ## Finding clang
 

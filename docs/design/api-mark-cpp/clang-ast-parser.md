@@ -226,18 +226,25 @@ to a member function a macro declares together with a hidden helper (for example
   and older-clang `CXXBaseSpecifier` children through `HandleCxxBaseSpecifier`
   when the top-level array is absent.
 - **HandleNestedCxxRecord** — parses public nested class definitions.
+- **ParseMemberFunctionTemplate** — a `FunctionTemplateDecl` in a class body is a member function template,
+  constructor template, or conversion template. Its template parameters come from `CollectTemplateParams`, and the
+  templated member is the **first** `CXXMethodDecl`, `CXXConstructorDecl`, or `CXXConversionDecl` child, built by
+  `ParseMethod` with the current access; the instantiations clang lists after it are skipped. clang 22 marks them
+  with `TemplateInstantiationPattern`, but clang 18 and Apple clang do not, so the position decides, as in
+  `ParseFreeFunctionTemplate`. The member's own doc comment wins and the template's is the fallback. The origin is
+  refreshed from the templated member, except for a template a using-declaration names.
 - **HandleUsingShadow** — a `UsingDecl` in a class body stores its comment in
   `ClassBodyState.PendingUsingDoc`; each following implicit `UsingShadowDecl` names a base member.
   Recent clang versions hold a copy of it in the shadow's `inner`; older ones (clang 18, Apple
   clang) give only its `target.id`, which `FindDeclarationById` resolves through an index of the
-  dump's method and field declarations, built by one iterative pass over the `inner` arrays on first
-  use. A `CXXMethodDecl`/`CXXConversionDecl` target goes through
+  dump's method, field, and function template declarations, built by one iterative pass over the `inner` arrays on
+  first use. A `CXXMethodDecl`/`CXXConversionDecl` target goes through
   `ParseMethod` and a `FieldDecl`/`VarDecl` target through `ParseField`, with the current access (that
   of the using-declaration), and the member takes the using-declaration's comment, else its own. The
   origin is not refreshed from the target, so the member stays attributed to the derived class. Any
-  other child clears the pending comment. `ConstructorUsingShadowDecl` (inheriting constructors),
-  shadows of types and member templates, and dependent `UnresolvedUsingValueDecl`s are not
-  documented.
+  other child clears the pending comment. A `FunctionTemplateDecl` target goes through
+  `ParseMemberFunctionTemplate` without refreshing the origin. `ConstructorUsingShadowDecl` (inheriting
+  constructors), shadows of types, and dependent `UnresolvedUsingValueDecl`s are not documented.
 - **Nested enums and typedefs** — in `ProcessClassBodyChild`, a public `EnumDecl` is built with
   `BuildEnum` (shared with `ParseEnum`) into `CppClass.Enums`, and a `TypedefDecl` goes to
   `HandleTypeAliasInClass` like a `using` alias. Both follow the nested-class rule: only public
@@ -291,18 +298,16 @@ to a member function a macro declares together with a hidden helper (for example
   class, so it is skipped, as are implicit and reserved-name variables.
 - **ParseVariableTemplate** — collects the parameters of a `VarTemplateDecl` and passes its
   first `VarDecl` to `ParseVariable`; later children (specializations) are not documented.
-- **CollectTemplateParams / TryParseTemplateParam** — read the `TemplateTypeParmDecl`,
-  `NonTypeTemplateParmDecl`, and `TemplateTemplateParmDecl` children of a template
-  declaration as `CppTemplateParam` records, in declaration order, for class templates
-  (`WalkClassTemplate`, `HandleClassTemplate`), function templates (`ParseFreeFunctionTemplate`, which
-  passes them to `ParseFreeFunction`), alias and variable templates, partial specializations, and
-  concepts. `tagUsed` reports `class` for a constrained parameter and the JSON does not name its
-  concept, so the declaration is the source text of the parameter's `range`
-  (`ReadRangeSourceText`: begin through the end token, whitespace runs collapsed), which covers the
-  parameter exactly as written, default included (`typename... Ts`, `unsigned long N = 4`,
-  `Integral I = int`, `template <typename> class C = Box`). When an endpoint is in a macro or
-  another file, a declaration is rebuilt without the default (`tagUsed` or the type, `...` for a
-  pack, the name). `isParameterPack` sets `IsPack`; unnamed parameters are kept with an empty name.
+- **CollectTemplateParams / TryParseTemplateParam** — read the `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and
+  `TemplateTemplateParmDecl` children of a template declaration as `CppTemplateParam` records, in declaration order, for
+  class templates (`WalkClassTemplate`, `HandleClassTemplate`), function templates (`ParseFreeFunctionTemplate`, which
+  passes them to `ParseFreeFunction`), member function templates (`ParseMemberFunctionTemplate`), alias and variable
+  templates, partial specializations, and concepts. `tagUsed` reports `class` for a constrained parameter and the JSON
+  does not name its concept, so the declaration is the source text of the parameter's `range` (`ReadRangeSourceText`:
+  begin through the end token, whitespace runs collapsed), which covers the parameter exactly as written, default
+  included (`typename... Ts`, `unsigned long N = 4`, `Integral I = int`, `template <typename> class C = Box`). When an
+  endpoint is in a macro or another file, a declaration is rebuilt without the default (`tagUsed` or the type, `...` for
+  a pack, the name). `isParameterPack` sets `IsPack`; unnamed parameters are kept with an empty name.
 - **ParseConcept** — builds namespace-level `CppConcept` records for C++20
   `ConceptDecl` nodes (concepts may only be declared at namespace scope): template
   parameter names from `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and

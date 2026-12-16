@@ -218,6 +218,25 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildFunctionDeclaration"/> writes a member function template's
+    ///     header on its own line before the signature, and the signature alone for a non-template member.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildFunctionDeclaration_MemberTemplate_WritesHeaderLine()
+    {
+        // Arrange
+        var plain = new CppFunction("get", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, null);
+        var template = new CppFunction("as", "T", [], CppAccessibility.Public, false, false, false, false, false, false, null, null)
+        {
+            TemplateParams = [new CppTemplateParam("T") { Declaration = "typename T" }],
+        };
+
+        // Act / Assert
+        Assert.Equal("int get()", CppEmitter.BuildFunctionDeclaration(plain));
+        Assert.Equal("template <typename T>\nT as()", CppEmitter.BuildFunctionDeclaration(template));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.OrderClasses"/> places each specialization right after its
     ///     primary template, ahead of a class whose raw name sorts between them.
     /// </summary>

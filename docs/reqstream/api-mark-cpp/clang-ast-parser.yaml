@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-MergeRedeclarations]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -296,14 +296,15 @@ sections:
               - ClangAstParser_Parse_ClassTemplateSpecializations_ReturnsExplicitAndPartialOnly
           - id: ApiMarkCpp-ClangAstParser-ParseUsingDeclarations
             title: >-
-              ClangAstParser shall return the base-class methods and fields named by a using-declaration
-              in a class as members of that class with the access of the using-declaration, documented
-              by the using-declaration's comment when it has one.
+              ClangAstParser shall return the base-class methods (including member function templates) and
+              fields named by a using-declaration in a class as members of that class with the access of the
+              using-declaration, documented by the using-declaration's comment when it has one.
             justification: |
               The generator documents the members a using-declaration brings in from the parse result,
               so the parser must report them as members of the derived class.
             tests:
               - ClangAstParser_Parse_UsingDeclarations_AddBaseMembersWithUsingAccess
+              - ClangAstParser_Parse_UsingDeclaration_MemberFunctionTemplate_AddedToDerived
           - id: ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten
             title: >-
               ClangAstParser shall return the template parameters of every class, function, alias,
@@ -387,3 +388,16 @@ sections:
               - ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce
               - ClangAstParser_Parse_RedeclarationInReopenedNamespace_ReturnedOnce
               - ClangAstParser_Parse_MacroModuleCleanup_ReturnedOnceWithVoidReturn
+          - id: ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates
+            title: >-
+              ClangAstParser shall return each member function template, constructor template, and
+              conversion template declared in a class as one member with its template parameters as
+              written, its access, its signature as declared, and its doc comment, and shall not return
+              the instantiations of the template.
+            justification: |
+              Member function templates such as template <typename T> T as() const; are part of a class's
+              API. They were dropped, so documented members were missing from the class reference.
+              clang lists the instantiations it creates next to the template; they add no declaration of
+              their own.
+            tests:
+              - ClangAstParser_Parse_MemberFunctionTemplates_ReturnedWithTemplateParameters

@@ -23,6 +23,7 @@ Tests run with the standard xUnit.net test runner.
   it otherwise.
 - A field signature line puts the field name inside a function-pointer declarator and before array bounds, also with
   compact members.
+- A member function template's section shows its template header before the signature and a Template Parameter table.
 
 ### Test Scenarios
 
@@ -134,3 +135,8 @@ and `constexpr void (*Callback)(int);`, and no anchored entry is written. Tested
 
 **Emit nested enum sub-entry**: Verifies that the nested enum `Mode` of `Runner` is an H4 heading with its
 summary and a values table. Tested by `CppEmitterSingleFile_Emit_NestedEnum_ContainsEnumSubEntry`.
+
+**Member function template section**: Verifies, with a synthetic model, that the section of the member template `as`
+has the signature `// testlib::Holder::as`, `template <typename T>`, `T as()` and a `Template Parameter` table that
+lists `T` with `The target type.`. Tested by
+`CppEmitterSingleFile_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters`.

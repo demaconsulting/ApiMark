@@ -737,10 +737,7 @@ internal sealed class CppEmitterGradualDisclosure
             ? fn.Name
             : $"{nsDisplayName}::{fn.Name}";
         // A function template shows its template header on the line before the signature
-        var templateHeader = CppEmitter.BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
-        var signature = templateHeader.Length > 0
-            ? $"{templateHeader}\n{CppEmitter.BuildMethodSignature(fn)}"
-            : CppEmitter.BuildMethodSignature(fn);
+        var signature = CppEmitter.BuildFunctionDeclaration(fn);
         if (fn.Location != null)
         {
             var includePath = _emitter.GetIncludePath(fn.Location.File);
@@ -861,11 +858,12 @@ internal sealed class CppEmitterGradualDisclosure
         CppFunctionWriteContext ctx)
     {
         // Emit the fully-qualified name as a comment followed by the C++ signature so that
-        // an AI reader has the namespace and class context needed to call the member correctly
+        // an AI reader has the namespace and class context needed to call the member correctly;
+        // a member function template shows its template header on the line before the signature
         var qualifiedName = string.IsNullOrEmpty(ctx.NsDisplayName)
             ? $"{ctx.ClassName}::{method.Name}"
             : $"{ctx.NsDisplayName}::{ctx.ClassName}::{method.Name}";
-        var signature = CppEmitter.BuildMethodSignature(method);
+        var signature = CppEmitter.BuildFunctionDeclaration(method);
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{signature}");
 
         // Emit summary from doc comment or placeholder
@@ -892,6 +890,8 @@ internal sealed class CppEmitterGradualDisclosure
         {
             writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(method.Doc), example);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, ctx.ParametersHeadingLevel, method.TemplateParams, method.Doc);
 
         // Emit parameter table when the method has at least one parameter
         if (method.Parameters.Count > 0)

@@ -23,8 +23,11 @@ design document under the ApiMarkCore subsystem).
 
 **"Documented" bar (v1)**: A declaration is considered documented when its
 `CppDocComment.Summary` is a non-null, non-whitespace string. Checking for
-complete `@param`/`@return` coverage is out of scope and noted as a possible
-future enhancement, exactly as for .NET.
+complete `@param`/`@tparam`/`@return` coverage is out of scope and noted as a possible
+future enhancement, exactly as for .NET. **Design decision**: a missing `@tparam` is treated like a missing
+`@param`: it is not reported, and the Template Parameters table shows the no-description placeholder for it.
+Member function templates and constructor templates are `CppClass.Members` like any other member, so they are
+checked and reported as `Function` items.
 
 **Known limitation — no exclude-pattern support**: `CppGeneratorOptions` has
 no namespace/type exclude-pattern option analogous to

@@ -2539,6 +2539,15 @@ internal sealed partial class ClangAstParser
                     break;
                 }
 
+            case "FunctionTemplateDecl":
+                // Member function templates, constructor templates, and conversion templates
+                if (ParseMemberFunctionTemplate(child, state.Access, className, refreshOrigin: true) is { } memberTemplate)
+                {
+                    state.Members.Add(memberTemplate);
+                }
+
+                break;
+
             case "FieldDecl" when pendingAnonymousRecord is { } anonymousRecord && GetBoolProperty(child, IsImplicitProperty):
                 // The members of an anonymous union or struct are fields of this class
                 FlattenAnonymousRecord(anonymousRecord, state.Access, state.Fields);
@@ -2662,8 +2671,9 @@ internal sealed partial class ClangAstParser
     ///     older ones (such as clang 18 and Apple clang) give only the target's <c>id</c>, so the
     ///     declaration is looked up by that id (<see cref="FindDeclarationById"/>). The member takes
     ///     the using-declaration's comment, else its own. Its origin is not refreshed from the target,
-    ///     so its location stays at the derived class. Shadows of types, constructors (a separate
-    ///     <c>ConstructorUsingShadowDecl</c> kind), and member templates are not documented.
+    ///     so its location stays at the derived class. A member function template target is documented
+    ///     like a declared member template (<see cref="ParseMemberFunctionTemplate"/>). Shadows of types
+    ///     and constructors (a separate <c>ConstructorUsingShadowDecl</c> kind) are not documented.
     /// </remarks>
     /// <param name="child">The <c>UsingShadowDecl</c> JSON node.</param>
     /// <param name="className">The name of the class that declares the using-declaration.</param>
@@ -2700,6 +2710,15 @@ internal sealed partial class ClangAstParser
 
                 break;
 
+            case "FunctionTemplateDecl":
+                // A member function template named by the using-declaration keeps the derived origin
+                if (ParseMemberFunctionTemplate(target, state.Access, className, refreshOrigin: false) is { } memberTemplate)
+                {
+                    state.Members.Add(memberTemplate with { Doc = usingDoc ?? memberTemplate.Doc });
+                }
+
+                break;
+
             case "FieldDecl":
             case "VarDecl":
                 if (ParseField(target, state.Access) is { } field)
@@ -2712,12 +2731,66 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
+    ///     Builds the <see cref="CppFunction"/> of a member function template, constructor template, or
+    ///     conversion template (<c>template &lt;typename T&gt; T as() const;</c>) declared in a class.
+    /// </summary>
+    /// <remarks>
+    ///     The templated declaration is the first <c>CXXMethodDecl</c>, <c>CXXConstructorDecl</c>, or
+    ///     <c>CXXConversionDecl</c> child of the <c>FunctionTemplateDecl</c>; the instantiations clang
+    ///     adds after it are not documented. Recent clang versions mark those instantiations with
+    ///     <c>TemplateInstantiationPattern</c>, but older ones (such as clang 18 and Apple clang) do not,
+    ///     so the position decides. clang attaches the doc comment to both the template and the templated
+    ///     member; the member's own comment wins and the template's is the fallback.
+    /// </remarks>
+    /// <param name="node">The <c>FunctionTemplateDecl</c> JSON node.</param>
+    /// <param name="accessibility">The access in effect at the declaration (or of the using-declaration that names it).</param>
+    /// <param name="className">The name of the class that declares (or brings in) the template.</param>
+    /// <param name="refreshOrigin">
+    ///     <see langword="true"/> to attribute the member to where the template is written;
+    ///     <see langword="false"/> for a template a using-declaration names, which stays attributed to
+    ///     the derived class.
+    /// </param>
+    /// <returns>The member with its template parameters, or <see langword="null"/> when it is not documented.</returns>
+    private CppFunction? ParseMemberFunctionTemplate(
+        JsonElement node,
+        CppAccessibility accessibility,
+        string className,
+        bool refreshOrigin)
+    {
+        if (!node.TryGetProperty(InnerProperty, out var inner))
+        {
+            return null;
+        }
+
+        var templated = inner.EnumerateArray()
+            .FirstOrDefault(child => GetKind(child) is "CXXMethodDecl" or "CXXConstructorDecl" or "CXXConversionDecl");
+        if (templated.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var templateParams = CollectTemplateParams(inner);
+        var templateDoc = inner.EnumerateArray()
+            .Where(child => GetKind(child) == FullCommentKind)
+            .Select(ParseFullComment)
+            .FirstOrDefault(d => d != null);
+        if (refreshOrigin)
+        {
+            UpdateCurrentFile(templated);
+        }
+
+        return ParseMethod(templated, accessibility, className) is { } method
+            ? method with { TemplateParams = templateParams, Doc = method.Doc ?? templateDoc }
+            : null;
+    }
+
+    /// <summary>
     ///     Returns the method or field declaration of the dump with a given clang node <c>id</c>.
     /// </summary>
     /// <remarks>
     ///     The index is built on the first call, by one iterative pass over the <c>inner</c> arrays of
     ///     the whole dump, and holds only <c>CXXMethodDecl</c>, <c>CXXConversionDecl</c>,
-    ///     <c>FieldDecl</c>, and <c>VarDecl</c> nodes that have a <c>range</c> (so references such as
+    ///     <c>FieldDecl</c>, <c>VarDecl</c>, and <c>FunctionTemplateDecl</c> nodes that have a <c>range</c> (so references such as
     ///     a shadow's <c>target</c> are not taken for the declaration). It is only needed for the
     ///     using-declarations of clang versions that do not copy the target into the shadow.
     /// </remarks>
@@ -2738,7 +2811,7 @@ internal sealed partial class ClangAstParser
                     continue;
                 }
 
-                if (GetKind(node) is "CXXMethodDecl" or "CXXConversionDecl" or "FieldDecl" or "VarDecl" &&
+                if (GetKind(node) is "CXXMethodDecl" or "CXXConversionDecl" or "FieldDecl" or "VarDecl" or "FunctionTemplateDecl" &&
                     node.TryGetProperty("range", out _) &&
                     node.TryGetProperty("id", out var nodeId) &&
                     nodeId.ValueKind == JsonValueKind.String)

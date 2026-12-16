@@ -111,6 +111,10 @@ supplies non-null values).
 
 - **BuildMethodSignature** — builds method, constructor, and variadic signatures,
   including default values and `= delete` when `CppFunction.IsDeleted` is true.
+- **BuildFunctionDeclaration** — the template header of a function template (`BuildTemplateHeader`) on its own
+  line, then `BuildMethodSignature`; just the signature for a function that is not a template. Shared by the
+  free-function pages and the class member pages and sections of both formats, so member function templates and
+  constructor templates show their header the same way free function templates do.
 - **BuildClassDeclaration** — renders `class Name`, optional `final`, and direct
   inheritance (`: public Base1, public Base2`).
 - **BuildTemplateParamDisplay** — renders `<T, U, Ts...>` (named parameters, `...` after a pack) for

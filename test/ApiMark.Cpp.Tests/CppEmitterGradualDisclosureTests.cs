@@ -640,6 +640,36 @@ public partial class CppEmitterGradualDisclosureTests
         Assert.Equal("// testlib::Holder::values\nint values[4];", signature.Code);
     }
 
+    /// <summary>
+    ///     Validates that a member function template's page shows its template header before the signature
+    ///     and a Template Parameters table with the <c>@tparam</c> description.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters()
+    {
+        // Arrange: a class with one documented member function template
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var doc = new CppDocComment("Converts the value.", null, [], "The value.") { TemplateParams = [new CppParamDoc("T", "The target type.")] };
+        var asMethod = new CppFunction("as", "T", [], CppAccessibility.Public, false, false, false, false, false, false, null, doc)
+        {
+            TemplateParams = [new CppTemplateParam("T") { Declaration = "typename T" }],
+        };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass("Holder", [], [], [asMethod], [], [], [], false, false, null, new CppDocComment("Holds.", null, [], null)));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("testlib/Holder", "as").Operations;
+        Assert.Equal("// testlib::Holder::as\ntemplate <typename T>\nT as()", Assert.Single(operations.OfType<SignatureOperation>()).Code);
+        Assert.Contains(new HeadingOperation(2, "Template Parameters"), operations);
+        Assert.Contains(operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "T" && r[1] == "The target type."));
+    }
+
     /// <summary>Validates that class-scoped operators are grouped onto a shared operators page.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_ClassOperators_CreatesOperatorsPage()

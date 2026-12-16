@@ -184,7 +184,10 @@ public record CppFunction(
     CppSourceLocation? Location,
     CppDocComment? Doc)
 {
-    /// <summary>Gets the template parameters of a free function template; empty otherwise.</summary>
+    /// <summary>
+    ///     Gets the template parameters of a function template: a free function template, a member
+    ///     function template, or a constructor or conversion template; empty otherwise.
+    /// </summary>
     public IReadOnlyList<CppTemplateParam> TemplateParams { get; init; } = [];
 }
 

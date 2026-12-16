@@ -411,8 +411,9 @@ sections:
               - CppGenerator_Generate_ClassTemplateSpecializations_DocumentedAlongsidePrimary
           - id: ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
             title: >-
-              CppGenerator shall document the base-class methods and fields that a using-declaration
-              names inside a class as members of that class, with the access of the using-declaration.
+              CppGenerator shall document the base-class methods (including member function templates) and
+              fields that a using-declaration names inside a class as members of that class, with the access
+              of the using-declaration.
             justification: |
               using Base::member; makes a base member part of the derived class's interface, often
               changing its access (for example public members of a private base). Without it the derived
@@ -472,6 +473,22 @@ sections:
             tests:
               - CppGenerator_Generate_MacroModuleCleanup_DocumentedOnce
               - CppGenerator_SingleFile_RedeclaredFunction_AppearsOnce
+          - id: ApiMarkCpp-CppGenerator-DocumentMemberFunctionTemplates
+            title: >-
+              CppGenerator shall document member function templates, constructor templates, and conversion
+              templates of a class like its other members, each with its template header and a Template
+              Parameters section listing the @tparam descriptions, in both output formats.
+            justification: |
+              Member function templates such as template <typename T> T as() const; are part of a class's
+              interface, but they were skipped silently, so readers could not find them. Their template
+              parameters are needed to call them, as for free function templates.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates
+              - ApiMarkCpp-CppEmitterGradualDisclosure-ShowMemberTemplateHeader
+              - ApiMarkCpp-CppEmitterSingleFile-ShowMemberTemplateHeader
+            tests:
+              - CppGenerator_Generate_MemberFunctionTemplates_DocumentedOnTypePage
+              - CppGenerator_SingleFile_MemberFunctionTemplate_ShowsTemplateParameters
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test

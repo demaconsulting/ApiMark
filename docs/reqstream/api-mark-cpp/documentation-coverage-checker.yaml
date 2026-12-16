@@ -38,6 +38,7 @@ sections:
               - Check_OverloadedUndocumentedConstructor_ReportsDistinctParameterSignature
               - Check_OverloadedUndocumentedMethod_ReportsDistinctParameterSignature
               - Check_OverloadedUndocumentedFreeFunction_ReportsDistinctParameterSignature
+              - Check_UndocumentedMemberFunctionTemplate_ReportsFunctionKind
           - id: ApiMarkCpp-DocumentationCoverageChecker-ApplyDeprecatedFilter
             title: DocumentationCoverageChecker shall honor the same IncludeDeprecated filter used for Markdown emission, skipping declarations marked [[deprecated]] by default.
             justification: |

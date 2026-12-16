@@ -30,6 +30,7 @@ Tests run with the standard xUnit.net test runner.
   `BuildTypeAliasDeclaration` writes `using Name = Type` with an alias template's header on the line before.
 - `BuildFieldDeclaration` puts a field's name inside its function-pointer, member-pointer, array, or pointer-to-array
   declarator, keeps the `const` clang reports for a `constexpr` pointer field, and appends a literal value.
+- `BuildFunctionDeclaration` writes a member function template's header on its own line before the signature.
 - Template headers show each parameter's declaration as written (`typename Name` without one), the display suffix
   marks packs with `...`, and the Template Parameters section lists named parameters with their `@tparam` text.
 - `WriteCombinedMemberPage` emits one shared page for all overloads of a member name.
@@ -177,3 +178,7 @@ for a partial one, and no parameter suffix. Tested by
 `T` (its `@tparam` text) and `N` (the placeholder) but nothing when no parameter is named. Tested by
 `CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten` and
 `CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable`.
+
+**Member template declaration**: Verifies that `BuildFunctionDeclaration` writes `template <typename T>` and `T as()`
+on two lines for a member function template and `int get()` alone for a plain member. Tested by
+`CppEmitter_BuildFunctionDeclaration_MemberTemplate_WritesHeaderLine`.

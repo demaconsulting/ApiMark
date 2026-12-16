@@ -39,7 +39,8 @@ The members of the larger model types are:
 - `CppFunction`: name, return type, parameters, accessibility, static/virtual/constructor/variadic/deprecated/deleted
   flags, location, doc.
 - `CppDocComment`: also `TemplateParams` (init property, default empty) for `@tparam` entries.
-- `CppFunction`: also `TemplateParams` (init property, default empty) for a free function template.
+- `CppFunction`: also `TemplateParams` (init property, default empty) for a function template: a free function
+  template, a member function template, or a constructor or conversion template.
 - `CppClass`: also `Enums` (init property, default empty) for public nested enums, and `IsSpecialization` (init
   property) for an explicit or partial class template specialization, whose `Name` then holds the template
   arguments as written (`traits<int>`, `traits<T *>`).

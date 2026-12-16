@@ -2596,4 +2596,52 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         // Assert
         Assert.Single(headings, h => h.Text == "redeclared_sum(int, int)");
     }
+
+    /// <summary>
+    ///     Validates that member function templates and a constructor template are listed on the type page and
+    ///     get pages with their template header and Template Parameters table, that a using-declaration brings a
+    ///     base member template onto the derived page, and that a protected member template stays hidden at the
+    ///     Public tier.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MemberFunctionTemplates_DocumentedOnTypePage()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the type page lists the template and the template's page shows its header and parameters
+        var cells = factory.Writers["fixtures/TemplateMemberWidget"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains("[as()](TemplateMemberWidget/as.md)", cells);
+        Assert.EndsWith("\ntemplate <typename T>\nT as()", GetSignature(factory, "fixtures/TemplateMemberWidget/as"), StringComparison.Ordinal);
+        Assert.Contains(
+            factory.Writers["fixtures/TemplateMemberWidget/as"].Operations.OfType<TableOperation>(),
+            t => t.Rows.Any(r => r[0] == "T" && r[1] == "The target type."));
+        Assert.EndsWith(
+            "\ntemplate <typename U>\nTemplateMemberWidget(U value)",
+            GetSignature(factory, "fixtures/TemplateMemberWidget/TemplateMemberWidget"),
+            StringComparison.Ordinal);
+        Assert.True(factory.Writers.ContainsKey("fixtures/TemplateMemberDerived/as"), "Expected the as page on the derived type");
+        Assert.False(factory.Writers.ContainsKey("fixtures/TemplateMemberWidget/protected_as"));
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows a static member function template with its template header and a
+    ///     Template Parameter table, with the placeholder for a parameter without <c>@tparam</c>.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_SingleFile_MemberFunctionTemplate_ShowsTemplateParameters()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+
+        // Assert
+        Assert.Contains(
+            operations.OfType<SignatureOperation>(),
+            s => s.Code == "// fixtures::TemplateMemberWidget::make\ntemplate <typename T, int N = 2>\nstatic T make(T seed)");
+        Assert.Contains(
+            operations.OfType<TableOperation>(),
+            t => t.Headers[0] == "Template Parameter" &&
+                 t.Rows.Any(r => r[0] == "T" && r[1] == "The value type.") &&
+                 t.Rows.Any(r => r[0] == "N" && r[1] == "*No description provided.*"));
+    }
 }

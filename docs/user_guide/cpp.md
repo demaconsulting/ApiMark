@@ -171,8 +171,9 @@ constructs.
   class, with the access in effect where the anonymous member is declared. A field is shown as declared, with
   its name inside a function-pointer, member-pointer, or array declarator (`void (*callback)(int);`,
   `int values[4];`)
-- **Functions** — free functions and member functions; variadic, deleted, and
-  const-qualified signatures are all represented. A calling convention such as `__cdecl`, `__stdcall`, or
+- **Functions** — free functions and member functions, including member function templates and constructor templates
+  (each with its template header and *Template Parameters* table); variadic, deleted, and const-qualified signatures are
+  all represented. A calling convention such as `__cdecl`, `__stdcall`, or
   `__attribute__((stdcall))` (also through a macro such as `WINAPI`) is left out of every signature and type:
   it is an ABI detail the compiler takes from the header, and callers never write it. A function, variable, enum, or
   `typedef` declared more than once (for example a prototype and then its definition, or an opaque enum and then its
@@ -208,7 +209,6 @@ because a shortened literal would not be valid C++; a field shows its literal at
 
 These declarations are skipped without a warning, even when they have doc comments:
 
-- Member function templates (a `template` member function inside a class)
 - Class template specializations declared inside a class, and variable template specializations
 - The fields of the unnamed struct in a C-style `typedef struct { ... } name_t;` (the typedef itself is
   documented)
@@ -475,7 +475,9 @@ implementation and the special members a macro generates (see
 [Declarations Produced by Macros](#declarations-produced-by-macros)) are never
 counted. A declaration is considered
 "documented" when it has a non-empty Doxygen `@brief`/summary; completeness
-of `@param`/`@return`/`@throws` tags is not checked.
+of `@param`/`@tparam`/`@return`/`@throws` tags is not checked: a template parameter without `@tparam` text is not
+reported, the same as a function parameter without `@param` text, and shows *No description provided.* in the
+*Template Parameters* table.
 
 Unlike the `dotnet` subcommand, the `cpp` subcommand has no `--exclude`
 equivalent — `CppGeneratorOptions` only supports file-selection glob patterns
