@@ -97,6 +97,11 @@ the entries `<a id="setconst-char-"></a>**set(const char \*)**` and
 broken, and the ids are those of the default member headings. Tested by
 `CppEmitterSingleFile_Emit_CompactMembersPointerAndOperator_EscapesEntryText`.
 
+**Concepts stay headings with compact members**: Verifies that with `EmitConfig.CompactMembers`
+a namespace-level concept is still an H3 heading followed by its declaration and summary, and no
+anchored entry is written, because a concept is a type-level section. Tested by
+`CppEmitterSingleFile_Emit_CompactMembersConcept_StaysTypeHeadingWithDeclaration`.
+
 **Default output has no anchors**: Verifies that without compact members the member is an H4
 heading and no paragraph contains an explicit anchor. Tested by
 `CppEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted`.

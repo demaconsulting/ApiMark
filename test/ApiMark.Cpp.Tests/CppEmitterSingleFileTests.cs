@@ -233,6 +233,48 @@ public class CppEmitterSingleFileTests
         Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "Satisfied by small types.");
     }
 
+    /// <summary>
+    ///     Validates that with compact members a namespace-level concept stays a type-level heading
+    ///     with its declaration and summary, because only member-level headings become anchored entries.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembersConcept_StaysTypeHeadingWithDeclaration()
+    {
+        // Arrange: a namespace with a single documented concept, emitted with compact members
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Concepts.Add(new CppConcept(
+            "Small",
+            [new CppTemplateParam("T")],
+            "template <typename T>",
+            "sizeof(T) <= 8",
+            false,
+            null,
+            new CppDocComment("Satisfied by small types.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the concept is still an H3 heading with its declaration and summary, and no anchor is written
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(3, "Small"), operations);
+        Assert.Contains(
+            operations.OfType<SignatureOperation>(),
+            s => s.Code == "// testlib::Small\ntemplate <typename T>\nconcept Small = sizeof(T) <= 8;");
+        Assert.Contains(new ParagraphOperation("Satisfied by small types."), operations);
+        Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
+    }
+
     /// <summary>Validates that class-scoped type aliases appear as sub-entries below the owning class.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_ClassScopedTypeAlias_ContainsAliasSubEntry()

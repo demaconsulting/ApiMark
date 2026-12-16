@@ -146,3 +146,4 @@ sections:
               without concept sections, C++20 concepts would be missing from the single-file reference.
             tests:
               - CppEmitterSingleFile_Emit_Concept_ContainsConceptSection
+              - CppEmitterSingleFile_Emit_CompactMembersConcept_StaysTypeHeadingWithDeclaration
