@@ -41,12 +41,18 @@ users to control the exact compiler version used for parsing.
 - **Declaration metadata** — each node exposes its `"kind"` (`CXXRecordDecl`, `FunctionDecl`,
   `EnumDecl`, `FieldDecl`, etc.), `"name"`, `"type"`, `"access"`, `"isImplicit"`, and
   `"isDeprecated"` fields, which supply the metadata needed for documentation generation.
-- **Declaration references** — a redeclaration (a definition after a prototype, an `extern` variable
-  then its definition, an opaque enum then its definition, a repeated `typedef`, a reopened
-  namespace) carries `"previousDecl"` with the `"id"` of the declaration before it, on
-  `FunctionDecl`, `FunctionTemplateDecl` (and its inner `FunctionDecl`), `VarDecl`, `EnumDecl`, and
-  `TypedefDecl` nodes, the same in every clang version probed. `ClangAstParser` follows it to
-  document each entity once.
+- **Declaration references** — a redeclaration (a definition after a prototype, an `extern` variable then its
+  definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace) carries `"previousDecl"`
+  with the `"id"` of the declaration before it, on `FunctionDecl`, `FunctionTemplateDecl` (and its inner
+  `FunctionDecl`), `VarDecl`, `EnumDecl`, and `TypedefDecl` nodes, the same in every clang version probed.
+  `ClangAstParser` follows it to document each entity once. A `TypedefDecl` that declares an unnamed record or enum
+  refers to it from its first type node: clang 18 and Apple clang write an `ElaboratedType` with `ownedTagDecl`, clang
+  22 a `RecordType` or `EnumType` with `decl` and `isTagOwned`; `ClangAstParser` accepts both.
+- **Template instantiation markers** — clang 22 marks the implicit and explicit instantiations it lists (member function
+  template instantiations inside a `FunctionTemplateDecl`, variable template instantiations at namespace scope) with
+  `TemplateInstantiationPattern`; clang 18 and Apple clang do not. `ClangAstParser` therefore relies on facts that hold
+  in every version: the templated member is the first member child of its `FunctionTemplateDecl`, and the `loc` of a
+  variable template instantiation is the primary template's name, which no template argument list follows.
 - **Template parameter nodes** — `ClassTemplateDecl` nodes wrap `CXXRecordDecl` children and
   carry `TemplateTypeParmDecl` and `NonTypeTemplateParmDecl` children that describe template
   parameters.

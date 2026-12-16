@@ -397,7 +397,7 @@ sections:
           - id: ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
             title: >-
               CppGenerator shall document the explicit and partial specializations of a namespace-scope
-              class template written in the documented API surface, each on its own page named with its
+              class template, and of a member class template in a class, written in the documented API surface, each on its own page named with its
               template arguments as written and listed right after the primary template, and shall not
               document implicit or explicit instantiations.
             justification: |
@@ -409,6 +409,7 @@ sections:
               - ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations
             tests:
               - CppGenerator_Generate_ClassTemplateSpecializations_DocumentedAlongsidePrimary
+              - CppGenerator_Generate_MemberClassTemplateSpecializations_DocumentedAsNestedClasses
           - id: ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
             title: >-
               CppGenerator shall document the base-class methods (including member function templates) and
@@ -489,6 +490,32 @@ sections:
             tests:
               - CppGenerator_Generate_MemberFunctionTemplates_DocumentedOnTypePage
               - CppGenerator_SingleFile_MemberFunctionTemplate_ShowsTemplateParameters
+          - id: ApiMarkCpp-CppGenerator-DocumentTypedefNamedRecords
+            title: >-
+              CppGenerator shall document an unnamed struct, union, or enum declared by a typedef (typedef
+              struct { ... } point;), at namespace scope or in a class, as a class or enum named after the
+              typedef with its fields or values, in both output formats.
+            justification: |
+              C-style headers declare most of their records this way. Only an alias to an unnamed struct
+              was documented, so readers could not see the fields of these records.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords
+            tests:
+              - CppGenerator_Generate_TypedefNamedRecords_DocumentedAsClasses
+          - id: ApiMarkCpp-CppGenerator-DocumentVariableTemplateSpecializations
+            title: >-
+              CppGenerator shall document the explicit and partial specializations of a namespace-scope
+              variable template, each on its own page named with its template arguments as written, with
+              its template header and value, listed right after the primary template, and shall not
+              document instantiations, in both output formats.
+            justification: |
+              A specialization such as size_v<int> = 4 gives a template a different value for some
+              arguments, which readers need next to the primary template. Instantiations add nothing.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations
+            tests:
+              - CppGenerator_Generate_VariableTemplateSpecializations_DocumentedAfterPrimary
+              - CppGenerator_SingleFile_VariableTemplateSpecialization_AppearsInOutput
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test

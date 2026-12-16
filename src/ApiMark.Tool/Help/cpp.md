@@ -165,9 +165,10 @@ the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
 ## What is documented
 
 Namespaces (with `extern "C"` blocks); defined classes, structs, and
-unions; class templates and their explicit and partial specializations;
-enums; `using` and `typedef` aliases and alias templates; concepts
-(C++20); and functions, variables, and their templates. In a class:
+unions (also unnamed ones named by `typedef`); class templates and their
+explicit and partial specializations, also in a class; enums; `using` and
+`typedef` aliases and alias templates; concepts (C++20); and functions,
+variables, and their templates and specializations. In a class:
 constructors, methods, operators, and their templates, fields (anonymous
 union members too), static data members, public nested types and
 aliases, and base members named by `using Base::f;`. Union members are
@@ -184,9 +185,8 @@ framework's include folder with `-isystem` ([[#test-framework]]).
 
 ## What is not documented
 
-Specializations in a class or of variable templates, fields of
-`typedef struct {...} T;`, `using` of types, inheriting constructors,
-dependent `using Base<T>::f;`, macros, destructors, and friends are
+`using` declarations of types, inheriting constructors, dependent
+`using Base<T>::f;`, macros, destructors, and friends are
 skipped silently, even if documented, as are reserved names (`__name`,
 `_Name`) and the special members a macro generates.
 

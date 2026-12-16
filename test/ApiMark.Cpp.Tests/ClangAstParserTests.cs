@@ -2635,4 +2635,119 @@ public partial class ClangAstParserTests
         Assert.Equal("T", Assert.Single(asMethod.TemplateParams).Name);
         Assert.Equal("Converts the value, exposed from the base class.", asMethod.Doc?.Summary);
     }
+
+    /// <summary>
+    ///     Validates that unnamed records and an unnamed enum named by a namespace-scope <c>typedef</c> are
+    ///     returned as the class or enum of the typedef's name with their fields, values, and docs, that the
+    ///     typedef is not returned as an alias as well, and that a second typedef declarator naming a
+    ///     pointer stays an alias.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TypedefNamedRecords_ReturnedAsNamedClassesAndEnum()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("TypedefRecordFixtures.h");
+
+        // Assert: the records and the enum take the typedef names
+        var point = Assert.Single(fixturesNs.Classes, c => c.Name == "point_t");
+        Assert.Equal(["x", "y"], point.Fields.Select(f => f.Name));
+        Assert.Equal("The horizontal coordinate.", point.Fields[0].Doc?.Summary);
+        Assert.Equal("A point in the plane.", point.Doc?.Summary);
+        Assert.Equal(["i", "f"], fixturesNs.Classes.Single(c => c.Name == "number_t").Fields.Select(f => f.Name));
+        var mode = Assert.Single(fixturesNs.Enums, e => e.Name == "power_mode_t");
+        Assert.Equal(["power_on", "power_off"], mode.Values.Select(v => v.Name));
+        Assert.Contains(fixturesNs.Classes, c => c.Name == "multi_t");
+
+        // Assert: the naming typedefs are not aliases, the pointer typedef is
+        Assert.DoesNotContain(fixturesNs.TypeAliases, a => a.Name is "point_t" or "number_t" or "power_mode_t" or "multi_t");
+        Assert.Equal("struct multi_t *", Assert.Single(fixturesNs.TypeAliases, a => a.Name == "multi_ptr_t").UnderlyingTypeName);
+    }
+
+    /// <summary>
+    ///     Validates that an unnamed record and an unnamed enum named by a public class-scope <c>typedef</c>
+    ///     are returned as a nested class and a nested enum named after the typedef.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ClassScopeTypedefNamedRecord_ReturnedAsNestedClass()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var host = ParseFixtureHeader("TypedefRecordFixtures.h").Classes.Single(c => c.Name == "TypedefRecordHost");
+
+        // Assert
+        var cell = Assert.Single(host.NestedClasses, c => c.Name == "cell_t");
+        Assert.Equal("a", Assert.Single(cell.Fields).Name);
+        Assert.Equal("A cell of the host.", cell.Doc?.Summary);
+        Assert.Equal("cell_empty", Assert.Single(Assert.Single(host.Enums, e => e.Name == "cell_kind_t").Values).Name);
+        Assert.Empty(host.TypeAliases);
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial specializations of a member class template are returned as
+    ///     nested specializations named with their template arguments as written, next to the primary.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MemberClassTemplateSpecializations_ReturnedAsNestedSpecializations()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var host = ParseFixtureHeader("MemberSpecializationFixtures.h").Classes.Single(c => c.Name == "SpecializationHost");
+
+        // Assert
+        Assert.False(Assert.Single(host.NestedClasses, c => c.Name == "inner").IsSpecialization);
+        var explicitSpecialization = Assert.Single(host.NestedClasses, c => c.Name == "inner<int>");
+        Assert.True(explicitSpecialization.IsSpecialization);
+        Assert.Empty(explicitSpecialization.TemplateParams);
+        Assert.Equal("number", Assert.Single(explicitSpecialization.Fields).Name);
+        Assert.Equal("Describes int.", explicitSpecialization.Doc?.Summary);
+        var partial = Assert.Single(host.NestedClasses, c => c.Name == "inner<T*>");
+        Assert.True(partial.IsSpecialization);
+        Assert.Equal("T", Assert.Single(partial.TemplateParams).Name);
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial variable template specializations are returned as variables
+    ///     marked as specializations, named with their template arguments as written, with their values and
+    ///     docs, and that explicit and implicit instantiations are not returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_VariableTemplateSpecializations_ReturnsExplicitAndPartialOnly()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var variables = ParseFixtureHeader("MemberSpecializationFixtures.h").Variables;
+
+        // Assert
+        Assert.False(Assert.Single(variables, v => v.Name == "spec_size_v").IsSpecialization);
+        var explicitSpecialization = Assert.Single(variables, v => v.Name == "spec_size_v<int>");
+        Assert.True(explicitSpecialization.IsSpecialization);
+        Assert.Empty(explicitSpecialization.TemplateParams);
+        Assert.Equal("4", explicitSpecialization.Value);
+        Assert.Equal("The size class of int.", explicitSpecialization.Doc?.Summary);
+        var partial = Assert.Single(variables, v => v.Name == "spec_size_v<T*>");
+        Assert.Equal("T", Assert.Single(partial.TemplateParams).Name);
+        Assert.Equal("8", partial.Value);
+        Assert.Equal(3, variables.Count(v => v.Name.StartsWith("spec_size_v", StringComparison.Ordinal)));
+    }
 }

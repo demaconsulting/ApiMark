@@ -38,6 +38,8 @@ sections:
           - ApiMarkCpp-CppGenerator-OmitCallingConventions
           - ApiMarkCpp-CppGenerator-DocumentEachEntityOnce
           - ApiMarkCpp-CppGenerator-DocumentMemberFunctionTemplates
+          - ApiMarkCpp-CppGenerator-DocumentTypedefNamedRecords
+          - ApiMarkCpp-CppGenerator-DocumentVariableTemplateSpecializations
           - ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
           - ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
           - ApiMarkCpp-CppGenerator-RenderTemplateParametersAsDeclared

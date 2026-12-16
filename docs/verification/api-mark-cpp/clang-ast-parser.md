@@ -112,6 +112,12 @@ which print the same type spellings for them; on targets that do not support a c
   returned once each with their template parameters as written, their access, the templated signature, and their
   `@tparam` docs, and the instantiations clang adds after them are not returned; a using-declaration naming a base
   member template adds it to the derived class with the using-declaration's access and comment.
+- An unnamed struct, union, or enum named by a typedef, at namespace scope or public in a class, is returned as a class
+  or enum named after the typedef with its fields or values and docs, and the typedef is not also returned as an alias;
+  a pointer typedef declared with it stays an alias.
+- Explicit and partial specializations of a member class template are returned as nested specializations, and explicit
+  and partial variable template specializations as variables marked as specializations with their values; explicit and
+  implicit instantiations of a variable template, which clang 18 does not mark, are not returned.
 
 ### Test Scenarios
 
@@ -505,6 +511,27 @@ fails if an instantiation (which clang 18 does not mark) is returned. Tested by
 **Using-declaration of a member template**: Verifies that `TemplateMemberDerived`, a private `TemplateMemberWidget`
 subclass, has a public `as` with the template parameter `T` and the using-declaration's summary. Tested by
 `ClangAstParser_Parse_UsingDeclaration_MemberFunctionTemplate_AddedToDerived`.
+
+**Typedef-named records**: Verifies that `TypedefRecordFixtures.h` yields the classes `point_t` (fields `x` and `y`
+with their docs and the summary `A point in the plane.`), `number_t` (fields `i` and `f`), and `multi_t`, the enum
+`power_mode_t` with the values `power_on` and `power_off`, no alias named after any of them, and the alias
+`multi_ptr_t` with the underlying type `struct multi_t *`. Tested by
+`ClangAstParser_Parse_TypedefNamedRecords_ReturnedAsNamedClassesAndEnum`.
+
+**Class-scope typedef-named records**: Verifies that `TypedefRecordHost` has the nested class `cell_t` with the field
+`a` and its summary, the nested enum `cell_kind_t` with the value `cell_empty`, and no type alias. Tested by
+`ClangAstParser_Parse_ClassScopeTypedefNamedRecord_ReturnedAsNestedClass`.
+
+**Member class template specializations**: Verifies that `SpecializationHost` has the nested primary `inner`, the
+explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial
+specialization `inner<T*>` (parameter `T`). Tested by
+`ClangAstParser_Parse_MemberClassTemplateSpecializations_ReturnedAsNestedSpecializations`.
+
+**Variable template specializations**: Verifies that `MemberSpecializationFixtures.h` yields the primary `spec_size_v`,
+the explicit specialization `spec_size_v<int>` (value `4`, no parameters, its summary), and the partial specialization
+`spec_size_v<T*>` (value `8`, parameter `T`), and no other `spec_size_v` entry, although the fixture also has the
+explicit instantiation `spec_size_v<long>` and the implicit instantiation `spec_size_v<char>`. Tested by
+`ClangAstParser_Parse_VariableTemplateSpecializations_ReturnsExplicitAndPartialOnly`.
 
 ### ClangDiscovery
 

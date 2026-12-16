@@ -87,11 +87,11 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Parameters*: `IMarkdownWriterFactory factory`, `string nsKey`, `CppEmitter.NamespaceDeclarations nsDecls`,
     `CppTypeLinkResolver cppResolver`.
   - *Preconditions*: `factory`, `nsKey`, and `nsDecls` must not be null.
-  - *Algorithm*: creates a writer at `("", nsKey)`, emits an H1 namespace heading, then
-    emits Types, Enums, Type Aliases, Concepts, Functions, Operators, and Variables sub-tables in that order (the
-    Variables table has Variable, Type, and Description columns) —
-    each sub-table is omitted when the corresponding collection is empty. Rows are sorted by name (ordinal), except that
-    the Types table uses `CppEmitter.OrderClasses`, so each class template specialization sits right after its primary
+  - *Algorithm*: creates a writer at `("", nsKey)`, emits an H1 namespace heading, then emits Types, Enums, Type
+    Aliases, Concepts, Functions, Operators, and Variables sub-tables in that order (the Variables table has Variable,
+    Type, and Description columns) — each sub-table is omitted when the corresponding collection is empty. Rows are
+    sorted by name (ordinal), except that the Types table uses `CppEmitter.OrderClasses` and the Variables table
+    `CppEmitter.OrderVariables`, so each class or variable template specialization sits right after its primary
     template. Accumulates external type references for the trailing External Types section.
 
 - **WriteTypePage**: `private void WriteTypePage(CppTypePageWriteContext ctx)` — writes a
@@ -178,7 +178,8 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Parameters*: writer, ctx, operator methods list, pre-built row lists for constructors,
     methods, and fields, and accumulated external types.
   - *Algorithm*: emits Constructors, Methods, Fields, Operators, Nested Classes, and Type Aliases
-    sub-tables in canonical order, each only when the corresponding collection is non-empty.
+    sub-tables in canonical order, each only when the corresponding collection is non-empty. The Nested Classes rows are
+    ordered by `CppEmitter.OrderClasses`, so a specialization of a member class template follows its primary.
     Calls `WriteClassOperatorsPage` when operator methods are present. Appends the External Types
     section at the end.
 

@@ -437,4 +437,23 @@ public class DocumentationCoverageCheckerTests
         // Assert
         Assert.Empty(result.UndocumentedItems);
     }
+
+    /// <summary>
+    ///     Validates that an undocumented unnamed record named by <c>typedef</c> is reported as a <c>Class</c> under the
+    ///     typedef name, and its undocumented field as a <c>Field</c>.
+    /// </summary>
+    [Fact]
+    public void Check_UndocumentedTypedefNamedRecord_ReportsClassAndFieldKinds()
+    {
+        // Arrange — UndocumentedKindsFixture.h declares an undocumented typedef struct { int x; }
+        var generator = new CppGenerator(BuildOptions("UndocumentedKindsFixture.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Class", DisplayName: "fixtures::undocumented_record_t" });
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Field", DisplayName: "fixtures::undocumented_record_t::x" });
+    }
 }

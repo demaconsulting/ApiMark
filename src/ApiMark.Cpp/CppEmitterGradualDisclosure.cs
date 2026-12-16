@@ -526,8 +526,7 @@ internal sealed class CppEmitterGradualDisclosure
         {
             writer.WriteHeading(2, "Nested Classes");
             var nestedHeaders = new[] { "Type", CppEmitter.DescriptionColumnHeader };
-            var nestedRows = ctx.Class.NestedClasses
-                .OrderBy(n => n.Name, StringComparer.Ordinal)
+            var nestedRows = CppEmitter.OrderClasses(ctx.Class.NestedClasses)
                 .Select(nested =>
                 {
                     var summary = CppEmitter.GetSummary(nested.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
@@ -1386,13 +1385,13 @@ internal sealed class CppEmitterGradualDisclosure
                 new[] { new[] { $"[operators]({_names.Link(nsDir, CppNames.OperatorsKey(nsRegistryKey))})", "Operator overloads" } });
         }
 
-        // Variable table — one row per owned namespace-scope variable, sorted alphabetically
+        // Variable table — one row per owned namespace-scope variable, sorted alphabetically with each
+        // variable template specialization right after its primary template
         if (nsDecls.Variables.Count > 0)
         {
             writer.WriteHeading(2, "Variables");
             var variableHeaders = new[] { "Variable", "Type", CppEmitter.DescriptionColumnHeader };
-            var variableRows = nsDecls.Variables
-                .OrderBy(v => v.Name, StringComparer.Ordinal)
+            var variableRows = CppEmitter.OrderVariables(nsDecls.Variables)
                 .Select(variable =>
                 {
                     var summary = CppEmitter.GetSummary(variable.Doc) ?? CppEmitter.NoDescriptionPlaceholder;

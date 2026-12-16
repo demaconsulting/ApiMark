@@ -32,6 +32,7 @@ Tests run with the standard xUnit.net test runner.
   it otherwise.
 - A field signature line puts the field name inside a function-pointer declarator and before array bounds.
 - A member function template's page shows its template header before the signature and a Template Parameters table.
+- A type page's Nested Classes table lists each specialization of a member class template right after its primary.
 - **Test Scenarios additions (see below)**: legal-name emission is verified without clang.
 
 ### Test Scenarios
@@ -168,3 +169,7 @@ and `CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable`.
 signature `// testlib::Holder::as`, `template <typename T>`, `T as()` and a `Template Parameters` heading whose table
 lists `T` with `The target type.`. Tested by
 `CppEmitterGradualDisclosure_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters`.
+
+**Nested specializations follow their primary**: Verifies, with a synthetic model declaring the nested classes
+`inner<int>` (a specialization), `inner2`, and `inner`, that the `Host` page's Nested Classes table lists `inner`,
+`inner<int>`, then `inner2`. Tested by `CppEmitterGradualDisclosure_Emit_NestedSpecializations_FollowTheirPrimary`.

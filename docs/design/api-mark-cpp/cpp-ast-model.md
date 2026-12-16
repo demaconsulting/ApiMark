@@ -45,6 +45,9 @@ The members of the larger model types are:
   property) for an explicit or partial class template specialization, whose `Name` then holds the template
   arguments as written (`traits<int>`, `traits<T *>`).
 - `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template.
+- `CppVariable`: also `IsSpecialization` (init property, default `false`) for an explicit or partial variable template
+  specialization, whose `Name` holds its template arguments as written (`size_v<int>`); an init property rather than a
+  constructor parameter, so existing callers of the public record keep compiling.
 - `CppVariable`: name, type, template params, constexpr/inline flags, storage class, optional literal value,
   deprecated flag, location, doc.
 - `CppClass`: name, base types, template params, members, fields, nested classes, type aliases, deprecated/final flags,

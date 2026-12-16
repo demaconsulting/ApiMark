@@ -237,6 +237,41 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> writes <c>template &lt;&gt;</c> before an
+    ///     explicit variable template specialization and the own parameters before a partial one.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_Specialization_WritesEmptyTemplateHeader()
+    {
+        // Arrange
+        var explicitSpecialization = new CppVariable("size_v<int>", "const int", [], true, false, null, "4", false, null, null) { IsSpecialization = true };
+        var partial = new CppVariable("size_v<T*>", "const int", [new CppTemplateParam("T")], true, false, null, "8", false, null, null) { IsSpecialization = true };
+
+        // Act / Assert
+        Assert.Equal("template <>\nconstexpr int size_v<int> = 4;", CppEmitter.BuildVariableDeclaration(explicitSpecialization));
+        Assert.Equal("template <typename T>\nconstexpr int size_v<T*> = 8;", CppEmitter.BuildVariableDeclaration(partial));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.OrderVariables"/> places each variable template specialization
+    ///     right after its primary template, ahead of a variable whose raw name sorts between them.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_OrderVariables_Specializations_FollowTheirPrimary()
+    {
+        // Arrange
+        static CppVariable Variable(string name, bool isSpecialization = false) =>
+            new(name, "int", [], false, false, null, null, false, null, null) { IsSpecialization = isSpecialization };
+        CppVariable[] variables = [Variable("size_v<int>", true), Variable("size_v2"), Variable("size_v<T*>", true), Variable("size_v"), Variable("alpha")];
+
+        // Act
+        var ordered = CppEmitter.OrderVariables(variables).Select(v => v.Name);
+
+        // Assert
+        Assert.Equal(["alpha", "size_v", "size_v<T*>", "size_v<int>", "size_v2"], ordered);
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.OrderClasses"/> places each specialization right after its
     ///     primary template, ahead of a class whose raw name sorts between them.
     /// </summary>

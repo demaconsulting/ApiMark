@@ -157,8 +157,12 @@ supplies non-null values).
   the first parenthesized pointer, reference, or member-pointer group (`void (*callback)(int)`,
   `int (&arr)[4]`, `void (*(*fp)(int))(double)`), otherwise before top-level array bounds
   (`int arr[4]`), otherwise after the type.
-- **OrderClasses** — orders classes by name (ordinal), with each class template specialization
-  right after its primary template (the name up to the first `<`), so `traits<int>` precedes `traits2`.
+- **OrderClasses / OrderVariables** — order classes, or namespace-scope variables, by name (ordinal), with each class or
+  variable template specialization right after its primary template (the name up to the first `<`), so `traits<int>`
+  precedes `traits2`; both use the private generic `OrderByPrimaryTemplate`. `OrderClasses` also orders nested classes,
+  so a specialization of a member class template follows its primary.
+- **BuildVariableDeclaration** writes `template <>` before an explicit variable template specialization and its own
+  parameters before a partial one (`CppVariable.IsSpecialization`).
 - **SimplifyTypeName** — replaces verbose clang STL spellings with user-facing
   equivalents such as `std::string`.
 

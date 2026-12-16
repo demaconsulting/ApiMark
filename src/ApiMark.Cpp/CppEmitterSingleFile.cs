@@ -144,8 +144,9 @@ internal sealed class CppEmitterSingleFile
                 WriteSingleFileConceptSection(writer, depth, nsDisplay, concept);
             }
 
-            // Emit each namespace-scope variable as an H{depth+2} section
-            foreach (var variable in nsDecls.Variables.OrderBy(v => v.Name, StringComparer.Ordinal))
+            // Emit each namespace-scope variable as an H{depth+2} section, each variable template
+            // specialization right after its primary template
+            foreach (var variable in CppEmitter.OrderVariables(nsDecls.Variables))
             {
                 WriteSingleFileVariableSection(writer, depth, nsDisplay, variable);
             }
@@ -184,8 +185,9 @@ internal sealed class CppEmitterSingleFile
         WriteSingleFileClassTypeAliases(writer, depth, nsDisplay, cls);
         WriteSingleFileClassEnums(writer, depth, cls);
 
-        // Emit nested classes as peer H{depth+2} sections with a parent-context note
-        foreach (var nested in cls.NestedClasses.OrderBy(n => n.Name, StringComparer.Ordinal))
+        // Emit nested classes as peer H{depth+2} sections with a parent-context note, each
+        // specialization of a member class template right after its primary template
+        foreach (var nested in CppEmitter.OrderClasses(cls.NestedClasses))
         {
             WriteSingleFileClassSection(writer, depth, nsDisplay, nested, cls.Name);
         }

@@ -164,7 +164,9 @@ constructs.
   header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as
   `std::size_t N`, template template parameters, packs, and defaults) and a *Template Parameters* table with
   each named parameter's `@tparam` description
-- **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier;
+- **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier; an unnamed struct,
+  union, or enum declared by a `typedef` (`typedef struct { ... } point_t;`, also in a class) is documented as the class
+  or enum `point_t` with its fields or values, and the `typedef` is not listed as an alias as well;
   union members follow the same visibility rules as struct members (public by default). Public nested
   classes, enums, `using` aliases, and `typedef`s are documented with the class (nested enums get a page in
   the class folder); the members of an anonymous union or struct are documented as fields of the enclosing
@@ -185,15 +187,16 @@ constructs.
   expression (as written in the header), and doc comment; parse with `--cpp-standard c++20`
 - **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations
 - **Class template specializations** — explicit (`template <> struct traits<int>`) and partial
-  (`template <typename T> struct traits<T*>`) specializations at namespace scope, each on its own page
-  next to the primary template; implicit and explicit instantiations (`template struct traits<long>;`) are
-  not documented, and neither is a specialization written with a qualified name outside its namespace
-  (`template <> struct std::hash<W>`)
+  (`template <typename T> struct traits<T*>`) specializations at namespace scope, and those of a member class template
+  in a class (documented as nested classes), each on its own page next to the primary template; implicit and explicit
+  instantiations (`template struct traits<long>;`) are not documented, and neither is a specialization written with a
+  qualified name outside its namespace (`template <> struct std::hash<W>`)
 - **Using-declarations** — `using Base::member;` in a class documents the named base methods and fields as
   members of the class, with the access of the using-declaration and its doc comment (else the member's own)
-- **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`,
-  `inline`, and `constexpr` qualifiers, template parameters, and doc comment; the out-of-line definition
-  of a static data member is documented only as the field of its class
+- **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`, `inline`, and
+  `constexpr` qualifiers, template parameters, and doc comment; the out-of-line definition of a static data member is
+  documented only as the field of its class. Explicit (`template <> constexpr int size_v<int> = 4;`) and partial
+  variable template specializations get their own pages next to the primary template; instantiations are not documented
 
 Constructs are filtered by the `--api-headers` patterns — only declarations from
 matched headers appear in the output. `static constexpr` fields and `constexpr` variables
@@ -209,9 +212,6 @@ because a shortened literal would not be valid C++; a field shows its literal at
 
 These declarations are skipped without a warning, even when they have doc comments:
 
-- Class template specializations declared inside a class, and variable template specializations
-- The fields of the unnamed struct in a C-style `typedef struct { ... } name_t;` (the typedef itself is
-  documented)
 - Using-declarations that name types, inheriting constructors (`using Base::Base;`), and dependent
   using-declarations (`using Base<T>::f;`)
 - Macro definitions, destructors, and friend declarations

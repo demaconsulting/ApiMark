@@ -103,6 +103,7 @@ sections:
               - CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition
               - CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator
               - CppEmitter_BuildFunctionDeclaration_MemberTemplate_WritesHeaderLine
+              - CppEmitter_BuildVariableDeclaration_Specialization_WritesEmptyTemplateHeader
               - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
               - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
               - CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader
@@ -119,13 +120,14 @@ sections:
               - CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable
           - id: ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
             title: >-
-              CppEmitter shall order classes by name with each class template specialization placed
-              immediately after its primary template.
+              CppEmitter shall order classes, and namespace-scope variables, by name with each class or
+              variable template specialization placed immediately after its primary template.
             justification: |
               Ordering by the raw name separates a specialization from its primary (traits2 sorts
               before traits<int>), so readers would not find the specializations of a template together.
             tests:
               - CppEmitter_OrderClasses_Specializations_FollowTheirPrimary
+              - CppEmitter_OrderVariables_Specializations_FollowTheirPrimary
           - id: ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             title: >-
               CppEmitter shall emit an External Types section listing referenced

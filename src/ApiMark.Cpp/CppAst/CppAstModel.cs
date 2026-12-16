@@ -346,7 +346,16 @@ public record CppVariable(
     string? Value,
     bool IsDeprecated,
     CppSourceLocation? Location,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>
+    ///     Gets a value indicating whether the variable is an explicit or partial specialization of a
+    ///     variable template. Its <see cref="Name"/> then holds the template name followed by the template
+    ///     arguments as written, with whitespace runs collapsed (for example <c>size_v&lt;int&gt;</c>), and
+    ///     <see cref="TemplateParams"/> holds a partial specialization's own parameters.
+    /// </summary>
+    public bool IsSpecialization { get; init; }
+}
 
 /// <summary>
 ///     Groups all owned declarations contributed by a single C++ namespace (or the global namespace).

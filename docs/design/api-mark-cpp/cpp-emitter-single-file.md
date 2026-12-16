@@ -59,7 +59,8 @@ single `api.md` file.
   `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`,
   `WriteSingleFileTypeAliasSection`, `WriteSingleFileConceptSection` (concepts
   sorted by name, after the type aliases), and `WriteSingleFileVariableSection`
-  (variables sorted by name, after the concepts).
+  (variables in `CppEmitter.OrderVariables` order, so a variable template specialization follows its primary, after the
+  concepts).
 
 **WriteSingleFileClassSection** (private): Emits an H{depth+2} section for a
 class.
@@ -70,7 +71,8 @@ class.
   member via `WriteSingleFileMemberSection`, H{depth+3} sub-entries for each
   class-scoped type alias (with the Template Parameters table of an alias template) and (through
   `WriteSingleFileClassEnums`, with summary and values table)
-  each public nested enum, and peer H{depth+2} sections for nested classes.
+  each public nested enum, and peer H{depth+2} sections for nested classes (in `CppEmitter.OrderClasses` order, so a
+  specialization of a member class template follows its primary).
 
 **WriteSingleFileFreeFunctionSection** (private static): Emits an H{depth+2}
 section for a free function, including parameter types in the heading,

@@ -58,6 +58,7 @@ enforcement.
   `InvalidOperationException` when no tier is configured by either source.
 - An undocumented member function template is reported as a `Function`; a documented template whose template
   parameter has no `@tparam` text is not reported.
+- An undocumented unnamed record named by `typedef` is reported as a `Class` under the typedef name, with its fields.
 
 ### Test Scenarios
 
@@ -185,3 +186,8 @@ its value as `EnumValue: fixtures::UndocumentedKindsClass::UndocumentedNestedEnu
 **Missing `@tparam` is not reported**: Verifies that `MemberTemplateFixtures.h`, whose `make` documents `T` but not
 `N` with `@tparam`, reports no undocumented item at the `All` tier, because `@tparam` completeness is not checked,
 the same as `@param`. Tested by `Check_TemplateWithoutTparamDescription_ReportsNoViolation`.
+
+**Undocumented typedef-named record is reported as a Class**: Verifies that the undocumented
+`typedef struct { int x; } undocumented_record_t;` of `UndocumentedKindsFixture.h` is reported as
+`Class: fixtures::undocumented_record_t` and its field as `Field: fixtures::undocumented_record_t::x`. Tested by
+`Check_UndocumentedTypedefNamedRecord_ReportsClassAndFieldKinds`.

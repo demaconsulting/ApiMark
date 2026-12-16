@@ -487,18 +487,41 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <param name="classes">The classes to order.</param>
     /// <returns>The classes in display order.</returns>
     internal static IEnumerable<CppClass> OrderClasses(IEnumerable<CppClass> classes) =>
-        classes
-            .OrderBy(GetPrimaryTemplateName, StringComparer.Ordinal)
-            .ThenBy(c => c.IsSpecialization)
-            .ThenBy(c => c.Name, StringComparer.Ordinal);
+        OrderByPrimaryTemplate(classes, c => c.Name, c => c.IsSpecialization);
 
-    /// <summary>Returns the primary template name of a class: its name, without the template arguments of a specialization.</summary>
-    /// <param name="cls">The class.</param>
+    /// <summary>
+    ///     Orders namespace-scope variables by name (ordinal) with each variable template specialization
+    ///     placed right after its primary template, specializations of one template in ordinal order.
+    /// </summary>
+    /// <remarks>Applies the rule of <see cref="OrderClasses"/> to variables, so <c>size_v&lt;int&gt;</c> follows <c>size_v</c>.</remarks>
+    /// <param name="variables">The variables to order.</param>
+    /// <returns>The variables in display order.</returns>
+    internal static IEnumerable<CppVariable> OrderVariables(IEnumerable<CppVariable> variables) =>
+        OrderByPrimaryTemplate(variables, v => v.Name, v => v.IsSpecialization);
+
+    /// <summary>
+    ///     Orders declarations by the name of their primary template, then primaries before
+    ///     specializations, then by name (all ordinal).
+    /// </summary>
+    /// <typeparam name="T">The declaration record type.</typeparam>
+    /// <param name="items">The declarations to order.</param>
+    /// <param name="name">Selects a declaration's name (a specialization's holds its template arguments).</param>
+    /// <param name="isSpecialization">Selects whether a declaration is a specialization.</param>
+    /// <returns>The declarations in display order.</returns>
+    private static IEnumerable<T> OrderByPrimaryTemplate<T>(IEnumerable<T> items, Func<T, string> name, Func<T, bool> isSpecialization) =>
+        items
+            .OrderBy(item => GetPrimaryTemplateName(name(item), isSpecialization(item)), StringComparer.Ordinal)
+            .ThenBy(isSpecialization)
+            .ThenBy(name, StringComparer.Ordinal);
+
+    /// <summary>Returns the primary template name of a declaration: its name, without the template arguments of a specialization.</summary>
+    /// <param name="name">The declaration name.</param>
+    /// <param name="isSpecialization">Whether the declaration is a specialization.</param>
     /// <returns>The name of the primary template, such as <c>traits</c> for <c>traits&lt;int&gt;</c>.</returns>
-    private static string GetPrimaryTemplateName(CppClass cls)
+    private static string GetPrimaryTemplateName(string name, bool isSpecialization)
     {
-        var lt = cls.IsSpecialization ? cls.Name.IndexOf('<', StringComparison.Ordinal) : -1;
-        return lt >= 0 ? cls.Name[..lt] : cls.Name;
+        var lt = isSpecialization ? name.IndexOf('<', StringComparison.Ordinal) : -1;
+        return lt >= 0 ? name[..lt] : name;
     }
 
     /// <summary>
@@ -580,14 +603,15 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     The qualifiers are written in the order <c>extern</c>/<c>static</c>, <c>inline</c>,
     ///     <c>constexpr</c>. clang reports the type of a <c>constexpr</c> variable with the implied
     ///     top-level <c>const</c>, which is dropped so the declaration reads as written
-    ///     (<c>inline constexpr int max_widgets = 16;</c>).
+    ///     (<c>inline constexpr int max_widgets = 16;</c>). An explicit variable template specialization
+    ///     shows <c>template &lt;&gt;</c> and a partial one its own parameters.
     /// </remarks>
     /// <param name="variable">The variable to produce a declaration for.</param>
     /// <returns>A declaration such as <c>inline constexpr int MaxWidgets = 16;</c>.</returns>
     internal static string BuildVariableDeclaration(CppVariable variable)
     {
         var sb = new System.Text.StringBuilder();
-        var templateHeader = BuildTemplateHeader(variable.TemplateParams, isSpecialization: false);
+        var templateHeader = BuildTemplateHeader(variable.TemplateParams, variable.IsSpecialization);
         if (templateHeader.Length > 0)
         {
             sb.Append(templateHeader).Append('\n');

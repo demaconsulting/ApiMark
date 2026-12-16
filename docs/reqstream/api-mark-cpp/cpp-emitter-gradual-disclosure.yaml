@@ -65,12 +65,14 @@ sections:
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-OrderSpecializationsInTypesTable
             title: >-
               CppEmitterGradualDisclosure shall list each class template specialization in the namespace
-              Types table immediately after its primary template.
+              Types table, and in the Nested Classes table of a type page, and each variable template
+              specialization in the namespace Variables table, immediately after its primary template.
             justification: |
               A specialization is a variant of its primary template, so readers expect to find it beside
               the primary rather than wherever its raw name sorts.
             tests:
               - CppEmitterGradualDisclosure_Emit_Specializations_FollowTheirPrimaryInTypesTable
+              - CppEmitterGradualDisclosure_Emit_NestedSpecializations_FollowTheirPrimary
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitTypePage
             title: CppEmitterGradualDisclosure shall produce a type page for each documented class.
             justification: |

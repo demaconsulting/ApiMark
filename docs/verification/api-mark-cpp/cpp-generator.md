@@ -86,6 +86,10 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
 - Member function templates and constructor templates are listed on the type page and get pages (and single-file
   sections) with their template header and Template Parameters table; a base member template named by a
   using-declaration is documented on the derived type.
+- Unnamed records and enums named by `typedef` get class and enum pages (with field pages) under the typedef name, also
+  in a class; specializations of a member class template get nested class pages after their primary; explicit and
+  partial variable template specializations get pages with their template header and value after their primary, in
+  both formats, and instantiations get none.
 
 ### Test Scenarios
 
@@ -419,3 +423,22 @@ before `static T make(T seed)` with a `Template Parameter` table listing `T` wit
 placeholder. Regression test for member function templates being skipped. Tested by
 `CppGenerator_Generate_MemberFunctionTemplates_DocumentedOnTypePage` and
 `CppGenerator_SingleFile_MemberFunctionTemplate_ShowsTemplateParameters`.
+
+**Typedef-named records documented**: Verifies that the `point_t` page has a Fields section and the `point_t/x` page
+ends with `int x;`, that `number_t/f` and `TypedefRecordHost/cell_t/a` are written, that the `power_mode_t` page lists
+`power_on`, and that the `multi_ptr_t` alias page ends with `using multi_ptr_t = struct multi_t *`. Regression test for
+the fields of `typedef struct { ... } name;` being skipped. Tested by
+`CppGenerator_Generate_TypedefNamedRecords_DocumentedAsClasses`.
+
+**Member class template specializations documented**: Verifies that `SpecializationHost/inner{int}` shows `template <>`
+and has the field page `number`, that `SpecializationHost/inner{T_}` shows `template <typename T>`, and that the
+`SpecializationHost` Nested Classes table lists `inner`, `inner<T*>`, then `inner<int>`. Tested by
+`CppGenerator_Generate_MemberClassTemplateSpecializations_DocumentedAsNestedClasses`.
+
+**Variable template specializations documented**: Verifies that the `spec_size_v{int}` page ends with `template <>` and
+`constexpr int spec_size_v<int> = 4;`, that `spec_size_v{T_}` ends with `template <typename T>` and
+`constexpr int spec_size_v<T*> = 8;`, that `spec_size_v{long}` and `spec_size_v{char}` are not written, that the
+namespace Variables table lists `spec_size_v`, `spec_size_v<T*>`, then `spec_size_v<int>`, and that single-file output
+shows the `spec_size_v<int>` declaration. Tested by
+`CppGenerator_Generate_VariableTemplateSpecializations_DocumentedAfterPrimary` and
+`CppGenerator_SingleFile_VariableTemplateSpecialization_AppearsInOutput`.

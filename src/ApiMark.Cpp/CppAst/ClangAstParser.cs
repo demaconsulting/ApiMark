@@ -1925,14 +1925,25 @@ internal sealed partial class ClangAstParser
     ///     Iterates an <c>inner</c> array of clang AST nodes, updating the current-file
     ///     tracking state and dispatching each node to the appropriate handler.
     /// </summary>
+    /// <remarks>
+    ///     An unnamed complete record or enum is held for one node: when the next node is the
+    ///     <c>typedef</c> that declares it (<c>typedef struct { ... } point;</c>), the record or enum is
+    ///     documented under the typedef's name instead of the typedef (see <see cref="ParseTypedefNamedTag"/>);
+    ///     any other next node drops it, because an unnamed type without a typedef name cannot be named.
+    /// </remarks>
     /// <param name="inner">The JSON array of child nodes to iterate.</param>
     /// <param name="nsQualName">
     ///     The fully-qualified C++ namespace name of the enclosing scope (empty string for global).
     /// </param>
     private void WalkNodes(JsonElement inner, string nsQualName)
     {
+        JsonElement? pendingUnnamedTag = null;
         foreach (var node in inner.EnumerateArray())
         {
+            // An unnamed record or enum can be named only by the typedef right after it
+            var unnamedTag = pendingUnnamedTag;
+            pendingUnnamedTag = null;
+
             // Refresh the current-file state from the node's location when the file changes.
             // Nodes without a location file field inherit the tracker value from the previous node.
             UpdateCurrentFile(node);
@@ -1953,6 +1964,10 @@ internal sealed partial class ClangAstParser
                     ParseClassSpecialization(node, nsQualName);
                     break;
 
+                case CxxRecordDeclKind when GetName(node) == null && GetBoolProperty(node, CompleteDefinitionProperty):
+                    pendingUnnamedTag = node;
+                    break;
+
                 case CxxRecordDeclKind:
                     // Only process complete definitions (not forward declarations)
                     if (node.TryGetProperty(CompleteDefinitionProperty, out var cd) && cd.GetBoolean())
@@ -1962,10 +1977,19 @@ internal sealed partial class ClangAstParser
 
                     break;
 
+                case "EnumDecl" when GetName(node) == null:
+                    pendingUnnamedTag = node;
+                    break;
+
                 // Kinds that can be redeclared record their first declaration before the ownership check, so
                 // a redeclaration is merged even when an earlier declaration is in another block
                 case "EnumDecl":
                     ParseEnum(node, nsQualName, TrackRedeclaration(node));
+                    break;
+
+                case "TypedefDecl" when unnamedTag is { } tag && TypedefOwnsTag(node, tag):
+                    TrackRedeclaration(node);
+                    ParseTypedefNamedTag(tag, node, nsQualName);
                     break;
 
                 case "TypeAliasDecl":
@@ -1992,6 +2016,11 @@ internal sealed partial class ClangAstParser
 
                 case "VarTemplateDecl":
                     ParseVariableTemplate(node, nsQualName, TrackRedeclaration(node));
+                    break;
+
+                case "VarTemplateSpecializationDecl":
+                case "VarTemplatePartialSpecializationDecl":
+                    ParseVariableSpecialization(node, nsQualName);
                     break;
 
                 case "LinkageSpecDecl":
@@ -2087,13 +2116,34 @@ internal sealed partial class ClangAstParser
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
     private void ParseClassSpecialization(JsonElement node, string nsQualName)
     {
+        if (BuildClassSpecialization(node, nsQualName) is { } cls)
+        {
+            GetNsBuilder(nsQualName).Classes.Add(cls);
+        }
+    }
+
+    /// <summary>
+    ///     Builds the <see cref="CppClass"/> of an explicit or partial class template specialization
+    ///     written at namespace scope or in a class body, named with its template arguments as written.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by <see cref="ParseClassSpecialization"/> and the class-body walk, so a specialization of
+    ///     a member class template (<c>template &lt;&gt; struct inner&lt;int&gt;</c> inside a class) is
+    ///     documented like a namespace-scope one. The same declarations are skipped in both places (see
+    ///     <see cref="ParseClassSpecialization"/>).
+    /// </remarks>
+    /// <param name="node">The <c>ClassTemplateSpecializationDecl</c> or <c>ClassTemplatePartialSpecializationDecl</c> JSON node.</param>
+    /// <param name="scopeQualName">The qualified name of the enclosing namespace or class.</param>
+    /// <returns>The specialization, or <see langword="null"/> when it is not documented.</returns>
+    private CppClass? BuildClassSpecialization(JsonElement node, string scopeQualName)
+    {
         if (!IsOwned(_currentFile) ||
             !GetBoolProperty(node, CompleteDefinitionProperty) ||
             GetBoolProperty(node, IsImplicitProperty) ||
             IsExplicitInstantiation(node) ||
             IsQualifiedDeclaratorName(node))
         {
-            return;
+            return null;
         }
 
         // A partial specialization declares its own template parameters; an explicit one has none
@@ -2101,16 +2151,102 @@ internal sealed partial class ClangAstParser
             ? CollectTemplateParams(inner)
             : [];
         var arguments = ReadTemplateArgumentText(node) ?? BuildTemplateArgumentFallback(node, templateParams);
-        var cls = BuildClass(node, nsQualName, templateParams);
-        if (cls != null)
-        {
-            GetNsBuilder(nsQualName).Classes.Add(cls with { Name = cls.Name + arguments, IsSpecialization = true });
-        }
+        var cls = BuildClass(node, scopeQualName, templateParams);
+        return cls == null ? null : cls with { Name = cls.Name + arguments, IsSpecialization = true };
     }
 
     /// <summary>
-    ///     Returns whether a top-level <c>ClassTemplateSpecializationDecl</c> is an explicit
-    ///     instantiation (<c>template struct X&lt;long&gt;;</c> or <c>extern template ...</c>) rather
+    ///     Returns whether a <c>TypedefDecl</c> declares an unnamed record or enum itself, as in
+    ///     <c>typedef struct { ... } point;</c>, rather than naming another type.
+    /// </summary>
+    /// <remarks>
+    ///     The first type node of the typedef refers to the tag it owns: clang 18 and Apple clang write an
+    ///     <c>ElaboratedType</c> whose <c>ownedTagDecl</c> is the tag; recent clang versions write the
+    ///     <c>RecordType</c> or <c>EnumType</c> directly, whose <c>decl</c> is the tag. A typedef of a
+    ///     pointer to the tag (<c>typedef struct { ... } *handle;</c>) starts with a <c>PointerType</c> and
+    ///     does not own it.
+    /// </remarks>
+    /// <param name="typedefNode">The <c>TypedefDecl</c> JSON node.</param>
+    /// <param name="tag">The unnamed <c>CXXRecordDecl</c> or <c>EnumDecl</c> JSON node declared just before it.</param>
+    /// <returns><see langword="true"/> when the typedef names the tag.</returns>
+    private static bool TypedefOwnsTag(JsonElement typedefNode, JsonElement tag)
+    {
+        if (!tag.TryGetProperty("id", out var tagId) ||
+            tagId.ValueKind != JsonValueKind.String ||
+            !typedefNode.TryGetProperty(InnerProperty, out var inner))
+        {
+            return false;
+        }
+
+        var id = tagId.GetString()!;
+        var type = inner.EnumerateArray().FirstOrDefault(child => GetKind(child).EndsWith("Type", StringComparison.Ordinal));
+        return type.ValueKind == JsonValueKind.Object &&
+               (ReferencesNode(type, "ownedTagDecl", id) || ReferencesNode(type, "decl", id));
+    }
+
+    /// <summary>Returns whether a property of a node is a reference (<c>{ "id": ... }</c>) to the node with a given id.</summary>
+    /// <param name="node">The JSON node holding the reference.</param>
+    /// <param name="property">The reference property name, such as <c>decl</c> or <c>target</c>.</param>
+    /// <param name="id">The clang node id.</param>
+    /// <returns><see langword="true"/> when the property refers to <paramref name="id"/>.</returns>
+    private static bool ReferencesNode(JsonElement node, string property, string id) =>
+        node.TryGetProperty(property, out var reference) &&
+        reference.ValueKind == JsonValueKind.Object &&
+        reference.TryGetProperty("id", out var referenceId) &&
+        referenceId.ValueKind == JsonValueKind.String &&
+        referenceId.ValueEquals(id);
+
+    /// <summary>
+    ///     Documents an unnamed record or enum that a namespace-scope <c>typedef</c> names
+    ///     (<c>typedef struct { int x; } point;</c>) as the class or enum <c>point</c>.
+    /// </summary>
+    /// <remarks>
+    ///     C headers name their records this way, and readers use the typedef name as the type name, so
+    ///     the record's fields and the enum's values are documented under it, and the typedef is not
+    ///     listed as an alias as well. The record's own comment wins and the typedef's is the fallback.
+    ///     The location is the record's.
+    /// </remarks>
+    /// <param name="tag">The unnamed <c>CXXRecordDecl</c> or <c>EnumDecl</c> JSON node.</param>
+    /// <param name="typedefNode">The <c>TypedefDecl</c> JSON node that names it.</param>
+    /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
+    private void ParseTypedefNamedTag(JsonElement tag, JsonElement typedefNode, string nsQualName)
+    {
+        var name = GetDeclarationName(typedefNode);
+        if (string.IsNullOrEmpty(name) || !IsOwned(_currentFile))
+        {
+            return;
+        }
+
+        var typedefDoc = ReadOwnDoc(typedefNode);
+        UpdateCurrentFile(tag);
+        if (GetKind(tag) == "EnumDecl")
+        {
+            if (IsOwned(_currentFile) && BuildEnum(tag, name, typedefDoc) is { } cppEnum)
+            {
+                GetNsBuilder(nsQualName).Enums.Add(cppEnum);
+            }
+        }
+        else if (BuildClass(tag, nsQualName, null, name, typedefDoc) is { } cls)
+        {
+            GetNsBuilder(nsQualName).Classes.Add(cls);
+        }
+    }
+
+    /// <summary>Returns the doc comment clang attaches to a declaration (its first <c>FullComment</c> child).</summary>
+    /// <param name="node">The declaration JSON node.</param>
+    /// <returns>The doc comment, or <see langword="null"/> when it has none.</returns>
+    private static CppDocComment? ReadOwnDoc(JsonElement node) =>
+        node.TryGetProperty(InnerProperty, out var inner)
+            ? inner.EnumerateArray()
+                .Where(child => GetKind(child) == FullCommentKind)
+                .Select(ParseFullComment)
+                .FirstOrDefault(doc => doc != null)
+            : null;
+
+    /// <summary>
+    ///     Returns whether a top-level <c>ClassTemplateSpecializationDecl</c> or
+    ///     <c>VarTemplateSpecializationDecl</c> is an explicit instantiation (<c>template struct X&lt;long&gt;;</c>,
+    ///     <c>template const int v&lt;long&gt;;</c>, or <c>extern template ...</c>) rather
     ///     than an explicit specialization (<c>template &lt;&gt; struct X&lt;int&gt;</c>).
     /// </summary>
     /// <remarks>
@@ -2131,7 +2267,7 @@ internal sealed partial class ClangAstParser
             return true;
         }
 
-        if (GetKind(node) != "ClassTemplateSpecializationDecl" ||
+        if (GetKind(node) is not ("ClassTemplateSpecializationDecl" or "VarTemplateSpecializationDecl") ||
             !node.TryGetProperty("range", out var range) ||
             !range.TryGetProperty("begin", out var begin) ||
             !TryGetEndpoint(begin, out var offset, out var length, out var fromMacro) ||
@@ -2326,6 +2462,11 @@ internal sealed partial class ClangAstParser
     ///     Template parameters extracted from an enclosing <c>ClassTemplateDecl</c>, or
     ///     <see langword="null"/> for non-template classes.
     /// </param>
+    /// <param name="nameOverride">
+    ///     The name to document an unnamed record under (the name of the <c>typedef</c> that declares it),
+    ///     or <see langword="null"/> to use the record's own name.
+    /// </param>
+    /// <param name="fallbackDoc">The doc comment used when the record has none (the naming typedef's), or <see langword="null"/>.</param>
     /// <returns>
     ///     A populated <see cref="CppClass"/>, or <see langword="null"/> when the node is
     ///     not owned, is compiler-synthesized, or has no valid name.
@@ -2333,7 +2474,9 @@ internal sealed partial class ClangAstParser
     private CppClass? BuildClass(
         JsonElement node,
         string nsQualName,
-        IReadOnlyList<CppTemplateParam>? templateParams)
+        IReadOnlyList<CppTemplateParam>? templateParams,
+        string? nameOverride = null,
+        CppDocComment? fallbackDoc = null)
     {
         // Skip when the class is not owned by a public include root
         if (!IsOwned(_currentFile))
@@ -2347,7 +2490,7 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        var name = GetDeclarationName(node);
+        var name = nameOverride ?? GetDeclarationName(node);
         if (string.IsNullOrEmpty(name))
         {
             return null;
@@ -2399,7 +2542,7 @@ internal sealed partial class ClangAstParser
             state.IsDeprecated,
             state.IsFinal,
             location,
-            state.Doc ?? useSiteDoc)
+            state.Doc ?? fallbackDoc ?? useSiteDoc)
         {
             Enums = state.Enums,
         };
@@ -2444,9 +2587,13 @@ internal sealed partial class ClangAstParser
 
         /// <summary>
         ///     Gets or sets the unnamed record just walked, which is an anonymous union or struct member
-        ///     when the next child is the implicit field clang declares for it.
+        ///     when the next child is the implicit field clang declares for it, or a typedef-named record when
+        ///     the next child is the typedef that declares it.
         /// </summary>
         public JsonElement? PendingAnonymousRecord { get; set; }
+
+        /// <summary>Gets or sets the unnamed enum just walked, which is typedef-named when the next child is the typedef that declares it.</summary>
+        public JsonElement? PendingUnnamedEnum { get; set; }
 
         /// <summary>Gets or sets the current access level, updated by <c>AccessSpecDecl</c> children.</summary>
         public CppAccessibility Access { get; set; } = access;
@@ -2509,9 +2656,12 @@ internal sealed partial class ClangAstParser
         var kind = GetKind(child);
 
         // An unnamed record is an anonymous member only when the implicit field clang declares for
-        // it comes next; any other child (such as a named field of the unnamed type) ends that chance
+        // it comes next, and an unnamed record or enum is named when the typedef that declares it comes
+        // next; any other child (such as a named field of the unnamed type) ends that chance
         var pendingAnonymousRecord = state.PendingAnonymousRecord;
         state.PendingAnonymousRecord = null;
+        var pendingUnnamedEnum = state.PendingUnnamedEnum;
+        state.PendingUnnamedEnum = null;
 
         // The comment on a using-declaration applies to the shadow declarations that follow it
         var pendingUsingDoc = state.PendingUsingDoc;
@@ -2574,6 +2724,21 @@ internal sealed partial class ClangAstParser
                 HandleNestedCxxRecord(child, nsQualName, className, state.Access, state.NestedClasses);
                 break;
 
+            case "ClassTemplateSpecializationDecl":
+            case "ClassTemplatePartialSpecializationDecl":
+                // Specializations of a member class template follow the nested-class rule: public only
+                if (state.Access == CppAccessibility.Public &&
+                    BuildClassSpecialization(child, $"{nsQualName}::{className}") is { } specialization)
+                {
+                    state.NestedClasses.Add(specialization);
+                }
+
+                break;
+
+            case "EnumDecl" when GetName(child) == null:
+                state.PendingUnnamedEnum = child;
+                break;
+
             case "EnumDecl":
                 // Nested enums follow the nested-class rule: only public ones are documented
                 if (state.Access == CppAccessibility.Public && BuildEnum(child) is { } nestedEnum)
@@ -2581,6 +2746,10 @@ internal sealed partial class ClangAstParser
                     state.Enums.Add(nestedEnum);
                 }
 
+                break;
+
+            case "TypedefDecl" when (pendingAnonymousRecord ?? pendingUnnamedEnum) is { } unnamedTag && TypedefOwnsTag(child, unnamedTag):
+                HandleTypedefNamedTagInClass(unnamedTag, child, $"{nsQualName}::{className}", state);
                 break;
 
             case "TypedefDecl":
@@ -2658,6 +2827,42 @@ internal sealed partial class ClangAstParser
             {
                 nestedClasses.Add(nestedCls);
             }
+        }
+    }
+
+    /// <summary>
+    ///     Documents an unnamed record or enum that a class-scope <c>typedef</c> names
+    ///     (<c>typedef struct { int a; } cell_t;</c> inside a class) as a nested class or enum named after
+    ///     the typedef, when the typedef is public.
+    /// </summary>
+    /// <remarks>
+    ///     Follows the rule of the namespace-scope form (see <see cref="ParseTypedefNamedTag"/>) and of
+    ///     nested types: only public ones are documented, and the typedef is not listed as an alias as well.
+    /// </remarks>
+    /// <param name="tag">The unnamed <c>CXXRecordDecl</c> or <c>EnumDecl</c> JSON child node.</param>
+    /// <param name="typedefNode">The <c>TypedefDecl</c> JSON child node that names it.</param>
+    /// <param name="classQualName">The qualified name of the enclosing class.</param>
+    /// <param name="state">The accumulators and mutable state shared across the class body walk.</param>
+    private void HandleTypedefNamedTagInClass(JsonElement tag, JsonElement typedefNode, string classQualName, ClassBodyState state)
+    {
+        var name = GetDeclarationName(typedefNode);
+        if (state.Access != CppAccessibility.Public || string.IsNullOrEmpty(name))
+        {
+            return;
+        }
+
+        var typedefDoc = ReadOwnDoc(typedefNode);
+        UpdateCurrentFile(tag);
+        if (GetKind(tag) == "EnumDecl")
+        {
+            if (BuildEnum(tag, name, typedefDoc) is { } nestedEnum)
+            {
+                state.Enums.Add(nestedEnum);
+            }
+        }
+        else if (BuildClass(tag, classQualName, null, name, typedefDoc) is { } nestedClass)
+        {
+            state.NestedClasses.Add(nestedClass);
         }
     }
 
@@ -3184,10 +3389,15 @@ internal sealed partial class ClangAstParser
     ///     nested enum.
     /// </summary>
     /// <param name="node">The <c>EnumDecl</c> JSON node.</param>
+    /// <param name="nameOverride">
+    ///     The name to document an unnamed enum under (the name of the <c>typedef</c> that declares it),
+    ///     or <see langword="null"/> to use the enum's own name.
+    /// </param>
+    /// <param name="fallbackDoc">The doc comment used when the enum has none (the naming typedef's), or <see langword="null"/>.</param>
     /// <returns>The enum, or <see langword="null"/> when it has no name or its name is reserved.</returns>
-    private CppEnum? BuildEnum(JsonElement node)
+    private CppEnum? BuildEnum(JsonElement node, string? nameOverride = null, CppDocComment? fallbackDoc = null)
     {
-        var name = GetDeclarationName(node);
+        var name = nameOverride ?? GetDeclarationName(node);
         if (string.IsNullOrEmpty(name) || IsMacroFrameworkHelper())
         {
             return null;
@@ -3207,7 +3417,7 @@ internal sealed partial class ClangAstParser
         }
 
         // An enum a macro produces takes the comment above the macro use when clang attaches none
-        return new CppEnum(name, values, isDeprecated, location, doc ?? GetUseSiteDoc());
+        return new CppEnum(name, values, isDeprecated, location, doc ?? fallbackDoc ?? GetUseSiteDoc());
     }
 
     /// <summary>
@@ -3420,6 +3630,63 @@ internal sealed partial class ClangAstParser
         CppDocComment? fallbackDoc,
         string? canonicalId)
     {
+        if (BuildVariable(node, templateParams, fallbackDoc) is { } variable)
+        {
+            AddOrMerge(nsQualName, canonicalId, variable, b => b.Variables, MergeVariable);
+        }
+    }
+
+    /// <summary>
+    ///     Parses a namespace-scope explicit (<c>template &lt;&gt; constexpr int size_v&lt;int&gt; = 4;</c>) or
+    ///     partial (<c>template &lt;typename T&gt; constexpr int size_v&lt;T*&gt; = 8;</c>) variable template
+    ///     specialization into a <see cref="CppVariable"/> named with its template arguments as written.
+    /// </summary>
+    /// <remarks>
+    ///     clang also lists implicit and explicit instantiations (<c>template const int size_v&lt;long&gt;;</c>)
+    ///     at namespace scope. Recent clang versions mark them with <c>TemplateInstantiationPattern</c>, but
+    ///     older ones (such as clang 18 and Apple clang) do not; in every version their <c>loc</c> is the
+    ///     name of the primary template, which is not followed by template arguments, so a node whose
+    ///     arguments cannot be read after its name is skipped too. An explicit instantiation written with
+    ///     its arguments is recognized by its source (<see cref="IsExplicitInstantiation"/>).
+    /// </remarks>
+    /// <param name="node">The <c>VarTemplateSpecializationDecl</c> or <c>VarTemplatePartialSpecializationDecl</c> JSON node.</param>
+    /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
+    private void ParseVariableSpecialization(JsonElement node, string nsQualName)
+    {
+        if (!IsOwned(_currentFile) ||
+            node.TryGetProperty("TemplateInstantiationPattern", out _) ||
+            IsExplicitInstantiation(node) ||
+            ReadTemplateArgumentText(node) is not { } arguments)
+        {
+            return;
+        }
+
+        // A partial specialization declares its own template parameters; an explicit one has none
+        var templateParams = node.TryGetProperty(InnerProperty, out var inner)
+            ? CollectTemplateParams(inner)
+            : [];
+        if (BuildVariable(node, templateParams, null) is { } variable)
+        {
+            GetNsBuilder(nsQualName).Variables.Add(variable with { Name = variable.Name + arguments, IsSpecialization = true });
+        }
+    }
+
+    /// <summary>
+    ///     Builds a <see cref="CppVariable"/> from a namespace-scope <c>VarDecl</c> or variable template
+    ///     specialization node: its type, qualifiers, literal value, deprecation, and doc comment.
+    /// </summary>
+    /// <param name="node">The variable JSON node.</param>
+    /// <param name="templateParams">The template parameters of the variable template or partial specialization; empty otherwise.</param>
+    /// <param name="fallbackDoc">The doc comment of the enclosing variable template, used when the variable has none.</param>
+    /// <returns>
+    ///     The variable, or <see langword="null"/> when it is not owned, is implicit, is the out-of-line
+    ///     definition of a static data member, is a framework helper, or has a reserved name.
+    /// </returns>
+    private CppVariable? BuildVariable(
+        JsonElement node,
+        IReadOnlyList<CppTemplateParam> templateParams,
+        CppDocComment? fallbackDoc)
+    {
         // Skip unowned, compiler-synthesized, and out-of-line static member definitions, and
         // framework helpers a macro declares
         if (!IsOwned(_currentFile) ||
@@ -3427,13 +3694,13 @@ internal sealed partial class ClangAstParser
             node.TryGetProperty("parentDeclContextId", out _) ||
             IsMacroFrameworkHelper())
         {
-            return;
+            return null;
         }
 
         var name = GetDeclarationName(node);
         if (string.IsNullOrEmpty(name))
         {
-            return;
+            return null;
         }
 
         var isConstexpr = GetBoolProperty(node, "constexpr");
@@ -3467,7 +3734,7 @@ internal sealed partial class ClangAstParser
         }
 
         // A variable a macro produces takes the comment above the macro use when clang attaches none
-        var variable = new CppVariable(
+        return new CppVariable(
             name,
             GetQualType(node),
             templateParams,
@@ -3478,7 +3745,6 @@ internal sealed partial class ClangAstParser
             isDeprecated,
             location,
             doc ?? fallbackDoc ?? GetUseSiteDoc());
-        AddOrMerge(nsQualName, canonicalId, variable, b => b.Variables, MergeVariable);
     }
 
     /// <summary>

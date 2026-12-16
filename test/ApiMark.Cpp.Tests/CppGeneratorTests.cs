@@ -2644,4 +2644,82 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
                  t.Rows.Any(r => r[0] == "T" && r[1] == "The value type.") &&
                  t.Rows.Any(r => r[0] == "N" && r[1] == "*No description provided.*"));
     }
+
+    /// <summary>
+    ///     Validates that unnamed records and an unnamed enum named by <c>typedef</c> get class and enum pages under
+    ///     the typedef name, with field pages, that a class-scope one is a nested class of its host, and that a
+    ///     pointer typedef declared with them stays an alias.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TypedefNamedRecords_DocumentedAsClasses()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the class page lists the fields, each with its page
+        Assert.Contains(factory.Writers["fixtures/point_t"].Operations.OfType<HeadingOperation>(), h => h.Text == "Fields");
+        Assert.EndsWith("\nint x;", GetSignature(factory, "fixtures/point_t/x"), StringComparison.Ordinal);
+        Assert.True(factory.Writers.ContainsKey("fixtures/number_t/f"), "Expected the union field page");
+        Assert.True(factory.Writers.ContainsKey("fixtures/TypedefRecordHost/cell_t/a"), "Expected the nested record field page");
+
+        // Assert: the enum page lists its values, and the pointer typedef is an alias
+        Assert.Contains(factory.Writers["fixtures/power_mode_t"].Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "power_on"));
+        Assert.EndsWith("\nusing multi_ptr_t = struct multi_t *", GetSignature(factory, "fixtures/multi_ptr_t"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial specializations of a member class template get nested class pages named
+    ///     with their template arguments, show their template header, and are listed right after the primary.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MemberClassTemplateSpecializations_DocumentedAsNestedClasses()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: pages and template headers
+        Assert.Contains("template <>", GetSignature(factory, "fixtures/SpecializationHost/inner{int}"), StringComparison.Ordinal);
+        Assert.Contains("template <typename T>", GetSignature(factory, "fixtures/SpecializationHost/inner{T_}"), StringComparison.Ordinal);
+        Assert.True(factory.Writers.ContainsKey("fixtures/SpecializationHost/inner{int}/number"), "Expected the specialization's field page");
+
+        // Assert: the Nested Classes table lists the specializations right after the primary
+        var cells = factory.Writers["fixtures/SpecializationHost"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0])
+            .Where(cell => cell.StartsWith("[inner", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(["[inner](SpecializationHost/inner.md)", "[inner<T*>](SpecializationHost/inner{T_}.md)", "[inner<int>](SpecializationHost/inner{int}.md)"], cells);
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial variable template specializations get pages with their template header and
+    ///     value, are listed right after the primary template, and that instantiations get no page.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_VariableTemplateSpecializations_DocumentedAfterPrimary()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: pages and declarations
+        Assert.EndsWith("\ntemplate <>\nconstexpr int spec_size_v<int> = 4;", GetSignature(factory, "fixtures/spec_size_v{int}"), StringComparison.Ordinal);
+        Assert.EndsWith("\ntemplate <typename T>\nconstexpr int spec_size_v<T*> = 8;", GetSignature(factory, "fixtures/spec_size_v{T_}"), StringComparison.Ordinal);
+        Assert.False(factory.Writers.ContainsKey("fixtures/spec_size_v{long}"));
+        Assert.False(factory.Writers.ContainsKey("fixtures/spec_size_v{char}"));
+
+        // Assert: the Variables table lists the specializations right after the primary
+        var cells = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0])
+            .Where(cell => cell.StartsWith("[spec_size_v", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(["[spec_size_v](fixtures/spec_size_v.md)", "[spec_size_v<T*>](fixtures/spec_size_v{T_}.md)", "[spec_size_v<int>](fixtures/spec_size_v{int}.md)"], cells);
+    }
+
+    /// <summary>Validates that single-file output shows a variable template specialization with its template header.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_VariableTemplateSpecialization_AppearsInOutput()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code);
+
+        // Assert
+        Assert.Contains("// fixtures::spec_size_v<int>\ntemplate <>\nconstexpr int spec_size_v<int> = 4;", signatures);
+    }
 }

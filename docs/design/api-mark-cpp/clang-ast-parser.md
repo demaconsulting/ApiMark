@@ -190,6 +190,23 @@ to a member function a macro declares together with a hidden helper (for example
   Each node of a kind that can be redeclared (`FunctionDecl`, `FunctionTemplateDecl`, `VarDecl`, `VarTemplateDecl`,
   `EnumDecl`, `TypedefDecl`, `TypeAliasDecl`) first goes through `TrackRedeclaration`, before the
   ownership check, and its parser receives the returned first-declaration id.
+- **Typedef-named records and enums** — `WalkNodes` holds an unnamed complete `CXXRecordDecl` or unnamed `EnumDecl`
+  for one node. When the next node is a `TypedefDecl` that owns it (`TypedefOwnsTag`: the typedef's first type node
+  is an `ElaboratedType` whose `ownedTagDecl` is the tag, as clang 18 and Apple clang write it, or a `RecordType`/
+  `EnumType` whose `decl` is the tag, as clang 22 writes it; a `PointerType` does not match),
+  `ParseTypedefNamedTag` documents the record as the class, or the enum as the enum, of the typedef's name, through
+  `BuildClass`/`BuildEnum` with a name override and the typedef's comment as the fallback doc, and the typedef is not
+  documented as an alias. Any other next node drops the held tag, so only the first declarator of
+  `typedef struct { ... } a, *pa;` names it and `pa` stays an alias. **Design decision**: the class key word on the page
+  stays `class` for structs and unions, as for every other class.
+- **ParseVariableSpecialization** — handles top-level `VarTemplateSpecializationDecl` and
+  `VarTemplatePartialSpecializationDecl` nodes. clang lists implicit and explicit instantiations at namespace scope too;
+  clang 22 marks them with `TemplateInstantiationPattern` and clang 18 does not, but in both their `loc` is the name of
+  the primary template, which no template argument list follows. So a node is skipped when it carries
+  `TemplateInstantiationPattern`, is an explicit instantiation by its source (`IsExplicitInstantiation`), or has no
+  argument text after its name (`ReadTemplateArgumentText`). A partial specialization's own parameters come from
+  `CollectTemplateParams`. The variable is built by `BuildVariable` (shared with `ParseVariable`) and named
+  `Name + arguments` with `IsSpecialization = true`.
 - **TrackRedeclaration** — records the node in `_canonicalIds` and returns the id of the first
   declaration of its entity: the first-declaration id of its `previousDecl` when that is known,
   else the `previousDecl` itself, else the node's own id. clang sets `previousDecl` on every
@@ -209,7 +226,9 @@ to a member function a macro declares together with a hidden helper (for example
   `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`,
   counting nested `<>` and skipping `(...)`, whitespace runs collapsed. When the text cannot be read,
   `BuildTemplateArgumentFallback` joins the `TemplateArgument` `qualType`s, naming
-  `type-parameter-0-N` after the Nth parameter, or uses `<...>`.
+  `type-parameter-0-N` after the Nth parameter, or uses `<...>`. The checks and naming are in`BuildClassSpecialization`,
+  shared with the class-body walk, so a public explicit or partial specialization of a member class template is a nested
+  class of the enclosing class.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace
   with a reserved name is skipped with its contents.
 - **WalkClassTemplate** — collects template parameters before delegating the
@@ -226,6 +245,12 @@ to a member function a macro declares together with a hidden helper (for example
   and older-clang `CXXBaseSpecifier` children through `HandleCxxBaseSpecifier`
   when the top-level array is absent.
 - **HandleNestedCxxRecord** — parses public nested class definitions.
+- **HandleTypedefNamedTagInClass** — an unnamed record held in `ClassBodyState.PendingAnonymousRecord` or an unnamed
+  enum held in `ClassBodyState.PendingUnnamedEnum`, followed by a public `TypedefDecl` that owns it, becomes a nested
+  class or nested enum named after the typedef, as at namespace scope.
+- **Member class template specializations** — a `ClassTemplateSpecializationDecl` or
+  `ClassTemplatePartialSpecializationDecl` child of a class body is built by `BuildClassSpecialization` and added to the
+  nested classes when the access is public; implicit instantiations appear only inside the `ClassTemplateDecl`.
 - **ParseMemberFunctionTemplate** — a `FunctionTemplateDecl` in a class body is a member function template,
   constructor template, or conversion template. Its template parameters come from `CollectTemplateParams`, and the
   templated member is the **first** `CXXMethodDecl`, `CXXConstructorDecl`, or `CXXConversionDecl` child, built by
@@ -297,7 +322,8 @@ to a member function a macro declares together with a hidden helper (for example
   of a static data member (`inline int Host::count = 0;`), which is already a field of its
   class, so it is skipped, as are implicit and reserved-name variables.
 - **ParseVariableTemplate** — collects the parameters of a `VarTemplateDecl` and passes its
-  first `VarDecl` to `ParseVariable`; later children (specializations) are not documented.
+  first `VarDecl` to `ParseVariable`; later children are references to the specializations and instantiations,
+  which are walked at namespace scope (`ParseVariableSpecialization`).
 - **CollectTemplateParams / TryParseTemplateParam** — read the `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and
   `TemplateTemplateParmDecl` children of a template declaration as `CppTemplateParam` records, in declaration order, for
   class templates (`WalkClassTemplate`, `HandleClassTemplate`), function templates (`ParseFreeFunctionTemplate`, which

@@ -31,6 +31,8 @@ Tests run with the standard xUnit.net test runner.
 - `BuildFieldDeclaration` puts a field's name inside its function-pointer, member-pointer, array, or pointer-to-array
   declarator, keeps the `const` clang reports for a `constexpr` pointer field, and appends a literal value.
 - `BuildFunctionDeclaration` writes a member function template's header on its own line before the signature.
+- `BuildVariableDeclaration` writes `template <>` before an explicit variable template specialization and the own
+  parameters before a partial one; `OrderVariables` places each variable template specialization after its primary.
 - Template headers show each parameter's declaration as written (`typename Name` without one), the display suffix
   marks packs with `...`, and the Template Parameters section lists named parameters with their `@tparam` text.
 - `WriteCombinedMemberPage` emits one shared page for all overloads of a member name.
@@ -182,3 +184,10 @@ for a partial one, and no parameter suffix. Tested by
 **Member template declaration**: Verifies that `BuildFunctionDeclaration` writes `template <typename T>` and `T as()`
 on two lines for a member function template and `int get()` alone for a plain member. Tested by
 `CppEmitter_BuildFunctionDeclaration_MemberTemplate_WritesHeaderLine`.
+
+**Variable template specialization declarations**: Verifies `template <>` followed by `constexpr int size_v<int> = 4;`
+and `template <typename T>` followed by `constexpr int size_v<T*> = 8;`. Tested by
+`CppEmitter_BuildVariableDeclaration_Specialization_WritesEmptyTemplateHeader`.
+
+**Variable specializations ordered after their primary**: Verifies that `OrderVariables` orders `alpha`, `size_v`,
+`size_v<T*>`, `size_v<int>`, `size_v2`. Tested by `CppEmitter_OrderVariables_Specializations_FollowTheirPrimary`.

@@ -670,6 +670,35 @@ public partial class CppEmitterGradualDisclosureTests
         Assert.Contains(operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "T" && r[1] == "The target type."));
     }
 
+    /// <summary>
+    ///     Validates that the Nested Classes table of a type page lists each specialization of a member class
+    ///     template right after its primary template, ahead of a nested class whose raw name sorts between them.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_NestedSpecializations_FollowTheirPrimary()
+    {
+        // Arrange: a class with a member class template, a specialization, and a nested class named inner2
+        static CppClass Nested(string name, bool isSpecialization = false) =>
+            new(name, [], [], [], [], [], [], false, false, null, new CppDocComment("Nested.", null, [], null)) { IsSpecialization = isSpecialization };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass("Host", [], [], [], [], [Nested("inner<int>", true), Nested("inner2"), Nested("inner")], [], false, false, null, new CppDocComment("Hosts.", null, [], null)));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("testlib", "Host").Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(2, "Nested Classes"));
+        var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
+        Assert.Equal(
+            ["[inner](Host/inner.md)", "[inner<int>](Host/inner{int}.md)", "[inner2](Host/inner2.md)"],
+            table.Rows.Select(r => r[0]));
+    }
+
     /// <summary>Validates that class-scoped operators are grouped onto a shared operators page.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_ClassOperators_CreatesOperatorsPage()

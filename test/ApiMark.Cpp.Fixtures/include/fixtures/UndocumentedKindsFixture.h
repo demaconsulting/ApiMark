@@ -43,6 +43,10 @@ using undocumented_alias_t = int;
 
 typedef int undocumented_typedef_t;
 
+typedef struct {
+    int x;
+} undocumented_record_t;
+
 extern int undocumented_variable;
 
 void UndocumentedFreeFunction();
