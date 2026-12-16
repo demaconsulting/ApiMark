@@ -24,8 +24,10 @@ MSBuild and VC++ tools installed; those tests skip gracefully when the package i
 
 - All `ApiMarkTask` integration tests pass with zero failures.
 - For the `dotnet` language, each non-empty `ApiMarkExternalLinks` entry is forwarded as its own
-  `--external-link` argument, the targets file binds the property, and nothing is emitted when unset.
-- `--visibility` is omitted when `ApiMarkVisibility` is unset and the targets file forces no default.
+  `--external-link` argument, a packaged build forwards the property to the tool, and nothing is emitted when
+  unset.
+- `--visibility` is omitted when `ApiMarkVisibility` is unset, and a packaged build with it unset applies the
+  tool's default.
 - The task resolves the language from `ApiMarkLanguage` or infers it from the project
   extension (`.vcxproj` → `cpp`, otherwise → `dotnet`).
 - For the `dotnet` language, the spawned command includes `--assembly` and `--xml-doc`
@@ -414,31 +416,32 @@ and variants where they match, one is unset, or no links are configured. Act: ca
 no warning otherwise, including when an explicit `ApiMarkLinkVersion` override is set. Tested by
 `ApiMarkTask_LogVersionMismatchWarning_BothSetAndDifferent_LogsWarning`,
 `ApiMarkTask_LogVersionMismatchWarning_LinkVersionOverride_LogsNothing` and
-`ApiMarkTask_LogVersionMismatchWarning_NoMismatch_LogsNothing`. A full pack-and-build package test of the
-warning is not added; the log decision is covered by the unit tests above.
+`ApiMarkTask_LogVersionMismatchWarning_NoMismatch_LogsNothing`. The packaged-build scenario below shows the
+warning reaching the build log end to end.
 
-**Targets file passes the version properties**: Arrange the source targets file. Act: read it. Expected: the
-task invocation binds `ApiMarkLinkVersion`, `PackageVersion`, and `Version`. Tested by
-`ApiMarkTargets_PassesVersionPropertiesToTask`.
+**Packaged build forwards the version properties**: End-to-end package integration test. Arrange the
+`SampleLibWithReference` fixture (`Version` `1.0.0`) with `ApiMarkExternalLinks` mapping `ReferencedLib` to a URL
+containing `{version}`. Act: build it with `PackageVersion=2.0.0`, then again with `ApiMarkLinkVersion=3.0.0`.
+Expected: the first output links into the `2.0.0` URL and the build log has the mismatch warning naming `2.0.0`
+and `1.0.0`; the second output links into the `3.0.0` URL with no warning. Tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_VersionProperties_ExpandVersionTokenAndWarnOnMismatch`.
 
-**Targets file binds ApiMarkExternalLinks to the task**: Arrange the source targets file located
-relative to the test source file. Act: read it. Expected: the file exists (the test fails if it does
-not) and contains `ApiMarkExternalLinks="$(ApiMarkExternalLinks)"` in the task invocation. Tested by
-`ApiMarkTargets_PassesExternalLinksToTask`.
+**Packaged build forwards ApiMarkExternalLinks**: End-to-end package integration test. Arrange the
+`SampleLibWithReference` fixture, whose `Describable` type derives from `ReferencedLib.ReferencedClass`. Act: build
+it with `ApiMarkExternalLinks` mapping `ReferencedLib` to a fixed base URL. Expected: the build succeeds and the
+generated Markdown links into that base URL. Tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_ExternalLinks_LinksReferencedTypesToMappedDocs`.
 
 **Unset visibility is not forwarded**: Arrange a dotnet task with `ApiMarkVisibility` unset. Act:
 `BuildArguments("dotnet")`. Expected: no `--visibility` argument, so the tool's per-language default
 applies. Tested by `ApiMarkTask_VisibilityUnset_OmitsVisibilityArgument`.
 
-**Deferred: package-level unset visibility and external links**: The packaged-build tests do not
-yet cover a consuming project that leaves ApiMarkVisibility and ApiMarkExternalLinks unset. This
-is deliberately deferred; the unit-level scenarios here and the targets-file scenarios cover the
-behavior until a package-level test is added.
-
-**Targets file does not force a visibility default**: Arrange the source targets file as above. Act:
-read it. Expected: the file exists (failing otherwise), contains no `<ApiMarkVisibility Condition`
-default assignment, and still forwards `ApiMarkVisibility="$(ApiMarkVisibility)"`. Tested by
-`ApiMarkTargets_NoForcedVisibilityDefault`.
+**Packaged build does not force a visibility default**: End-to-end package integration test. Arrange the
+`SampleLib` fixture, which declares the protected `ProtectedSentinelValue` property. Act: build it with
+`ApiMarkVisibility` unset, then again with `ApiMarkVisibility=Public`. Expected: the first output documents the
+protected member (the tool's `PublicAndProtected` default applied, so the targets file forced no value) and the
+second omits it (the set value is still forwarded). Tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_Visibility_UnsetKeepsToolDefaultAndSetValueIsForwarded`.
 
 **Deferred: end-to-end Warning-severity package test**: A package-level test proving that
 default (Warning) severity findings surface as MSBuild warnings is deferred. The elevation logic is

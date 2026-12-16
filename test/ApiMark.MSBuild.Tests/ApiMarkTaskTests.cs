@@ -271,23 +271,6 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
-    ///     Validates that the MSBuild targets pass <c>ApiMarkExternalLinks</c> through to the task.
-    /// </summary>
-    [Fact]
-    public void ApiMarkTargets_PassesExternalLinksToTask()
-    {
-        // Arrange
-        var targetsPath = FixturePaths.GetTargetsFilePath();
-        Assert.True(File.Exists(targetsPath), $"Targets file not found at {targetsPath}");
-
-        // Act
-        var text = File.ReadAllText(targetsPath);
-
-        // Assert
-        Assert.Contains("ApiMarkExternalLinks=\"$(ApiMarkExternalLinks)\"", text, StringComparison.Ordinal);
-    }
-
-    /// <summary>
     ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> omits the
     ///     <c>--reference-paths</c> flag entirely when
     ///     <see cref="ApiMarkTask.ApiMarkReferencePaths"/> is null or empty, consistent with how
@@ -536,25 +519,6 @@ public class ApiMarkTaskTests
 
         // Assert
         Assert.DoesNotContain("--visibility", args);
-    }
-
-    /// <summary>
-    ///     Validates that the packaged MSBuild targets file does not force a <c>Public</c> default for
-    ///     <c>ApiMarkVisibility</c>.
-    /// </summary>
-    [Fact]
-    public void ApiMarkTargets_NoForcedVisibilityDefault()
-    {
-        // Arrange
-        var targetsPath = FixturePaths.GetTargetsFilePath();
-        Assert.True(File.Exists(targetsPath), $"Targets file not found at {targetsPath}");
-
-        // Act
-        var text = File.ReadAllText(targetsPath);
-
-        // Assert
-        Assert.DoesNotContain("<ApiMarkVisibility Condition", text, StringComparison.Ordinal);
-        Assert.Contains("ApiMarkVisibility=\"$(ApiMarkVisibility)\"", text, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1745,23 +1709,6 @@ public class ApiMarkTaskTests
 
         // Assert
         buildEngine.DidNotReceive().LogWarningEvent(Arg.Any<BuildWarningEventArgs>());
-    }
-
-    /// <summary>Validates the targets file forwards PackageVersion, Version and ApiMarkLinkVersion to the task.</summary>
-    [Fact]
-    public void ApiMarkTargets_PassesVersionPropertiesToTask()
-    {
-        // Arrange
-        var targetsPath = FixturePaths.GetTargetsFilePath();
-        Assert.True(File.Exists(targetsPath), $"Targets file not found at {targetsPath}");
-
-        // Act
-        var text = File.ReadAllText(targetsPath);
-
-        // Assert
-        Assert.Contains("ApiMarkPackageVersion=\"$(PackageVersion)\"", text, StringComparison.Ordinal);
-        Assert.Contains("ApiMarkProjectVersion=\"$(Version)\"", text, StringComparison.Ordinal);
-        Assert.Contains("ApiMarkLinkVersion=\"$(ApiMarkLinkVersion)\"", text, StringComparison.Ordinal);
     }
 
     /// <summary>

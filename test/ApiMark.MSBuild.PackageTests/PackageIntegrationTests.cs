@@ -444,6 +444,185 @@ public class PackageIntegrationTests
     }
 
     /// <summary>
+    ///     Validates that <c>ApiMarkExternalLinks</c> set on a consuming project reaches
+    ///     <c>ApiMark.Tool</c> through the packaged <c>.targets</c> file, so types from the mapped
+    ///     referenced assembly render as links into its separately generated documentation.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture's <c>SampleLib.Describable</c> derives from <c>ReferencedLib.ReferencedClass</c>,
+    ///     and the auto-harvested <c>ApiMarkReferencePaths</c> lets the tool resolve that assembly's
+    ///     namespace layout. The mapped base URL can only appear in the generated Markdown if the
+    ///     <c>.targets</c> file passed <c>ApiMarkExternalLinks</c> to the task and the task forwarded it
+    ///     to the tool as <c>--external-link</c>.
+    /// </remarks>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_ExternalLinks_LinksReferencedTypesToMappedDocs()
+    {
+        // Arrange: skip when the package is absent and choose a distinctive mapped base URL
+        var packagesDir = SkipIfPackageAbsent();
+        const string baseUrl = "https://example.com/referenced-lib/api";
+
+        RunInIsolation(packagesDir, "DotNet/SampleLibWithReference", "SampleLib.csproj", workDir =>
+        {
+            var outputDir = Path.Join(workDir, "api");
+
+            // Act: build the consuming project with ReferencedLib mapped to the base URL
+            var result = RunProcess(
+                "dotnet",
+                $"build SampleLib.csproj --configuration Release " +
+                $"-p:ApiMarkOutputDir=\"{outputDir}\" " +
+                $"-p:ApiMarkExternalLinks=\"ReferencedLib={baseUrl}\"",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: the build succeeds and the generated output links into the mapped documentation
+            Assert.True(
+                result.ExitCode == 0,
+                $"dotnet build failed (exit {result.ExitCode}).\nstdout:\n{result.Output}\nstderr:\n{result.Error}");
+            Assert.Contains(
+                $"{baseUrl}/",
+                ReadGeneratedMarkdown(outputDir),
+                StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>
+    ///     Validates that leaving <c>ApiMarkVisibility</c> unset lets <c>ApiMark.Tool</c> apply its own
+    ///     .NET default (<c>PublicAndProtected</c>) rather than a value forced by the packaged
+    ///     <c>.targets</c> file, and that an explicitly set value still reaches the tool.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture's <c>SampleLib.SampleClass</c> declares the protected
+    ///     <c>ProtectedSentinelValue</c> property. It is documented only when the tool's default
+    ///     applies, so its presence proves the <c>.targets</c> file did not force <c>Public</c>; its
+    ///     absence after a second build with <c>ApiMarkVisibility=Public</c> proves the property is
+    ///     still forwarded when the project sets it.
+    /// </remarks>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_Visibility_UnsetKeepsToolDefaultAndSetValueIsForwarded()
+    {
+        // Arrange: skip when the package is absent
+        var packagesDir = SkipIfPackageAbsent();
+        const string protectedMember = "ProtectedSentinelValue";
+
+        RunInIsolation(packagesDir, "DotNet/SampleLib", "SampleLib.csproj", workDir =>
+        {
+            var defaultOutputDir = Path.Join(workDir, "api-default");
+            var publicOutputDir = Path.Join(workDir, "api-public");
+
+            // Act: build once with ApiMarkVisibility unset and once with it set to Public
+            var defaultResult = RunProcess(
+                "dotnet",
+                $"build SampleLib.csproj --configuration Release -p:ApiMarkOutputDir=\"{defaultOutputDir}\"",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+            var publicResult = RunProcess(
+                "dotnet",
+                $"build SampleLib.csproj --configuration Release " +
+                $"-p:ApiMarkOutputDir=\"{publicOutputDir}\" -p:ApiMarkVisibility=Public",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: the unset build documents the protected member and the Public build omits it
+            Assert.True(
+                defaultResult.ExitCode == 0,
+                $"dotnet build failed (exit {defaultResult.ExitCode}).\n" +
+                $"stdout:\n{defaultResult.Output}\nstderr:\n{defaultResult.Error}");
+            Assert.True(
+                publicResult.ExitCode == 0,
+                $"dotnet build failed (exit {publicResult.ExitCode}).\n" +
+                $"stdout:\n{publicResult.Output}\nstderr:\n{publicResult.Error}");
+            Assert.Contains(protectedMember, ReadGeneratedMarkdown(defaultOutputDir), StringComparison.Ordinal);
+            Assert.DoesNotContain(protectedMember, ReadGeneratedMarkdown(publicOutputDir), StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>
+    ///     Validates that the packaged <c>.targets</c> file forwards <c>PackageVersion</c>,
+    ///     <c>Version</c> and <c>ApiMarkLinkVersion</c> to the task, observed through the expanded
+    ///     <c>{version}</c> token in the generated external links and the version-mismatch warning.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture sets <c>Version</c> to <c>1.0.0</c>. The first build sets
+    ///     <c>PackageVersion</c> to <c>2.0.0</c>: the links use <c>2.0.0</c> (proving
+    ///     <c>PackageVersion</c> arrived) and the warning names both <c>2.0.0</c> and <c>1.0.0</c>
+    ///     (proving <c>Version</c> arrived). The second build also sets <c>ApiMarkLinkVersion</c> to
+    ///     <c>3.0.0</c>: the links use <c>3.0.0</c> and the warning is suppressed (proving
+    ///     <c>ApiMarkLinkVersion</c> arrived).
+    /// </remarks>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_VersionProperties_ExpandVersionTokenAndWarnOnMismatch()
+    {
+        // Arrange: skip when the package is absent and map ReferencedLib to a versioned base URL
+        var packagesDir = SkipIfPackageAbsent();
+        const string externalLinks = "ReferencedLib=https://example.com/referenced-lib/{version}/api";
+        const string mismatchWarning = "PackageVersion '2.0.0' differs from Version '1.0.0'";
+
+        RunInIsolation(packagesDir, "DotNet/SampleLibWithReference", "SampleLib.csproj", workDir =>
+        {
+            var packageOutputDir = Path.Join(workDir, "api-package");
+            var overrideOutputDir = Path.Join(workDir, "api-override");
+
+            // Act: build with a differing PackageVersion, then again with an ApiMarkLinkVersion override
+            var packageResult = RunProcess(
+                "dotnet",
+                $"build SampleLib.csproj --configuration Release " +
+                $"-p:ApiMarkOutputDir=\"{packageOutputDir}\" " +
+                $"-p:ApiMarkExternalLinks=\"{externalLinks}\" -p:PackageVersion=2.0.0",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+            var overrideResult = RunProcess(
+                "dotnet",
+                $"build SampleLib.csproj --configuration Release " +
+                $"-p:ApiMarkOutputDir=\"{overrideOutputDir}\" " +
+                $"-p:ApiMarkExternalLinks=\"{externalLinks}\" -p:PackageVersion=2.0.0 " +
+                "-p:ApiMarkLinkVersion=3.0.0",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: PackageVersion expands the token and the mismatch with Version is warned about
+            Assert.True(
+                packageResult.ExitCode == 0,
+                $"dotnet build failed (exit {packageResult.ExitCode}).\n" +
+                $"stdout:\n{packageResult.Output}\nstderr:\n{packageResult.Error}");
+            Assert.Contains(
+                "https://example.com/referenced-lib/2.0.0/api/",
+                ReadGeneratedMarkdown(packageOutputDir),
+                StringComparison.Ordinal);
+            Assert.Contains(mismatchWarning, packageResult.Output, StringComparison.Ordinal);
+
+            // Assert: ApiMarkLinkVersion overrides the token and suppresses the warning
+            Assert.True(
+                overrideResult.ExitCode == 0,
+                $"dotnet build failed (exit {overrideResult.ExitCode}).\n" +
+                $"stdout:\n{overrideResult.Output}\nstderr:\n{overrideResult.Error}");
+            Assert.Contains(
+                "https://example.com/referenced-lib/3.0.0/api/",
+                ReadGeneratedMarkdown(overrideOutputDir),
+                StringComparison.Ordinal);
+            Assert.DoesNotContain(mismatchWarning, overrideResult.Output, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>
+    ///     Reads and concatenates every generated Markdown file under <paramref name="outputDir"/>.
+    /// </summary>
+    /// <remarks>
+    ///     The default <c>gradual</c> format spreads output across per-namespace and per-type files,
+    ///     so assertions search all generated Markdown rather than a single known file.
+    /// </remarks>
+    /// <param name="outputDir">The ApiMark output directory of a completed build.</param>
+    /// <returns>The text of all generated Markdown files, separated by newlines.</returns>
+    private static string ReadGeneratedMarkdown(string outputDir)
+    {
+        Assert.True(Directory.Exists(outputDir), $"ApiMark output directory '{outputDir}' was not created.");
+        return string.Join(
+            '\n',
+            Directory.EnumerateFiles(outputDir, "*.md", SearchOption.AllDirectories)
+                .Select(File.ReadAllText));
+    }
+
+    /// <summary>
     ///     Extracts the value of a single MSBuild property from the captured stdout of a
     ///     <c>dotnet build -getProperty:{propertyName}</c> invocation.
     /// </summary>
