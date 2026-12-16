@@ -26,6 +26,9 @@ internal static class FixturePaths
     /// <summary>Gets the absolute path to the sequencer.vhd fixture file (an @file block and documented architecture internals).</summary>
     public static string SequencerVhd => GetFixtureFilePath("sequencer.vhd");
 
+    /// <summary>Gets the absolute path to the mode_select.vhd fixture file (bullet, nested and ordered lists in details).</summary>
+    public static string ModeSelectVhd => GetFixtureFilePath("mode_select.vhd");
+
     /// <summary>Returns the absolute path to a named fixture file.</summary>
     /// <param name="fileName">File name within the Fixtures directory.</param>
     /// <returns>Absolute path to the fixture file.</returns>

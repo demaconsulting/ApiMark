@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -337,3 +337,13 @@ sections:
               - ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted
               - ClangAstParser_Parse_MacroFrameworkGuardFunction_IsOmitted
               - ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept
+          - id: ApiMarkCpp-ClangAstParser-PreserveDetailsLists
+            title: ClangAstParser shall render bullet and ordered list items in @details and @remarks text as a Markdown list, with a blank line before the list, one item per line, and nested items indented relative to the first item, and shall keep joining other wrapped text into one line.
+            justification: |
+              Authors write lists in @details blocks directly below the introducing text. Joined
+              onto one line, the items read as a single run-on sentence instead of a list. Wrapped
+              prose and the single-line summary, parameter, return, and note texts must not change.
+            tests:
+              - ClangAstParser_Parse_DetailsWithList_RendersMarkdownList
+              - ClangAstParser_Parse_DetailsListItemsStartingWithInlineNodes_RendersMarkdownList
+              - ClangAstParser_Parse_DetailsWithoutList_StaysSingleLine

@@ -87,5 +87,6 @@ A port or generic is described only by
 a `--!` comment at the end of its line; `@param` does not apply to it.
 Comment lines join into one paragraph; a blank `--!` line starts a new one.
 A line holding only a label such as `**Test Abstract**` stays its own paragraph.
+Lines starting with `- ` or `1. ` form a list; no blank `--!` line is needed before it.
 
 There is no MSBuild support for VHDL; run the tool from a script or CI.

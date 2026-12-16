@@ -268,7 +268,26 @@ the two parts.
 A line that holds only a bold or emphasis label, such as `**Test Abstract**`, `__Inputs__`,
 `*Note*:`, or `@b Outputs`, is the exception: it is kept as its own paragraph, so no blank `--!`
 line is needed before or after it. In the example above, `**Test Abstract**` shows on a line of
-its own, above the sentence that follows it. Lines inside code blocks are never changed.
+its own, above the sentence that follows it. A label directly below a list item is part of that
+item, as in Markdown; put a blank `--!` line between them to end the list. Lines inside code
+blocks are never changed.
+
+Lists need no blank `--!` line before them either. A line that starts with `-`, `*`, or `+`, or
+with a number followed by `.` or `)`, and then a space is a list item; ApiMark puts a blank line
+before a list that directly follows a text line, and keeps each item on its own line:
+
+```vhdl
+--! @brief Inverter with selectable modes.
+--! The inverter supports these modes:
+--! - normal
+--! - inverted
+--!   - inverted with hold
+```
+
+Indent a nested item more than its parent item, as in Markdown; the indentation that all lines of
+the `--!` block share is removed, so the usual `--! text` style and a block indented as a whole
+read the same. A non-item line right after an item continues that item; put a blank `--!` line
+after the list to start a new paragraph.
 
 For subprogram parameters, object-class keywords (`SIGNAL`, `VARIABLE`, `CONSTANT`,
 `FILE`) are stripped from display and direction keywords (`IN`, `OUT`, `INOUT`,

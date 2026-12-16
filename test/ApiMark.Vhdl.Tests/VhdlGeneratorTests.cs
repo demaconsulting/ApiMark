@@ -211,6 +211,32 @@ public class VhdlGeneratorTests
         Assert.DoesNotContain(paragraphs, p => p.Contains("nested_proc", StringComparison.Ordinal));
     }
 
+    /// <summary>Validates that the mode_select fixture renders its doc comment lists as Markdown lists.</summary>
+    [Fact]
+    public void VhdlGenerator_Generate_ModeSelectFixture_RendersMarkdownLists()
+    {
+        // Arrange: the mode_select fixture has a bullet list (with a nested item) and an ordered list directly after text
+        var options = new VhdlGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            WorkingDirectory = FixturePaths.FixturesDirectory,
+            Sources = ["mode_select.vhd"],
+        };
+        var generator = new VhdlGenerator(options);
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        generator.Parse(context).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, context);
+
+        // Assert: a blank line separates each list from the text before it, and items stay on their own lines
+        Assert.Empty(context.Errors);
+        var paragraphs = factory.GetWriter("", "api").Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        var details = Assert.Single(paragraphs, p => p.StartsWith("The inverter supports these modes:", StringComparison.Ordinal));
+        Assert.Contains("these modes:\n\n- normal\n- inverted\n  - inverted with hold\n", details, StringComparison.Ordinal);
+        Assert.Contains("in this order:\n\n1. reset\n2. configure", details, StringComparison.Ordinal);
+    }
+
     /// <summary>Validates that a file that fails to parse emits an error and is skipped while valid files still produce output.</summary>
     [Fact]
     public void VhdlGenerator_Parse_InvalidVhdlFile_EmitsErrorAndSkipsFile()

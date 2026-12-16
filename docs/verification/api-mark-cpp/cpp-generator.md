@@ -50,6 +50,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   entries are resolved from the process's current working directory instead.
 - Doxygen `@code`/`@endcode` blocks are rendered as fenced `cpp` code blocks on both
   gradual-disclosure member pages and single-file output.
+- A list in `@details` text reaches the generated paragraph as a Markdown list (blank line before the
+  first item, one item per line) in both output formats.
 - `api.md` lists all namespaces with a declaration count column for AI navigation scope.
 - Classes and methods declared with test-framework macros get pages under the header that uses the
   macro, and a class after a macro use is still documented.
@@ -367,3 +369,8 @@ Visual Studio 2026 (18 Enterprise). A temporary header (outside the repository) 
 `module_cleanup`, `class_setup`, `class_cleanup`, `method_setup`, `method_cleanup`, and `sets_value` are all
 documented with the comments above their macro uses. To repeat it, locate Visual Studio with
 `vswhere -latest -property installationPath` and search the output with `Select-String YOU_CAN_ONLY_DESIGNATE`.
+
+**Details list reaches the generated page**: Verifies that a header with the issue example
+(`@details Supported formats:` followed by `- plain text` and `- JSON`) produces the paragraph
+`Supported formats:\n\n- plain text\n- JSON` in both gradual-disclosure and single-file output, so the emitters
+do not join the items again. Tested by `CppGenerator_Generate_DetailsWithList_EmitsMarkdownList`.

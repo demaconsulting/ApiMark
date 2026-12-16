@@ -290,3 +290,18 @@ sections:
               - VhdlAstParser_Parse_LabelLineFollowedByText_SeparateParagraph
               - VhdlAstParser_Parse_WrappedProse_SoftBreaksUnchanged
               - VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails
+          - id: ApiMarkVhdl-VhdlAstParser-PreserveMarkdownLists
+            title: VhdlAstParser shall render bullet and ordered list items in doc comment details text as a Markdown list, with a blank line before a list that directly follows a text line, one item per line, and nested items indented relative to the enclosing item.
+            justification: |
+              Authors write lists in --! comments without a blank line after the introducing text
+              and indent nested items. Without a blank line Markdown renderers join the items onto
+              the preceding paragraph, and without the relative indentation nested items lose
+              their nesting. A list that already follows a blank line, and a block that is indented
+              as a whole after the --! prefix, must not change meaning.
+            tests:
+              - VhdlAstParser_Parse_DetailsWithLists_BlankLineBeforeListAndNestingKept
+              - VhdlAstParser_Parse_BulletListAfterText_BlankLineInserted
+              - VhdlAstParser_Parse_OrderedListAfterText_BlankLineInserted
+              - VhdlAstParser_Parse_NestedListItems_IndentationKept
+              - VhdlAstParser_Parse_ListAfterBlankLine_Unchanged
+              - VhdlAstParser_Parse_UniformlyIndentedComment_DedentedNotCode

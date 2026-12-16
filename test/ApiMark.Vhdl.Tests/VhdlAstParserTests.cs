@@ -2001,4 +2001,145 @@ public class VhdlAstParserTests
         Assert.Null(plain.FileDoc);
         Assert.Equal("The entity.", Assert.Single(plain.Entities).Doc?.Summary);
     }
+
+    /// <summary>
+    ///     Validates that bullet, nested and ordered lists in the details get a blank line before them when they
+    ///     directly follow text, keep one item per line and keep the nested item's relative indentation.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_DetailsWithLists_BlankLineBeforeListAndNestingKept()
+    {
+        // Arrange
+        var path = FixturePaths.ModeSelectVhd;
+
+        // Act
+        var model = VhdlAstParser.Parse(path);
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.Equal("Inverter with selectable modes.", entity.Doc?.Summary);
+        Assert.Equal(
+            "The inverter supports these modes:\n\n- normal\n- inverted\n  - inverted with hold\n\n"
+            + "The modes are selected in this order:\n\n1. reset\n2. configure",
+            entity.Doc?.Details);
+    }
+
+    /// <summary>Validates that a bullet list directly after a text line is separated from it by a blank line.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_BulletListAfterText_BlankLineInserted()
+    {
+        // Arrange: the issue example
+        string[] source =
+        [
+            "--! @brief Inverter.",
+            "--! The inverter supports these modes:",
+            "--! - normal",
+            "--! * inverted",
+            "--! + held",
+            "entity inv is end entity inv;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal(
+            "The inverter supports these modes:\n\n- normal\n* inverted\n+ held",
+            Assert.Single(model.Entities).Doc?.Details);
+    }
+
+    /// <summary>Validates that ordered lists with <c>N.</c> and <c>N)</c> markers directly after text get a blank line.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_OrderedListAfterText_BlankLineInserted()
+    {
+        // Arrange
+        string[] source =
+        [
+            "--! @brief Sequence.",
+            "--! Steps:",
+            "--! 1. reset",
+            "--! 2) run",
+            "entity seq is end entity seq;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal("Steps:\n\n1. reset\n2) run", Assert.Single(model.Entities).Doc?.Details);
+    }
+
+    /// <summary>Validates that nested list items keep their indentation relative to the enclosing item.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_NestedListItems_IndentationKept()
+    {
+        // Arrange
+        string[] source =
+        [
+            "--! @brief Nested.",
+            "--! Options:",
+            "--! - outer",
+            "--!   - inner",
+            "--!     1. deepest",
+            "--! - second outer",
+            "entity nest is end entity nest;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal(
+            "Options:\n\n- outer\n  - inner\n    1. deepest\n- second outer",
+            Assert.Single(model.Entities).Doc?.Details);
+    }
+
+    /// <summary>Validates that a list already preceded by a blank line is left unchanged (no second blank line).</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ListAfterBlankLine_Unchanged()
+    {
+        // Arrange
+        string[] source =
+        [
+            "--! @brief Modes.",
+            "--! The modes are:",
+            "--!",
+            "--! - normal",
+            "--! - inverted",
+            "entity modes is end entity modes;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal("The modes are:\n\n- normal\n- inverted", Assert.Single(model.Entities).Doc?.Details);
+    }
+
+    /// <summary>
+    ///     Validates that a comment indented uniformly after <c>--!</c> is dedented as a block, so it does not turn
+    ///     into an indented code block, and that lines inside a list are not split by extra blank lines.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_UniformlyIndentedComment_DedentedNotCode()
+    {
+        // Arrange
+        string[] source =
+        [
+            "--!     @brief Indented.",
+            "--!     Detail text:",
+            "--!     - item one",
+            "--!       continued item text",
+            "--!     - item two",
+            "entity indented is end entity indented;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var doc = Assert.Single(model.Entities).Doc;
+        Assert.Equal("Indented.", doc?.Summary);
+        Assert.Equal("Detail text:\n\n- item one\n  continued item text\n- item two", doc?.Details);
+    }
 }

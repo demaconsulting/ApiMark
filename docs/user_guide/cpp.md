@@ -310,6 +310,26 @@ Missing `@brief` tags render as *No description provided.* in the output.
 
 Inline commands take a single word; trailing punctuation stays outside the markers.
 
+### Lists
+
+Lists in `@details` and `@remarks` text are kept as Markdown lists. A line that starts with `-`,
+`*`, or `+`, or with a number followed by `.` or `)`, and then a space is a list item, also when
+the item text starts with an inline command or HTML tag (`- @c json`, `- <b>xml</b>`). The list
+gets a blank line before it, each item stays on its own line, and a nested item keeps its
+indentation relative to the first item:
+
+```cpp
+/// @brief Parses input.
+/// @details Supported formats:
+/// - plain text
+///   - UTF-8 only
+/// - JSON
+bool parse(const char* text);
+```
+
+Other lines are joined into one line, as before. Summary, parameter, return, and note texts are
+always one line.
+
 ## Example Code Blocks
 
 ApiMark captures Doxygen `@code`/`@endcode` blocks from doc-comments and renders them as

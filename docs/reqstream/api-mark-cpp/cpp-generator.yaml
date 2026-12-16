@@ -126,6 +126,7 @@ sections:
               - ApiMarkCpp-CppGenerator-RenderParamAndReturnDocComments
               - ApiMarkCpp-CppGenerator-RenderCodeExampleDocComments
               - ApiMarkCpp-CppGenerator-RenderMissingCommentPlaceholder
+              - ApiMarkCpp-CppGenerator-RenderDetailsLists
           - id: ApiMarkCpp-CppGenerator-RenderBriefDocComment
             title: CppGenerator shall render @brief text as the declaration summary paragraph.
             justification: |
@@ -152,6 +153,14 @@ sections:
             justification: |
               A consistent placeholder makes undocumented symbols obvious while keeping the page shape stable.
             tests: [CppGenerator_Generate_MissingDocComment_WritesPlaceholder]
+          - id: ApiMarkCpp-CppGenerator-RenderDetailsLists
+            title: CppGenerator shall render a list in @details or @remarks text as a Markdown list on the generated pages, in both output formats.
+            justification: |
+              A list joined onto the introducing sentence reads as one run-on line; readers need the
+              items on separate lines, as the author wrote them.
+            children:
+              - ApiMarkCpp-ClangAstParser-PreserveDetailsLists
+            tests: [CppGenerator_Generate_DetailsWithList_EmitsMarkdownList]
           - id: ApiMarkCpp-CppGenerator-ProduceConsistentOutputFileStructure
             title: CppGenerator shall produce output files following a consistent naming convention.
             justification: |

@@ -61,19 +61,30 @@ internal static partial class VhdlAstParser
     private static partial Regex EmphasisLabelRegex();
 
     /// <summary>
+    ///     Matches a Markdown list item line: optional indentation, a bullet (<c>-</c>, <c>*</c>, <c>+</c>)
+    ///     or an ordered marker (<c>1.</c>, <c>1)</c>), whitespace and then item text.
+    /// </summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^\s*(?:[-*+]|\d{1,9}[.)])\s+\S")]
+    private static partial Regex ListItemRegex();
+
+    /// <summary>
     ///     Converts inline Doxygen commands line by line, leaving lines inside fenced code blocks untouched.
     /// </summary>
     /// <remarks>
     ///     Outside fenced code blocks, a line consisting solely of a bold or emphasis label is its own paragraph
     ///     rather than running into the text around it under Markdown soft-break rules: a blank line is inserted
-    ///     before it when it directly follows a non-blank line, and after it when it is directly followed by a
-    ///     non-blank line.
+    ///     before it when it directly follows a non-blank line outside a list, and after it when it is directly
+    ///     followed by a non-blank line. Likewise, a blank line is
+    ///     inserted before a list item that directly follows a non-blank text line outside a list, so the
+    ///     list starts as its own block instead of being joined onto the preceding paragraph.
     /// </remarks>
     /// <param name="lines">The documentation lines.</param>
     /// <returns>The converted lines joined with newlines.</returns>
     private static string ConvertInlineDoxygenLines(IEnumerable<string> lines)
     {
         var inFence = false;
+        var inList = false;
         var result = new List<string>();
         var source = lines.ToList();
         for (var index = 0; index < source.Count; index++)
@@ -85,6 +96,7 @@ internal static partial class VhdlAstParser
             {
                 // Doxygen @code / @code{.lang} opens a fenced block; default to vhdl
                 inFence = true;
+                inList = false;
                 result.Add($"```{SanitizeCodeLanguage(codeMatch.Groups[1].Value)}");
             }
             else if (inFence && (trimmed == "@endcode" || trimmed == "\\endcode"))
@@ -98,6 +110,7 @@ internal static partial class VhdlAstParser
                 // that already carry an info string are kept as written.
                 result.Add(!inFence && trimmed == "```" ? "```vhdl" : line);
                 inFence = !inFence;
+                inList = false;
             }
             else if (inFence)
             {
@@ -106,10 +119,26 @@ internal static partial class VhdlAstParser
             else
             {
                 var converted = ConvertInlineDoxygen(line);
+                if (string.IsNullOrWhiteSpace(converted))
+                {
+                    // A blank line ends the current list
+                    inList = false;
+                }
+                else if (ListItemRegex().IsMatch(converted))
+                {
+                    // A list directly after a text line needs a blank line to start its own block
+                    if (!inList && result.Count > 0 && !string.IsNullOrWhiteSpace(result[^1]))
+                    {
+                        result.Add(string.Empty);
+                    }
+
+                    inList = true;
+                }
+
                 var isLabel = EmphasisLabelRegex().IsMatch(converted.Trim());
 
-                // A label line directly after a non-blank line starts its own paragraph
-                if (isLabel && result.Count > 0 && !string.IsNullOrWhiteSpace(result[^1]))
+                // A label line directly after a non-blank line outside a list starts its own paragraph
+                if (isLabel && !inList && result.Count > 0 && !string.IsNullOrWhiteSpace(result[^1]))
                 {
                     result.Add(string.Empty);
                 }
@@ -873,13 +902,13 @@ internal static partial class VhdlAstParser
                 line--;
             }
 
-            if (commentLines.Exists(IsFileTag))
+            if (commentLines.Exists(l => IsFileTag(l.TrimStart())))
             {
                 return null;
             }
 
             commentLines.Reverse();
-            return ParseDocCommentLines(commentLines);
+            return ParseDocCommentLines(Dedent(commentLines));
         }
 
         /// <summary>
@@ -891,7 +920,7 @@ internal static partial class VhdlAstParser
         {
             for (var line = 1; line <= _lines.Length; line++)
             {
-                if (GetDocCommentText(line) is not { } text || !IsFileTag(text))
+                if (GetDocCommentText(line) is not { } text || !IsFileTag(text.TrimStart()))
                 {
                     continue;
                 }
@@ -909,14 +938,16 @@ internal static partial class VhdlAstParser
                     commentLines.Add(blockText);
                 }
 
-                return ParseDocCommentLines(commentLines);
+                return ParseDocCommentLines(Dedent(commentLines));
             }
 
             return null;
         }
 
         /// <summary>
-        ///     Gets the text of a <c>--!</c> doc comment line, without the prefix and leading whitespace.
+        ///     Gets the text of a <c>--!</c> doc comment line, without the prefix. Whitespace after the
+        ///     prefix is kept so <see cref="Dedent"/> can preserve relative indentation (nested list
+        ///     items, indented code).
         /// </summary>
         /// <param name="line">1-based line number.</param>
         /// <returns>The comment text, or null when the line is not a <c>--!</c> line.</returns>
@@ -928,7 +959,26 @@ internal static partial class VhdlAstParser
                 return null;
             }
 
-            return trimmed.Length > 3 ? trimmed[3..].TrimStart() : string.Empty;
+            return trimmed[3..];
+        }
+
+        /// <summary>
+        ///     Removes the indentation common to all non-blank lines of a doc comment block, so the
+        ///     usual <c>--! text</c> style yields unindented text while deeper indentation (for example
+        ///     a nested list item) is kept relative to the rest of the block.
+        /// </summary>
+        /// <param name="lines">The comment line texts without the <c>--!</c> prefix.</param>
+        /// <returns>The dedented lines; whitespace-only lines become empty.</returns>
+        private static List<string> Dedent(List<string> lines)
+        {
+            var indents = lines
+                .Where(l => !string.IsNullOrWhiteSpace(l))
+                .Select(l => l.Length - l.TrimStart().Length)
+                .ToList();
+            var common = indents.Count > 0 ? indents.Min() : 0;
+            return lines
+                .Select(l => string.IsNullOrWhiteSpace(l) ? string.Empty : l[common..])
+                .ToList();
         }
 
         /// <summary>
@@ -969,7 +1019,7 @@ internal static partial class VhdlAstParser
         ///     from the details text; a <c>@test</c> line without text is dropped, and so is every
         ///     <c>@file</c> line.
         /// </remarks>
-        /// <param name="lines">Pre-extracted comment line texts (without the --! prefix).</param>
+        /// <param name="lines">Dedented comment line texts (without the --! prefix).</param>
         /// <returns>A <see cref="VhdlDocComment"/> or null when <paramref name="lines"/> is empty.</returns>
         private static VhdlDocComment? ParseDocCommentLines(List<string> lines)
         {
@@ -986,13 +1036,15 @@ internal static partial class VhdlAstParser
 
             foreach (var line in lines)
             {
-                if (line.StartsWith("@brief ", StringComparison.Ordinal))
+                // Tags are recognized regardless of the line's indentation
+                var tagLine = line.TrimStart();
+                if (tagLine.StartsWith("@brief ", StringComparison.Ordinal))
                 {
-                    summary = ConvertInlineDoxygen(line["@brief ".Length..].Trim());
+                    summary = ConvertInlineDoxygen(tagLine["@brief ".Length..].Trim());
                 }
-                else if (line.StartsWith("@param ", StringComparison.Ordinal))
+                else if (tagLine.StartsWith("@param ", StringComparison.Ordinal))
                 {
-                    var rest = line["@param ".Length..].Trim();
+                    var rest = tagLine["@param ".Length..].Trim();
                     var spaceIdx = rest.IndexOf(' ');
                     if (spaceIdx > 0)
                     {
@@ -1006,20 +1058,20 @@ internal static partial class VhdlAstParser
                         paramDocs.Add(new VhdlParamDoc(rest, string.Empty));
                     }
                 }
-                else if (line.StartsWith("@return ", StringComparison.Ordinal))
+                else if (tagLine.StartsWith("@return ", StringComparison.Ordinal))
                 {
-                    returns = ConvertInlineDoxygen(line["@return ".Length..].Trim());
+                    returns = ConvertInlineDoxygen(tagLine["@return ".Length..].Trim());
                 }
-                else if (IsTestTag(line))
+                else if (IsTestTag(tagLine))
                 {
                     // One test description per @test line; a tag without text documents nothing and is dropped
-                    var testText = line["@test".Length..].Trim();
+                    var testText = tagLine["@test".Length..].Trim();
                     if (testText.Length > 0)
                     {
                         tests.Add(ConvertInlineDoxygen(testText));
                     }
                 }
-                else if (IsFileTag(line))
+                else if (IsFileTag(tagLine))
                 {
                     // The @file name only marks the file-level block; it is not part of the documentation text
                 }

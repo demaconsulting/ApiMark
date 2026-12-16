@@ -6,10 +6,11 @@ ApiMarkVhdl is verified with unit tests in `test/ApiMark.Vhdl.Tests/` that exerc
 the VHDL generation pipeline using VHDL fixture files with --! doc comments
 located in `test/ApiMark.Vhdl.Tests/Fixtures/`: `counter.vhd` (entity with generics,
 ports, and inline doc comments), `mux.vhd` (entity with two architecture bodies),
-`common_types.vhd` (package with types, constants, components, and subprograms), and
+`common_types.vhd` (package with types, constants, components, and subprograms),
 `inverter_tb.vhd` (test bench entity with no generics or ports, a Test Abstract paragraph,
-and `@test` tags), and `sequencer.vhd` (an `@file` block and an architecture with documented,
-undocumented, and nested internals). The
+and `@test` tags), `sequencer.vhd` (an `@file` block and an architecture with documented,
+undocumented, and nested internals), and `mode_select.vhd` (bullet, nested, and ordered lists
+directly after text in the details). The
 VHDL front end (VhdlLexer, VhdlBodySkipper, and the generated declaration parser on the
 ANTLR4 runtime) is used as-is so verification proves the interaction between VHDL parsing,
 doc comment extraction, and Markdown emission. Parser, lexer, and body-skipper unit tests
@@ -107,6 +108,11 @@ keeps the entity's own summary, lists exactly the documented enumeration and rec
 signal, and labeled process of the architecture, and writes no undocumented signal or process, no
 constant local to a function, no process nested in a generate, and no literal `@file` text. Tested by
 `VhdlGenerator_Generate_SequencerFixture_DocumentsFileAndArchitectureInternals`.
+
+**Generator renders doc comment lists**: Verifies that the full pipeline, run in single-file format on
+`mode_select.vhd`, writes the entity details with a blank line before the bullet list and before the
+ordered list, one item per line, and the nested item indented by two spaces. Tested by
+`VhdlGenerator_Generate_ModeSelectFixture_RendersMarkdownLists`.
 
 **Emitter null factory throws**: Verifies that `VhdlEmitter.Emit(null!, ...)` throws
 `ArgumentNullException`. Tested by `VhdlEmitter_Emit_NullFactory_ThrowsArgumentNullException`.

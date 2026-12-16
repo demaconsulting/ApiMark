@@ -2444,4 +2444,52 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.True(factory.Writers.ContainsKey("fixtures/MacroTestClass/Setup"), "Expected the Setup page");
         Assert.True(factory.Writers.ContainsKey("fixtures/ModuleSetup"), "Expected the ModuleSetup page");
     }
+
+    /// <summary>
+    ///     Validates end to end that a list in a <c>@details</c> block reaches the generated page as a Markdown
+    ///     list (blank line before the first item, one item per line) in both output formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DetailsWithList_EmitsMarkdownList()
+    {
+        // Arrange: the issue example in a header of its own
+        var includeDir = Path.Join(Path.GetTempPath(), "ApiMarkCppDetailsList_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(includeDir);
+        try
+        {
+            File.WriteAllText(
+                Path.Join(includeDir, "parser.h"),
+                """
+                #pragma once
+                /// @brief Parses input.
+                /// @details Supported formats:
+                /// - plain text
+                /// - JSON
+                bool parse(const char* text);
+                """);
+            var options = new CppGeneratorOptions { LibraryName = "Lists", PublicIncludeRoots = [includeDir] };
+            var generator = new CppGenerator(options);
+            var parsed = generator.Parse(new InMemoryContext());
+            var gradual = new InMemoryMarkdownWriterFactory();
+            var single = new InMemoryMarkdownWriterFactory();
+
+            // Act
+            parsed.Emit(gradual, new EmitConfig(), new InMemoryContext());
+            parsed.Emit(single, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+            // Assert
+            foreach (var factory in new[] { gradual, single })
+            {
+                var paragraphs = factory.Writers.Values
+                    .SelectMany(w => w.Operations.OfType<ParagraphOperation>())
+                    .Select(p => p.Text)
+                    .ToList();
+                Assert.Contains("Supported formats:\n\n- plain text\n- JSON", paragraphs);
+            }
+        }
+        finally
+        {
+            Directory.Delete(includeDir, recursive: true);
+        }
+    }
 }

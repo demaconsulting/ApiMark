@@ -256,14 +256,21 @@ that accumulates errors instead of writing them to `Console.Error`.
 
 **Preceding doc comment extraction** (`ExtractPrecedingDocComment`): walk backward
 from `declarationLine - 1`, collecting consecutive lines that begin with `--!` after
-trimming (`GetDocCommentText`); return null when the block holds an `@file` line (it
-documents the file, never the declaration below it); otherwise reverse the lines and
-parse them with `ParseDocCommentLines`.
+trimming (`GetDocCommentText`, which returns the text after the prefix with its
+whitespace kept); return null when the block holds an `@file` line (it
+documents the file, never the declaration below it); otherwise reverse the lines,
+dedent them (`Dedent`) and parse them with `ParseDocCommentLines`.
 
 **File doc comment extraction** (`ExtractFileDocComment`): find the first `--!` line
 whose text is the `@file` tag (`IsFileTag`: `@file` alone or followed by whitespace),
-expand it to its contiguous `--!` block, and parse the block with
+expand it to its contiguous `--!` block, dedent it (`Dedent`), and parse the block with
 `ParseDocCommentLines`.
+
+**Dedent** (private static): removes the smallest leading whitespace of the non-blank
+lines from every line of a block and turns whitespace-only lines into empty lines. The
+usual `--! text` style gives unindented text, as the former per-line trimming did, while
+deeper indentation (a nested list item, indented code) is kept relative to the block, and
+a block indented as a whole (`--!     text`) does not become an indented code block.
 
 **Inline trailing comment extraction** (`ExtractInlineTrailingComment`): scan the
 raw line at the given line number for the last `--!` occurrence and use the text
@@ -281,6 +288,9 @@ lines into a `VhdlDocComment`, recognizing `@brief`, `@param`, `@return`, and `@
 - `@file` lines are dropped (`IsFileTag`); they only mark the file-level block.
 - Non-tagged lines → `Details` (or `Summary` when no `@brief` is present)
 
+Tags are recognized on the line with its leading whitespace removed, so an indented tag line is still a
+tag.
+
 Details lines keep their line structure (joined with `\n`); single line breaks are not turned into
 Markdown hard breaks, because `--!` prose is usually wrapped over several lines. Removing the `@test`
 lines leaves a preceding abstract as its own paragraph.
@@ -288,10 +298,20 @@ lines leaves a preceding abstract as its own paragraph.
 Label paragraphs (`ConvertInlineDoxygenLines`): outside fenced code blocks, after inline conversion, a
 line whose trimmed text matches `EmphasisLabelRegex` — solely `**Label**`, `__Label__`, `*Label*`, or
 `_Label_`, with an optional `:` inside or after the closing marker and no marker character inside the
-label — is preceded by an inserted empty line when the previous output line is not blank, and followed by
-an inserted empty line when its next source line is not blank. The label then renders as its own paragraph
-instead of joining the text before or after it under soft-break rules. Lines with other text around the
-emphasis, and lines inside fences, are left unchanged.
+label — is preceded by an inserted empty line when the previous output line is not blank and no list is
+open (`inList` clear), and followed by an inserted empty line when its next source line is not blank. The
+label then renders as its own paragraph instead of joining the text before or after it under soft-break
+rules; a label directly after a list item stays a continuation of that item, as in Markdown. Lines with
+other text around the emphasis, and lines inside fences, are left unchanged.
+
+List blocks (`ConvertInlineDoxygenLines`): outside fenced code blocks, a line matching `ListItemRegex`
+(optional indentation, then `-`, `*`, `+`, `N.` or `N)` with one to nine digits, whitespace and text) is a
+list item. An `inList` flag is set on an item and cleared on a blank line or a fence. Before an item that
+is not already in a list, an empty line is inserted when the previous output line is not blank, so the
+list starts its own block instead of joining the preceding paragraph. Items keep one line each and their
+dedented indentation, so nested items stay nested. A non-blank, non-item line inside a list is a
+continuation of the item (the flag stays set), as in Markdown. A list already preceded by a blank line,
+or by a label line (which already gets an empty line), is unchanged.
 
 Inline Doxygen commands (`@b`/`\b` → `**`, `@em`/`@e`/`@a` → `*`, `@c`/`@p` → backticks) are converted
 by `ConvertInlineDoxygen` in summaries, parameter, return, and test descriptions, details, and trailing port

@@ -4668,7 +4668,11 @@ internal sealed partial class ClangAstParser
     private static void HandleBlockCommandComment(JsonElement child, FullCommentState state)
     {
         var cmdName = child.TryGetProperty("name", out var cn) ? cn.GetString() : null;
-        var cmdText = CollectText(child);
+        var isDetails = string.Equals(cmdName, "details", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(cmdName, "remarks", StringComparison.OrdinalIgnoreCase);
+
+        // Only @details/@remarks text keeps Markdown list lines; every other command is single-line text
+        var cmdText = CollectText(child, preserveLists: isDetails);
 
         if (string.Equals(cmdName, "brief", StringComparison.OrdinalIgnoreCase))
         {
@@ -4678,8 +4682,7 @@ internal sealed partial class ClangAstParser
                 state.Summary = NormalizeSingleLine(cmdText);
             }
         }
-        else if (string.Equals(cmdName, "details", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(cmdName, "remarks", StringComparison.OrdinalIgnoreCase))
+        else if (isDetails)
         {
             // Preserve internal structure for @details so multi-sentence text reads well
             if (!string.IsNullOrEmpty(cmdText))
@@ -4725,18 +4728,25 @@ internal sealed partial class ClangAstParser
     ///     subtree, rendering bold/italic/monospace inline commands and HTML emphasis tags as Markdown.
     /// </summary>
     /// <param name="node">The JSON node whose subtree to harvest for text.</param>
+    /// <param name="preserveLists">
+    ///     When <see langword="true"/>, Markdown list item lines are kept on their own lines (with a blank
+    ///     line before the list and nested indentation relative to the first item) instead of being joined
+    ///     into one line; other text is still joined with single spaces.
+    /// </param>
     /// <returns>
     ///     A joined string of all text node values, or <see langword="null"/> when none
     ///     are found.
     /// </returns>
-    private static string? CollectText(JsonElement node)
+    private static string? CollectText(JsonElement node, bool preserveLists = false)
     {
         var builder = new StringBuilder();
-        var state = new CommentTextState(builder);
+        var state = new CommentTextState(builder) { PreserveLists = preserveLists };
         CollectTextNodes(node, state);
         state.CloseUnterminatedTags();
 
-        var text = WhitespaceRunRegex().Replace(builder.ToString(), " ").Trim();
+        var text = preserveLists
+            ? NormalizeListText(builder.ToString())
+            : WhitespaceRunRegex().Replace(builder.ToString(), " ").Trim();
         return text.Length == 0 ? null : text;
     }
 
@@ -4744,6 +4754,34 @@ internal sealed partial class ClangAstParser
     /// <returns>The compiled regular expression.</returns>
     [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespaceRunRegex();
+
+    /// <summary>
+    ///     Matches a Markdown list item line: optional indentation, a bullet (<c>-</c>, <c>*</c>, <c>+</c>)
+    ///     or an ordered marker (<c>1.</c>, <c>1)</c>), whitespace and then item text. The text may also end
+    ///     after the whitespace, because clang splits an item that starts with an inline command or HTML tag
+    ///     (<c>- @c json</c>) into a text node <c>" - "</c> followed by the command node.
+    /// </summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^\s*(?:[-*+]|\d{1,9}[.)])(?:\s+\S|\s+$)")]
+    private static partial Regex ListItemRegex();
+
+    /// <summary>
+    ///     Normalizes list-preserving text line by line: each line keeps its leading indentation, inner
+    ///     whitespace runs collapse to one space and trailing whitespace is removed.
+    /// </summary>
+    /// <param name="text">The raw collected text, with list items separated by newlines.</param>
+    /// <returns>The normalized text with leading and trailing whitespace removed.</returns>
+    private static string NormalizeListText(string text)
+    {
+        var lines = text.Split('\n').Select(line =>
+        {
+            var content = line.Trim();
+            return content.Length == 0
+                ? string.Empty
+                : new string(' ', line.Length - line.TrimStart().Length) + WhitespaceRunRegex().Replace(content, " ");
+        });
+        return string.Join("\n", lines).Trim();
+    }
 
     /// <summary>Characters treated as trailing punctuation that is kept outside emphasis markers.</summary>
     private static readonly char[] TrailingPunctuation = [',', '.', ';', ':', '!', '?', ')'];
@@ -4758,6 +4796,15 @@ internal sealed partial class ClangAstParser
 
         /// <summary>Gets or sets a value indicating whether the previously appended node was a text node.</summary>
         public bool LastWasText { get; set; }
+
+        /// <summary>Gets a value indicating whether Markdown list item lines are kept on their own lines.</summary>
+        public bool PreserveLists { get; init; }
+
+        /// <summary>Gets or sets a value indicating whether a list item has been appended (list-preserving mode).</summary>
+        public bool InList { get; set; }
+
+        /// <summary>Gets or sets the source indentation of the first list item; nested items are indented relative to it.</summary>
+        public int ListBaseIndent { get; set; }
 
         /// <summary>
         ///     Gets the stack of currently open HTML emphasis tag instances. Tags nested inside an open tag of the
@@ -4907,13 +4954,27 @@ internal sealed partial class ClangAstParser
                     if (child.TryGetProperty("text", out var textEl))
                     {
                         var text = textEl.GetString() ?? string.Empty;
-                        if (state.LastWasText && builder.Length > 0 && !char.IsWhiteSpace(builder[^1]) &&
-                            text.Length > 0 && !char.IsWhiteSpace(text[0]))
+
+                        // Clang emits one text node per source line, so a text node directly after another
+                        // one, at the very start, or on a new source line after an inline node begins a line
+                        // and may be a Markdown list item
+                        if (state.PreserveLists &&
+                            (state.LastWasText || IsWhiteSpaceOnly(builder) || StartsNewSourceLine(child)) &&
+                            ListItemRegex().IsMatch(text))
                         {
-                            builder.Append(' ');
+                            AppendListItem(text, state);
+                        }
+                        else
+                        {
+                            if (state.LastWasText && builder.Length > 0 && !char.IsWhiteSpace(builder[^1]) &&
+                                text.Length > 0 && !char.IsWhiteSpace(text[0]))
+                            {
+                                builder.Append(' ');
+                            }
+
+                            builder.Append(text);
                         }
 
-                        builder.Append(text);
                         state.LastWasText = true;
                     }
 
@@ -4947,6 +5008,62 @@ internal sealed partial class ClangAstParser
                     break;
             }
         }
+    }
+
+    /// <summary>
+    ///     Appends a Markdown list item line in list-preserving mode: on a new line, preceded by a blank
+    ///     line when it starts the list, and indented relative to the first item of the list.
+    /// </summary>
+    /// <param name="text">The raw text node value of the list item line.</param>
+    /// <param name="state">The rendering state to append to.</param>
+    private static void AppendListItem(string text, CommentTextState state)
+    {
+        var builder = state.Builder;
+        var item = text.TrimStart();
+        var indent = text.Length - item.Length;
+        var separator = "\n";
+        if (!state.InList)
+        {
+            // The first item fixes the base indentation and needs a blank line after preceding text
+            state.InList = true;
+            state.ListBaseIndent = indent;
+            separator = "\n\n";
+        }
+
+        if (!IsWhiteSpaceOnly(builder))
+        {
+            builder.Append(separator);
+        }
+
+        builder.Append(' ', Math.Max(0, indent - state.ListBaseIndent)).Append(item);
+    }
+
+    /// <summary>
+    ///     Determines whether a comment node starts on a different source line than the node dumped before it.
+    ///     Clang's JSON dump writes <c>loc.line</c> only when the line changes, so its presence on a text node
+    ///     that follows an inline command or HTML tag means the text begins a new source line.
+    /// </summary>
+    /// <param name="node">The comment node to inspect.</param>
+    /// <returns><see langword="true"/> when the node location carries a line number; otherwise <see langword="false"/>.</returns>
+    private static bool StartsNewSourceLine(JsonElement node) =>
+        node.TryGetProperty("loc", out var loc) &&
+        loc.ValueKind == JsonValueKind.Object &&
+        loc.TryGetProperty("line", out _);
+
+    /// <summary>Determines whether a builder holds only whitespace.</summary>
+    /// <param name="builder">The builder to inspect.</param>
+    /// <returns><see langword="true"/> when the builder is empty or whitespace-only; otherwise <see langword="false"/>.</returns>
+    private static bool IsWhiteSpaceOnly(StringBuilder builder)
+    {
+        for (var i = 0; i < builder.Length; i++)
+        {
+            if (!char.IsWhiteSpace(builder[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

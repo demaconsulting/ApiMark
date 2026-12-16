@@ -3,11 +3,11 @@
 ### Verification Approach
 
 `VhdlAstParser` is verified with unit tests in `test/ApiMark.Vhdl.Tests/VhdlAstParserTests.cs` that parse fixture files
-(`counter.vhd`, `mux.vhd`, `common_types.vhd`, `inverter_tb.vhd`, `sequencer.vhd`) and short VHDL sources written by the
-tests to temporary `.vhd` files, and assert on the resulting `VhdlFileModel` or on the message of the thrown exception.
-The real VhdlLexer, VhdlBodySkipper, and generated VhdlDeclParser run on the ANTLR4 runtime as real dependencies; no
-mocking or stubbing is applied, so the tests verify the whole parsing pipeline as used by VhdlGenerator. The lexer and
-the body skipper also have their own unit tests (see *VhdlLexer* and *VhdlBodySkipper*).
+(`counter.vhd`, `mux.vhd`, `common_types.vhd`, `inverter_tb.vhd`, `sequencer.vhd`, `mode_select.vhd`) and short VHDL
+sources written by the tests to temporary `.vhd` files, and assert on the resulting `VhdlFileModel` or on the message of
+the thrown exception. The real VhdlLexer, VhdlBodySkipper, and generated VhdlDeclParser run on the ANTLR4 runtime as
+real dependencies; no mocking or stubbing is applied, so the tests verify the whole parsing pipeline as used by
+VhdlGenerator. The lexer and the body skipper also have their own unit tests (see *VhdlLexer* and *VhdlBodySkipper*).
 
 ### Test Environment
 
@@ -47,9 +47,13 @@ directory; each test deletes its file.
   into the test descriptions and never appear in the details text; a `@test` line without text is
   dropped, and a word such as `@testing` stays text.
 - A details line holding only a bold or emphasis label (with or without a colon, including one
-  produced by `@b`) is preceded by a blank line when it directly follows a non-blank line, and
-  followed by a blank line when a non-blank line follows it; wrapped prose, a label already
+  produced by `@b`) is preceded by a blank line when it directly follows a non-blank line outside a
+  list, and followed by a blank line when a non-blank line follows it; wrapped prose, a label already
   separated by blank lines, and fenced code lines are unchanged.
+- Doc comment lines are dedented by the indentation common to the block, so nested list items keep their
+  relative indentation and a block indented as a whole is not turned into indented code. A bullet
+  (`-`, `*`, `+`) or ordered (`1.`, `2)`) list item directly after a text line outside a list gets a
+  blank line before it; items stay one per line; a list already preceded by a blank line is unchanged.
 - Syntax errors in the declaration structure of parsed declarations (including a malformed optional
   generic, port, parameter, or generic map clause in an entity or component header, a package header,
   an instantiation, a subprogram declaration, or a protected type, which is never skipped as part of a
@@ -178,6 +182,28 @@ unchanged. Tested by `VhdlAstParser_Parse_LabelLineFollowedByText_SeparateParagr
 **Wrapped prose unchanged**: Verifies that wrapped prose lines, including lines that start or end with
 emphasis or hold two emphasized words, are joined with single line breaks and no blank line is inserted.
 Tested by `VhdlAstParser_Parse_WrappedProse_SoftBreaksUnchanged`.
+
+**Lists in details from fixture**: Verifies that parsing the `mode_select.vhd` fixture gives the details
+`The inverter supports these modes:\n\n- normal\n- inverted\n  - inverted with hold\n\nThe modes are
+selected in this order:\n\n1. reset\n2. configure`. Tested by
+`VhdlAstParser_Parse_DetailsWithLists_BlankLineBeforeListAndNestingKept`.
+
+**Bullet list after text**: Verifies that the issue example with `-`, `*`, and `+` items directly after a
+text line gets one blank line before the first item. Tested by
+`VhdlAstParser_Parse_BulletListAfterText_BlankLineInserted`.
+
+**Ordered list after text**: Verifies that `1.` and `2)` items directly after a text line get one blank
+line before the first item. Tested by `VhdlAstParser_Parse_OrderedListAfterText_BlankLineInserted`.
+
+**Nested list items**: Verifies that items indented by two and four spaces keep that indentation relative
+to the outer items. Tested by `VhdlAstParser_Parse_NestedListItems_IndentationKept`.
+
+**List after blank line unchanged**: Verifies that a list already separated from the text by a blank
+`--!` line gets no second blank line. Tested by `VhdlAstParser_Parse_ListAfterBlankLine_Unchanged`.
+
+**Uniformly indented comment**: Verifies that a block written as `--!     text` is dedented as a whole (no
+indented code), its `@brief` is still recognized, and an indented continuation line of an item stays in
+the list. Tested by `VhdlAstParser_Parse_UniformlyIndentedComment_DedentedNotCode`.
 
 **Test tag inline commands and bare tags**: Verifies that `@c q` in a `@test` text becomes `` `q` ``,
 that a bare `@test` line is dropped, and that a line starting with `@testing` stays in the details.
