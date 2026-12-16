@@ -546,6 +546,66 @@ public class CppEmitterSingleFileTests
         Assert.DoesNotContain(signatures, s => s.Code.Contains('='));
     }
 
+    /// <summary>Emits one documented class whose fields have the given types into single-file output.</summary>
+    /// <param name="config">The emission configuration.</param>
+    /// <param name="fields">The field names and types, as clang reports the types.</param>
+    /// <returns>The signature blocks of <c>api.md</c>.</returns>
+    private static List<SignatureOperation> EmitFieldTypes(EmitConfig config, params (string Name, string Type)[] fields)
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass(
+            "Holder",
+            [],
+            [],
+            [],
+            fields.Select(f => new CppField(f.Name, f.Type, CppAccessibility.Public, false, false, null, new CppDocComment("A field.", null, [], null))).ToList(),
+            [],
+            [],
+            false,
+            false,
+            null,
+            new CppDocComment("Holds fields.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+        return factory.GetWriter("", "api").Operations.OfType<SignatureOperation>().ToList();
+    }
+
+    /// <summary>
+    ///     Validates that a function-pointer field's section shows the name inside the declarator
+    ///     (<c>void (*callback)(int);</c>), not after the type spelling.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_FunctionPointerField_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var signatures = EmitFieldTypes(new EmitConfig { Format = OutputFormat.SingleFile }, ("callback", "void (*)(int)"));
+
+        // Assert
+        Assert.Contains(signatures, s => s.Code == "// testlib::Holder::callback\nvoid (*callback)(int);");
+    }
+
+    /// <summary>
+    ///     Validates that with compact members an array field's entry shows the name before the bounds
+    ///     (<c>int values[4];</c>).
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembers_ArrayField_NameBeforeBounds()
+    {
+        // Arrange / Act
+        var signatures = EmitFieldTypes(new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true }, ("values", "int[4]"));
+
+        // Assert
+        Assert.Contains(signatures, s => s.Code == "// testlib::Holder::values\nint values[4];");
+    }
+
     /// <summary>Validates that a configured title replaces the default top heading text.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading()

@@ -948,12 +948,9 @@ internal sealed class CppEmitterGradualDisclosure
         var qualifiedName = string.IsNullOrEmpty(nsDisplayName)
             ? $"{className}::{field.Name}"
             : $"{nsDisplayName}::{className}::{field.Name}";
-        // Append the literal value when the field is a constexpr/literal-initialized constant so
-        // readers can see compile-time values without opening the header
-        var signature = field.Value is not null
-            ? $"{CppEmitter.SimplifyTypeName(field.TypeName)} {field.Name} = {field.Value};"
-            : $"{CppEmitter.SimplifyTypeName(field.TypeName)} {field.Name};";
-        writer.WriteSignature("cpp", $"// {qualifiedName}\n{signature}");
+        // The name goes inside the declarator, and a literal value of a constexpr/literal-initialized
+        // constant is appended so readers can see compile-time values without opening the header
+        writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildFieldDeclaration(field)}");
 
         // Emit summary from doc comment or placeholder
         var summary = CppEmitter.GetSummary(field.Doc);

@@ -28,6 +28,8 @@ Tests run with the standard xUnit.net test runner.
   member-pointer, or array declarator; `BuildTemplateHeader` writes `template <...>`,
   `template <>` for an explicit specialization, and nothing for a declaration that is not a template;
   `BuildTypeAliasDeclaration` writes `using Name = Type` with an alias template's header on the line before.
+- `BuildFieldDeclaration` puts a field's name inside its function-pointer, member-pointer, array, or pointer-to-array
+  declarator, keeps the `const` clang reports for a `constexpr` pointer field, and appends a literal value.
 - Template headers show each parameter's declaration as written (`typename Name` without one), the display suffix
   marks packs with `...`, and the Template Parameters section lists named parameters with their `@tparam` text.
 - `WriteCombinedMemberPage` emits one shared page for all overloads of a member name.
@@ -144,6 +146,11 @@ function-pointer, member-pointer, array-reference, and array types, and that `Bu
 `std::unique_ptr<int[]> buffer`. Tested by
 `CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator` and
 `CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition`.
+
+**Field declarations with declarators**: Verifies that `BuildFieldDeclaration` writes `void (*callback)(int);`,
+`int values[4];`, `void (Target::*method)(int);`, `int Target::*member;`, `int (*table)[3];`,
+`void (*const noop)(int) = nullptr;`, and `const int MaxCount = 42;` from hand-built fields. Regression test for
+fields rendered as `Type name;`. Tested by `CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator`.
 
 **Specializations ordered after their primary**: Verifies that `OrderClasses` orders `alpha`, `traits`,
 `traits<T *>`, `traits<int>`, `traits2`. Tested by `CppEmitter_OrderClasses_Specializations_FollowTheirPrimary`.

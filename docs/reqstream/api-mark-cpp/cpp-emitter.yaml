@@ -87,18 +87,21 @@ sections:
             title: >-
               CppEmitter shall render the template header of a templated declaration (template <> for
               an explicit specialization), the using declaration of a type alias (a typedef in the
-              equivalent using form), and the declaration of a namespace-scope variable as written,
-              with its storage class, inline, and constexpr qualifiers and its value.
+              equivalent using form), the declaration of a namespace-scope variable as written,
+              with its storage class, inline, and constexpr qualifiers and its value, and the
+              declaration of a class field with its name inside its declarator and its value.
             justification: |
-              Both output formats show the same declaration text for a variable or template, so the
-              text is built once. clang reports the implied const of a constexpr variable as part of its
-              type; repeating it would not read as the header was written.
+              Both output formats show the same declaration text for a variable, field, or template, so
+              the text is built once. clang reports the implied const of a constexpr variable as part of
+              its type; repeating it would not read as the header was written. A field declaration
+              shows no constexpr, so it keeps that const.
             tests:
               - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
               - CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst
               - CppEmitter_BuildVariableDeclaration_ConstexprPointerGroups_DropImpliedConst
               - CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator
               - CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition
+              - CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator
               - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
               - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
               - CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader

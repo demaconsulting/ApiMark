@@ -21,8 +21,17 @@ Tests run with the standard xUnit.net test runner.
 - Member headings respect non-default heading-depth offsets.
 - A field signature line appends `= <value>` when `CppField.Value` is populated, and omits
   it otherwise.
+- A field signature line puts the field name inside a function-pointer declarator and before array bounds, also with
+  compact members.
 
 ### Test Scenarios
+
+**Function-pointer field declarator**: Verifies that the member section of a field typed `void (*)(int)` shows
+`void (*callback)(int);`. Regression test for fields rendered as `Type name;`. Tested by
+`CppEmitterSingleFile_Emit_FunctionPointerField_NameInsideDeclarator`.
+
+**Compact array field declarator**: Verifies that with `EmitConfig.CompactMembers` the entry of a field typed
+`int[4]` shows `int values[4];`. Tested by `CppEmitterSingleFile_Emit_CompactMembers_ArrayField_NameBeforeBounds`.
 
 **Emit concept section**: Verifies that a namespace-level concept is rendered as an H3 section with its
 declaration and summary. Tested by `CppEmitterSingleFile_Emit_Concept_ContainsConceptSection`.

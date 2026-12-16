@@ -30,6 +30,7 @@ Tests run with the standard xUnit.net test runner.
 - The api index page heading contains the configured library name.
 - A field signature line appends `= <value>` when `CppField.Value` is populated, and omits
   it otherwise.
+- A field signature line puts the field name inside a function-pointer declarator and before array bounds.
 - **Test Scenarios additions (see below)**: legal-name emission is verified without clang.
 
 ### Test Scenarios
@@ -134,6 +135,13 @@ constant). Tested by
 **Field without value omits the equals sign**: Verifies that a field page's signature line
 contains no `=` when `CppField.Value` is `null`. Tested by
 `CppEmitterGradualDisclosure_Emit_FieldWithoutValue_SignatureContainsNoEquals`.
+
+**Function-pointer field declarator**: Verifies, with a synthetic model, that the page of a field typed
+`void (*)(int)` shows `void (*callback)(int);`. Regression test for fields rendered as `Type name;`. Tested by
+`CppEmitterGradualDisclosure_Emit_FunctionPointerField_NameInsideDeclarator`.
+
+**Array field declarator**: Verifies, with a synthetic model, that the page of a field typed `int[4]` shows
+`int values[4];`. Tested by `CppEmitterGradualDisclosure_Emit_ArrayField_NameBeforeBounds`.
 
 **Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
 H1 heading of the `api.md` index page. Tested by

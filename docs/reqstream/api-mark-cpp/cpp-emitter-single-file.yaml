@@ -78,7 +78,19 @@ sections:
               Member sections preserve drill-down detail while keeping the document linear.
             children:
               - ApiMarkCpp-CppEmitterSingleFile-RenderFieldConstantValue
+              - ApiMarkCpp-CppEmitterSingleFile-RenderFieldDeclarator
             tests: [CppEmitterSingleFile_Emit_NonDefaultHeadingDepth_OffsetsHeadings]
+          - id: ApiMarkCpp-CppEmitterSingleFile-RenderFieldDeclarator
+            title: >-
+              CppEmitterSingleFile shall show a field's declaration in its member section, and in its
+              compact member entry, with the field name inside the declarator of a function-pointer,
+              member-pointer, or array type, mirroring the gradual-disclosure rendering.
+            justification: |
+              The single-file reference must show the same valid C++ declaration as the
+              gradual-disclosure pages, whichever member layout is configured.
+            tests:
+              - CppEmitterSingleFile_Emit_FunctionPointerField_NameInsideDeclarator
+              - CppEmitterSingleFile_Emit_CompactMembers_ArrayField_NameBeforeBounds
           - id: ApiMarkCpp-CppEmitterSingleFile-RenderFieldConstantValue
             title: >-
               CppEmitterSingleFile shall append "= value" to a field's signature line

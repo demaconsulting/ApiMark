@@ -168,7 +168,9 @@ constructs.
   union members follow the same visibility rules as struct members (public by default). Public nested
   classes, enums, `using` aliases, and `typedef`s are documented with the class (nested enums get a page in
   the class folder); the members of an anonymous union or struct are documented as fields of the enclosing
-  class, with the access in effect where the anonymous member is declared
+  class, with the access in effect where the anonymous member is declared. A field is shown as declared, with
+  its name inside a function-pointer, member-pointer, or array declarator (`void (*callback)(int);`,
+  `int values[4];`)
 - **Functions** — free functions and member functions; variadic, deleted, and
   const-qualified signatures are all represented
 - **Type aliases** — `using` declarations, `typedef` declarations (shown in the equivalent `using` form, for

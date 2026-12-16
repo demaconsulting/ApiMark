@@ -240,10 +240,11 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   `internal static void WriteFieldContent(IMarkdownWriter writer, string nsDisplayName,
   string className, CppField field)` — write the H1 heading and body for a class field page.
   - *Parameters*: writer, namespace display name, class name, field.
-  - *Algorithm*: emits a qualified-name comment + field-type signature, summary, details, note,
-    and example. The field-type signature line is `{Type} {Name} = {Value};` when
+  - *Algorithm*: emits a qualified-name comment + field declaration, summary, details, note,
+    and example. The declaration is `CppEmitter.BuildFieldDeclaration`: the field name inside
+    its declarator (`void (*callback)(int);`, `int values[4];`) followed by `= {Value}` when
     `CppField.Value` is non-null (i.e. the field is a `constexpr`/literal-initialized
-    constant), otherwise `{Type} {Name};`.
+    constant).
 
 - **WriteFreeFunctionPage / WriteFreeFunctionContent**: `private void WriteFreeFunctionPage(
   IMarkdownWriterFactory factory, string nsKey, string nsDisplayName, CppFunction fn,

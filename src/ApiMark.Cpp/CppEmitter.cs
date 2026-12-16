@@ -607,6 +607,26 @@ internal sealed partial class CppEmitter : IApiEmitter
     }
 
     /// <summary>
+    ///     Builds the declaration of a class field for display in a signature block, with the name
+    ///     placed inside its declarator and the literal value appended when one is known.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by the gradual-disclosure member pages, the combined member pages, and the single-file
+    ///     member sections (including compact members) so a field reads the same everywhere. A field
+    ///     signature does not show <c>static</c> or <c>constexpr</c>, so the type keeps clang's spelling,
+    ///     including the top-level <c>const</c> that <c>constexpr</c> implies (<c>void (*const noop)(int)</c>,
+    ///     <c>const int MaxCount = 42</c>); only namespace-scope variables, which show <c>constexpr</c>,
+    ///     drop it.
+    /// </remarks>
+    /// <param name="field">The field to produce a declaration for.</param>
+    /// <returns>A declaration such as <c>void (*callback)(int);</c>, <c>int values[4];</c>, or <c>int MaxCount = 42;</c>.</returns>
+    internal static string BuildFieldDeclaration(CppField field)
+    {
+        var declarator = BuildDeclarator(SimplifyTypeName(field.TypeName), field.Name);
+        return field.Value is not null ? $"{declarator} = {field.Value};" : $"{declarator};";
+    }
+
+    /// <summary>
     ///     Combines a type spelling, as clang prints it, with a declared name into a C++ declarator.
     /// </summary>
     /// <remarks>

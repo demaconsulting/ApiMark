@@ -196,6 +196,28 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildFieldDeclaration"/> puts the field name inside the
+    ///     declarator of a function-pointer, array, member-pointer, and pointer-to-array type, keeps the
+    ///     <c>const</c> of a constexpr pointer field, and appends a literal value.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator()
+    {
+        // Arrange: fields typed as clang reports them
+        static CppField Field(string name, string type, string? value = null) =>
+            new(name, type, CppAccessibility.Public, false, false, null, null, value);
+
+        // Act / Assert
+        Assert.Equal("void (*callback)(int);", CppEmitter.BuildFieldDeclaration(Field("callback", "void (*)(int)")));
+        Assert.Equal("int values[4];", CppEmitter.BuildFieldDeclaration(Field("values", "int[4]")));
+        Assert.Equal("void (Target::*method)(int);", CppEmitter.BuildFieldDeclaration(Field("method", "void (Target::*)(int)")));
+        Assert.Equal("int Target::*member;", CppEmitter.BuildFieldDeclaration(Field("member", "int Target::*")));
+        Assert.Equal("int (*table)[3];", CppEmitter.BuildFieldDeclaration(Field("table", "int (*)[3]")));
+        Assert.Equal("void (*const noop)(int) = nullptr;", CppEmitter.BuildFieldDeclaration(Field("noop", "void (*const)(int)", "nullptr")));
+        Assert.Equal("const int MaxCount = 42;", CppEmitter.BuildFieldDeclaration(Field("MaxCount", "const int", "42")));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.OrderClasses"/> places each specialization right after its
     ///     primary template, ahead of a class whose raw name sorts between them.
     /// </summary>

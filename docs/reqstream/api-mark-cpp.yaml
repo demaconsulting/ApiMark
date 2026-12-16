@@ -34,6 +34,7 @@ sections:
           - ApiMarkCpp-CppGenerator-DocumentNamespaceVariables
           - ApiMarkCpp-CppGenerator-DocumentLinkageSpecificationMembers
           - ApiMarkCpp-CppGenerator-DocumentClassScopeEnumsTypedefsAndAnonymousMembers
+          - ApiMarkCpp-CppGenerator-RenderFieldDeclaratorsAsWritten
           - ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
           - ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
           - ApiMarkCpp-CppGenerator-RenderTemplateParametersAsDeclared

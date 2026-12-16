@@ -87,9 +87,20 @@ sections:
               case-collision edge cases safely.
             children:
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldConstantValue
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldDeclarator
             tests:
               - CppEmitterGradualDisclosure_Emit_MethodMember_CreatesMemberDetailPage
               - CppEmitterGradualDisclosure_Emit_CaseTwinMembers_GetDistinctPages
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldDeclarator
+            title: >-
+              CppEmitterGradualDisclosure shall show a field's declaration on its member page with the
+              field name inside the declarator of a function-pointer, member-pointer, or array type.
+            justification: |
+              The declaration on a field page must be valid C++ that reads as the header was written;
+              putting the name after the type spelling (void (*)(int) callback;) is neither.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_FunctionPointerField_NameInsideDeclarator
+              - CppEmitterGradualDisclosure_Emit_ArrayField_NameBeforeBounds
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldConstantValue
             title: >-
               CppEmitterGradualDisclosure shall append "= value" to a field's signature

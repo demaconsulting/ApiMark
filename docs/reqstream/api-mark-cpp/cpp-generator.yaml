@@ -378,6 +378,22 @@ sections:
               - CppGenerator_Generate_NestedEnumAndTypedef_ListedOnTypePage
               - CppGenerator_Generate_AnonymousMembers_DocumentedAsFields
               - CppGenerator_SingleFile_NestedEnum_AppearsInOutput
+          - id: ApiMarkCpp-CppGenerator-RenderFieldDeclaratorsAsWritten
+            title: >-
+              CppGenerator shall show the declaration of a class field whose type is a function
+              pointer, member pointer, array, or pointer to an array with the field name inside the
+              declarator (for example void (*callback)(int); and int values[4];), in both output
+              formats.
+            justification: |
+              A declaration such as void (*)(int) callback; is not valid C++ and does not read as the
+              header was written, so readers and AI agents could not copy or understand the field. The
+              same rule already applies to namespace-scope variables.
+            children:
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldDeclarator
+              - ApiMarkCpp-CppEmitterSingleFile-RenderFieldDeclarator
+            tests:
+              - CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator
+              - CppGenerator_SingleFile_FieldDeclarators_NameInsideDeclarator
           - id: ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
             title: >-
               CppGenerator shall document the explicit and partial specializations of a namespace-scope

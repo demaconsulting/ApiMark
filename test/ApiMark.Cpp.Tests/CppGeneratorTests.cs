@@ -2489,4 +2489,40 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             Directory.Delete(includeDir, recursive: true);
         }
     }
+
+    /// <summary>
+    ///     Validates that the field pages of a class show each field name inside its declarator: a
+    ///     function pointer, an array, a member-function pointer, a data-member pointer, a pointer to an
+    ///     array, a pointer array, and a constexpr function pointer, which keeps its implied const.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: older clang versions qualify the member-pointer class, so only the tail is compared
+        Assert.EndsWith("\nvoid (*callback)(int);", GetSignature(factory, "fixtures/DeclaratorHolder/callback"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint values[4];", GetSignature(factory, "fixtures/DeclaratorHolder/values"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorTarget::*method)(int);", GetSignature(factory, "fixtures/DeclaratorHolder/method"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorTarget::*member;", GetSignature(factory, "fixtures/DeclaratorHolder/member"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint (*table)[3];", GetSignature(factory, "fixtures/DeclaratorHolder/table"), StringComparison.Ordinal);
+        Assert.EndsWith("\nconst char *names[2];", GetSignature(factory, "fixtures/DeclaratorHolder/names"), StringComparison.Ordinal);
+        Assert.Contains("\nvoid (*const noop)(int)", GetSignature(factory, "fixtures/DeclaratorHolder/noop"), StringComparison.Ordinal);
+        Assert.Contains("\nconst int sizes[2]", GetSignature(factory, "fixtures/DeclaratorHolder/sizes"), StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that single-file output shows class fields with their names inside their declarators.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_FieldDeclarators_NameInsideDeclarator()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert
+        Assert.Contains("// fixtures::DeclaratorHolder::callback\nvoid (*callback)(int);", signatures);
+        Assert.Contains("// fixtures::DeclaratorHolder::values\nint values[4];", signatures);
+        Assert.Contains(signatures, s => s.StartsWith("// fixtures::DeclaratorHolder::method\nvoid (", StringComparison.Ordinal) &&
+                                         s.EndsWith("DeclaratorTarget::*method)(int);", StringComparison.Ordinal));
+    }
 }

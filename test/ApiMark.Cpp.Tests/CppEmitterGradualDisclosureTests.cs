@@ -582,6 +582,64 @@ public partial class CppEmitterGradualDisclosureTests
         Assert.DoesNotContain(signatures, s => s.Code.Contains('='));
     }
 
+    /// <summary>Emits one documented class whose fields have the given types and returns the factory.</summary>
+    /// <param name="fields">The field names and types, as clang reports the types.</param>
+    /// <returns>The factory holding the emitted pages.</returns>
+    private static InMemoryMarkdownWriterFactory EmitFieldTypes(params (string Name, string Type)[] fields)
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass(
+            "Holder",
+            [],
+            [],
+            [],
+            fields.Select(f => new CppField(f.Name, f.Type, CppAccessibility.Public, false, false, null, new CppDocComment("A field.", null, [], null))).ToList(),
+            [],
+            [],
+            false,
+            false,
+            null,
+            new CppDocComment("Holds fields.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+        return factory;
+    }
+
+    /// <summary>
+    ///     Validates that a function-pointer field's page shows the name inside the declarator
+    ///     (<c>void (*callback)(int);</c>), not after the type spelling.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_FunctionPointerField_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var factory = EmitFieldTypes(("callback", "void (*)(int)"));
+
+        // Assert
+        var signature = Assert.Single(factory.GetWriter("testlib/Holder", "callback").Operations.OfType<SignatureOperation>());
+        Assert.Equal("// testlib::Holder::callback\nvoid (*callback)(int);", signature.Code);
+    }
+
+    /// <summary>Validates that an array field's page shows the name before the bounds (<c>int values[4];</c>).</summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_ArrayField_NameBeforeBounds()
+    {
+        // Arrange / Act
+        var factory = EmitFieldTypes(("values", "int[4]"));
+
+        // Assert
+        var signature = Assert.Single(factory.GetWriter("testlib/Holder", "values").Operations.OfType<SignatureOperation>());
+        Assert.Equal("// testlib::Holder::values\nint values[4];", signature.Code);
+    }
+
     /// <summary>Validates that class-scoped operators are grouped onto a shared operators page.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_ClassOperators_CreatesOperatorsPage()

@@ -78,6 +78,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   for class, function, alias, variable, and concept templates, in both output formats.
 - No page mentions the fixed-name guards a framework's initialize macros declare, while the user's methods get
   pages.
+- Class fields typed as function pointers, member pointers, arrays, and pointers to arrays show the field name inside
+  the declarator on their pages and in single-file output.
 
 ### Test Scenarios
 
@@ -374,3 +376,11 @@ documented with the comments above their macro uses. To repeat it, locate Visual
 (`@details Supported formats:` followed by `- plain text` and `- JSON`) produces the paragraph
 `Supported formats:\n\n- plain text\n- JSON` in both gradual-disclosure and single-file output, so the emitters
 do not join the items again. Tested by `CppGenerator_Generate_DetailsWithList_EmitsMarkdownList`.
+
+**Field declarators read as written**: Verifies that the `DeclaratorHolder` field pages end with
+`void (*callback)(int);`, `int values[4];`, `DeclaratorTarget::*method)(int);`, `DeclaratorTarget::*member;`,
+`int (*table)[3];`, and `const char *names[2];`, that the `constexpr` fields show `void (*const noop)(int)` and
+`const int sizes[2]`, and that single-file output shows the same declarations. The member-pointer assertions compare
+only the tail, because older clang versions qualify the class (`fixtures::DeclaratorTarget`). Regression test for
+fields rendered as `Type name;`. Tested by `CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator` and
+`CppGenerator_SingleFile_FieldDeclarators_NameInsideDeclarator`.

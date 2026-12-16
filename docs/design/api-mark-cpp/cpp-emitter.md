@@ -142,6 +142,13 @@ supplies non-null values).
   top-level `const`: the leading `const` of `const int &` qualifies the referred-to object, and
   a group ending in a reference, as in `void (*const &)(int)`, keeps its `const`. The type and
   name are combined by `BuildDeclarator`.
+- **BuildFieldDeclaration** — renders a class field as `{declarator} = {Value};` or `{declarator};`,
+  where the declarator is `BuildDeclarator` of the simplified type and the name
+  (`void (*callback)(int);`, `int values[4];`, `int Target::*member;`). A field signature shows
+  no `static` or `constexpr`, so the type keeps clang's spelling, including the top-level `const`
+  that `constexpr` implies (`void (*const noop)(int)`, `const int MaxCount = 42;`). Shared by the
+  gradual-disclosure field and combined member pages and the single-file member sections (including
+  compact members).
 - **BuildDeclarator** — inserts a name into the abstract declarator clang prints as a type: into
   the first parenthesized pointer, reference, or member-pointer group (`void (*callback)(int)`,
   `int (&arr)[4]`, `void (*(*fp)(int))(double)`), otherwise before top-level array bounds
