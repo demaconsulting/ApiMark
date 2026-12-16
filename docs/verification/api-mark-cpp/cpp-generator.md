@@ -63,6 +63,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   single-file sections, and follow the deprecated filter.
 - A `typedef` gets an alias page in `using` form, and an alias template shows its template header before the
   `using` line on its page and in single-file output.
+- Declarations inside `extern "C"` blocks are documented in the enclosing namespace, including the global
+  namespace.
 
 ### Test Scenarios
 
@@ -299,3 +301,8 @@ Tested by `CppGenerator_Generate_NamespacePage_ListsVariables`,
 `CppGenerator_Generate_TypedefPage_RendersUsingForm`,
 `CppGenerator_Generate_AliasTemplatePage_ContainsTemplateHeader`, and
 `CppGenerator_SingleFile_AliasTemplate_AppearsWithTemplateHeader`.
+
+**Linkage specification members are documented**: Verifies that the global namespace page lists
+`device_init` from a global `extern "C"` block, that `global/device_init` is written, and that
+`CLinkageRecord` from an `extern "C"` block inside `fixtures` gets the page `fixtures/CLinkageRecord`.
+Tested by `CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace`.

@@ -32,6 +32,7 @@ sections:
           - ApiMarkCpp-CppGenerator-DocumentTypeAliases
           - ApiMarkCpp-CppGenerator-DocumentConcepts
           - ApiMarkCpp-CppGenerator-DocumentNamespaceVariables
+          - ApiMarkCpp-CppGenerator-DocumentLinkageSpecificationMembers
           - ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
           - ApiMarkCpp-CppGenerator-OmitReservedIdentifiers
           - ApiMarkCpp-CppGenerator-OmitMacroGeneratedSpecialMembers

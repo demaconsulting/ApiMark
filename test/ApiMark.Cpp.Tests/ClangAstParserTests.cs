@@ -1856,4 +1856,53 @@ public partial class ClangAstParserTests
         Assert.Contains("callback_t", aliasNames);
         Assert.DoesNotContain(aliasNames, name => name.StartsWith("__", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Validates that a function declared in a global <c>extern "C"</c> block is returned in the
+    ///     global namespace with its doc comment.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ExternCBlock_FunctionBelongsToGlobalNamespace()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        var header = Path.Join(FixturePaths.GetFixtureNamespaceDir(), "ExternCFixtures.h");
+
+        // Act
+        var result = ClangAstParser.Parse([header], BuildOptions());
+
+        // Assert
+        Assert.Empty(result.Errors);
+        var globalNs = Assert.Single(result.Namespaces, ns => ns.QualifiedName.Length == 0);
+        var function = Assert.Single(globalNs.FreeFunctions, f => f.Name == "device_init");
+        Assert.Equal("Initializes the device.", function.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that declarations in an <c>extern "C"</c> block inside a namespace, in an
+    ///     <c>extern "C++"</c> block nested in it, and in a brace-less linkage specification belong to
+    ///     the enclosing namespace.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_NestedLinkageBlocks_MembersBelongToEnclosingNamespace()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("ExternCFixtures.h");
+
+        // Assert
+        Assert.Contains(fixturesNs.Classes, c => c.Name == "CLinkageRecord");
+        Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "cpp_inside");
+        Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "c_single");
+    }
 }

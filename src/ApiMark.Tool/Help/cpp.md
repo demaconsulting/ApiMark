@@ -164,7 +164,7 @@ the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
 
 ## What is documented
 
-Namespaces; classes, structs, and unions that are defined, not only
+Namespaces (members of `extern "C"` blocks included); classes, structs, and unions that are defined, not only
 declared; primary class templates; enums; `using` aliases, `typedef`s
 (shown as `using`), and alias templates; concepts
 (C++20; use --cpp-standard c++20); free functions and function
@@ -185,7 +185,7 @@ concepts). Give clang the framework's include folder with `-isystem`
 
 Macro definitions, explicit and partial specializations,
 destructors, friend declarations, enums and `typedef` declarations inside a
-class, and any declaration inside an `extern "C"` block. The tool skips them
+class. The tool skips them
 without a warning, even when they have Doxygen comments. So are reserved
 names (`__name`, `_Name`) and deleted, defaulted, or implicit special
 members from macros.

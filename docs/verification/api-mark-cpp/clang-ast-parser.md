@@ -77,6 +77,8 @@ spells one class name through its own `#define`, with hand-written special membe
   definition of a static data member is not returned as a variable.
 - A `typedef` is returned as a type alias with its underlying type, an alias template with its template
   parameters, and the implicit builtin typedefs clang declares are never returned.
+- Declarations inside `extern "C"` and `extern "C++"` blocks (nested or brace-less) are returned in the
+  enclosing namespace.
 
 ### Test Scenarios
 
@@ -337,6 +339,15 @@ template parameter `T`, and its summary. Tested by `ClangAstParser_Parse_AliasTe
 **Implicit builtin typedefs omitted**: Verifies that no returned alias in any namespace has a name that
 starts with `__` (such as `__int128_t`), while `callback_t` is returned. Tested by
 `ClangAstParser_Parse_TypedefFixture_OmitsImplicitBuiltinTypedefs`.
+
+**Global extern "C" block**: Verifies that `device_init`, declared in the guarded `extern "C" {`
+block of `ExternCFixtures.h`, is returned in the global namespace with its summary. Tested by
+`ClangAstParser_Parse_ExternCBlock_FunctionBelongsToGlobalNamespace`.
+
+**Nested and brace-less linkage specifications**: Verifies that `CLinkageRecord` (in an `extern "C"` block
+inside `fixtures`), `cpp_inside` (in an `extern "C++"` block nested in it), and `c_single` (a brace-less
+`extern "C"` declaration) belong to `fixtures`. Tested by
+`ClangAstParser_Parse_NestedLinkageBlocks_MembersBelongToEnclosingNamespace`.
 
 ### ClangDiscovery
 

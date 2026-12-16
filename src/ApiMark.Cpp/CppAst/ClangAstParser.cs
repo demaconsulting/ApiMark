@@ -1902,6 +1902,16 @@ internal sealed partial class ClangAstParser
                 case "VarTemplateDecl":
                     ParseVariableTemplate(node, nsQualName);
                     break;
+
+                case "LinkageSpecDecl":
+                    // extern "C" and extern "C++" blocks (nested or brace-less) do not open a scope:
+                    // their members belong to the enclosing namespace
+                    if (node.TryGetProperty(InnerProperty, out var linkageInner))
+                    {
+                        WalkNodes(linkageInner, nsQualName);
+                    }
+
+                    break;
             }
         }
     }

@@ -2209,4 +2209,23 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             writer.Operations.OfType<SignatureOperation>(),
             s => s.Code.Contains("// fixtures::vec_t\ntemplate <typename T>\nusing vec_t = std::vector<T>;", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Validates that a function declared in a global <c>extern "C"</c> block is listed on the
+    ///     global namespace page and gets its own page, and that a record in an <c>extern "C"</c>
+    ///     block inside a namespace gets a type page in that namespace.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.True(factory.Writers.TryGetValue("global", out var globalPage), "Expected the global namespace page");
+        var cells = globalPage.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(cells, cell => cell.Contains("[device_init](global/device_init.md)", StringComparison.Ordinal));
+        Assert.True(factory.Writers.ContainsKey("global/device_init"), "Expected the device_init page");
+        Assert.True(factory.Writers.ContainsKey("fixtures/CLinkageRecord"), "Expected the CLinkageRecord page");
+    }
 }

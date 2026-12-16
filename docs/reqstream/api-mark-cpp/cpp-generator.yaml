@@ -336,6 +336,20 @@ sections:
               - CppGenerator_Generate_VariableTemplatePage_ContainsTemplateHeader
               - CppGenerator_Generate_DeprecatedVariable_ExcludedByDefault
               - CppGenerator_SingleFile_Variable_AppearsInOutput
+          - id: ApiMarkCpp-CppGenerator-DocumentLinkageSpecificationMembers
+            title: >-
+              CppGenerator shall document the declarations inside extern "C" and extern "C++" linkage
+              specifications, including nested and brace-less ones, as members of the enclosing
+              namespace.
+            justification: |
+              C libraries and C++ headers meant for C callers wrap their whole API in
+              extern "C" { ... } behind a guard that only C++ compilers see. A linkage specification does not open a
+              scope, so its declarations are part of the enclosing namespace; skipping them left the
+              documentation of such headers empty.
+            children:
+              - ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications
+            tests:
+              - CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test

@@ -160,7 +160,9 @@ to a member function a macro declares together with a hidden helper (for example
 - **WalkNodes** — updates current-file tracking and dispatches each child node by
   `kind` (`NamespaceDecl`, `ClassTemplateDecl`, `CXXRecordDecl`, `EnumDecl`,
   `TypeAliasDecl`, `TypedefDecl`, `TypeAliasTemplateDecl`, `FunctionDecl`,
-  `FunctionTemplateDecl`, `ConceptDecl`, `VarDecl`, `VarTemplateDecl`); other kinds are skipped.
+  `FunctionTemplateDecl`, `ConceptDecl`, `VarDecl`, `VarTemplateDecl`, `LinkageSpecDecl`); other
+  kinds are skipped. A `LinkageSpecDecl` (`extern "C"` or `extern "C++"`, with or without braces,
+  nested or not) does not open a scope, so its `inner` children are walked with the same namespace.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace
   with a reserved name is skipped with its contents.
 - **WalkClassTemplate** — collects template parameters before delegating the

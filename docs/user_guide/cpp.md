@@ -158,7 +158,8 @@ apimark cpp \
 ApiMark parses header files using Clang and produces documentation for the following
 constructs.
 
-- **Namespaces** — all public namespaces containing at least one documented declaration
+- **Namespaces** — all public namespaces containing at least one documented declaration; declarations inside
+  `extern "C"` and `extern "C++"` blocks (nested or not) belong to the enclosing namespace
 - **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier;
   union members follow the same visibility rules as struct members (public by default)
 - **Functions** — free functions and member functions; variadic, deleted, and
