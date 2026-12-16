@@ -2464,12 +2464,10 @@ internal sealed partial class ClangAstParser
         if (node.TryGetProperty("bases", out var bases))
         {
             foreach (var baseName in bases.EnumerateArray()
-                .Select(e => e.TryGetProperty("type", out var bt) && bt.TryGetProperty(QualTypeProperty, out var qtEl)
-                    ? qtEl.GetString()
-                    : null)
-                .Where(n => !string.IsNullOrEmpty(n)))
+                .Select(GetQualType)
+                .Where(n => n.Length > 0))
             {
-                baseTypes.Add(new CppBaseType(baseName!));
+                baseTypes.Add(new CppBaseType(baseName));
                 hasTopLevelBases = true;
             }
         }
@@ -2917,15 +2915,9 @@ internal sealed partial class ClangAstParser
         // as CXXBaseSpecifier child nodes in InnerProperty rather than in a top-level
         // "bases" array. Skipped when base types were already collected from the
         // top-level "bases" array to avoid duplicates across clang versions.
-        if (!hasTopLevelBases &&
-            child.TryGetProperty("type", out var bt) &&
-            bt.TryGetProperty(QualTypeProperty, out var qtEl))
+        if (!hasTopLevelBases && GetQualType(child) is { Length: > 0 } baseName)
         {
-            var baseName = qtEl.GetString();
-            if (!string.IsNullOrEmpty(baseName))
-            {
-                baseTypes.Add(new CppBaseType(baseName));
-            }
+            baseTypes.Add(new CppBaseType(baseName));
         }
     }
 
@@ -4350,10 +4342,7 @@ internal sealed partial class ClangAstParser
     private static CppParameter ParseParameter(JsonElement node)
     {
         var name = GetName(node) ?? string.Empty;
-        var typeName = node.TryGetProperty("type", out var t) &&
-                       t.TryGetProperty(QualTypeProperty, out var qt)
-            ? qt.GetString() ?? string.Empty
-            : string.Empty;
+        var typeName = GetQualType(node);
 
         // When "init" is present the parameter has a default argument; extract a display string
         // from the first child expression node
@@ -5169,7 +5158,9 @@ internal sealed partial class ClangAstParser
     ///     Scans the string from the right to find the outermost opening parenthesis that
     ///     matches the trailing closing parenthesis. Everything to the left of that
     ///     parenthesis (trimmed) is the return type. This correctly handles templates in the
-    ///     return type such as <c>"std::pair&lt;int,int&gt; (int)"</c>.
+    ///     return type such as <c>"std::pair&lt;int,int&gt; (int)"</c>. The spelling must not end
+    ///     in a calling-convention attribute (<c>int () __attribute__((cdecl))</c>), whose last
+    ///     parenthesis is not the parameter list; <see cref="GetQualType"/> removes those attributes.
     /// </remarks>
     /// <param name="qualType">The <c>type.qualType</c> value from a function AST node.</param>
     /// <returns>
@@ -5312,16 +5303,25 @@ internal sealed partial class ClangAstParser
         (name.Length > 1 && name[0] == '_' && char.IsAsciiLetterUpper(name[1]));
 
     /// <summary>
-    ///     Returns the <c>type.qualType</c> string from a JSON AST node, or an empty
-    ///     string when absent.
+    ///     Returns the <c>type.qualType</c> string from a JSON AST node, without calling-convention
+    ///     attributes, or an empty string when absent.
     /// </summary>
+    /// <remarks>
+    ///     clang spells a declared calling convention as a trailing type attribute, such as
+    ///     <c>int () __attribute__((cdecl))</c> or <c>void (*)(int) __attribute__((stdcall))</c>, whatever
+    ///     the header wrote (<c>__cdecl</c>, <c>__stdcall</c>, a macro such as <c>WINAPI</c>, or the
+    ///     attribute). The convention is an ABI detail the compiler takes from the header; a caller never
+    ///     writes it, and the attribute would break the return type that <see cref="ExtractReturnType"/>
+    ///     reads from the end of the spelling. So every type the parser records (return, parameter,
+    ///     field, variable, alias, and base types) is convention-free (see <see cref="RemoveCallingConventions"/>).
+    /// </remarks>
     /// <param name="node">The JSON element to inspect.</param>
-    /// <returns>The qualified type string, or an empty string.</returns>
+    /// <returns>The qualified type string without calling conventions, or an empty string.</returns>
     private static string GetQualType(JsonElement node)
     {
         return node.TryGetProperty("type", out var t) &&
                t.TryGetProperty(QualTypeProperty, out var qt)
-            ? qt.GetString() ?? string.Empty
+            ? RemoveCallingConventions(qt.GetString() ?? string.Empty)
             : string.Empty;
     }
 
@@ -5347,6 +5347,34 @@ internal sealed partial class ClangAstParser
     // =========================================================================
     // Namespace builder management
     // =========================================================================
+
+    /// <summary>
+    ///     Removes the calling-convention type attributes clang writes into a type spelling, such as
+    ///     <c>__attribute__((stdcall))</c>, together with the whitespace before each one.
+    /// </summary>
+    /// <remarks>
+    ///     Only the calling-convention attributes clang knows are removed; other attributes in a type
+    ///     spelling (such as <c>__attribute__((neon_vector_type(4)))</c>) stay. The input is clang's type
+    ///     spelling, which holds no string or character literals, so no text inside a literal can match.
+    ///     Every occurrence is removed, including the attribute of a function-pointer parameter inside a
+    ///     function type (<c>void (void (*)(int) __attribute__((stdcall))) __attribute__((stdcall))</c>
+    ///     becomes <c>void (void (*)(int))</c>).
+    /// </remarks>
+    /// <param name="type">The type spelling as clang prints it.</param>
+    /// <returns>The spelling without calling-convention attributes.</returns>
+    private static string RemoveCallingConventions(string type) =>
+        type.Contains("__attribute__((", StringComparison.Ordinal)
+            ? CallingConventionAttributeRegex().Replace(type, string.Empty)
+            : type;
+
+    /// <summary>
+    ///     Matches a calling-convention type attribute as clang prints it, with the whitespace before it:
+    ///     <c>__attribute__((cdecl))</c>, <c>__attribute__((stdcall))</c>, <c>__attribute__((pcs("aapcs")))</c>,
+    ///     and the other conventions clang supports.
+    /// </summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"\s*__attribute__\(\((?:cdecl|stdcall|fastcall|thiscall|vectorcall|regcall|pascal|ms_abi|sysv_abi|swiftcall|swiftasynccall|preserve_most|preserve_all|preserve_none|intel_ocl_bicc|aarch64_vector_pcs|aarch64_sve_pcs|riscv_vector_cc|m68k_rtd|pcs\(""[^""]*""\))\)\)")]
+    private static partial Regex CallingConventionAttributeRegex();
 
     /// <summary>
     ///     Returns the <see cref="NamespaceBuilder"/> for the given qualified name,

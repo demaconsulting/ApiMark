@@ -67,3 +67,11 @@ from a macro argument with `isMacroArgExpansion` and reports the spelling file o
 body, so ClangAstParser omits the framework guard declared next to a user's method and keeps argument,
 pasted, and the names of a macro without arguments. Tested by `ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted`
 and `ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept`.
+
+**Calling conventions are spelled as type attributes**: Verifies that clang spells the `__cdecl`, `__stdcall`,
+`__fastcall`, `__vectorcall`, `__thiscall`, and `__attribute__((cdecl))` conventions of the calling-convention
+fixture as trailing type attributes that ClangAstParser can remove, and that the fixture parses without errors on
+targets that do not support every convention. Tested by
+`ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention`,
+`ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention`, and
+`ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention`.

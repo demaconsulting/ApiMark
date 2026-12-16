@@ -80,6 +80,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   pages.
 - Class fields typed as function pointers, member pointers, arrays, and pointers to arrays show the field name inside
   the declarator on their pages and in single-file output.
+- Functions, methods, and function-pointer types declared with a calling convention are shown with their return type
+  and without the convention.
 
 ### Test Scenarios
 
@@ -384,3 +386,12 @@ do not join the items again. Tested by `CppGenerator_Generate_DetailsWithList_Em
 only the tail, because older clang versions qualify the class (`fixtures::DeclaratorTarget`). Regression test for
 fields rendered as `Type name;`. Tested by `CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator` and
 `CppGenerator_SingleFile_FieldDeclarators_NameInsideDeclarator`.
+
+**Calling conventions left out**: Verifies that the pages of `cc_start`, `cc_name`, `cc_pointer`, `cc_callback_t`,
+`cc_handler`, `CallingConventionWidget::Get`, and `CallingConventionWidget::on_change` end with `int cc_start()`,
+`const char * cc_name(int id)`, `int * cc_pointer()`, `using cc_callback_t = void (*)(int)`,
+`extern void (*cc_handler)(int);`, `int Get()`, and `void (*on_change)(int);`, that no signature or table cell of
+those pages contains `__attribute__`, and that single-file output shows `long fixtures::cc_fast(int a, int b)`.
+Regression test for return types rendered as `int () __attribute__`. Tested by
+`CppGenerator_Generate_CallingConventionFunctions_ShowSignatureWithoutConvention` and
+`CppGenerator_SingleFile_CallingConventionFunction_ShowsReturnType`.

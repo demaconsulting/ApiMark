@@ -37,13 +37,16 @@ language: en
 files: ['**/*.{md,yaml,yml,json,cs,cpp,hpp,h,txt}']
 enableGlobDot: true
 words:
+  - aapcs
   - Allman
   - APFS
   - archs
   - arities
+  - bicc
   - bodyless
   - casefold
   - casetwin
+  - cdecl
   - CODEDOC
   - Constexpr
   - cout
@@ -62,6 +65,7 @@ words:
   - DOWNTO
   - endcode
   - Evain
+  - fastcall
   - fparse
   - fsyntax
   - funct
@@ -102,6 +106,7 @@ words:
   - ostream
   - pasteable
   - popas
+  - regcall
   - renderable
   - REQDOC
   - REQIMP
@@ -112,10 +117,14 @@ words:
   - shopt
   - sonarscanner
   - Stfld
+  - swiftasynccall
+  - swiftcall
   - Syside
+  - sysv
   - testbenches
   - testlib
   - thirdparty
+  - thiscall
   - toavaloniaint
   - TOCTOU
   - tparam
@@ -124,11 +133,14 @@ words:
   - undoable
   - unidirectionality
   - unsymbolized
+  - vectorcall
   - venv
   - virtuals
   - vmode
   - Werror
   - Wextra
+  - Wignored
+  - WINAPI
   - writability
   - Xclang
   - xcrun

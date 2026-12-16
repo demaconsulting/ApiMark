@@ -2394,4 +2394,77 @@ public partial class ClangAstParserTests
             "First line of the details continues on the next line with extra spaces and ends here.",
             docs["wrapped"]!.Details);
     }
+
+    /// <summary>
+    ///     Validates that free functions declared with a calling convention (<c>__cdecl</c>,
+    ///     <c>__stdcall</c>, <c>__fastcall</c>, <c>__vectorcall</c>, or the attribute form) are returned
+    ///     with their return type and without the convention.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var functions = ParseFixtureHeader("CallingConventionFixtures.h").FreeFunctions;
+
+        // Assert
+        Assert.Equal("int", functions.Single(f => f.Name == "cc_start").ReturnTypeName);
+        Assert.Equal("const char *", functions.Single(f => f.Name == "cc_name").ReturnTypeName);
+        Assert.Equal("long", functions.Single(f => f.Name == "cc_fast").ReturnTypeName);
+        Assert.Equal("double", functions.Single(f => f.Name == "cc_vector").ReturnTypeName);
+        Assert.Equal("int", functions.Single(f => f.Name == "cc_attribute").ReturnTypeName);
+        Assert.Equal("int *", functions.Single(f => f.Name == "cc_pointer").ReturnTypeName);
+        Assert.Equal("Starts the module.", functions.Single(f => f.Name == "cc_start").Doc?.Summary);
+    }
+
+    /// <summary>Validates that methods declared with a calling convention are returned with their return type and without the convention.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var widget = ParseFixtureHeader("CallingConventionFixtures.h").Classes.Single(c => c.Name == "CallingConventionWidget");
+
+        // Assert
+        Assert.Equal("int", widget.Members.Single(m => m.Name == "Get").ReturnTypeName);
+        var make = widget.Members.Single(m => m.Name == "Make");
+        Assert.Equal("int", make.ReturnTypeName);
+        Assert.True(make.IsStatic);
+    }
+
+    /// <summary>
+    ///     Validates that the function-pointer types of a parameter, field, variable, and typedef declared with a
+    ///     calling convention are returned without it.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("CallingConventionFixtures.h");
+
+        // Assert
+        var register = fixturesNs.FreeFunctions.Single(f => f.Name == "cc_register");
+        Assert.Equal("void", register.ReturnTypeName);
+        Assert.Equal("void (*)(int)", Assert.Single(register.Parameters).TypeName);
+        Assert.Equal("void (*)(int)", fixturesNs.Variables.Single(v => v.Name == "cc_handler").TypeName);
+        Assert.Equal("void (*)(int)", fixturesNs.TypeAliases.Single(a => a.Name == "cc_callback_t").UnderlyingTypeName);
+        var widget = fixturesNs.Classes.Single(c => c.Name == "CallingConventionWidget");
+        Assert.Equal("void (*)(int)", widget.Fields.Single(f => f.Name == "on_change").TypeName);
+    }
 }

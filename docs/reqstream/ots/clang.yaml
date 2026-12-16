@@ -102,3 +102,16 @@ sections:
               - ClangAstParser_Parse_DeclarationAfterMacroUse_ReturnsDeclaration
               - ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted
               - ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept
+          - id: Clang-AstDump-SpellsCallingConventionAsTypeAttribute
+            title: >-
+              Clang shall spell a declared calling convention in the JSON AST as a trailing
+              __attribute__((convention)) type attribute, whether the header wrote a keyword such as
+              __cdecl, a macro, or the attribute, and shall report an unsupported convention as a
+              warning rather than an error.
+            justification: |
+              ClangAstParser leaves calling conventions out of the documented types by removing that
+              one spelling, and headers written for Windows must still parse on Linux and macOS hosts.
+            tests:
+              - ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention
+              - ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention
+              - ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention

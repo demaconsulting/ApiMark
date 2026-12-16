@@ -441,6 +441,22 @@ sections:
               - CppGenerator_Generate_OtherTemplatePages_ShowTemplateParameters
               - CppGenerator_SingleFile_FunctionTemplate_ShowsTemplateParameters
               - CppGenerator_SingleFile_ClassAliasTemplate_ShowsTemplateParameters
+          - id: ApiMarkCpp-CppGenerator-OmitCallingConventions
+            title: >-
+              CppGenerator shall show functions, methods, and function-pointer types declared with a
+              calling convention (such as __cdecl or __stdcall) with their return and parameter types
+              and without the convention, in both output formats.
+            justification: |
+              Windows headers and the Microsoft C++ unit test framework declare functions with calling
+              conventions. The return type of such a function rendered wrongly (int () __attribute__),
+              so readers could not tell what it returns. The convention is an ABI detail callers never
+              write, and it may be spelled through a macro, so it is left out everywhere rather than
+              reproduced.
+            children:
+              - ApiMarkCpp-ClangAstParser-OmitCallingConventions
+            tests:
+              - CppGenerator_Generate_CallingConventionFunctions_ShowSignatureWithoutConvention
+              - CppGenerator_SingleFile_CallingConventionFunction_ShowsReturnType
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test

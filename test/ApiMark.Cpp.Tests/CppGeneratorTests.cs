@@ -2525,4 +2525,44 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.Contains(signatures, s => s.StartsWith("// fixtures::DeclaratorHolder::method\nvoid (", StringComparison.Ordinal) &&
                                          s.EndsWith("DeclaratorTarget::*method)(int);", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Validates that functions, methods, and function-pointer types declared with a calling convention
+    ///     are shown with their return type and without the convention.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_CallingConventionFunctions_ShowSignatureWithoutConvention()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the signatures read as callers write them
+        Assert.EndsWith("\nint cc_start()", GetSignature(factory, "fixtures/cc_start"), StringComparison.Ordinal);
+        Assert.EndsWith("\nconst char * cc_name(int id)", GetSignature(factory, "fixtures/cc_name"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint * cc_pointer()", GetSignature(factory, "fixtures/cc_pointer"), StringComparison.Ordinal);
+        Assert.EndsWith("\nusing cc_callback_t = void (*)(int)", GetSignature(factory, "fixtures/cc_callback_t"), StringComparison.Ordinal);
+        Assert.EndsWith("\nextern void (*cc_handler)(int);", GetSignature(factory, "fixtures/cc_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint Get()", GetSignature(factory, "fixtures/CallingConventionWidget/Get"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*on_change)(int);", GetSignature(factory, "fixtures/CallingConventionWidget/on_change"), StringComparison.Ordinal);
+
+        // Assert: no page of the fixture shows a calling-convention attribute
+        foreach (var (key, writer) in factory.Writers.Where(w => w.Key.Contains("cc_", StringComparison.Ordinal) || w.Key.Contains("CallingConvention", StringComparison.Ordinal)))
+        {
+            var texts = writer.Operations.OfType<SignatureOperation>().Select(s => s.Code)
+                .Concat(writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r));
+            Assert.DoesNotContain(texts, text => text.Contains("__attribute__", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>Validates that single-file output shows a function declared with a calling convention with its return type.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_CallingConventionFunction_ShowsReturnType()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert
+        Assert.Contains("long fixtures::cc_fast(int a, int b)", signatures);
+        Assert.DoesNotContain(signatures, s => s.Contains("cc_", StringComparison.Ordinal) && s.Contains("__attribute__", StringComparison.Ordinal));
+    }
 }

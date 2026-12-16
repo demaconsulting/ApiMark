@@ -64,6 +64,12 @@ users to control the exact compiler version used for parsing.
 - **Target selection** — a `--target=<triple>` argument passed through `--clang-arg` (for example
   `--target=arm-none-eabi`) makes clang parse the headers for that target, with its builtins and predefined
   macros, so headers for embedded or cross-compiled targets can be documented on any host.
+- **Calling-convention spelling** — clang spells a declared calling convention in `"type"."qualType"` as a
+  trailing type attribute, such as `int () __attribute__((cdecl))`, `int () const __attribute__((thiscall))`,
+  or `void (*)(int) __attribute__((stdcall))`, whether the header wrote `__cdecl`, `__stdcall`, a macro, or
+  the attribute. The spelling is the same in every clang version and for every target probed (x86 and x64
+  Windows, x64 Linux, AArch64 Linux and macOS); a convention the target does not support is reported as a
+  `-Wignored-attributes` warning, not an error. `ClangAstParser` removes these attributes from every type.
 - **Clang discovery** — the parser locates the clang executable using this priority order:
   (1) `CppGeneratorOptions.ClangPath` when explicitly set;
   (2) the `APIMARK_CLANG_PATH` environment variable when set (allows project-wide or CI-wide

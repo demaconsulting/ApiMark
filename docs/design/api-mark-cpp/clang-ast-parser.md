@@ -404,7 +404,24 @@ to a member function a macro declares together with a hidden helper (for example
 - **ExtractReturnType** — scans the function `qualType` string from right to left
   to find the outermost parameter-list opening parenthesis, allowing template
   return types such as `std::pair<int, int> (int)` to be reduced to
-  `std::pair<int, int>`.
+  `std::pair<int, int>`. The spelling it receives has no calling-convention attribute
+  (see `GetQualType`), whose parentheses would otherwise be taken for the parameter list
+  (`int () __attribute__((cdecl))` gave `int () __attribute__`).
+- **GetQualType / RemoveCallingConventions** — every type the parser records (return,
+  parameter, field, variable, alias, base, and template-argument fallback types) is read
+  through `GetQualType`, which removes each calling-convention type attribute clang appends
+  (`CallingConventionAttributeRegex`: `__attribute__((cdecl))`, `stdcall`, `fastcall`,
+  `thiscall`, `vectorcall`, `regcall`, `pascal`, `ms_abi`, `sysv_abi`, the Swift, preserve,
+  AArch64, RISC-V, and `pcs("...")` conventions, with the whitespace before it), wherever it
+  occurs, including inside a function-pointer parameter type. clang prints a convention in this
+  form whatever the header wrote (`__cdecl`, `__stdcall`, a macro such as `WINAPI` or
+  `CALLING_CONVENTION`, or the attribute), on every target. **Design decision**: calling
+  conventions are omitted rather than reproduced, because the convention is an ABI detail the
+  compiler takes from the header and callers never write; it is often spelled through a macro, so
+  reproducing it as written would need source slicing that macros make unreliable, and clang
+  reports only its canonical attribute. Other type attributes (such as `neon_vector_type`) are kept.
+  On a target that does not support a convention, clang prints a `-Wignored-attributes` warning
+  (not an error) and may drop the attribute; the result is the same.
 - **UpdateCurrentFile / GetCurrentSourceLocation** — see *Location attribution*.
 - **IsOwned** — enforces the selected-header plus include-root ownership rule.
   Uses `ApiMark.Core.PathHelpers.NormalizeCase` to resolve the source file, and
@@ -430,7 +447,7 @@ to a member function a macro declares together with a hidden helper (for example
   normalization pass) rather than a fresh re-scan. This also keeps the
   constructor correct on its own if it is ever invoked with un-normalized
   options and a fresh cache directly.
-- **GetKind / GetName / GetQualType / GetNsBuilder / BuildNamespaces** — JSON and
+- **GetKind / GetName / GetNsBuilder / BuildNamespaces** — JSON and
   namespace-builder utilities.
 - **GetDeclarationName / IsReservedIdentifier** — return a declaration's name, or
   `null` when it is reserved for the C++ implementation: it begins with two

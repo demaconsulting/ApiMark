@@ -172,7 +172,9 @@ constructs.
   its name inside a function-pointer, member-pointer, or array declarator (`void (*callback)(int);`,
   `int values[4];`)
 - **Functions** — free functions and member functions; variadic, deleted, and
-  const-qualified signatures are all represented
+  const-qualified signatures are all represented. A calling convention such as `__cdecl`, `__stdcall`, or
+  `__attribute__((stdcall))` (also through a macro such as `WINAPI`) is left out of every signature and type:
+  it is an ABI detail the compiler takes from the header, and callers never write it
 - **Type aliases** — `using` declarations, `typedef` declarations (shown in the equivalent `using` form, for
   example `using callback_t = void (*)(int)`), and alias templates (with their template header)
 - **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint

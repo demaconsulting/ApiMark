@@ -171,7 +171,8 @@ enums; `using` and `typedef` aliases and alias templates; concepts
 (anonymous union members too), static data members, public nested types
 and aliases, and base members named by `using Base::f;`. Union members
 are public by default. Template parameters are shown as declared;
-`constexpr` variable values only up to 64 characters.
+`constexpr` variable values only up to 64 characters. Calling conventions
+(`__stdcall`) are left out.
 
 Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD`
 tests, are documented under the header that uses the macro, and take the

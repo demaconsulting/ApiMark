@@ -22,6 +22,9 @@ need neither Visual Studio nor GoogleTest. The framework header expands a namesp
 header, pastes tokens into reserved helper names, nests macros, and generates defaulted and deleted
 special members, as the Microsoft C++ unit test framework and GoogleTest do. The fixture header also
 spells one class name through its own `#define`, with hand-written special members.
+`CallingConventionFixtures.h` and the macro fixture parse without errors with clang 18 (Ubuntu) and clang 22 (Windows),
+which print the same type spellings for them; on targets that do not support a calling convention, clang prints only
+`-Wignored-attributes` warnings.
 
 ### Acceptance Criteria
 
@@ -99,6 +102,9 @@ spells one class name through its own `#define`, with hand-written special membe
   list as a new paragraph, so a later list starts a new list block; wrapped prose without list items, and
   the summary, stay joined into one line.
 
+- A function, method, parameter, field, variable, or typedef declared with a calling convention (`__cdecl`,
+  `__stdcall`, `__fastcall`, `__vectorcall`, `__thiscall`, or `__attribute__((cdecl))`) is returned with its
+  return type and its types without the convention.
 ### Test Scenarios
 
 **Null headers rejected**: Verifies that passing a null header list to `Parse` throws
@@ -445,6 +451,18 @@ the macro use. Tested by `ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitt
 `set_width`, and the fixed-name `TestCount` of a macro without arguments are returned. Tested by
 `ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept`.
 
+**Calling conventions omitted from return types**: Verifies that `cc_start`, `cc_name`, `cc_fast`, `cc_vector`,
+`cc_attribute`, and `cc_pointer` in `CallingConventionFixtures.h` have the return types `int`, `const char *`,
+`long`, `double`, `int`, and `int *`, and that `cc_start` keeps its summary. Regression test for return types such as
+`int () __attribute__`. Tested by `ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention`.
+
+**Calling conventions omitted from methods**: Verifies that the `__thiscall` method `Get` and the static `__stdcall`
+method `Make` of `CallingConventionWidget` return `int`. Tested by
+`ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention`.
+
+**Calling conventions omitted from function-pointer types**: Verifies that the parameter of `cc_register`, the
+variable `cc_handler`, the typedef `cc_callback_t`, and the field `on_change` all have the type `void (*)(int)`.
+Tested by `ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention`.
 ### ClangDiscovery
 
 `ClangDiscovery.IsAvailable` is unit-tested in
