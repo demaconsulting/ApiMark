@@ -247,7 +247,7 @@ to a member function a macro declares together with a hidden helper (for example
   variable), the `constexpr` and `inline` flags, `storageClass` (`static` or `extern`),
   deprecation, and the doc comment (the variable's own, else the enclosing template's, else
   the use-site comment). The value is read only for a `constexpr` variable, through
-  `ExtractLiteralValue`. A `VarDecl` with `parentDeclContextId` is the out-of-line definition
+  `ExtractVariableLiteralValue`. A `VarDecl` with `parentDeclContextId` is the out-of-line definition
   of a static data member (`inline int Host::count = 0;`), which is already a field of its
   class, so it is skipped, as are implicit and reserved-name variables.
 - **ParseVariableTemplate** — collects the parameters of a `VarTemplateDecl` and passes its
@@ -310,13 +310,14 @@ to a member function a macro declares together with a hidden helper (for example
   `VarDecl` nodes (static class members) and `FieldDecl` nodes are both inspected
   for a `constexpr` flag (`node.constexpr`); when the field is `constexpr`, the
   sole non-comment/non-attribute child of `inner` (the initializer expression, if
-  any) is passed to `ExtractLiteralValue` and the resulting display string
+  any) is passed to `ExtractConstexprFieldValue` and the resulting display string
   (or `null`) is stored as `CppField.Value`. Non-`constexpr` initializers are never
   inspected, since they are not guaranteed to be compile-time constant.
-- **ExtractLiteralValue** — returns the value `ExtractConstexprFieldValue` recovers, or
-  `null` when it is longer than `MaxLiteralValueLength` (64) characters. A longer literal is
-  omitted rather than cut, because a cut literal is not valid C++ and misrepresents the
-  value. Fields and namespace-scope variables share it, so they follow one rule.
+- **ExtractVariableLiteralValue** — used for namespace-scope variables only: returns the
+  value `ExtractConstexprFieldValue` recovers, or `null` when it is longer than
+  `MaxVariableLiteralLength` (64) characters. A longer literal is omitted rather than cut,
+  because a cut literal is not valid C++ and misrepresents the value. Fields do not use it,
+  so a constexpr field shows its literal at any length, as before variables were documented.
 - **ExtractConstexprFieldValue** — recursively unwraps pure pass-through wrapper
   nodes clang inserts around literals (`ImplicitCastExpr`, `ConstantExpr`,
   `MaterializeTemporaryExpr`, `ExprWithCleanups`), then renders a display string

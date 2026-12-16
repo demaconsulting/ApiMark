@@ -68,7 +68,8 @@ class.
   signature block (when a source location is available), summary, details, note,
   example, a compact member bullet list, H{depth+3} sections for each visible
   member via `WriteSingleFileMemberSection`, H{depth+3} sub-entries for each
-  class-scoped type alias and (through `WriteSingleFileClassEnums`, with summary and values table)
+  class-scoped type alias (with the Template Parameters table of an alias template) and (through
+  `WriteSingleFileClassEnums`, with summary and values table)
   each public nested enum, and peer H{depth+2} sections for nested classes.
 
 **WriteSingleFileFreeFunctionSection** (private static): Emits an H{depth+2}

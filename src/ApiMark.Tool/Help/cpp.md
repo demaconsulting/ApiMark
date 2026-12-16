@@ -170,8 +170,8 @@ enums; `using` and `typedef` aliases and alias templates; concepts
 (C++20); and functions, variables, and their templates. In a class: constructors, methods, operators, fields
 (anonymous union members too), static data members, public nested types
 and aliases, and base members named by `using Base::f;`. Union members
-are public by default. Template parameters are shown as declared; a
-`constexpr` value only for a literal of up to 64 characters.
+are public by default. Template parameters are shown as declared;
+`constexpr` variable values only up to 64 characters.
 
 Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD`
 tests, are documented under the header that uses the macro, and take the

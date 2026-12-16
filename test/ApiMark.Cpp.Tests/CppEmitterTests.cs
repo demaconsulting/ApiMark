@@ -121,6 +121,22 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> keeps the <c>const</c> of a
+    ///     <c>constexpr</c> reference, because it qualifies the referred-to object rather than the variable.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst()
+    {
+        // Arrange
+        var singleReference = new CppVariable("ref", "const int &", [], true, true, null, null, false, null, null);
+        var doubleReference = new CppVariable("temp", "const int &&", [], true, false, null, null, false, null, null);
+
+        // Act / Assert
+        Assert.Equal("inline constexpr const int &ref;", CppEmitter.BuildVariableDeclaration(singleReference));
+        Assert.Equal("constexpr const int &&temp;", CppEmitter.BuildVariableDeclaration(doubleReference));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildTemplateHeader"/> shows parameters as declared, falls
     ///     back to <c>typename</c> and the name without a declaration, and that the display suffix marks packs.
     /// </summary>

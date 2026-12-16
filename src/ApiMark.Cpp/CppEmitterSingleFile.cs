@@ -294,7 +294,8 @@ internal sealed class CppEmitterSingleFile
     }
 
     /// <summary>
-    ///     Emits class-scoped type aliases as H{depth+3} sub-entries below the member sections.
+    ///     Emits class-scoped type aliases as H{depth+3} sub-entries below the member sections, with
+    ///     the Template Parameters table of an alias template.
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
     /// <param name="depth">Heading depth offset from the library-level heading.</param>
@@ -310,6 +311,7 @@ internal sealed class CppEmitterSingleFile
             writer.WriteSignature("cpp", $"// {aliasQualifiedName}\n{CppEmitter.BuildTypeAliasDeclaration(alias)};");
             var aliasSummary = CppEmitter.GetSummary(alias.Doc);
             writer.WriteParagraph(!string.IsNullOrEmpty(aliasSummary) ? aliasSummary : CppEmitter.NoDescriptionPlaceholder);
+            CppEmitter.WriteTemplateParametersSection(writer, 0, alias.TemplateParams, alias.Doc);
         }
     }
 

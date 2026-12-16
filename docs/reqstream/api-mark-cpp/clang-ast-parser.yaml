@@ -61,7 +61,7 @@ sections:
               ClangAstParser shall extract a literal display value for constexpr fields
               whose initializer is a single simple-literal expression, or a leading unary
               +/- directly over such a literal (e.g. -5), and shall leave the value unset
-              for computed expressions and for literals longer than 64 characters.
+              for computed expressions.
             justification: |
               Readers and AI agents need to see the actual value of a compile-time constant
               field to use the API correctly without opening the header. Folding or
@@ -78,7 +78,7 @@ sections:
               - ClangAstParser_Parse_FixtureHeaders_ConstexprBoolField_HasBooleanValue
               - ClangAstParser_Parse_FixtureHeaders_ConstexprCharField_EscapesNulCharacter
               - ClangAstParser_Parse_FixtureHeaders_ConstexprNegativeIntField_HasNumericValue
-              - ClangAstParser_Parse_ComputedAndLongLiteralVariables_HaveNullValue
+              - ClangAstParser_Parse_FixtureHeaders_ConstexprLongStringField_KeepsFullValue
               - ClangAstParser_Parse_FixtureHeaders_ConstexprFloatingField_HasDecimalValue
               - ClangAstParser_Parse_FixtureHeaders_ConstexprDoubleNegatedField_HasNullValue
           - id: ApiMarkCpp-ClangAstParser-ConfigurableTimeout

@@ -136,7 +136,9 @@ supplies non-null values).
   header line (for a variable template), then `extern`/`static`, `inline`, `constexpr`, the
   type, the name, and `= value` when known. For a `constexpr` variable the implied top-level
   `const` clang includes in the type is removed (a leading `const`, or a pointer's trailing
-  `const`), and a pointer or reference type binds to the name without a space.
+  `const`), and a pointer or reference type binds to the name without a space. A reference
+  type is left unchanged, because a reference has no top-level `const`: the leading `const` of
+  `const int &` qualifies the referred-to object.
 - **SimplifyTypeName** — replaces verbose clang STL spellings with user-facing
   equivalents such as `std::string`.
 

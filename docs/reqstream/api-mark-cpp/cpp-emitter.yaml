@@ -94,6 +94,7 @@ sections:
               type; repeating it would not read as the header was written.
             tests:
               - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
+              - CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst
               - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
               - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
               - CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader

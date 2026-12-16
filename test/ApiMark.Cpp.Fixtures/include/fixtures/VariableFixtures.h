@@ -1,6 +1,7 @@
 // Fixture header that declares namespace-scope variables and a variable template, covering the
-// qualifiers, the literal-value rule, the deprecated filter, and out-of-line static member
-// definitions (which document as fields of their class, not as variables).
+// qualifiers, the literal-value rule (including a long field literal, which keeps its value), the
+// deprecated filter, and out-of-line static member definitions (which document as fields of their
+// class, not as variables).
 
 #pragma once
 
@@ -33,6 +34,9 @@ inline constexpr const char* LongBanner = "This banner text is deliberately long
 struct VarHost {
     /// @brief The number of hosts.
     static int count;
+
+    /// @brief A field banner longer than the variable value limit, which fields do not apply.
+    static constexpr const char* LongFieldBanner = "This field banner text is deliberately longer than sixty-four characters.";
 };
 
 inline int VarHost::count = 0;

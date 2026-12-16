@@ -627,10 +627,21 @@ internal sealed class CppEmitter : IApiEmitter
     /// <summary>
     ///     Removes the top-level <c>const</c> that <c>constexpr</c> implies from a clang type string.
     /// </summary>
+    /// <remarks>
+    ///     A reference (<c>&amp;</c> or <c>&amp;&amp;</c>) has no top-level <c>const</c>: a leading
+    ///     <c>const</c> belongs to the referred-to object, as in <c>const int &amp;</c>, so a reference
+    ///     type is returned unchanged.
+    /// </remarks>
     /// <param name="typeName">The type, such as <c>const int</c> or <c>const char *const</c>.</param>
     /// <returns>The type without its top-level <c>const</c>, such as <c>int</c> or <c>const char *</c>.</returns>
     private static string RemoveImpliedConst(string typeName)
     {
+        // A reference's leading const qualifies the referred-to object, so it must stay
+        if (typeName.TrimEnd().EndsWith('&'))
+        {
+            return typeName;
+        }
+
         // A pointer's top-level const follows the last '*'; any other type's precedes the type
         if (typeName.EndsWith("*const", StringComparison.Ordinal))
         {

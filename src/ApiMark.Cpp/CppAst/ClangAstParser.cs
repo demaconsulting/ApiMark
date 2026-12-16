@@ -3193,8 +3193,8 @@ internal sealed partial class ClangAstParser
     ///     carries <c>parentDeclContextId</c> is the out-of-line definition of a static data member
     ///     (for example <c>inline int Host::count = 0;</c>); that member is already documented as a
     ///     field of its class, so the definition is skipped. The literal initializer is read only for a
-    ///     <c>constexpr</c> variable, under the same rule as constexpr fields
-    ///     (<see cref="ExtractLiteralValue"/>).
+    ///     <c>constexpr</c> variable, under the same literal rule as constexpr fields, and is omitted
+    ///     when it is long (<see cref="ExtractVariableLiteralValue"/>).
     /// </remarks>
     /// <param name="node">The <c>VarDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
@@ -3244,7 +3244,7 @@ internal sealed partial class ClangAstParser
                     default:
                         if (isConstexpr)
                         {
-                            value ??= ExtractLiteralValue(child);
+                            value ??= ExtractVariableLiteralValue(child);
                         }
 
                         break;
@@ -3848,7 +3848,7 @@ internal sealed partial class ClangAstParser
                         // non-constexpr initializers are not guaranteed to be compile-time constant
                         if (isConstexpr)
                         {
-                            value ??= ExtractLiteralValue(child);
+                            value ??= ExtractConstexprFieldValue(child);
                         }
 
                         break;
@@ -3961,23 +3961,24 @@ internal sealed partial class ClangAstParser
     private static partial Regex CvRefQualifierRegex();
 
     /// <summary>
-    ///     The longest literal initializer, in characters, shown as the value of a constexpr field or
-    ///     variable. A longer literal is omitted rather than shortened, because a cut literal is not
-    ///     valid C++ and misrepresents the value.
+    ///     The longest literal initializer, in characters, shown as the value of a constexpr
+    ///     namespace-scope variable. A longer literal is omitted rather than shortened, because a cut
+    ///     literal is not valid C++ and misrepresents the value. Constexpr fields have no limit, so
+    ///     their output is unchanged.
     /// </summary>
-    private const int MaxLiteralValueLength = 64;
+    private const int MaxVariableLiteralLength = 64;
 
     /// <summary>
-    ///     Extracts the display value of a constexpr field or variable initializer: the simple literal
-    ///     recovered by <see cref="ExtractConstexprFieldValue"/>, omitted when it is longer than
-    ///     <see cref="MaxLiteralValueLength"/> characters.
+    ///     Extracts the display value of a constexpr namespace-scope variable initializer: the simple
+    ///     literal recovered by <see cref="ExtractConstexprFieldValue"/>, omitted when it is longer than
+    ///     <see cref="MaxVariableLiteralLength"/> characters.
     /// </summary>
     /// <param name="node">The initializer expression node.</param>
     /// <returns>The literal display text, or <see langword="null"/> when there is none or it is too long.</returns>
-    private static string? ExtractLiteralValue(JsonElement node)
+    private static string? ExtractVariableLiteralValue(JsonElement node)
     {
         var value = ExtractConstexprFieldValue(node);
-        return value is { Length: > MaxLiteralValueLength } ? null : value;
+        return value is { Length: > MaxVariableLiteralLength } ? null : value;
     }
 
     /// <summary>

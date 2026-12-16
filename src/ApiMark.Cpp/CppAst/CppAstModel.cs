@@ -321,8 +321,9 @@ public record CppConcept(
 /// <param name="IsInline"><see langword="true"/> when the variable is declared <c>inline</c>.</param>
 /// <param name="StorageClass">The storage class (<c>static</c> or <c>extern</c>), or <see langword="null"/> when none is written.</param>
 /// <param name="Value">
-///     The literal initializer as display text, populated under the same rule as <see cref="CppField.Value"/>
-///     (a single simple literal of at most 64 characters on a <c>constexpr</c> variable), otherwise <see langword="null"/>.
+///     The literal initializer as display text, populated with the same literal rule as <see cref="CppField.Value"/>
+///     on a <c>constexpr</c> variable, but only for a literal of at most 64 characters (fields have no length limit),
+///     otherwise <see langword="null"/>.
 /// </param>
 /// <param name="IsDeprecated"><see langword="true"/> when the variable carries a <c>[[deprecated]]</c> attribute.</param>
 /// <param name="Location">Source location of the variable declaration, or <see langword="null"/> when unavailable.</param>

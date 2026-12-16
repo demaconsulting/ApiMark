@@ -38,7 +38,7 @@ spells one class name through its own `#define`, with hand-written special membe
   spelling, on a case-sensitive file system.
 - A `constexpr` field's single simple-literal initializer (string, integer, floating-point,
   boolean, or character, including a leading unary `+`/`-` directly over a literal, e.g.
-  `-5`) is extracted into `CppField.Value` as a display string; a computed expression (e.g.
+  `-5`) is extracted into `CppField.Value` as a display string at any length; a computed expression (e.g.
   `2 * 21`) or a nested unary chain (e.g. `- -5`) leaves `CppField.Value` as `null`.
 - A clang invocation that never exits is killed (along with its process tree) and reported as
   an `InvalidOperationException` carrying diagnostic detail (OS, PID, elapsed time, command
@@ -73,7 +73,7 @@ spells one class name through its own `#define`, with hand-written special membe
 - Every owned namespace-scope variable and variable template is returned with its type, `constexpr`,
   `inline`, and storage-class qualifiers, template parameters, deprecation, and doc comment; a
   `constexpr` variable keeps its simple literal value, which is left `null` for a computed initializer
-  or a literal longer than 64 characters (the same rule applies to constexpr fields). The out-of-line
+  or a literal longer than 64 characters (constexpr fields have no length limit). The out-of-line
   definition of a static data member is not returned as a variable.
 - A `typedef` is returned as a type alias with its underlying type, an alias template with its template
   parameters, and the implicit builtin typedefs clang declares are never returned.
@@ -162,6 +162,11 @@ whose initializer is a leading unary minus directly over a simple integer litera
 `-5`) still renders a value, confirming a negative literal is treated as the literal the
 user wrote directly, not a computed expression. Tested by
 `ClangAstParser_Parse_FixtureHeaders_ConstexprNegativeIntField_HasNumericValue`.
+
+**Constexpr long string field keeps full value**: Verifies that the `constexpr` field
+`VarHost::LongFieldBanner`, whose string literal is longer than 64 characters, keeps its full
+quoted value, confirming the length limit for namespace-scope variables does not apply to fields.
+Tested by `ClangAstParser_Parse_FixtureHeaders_ConstexprLongStringField_KeepsFullValue`.
 
 **Constexpr bool field has boolean value**: Verifies that a `constexpr` field whose
 initializer is a boolean literal is parsed with its lowercase `true`/`false` display value.

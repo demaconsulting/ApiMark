@@ -193,9 +193,9 @@ with a simple literal initializer (e.g. `static constexpr int MaxCount = 42;` or
 `inline constexpr int max_widgets = 16;`) render their value in the signature, including
 when the literal has a leading unary `+`/`-` directly over it (e.g.
 `static constexpr int Offset = -5;` still renders as a literal). Computed initializers
-(such as `2 * 21` or `T(3.14L)`) are not folded and render without a value, and a literal
-longer than 64 characters is left out rather than cut, because a shortened literal would
-not be valid C++.
+(such as `2 * 21` or `T(3.14L)`) are not folded and render without a value. For a
+`constexpr` variable, a literal longer than 64 characters is left out rather than cut,
+because a shortened literal would not be valid C++; a field shows its literal at any length.
 
 ### Not Documented
 

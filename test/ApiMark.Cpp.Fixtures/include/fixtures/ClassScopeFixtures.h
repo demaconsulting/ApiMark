@@ -1,5 +1,5 @@
-// Fixture header that declares enums, typedef and using aliases, and anonymous union and struct
-// members inside a class body, with public, protected, and private access.
+// Fixture header that declares enums, typedef and using aliases (including an alias template), and
+// anonymous union and struct members inside a class body, with public, protected, and private access.
 
 #pragma once
 
@@ -20,6 +20,11 @@ struct ScopedValue {
 
     /// @brief The integer type.
     typedef int int_type;
+
+    /// @brief A pair of values of one type.
+    /// @tparam T The type of both pair elements.
+    template <typename T>
+    using pair_type = T[2];
 
     /// @brief The kind of the stored value.
     Kind kind;

@@ -348,6 +348,11 @@ by `CppGenerator_Generate_TemplateClassPage_ShowsParametersAsDeclared`,
 `CppGenerator_Generate_OtherTemplatePages_ShowTemplateParameters`, and
 `CppGenerator_SingleFile_FunctionTemplate_ShowsTemplateParameters`.
 
+**Class-scoped alias template in single-file output**: Verifies that single-file output shows the
+`ScopedValue::pair_type` alias template with its `template <typename T>` header and a `Template Parameter`
+table that lists `T` with its `@tparam` text, as a namespace-scope alias template has. Tested by
+`CppGenerator_SingleFile_ClassAliasTemplate_ShowsTemplateParameters`.
+
 **Framework guards do not appear**: Verifies that no page key, table cell, signature, or heading of the macro
 fixture output contains `_ONLY_ONE_`, and that `fixtures/MacroTestClass/Setup` and `fixtures/ModuleSetup`
 are written. Tested by `CppGenerator_Generate_MacroFrameworkGuards_DoNotAppear`.

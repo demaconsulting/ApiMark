@@ -2277,6 +2277,25 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates that single-file output shows a class-scoped alias template with its template header
+    ///     and a Template Parameters table, as a namespace-scope alias template has.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_SingleFile_ClassAliasTemplate_ShowsTemplateParameters()
+    {
+        // Arrange
+        var writer = _fixture.PublicSingleFileFactory.Writers["api"];
+
+        // Assert
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("// fixtures::ScopedValue::pair_type\ntemplate <typename T>\nusing pair_type", StringComparison.Ordinal));
+        Assert.Contains(
+            writer.Operations.OfType<TableOperation>(),
+            t => t.Headers[0] == "Template Parameter" && t.Rows.Any(r => r[0] == "T" && r[1] == "The type of both pair elements."));
+    }
+
+    /// <summary>
     ///     Validates that class template specializations get their own pages named with their template
     ///     arguments, show their template header, and are listed right after the primary template.
     /// </summary>

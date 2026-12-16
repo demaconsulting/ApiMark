@@ -125,6 +125,10 @@ concept keeping the plain name and the variable receiving `-2`. Tested by
 `CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten` and
 `CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader`.
 
+**Constexpr reference keeps const**: Verifies that the `constexpr` references `const int &ref` and
+`const int &&temp` keep their `const`, because it qualifies the referred-to object, not the variable.
+Tested by `CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst`.
+
 **Alias declarations**: Verifies `using callback_t = void (*)(int)` for a plain alias and
 `template <typename T>` followed by `using vec_t = std::vector<T>` for an alias template. Tested by
 `CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm`.

@@ -415,6 +415,7 @@ sections:
               - CppGenerator_Generate_StackPage_ShowsTemplateParameterDoc
               - CppGenerator_Generate_OtherTemplatePages_ShowTemplateParameters
               - CppGenerator_SingleFile_FunctionTemplate_ShowsTemplateParameters
+              - CppGenerator_SingleFile_ClassAliasTemplate_ShowsTemplateParameters
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test

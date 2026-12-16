@@ -1734,6 +1734,27 @@ public partial class ClangAstParserTests
         Assert.Equal("\"widget\"", fixturesNs.Variables.Single(v => v.Name == "DefaultWidgetName").Value);
     }
 
+    /// <summary>
+    ///     Validates that a constexpr field keeps a literal value longer than 64 characters, because the
+    ///     length limit applies to namespace-scope variables only.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_FixtureHeaders_ConstexprLongStringField_KeepsFullValue()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariableFixtures.h");
+
+        // Assert
+        var field = Assert.Single(fixturesNs.Classes.Single(c => c.Name == "VarHost").Fields, f => f.Name == "LongFieldBanner");
+        Assert.Equal("\"This field banner text is deliberately longer than sixty-four characters.\"", field.Value);
+    }
+
     /// <summary>Validates that a variable template is returned with its template parameters and doc comment.</summary>
     [Fact]
     public void ClangAstParser_Parse_VariableTemplate_ReturnsTemplateParameters()
