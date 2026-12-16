@@ -4086,7 +4086,9 @@ internal sealed partial class ClangAstParser
     ///     written by hand whose name alone is spelled through a macro (such as
     ///     <c>CLASS_NAME() = default;</c>) ends at a token written in the header, so it is still
     ///     documented, as are the same members written without any macro. An implicit member has
-    ///     no tokens of its own and follows the origin of its class.
+    ///     no tokens of its own and follows the origin of its class. The hand-written exception
+    ///     applies to constructors and assignment operators only: <c>ParseMethod</c> drops every
+    ///     destructor before this check runs, so a destructor is never documented either way.
     /// </remarks>
     /// <param name="node">The member JSON node.</param>
     /// <param name="kind">The member node kind.</param>
