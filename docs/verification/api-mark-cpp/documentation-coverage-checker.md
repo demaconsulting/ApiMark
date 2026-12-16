@@ -191,3 +191,8 @@ the same as `@param`. Tested by `Check_TemplateWithoutTparamDescription_ReportsN
 `typedef struct { int x; } undocumented_record_t;` of `UndocumentedKindsFixture.h` is reported as
 `Class: fixtures::undocumented_record_t` and its field as `Field: fixtures::undocumented_record_t::x`. Tested by
 `Check_UndocumentedTypedefNamedRecord_ReportsClassAndFieldKinds`.
+
+**Undocumented dependent using-declaration is reported**: Verifies that the undocumented
+`using UndocumentedDependentBase<T>::step;` of `UndocumentedDependentDerived` in `UndocumentedKindsFixture.h` is
+reported as `UsingDeclaration: fixtures::UndocumentedDependentDerived::step`. Tested by
+`Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind`.

@@ -232,6 +232,18 @@ internal sealed partial class CppEmitter : IApiEmitter
     }
 
     /// <summary>
+    ///     Returns the dependent using-declarations of a class that the configured
+    ///     <see cref="CppGeneratorOptions.Visibility"/> shows, in declaration order.
+    /// </summary>
+    /// <remarks>A using-declaration cannot be marked deprecated, so only the visibility filter applies.</remarks>
+    /// <param name="cls">The class whose using-declarations to filter.</param>
+    /// <returns>The visible using-declarations.</returns>
+    internal IEnumerable<CppUsingDeclaration> GetVisibleUsingDeclarations(CppClass cls)
+    {
+        return cls.UsingDeclarations.Where(u => IsVisibleMember(u.Accessibility));
+    }
+
+    /// <summary>
     ///     Determines whether a class member with the given accessibility should appear in the
     ///     generated output based on <see cref="CppGeneratorOptions.Visibility"/>.
     /// </summary>

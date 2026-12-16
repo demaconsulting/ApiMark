@@ -102,9 +102,9 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Algorithm*: creates a writer at `(nsKey, className)`, emits an H1 heading with the display name, the signature
     block (qualified name comment, optional template declaration, `#include` directive, optional class declaration
     line), summary paragraph, extended details, note, example, the Template Parameters section, base-types paragraph,
-    then calls `WriteClassMemberTables`. If the class has no visible members, no nested classes, no type aliases, and no
-    nested enums, returns after emitting the heading, signature block, summary, details, note, example, and base-types
-    paragraph; otherwise proceeds to `WriteClassMemberTables`.
+    then calls `WriteClassMemberTables`. If the class has no visible members, no nested classes, no type aliases, no
+    nested enums, and no visible using-declarations, returns after emitting the heading, signature block, summary,
+    details, note, example, and base-types paragraph; otherwise proceeds to `WriteClassMemberTables`.
 
 - **WriteMemberPage**: `private static void WriteMemberPage(IMarkdownWriterFactory factory,
   string nsKey, string nsDisplayName, CppClass cls, object member, string fileName,
@@ -180,6 +180,8 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Algorithm*: emits Constructors, Methods, Fields, Operators, Nested Classes, and Type Aliases
     sub-tables in canonical order, each only when the corresponding collection is non-empty. The Nested Classes rows are
     ordered by `CppEmitter.OrderClasses`, so a specialization of a member class template follows its primary.
+    Then emits a Using Declarations table (Declaration in a code span, Description) of the visible dependent
+    using-declarations in declaration order; they name no resolvable member, so they get no pages.
     Calls `WriteClassOperatorsPage` when operator methods are present. Appends the External Types
     section at the end.
 

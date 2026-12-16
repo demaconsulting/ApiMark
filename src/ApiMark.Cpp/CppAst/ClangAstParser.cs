@@ -187,10 +187,16 @@ internal sealed partial class ClangAstParser
     private JsonElement _root;
 
     /// <summary>
-    ///     The member declarations of the dump keyed by clang node <c>id</c>, built on first use by
-    ///     <see cref="FindDeclarationById"/>; <see langword="null"/> until then.
+    ///     The declarations a using-declaration can name, keyed by clang node <c>id</c>, built on first use by
+    ///     <see cref="EnsureDeclarationIndex"/>; <see langword="null"/> until then.
     /// </summary>
     private Dictionary<string, JsonElement>? _memberDeclarationsById;
+
+    /// <summary>
+    ///     The access of each constructor and function template declared in a class, keyed by clang node
+    ///     <c>id</c>, built together with <see cref="_memberDeclarationsById"/>; <see langword="null"/> until then.
+    /// </summary>
+    private Dictionary<string, CppAccessibility>? _memberAccessById;
 
     /// <summary>
     ///     The id of the first declaration of the entity of each namespace-scope declaration walked so far whose
@@ -2521,7 +2527,10 @@ internal sealed partial class ClangAstParser
         // Both paths are retained so the parser works across clang versions.
         var hasTopLevelBases = CollectTopLevelBaseTypes(node, baseTypes);
 
-        var state = new ClassBodyState(baseTypes, hasTopLevelBases, currentAccess, isDeprecated);
+        var state = new ClassBodyState(baseTypes, hasTopLevelBases, currentAccess, isDeprecated)
+        {
+            TemplateParams = templateParams ?? [],
+        };
 
         if (node.TryGetProperty(InnerProperty, out var inner))
         {
@@ -2530,6 +2539,14 @@ internal sealed partial class ClangAstParser
                 ProcessClassBodyChild(child, nsQualName, name, state);
             }
         }
+
+        // An inherited constructor is hidden by a constructor the class declares with the same parameter types
+        var declaredConstructors = state.Members
+            .Where(m => m.IsConstructor)
+            .Select(m => string.Join(", ", m.Parameters.Select(p => p.TypeName)))
+            .ToHashSet(StringComparer.Ordinal);
+        state.Members.AddRange(state.InheritedConstructors
+            .Where(c => !declaredConstructors.Contains(string.Join(", ", c.Parameters.Select(p => p.TypeName)))));
 
         return new CppClass(
             name,
@@ -2545,6 +2562,7 @@ internal sealed partial class ClangAstParser
             state.Doc ?? fallbackDoc ?? useSiteDoc)
         {
             Enums = state.Enums,
+            UsingDeclarations = state.UsingDeclarations,
         };
     }
 
@@ -2584,6 +2602,24 @@ internal sealed partial class ClangAstParser
 
         /// <summary>Gets or sets the doc comment of the using-declaration whose shadow declarations follow.</summary>
         public CppDocComment? PendingUsingDoc { get; set; }
+
+        /// <summary>
+        ///     Gets or sets the name of the using-declaration whose shadow declarations follow, as clang
+        ///     reports it (the nested name as written, such as <c>Base::value_type</c>).
+        /// </summary>
+        public string? PendingUsingName { get; set; }
+
+        /// <summary>
+        ///     Gets the constructors inherited through <c>using Base::Base;</c>, added to <see cref="Members"/>
+        ///     once the whole body is walked, except those a constructor of the class hides.
+        /// </summary>
+        public List<CppFunction> InheritedConstructors { get; } = [];
+
+        /// <summary>Gets the dependent using-declarations of the class, documented as written.</summary>
+        public List<CppUsingDeclaration> UsingDeclarations { get; } = [];
+
+        /// <summary>Gets the template parameters of the class (empty for a class that is not a template), used to name canonical parameters.</summary>
+        public IReadOnlyList<CppTemplateParam> TemplateParams { get; init; } = [];
 
         /// <summary>
         ///     Gets or sets the unnamed record just walked, which is an anonymous union or struct member
@@ -2663,9 +2699,11 @@ internal sealed partial class ClangAstParser
         var pendingUnnamedEnum = state.PendingUnnamedEnum;
         state.PendingUnnamedEnum = null;
 
-        // The comment on a using-declaration applies to the shadow declarations that follow it
+        // The comment and name of a using-declaration apply to the shadow declarations that follow it
         var pendingUsingDoc = state.PendingUsingDoc;
         state.PendingUsingDoc = null;
+        var pendingUsingName = state.PendingUsingName;
+        state.PendingUsingName = null;
 
         switch (kind)
         {
@@ -2757,17 +2795,25 @@ internal sealed partial class ClangAstParser
                 break;
 
             case "UsingDecl":
-                state.PendingUsingDoc = child.TryGetProperty(InnerProperty, out var usingInner)
-                    ? usingInner.EnumerateArray()
-                        .Where(c => GetKind(c) == FullCommentKind)
-                        .Select(ParseFullComment)
-                        .FirstOrDefault(d => d != null)
-                    : null;
+                state.PendingUsingDoc = ReadOwnDoc(child);
+                state.PendingUsingName = GetName(child);
                 break;
 
             case "UsingShadowDecl":
-                HandleUsingShadow(child, className, pendingUsingDoc, state);
+                HandleUsingShadow(child, className, pendingUsingDoc, pendingUsingName, state);
                 state.PendingUsingDoc = pendingUsingDoc;
+                state.PendingUsingName = pendingUsingName;
+                break;
+
+            case "ConstructorUsingShadowDecl":
+                HandleInheritedConstructor(child, className, pendingUsingDoc, state);
+                state.PendingUsingDoc = pendingUsingDoc;
+                state.PendingUsingName = pendingUsingName;
+                break;
+
+            case "UnresolvedUsingValueDecl":
+            case "UnresolvedUsingTypenameDecl":
+                HandleDependentUsing(child, state);
                 break;
 
             case "ClassTemplateDecl":
@@ -2867,48 +2913,47 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Adds the base-class method or field that a using-declaration (<c>using Base::member;</c>)
-    ///     brings into a class, as a member of that class with the access of the using-declaration.
+    ///     Adds the base-class method, field, or type that a using-declaration (<c>using Base::member;</c>)
+    ///     brings into a class, as a member or type alias of that class with the access of the
+    ///     using-declaration.
     /// </summary>
     /// <remarks>
     ///     clang follows each <c>UsingDecl</c> with one implicit <c>UsingShadowDecl</c> per named
-    ///     member. Recent clang versions put a copy of the target declaration in its <c>inner</c>;
-    ///     older ones (such as clang 18 and Apple clang) give only the target's <c>id</c>, so the
-    ///     declaration is looked up by that id (<see cref="FindDeclarationById"/>). The member takes
-    ///     the using-declaration's comment, else its own. Its origin is not refreshed from the target,
-    ///     so its location stays at the derived class. A member function template target is documented
-    ///     like a declared member template (<see cref="ParseMemberFunctionTemplate"/>). Shadows of types
-    ///     and constructors (a separate <c>ConstructorUsingShadowDecl</c> kind) are not documented.
+    ///     declaration, whose <c>target</c> gives the declaration's <c>id</c>, <c>kind</c>, and <c>name</c>
+    ///     (see <see cref="ResolveShadowTarget"/>). A method or field takes the using-declaration's comment,
+    ///     else its own, and a member function template target is documented like a declared member template
+    ///     (<see cref="ParseMemberFunctionTemplate"/>). A type (an alias, typedef, class, or enum) is
+    ///     documented as a public class type alias <c>using type = Base::type</c>, named after the target and
+    ///     aliasing the name of the using-declaration as written, with the using-declaration's comment, else
+    ///     the target's. Its origin is not refreshed from the target, so its location stays at the derived
+    ///     class. Member class templates and alias templates named this way are not documented.
     /// </remarks>
     /// <param name="child">The <c>UsingShadowDecl</c> JSON node.</param>
     /// <param name="className">The name of the class that declares the using-declaration.</param>
     /// <param name="usingDoc">The doc comment of the using-declaration, or <see langword="null"/>.</param>
+    /// <param name="usingName">The name of the using-declaration as clang reports it (such as <c>Base::type</c>), or <see langword="null"/>.</param>
     /// <param name="state">The accumulators and mutable state shared across the class body walk.</param>
-    private void HandleUsingShadow(JsonElement child, string className, CppDocComment? usingDoc, ClassBodyState state)
+    private void HandleUsingShadow(JsonElement child, string className, CppDocComment? usingDoc, string? usingName, ClassBodyState state)
     {
-        JsonElement target;
-        if (child.TryGetProperty(InnerProperty, out var inner) && inner.GetArrayLength() > 0)
+        var resolved = ResolveShadowTarget(child);
+        var targetKind = string.Empty;
+        string? targetName = null;
+        if (child.TryGetProperty("target", out var reference) && reference.ValueKind == JsonValueKind.Object)
         {
-            target = inner[0];
+            targetKind = GetKind(reference);
+            targetName = GetDeclarationName(reference);
         }
-        else if (child.TryGetProperty("target", out var reference) &&
-                 reference.ValueKind == JsonValueKind.Object &&
-                 reference.TryGetProperty("id", out var targetId) &&
-                 targetId.ValueKind == JsonValueKind.String &&
-                 FindDeclarationById(targetId.GetString()!) is { } found)
+        else if (resolved is { } found)
         {
-            target = found;
-        }
-        else
-        {
-            return;
+            targetKind = GetKind(found);
+            targetName = GetDeclarationName(found);
         }
 
-        switch (GetKind(target))
+        switch (targetKind)
         {
             case "CXXMethodDecl":
             case "CXXConversionDecl":
-                if (ParseMethod(target, state.Access, className) is { } method)
+                if (resolved is { } methodNode && ParseMethod(methodNode, state.Access, className) is { } method)
                 {
                     state.Members.Add(method with { Doc = usingDoc ?? method.Doc });
                 }
@@ -2917,7 +2962,8 @@ internal sealed partial class ClangAstParser
 
             case "FunctionTemplateDecl":
                 // A member function template named by the using-declaration keeps the derived origin
-                if (ParseMemberFunctionTemplate(target, state.Access, className, refreshOrigin: false) is { } memberTemplate)
+                if (resolved is { } templateNode &&
+                    ParseMemberFunctionTemplate(templateNode, state.Access, className, refreshOrigin: false) is { } memberTemplate)
                 {
                     state.Members.Add(memberTemplate with { Doc = usingDoc ?? memberTemplate.Doc });
                 }
@@ -2926,13 +2972,176 @@ internal sealed partial class ClangAstParser
 
             case "FieldDecl":
             case "VarDecl":
-                if (ParseField(target, state.Access) is { } field)
+                if (resolved is { } fieldNode && ParseField(fieldNode, state.Access) is { } field)
                 {
                     state.Fields.Add(field with { Doc = usingDoc ?? field.Doc });
                 }
 
                 break;
+
+            case "TypeAliasDecl":
+            case "TypedefDecl":
+            case CxxRecordDeclKind:
+            case "EnumDecl":
+                // A base type follows the class-scope alias rule: only public ones are documented
+                if (state.Access == CppAccessibility.Public &&
+                    targetName is { Length: > 0 } typeName &&
+                    !string.IsNullOrEmpty(usingName) &&
+                    !IsMacroFrameworkHelper())
+                {
+                    var targetDoc = resolved is { } typeNode ? ReadOwnDoc(typeNode) : null;
+                    state.TypeAliases.Add(new CppTypeAlias(typeName, usingName, false, GetCurrentSourceLocation(), usingDoc ?? targetDoc));
+                }
+
+                break;
         }
+    }
+
+    /// <summary>
+    ///     Returns the declaration a <c>UsingShadowDecl</c> or <c>ConstructorUsingShadowDecl</c> names.
+    /// </summary>
+    /// <remarks>
+    ///     Recent clang versions put a copy of the target declaration in the shadow's <c>inner</c>. Older
+    ///     ones (such as clang 18 and Apple clang) leave <c>inner</c> empty, or hold a type node or an empty
+    ///     placeholder there, and give only the <c>target</c> reference. So the first <c>inner</c> node is the
+    ///     target only when its <c>kind</c> and <c>id</c> equal those of the reference; otherwise the target is
+    ///     looked up by its id (<see cref="FindDeclarationById"/>). A shadow without a <c>target</c> reference
+    ///     uses its first <c>inner</c> declaration node.
+    /// </remarks>
+    /// <param name="shadow">The shadow JSON node.</param>
+    /// <returns>The target declaration node, or <see langword="null"/> when it cannot be found.</returns>
+    private JsonElement? ResolveShadowTarget(JsonElement shadow)
+    {
+        var copy = shadow.TryGetProperty(InnerProperty, out var inner) && inner.GetArrayLength() > 0
+            ? inner[0]
+            : default;
+        if (!shadow.TryGetProperty("target", out var reference) ||
+            reference.ValueKind != JsonValueKind.Object ||
+            !reference.TryGetProperty("id", out var targetId) ||
+            targetId.ValueKind != JsonValueKind.String)
+        {
+            return copy.ValueKind == JsonValueKind.Object && GetKind(copy).EndsWith("Decl", StringComparison.Ordinal) ? copy : null;
+        }
+
+        var id = targetId.GetString()!;
+        if (copy.ValueKind == JsonValueKind.Object &&
+            GetKind(copy) == GetKind(reference) &&
+            copy.TryGetProperty("id", out var copyId) &&
+            copyId.ValueKind == JsonValueKind.String &&
+            copyId.ValueEquals(id))
+        {
+            return copy;
+        }
+
+        return FindDeclarationById(id);
+    }
+
+    /// <summary>
+    ///     Adds a base constructor that an inheriting-constructor declaration (<c>using Base::Base;</c>)
+    ///     brings into a class, as a constructor of that class.
+    /// </summary>
+    /// <remarks>
+    ///     clang follows the <c>UsingDecl</c> with one implicit <c>ConstructorUsingShadowDecl</c> per base
+    ///     constructor that can be inherited (none for the default constructor). An inherited constructor
+    ///     is named after the derived class and keeps the base constructor's parameters and template
+    ///     header. Its access is the base constructor's (the access of the using-declaration does not
+    ///     apply to constructors), taken from the index that <see cref="FindDeclarationById"/> builds. It
+    ///     takes the using-declaration's comment, else the base constructor's. Implicit base constructors
+    ///     and base copy and move constructors are not inherited usefully (a base copy constructor is never
+    ///     chosen to construct the derived class), so they are not documented; a constructor the class
+    ///     declares itself with the same parameter types hides the inherited one (see <see cref="BuildClass"/>).
+    /// </remarks>
+    /// <param name="child">The <c>ConstructorUsingShadowDecl</c> JSON node.</param>
+    /// <param name="className">The name of the derived class.</param>
+    /// <param name="usingDoc">The doc comment of the using-declaration, or <see langword="null"/>.</param>
+    /// <param name="state">The accumulators and mutable state shared across the class body walk.</param>
+    private void HandleInheritedConstructor(JsonElement child, string className, CppDocComment? usingDoc, ClassBodyState state)
+    {
+        if (ResolveShadowTarget(child) is not { } target ||
+            GetBoolProperty(target, IsImplicitProperty) ||
+            !target.TryGetProperty("id", out var targetId) ||
+            targetId.ValueKind != JsonValueKind.String)
+        {
+            return;
+        }
+
+        // The base constructor is named after the base class; its access is recorded by the index
+        EnsureDeclarationIndex();
+        var baseName = GetName(target) ?? string.Empty;
+        var access = _memberAccessById!.TryGetValue(targetId.GetString()!, out var recorded) ? recorded : state.Access;
+        var constructor = GetKind(target) switch
+        {
+            "CXXConstructorDecl" => ParseMethod(target, access, baseName),
+            "FunctionTemplateDecl" => ParseMemberFunctionTemplate(target, access, baseName, refreshOrigin: false),
+            _ => null,
+        };
+        if (constructor is not { IsConstructor: true } ||
+            (constructor.Parameters.Count == 1 && IsClassReferenceType(constructor.Parameters[0].TypeName, TemplateFreeName(baseName))))
+        {
+            return;
+        }
+
+        state.InheritedConstructors.Add(constructor with { Name = className, Accessibility = access, Doc = usingDoc ?? constructor.Doc });
+    }
+
+    /// <summary>
+    ///     Adds a using-declaration that names a member of a dependent base (<c>using Base&lt;T&gt;::f;</c>,
+    ///     <c>using typename Base&lt;T&gt;::type;</c>, or <c>using Base&lt;T&gt;::Base;</c>) to the class as written.
+    /// </summary>
+    /// <remarks>
+    ///     clang reports such a declaration as an <c>UnresolvedUsingValueDecl</c> or
+    ///     <c>UnresolvedUsingTypenameDecl</c>, because the member it names is known only when the template
+    ///     is instantiated. The declaration is the source text of its range with <c>;</c> appended, read the
+    ///     same way in every clang version; when the text cannot be read (a macro or an unreadable header),
+    ///     it is rebuilt as <c>using name;</c> from the reported name, with clang's canonical template
+    ///     parameter spelling (<c>type-parameter-0-0</c>) replaced by the class's own parameter names.
+    ///     The access is the one in effect, and the comment its own, else the one above a macro use.
+    /// </remarks>
+    /// <param name="child">The <c>UnresolvedUsingValueDecl</c> or <c>UnresolvedUsingTypenameDecl</c> JSON node.</param>
+    /// <param name="state">The accumulators and mutable state shared across the class body walk.</param>
+    private void HandleDependentUsing(JsonElement child, ClassBodyState state)
+    {
+        if (IsMacroFrameworkHelper())
+        {
+            return;
+        }
+
+        var declaration = ReadRangeSourceText(child) is { } text
+            ? text.TrimEnd(';').TrimEnd() + ";"
+            : $"using {RenameCanonicalTemplateParameters(GetName(child) ?? string.Empty, state.TemplateParams)};";
+        var body = declaration.TrimEnd(';');
+        var scope = body.LastIndexOf("::", StringComparison.Ordinal);
+        var name = scope >= 0 ? body[(scope + 2)..].Trim() : GetName(child) ?? string.Empty;
+        if (name.Length == 0 || IsReservedIdentifier(name))
+        {
+            return;
+        }
+
+        state.UsingDeclarations.Add(new CppUsingDeclaration(
+            name,
+            declaration,
+            state.Access,
+            GetCurrentSourceLocation(),
+            ReadOwnDoc(child) ?? GetUseSiteDoc()));
+    }
+
+    /// <summary>Replaces clang's canonical spelling of outermost template parameters (<c>type-parameter-0-N</c>) with the parameter names.</summary>
+    /// <param name="text">The text clang reports.</param>
+    /// <param name="templateParams">The template parameters of the enclosing template.</param>
+    /// <returns>The text with each known canonical parameter replaced by its name.</returns>
+    private static string RenameCanonicalTemplateParameters(string text, IReadOnlyList<CppTemplateParam> templateParams) =>
+        CanonicalTemplateParameterRegex().Replace(text, match =>
+            int.TryParse(match.Groups[1].ValueSpan, CultureInfo.InvariantCulture, out var i) && i < templateParams.Count && templateParams[i].Name.Length > 0
+                ? templateParams[i].Name
+                : match.Value);
+
+    /// <summary>Returns a type name without its template arguments.</summary>
+    /// <param name="name">The name, such as <c>Base&lt;T&gt;</c>.</param>
+    /// <returns>The name before the first <c>&lt;</c>, such as <c>Base</c>.</returns>
+    private static string TemplateFreeName(string name)
+    {
+        var lt = name.IndexOf('<', StringComparison.Ordinal);
+        return lt >= 0 ? name[..lt] : name;
     }
 
     /// <summary>
@@ -2990,53 +3199,113 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Returns the method or field declaration of the dump with a given clang node <c>id</c>.
+    ///     Returns the declaration of the dump with a given clang node <c>id</c> that a using-declaration
+    ///     can name: a method, conversion, constructor, field, variable, function template, type alias,
+    ///     typedef, class, or enum.
     /// </summary>
     /// <remarks>
-    ///     The index is built on the first call, by one iterative pass over the <c>inner</c> arrays of
-    ///     the whole dump, and holds only <c>CXXMethodDecl</c>, <c>CXXConversionDecl</c>,
-    ///     <c>FieldDecl</c>, <c>VarDecl</c>, and <c>FunctionTemplateDecl</c> nodes that have a <c>range</c> (so references such as
-    ///     a shadow's <c>target</c> are not taken for the declaration). It is only needed for the
-    ///     using-declarations of clang versions that do not copy the target into the shadow.
+    ///     It is only needed for the using-declarations of clang versions that do not copy the target into
+    ///     the shadow (see <see cref="EnsureDeclarationIndex"/>).
     /// </remarks>
     /// <param name="id">The clang node id.</param>
     /// <returns>The declaration node, or <see langword="null"/> when none has the id.</returns>
     private JsonElement? FindDeclarationById(string id)
     {
-        if (_memberDeclarationsById == null)
-        {
-            _memberDeclarationsById = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-            var pending = new Stack<JsonElement>();
-            pending.Push(_root);
-            while (pending.Count > 0)
-            {
-                var node = pending.Pop();
-                if (node.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                if (GetKind(node) is "CXXMethodDecl" or "CXXConversionDecl" or "FieldDecl" or "VarDecl" or "FunctionTemplateDecl" &&
-                    node.TryGetProperty("range", out _) &&
-                    node.TryGetProperty("id", out var nodeId) &&
-                    nodeId.ValueKind == JsonValueKind.String)
-                {
-                    _memberDeclarationsById.TryAdd(nodeId.GetString()!, node);
-                }
-
-                if (node.TryGetProperty(InnerProperty, out var inner) && inner.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var child in inner.EnumerateArray())
-                    {
-                        pending.Push(child);
-                    }
-                }
-            }
-        }
-
-        return _memberDeclarationsById.TryGetValue(id, out var declaration) ? declaration : null;
+        EnsureDeclarationIndex();
+        return _memberDeclarationsById!.TryGetValue(id, out var declaration) ? declaration : null;
     }
 
+    /// <summary>
+    ///     Builds, on the first call, the index of the declarations a using-declaration can name and the
+    ///     access of each constructor and function template declared in a class.
+    /// </summary>
+    /// <remarks>
+    ///     One iterative pass over the <c>inner</c> arrays of the whole dump fills
+    ///     <see cref="_memberDeclarationsById"/> with the <c>CXXMethodDecl</c>, <c>CXXConversionDecl</c>,
+    ///     <c>CXXConstructorDecl</c>, <c>FieldDecl</c>, <c>VarDecl</c>, <c>FunctionTemplateDecl</c>,
+    ///     <c>TypeAliasDecl</c>, <c>TypedefDecl</c>, <c>CXXRecordDecl</c>, and <c>EnumDecl</c> nodes that have a
+    ///     <c>range</c> (so references such as a shadow's <c>target</c> are not taken for the declaration).
+    ///     While visiting a class, the pass replays its access specifiers over its direct children, from the
+    ///     default of its class key, to fill <see cref="_memberAccessById"/> for its constructors and function
+    ///     templates: clang does not print a member's access on the member, and an inherited constructor keeps
+    ///     the access of the base constructor.
+    /// </remarks>
+    private void EnsureDeclarationIndex()
+    {
+        if (_memberDeclarationsById != null)
+        {
+            return;
+        }
+
+        _memberDeclarationsById = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        _memberAccessById = new Dictionary<string, CppAccessibility>(StringComparer.Ordinal);
+        var pending = new Stack<JsonElement>();
+        pending.Push(_root);
+        while (pending.Count > 0)
+        {
+            var node = pending.Pop();
+            if (node.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var kind = GetKind(node);
+            if (kind is "CXXMethodDecl" or "CXXConversionDecl" or "CXXConstructorDecl" or "FieldDecl" or "VarDecl" or
+                    "FunctionTemplateDecl" or "TypeAliasDecl" or "TypedefDecl" or CxxRecordDeclKind or "EnumDecl" &&
+                node.TryGetProperty("range", out _) &&
+                node.TryGetProperty("id", out var nodeId) &&
+                nodeId.ValueKind == JsonValueKind.String)
+            {
+                _memberDeclarationsById.TryAdd(nodeId.GetString()!, node);
+            }
+
+            if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            if (kind is CxxRecordDeclKind or "ClassTemplateSpecializationDecl" or "ClassTemplatePartialSpecializationDecl")
+            {
+                RecordMemberAccess(node, inner);
+            }
+
+            foreach (var child in inner.EnumerateArray())
+            {
+                pending.Push(child);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Records in <see cref="_memberAccessById"/> the access of each constructor and function template
+    ///     declared directly in a class body.
+    /// </summary>
+    /// <param name="record">The class JSON node.</param>
+    /// <param name="inner">The class's <c>inner</c> array.</param>
+    private void RecordMemberAccess(JsonElement record, JsonElement inner)
+    {
+        var access = record.TryGetProperty("tagUsed", out var tag) && tag.ValueEquals("class")
+            ? CppAccessibility.Private
+            : CppAccessibility.Public;
+        foreach (var child in inner.EnumerateArray())
+        {
+            switch (GetKind(child))
+            {
+                case "AccessSpecDecl":
+                    access = ParseAccessSpec(child);
+                    break;
+
+                case "CXXConstructorDecl":
+                case "FunctionTemplateDecl":
+                    if (child.TryGetProperty("id", out var childId) && childId.ValueKind == JsonValueKind.String)
+                    {
+                        _memberAccessById!.TryAdd(childId.GetString()!, access);
+                    }
+
+                    break;
+            }
+        }
+    }
     /// <summary>
     ///     Adds the members of an anonymous union or struct to the fields of the enclosing class.
     /// </summary>

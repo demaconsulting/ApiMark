@@ -456,4 +456,22 @@ public class DocumentationCoverageCheckerTests
         Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Class", DisplayName: "fixtures::undocumented_record_t" });
         Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Field", DisplayName: "fixtures::undocumented_record_t::x" });
     }
+
+    /// <summary>
+    ///     Validates that an undocumented dependent using-declaration is reported as a <c>UsingDeclaration</c> named after
+    ///     the class and the name it brings in.
+    /// </summary>
+    [Fact]
+    public void Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind()
+    {
+        // Arrange — UndocumentedKindsFixture.h declares an undocumented using UndocumentedDependentBase<T>::step;
+        var generator = new CppGenerator(BuildOptions("UndocumentedKindsFixture.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "UsingDeclaration", DisplayName: "fixtures::UndocumentedDependentDerived::step" });
+    }
 }

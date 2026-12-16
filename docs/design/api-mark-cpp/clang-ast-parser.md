@@ -258,18 +258,37 @@ to a member function a macro declares together with a hidden helper (for example
   with `TemplateInstantiationPattern`, but clang 18 and Apple clang do not, so the position decides, as in
   `ParseFreeFunctionTemplate`. The member's own doc comment wins and the template's is the fallback. The origin is
   refreshed from the templated member, except for a template a using-declaration names.
-- **HandleUsingShadow** — a `UsingDecl` in a class body stores its comment in
-  `ClassBodyState.PendingUsingDoc`; each following implicit `UsingShadowDecl` names a base member.
-  Recent clang versions hold a copy of it in the shadow's `inner`; older ones (clang 18, Apple
-  clang) give only its `target.id`, which `FindDeclarationById` resolves through an index of the
-  dump's method, field, and function template declarations, built by one iterative pass over the `inner` arrays on
-  first use. A `CXXMethodDecl`/`CXXConversionDecl` target goes through
+- **HandleUsingShadow** — a `UsingDecl` in a class body stores its comment and name in
+  `ClassBodyState.PendingUsingDoc` and `PendingUsingName`; each following implicit `UsingShadowDecl` names a base
+  member. Recent clang versions hold a copy of it in the shadow's `inner`; older ones (clang 18, Apple
+  clang) give only its `target {id, kind, name}`, so `ResolveShadowTarget` takes the copy when its `kind` matches
+  and else resolves the id through `FindDeclarationById`. That uses an index of the dump's method, conversion,
+  constructor, field, variable, function template, alias, typedef, record, and enum declarations (those with a source
+  range, so not clang's reference stubs), built by `EnsureDeclarationIndex` in one iterative pass over the `inner`
+  arrays on first use. A `CXXMethodDecl`/`CXXConversionDecl` target goes through
   `ParseMethod` and a `FieldDecl`/`VarDecl` target through `ParseField`, with the current access (that
   of the using-declaration), and the member takes the using-declaration's comment, else its own. The
   origin is not refreshed from the target, so the member stays attributed to the derived class. Any
   other child clears the pending comment. A `FunctionTemplateDecl` target goes through
-  `ParseMemberFunctionTemplate` without refreshing the origin. `ConstructorUsingShadowDecl` (inheriting
-  constructors), shadows of types, and dependent `UnresolvedUsingValueDecl`s are not documented.
+  `ParseMemberFunctionTemplate` without refreshing the origin. A `TypeAliasDecl`, `TypedefDecl`, `CXXRecordDecl`,
+  or `EnumDecl` target becomes a `CppTypeAlias` of the class named after the target, aliasing the using-declaration's
+  name as written (`UsingTypeBase::value_type`), with the using-declaration's comment, else the target's; it is
+  added when the access is public, like other class-scope aliases.
+- **HandleInheritedConstructor** — an inheriting-constructor declaration (`using Base::Base;`) is followed by one
+  implicit `ConstructorUsingShadowDecl` per base constructor, including the base's implicit copy and move
+  constructors. Implicit targets and constructors whose only parameter is a reference to the base (copy and move,
+  which are never inherited) are skipped. A `CXXConstructorDecl` target goes through `ParseMethod` and a
+  `FunctionTemplateDecl` target through `ParseMemberFunctionTemplate`; each is renamed to the derived class and
+  takes the using-declaration's comment, else its own. clang's JSON carries no access on members, so the base
+  constructor's access is replayed from the `AccessSpecDecl`s of the base class body by `RecordMemberAccess` (while
+  building the index) into `_memberAccessById`. After the class body is walked, `BuildClass` adds the inherited
+  constructors except those whose parameter types equal those of a constructor the class declares, which hides them.
+- **HandleDependentUsing** — in a class template, a using-declaration of a dependent base is an
+  `UnresolvedUsingValueDecl` or `UnresolvedUsingTypenameDecl`: clang cannot resolve it before instantiation. It is
+  returned as a `CppUsingDeclaration` in `CppClass.UsingDeclarations` with the declaration as written, read from the
+  header through its source range plus `;` (else `using` + clang's name, with `type-parameter-0-0` spellings
+  replaced by the class's template parameter names), the last `::` segment of clang's name as `Name`, the current
+  access, and its own comment.
 - **Nested enums and typedefs** — in `ProcessClassBodyChild`, a public `EnumDecl` is built with
   `BuildEnum` (shared with `ParseEnum`) into `CppClass.Enums`, and a `TypedefDecl` goes to
   `HandleTypeAliasInClass` like a `using` alias. Both follow the nested-class rule: only public

@@ -2750,4 +2750,88 @@ public partial class ClangAstParserTests
         Assert.Equal("8", partial.Value);
         Assert.Equal(3, variables.Count(v => v.Name.StartsWith("spec_size_v", StringComparison.Ordinal)));
     }
+
+    /// <summary>
+    ///     Validates that using-declarations naming a base alias, class, enum, and typedef are returned as class type
+    ///     aliases named after the target and aliasing the name as written, documented by the using-declaration's
+    ///     comment, else the target's.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TypeUsingDeclarations_ReturnedAsClassAliases()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "UsingTypeDerived");
+
+        // Assert
+        Assert.Equal(["value_type", "node", "kind", "size_type"], derived.TypeAliases.Select(a => a.Name));
+        var valueType = derived.TypeAliases[0];
+        Assert.Equal("UsingTypeBase::value_type", valueType.UnderlyingTypeName);
+        Assert.Equal("The value type, exposed from the base class.", valueType.Doc?.Summary);
+        Assert.Equal("A node of the base.", derived.TypeAliases[1].Doc?.Summary);
+        Assert.Equal("UsingTypeBase::size_type", derived.TypeAliases[3].UnderlyingTypeName);
+    }
+
+    /// <summary>
+    ///     Validates that an inheriting-constructor declaration adds the base constructors to the derived class, named
+    ///     after it, with the base constructor's access and template parameters and the using-declaration's comment,
+    ///     and that the base copy and move constructors and an inherited constructor the class hides are not added.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_InheritingConstructors_ListedOnDerivedWithBaseAccess()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "UsingTypeDerived");
+        var constructors = derived.Members.Where(m => m.IsConstructor).ToList();
+
+        // Assert: the inherited constructors, named after the derived class
+        Assert.All(constructors, c => Assert.Equal("UsingTypeDerived", c.Name));
+        var fromValue = Assert.Single(constructors, c => c.Parameters is [{ TypeName: "int" }]);
+        Assert.Equal(CppAccessibility.Public, fromValue.Accessibility);
+        Assert.Equal("Inherits the constructors of the base class.", fromValue.Doc?.Summary);
+        var fromPointer = Assert.Single(constructors, c => c.Parameters is [{ TypeName: "T *" }]);
+        Assert.Equal("T", Assert.Single(fromPointer.TemplateParams).Name);
+        Assert.Equal(CppAccessibility.Protected, Assert.Single(constructors, c => c.Parameters is [{ TypeName: "const char *" }]).Accessibility);
+
+        // Assert: the class's own constructor hides the inherited one; copy and move are not inherited
+        var fromTwo = Assert.Single(constructors, c => c.Parameters.Count == 2);
+        Assert.Equal("Creates a derived object from two values, hiding the inherited constructor.", fromTwo.Doc?.Summary);
+        Assert.Equal(4, constructors.Count);
+    }
+
+    /// <summary>
+    ///     Validates that using-declarations naming members of a dependent base are returned as written, with the name
+    ///     they bring in, their access, and their doc comments.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "DependentDerived");
+
+        // Assert
+        Assert.Equal(
+            ["using DependentBase<T>::run;", "using typename DependentBase<T>::value_type;", "using DependentBase<T>::DependentBase;"],
+            derived.UsingDeclarations.Select(u => u.Declaration));
+        Assert.Equal(["run", "value_type", "DependentBase"], derived.UsingDeclarations.Select(u => u.Name));
+        Assert.All(derived.UsingDeclarations, u => Assert.Equal(CppAccessibility.Public, u.Accessibility));
+        Assert.Equal("Runs the base, exposed from the dependent base.", derived.UsingDeclarations[0].Doc?.Summary);
+    }
 }

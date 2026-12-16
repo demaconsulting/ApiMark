@@ -198,7 +198,8 @@ public record CppFunction(
 ///     callers use <see cref="CppFunction.IsConstructor"/> to distinguish them.
 ///     <see cref="NestedClasses"/> holds any public nested class or struct declarations found
 ///     inside the class body. <see cref="TypeAliases"/> holds any public <c>using</c> type alias
-///     declarations scoped to this class.
+///     declarations scoped to this class, including the base types a using-declaration names.
+///     Constructors a class inherits (<c>using Base::Base;</c>) are among its <see cref="Members"/>.
 /// </remarks>
 /// <param name="Name">The unqualified class name.</param>
 /// <param name="BaseTypes">Direct base classes, in declaration order.</param>
@@ -243,7 +244,37 @@ public record CppClass(
     ///     arguments as written, with whitespace runs collapsed (for example <c>traits&lt;int&gt;</c>).
     /// </summary>
     public bool IsSpecialization { get; init; }
+
+    /// <summary>
+    ///     Gets the dependent using-declarations of a class template (<c>using Base&lt;T&gt;::f;</c>), which
+    ///     cannot be resolved to a member and are shown as written, in declaration order; empty when there are none.
+    /// </summary>
+    public IReadOnlyList<CppUsingDeclaration> UsingDeclarations { get; init; } = [];
 }
+
+/// <summary>
+///     Represents a using-declaration in a class template that names a member of a dependent base
+///     (<c>using Base&lt;T&gt;::f;</c>, <c>using typename Base&lt;T&gt;::type;</c>, or <c>using Base&lt;T&gt;::Base;</c>).
+/// </summary>
+/// <remarks>
+///     The base depends on a template parameter, so clang cannot tell which member, type, or constructors the
+///     declaration names until the template is instantiated. Such a declaration is therefore documented as
+///     written instead of as the member it brings in.
+/// </remarks>
+/// <param name="Name">The name the declaration brings in: the last <c>::</c> segment, such as <c>f</c> or <c>Base</c>.</param>
+/// <param name="Declaration">
+///     The declaration as written in the header with whitespace runs collapsed, ending in <c>;</c>
+///     (for example <c>using Base&lt;T&gt;::f;</c>).
+/// </param>
+/// <param name="Accessibility">The access in effect at the declaration.</param>
+/// <param name="Location">Source location of the declaration, or <see langword="null"/> when unavailable.</param>
+/// <param name="Doc">Doxygen documentation attached to the declaration, or <see langword="null"/> when absent.</param>
+public record CppUsingDeclaration(
+    string Name,
+    string Declaration,
+    CppAccessibility Accessibility,
+    CppSourceLocation? Location,
+    CppDocComment? Doc);
 
 /// <summary>Represents a C++ enum declaration (both scoped <c>enum class</c> and plain <c>enum</c>).</summary>
 /// <param name="Name">The unqualified enum name.</param>

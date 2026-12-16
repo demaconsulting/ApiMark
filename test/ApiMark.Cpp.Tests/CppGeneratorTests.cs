@@ -2722,4 +2722,79 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         // Assert
         Assert.Contains("// fixtures::spec_size_v<int>\ntemplate <>\nconstexpr int spec_size_v<int> = 4;", signatures);
     }
+
+    /// <summary>
+    ///     Validates that using-declarations naming base types are listed in the Type Aliases table of the derived
+    ///     type page and get alias pages that alias the name as written.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TypeUsingDeclarations_ListedAsTypeAliases()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the Type Aliases table lists each type brought in from the base
+        var operations = factory.Writers["fixtures/UsingTypeDerived"].Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(2, "Type Aliases"));
+        Assert.True(headingIndex >= 0, "Expected a Type Aliases table");
+        var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
+        Assert.Equal(4, table.Rows.Count);
+        Assert.Contains(table.Rows, r => r[0].Contains("value_type", StringComparison.Ordinal) && r[^1] == "The value type, exposed from the base class.");
+
+        // Assert: the alias page aliases the name as written
+        Assert.EndsWith("\nusing value_type = UsingTypeBase::value_type", GetSignature(factory, "fixtures/UsingTypeDerived/value_type"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that inherited constructors are listed on the derived type page under the derived class name,
+    ///     with the base constructor's parameters.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_InheritedConstructors_ListedOnDerivedTypePage()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the Constructors table lists the inherited constructors under the derived class name
+        var operations = factory.Writers["fixtures/UsingTypeDerived"].Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(2, "Constructors"));
+        Assert.True(headingIndex >= 0, "Expected a Constructors table");
+        var cells = Assert.IsType<TableOperation>(operations[headingIndex + 1]).Rows.Select(r => r[0]).ToList();
+        Assert.Contains(cells, c => c.Contains("UsingTypeDerived(int", StringComparison.Ordinal));
+        Assert.Contains(cells, c => c.Contains("UsingTypeDerived(T", StringComparison.Ordinal));
+        Assert.DoesNotContain(cells, c => c.Contains("UsingTypeBase", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that dependent using-declarations are listed as written on the class template's type page.</summary>
+    [Fact]
+    public void CppGenerator_Generate_DependentUsingDeclarations_ShownAsWritten()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        var operations = factory.Writers["fixtures/DependentDerived"].Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(2, "Using Declarations"));
+        Assert.True(headingIndex >= 0, "Expected a Using Declarations table");
+        Assert.Equal(
+            ["`using DependentBase<T>::run;`", "`using typename DependentBase<T>::value_type;`", "`using DependentBase<T>::DependentBase;`"],
+            Assert.IsType<TableOperation>(operations[headingIndex + 1]).Rows.Select(r => r[0]));
+    }
+
+    /// <summary>Validates that single-file output lists dependent using-declarations as written.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_DependentUsingDeclarations_ShownAsWritten()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations.ToList();
+
+        // Assert: the DependentDerived section has a Using Declarations table listing the declarations as written
+        var classIndex = operations.FindIndex(o => o is HeadingOperation { Text: "DependentDerived" });
+        Assert.True(classIndex >= 0, "Expected the DependentDerived section");
+        var headingIndex = operations.FindIndex(classIndex, o => o is HeadingOperation { Text: "Using Declarations" });
+        Assert.True(headingIndex >= 0, "Expected a Using Declarations table");
+        Assert.Contains(
+            "`using DependentBase<T>::run;`",
+            Assert.IsType<TableOperation>(operations[headingIndex + 1]).Rows.Select(r => r[0]));
+    }
 }

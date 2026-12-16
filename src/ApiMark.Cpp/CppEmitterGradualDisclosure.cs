@@ -264,14 +264,16 @@ internal sealed class CppEmitterGradualDisclosure
         var visibleCtors = _emitter.GetVisibleConstructors(ctx.Class).OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
         var visibleMethods = _emitter.GetVisibleMethods(ctx.Class).OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
         var visibleFields = _emitter.GetVisibleFields(ctx.Class).OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
+        var visibleUsingDeclarations = _emitter.GetVisibleUsingDeclarations(ctx.Class).ToList();
 
         // Accumulate external type references found in type-column cells on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
 
-        // Early exit when the class has no members, no nested classes, and no type aliases —
-        // emitting an empty page with only the signature and summary is still valid output
+        // Early exit when the class has no members, no nested classes, no type aliases, and no
+        // using-declarations — emitting an empty page with only the signature and summary is still valid output
         if (visibleCtors.Count == 0 && visibleMethods.Count == 0 && visibleFields.Count == 0
-            && ctx.Class.NestedClasses.Count == 0 && ctx.Class.TypeAliases.Count == 0 && ctx.Class.Enums.Count == 0)
+            && ctx.Class.NestedClasses.Count == 0 && ctx.Class.TypeAliases.Count == 0 && ctx.Class.Enums.Count == 0
+            && visibleUsingDeclarations.Count == 0)
         {
             return;
         }
@@ -480,7 +482,7 @@ internal sealed class CppEmitterGradualDisclosure
 
     /// <summary>
     ///     Emits all member sub-tables (Constructors, Methods, Fields, Operators, Nested Classes,
-    ///     Enums, and Type Aliases) onto the type page in canonical section order.
+    ///     Enums, Type Aliases, and Using Declarations) onto the type page in canonical section order.
     /// </summary>
     private void WriteClassMemberTables(
         IMarkdownWriter writer,
@@ -563,6 +565,16 @@ internal sealed class CppEmitterGradualDisclosure
                     return new[] { $"[{alias.Name}]({ctx.Link(CppNames.AliasKey(ctx.ClassKey, alias.Name))})", underlying, summary };
                 });
             writer.WriteTable(aliasHeaders, aliasRows);
+        }
+
+        // Emit the dependent using-declarations as written; they name no resolvable member, so they get no pages
+        var usingRows = _emitter.GetVisibleUsingDeclarations(ctx.Class)
+            .Select(u => new[] { $"`{u.Declaration}`", CppEmitter.GetSummary(u.Doc) ?? CppEmitter.NoDescriptionPlaceholder })
+            .ToList();
+        if (usingRows.Count > 0)
+        {
+            writer.WriteHeading(2, "Using Declarations");
+            writer.WriteTable(new[] { "Declaration", CppEmitter.DescriptionColumnHeader }, usingRows);
         }
 
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);

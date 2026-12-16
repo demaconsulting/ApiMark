@@ -171,7 +171,8 @@ explicit and partial specializations, also in a class; enums; `using` and
 variables, and their templates and specializations. In a class:
 constructors, methods, operators, and their templates, fields (anonymous
 union members too), static data members, public nested types and
-aliases, and base members named by `using Base::f;`. Union members are
+aliases, base members and types named by `using Base::f;` (dependent
+ones as written), and inherited constructors. Union members are
 public by default. Template parameters are shown as declared;
 `constexpr` variable values only up to 64 characters. Calling
 conventions are left out; a declaration and its definition share one
@@ -185,8 +186,7 @@ framework's include folder with `-isystem` ([[#test-framework]]).
 
 ## What is not documented
 
-`using` declarations of types, inheriting constructors, dependent
-`using Base<T>::f;`, macros, destructors, and friends are
+Member variable templates, macros, destructors, and friends are
 skipped silently, even if documented, as are reserved names (`__name`,
 `_Name`) and the special members a macro generates.
 

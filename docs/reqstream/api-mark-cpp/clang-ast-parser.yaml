@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -430,3 +430,45 @@ sections:
               versions do not mark them, so they must be told apart from specializations reliably.
             tests:
               - ClangAstParser_Parse_VariableTemplateSpecializations_ReturnsExplicitAndPartialOnly
+          - id: ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations
+            title: >-
+              ClangAstParser shall return a using-declaration in a class that names a base-class type
+              alias, typedef, class, or enum as a type alias of that class named after the type, aliasing
+              the name as written, with the access of the using-declaration and its doc comment (else the
+              type's).
+            justification: |
+              The generator documents the types a class exposes from the parse result, so the parser must
+              report the base types a using-declaration brings in as types of the derived class.
+            children:
+              - Clang-AstDump-ExposesDeclarationReferences
+            tests:
+              - ClangAstParser_Parse_TypeUsingDeclarations_ReturnedAsClassAliases
+          - id: ApiMarkCpp-ClangAstParser-ParseInheritedConstructors
+            title: >-
+              ClangAstParser shall return each constructor a class inherits through an
+              inheriting-constructor declaration as a constructor of that class, named after it, with the
+              base constructor's parameters, template parameters, and access and the using-declaration's
+              doc comment (else the base constructor's), and shall not return the base copy and move
+              constructors or a base constructor the class hides with a constructor of the same parameter
+              types.
+            justification: |
+              The language does not inherit copy and move constructors, and a constructor declared in the
+              derived class hides the inherited one with the same parameters, so reporting those would
+              document constructors callers cannot use. clang lists the base constructors without their
+              access, so it must be taken from the base class.
+            children:
+              - Clang-AstDump-ExposesDeclarationReferences
+            tests:
+              - ClangAstParser_Parse_InheritingConstructors_ListedOnDerivedWithBaseAccess
+          - id: ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations
+            title: >-
+              ClangAstParser shall return each using-declaration in a class template that names a member
+              of a dependent base as written in the header, with the name it brings in, its access, and
+              its doc comment.
+            justification: |
+              clang cannot tell what such a using-declaration names until the template is instantiated,
+              so the declaration as written is the only accurate description of it.
+            children:
+              - Clang-AstDump-ExposesDeclarationSourceRanges
+            tests:
+              - ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten

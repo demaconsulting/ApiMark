@@ -192,7 +192,14 @@ constructs.
   instantiations (`template struct traits<long>;`) are not documented, and neither is a specialization written with a
   qualified name outside its namespace (`template <> struct std::hash<W>`)
 - **Using-declarations** — `using Base::member;` in a class documents the named base methods and fields as
-  members of the class, with the access of the using-declaration and its doc comment (else the member's own)
+  members of the class, with the access of the using-declaration and its doc comment (else the member's own).
+  `using Base::value_type;` documents the base type alias, typedef, class, or enum as a type alias of the class
+  (`using value_type = Base::value_type`). An inheriting-constructor declaration (`using Base::Base;`) lists the
+  constructors the class inherits as its own constructors, with the parameters and access of the base constructors;
+  the base copy and move constructors, and an inherited constructor the class hides with its own constructor of the same
+  parameter types, are not listed. In a class template, a using-declaration of a dependent base
+  (`using Base<T>::f;`) is listed as written in a *Using Declarations* table, because what it names is not known until
+  the template is instantiated
 - **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`, `inline`, and
   `constexpr` qualifiers, template parameters, and doc comment; the out-of-line definition of a static data member is
   documented only as the field of its class. Explicit (`template <> constexpr int size_v<int> = 4;`) and partial
@@ -212,9 +219,9 @@ because a shortened literal would not be valid C++; a field shows its literal at
 
 These declarations are skipped without a warning, even when they have doc comments:
 
-- Using-declarations that name types, inheriting constructors (`using Base::Base;`), and dependent
-  using-declarations (`using Base<T>::f;`)
 - Macro definitions, destructors, and friend declarations
+- Variable templates declared in a class (static data member templates) and their specializations
+- Using-declarations that name a member class template or alias template
 
 ## Declarations Produced by Macros
 
@@ -448,8 +455,8 @@ whatever comments exist today. This is opt-in and disabled by default.
 
 Pass `--enforce-docs <tier>` to enable the check, where `<tier>` is one of:
 
-- `Public` — flags public classes, functions, fields, enums, type aliases, concepts, and namespace-scope variables
-  missing a summary.
+- `Public` — flags public classes, functions, fields, enums, type aliases, concepts, namespace-scope variables, and
+  dependent using-declarations missing a summary.
 - `PublicAndProtected` — additionally flags protected class members.
 - `All` — flags every declaration regardless of access specifier.
 

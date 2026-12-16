@@ -830,4 +830,42 @@ public class CppEmitterSingleFileTests
         Assert.Contains(new HeadingOperation(4, "GetValue()"), operations);
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Validates that a class's visible using-declarations are listed as written under a Using Declarations
+    ///     heading below the class's members, while a private one is omitted at the default visibility.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_UsingDeclarations_ListedInSection()
+    {
+        // Arrange: a class template with a documented public, an undocumented public, and a private using-declaration
+        var derived = new CppClass("Derived", [], [], [], [], [], [], false, false, null, new CppDocComment("Derives.", null, [], null))
+        {
+            UsingDeclarations =
+            [
+                new CppUsingDeclaration("run", "using Base<T>::run;", CppAccessibility.Public, null, new CppDocComment("Runs the base.", null, [], null)),
+                new CppUsingDeclaration("step", "using Base<T>::step;", CppAccessibility.Public, null, null),
+                new CppUsingDeclaration("hidden", "using Base<T>::hidden;", CppAccessibility.Private, null, null),
+            ],
+        };
+        var options = new CppGeneratorOptions { LibraryName = "Probe", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("probe", null);
+        ns.Classes.Add(derived);
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["probe"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(4, "Using Declarations"));
+        Assert.True(headingIndex >= 0);
+        var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
+        Assert.Equal(["Declaration", CppEmitter.DescriptionColumnHeader], table.Headers);
+        Assert.Equal(
+            [["`using Base<T>::run;`", "Runs the base."], ["`using Base<T>::step;`", CppEmitter.NoDescriptionPlaceholder]],
+            table.Rows);
+    }
 }

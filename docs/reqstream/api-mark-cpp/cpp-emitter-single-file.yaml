@@ -56,6 +56,8 @@ sections:
             title: CppEmitterSingleFile shall emit a section for each documented class.
             justification: |
               Class sections keep type-level information discoverable in single-file output.
+            children:
+              - ApiMarkCpp-CppEmitterSingleFile-ListUsingDeclarations
             tests: [CppEmitterSingleFile_Emit_ClassData_ContainsClassSection]
           - id: ApiMarkCpp-CppEmitterSingleFile-EmitsFreeFunctionSection
             title: CppEmitterSingleFile shall emit a section for each documented free function.
@@ -102,6 +104,16 @@ sections:
               gradual-disclosure page.
             tests:
               - CppEmitterSingleFile_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters
+          - id: ApiMarkCpp-CppEmitterSingleFile-ListUsingDeclarations
+            title: >-
+              CppEmitterSingleFile shall list a class's visible dependent using-declarations as written,
+              each with its summary or a no-description placeholder, in a Using Declarations table in the
+              class section, mirroring the gradual-disclosure rendering.
+            justification: |
+              The single-file reference must show the same using-declarations as the gradual-disclosure
+              type page.
+            tests:
+              - CppEmitterSingleFile_Emit_UsingDeclarations_ListedInSection
           - id: ApiMarkCpp-CppEmitterSingleFile-RenderFieldConstantValue
             title: >-
               CppEmitterSingleFile shall append "= value" to a field's signature line

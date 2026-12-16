@@ -353,7 +353,38 @@ public class CppAstModelTests
         Assert.True(specialization.IsSpecialization);
     }
 
-    /// <summary>Validates that <see cref="CppVariable.IsSpecialization"/> defaults to <see langword="false"/> and stores a supplied value.</summary>
+    /// <summary>Validates that <see cref="CppUsingDeclaration"/> stores its name, declaration, access, location, and doc.</summary>
+    [Fact]
+    public void CppUsingDeclaration_Construction_SetsProperties()
+    {
+        // Arrange
+        var location = new CppSourceLocation("/inc/a.h", 7);
+        var doc = new CppDocComment("Runs.", null, [], null);
+
+        // Act
+        var usingDeclaration = new CppUsingDeclaration("run", "using Base<T>::run;", CppAccessibility.Protected, location, doc);
+
+        // Assert
+        Assert.Equal("run", usingDeclaration.Name);
+        Assert.Equal("using Base<T>::run;", usingDeclaration.Declaration);
+        Assert.Equal(CppAccessibility.Protected, usingDeclaration.Accessibility);
+        Assert.Same(location, usingDeclaration.Location);
+        Assert.Same(doc, usingDeclaration.Doc);
+    }
+
+    /// <summary>Validates that <see cref="CppClass.UsingDeclarations"/> defaults to empty and stores supplied declarations.</summary>
+    [Fact]
+    public void CppClass_UsingDeclarations_DefaultsToEmptyAndStoresSuppliedDeclarations()
+    {
+        // Arrange / Act
+        var usingDeclaration = new CppUsingDeclaration("run", "using Base<T>::run;", CppAccessibility.Public, null, null);
+        var plain = new CppClass("Derived", [], [], [], [], [], [], false, false, null, null);
+        var withUsing = plain with { UsingDeclarations = [usingDeclaration] };
+
+        // Assert
+        Assert.Empty(plain.UsingDeclarations);
+        Assert.Same(usingDeclaration, Assert.Single(withUsing.UsingDeclarations));
+    }
     [Fact]
     public void CppVariable_IsSpecialization_DefaultsToFalse()
     {

@@ -140,3 +140,8 @@ summary and a values table. Tested by `CppEmitterSingleFile_Emit_NestedEnum_Cont
 has the signature `// testlib::Holder::as`, `template <typename T>`, `T as()` and a `Template Parameter` table that
 lists `T` with `The target type.`. Tested by
 `CppEmitterSingleFile_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters`.
+
+**Using Declarations section**: Verifies, with a synthetic class with a documented public, an undocumented public, and
+a private using-declaration, that the class section has an H4 `Using Declarations` heading followed by a
+`Declaration`/`Description` table listing the two public declarations with the summary and the no-description
+placeholder, and not the private one. Tested by `CppEmitterSingleFile_Emit_UsingDeclarations_ListedInSection`.

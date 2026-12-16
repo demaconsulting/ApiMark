@@ -77,6 +77,8 @@ sections:
             title: CppEmitterGradualDisclosure shall produce a type page for each documented class.
             justification: |
               Type pages aggregate member links, nested types, aliases, and inheritance context.
+            children:
+              - ApiMarkCpp-CppEmitterGradualDisclosure-ListUsingDeclarations
             tests:
               - CppEmitterGradualDisclosure_Emit_MinimalData_CreatesTypePage
               - CppEmitterGradualDisclosure_Emit_NestedClass_CreatesNestedClassPage
@@ -114,6 +116,16 @@ sections:
               parameters and what they mean, the same as a free function template.
             tests:
               - CppEmitterGradualDisclosure_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-ListUsingDeclarations
+            title: >-
+              CppEmitterGradualDisclosure shall list a class's visible dependent using-declarations as
+              written, each with its summary or a no-description placeholder, in a Using Declarations
+              table on its type page.
+            justification: |
+              A dependent using-declaration names no member that can be given a page, so the type page is
+              the only place readers can see it.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_UsingDeclarations_ListedInTable
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldConstantValue
             title: >-
               CppEmitterGradualDisclosure shall append "= value" to a field's signature

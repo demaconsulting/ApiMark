@@ -42,6 +42,9 @@ sections:
           - ApiMarkCpp-CppGenerator-DocumentVariableTemplateSpecializations
           - ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
           - ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
+          - ApiMarkCpp-CppGenerator-DocumentTypeUsingDeclarations
+          - ApiMarkCpp-CppGenerator-DocumentInheritedConstructors
+          - ApiMarkCpp-CppGenerator-DocumentDependentUsingDeclarations
           - ApiMarkCpp-CppGenerator-RenderTemplateParametersAsDeclared
           - ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
           - ApiMarkCpp-CppGenerator-OmitReservedIdentifiers

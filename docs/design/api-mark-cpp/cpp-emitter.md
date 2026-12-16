@@ -93,6 +93,8 @@ supplies non-null values).
   `ApiVisibility` and deprecated filtering.
 - **GetVisibleFields** — returns visible fields after applying `ApiVisibility` and
   deprecated filtering.
+- **GetVisibleUsingDeclarations** — returns the dependent using-declarations of a class whose access passes
+  `ApiVisibility` (they carry no deprecated flag).
 - **IsVisibleMember** — evaluates a single `CppAccessibility` against
   `CppGeneratorOptions.Visibility`.
 

@@ -47,7 +47,14 @@ users to control the exact compiler version used for parsing.
   `FunctionDecl`), `VarDecl`, `EnumDecl`, and `TypedefDecl` nodes, the same in every clang version probed.
   `ClangAstParser` follows it to document each entity once. A `TypedefDecl` that declares an unnamed record or enum
   refers to it from its first type node: clang 18 and Apple clang write an `ElaboratedType` with `ownedTagDecl`, clang
-  22 a `RecordType` or `EnumType` with `decl` and `isTagOwned`; `ClangAstParser` accepts both.
+  22 a `RecordType` or `EnumType` with `decl` and `isTagOwned`; `ClangAstParser` accepts both. Each implicit
+  `UsingShadowDecl` and `ConstructorUsingShadowDecl` after a `UsingDecl` in a class carries `"target"` with the
+  `"id"`, `"kind"`, and `"name"` of the base declaration it names (for inheriting constructors, one per base
+  constructor, including the implicit copy and move constructors). clang 22 also copies that declaration into the
+  shadow's `inner`; clang 18 and Apple clang do not, so `ClangAstParser` resolves the `id`. Members carry no
+  `"access"`, so the access of a base constructor is taken from the `AccessSpecDecl`s of the base class body. A
+  using-declaration of a dependent base is an `UnresolvedUsingValueDecl` or `UnresolvedUsingTypenameDecl` whose
+  `"name"` spells template parameters canonically (`DependentBase<type-parameter-0-0>`) in every version probed.
 - **Template instantiation markers** — clang 22 marks the implicit and explicit instantiations it lists (member function
   template instantiations inside a `FunctionTemplateDecl`, variable template instantiations at namespace scope) with
   `TemplateInstantiationPattern`; clang 18 and Apple clang do not. `ClangAstParser` therefore relies on facts that hold
@@ -70,7 +77,7 @@ users to control the exact compiler version used for parsing.
   template header and constraint expression of a C++20 concept from the header text, because
   the JSON AST has no spelling for the constraint expression, and on template parameter nodes to
   read each parameter as written (the JSON reports `class` for a constrained parameter and does
-  not name its concept). It also checks whether a deleted
+  not name its concept), and on dependent using-declarations to read them as written. It also checks whether a deleted
   or defaulted special member's `"range"` `"end"` is inside a macro expansion, to tell a member a
   macro generates from one written by hand whose name alone is spelled through a macro.
 - **Target selection** — a `--target=<triple>` argument passed through `--clang-arg` (for example

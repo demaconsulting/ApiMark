@@ -423,6 +423,47 @@ sections:
               - ApiMarkCpp-ClangAstParser-ParseUsingDeclarations
             tests:
               - CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage
+          - id: ApiMarkCpp-CppGenerator-DocumentTypeUsingDeclarations
+            title: >-
+              CppGenerator shall document a using-declaration in a class that names a base-class type
+              alias, typedef, class, or enum as a type alias of that class, named after the type and
+              aliasing the name as written, in both output formats.
+            justification: |
+              using Base::value_type; makes a base type part of the derived class's interface, as
+              standard containers and iterators do. It was dropped, so readers could not find the types
+              a class exposes.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations
+            tests:
+              - CppGenerator_Generate_TypeUsingDeclarations_ListedAsTypeAliases
+          - id: ApiMarkCpp-CppGenerator-DocumentInheritedConstructors
+            title: >-
+              CppGenerator shall document the constructors a class inherits through an
+              inheriting-constructor declaration (using Base::Base;) as constructors of that class, named
+              after it, with the parameters and access of the base constructors, in both output formats.
+            justification: |
+              Inheriting constructors let callers construct the derived class with the base's arguments.
+              They were dropped, so the documented constructors of such classes were incomplete.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseInheritedConstructors
+            tests:
+              - CppGenerator_Generate_InheritedConstructors_ListedOnDerivedTypePage
+          - id: ApiMarkCpp-CppGenerator-DocumentDependentUsingDeclarations
+            title: >-
+              CppGenerator shall list each visible using-declaration of a class template that names a
+              member of a dependent base (using Base<T>::f;) as written, with its description, in a Using
+              Declarations table on the class's type page and in its single-file section.
+            justification: |
+              What a using-declaration of a dependent base brings in is not known until the template is
+              instantiated, so it cannot be documented as a member. Showing it as written still tells
+              readers which base members the class exposes.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations
+              - ApiMarkCpp-CppEmitterGradualDisclosure-ListUsingDeclarations
+              - ApiMarkCpp-CppEmitterSingleFile-ListUsingDeclarations
+            tests:
+              - CppGenerator_Generate_DependentUsingDeclarations_ShownAsWritten
+              - CppGenerator_SingleFile_DependentUsingDeclarations_ShownAsWritten
           - id: ApiMarkCpp-CppGenerator-RenderTemplateParametersAsDeclared
             title: >-
               CppGenerator shall show the template header of every documented class, function, alias,

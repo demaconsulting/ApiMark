@@ -533,6 +533,25 @@ the explicit specialization `spec_size_v<int>` (value `4`, no parameters, its su
 explicit instantiation `spec_size_v<long>` and the implicit instantiation `spec_size_v<char>`. Tested by
 `ClangAstParser_Parse_VariableTemplateSpecializations_ReturnsExplicitAndPartialOnly`.
 
+**Using-declarations of base types**: Verifies that `UsingTypeDerived` in `UsingDeclarationFixtures.h` has the type
+aliases `value_type`, `node`, `kind`, and `size_type` in declaration order, that `value_type` aliases
+`UsingTypeBase::value_type` with the using-declaration's summary, that the undocumented `using UsingTypeBase::node;`
+takes the summary of the base `node`, and that `size_type` aliases `UsingTypeBase::size_type`. Tested by
+`ClangAstParser_Parse_TypeUsingDeclarations_ReturnedAsClassAliases`.
+
+**Inheriting constructors**: Verifies that `UsingTypeDerived` has exactly four constructors, all named
+`UsingTypeDerived`: the public `(int)` with the using-declaration's summary, the template `(T *)` with the template
+parameter `T`, the protected `(const char *)`, and its own `(int, double)` with its own summary, which hides the
+inherited one, and that the base copy, move, and default constructors are not added. The fixture's inline function uses
+the inherited constructors, so clang 18 and clang 22 both declare them in the derived class. Tested by
+`ClangAstParser_Parse_InheritingConstructors_ListedOnDerivedWithBaseAccess`.
+
+**Dependent using-declarations**: Verifies that `DependentDerived` has the using-declarations
+`using DependentBase<T>::run;`, `using typename DependentBase<T>::value_type;`, and
+`using DependentBase<T>::DependentBase;` as written, with the names `run`, `value_type`, and `DependentBase`,
+public access, and the first one's summary. Tested by
+`ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten`.
+
 ### ClangDiscovery
 
 `ClangDiscovery.IsAvailable` is unit-tested in

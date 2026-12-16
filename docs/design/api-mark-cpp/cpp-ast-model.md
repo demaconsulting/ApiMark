@@ -28,6 +28,7 @@ Cpp emitters.
 | `CppClass` | Class or struct (members listed below the table). |
 | `CppEnum` | Scoped or unscoped enum: name, values, deprecated flag, location, doc. |
 | `CppTypeAlias` | `using` alias, `typedef`, or alias template: name, underlying type, flags, location, doc. |
+| `CppUsingDeclaration` | Dependent using-declaration: name, declaration as written, accessibility, location, doc. |
 | `CppConcept` | C++20 concept: name, template params, header, constraint, deprecated flag, location, doc. |
 | `CppVariable` | Namespace-scope variable or variable template (members listed below the table). |
 | `CppNamespaceDecl` | Namespace: qualified name, classes, functions, enums, aliases, doc, concepts, variables. |
@@ -44,6 +45,8 @@ The members of the larger model types are:
 - `CppClass`: also `Enums` (init property, default empty) for public nested enums, and `IsSpecialization` (init
   property) for an explicit or partial class template specialization, whose `Name` then holds the template
   arguments as written (`traits<int>`, `traits<T *>`).
+- `CppClass`: also `UsingDeclarations` (init property, default empty) for the dependent using-declarations of a
+  class template, which cannot be resolved to members.
 - `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template.
 - `CppVariable`: also `IsSpecialization` (init property, default `false`) for an explicit or partial variable template
   specialization, whose `Name` holds its template arguments as written (`size_v<int>`); an init property rather than a

@@ -49,6 +49,16 @@ typedef struct {
 
 extern int undocumented_variable;
 
+template <typename T>
+struct UndocumentedDependentBase {
+    void step();
+};
+
+template <typename T>
+struct UndocumentedDependentDerived : UndocumentedDependentBase<T> {
+    using UndocumentedDependentBase<T>::step;
+};
+
 void UndocumentedFreeFunction();
 
 void UndocumentedFreeFunction(int value);

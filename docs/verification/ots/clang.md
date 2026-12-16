@@ -82,3 +82,18 @@ template) to the declaration before it, so ClangAstParser returns each entity on
 `ClangAstParser_Parse_RedeclaredFunction_ReturnedOnceWithLaterNamesAndDoc`,
 `ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce`, and
 `ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce`.
+
+**Typedefs reference the unnamed record they declare**: Verifies that clang links each `typedef struct { ... } name;`
+of the typedef-record fixture to its unnamed record or enum (`ownedTagDecl` in clang 18, `decl` with `isTagOwned`
+in clang 22), so ClangAstParser documents the record under the typedef name. Tested by
+`ClangAstParser_Parse_TypedefNamedRecords_ReturnedAsNamedClassesAndEnum`.
+
+**Using-declaration shadows reference the base declaration**: Verifies that clang's `target` on each using shadow of
+the using-declaration fixture names the base type or base constructor, with or without a copy of it in `inner`, so
+ClangAstParser documents the base types and inherited constructors of the derived class. Tested by
+`ClangAstParser_Parse_TypeUsingDeclarations_ReturnedAsClassAliases` and
+`ClangAstParser_Parse_InheritingConstructors_ListedOnDerivedWithBaseAccess`.
+
+**Dependent using-declarations have exact source ranges**: Verifies that the `range` of each unresolved
+using-declaration covers it as written up to the name, so ClangAstParser shows `using DependentBase<T>::run;`.
+Tested by `ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten`.

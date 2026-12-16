@@ -6,7 +6,7 @@ sections:
       - title: DocumentationCoverageChecker Requirements
         requirements:
           - id: ApiMarkCpp-DocumentationCoverageChecker-ScanAtVisibilityTier
-            title: DocumentationCoverageChecker shall scan parsed namespace declarations for classes, functions, fields, enums, type aliases, concepts, and namespace-scope variables lacking a non-empty Doxygen summary, at a caller-supplied visibility tier independent of the emission visibility tier.
+            title: DocumentationCoverageChecker shall scan parsed namespace declarations for classes, functions, fields, enums, type aliases, concepts, namespace-scope variables, and dependent using-declarations lacking a non-empty Doxygen summary, at a caller-supplied visibility tier independent of the emission visibility tier.
             justification: |
               Enforcement projects may want to check documentation
               completeness at a different visibility tier than the one used
@@ -18,8 +18,9 @@ sections:
               - Check_RealFixtureHeader_ReportsUndocumentedFunction
               - Check_PublicAndProtectedTier_SurfacesProtectedMembersNotSeenAtPublic
               - Check_UndocumentedConcept_ReportsConceptKind
+              - Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind
           - id: ApiMarkCpp-DocumentationCoverageChecker-DetectMissingSummaryByKind
-            title: DocumentationCoverageChecker shall classify each undocumented item it finds by kind (class, function, field, enum, enum value, type alias, concept, or variable) and report its qualified display name.
+            title: DocumentationCoverageChecker shall classify each undocumented item it finds by kind (class, function, field, enum, enum value, type alias, concept, variable, or using-declaration) and report its qualified display name.
             justification: |
               A documentation-coverage report is only actionable if it names
               exactly which declaration is missing a summary and what kind of
@@ -40,6 +41,7 @@ sections:
               - Check_OverloadedUndocumentedFreeFunction_ReportsDistinctParameterSignature
               - Check_UndocumentedMemberFunctionTemplate_ReportsFunctionKind
               - Check_UndocumentedTypedefNamedRecord_ReportsClassAndFieldKinds
+              - Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind
           - id: ApiMarkCpp-DocumentationCoverageChecker-ApplyDeprecatedFilter
             title: DocumentationCoverageChecker shall honor the same IncludeDeprecated filter used for Markdown emission, skipping declarations marked [[deprecated]] by default.
             justification: |

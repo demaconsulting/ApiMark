@@ -699,6 +699,45 @@ public partial class CppEmitterGradualDisclosureTests
             table.Rows.Select(r => r[0]));
     }
 
+    /// <summary>
+    ///     Validates that a class's visible using-declarations are listed as written in a Using Declarations table on
+    ///     its type page, even when the class has no other members, while a private one is omitted at the default
+    ///     visibility.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_UsingDeclarations_ListedInTable()
+    {
+        // Arrange: a class template whose only members are a documented public, an undocumented public, and a private using-declaration
+        var derived = new CppClass("Derived", [], [], [], [], [], [], false, false, null, new CppDocComment("Derives.", null, [], null))
+        {
+            UsingDeclarations =
+            [
+                new CppUsingDeclaration("run", "using Base<T>::run;", CppAccessibility.Public, null, new CppDocComment("Runs the base.", null, [], null)),
+                new CppUsingDeclaration("step", "using Base<T>::step;", CppAccessibility.Public, null, null),
+                new CppUsingDeclaration("hidden", "using Base<T>::hidden;", CppAccessibility.Private, null, null),
+            ],
+        };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(derived);
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("testlib", "Derived").Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(2, "Using Declarations"));
+        Assert.True(headingIndex >= 0);
+        var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
+        Assert.Equal(["Declaration", CppEmitter.DescriptionColumnHeader], table.Headers);
+        Assert.Equal(
+            [["`using Base<T>::run;`", "Runs the base."], ["`using Base<T>::step;`", CppEmitter.NoDescriptionPlaceholder]],
+            table.Rows);
+    }
+
     /// <summary>Validates that class-scoped operators are grouped onto a shared operators page.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_ClassOperators_CreatesOperatorsPage()

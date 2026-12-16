@@ -173,3 +173,9 @@ lists `T` with `The target type.`. Tested by
 **Nested specializations follow their primary**: Verifies, with a synthetic model declaring the nested classes
 `inner<int>` (a specialization), `inner2`, and `inner`, that the `Host` page's Nested Classes table lists `inner`,
 `inner<int>`, then `inner2`. Tested by `CppEmitterGradualDisclosure_Emit_NestedSpecializations_FollowTheirPrimary`.
+
+**Using Declarations table**: Verifies, with a synthetic class whose only members are a documented public, an
+undocumented public, and a private using-declaration, that the type page has a `Using Declarations` heading followed by
+a `Declaration`/`Description` table listing `using Base<T>::run;` with its summary and `using Base<T>::step;` with
+the no-description placeholder, and not the private one. Tested by
+`CppEmitterGradualDisclosure_Emit_UsingDeclarations_ListedInTable`.

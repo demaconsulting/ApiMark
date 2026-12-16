@@ -184,6 +184,7 @@ internal sealed class CppEmitterSingleFile
         WriteSingleFileClassMembers(writer, depth, nsDisplay, cls);
         WriteSingleFileClassTypeAliases(writer, depth, nsDisplay, cls);
         WriteSingleFileClassEnums(writer, depth, cls);
+        WriteSingleFileClassUsingDeclarations(writer, depth, cls);
 
         // Emit nested classes as peer H{depth+2} sections with a parent-context note, each
         // specialization of a member class template right after its primary template
@@ -338,6 +339,31 @@ internal sealed class CppEmitterSingleFile
                     en.Values.Select(item => new[] { item.Name, CppEmitter.GetSummary(item.Doc) ?? CppEmitter.NoDescriptionPlaceholder }));
             }
         }
+    }
+
+    /// <summary>
+    ///     Emits the visible dependent using-declarations of a class as one H{depth+3} "Using Declarations"
+    ///     sub-entry, below the nested enums, with a table of each declaration as written and its summary.
+    /// </summary>
+    /// <remarks>
+    ///     A dependent using-declaration (<c>using Base&lt;T&gt;::f;</c>) names no member that can be resolved, so
+    ///     it is listed as written rather than as a member section.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to write to.</param>
+    /// <param name="depth">Heading depth offset from the library-level heading.</param>
+    /// <param name="cls">The class whose using-declarations to emit.</param>
+    private void WriteSingleFileClassUsingDeclarations(IMarkdownWriter writer, int depth, CppClass cls)
+    {
+        var rows = _emitter.GetVisibleUsingDeclarations(cls)
+            .Select(u => new[] { $"`{u.Declaration}`", CppEmitter.GetSummary(u.Doc) ?? CppEmitter.NoDescriptionPlaceholder })
+            .ToList();
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteHeading(depth + 3, "Using Declarations");
+        writer.WriteTable(new[] { "Declaration", CppEmitter.DescriptionColumnHeader }, rows);
     }
 
     /// <summary>

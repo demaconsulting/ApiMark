@@ -442,3 +442,19 @@ namespace Variables table lists `spec_size_v`, `spec_size_v<T*>`, then `spec_siz
 shows the `spec_size_v<int>` declaration. Tested by
 `CppGenerator_Generate_VariableTemplateSpecializations_DocumentedAfterPrimary` and
 `CppGenerator_SingleFile_VariableTemplateSpecialization_AppearsInOutput`.
+
+**Type using-declarations documented as aliases**: Verifies that the `UsingTypeDerived` page has a Type Aliases table
+with four rows, one being `value_type` with its summary, and that the `UsingTypeDerived/value_type` page ends with
+`using value_type = UsingTypeBase::value_type`. Regression test for `using Base::type;` being dropped. Tested by
+`CppGenerator_Generate_TypeUsingDeclarations_ListedAsTypeAliases`.
+
+**Inherited constructors documented**: Verifies that the Constructors table of the `UsingTypeDerived` page lists
+`UsingTypeDerived(int` and `UsingTypeDerived(T` entries and no entry named `UsingTypeBase`. Regression test for
+inheriting constructors being dropped. Tested by `CppGenerator_Generate_InheritedConstructors_ListedOnDerivedTypePage`.
+
+**Dependent using-declarations shown as written**: Verifies that the `DependentDerived` page has a Using Declarations
+table listing `using DependentBase<T>::run;`, `using typename DependentBase<T>::value_type;`, and
+`using DependentBase<T>::DependentBase;`, and that the single-file `DependentDerived` section has a Using
+Declarations table listing `using DependentBase<T>::run;`. Tested by
+`CppGenerator_Generate_DependentUsingDeclarations_ShownAsWritten` and
+`CppGenerator_SingleFile_DependentUsingDeclarations_ShownAsWritten`.

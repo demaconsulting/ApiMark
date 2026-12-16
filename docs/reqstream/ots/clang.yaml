@@ -75,12 +75,14 @@ sections:
             justification: |
               Clang exposes the constraint expression of a C++20 concept only as an expression tree,
               so ClangAstParser recovers the template header and constraint as written from the
-              header text. That needs exact byte offsets for the declaration's name and range.
+              header text, and a using-declaration of a dependent base as written. That needs exact byte
+              offsets for the declaration's name and range.
             tests:
               - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
               - ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten
               - ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint
               - ClangAstParser_Parse_TemplateParameters_RecordedAsWritten
+              - ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten
           - id: Clang-AcceptsTargetSelection
             title: Clang shall parse headers for the target named by a --target argument, including that target's builtins.
             justification: |
@@ -118,14 +120,17 @@ sections:
           - id: Clang-AstDump-ExposesDeclarationReferences
             title: >-
               Clang shall identify in the JSON AST, by node id, the previous declaration of each
-              redeclared function, function template, variable, enum, and typedef, and the unnamed record or
-              enum a typedef declares.
+              redeclared function, function template, variable, enum, and typedef, the unnamed record or enum a
+              typedef declares, and the base declaration a using-declaration in a class names.
             justification: |
               ClangAstParser documents a declaration and its later redeclarations (such as a prototype
               and its definition) as one entity, which needs a reliable link between them rather than a
-              comparison of names, because overloads share a name.
+              comparison of names, because overloads share a name. It documents the base types and
+              constructors a using-declaration brings in from the base declarations the JSON names.
             tests:
               - ClangAstParser_Parse_RedeclaredFunction_ReturnedOnceWithLaterNamesAndDoc
               - ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce
               - ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce
               - ClangAstParser_Parse_TypedefNamedRecords_ReturnedAsNamedClassesAndEnum
+              - ClangAstParser_Parse_TypeUsingDeclarations_ReturnedAsClassAliases
+              - ClangAstParser_Parse_InheritingConstructors_ListedOnDerivedWithBaseAccess
