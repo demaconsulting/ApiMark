@@ -315,4 +315,46 @@ public class DocumentationCoverageCheckerTests
         var ex = Assert.Throws<InvalidOperationException>(() => generator.CheckDocumentationCoverage(null));
         Assert.Contains(nameof(CppGeneratorOptions.EnforceDocsVisibility), ex.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    ///     Validates that, for a header declaring unit tests with test-framework macros, names
+    ///     reserved for the implementation and the special members a macro generates are not
+    ///     counted, that macro-produced fields, free functions, enums, and type aliases documented
+    ///     by the comment above the macro use count as documented, and that the undocumented test
+    ///     method and the macro-produced declarations without a comment are reported.
+    /// </summary>
+    [Fact]
+    public void Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers()
+    {
+        // Arrange — MacroTestFixtures.h documents everything except UndocumentedTestMethod and the
+        // macro uses named Undocumented
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Macros",
+            PublicIncludeRoots = [FixturePaths.GetMacroFixtureIncludeDir()],
+            SystemIncludePaths = [FixturePaths.GetMacroFrameworkIncludeDir()],
+        };
+        var generator = new CppGenerator(options);
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert — exactly the undocumented declarations: the reserved helper, the generated special
+        // members, the framework's own declarations, and the macro-produced declarations documented
+        // above their macro use are not reported
+        var reported = result.UndocumentedItems
+            .Select(item => $"{item.Kind} {item.DisplayName}")
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        Assert.Equal(
+            [
+                "Enum fixtures::UndocumentedKind",
+                "Field fixtures::MacroCounters::undocumentedCount",
+                "Function fixtures::MacroTestClass::UndocumentedTestMethod()",
+                "Function fixtures::RegisterUndocumented()",
+                "TypeAlias fixtures::UndocumentedHandle",
+            ],
+            reported);
+    }
 }

@@ -15,9 +15,9 @@ namespace ApiMark.Cpp.Tests;
 /// <remarks>
 ///     Without this fixture each test would invoke clang independently, making the suite
 ///     proportionally slower as new tests are added.  Sharing a single fixture instance
-///     caps clang invocations at eight regardless of test count, while keeping each test
+///     caps generator runs at nine regardless of test count, while keeping each test
 ///     focused on a single assertion over pre-built output.
-///     The eight option combinations covered are:
+///     The nine option combinations covered are:
 ///     <list type="bullet">
 ///       <item><see cref="PublicFactory"/> — <see cref="ApiVisibility.Public"/>, <c>IncludeDeprecated = false</c></item>
 ///       <item><see cref="WithDeprecatedFactory"/> — <see cref="ApiVisibility.Public"/>, <c>IncludeDeprecated = true</c></item>
@@ -27,6 +27,7 @@ namespace ApiMark.Cpp.Tests;
 ///       <item><see cref="Cpp20PublicFactory"/> — the C++20 fixture root parsed with <c>c++20</c>, <see cref="ApiVisibility.Public"/></item>
 ///       <item><see cref="Cpp20SingleFileFactory"/> — the C++20 fixture root parsed with <c>c++20</c>, single-file output format</item>
 ///       <item><see cref="Cpp20WithDeprecatedFactory"/> — the C++20 fixture root parsed with <c>c++20</c>, <c>IncludeDeprecated = true</c></item>
+///       <item><see cref="MacroPublicFactory"/> — the macro fixture root, with the test-framework folder as a system include path, <see cref="ApiVisibility.Public"/></item>
 ///     </list>
 ///     All factories are immutable after construction; tests must only read from them.
 /// </remarks>
@@ -115,13 +116,24 @@ public sealed class CppGeneratorFixture
     public InMemoryMarkdownWriterFactory Cpp20WithDeprecatedFactory { get; }
 
     /// <summary>
+    ///     Gets the factory produced by a <see cref="CppGenerator"/> over the macro fixture include
+    ///     root, whose header declares unit tests with test-framework macros, using
+    ///     <see cref="ApiVisibility.Public"/> and gradual-disclosure output.
+    /// </summary>
+    /// <value>
+    ///     A populated <see cref="InMemoryMarkdownWriterFactory"/> whose writers reflect the public
+    ///     API of the macro fixture header.
+    /// </value>
+    public InMemoryMarkdownWriterFactory MacroPublicFactory { get; }
+
+    /// <summary>
     ///     Initializes the fixture by invoking <see cref="CppGenerator.Parse"/> and
     ///     <see cref="IApiEmitter.Emit(ApiMark.Core.IMarkdownWriterFactory, EmitConfig, ApiMark.Core.IContext)"/>
-    ///     once for each of the eight option combinations and storing the resulting factories.
+    ///     once for each of the nine option combinations and storing the resulting factories.
     /// </summary>
     /// <remarks>
     ///     xUnit constructs this fixture once per test class and shares it across all tests
-    ///     in <see cref="CppGeneratorTests"/>, so clang is invoked at most eight times per run.
+    ///     in <see cref="CppGeneratorTests"/>, so the generator runs at most nine times per run.
     /// </remarks>
     public CppGeneratorFixture()
     {
@@ -172,6 +184,29 @@ public sealed class CppGeneratorFixture
         new CppGenerator(BuildCpp20Options(includeDeprecated: true))
             .Parse(new InMemoryContext()).Emit(cpp20WithDeprecatedFactory, new EmitConfig(), new InMemoryContext());
         Cpp20WithDeprecatedFactory = cpp20WithDeprecatedFactory;
+
+        // Run the macro fixture root (test-framework macros) with Public visibility in gradual-disclosure format
+        var macroPublicFactory = new InMemoryMarkdownWriterFactory();
+        new CppGenerator(BuildMacroOptions())
+            .Parse(new InMemoryContext()).Emit(macroPublicFactory, new EmitConfig(), new InMemoryContext());
+        MacroPublicFactory = macroPublicFactory;
+    }
+
+    /// <summary>
+    ///     Builds a <see cref="CppGeneratorOptions"/> pointing at the macro fixture include directory,
+    ///     with the self-contained test-framework folder as a system include path and
+    ///     <see cref="ApiVisibility.Public"/>.
+    /// </summary>
+    /// <returns>A fully configured <see cref="CppGeneratorOptions"/> for the macro fixture header.</returns>
+    private static CppGeneratorOptions BuildMacroOptions()
+    {
+        return new CppGeneratorOptions
+        {
+            LibraryName = "Macros",
+            PublicIncludeRoots = [FixturePaths.GetMacroFixtureIncludeDir()],
+            SystemIncludePaths = [FixturePaths.GetMacroFrameworkIncludeDir()],
+            Visibility = ApiVisibility.Public,
+        };
     }
 
     /// <summary>

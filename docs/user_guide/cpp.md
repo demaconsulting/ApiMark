@@ -175,6 +175,56 @@ signature, including when the literal has a leading unary `+`/`-` directly over 
 (e.g. `static constexpr int Offset = -5;` still renders as a literal); computed
 initializers are not folded and render without a value.
 
+## Declarations Produced by Macros
+
+Declarations that a macro produces are documented under the header where the macro is used, as if they
+were written there. This documents unit tests written with framework macros, such as the Microsoft C++
+unit test framework's `TEST_CLASS` and `TEST_METHOD` or GoogleTest's `TEST` and `TEST_F`, and it keeps
+documenting the declarations written after a macro use. GoogleTest class names appear as the framework
+generates them, for example `Suite_Name_Test` for `TEST(Suite, Name)`. A macro defined in a selected
+header but used only in another header documents nothing.
+
+Clang must find the framework headers. Give clang the framework's include folder as a system include
+path, so its own declarations are never documented:
+
+```text
+apimark cpp --includes tests/ --output docs/tests \
+  --clang-arg -isystem --clang-arg "<VS>/VC/Auxiliary/VS/UnitTest/include"
+```
+
+Here `<VS>` is the Visual Studio installation folder.
+
+A `///` or `/** */` comment on the lines immediately above a macro use documents what the macro
+produces when clang does not attach the comment itself (clang does not attach it to a method such as a
+`TEST_METHOD`). A blank line between the comment and the macro use stops this:
+
+```cpp
+/// Tests for a widget.
+TEST_CLASS(widget_tests)
+{
+public:
+    /// Verifies that the value can be set.
+    TEST_METHOD(sets_value)
+    {
+        Assert::AreEqual(1, 1);
+    }
+};
+```
+
+Every undocumented class, member function, field, free function, enum, or type alias produced by one
+macro use shares that comment. Enum values and concepts do not take it.
+
+Some declarations are left out:
+
+- **Reserved names** — names that begin with two underscores or with an underscore and an uppercase
+  letter (`__name`, `_Name`) are reserved for compilers, standard libraries, and frameworks, such as the
+  hidden helpers test macros generate. They are not documented, and a namespace with such a name is
+  left out with its contents.
+- **Generated special members** — deleted, defaulted, or implicit constructors, destructors, and copy
+  and move assignment operators produced by a macro are not documented. The same members written in
+  the header itself, such as `Widget(const Widget&) = delete;`, are still documented, even when the
+  class name in them is spelled through a macro.
+
 ## Doc Comments
 
 ApiMark reads Doxygen-style doc comments placed immediately before a declaration.
@@ -342,7 +392,10 @@ apimark cpp --includes include/ --output docs/api \
 
 Declarations are excluded from the check exactly as they are excluded from
 generated output: `[[deprecated]]` declarations are skipped unless
-`--include-obsolete` is also specified. A declaration is considered
+`--include-obsolete` is also specified, and names reserved for the
+implementation and the special members a macro generates (see
+[Declarations Produced by Macros](#declarations-produced-by-macros)) are never
+counted. A declaration is considered
 "documented" when it has a non-empty Doxygen `@brief`/summary; completeness
 of `@param`/`@return`/`@throws` tags is not checked.
 

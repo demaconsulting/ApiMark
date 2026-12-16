@@ -179,11 +179,18 @@ N/A - not a safety-classified software item.
 - Platform: class library targeting modern .NET runtimes; clang is an external
   host dependency.
 - Header ownership: only declarations physically defined in selected public
-  headers are documented.
+  headers are documented. A declaration produced by a macro expansion belongs to the
+  header where the outermost macro is used, not to the header that defines the macro,
+  so a macro defined in a selected header but used only in another header documents
+  nothing.
 - Validation: constructor misuse raises `ArgumentNullException` or
   `ArgumentException`; missing default include roots raise
   `DirectoryNotFoundException`; clang discovery or AST failures raise
   `InvalidOperationException`.
-- Output scope: operator overloads are grouped, macros are out of scope, and
+- Output scope: operator overloads are grouped; macro definitions themselves are out
+  of scope, while the declarations macros produce (such as unit-test classes and
+  methods) are documented; names reserved for the implementation (`__name`, `_Name`),
+  including reserved namespaces with their contents, are not documented; deleted,
+  defaulted, or implicit special members produced by a macro are not documented;
   primary template declarations and C++20 concepts are documented while partial
   specializations are not in scope.

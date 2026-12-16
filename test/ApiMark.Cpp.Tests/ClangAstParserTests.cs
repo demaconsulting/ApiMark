@@ -1302,5 +1302,357 @@ public partial class ClangAstParserTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    /// <summary>
+    ///     Builds <see cref="CppGeneratorOptions"/> for the macro fixture root, with the
+    ///     self-contained test-framework folder as a system include path.
+    /// </summary>
+    /// <returns>The options.</returns>
+    private static CppGeneratorOptions BuildMacroOptions() => new()
+    {
+        LibraryName = "Macros",
+        PublicIncludeRoots = [FixturePaths.GetMacroFixtureIncludeDir()],
+        SystemIncludePaths = [FixturePaths.GetMacroFrameworkIncludeDir()],
+    };
+
+    /// <summary>Parses the macro fixture header and returns its <c>fixtures</c> namespace.</summary>
+    /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
+    private static CppNamespaceDecl ParseMacroFixture()
+    {
+        var header = Path.Join(FixturePaths.GetMacroFixtureNamespaceDir(), "MacroTestFixtures.h");
+        var result = ClangAstParser.Parse([header], BuildMacroOptions());
+        Assert.Empty(result.Errors);
+        return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+    }
+
+    /// <summary>
+    ///     Validates that a class produced by a test-class macro is attributed to the header where
+    ///     the macro is used, not to the framework header that defines the macro.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroTestClass_AttributesClassToUseSiteHeader()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert: the class is returned, located in the fixture header, with its comment
+        var testClass = Assert.Single(fixturesNs.Classes, c => c.Name == "MacroTestClass");
+        Assert.NotNull(testClass.Location);
+        Assert.EndsWith("MacroTestFixtures.h", testClass.Location.File, StringComparison.Ordinal);
+        Assert.Equal("Tests produced by a test-class macro.", testClass.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that a plain declaration written after a macro use is still returned, rather
+    ///     than lost because the file of the previous location was the framework header.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DeclarationAfterMacroUse_ReturnsDeclaration()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert
+        var plain = Assert.Single(fixturesNs.Classes, c => c.Name == "PlainAfterMacro");
+        Assert.NotNull(plain.Location);
+        Assert.EndsWith("MacroTestFixtures.h", plain.Location.File, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the class a GoogleTest-style test macro generates is returned under its
+    ///     generated name, with the comment above the macro use.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroTestCase_ReturnsGeneratedClassName()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert
+        var testCase = Assert.Single(fixturesNs.Classes, c => c.Name == "MacroSuite_MacroCase_Test");
+        Assert.Equal("Verifies a test produced by a test macro.", testCase.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that declarations whose names are reserved for the implementation (two leading
+    ///     underscores, or an underscore and an uppercase letter) are omitted, while a name with an
+    ///     underscore and a lowercase letter is kept.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ReservedIdentifiers_OmitsDeclarations()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var plain = ParseMacroFixture().Classes.Single(c => c.Name == "PlainAfterMacro");
+
+        // Assert
+        Assert.DoesNotContain(plain.Members, m => m.Name == "__ReservedHelper");
+        Assert.DoesNotContain(plain.NestedClasses, c => c.Name == "_ReservedDetail");
+        Assert.Contains(plain.Fields, f => f.Name == "_lowercaseCount");
+        Assert.Contains(plain.Members, m => m.Name == "GetValue");
+    }
+
+    /// <summary>
+    ///     Validates that the hidden helper a test-method macro declares, whose name is reserved
+    ///     for the implementation, is omitted while the test method itself is returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroTestClass_OmitsReservedHelperMethod()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var testClass = ParseMacroFixture().Classes.Single(c => c.Name == "MacroTestClass");
+
+        // Assert
+        Assert.DoesNotContain(testClass.Members, m => m.Name.StartsWith("__GetTestMethodInfo_", StringComparison.Ordinal));
+        Assert.Contains(testClass.Members, m => m.Name == "DocumentedTestMethod");
+    }
+
+    /// <summary>
+    ///     Validates that the defaulted and deleted constructors and assignment operators a test
+    ///     macro generates are omitted.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroTestCase_OmitsGeneratedSpecialMembers()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var testCase = ParseMacroFixture().Classes.Single(c => c.Name == "MacroSuite_MacroCase_Test");
+
+        // Assert
+        Assert.DoesNotContain(testCase.Members, m => m.IsConstructor);
+        Assert.DoesNotContain(testCase.Members, m => m.Name == "operator=");
+    }
+
+    /// <summary>
+    ///     Validates that a deleted copy constructor written directly in a header, not produced by
+    ///     a macro, is still returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_UserWrittenDeletedMemberAfterMacroUse_KeepsMember()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var plain = ParseMacroFixture().Classes.Single(c => c.Name == "PlainAfterMacro");
+
+        // Assert
+        var copyConstructor = Assert.Single(plain.Members, m => m.IsConstructor);
+        Assert.True(copyConstructor.IsDeleted);
+    }
+
+    /// <summary>
+    ///     Validates that defaulted and deleted constructors written by hand are still returned
+    ///     when only their name is spelled through a macro.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_HandWrittenSpecialMembersWithMacroSpelledName_KeepsMembers()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var renamed = ParseMacroFixture().Classes.Single(c => c.Name == "RenamedByMacro");
+
+        // Assert: both the defaulted constructor and the deleted copy constructor are returned
+        var constructors = renamed.Members.Where(m => m.IsConstructor).ToList();
+        Assert.Equal(2, constructors.Count);
+        Assert.Contains(constructors, m => !m.IsDeleted && m.Parameters.Count == 0);
+        Assert.Contains(constructors, m => m.IsDeleted && m.Parameters.Count == 1);
+    }
+
+    /// <summary>
+    ///     Validates that a method produced by a test-method macro, to which clang attaches no
+    ///     comment, takes the <c>///</c> comment written above the macro use, with its Doxygen
+    ///     commands interpreted.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroTestMethod_UsesCommentAboveMacroUse()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var testClass = ParseMacroFixture().Classes.Single(c => c.Name == "MacroTestClass");
+
+        // Assert
+        var method = testClass.Members.Single(m => m.Name == "DocumentedTestMethod");
+        Assert.NotNull(method.Doc);
+        Assert.Equal("Verifies that a macro-produced method takes its comment.", method.Doc.Summary);
+        Assert.Equal("Nothing to return.", method.Doc.Returns);
+    }
+
+    /// <summary>
+    ///     Validates that a method produced by a test-method macro takes a <c>/** */</c> block
+    ///     comment written above the macro use.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroTestMethodWithBlockComment_UsesBlockComment()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var testClass = ParseMacroFixture().Classes.Single(c => c.Name == "MacroTestClass");
+
+        // Assert
+        var method = testClass.Members.Single(m => m.Name == "BlockDocumentedTestMethod");
+        Assert.Equal("Verifies a block comment above a macro use.", method.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that a comment separated from the macro use by a blank line does not document
+    ///     the method the macro produces.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroTestMethodSeparatedFromComment_HasNoDoc()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var testClass = ParseMacroFixture().Classes.Single(c => c.Name == "MacroTestClass");
+
+        // Assert
+        var method = testClass.Members.Single(m => m.Name == "UndocumentedTestMethod");
+        Assert.Null(method.Doc);
+    }
+
+    /// <summary>
+    ///     Validates that a data member produced by a macro takes the comment written above the
+    ///     macro use, while a member from a use without a comment stays undocumented.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroProducedField_UsesCommentAboveMacroUse()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var counters = ParseMacroFixture().Classes.Single(c => c.Name == "MacroCounters");
+
+        // Assert: the pasted retryCount member takes its use-site comment; undocumentedCount has none
+        Assert.Equal("The number of retries, declared by a macro.", counters.Fields.Single(f => f.Name == "retryCount").Doc?.Summary);
+        Assert.Null(counters.Fields.Single(f => f.Name == "undocumentedCount").Doc);
+    }
+
+    /// <summary>
+    ///     Validates that a free function produced by a macro takes the comment written above the
+    ///     macro use, with its Doxygen commands interpreted, while a function from a use without a
+    ///     comment stays undocumented.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroProducedFreeFunction_UsesCommentAboveMacroUse()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert: RegisterAlpha takes the summary and @return of its use-site comment
+        var documented = fixturesNs.FreeFunctions.Single(f => f.Name == "RegisterAlpha");
+        Assert.NotNull(documented.Doc);
+        Assert.Equal("Registers the alpha suite, declared by a macro.", documented.Doc.Summary);
+        Assert.Equal("The registration result.", documented.Doc.Returns);
+        Assert.Null(fixturesNs.FreeFunctions.Single(f => f.Name == "RegisterUndocumented").Doc);
+    }
+
+    /// <summary>
+    ///     Validates that an enum produced by a macro takes the comment written above the macro use,
+    ///     while an enum from a use without a comment stays undocumented.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroProducedEnum_UsesCommentAboveMacroUse()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert: the pasted WidgetKind enum takes its use-site comment; UndocumentedKind has none
+        Assert.Equal("The kinds of a widget, declared by a macro.", fixturesNs.Enums.Single(e => e.Name == "WidgetKind").Doc?.Summary);
+        Assert.Null(fixturesNs.Enums.Single(e => e.Name == "UndocumentedKind").Doc);
+    }
+
+    /// <summary>
+    ///     Validates that a type alias produced by a macro takes the comment written above the macro
+    ///     use, while an alias from a use without a comment stays undocumented.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroProducedTypeAlias_UsesCommentAboveMacroUse()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert: the pasted WidgetHandle alias takes its use-site comment; UndocumentedHandle has none
+        Assert.Equal("The handle of a widget, declared by a macro.", fixturesNs.TypeAliases.Single(a => a.Name == "WidgetHandle").Doc?.Summary);
+        Assert.Null(fixturesNs.TypeAliases.Single(a => a.Name == "UndocumentedHandle").Doc);
+    }
 }
 

@@ -12,7 +12,9 @@ tracking, and single-file output.
 
 Tests require the fixture headers and a system clang installation accessible on PATH.
 `CppGeneratorFixture` also generates the separate `include-cpp20` fixture root (concepts) with
-`c++20` in both output formats, and once more with deprecated declarations included.
+`c++20` in both output formats, and once more with deprecated declarations included. It also
+generates the separate `include-macros` fixture root (`MacroPublicFactory`), whose header declares unit
+tests with the macros of the self-contained `macro-framework` header, passed as a system include path.
 `InMemoryMarkdownWriterFactory` captures output without writing files.
 
 ### Acceptance Criteria
@@ -49,6 +51,12 @@ Tests require the fixture headers and a system clang installation accessible on 
 - Doxygen `@code`/`@endcode` blocks are rendered as fenced `cpp` code blocks on both
   gradual-disclosure member pages and single-file output.
 - `api.md` lists all namespaces with a declaration count column for AI navigation scope.
+- Classes and methods declared with test-framework macros get pages under the header that uses the
+  macro, and a class after a macro use is still documented.
+- Reserved-name helpers and the deleted or defaulted special members a macro generates get no pages and
+  are not listed, while a deleted member written directly in a header keeps its `= delete` page, and
+  hand-written constructors whose name alone is spelled through a macro keep their page.
+- A macro-produced method page renders the comment written above the macro use.
 
 ### Test Scenarios
 
@@ -231,3 +239,36 @@ for that type page includes an `External Types` section listing the external typ
 `ApiHeaderPatterns` entry selects the specified header for documentation without WorkingDirectory
 resolution. Tested by
 `CppGenerator_Generate_ApiHeaderPatterns_AbsolutePattern_DocumentsMatchingFile`.
+
+**Macro test class gets a type page**: Verifies that `MacroTestClass`, declared with a test-class
+macro, has a type page that lists `DocumentedTestMethod`. Tested by
+`CppGenerator_Generate_MacroTestClass_CreatesTypePage`.
+
+**Generated test class gets a type page**: Verifies that the class a GoogleTest-style test macro
+generates has a page under its generated name `MacroSuite_MacroCase_Test`. Tested by
+`CppGenerator_Generate_MacroTestCase_CreatesTypePage`.
+
+**Class after a macro use gets a type page**: Verifies that the plain class `PlainAfterMacro`,
+written after macro uses, has a type page. Tested by
+`CppGenerator_Generate_ClassAfterMacroUse_CreatesTypePage`.
+
+**Reserved macro helper not documented**: Verifies that no page key and no table cell of any page
+mentions a `__GetTestMethodInfo_*` helper. Tested by
+`CppGenerator_Generate_MacroTestClass_OmitsReservedHelperMethod`.
+
+**Generated special members not documented**: Verifies that `MacroSuite_MacroCase_Test` has neither a
+constructor page nor an operators page. Tested by
+`CppGenerator_Generate_MacroTestCase_OmitsGeneratedSpecialMembers`.
+
+**User-written deleted constructor documented**: Verifies that the `PlainAfterMacro` constructor page
+shows the deleted copy constructor with `= delete`. Tested by
+`CppGenerator_Generate_ClassAfterMacroUse_KeepsUserDeletedCopyConstructor`.
+
+**Hand-written constructors with a macro-spelled name documented**: Verifies that the `RenamedByMacro`
+constructor page, for a class whose name is spelled through a `#define`, lists both its hand-written
+defaulted constructor and its deleted copy constructor. Tested by
+`CppGenerator_Generate_HandWrittenSpecialMembersWithMacroSpelledName_KeepsConstructorPage`.
+
+**Comment above a macro use rendered**: Verifies that the `DocumentedTestMethod` page renders the
+summary of the comment written above its macro use. Tested by
+`CppGenerator_Generate_MacroTestMethod_RendersCommentAboveMacroUse`.

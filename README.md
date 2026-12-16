@@ -37,7 +37,8 @@ and give the resulting Markdown to an AI agent or ship it with your package.
   `<inheritdoc/>` and `<see cref>` links
 - 📝 **Documentation Coverage Enforcement** - opt-in `--enforce-docs` warns or fails the build on undocumented API
   surface (.NET, C++, VHDL)
-- ➕ **C++ Support** - `clang -ast-dump=json` + Doxygen-style comments
+- ➕ **C++ Support** - `clang -ast-dump=json` + Doxygen-style comments, including test classes and methods
+  declared with unit-test framework macros such as `TEST_CLASS`/`TEST_METHOD`
 - 🔶 **VHDL Support** - Entities, packages, and subprograms from a built-in VHDL-2008 parser + `--!` doc comments
 - 🔧 **MSBuild Integration** - Auto-documents `.csproj` and `.vcxproj` builds
 - 🖥️ **CLI Tool** - `apimark` dotnet tool covering all languages

@@ -31,6 +31,10 @@ sections:
           - ApiMarkCpp-CppGenerator-ShowDeletedFunctionsWithDeletedNotation
           - ApiMarkCpp-CppGenerator-DocumentTypeAliases
           - ApiMarkCpp-CppGenerator-DocumentConcepts
+          - ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
+          - ApiMarkCpp-CppGenerator-OmitReservedIdentifiers
+          - ApiMarkCpp-CppGenerator-OmitMacroGeneratedSpecialMembers
+          - ApiMarkCpp-CppGenerator-RenderMacroUseSiteDocComments
           - ApiMarkCpp-CppGenerator-EmitSingleFileOutput
           - ApiMarkCpp-CppAstModel
           - ApiMarkCpp-ClangAstParser

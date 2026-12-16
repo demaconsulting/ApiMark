@@ -14,6 +14,14 @@ Concept tests parse the separate `test/ApiMark.Cpp.Fixtures/include-cpp20/` root
 because the shared root is parsed with the default C++17 standard, where `concept` is an error.
 Additional-argument tests parse the separate `test/ApiMark.Cpp.Fixtures/include-arm/` root, whose
 header calls an ARM builtin; they skip when `clang --print-targets` lists no `arm` target.
+Macro tests parse the separate `test/ApiMark.Cpp.Fixtures/include-macros/` root, whose
+`MacroTestFixtures.h` declares tests with the macros of the self-contained framework header
+`MacroFramework.h` under `test/ApiMark.Cpp.Fixtures/macro-framework/`. That folder is passed as a
+system include path and is never a public include root, like a real test framework; the tests
+need neither Visual Studio nor GoogleTest. The framework header expands a namespace from its own
+header, pastes tokens into reserved helper names, nests macros, and generates defaulted and deleted
+special members, as the Microsoft C++ unit test framework and GoogleTest do. The fixture header also
+spells one class name through its own `#define`, with hand-written special members.
 
 ### Acceptance Criteria
 
@@ -51,6 +59,17 @@ header calls an ARM builtin; they skip when `clang --print-targets` lists no `ar
 - Additional compiler arguments reach clang after the tool's own arguments: `--target=arm-none-eabi`
   makes a header that calls an ARM builtin parse without errors (and the same header reports the
   builtin error without it), and `-std=c++20` overrides the default C++17 standard.
+- A declaration produced by a macro expansion is attributed to the header where the outermost macro
+  is used, and a declaration written after a macro use is still returned.
+- Declarations whose names begin with two underscores or with an underscore and an uppercase letter
+  are omitted; a name with an underscore and a lowercase letter is kept.
+- Deleted, defaulted, or implicit constructors and assignment operators produced by a macro are
+  omitted; a deleted member written directly in a header is kept, and so are defaulted and deleted
+  constructors written by hand whose name alone is spelled through a macro.
+- A macro-produced class, member function, field, free function, enum, or type alias without a doc
+  comment of its own takes the `///` or `/** */` comment immediately above the macro use, with Doxygen
+  commands interpreted; a comment separated from the macro use by a blank line is not used. Enum values
+  and concepts do not take it.
 
 ### Test Scenarios
 
@@ -211,6 +230,70 @@ on clang's default target; each test skips when clang lacks its target. Tested b
 **Standard argument overrides the C++ standard**: Verifies that `-std=c++20` passed as an
 additional argument comes after the default `-std=c++17`, so the concept fixture parses without
 errors. Tested by `ClangAstParser_Parse_StandardClangArgument_OverridesCppStandard`.
+
+**Macro-produced class attributed to the use-site header**: Verifies that `MacroTestClass`, declared
+with the fixture's test-class macro, which first expands a namespace from the framework header, is
+returned with a location in `MacroTestFixtures.h` and its doc comment. Tested by
+`ClangAstParser_Parse_MacroTestClass_AttributesClassToUseSiteHeader`.
+
+**Declaration after a macro use returned**: Verifies that the plain class `PlainAfterMacro`, written
+after macro uses whose last printed location was in the framework header, is returned. Regression test
+for the current file drifting to the framework header. Tested by
+`ClangAstParser_Parse_DeclarationAfterMacroUse_ReturnsDeclaration`.
+
+**Generated test class name returned**: Verifies that the class the fixture's GoogleTest-style test
+macro generates for `(MacroSuite, MacroCase)` is returned as `MacroSuite_MacroCase_Test` with the
+comment above the macro use. Tested by
+`ClangAstParser_Parse_MacroTestCase_ReturnsGeneratedClassName`.
+
+**Reserved identifiers omitted**: Verifies that `__ReservedHelper` and the nested `_ReservedDetail`
+are omitted while `_lowercaseCount` and `GetValue` are kept. Tested by
+`ClangAstParser_Parse_ReservedIdentifiers_OmitsDeclarations`.
+
+**Reserved macro helper omitted**: Verifies that no `__GetTestMethodInfo_*` helper of a test method
+macro is returned while the test method `DocumentedTestMethod` is. Tested by
+`ClangAstParser_Parse_MacroTestClass_OmitsReservedHelperMethod`.
+
+**Macro-generated special members omitted**: Verifies that `MacroSuite_MacroCase_Test` has no
+constructor and no `operator=` although the macro declares a defaulted constructor and deleted copy and
+move constructors and assignment operators. Tested by
+`ClangAstParser_Parse_MacroTestCase_OmitsGeneratedSpecialMembers`.
+
+**User-written deleted member kept**: Verifies that the deleted copy constructor written directly in
+`PlainAfterMacro` is returned and marked deleted. Tested by
+`ClangAstParser_Parse_UserWrittenDeletedMemberAfterMacroUse_KeepsMember`.
+
+**Hand-written special members with a macro-spelled name kept**: Verifies that `RenamedByMacro`, whose
+name is spelled through a `#define` in `MacroTestFixtures.h`, keeps its hand-written defaulted
+constructor and deleted copy constructor, because their `= default` and `= delete` tokens are written
+in the header rather than produced by the macro. Regression test for members being hidden when only
+their name came from a macro. Tested by
+`ClangAstParser_Parse_HandWrittenSpecialMembersWithMacroSpelledName_KeepsMembers`.
+
+**Comment above a macro use documents the method**: Verifies that `DocumentedTestMethod`, to which
+clang attaches no comment, takes the `///` comment above its test-method macro line, with the
+`@brief` summary and the `@return` text. Tested by
+`ClangAstParser_Parse_MacroTestMethod_UsesCommentAboveMacroUse`.
+
+**Block comment above a macro use**: Verifies that a `/** @brief ... */` comment above a macro use
+documents `BlockDocumentedTestMethod`. Tested by
+`ClangAstParser_Parse_MacroTestMethodWithBlockComment_UsesBlockComment`.
+
+**Separated comment not used**: Verifies that a comment separated from the macro use by a blank line
+leaves `UndocumentedTestMethod` without documentation. Tested by
+`ClangAstParser_Parse_MacroTestMethodSeparatedFromComment_HasNoDoc`.
+
+**Comment above a macro use documents other declaration kinds**: Verifies, for each declaration
+path that takes the use-site comment besides classes and methods, that a declaration whose name a
+macro pastes from its argument takes the comment above the macro use and that the same macro used
+without a comment produces an undocumented declaration: the data member `MacroCounters::retryCount`
+(with `undocumentedCount`), the free function `RegisterAlpha` with its `@return` text (with
+`RegisterUndocumented`), the enum `WidgetKind` (with `UndocumentedKind`), and the type alias
+`WidgetHandle` (with `UndocumentedHandle`). Tested by
+`ClangAstParser_Parse_MacroProducedField_UsesCommentAboveMacroUse`,
+`ClangAstParser_Parse_MacroProducedFreeFunction_UsesCommentAboveMacroUse`,
+`ClangAstParser_Parse_MacroProducedEnum_UsesCommentAboveMacroUse`, and
+`ClangAstParser_Parse_MacroProducedTypeAlias_UsesCommentAboveMacroUse`.
 
 **Known integration-only gap**: Non-zero exit and malformed JSON paths are not isolated by the
 current implementation without adding a process seam, so those behaviors remain covered only by

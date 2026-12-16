@@ -25,8 +25,23 @@ records.
 while walking the JSON AST.
 
 **_sourceCache** (private field): `Dictionary<string, byte[]?>` of header bytes
-read while recovering concept source text, keyed by the path clang reports;
-`null` records an unreadable file. Lives for one `Parse` call.
+read while recovering concept source text or the doc comment above a macro use,
+keyed by the path clang reports; `null` records an unreadable file. Lives for one
+`Parse` call.
+
+**NodeOrigin** (private record struct): the attribution of one declaration — `File`
+(as clang reports it), `Line`, `Offset` (byte offset; of the outermost macro name
+when the declaration comes from a macro), and `FromMacro`.
+
+**_nodeOrigins** (private field): `Dictionary<string, NodeOrigin>` keyed by clang node
+`id`, filled once by `ReplayLocations`. Only declarations the walk can enter, in owned
+files, are stored: never comments, parameters, or declarations nested in a function
+body, initializer, type, or attribute. Its size follows the documented API, not the
+standard library or the size of inline function bodies.
+
+**_useSites / _useSiteDocs** (private fields): the distinct `(File, Offset)` macro use
+sites of owned macro-produced declarations, and the `CppDocComment` parsed from the
+doc comment written directly above each use site that has one.
 
 ### Key Methods
 
@@ -34,8 +49,9 @@ read while recovering concept source text, keyed by the path clang reports;
 
 - **Parse** (`IReadOnlyList<string> headers`, `CppGeneratorOptions options`) →
   `CppCompilationResult` — validates the header list, resolves clang, builds the
-  temporary combined header, runs the process, parses the JSON document, and returns
-  `CppCompilationResult`.
+  temporary combined header, runs the process, parses the JSON document, replays its
+  locations (`ReplayLocations`), loads use-site doc comments (`LoadUseSiteDocs`),
+  walks the AST, and returns `CppCompilationResult`.
 
   - *Preconditions*: `headers` must not be null or empty; each entry must be
     non-whitespace. `options` must not be null.
@@ -60,6 +76,83 @@ read while recovering concept source text, keyed by the path clang reports;
   so no shell quoting applies.
 - **CollectStderrErrors** — filters stderr to `error` and `fatal error` lines
   only.
+- **RunClangForJson** — runs clang through `RunProcess`, throws
+  `InvalidOperationException` when clang exits non-zero without JSON, appends the
+  `CollectStderrErrors` lines to the caller's error list, and returns stdout. Shared by
+  the main run and the comment-only run, so both fail the same way.
+- **ParseClangJson** — parses the single JSON object clang writes with
+  `Utf8JsonReader` and a `MaxDepth` of 2048, because the AST nests deeply inside
+  standard-library templates.
+
+#### Location attribution
+
+clang prints a location's `file` only when it differs from the file of the
+previously printed location, and its `line` only when either differs. Every printed
+location counts, in document order: a declaration's `loc` (for a macro-produced
+declaration, its `spellingLoc` and then its `expansionLoc`), the `begin` and `end` of
+every `range`, and the locations inside nested nodes, attributes, and comments. A
+walker that tracks only the `loc.file` of the nodes it visits therefore drifts: after
+a macro use, the last printed file is the macro's header, so the macro's declarations
+and the ordinary declarations that follow are treated as not owned.
+
+- **ReplayLocations** — one linear, iterative depth-first pass over the whole
+  document (an explicit stack of array and object enumerators, because nesting can
+  reach the `MaxDepth`; the document is not copied) that reproduces clang's
+  last-printed file and line. A *bare location* is an object whose first property is
+  a numeric `offset`, with `col` and `tokLen`; its `file` and `line`, when present,
+  update the state, and `includedFrom` and `presumedFile` are ignored. Empty `{}`
+  locations change nothing. Right after a node's (`id` + `kind`) non-empty `loc` is
+  consumed, the state is the node's attribution: the expansion location when there is
+  one, because it is printed last, so a macro-produced declaration belongs to the file
+  where the outermost macro is used. `ReplayNodeLocation` stores a `NodeOrigin` only
+  when that file is owned (ownership is recomputed with `IsOwned` only when the
+  replayed file changes) and the node is a declaration the walk can enter; for a
+  macro-produced declaration it also records the use site in `_useSites`. Each frame
+  carries whether it is inside a node the walk never enters: a node whose `kind` does
+  not end with `Decl` (a statement, expression, type, attribute, comment, or template
+  argument) or is `ParmVarDecl` (`IsWalkedDeclarationKind`) marks itself and its whole
+  subtree, so declarations in function bodies and initializers are replayed for their
+  locations but not stored.
+- **UpdateCurrentFile** — sets `_currentFile` and `_currentOrigin` from
+  `_nodeOrigins` for the node being walked. A declaration the walk can enter with a
+  non-empty `loc` but no recorded origin is in a file that is not owned, so the
+  current file is cleared; nodes without a location or with an empty location, and
+  nodes the replay never records (comments, parameters, non-declarations), leave the
+  state unchanged.
+- **GetCurrentSourceLocation** — returns `CppSourceLocation(File, Line)` from
+  `_currentOrigin`, or `null` when the node is not in an owned file.
+
+#### Use-site doc comments
+
+clang attaches the comment above a macro use to a class the macro produces, but not
+to a member function a macro declares together with a hidden helper (for example
+`TEST_METHOD`).
+
+- **LoadUseSiteDocs** — reads, for each recorded use site, the comment directly
+  above it through `ReadSourceBytes` and `ReadUseSiteComment`. When at least one is
+  found, all of them are parsed by one call to `ParseUseSiteComments`; otherwise no
+  extra clang run happens.
+- **ReadUseSiteComment** (static, pure) — returns the raw comment text or `null`.
+  Only whitespace may precede the macro name on its line. The line directly above
+  must end a `/**` or `/*!` block comment whose opener starts its own line, or be a
+  `///` or `//!` line (`////` and trailing `///<` excluded); consecutive line
+  comments are collected upward. A blank line or other text ends the comment. A UTF-8
+  byte-order mark and CRLF line endings are handled.
+- **ParseUseSiteComments** (static) — writes a temporary `apimark_comments_{guid}.h`
+  holding each comment followed by `void __apimark_doc_{i}();`, runs clang on it with
+  `-Xclang -ast-dump=json -fparse-all-comments -fsyntax-only -x c++` (same executable
+  and prefix, no include paths) through `RunClangForJson`, and converts each
+  placeholder's `FullComment` with `ParseFullComment`, so Doxygen commands are handled
+  exactly like any other comment. The temporary file is deleted in a `finally` block.
+- **GetUseSiteDoc** — returns the use-site doc of the declaration being walked when
+  it comes from a macro. Declaration parsers apply it only when clang attached no
+  comment of their own (`doc ??= GetUseSiteDoc()`), in `BuildClass` (read before the
+  members are walked), `ParseMethod`, `ParseFreeFunction`, `ParseField`, `ParseEnum`,
+  `ParseTypeAlias`, and `HandleTypeAliasInClass`. So every undocumented class,
+  member function, field, free function, enum, or type alias from one macro use
+  shares that use's comment. Enum values (`AddEnumConstantValue`) and concepts
+  (`ParseConcept`) never take it: the comment above a macro use describes the enum,
+  not each of its values, and a concept keeps only the comment clang attaches.
 
 #### AST walking
 
@@ -68,7 +161,8 @@ read while recovering concept source text, keyed by the path clang reports;
   `kind` (`NamespaceDecl`, `ClassTemplateDecl`, `CXXRecordDecl`, `EnumDecl`,
   `TypeAliasDecl`, `FunctionDecl`, `FunctionTemplateDecl`, `ConceptDecl`); other
   kinds are skipped.
-- **WalkNamespace** — extends the namespace qualification and recurses.
+- **WalkNamespace** — extends the namespace qualification and recurses; a namespace
+  with a reserved name is skipped with its contents.
 - **WalkClassTemplate** — collects template parameters before delegating the
   primary `CXXRecordDecl`.
 
@@ -117,7 +211,21 @@ read while recovering concept source text, keyed by the path clang reports;
   concept name produced by a macro, an endpoint in another file, out-of-range
   offsets, or a missing `=` yield `null` for the affected part.
 - **ParseMethod** — builds `CppFunction` records for constructors and methods,
-  including `IsDeleted` and default parameters.
+  including `IsDeleted` and default parameters. Destructors and implicit members are
+  skipped, and so are special members a macro generates
+  (`IsMacroGeneratedSpecialMember`).
+- **IsMacroGeneratedSpecialMember** — true when the member comes from a macro
+  (`_currentOrigin.FromMacro`), is deleted (`explicitlyDeleted`), defaulted
+  (`explicitlyDefaulted`), or implicit (`isImplicit`), and is a constructor, a
+  destructor, or an `operator=` whose single parameter type is the enclosing class
+  (`IsClassReferenceType` removes `const`, `volatile`, references, whitespace, template
+  arguments, and namespace qualification before comparing). A deleted or defaulted
+  member must also end inside the macro expansion (`IsRangeEndInMacro`: `range.end`
+  carries `spellingLoc` and `expansionLoc`). A user-written member ends at a token
+  written in the header (its `default`, `delete`, or last token), which clang prints
+  as a bare location, so it is still documented even when its name alone is spelled
+  through a macro (`#define NAME Widget` then `NAME() = default;`). An implicit member
+  has no tokens of its own and follows the origin of its class.
 - **ParseField** — builds `CppField` records for instance and static members.
   `VarDecl` nodes (static class members) and `FieldDecl` nodes are both inspected
   for a `constexpr` flag (`node.constexpr`); when the field is `constexpr`, the
@@ -186,8 +294,7 @@ read while recovering concept source text, keyed by the path clang reports;
   to find the outermost parameter-list opening parenthesis, allowing template
   return types such as `std::pair<int, int> (int)` to be reduced to
   `std::pair<int, int>`.
-- **UpdateCurrentFile / GetCurrentSourceLocation** — preserve source-file and line
-  context across clang nodes that omit `loc.file`.
+- **UpdateCurrentFile / GetCurrentSourceLocation** — see *Location attribution*.
 - **IsOwned** — enforces the selected-header plus include-root ownership rule.
   Uses `ApiMark.Core.PathHelpers.NormalizeCase` to resolve the source file, and
   `ApiMark.Core.PathHelpers.NormalizeCaseDirectory` to resolve each configured public
@@ -214,6 +321,13 @@ read while recovering concept source text, keyed by the path clang reports;
   options and a fresh cache directly.
 - **GetKind / GetName / GetQualType / GetNsBuilder / BuildNamespaces** — JSON and
   namespace-builder utilities.
+- **GetDeclarationName / IsReservedIdentifier** — return a declaration's name, or
+  `null` when it is reserved for the C++ implementation: it begins with two
+  underscores or with an underscore and an ASCII uppercase letter. Used instead of
+  `GetName` for namespaces, classes (including nested classes and templates),
+  methods, fields, free functions, enums, enumerators, type aliases, and concepts, so
+  reserved declarations are never documented or counted by documentation coverage.
+  Template and function parameter names are not filtered.
 
 ### Error Handling
 
@@ -221,9 +335,13 @@ read while recovering concept source text, keyed by the path clang reports;
 - `ArgumentException` — thrown when `headers` is empty or contains null/whitespace
   entries.
 - `InvalidOperationException` — thrown when clang cannot be found, when clang exits
-  non-zero and produces no usable JSON, or when stdout is not valid JSON.
-- Temporary combined-header cleanup occurs in a `finally` block regardless of
-  success or failure.
+  non-zero and produces no usable JSON, or when stdout is not valid JSON. The
+  comment-only run of `ParseUseSiteComments` fails the same way, through
+  `RunClangForJson`; its stderr error lines are appended to `Errors`.
+- Temporary combined-header and comment-header cleanup occurs in `finally` blocks
+  regardless of success or failure.
+- An unreadable header loses only the use-site doc comments (or concept text) read
+  from it; parsing continues.
 
 ### External Interfaces
 
@@ -233,7 +351,11 @@ read while recovering concept source text, keyed by the path clang reports;
 - *Role*: consumer.
 - *Contract*: launches clang as a subprocess via `RunProcess`, captures stdout
   (JSON AST) and stderr, and maps a non-zero exit code with no usable JSON to
-  `InvalidOperationException`.
+  `InvalidOperationException`. Relies on clang printing a declaration's spelling and
+  expansion locations for macro expansions and printing a location's `file` and
+  `line` only when they differ from the previously printed location's. When owned
+  macro-produced declarations have a doc comment above the macro use, clang runs a
+  second time, on a temporary header of those comments only.
 - *Constraints*: must be discoverable at runtime.
 
 ### Dependencies

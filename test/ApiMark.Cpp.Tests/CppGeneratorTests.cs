@@ -1933,4 +1933,146 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             factory.Writers.ContainsKey("fixtures/SampleStatus"),
             "Expected SampleStatus to be absent when not matched by the absolute header pattern");
     }
+
+    /// <summary>
+    ///     Validates that a class declared with a test-class macro receives a type page under the
+    ///     header that uses the macro, listing its test methods.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MacroTestClass_CreatesTypePage()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert: the type page exists and lists the test method
+        Assert.True(
+            factory.Writers.TryGetValue("fixtures/MacroTestClass", out var writer),
+            "Expected type page for MacroTestClass");
+        var cells = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r);
+        Assert.Contains(cells, c => c.Contains("DocumentedTestMethod", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the class a GoogleTest-style test macro generates receives a type page
+    ///     under its generated name.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MacroTestCase_CreatesTypePage()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert
+        Assert.True(
+            factory.Writers.ContainsKey("fixtures/MacroSuite_MacroCase_Test"),
+            "Expected type page for MacroSuite_MacroCase_Test");
+    }
+
+    /// <summary>Validates that a plain class declared after a macro use still receives a type page.</summary>
+    [Fact]
+    public void CppGenerator_Generate_ClassAfterMacroUse_CreatesTypePage()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert
+        Assert.True(
+            factory.Writers.ContainsKey("fixtures/PlainAfterMacro"),
+            "Expected type page for PlainAfterMacro");
+    }
+
+    /// <summary>
+    ///     Validates that the hidden helper a test-method macro declares, whose name is reserved for
+    ///     the implementation, has no page and is not listed anywhere.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MacroTestClass_OmitsReservedHelperMethod()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert: no page key and no listing mentions the helper
+        Assert.DoesNotContain(factory.Writers.Keys, k => k.Contains("__GetTestMethodInfo_", StringComparison.Ordinal));
+        var cells = factory.Writers.Values
+            .SelectMany(w => w.Operations.OfType<TableOperation>())
+            .SelectMany(t => t.Rows)
+            .SelectMany(r => r);
+        Assert.DoesNotContain(cells, c => c.Contains("__GetTestMethodInfo_", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the defaulted and deleted constructors and assignment operators a test
+    ///     macro generates receive no pages.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MacroTestCase_OmitsGeneratedSpecialMembers()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert: neither a constructor page nor an operators page is written
+        Assert.False(
+            factory.Writers.ContainsKey("fixtures/MacroSuite_MacroCase_Test/MacroSuite_MacroCase_Test"),
+            "Generated constructors should not be documented");
+        Assert.False(
+            factory.Writers.ContainsKey("fixtures/MacroSuite_MacroCase_Test/operators"),
+            "Generated assignment operators should not be documented");
+    }
+
+    /// <summary>
+    ///     Validates that a deleted copy constructor written directly in a header after a macro use
+    ///     is still documented with its <c>= delete</c> suffix.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ClassAfterMacroUse_KeepsUserDeletedCopyConstructor()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert
+        Assert.True(
+            factory.Writers.TryGetValue("fixtures/PlainAfterMacro/PlainAfterMacro", out var writer),
+            "Expected constructor page for PlainAfterMacro");
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("= delete", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that hand-written defaulted and deleted constructors whose name alone is
+    ///     spelled through a macro are still documented.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_HandWrittenSpecialMembersWithMacroSpelledName_KeepsConstructorPage()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert: the constructor page lists both the defaulted and the deleted constructor
+        Assert.True(
+            factory.Writers.TryGetValue("fixtures/RenamedByMacro/RenamedByMacro", out var writer),
+            "Expected constructor page for RenamedByMacro");
+        var signatures = writer.Operations.OfType<SignatureOperation>().ToList();
+        Assert.Contains(signatures, s => !s.Code.Contains("= delete", StringComparison.Ordinal));
+        Assert.Contains(signatures, s => s.Code.Contains("= delete", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the page of a method produced by a test-method macro renders the comment
+    ///     written above the macro use.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MacroTestMethod_RendersCommentAboveMacroUse()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert
+        Assert.True(
+            factory.Writers.TryGetValue("fixtures/MacroTestClass/DocumentedTestMethod", out var writer),
+            "Expected member page for MacroTestClass::DocumentedTestMethod");
+        Assert.Contains(
+            writer.Operations.OfType<ParagraphOperation>(),
+            p => p.Text.Contains("Verifies that a macro-produced method takes its comment.", StringComparison.Ordinal));
+    }
 }
