@@ -88,6 +88,8 @@ MSBuild and VC++ tools installed; those tests skip gracefully when the package i
   `--library-description` when set.
 - For C++ builds, `ApiMarkClangPath` is forwarded as `--clang-path` when set.
 - For C++ builds, `ApiMarkClangTimeoutMs` is forwarded as `--clang-timeout-ms` when set.
+- For C++ builds, each non-empty, trimmed `;`-separated entry of `ApiMarkClangArgs` is forwarded as its own
+  `--clang-arg` argument in order, leading `-` kept; nothing is emitted when the property is unset.
 - For C++ builds, `ApiMarkDefines` semicolons are converted to commas and forwarded as
   `--defines`.
 - For C++ builds, `ApiMarkCppStandard` is forwarded as `--cpp-standard` when set.
@@ -102,6 +104,12 @@ MSBuild and VC++ tools installed; those tests skip gracefully when the package i
   and `Visibility`.
 
 ### Test Scenarios
+
+**Clang arguments forwarded in order**: Verifies that `ApiMarkClangArgs = "--target=arm-none-eabi; -Wall;;"`
+produces exactly `--clang-arg --target=arm-none-eabi --clang-arg -Wall` in that order, and that no `--clang-arg` is
+emitted when the property is unset. Tested by `ApiMarkTask_Cpp_ClangArgs_ForwardedAsRepeatableFlagsInOrder` and
+`ApiMarkTask_Cpp_ClangArgsNotSet_OmitsClangArgFlag`. The `.targets` wiring of the property is verified at the
+ApiMarkMsbuild level by `ApiMarkMsbuild_NuGetPackage_CppVcxprojProject_ClangArgs_ReachClang`.
 
 **Language inferred as cpp for vcxproj project**: Verifies that when no `ApiMarkLanguage`
 is set and the project is a `.vcxproj`, the task spawns the tool with the `cpp` subcommand.

@@ -178,6 +178,24 @@ public partial class CppFileNamingTests
         Assert.Equal("lib/Foo-4", names.Path(CppNames.FunctionKey(ns, "Foo")));
     }
 
+    /// <summary>A concept with the same name as a function gets its own page after the function.</summary>
+    [Fact]
+    public void CppNames_ConceptSameNameAsFunction_IsSeparatedAfterFunction()
+    {
+        // Arrange
+        var lib = Ns("lib");
+        lib.FreeFunctions.Add(Fn("Sortable", "bool"));
+        lib.Concepts.Add(new CppConcept("Sortable", [new CppTemplateParam("T")], "template <typename T>", "true", false, null, null));
+
+        // Act
+        var names = CppNames.Build(Decls(("lib", lib)));
+        var ns = CppNames.NamespaceKey("lib");
+
+        // Assert: the function keeps the plain name; the concept gets the next suffix
+        Assert.Equal("lib/Sortable", names.Path(CppNames.FunctionKey(ns, "Sortable")));
+        Assert.Equal("lib/Sortable-2", names.Path(CppNames.ConceptKey(ns, "Sortable")));
+    }
+
     /// <summary>Declarations that differ only by case are separate pages; the first in ordinal order keeps the plain name.</summary>
     [Fact]
     public void CppNames_CaseTwinClasses_SecondGetsSuffix()

@@ -1015,6 +1015,56 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
+    ///     Validates that each entry of <see cref="ApiMarkTask.ApiMarkClangArgs"/> is forwarded as
+    ///     its own <c>--clang-arg</c> flag, in order, keeping leading dashes and skipping empty entries.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Cpp_ClangArgs_ForwardedAsRepeatableFlagsInOrder()
+    {
+        // Arrange: two clang arguments with surrounding spaces and empty segments
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".vcxproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkIncludePaths = "/include",
+            ApiMarkClangArgs = "--target=arm-none-eabi; -Wall;;",
+        };
+
+        // Act
+        var args = task.BuildArguments("cpp");
+
+        // Assert: exactly two --clang-arg pairs, in the property's order
+        var index = args.ToList().IndexOf("--clang-arg");
+        Assert.True(index >= 0, "Expected a --clang-arg flag");
+        Assert.Equal(
+            new[] { "--clang-arg", "--target=arm-none-eabi", "--clang-arg", "-Wall" },
+            args.Skip(index).Take(4));
+        Assert.Equal(2, args.Count(a => a == "--clang-arg"));
+    }
+
+    /// <summary>
+    ///     Validates that no <c>--clang-arg</c> flag is emitted when
+    ///     <see cref="ApiMarkTask.ApiMarkClangArgs"/> is not set.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Cpp_ClangArgsNotSet_OmitsClangArgFlag()
+    {
+        // Arrange
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".vcxproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkIncludePaths = "/include",
+        };
+
+        // Act
+        var args = task.BuildArguments("cpp");
+
+        // Assert
+        Assert.DoesNotContain("--clang-arg", args);
+    }
+
+    /// <summary>
     ///     Validates that <see cref="ApiMarkTask.Execute"/> returns <c>true</c> with no errors
     ///     when <see cref="ApiMarkTask.ApiMarkXmlDocPath"/> is empty for a <c>.csproj</c> project,
     ///     confirming that .NET generation is skipped gracefully rather than failing the build.

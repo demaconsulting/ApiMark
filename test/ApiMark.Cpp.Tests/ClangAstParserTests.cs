@@ -66,6 +66,160 @@ public partial class ClangAstParserTests
         PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
     };
 
+    /// <summary>The clang argument that selects an ARM target, under which the ARM fixture header parses.</summary>
+    internal const string ArmTargetArgument = "--target=arm-none-eabi";
+
+    /// <summary>
+    ///     The clang argument that selects an x86-64 target, under which the ARM fixture header fails.
+    ///     Tests pass it explicitly rather than relying on clang's default target, which is ARM on
+    ///     some hosts (for example Apple silicon).
+    /// </summary>
+    internal const string X86TargetArgument = "--target=x86_64-unknown-linux-gnu";
+
+    /// <summary>Checks whether clang is available and can target ARM.</summary>
+    /// <returns><see langword="true"/> when clang runs and lists an <c>arm</c> target.</returns>
+    internal static bool IsArmTargetAvailable() => IsTargetAvailable("arm");
+
+    /// <summary>Checks whether clang is available and can target x86-64.</summary>
+    /// <returns><see langword="true"/> when clang runs and lists an <c>x86-64</c> target.</returns>
+    internal static bool IsX86TargetAvailable() => IsTargetAvailable("x86-64");
+
+    /// <summary>
+    ///     Checks whether clang is available and can target the given architecture, by running
+    ///     <c>clang --print-targets</c> (clang from <c>APIMARK_CLANG_PATH</c>, else from the PATH).
+    /// </summary>
+    /// <remarks>
+    ///     Some clang builds omit back ends; tests that parse target-specific headers skip there
+    ///     instead of failing.
+    /// </remarks>
+    /// <param name="target">The target name as listed by <c>clang --print-targets</c>.</param>
+    /// <returns><see langword="true"/> when clang runs and lists <paramref name="target"/>.</returns>
+    private static bool IsTargetAvailable(string target)
+    {
+        try
+        {
+            var envPath = Environment.GetEnvironmentVariable("APIMARK_CLANG_PATH");
+            var clang = !string.IsNullOrEmpty(envPath) ? envPath : "clang";
+            var psi = new ProcessStartInfo(clang, "--print-targets")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            using var process = Process.Start(psi);
+            if (process == null)
+            {
+                return false;
+            }
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            _ = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(10000))
+            {
+                // Timeout — kill the process tree and treat clang as unavailable
+                process.Kill(entireProcessTree: true);
+                return false;
+            }
+
+            return process.ExitCode == 0 &&
+                   Regex.IsMatch(stdoutTask.Result, $@"^\s*{Regex.Escape(target)}\s+-", RegexOptions.Multiline);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Builds <see cref="CppGeneratorOptions"/> for the ARM fixture root with the given extra clang arguments.</summary>
+    /// <param name="clangArgs">The additional compiler arguments.</param>
+    /// <returns>The options.</returns>
+    private static CppGeneratorOptions BuildArmOptions(params string[] clangArgs) => new()
+    {
+        LibraryName = "Arm",
+        PublicIncludeRoots = [FixturePaths.GetArmFixtureIncludeDir()],
+        AdditionalCompilerArguments = clangArgs,
+    };
+
+    /// <summary>
+    ///     Validates that an additional <c>--target=arm-none-eabi</c> argument reaches clang, so a
+    ///     header calling an ARM builtin parses without errors and its function is returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader()
+    {
+        // Skip when clang, or its ARM target, is not available
+        if (!IsArmTargetAvailable())
+        {
+            Assert.Skip("clang with an ARM target is not available on this system.");
+        }
+
+        // Arrange
+        var header = Path.Join(FixturePaths.GetArmFixtureIncludeDir(), "fixtures", "Barrier.h");
+
+        // Act
+        var result = ClangAstParser.Parse([header], BuildArmOptions(ArmTargetArgument));
+
+        // Assert: no errors, and the free function is parsed
+        Assert.Empty(result.Errors);
+        var fixturesNs = result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+        Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "barrier");
+    }
+
+    /// <summary>
+    ///     Validates that an additional <c>--target=x86_64-unknown-linux-gnu</c> argument reaches
+    ///     clang, so the same header fails with clang's error about the ARM builtin — proving the
+    ///     target argument decides whether it parses, independent of clang's default target.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_X86TargetClangArgument_ReportsBuiltinError()
+    {
+        // Skip when clang, or its x86-64 target, is not available
+        if (!IsX86TargetAvailable())
+        {
+            Assert.Skip("clang with an x86-64 target is not available on this system.");
+        }
+
+        // Arrange
+        var header = Path.Join(FixturePaths.GetArmFixtureIncludeDir(), "fixtures", "Barrier.h");
+
+        // Act
+        var result = ClangAstParser.Parse([header], BuildArmOptions(X86TargetArgument));
+
+        // Assert: clang reports the undeclared ARM builtin
+        Assert.Contains(result.Errors, e => e.Contains("__builtin_arm_dsb", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that additional arguments come after the tool's own arguments, so an extra
+    ///     <c>-std=c++20</c> overrides the default C++17 standard and concepts parse.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_StandardClangArgument_OverridesCppStandard()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: the default CppStandard (c++17) rejects concepts; the extra argument selects C++20
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Fixtures20",
+            PublicIncludeRoots = [FixturePaths.GetCpp20FixtureIncludeDir()],
+            AdditionalCompilerArguments = ["-std=c++20"],
+        };
+        var header = Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), "ConceptFixtures.h");
+
+        // Act
+        var result = ClangAstParser.Parse([header], options);
+
+        // Assert
+        Assert.Equal("c++17", options.CppStandard);
+        Assert.Empty(result.Errors);
+        Assert.Contains(result.Namespaces.Single(ns => ns.QualifiedName == "fixtures").Concepts, c => c.Name == "Hashable");
+    }
+
     /// <summary>Parses an inline header containing emphasis comments and returns the free-function docs by name.</summary>
     /// <param name="headerText">The header source.</param>
     /// <returns>A map from free function name to its documentation comment.</returns>
@@ -331,6 +485,215 @@ public partial class ClangAstParserTests
         var sampleClass = fixturesNs.Classes.FirstOrDefault(c => c.Name == "SampleClass");
         Assert.NotNull(sampleClass);
         Assert.NotEmpty(sampleClass.Members);
+    }
+
+    /// <summary>Parses the C++20 concept fixture header with <c>-std=c++20</c>.</summary>
+    /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
+    private static CppNamespaceDecl ParseConceptFixture()
+    {
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Fixtures20",
+            PublicIncludeRoots = [FixturePaths.GetCpp20FixtureIncludeDir()],
+            CppStandard = "c++20",
+        };
+        var headers = new List<string> { Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), "ConceptFixtures.h") };
+        var result = ClangAstParser.Parse(headers, options);
+        Assert.Empty(result.Errors);
+        return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+    }
+
+    /// <summary>Validates that namespace-scope concepts are returned with their template parameters.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptFixture_ReturnsConceptsWithTemplateParameters()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseConceptFixture();
+
+        // Assert: every concept is returned, with its template parameter names in order
+        Assert.Equal(
+            new[] { "Hashable", "Small", "SmallerThan", "UndocumentedConcept" },
+            fixturesNs.Concepts.Select(c => c.Name).Order(StringComparer.Ordinal));
+        var smallerThan = fixturesNs.Concepts.Single(c => c.Name == "SmallerThan");
+        Assert.Equal(new[] { "T", "MaxBytes" }, smallerThan.TemplateParams.Select(p => p.Name));
+        Assert.NotNull(smallerThan.Location);
+        Assert.EndsWith("ConceptFixtures.h", smallerThan.Location.File, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that the template header of a concept is recorded as written, on one line.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseConceptFixture();
+
+        // Assert: the header keeps typename/class and non-type parameter spellings
+        Assert.Equal("template <typename T>", fixturesNs.Concepts.Single(c => c.Name == "Hashable").TemplateHeader);
+        Assert.Equal("template <class T, int MaxBytes>", fixturesNs.Concepts.Single(c => c.Name == "SmallerThan").TemplateHeader);
+    }
+
+    /// <summary>Validates that single-line and multi-line constraint expressions are recorded as written.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseConceptFixture();
+
+        // Assert: a multi-line requires-expression keeps its line breaks; a simple expression is exact
+        Assert.Equal(
+            "requires(T value) {\n    value.hash();\n} && (sizeof(T) > 0)",
+            fixturesNs.Concepts.Single(c => c.Name == "Hashable").ConstraintExpression);
+        Assert.Equal("sizeof(T) <= MaxBytes", fixturesNs.Concepts.Single(c => c.Name == "SmallerThan").ConstraintExpression);
+        Assert.Equal("true", fixturesNs.Concepts.Single(c => c.Name == "UndocumentedConcept").ConstraintExpression);
+    }
+
+    /// <summary>Validates that a constraint spelled through a function-like macro keeps the macro invocation as written.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseConceptFixture();
+
+        // Assert: the macro arguments are kept, not only the macro name
+        Assert.Equal("FIXTURES_IS_SMALL(T)", fixturesNs.Concepts.Single(c => c.Name == "Small").ConstraintExpression);
+    }
+
+    /// <summary>Validates that the Doxygen comment of a concept is attached, and an uncommented concept has none.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptFixture_AttachesDocComment()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseConceptFixture();
+
+        // Assert
+        Assert.Equal(
+            "Satisfied by types that provide a hash() member function.",
+            fixturesNs.Concepts.Single(c => c.Name == "Hashable").Doc?.Summary);
+        Assert.Null(fixturesNs.Concepts.Single(c => c.Name == "UndocumentedConcept").Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that a concept in a header with a UTF-8 byte-order mark and CRLF line endings, and
+    ///     with a <c>[[deprecated]]</c> attribute after its name, is recovered exactly and marked deprecated.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptWithBomCrlfAndAttribute_RecoversConstraintAndDeprecation()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: write a BOM + CRLF header whose concept carries an attribute before the = sign
+        var dir = Path.Join(Path.GetTempPath(), $"apimark-concept-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var header = Path.Join(dir, "legacy.h");
+            var text = "#pragma once\r\nnamespace legacy {\r\n/// @brief Old size limit.\r\ntemplate <class T>\r\n" +
+                       "concept Tiny [[deprecated(\"use Small\")]] =\r\n    sizeof(T) <= 4 &&\r\n    sizeof(T) > 0;\r\n}\r\n";
+            File.WriteAllText(header, text, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            var options = new CppGeneratorOptions { LibraryName = "Legacy", PublicIncludeRoots = [dir], CppStandard = "c++20" };
+
+            // Act
+            var result = ClangAstParser.Parse([header], options);
+
+            // Assert: offsets account for the BOM, CRLF becomes LF, the attribute is skipped
+            var concept = result.Namespaces.Single(ns => ns.QualifiedName == "legacy").Concepts.Single();
+            Assert.Equal("Tiny", concept.Name);
+            Assert.Equal("template <class T>", concept.TemplateHeader);
+            Assert.Equal("sizeof(T) <= 4 &&\n    sizeof(T) > 0", concept.ConstraintExpression);
+            Assert.True(concept.IsDeprecated);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that union members declared before any access specifier are public, like
+    ///     struct members, while a member after <c>private:</c> stays private.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_FixtureHeaders_UnionMembersDefaultToPublic()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        var options = BuildOptions();
+        var headers = new List<string> { Path.Join(FixturePaths.GetFixtureNamespaceDir(), "UnionFixtures.h") };
+
+        // Act
+        var result = ClangAstParser.Parse(headers, options);
+
+        // Assert: the union's leading fields and method are public; the field after private: is private
+        var fixturesNs = result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+        var union = fixturesNs.Classes.Single(c => c.Name == "NumericValue");
+        Assert.Equal(CppAccessibility.Public, union.Fields.Single(f => f.Name == "AsInt").Accessibility);
+        Assert.Equal(CppAccessibility.Public, union.Fields.Single(f => f.Name == "AsFloat").Accessibility);
+        Assert.Equal(CppAccessibility.Public, union.Members.Single(m => m.Name == "Reset").Accessibility);
+        Assert.Equal(CppAccessibility.Private, union.Fields.Single(f => f.Name == "Reserved").Accessibility);
+    }
+
+    /// <summary>Validates that the members of a union nested inside a struct default to public.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_FixtureHeaders_NestedUnionMembersDefaultToPublic()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        var options = BuildOptions();
+        var headers = new List<string> { Path.Join(FixturePaths.GetFixtureNamespaceDir(), "UnionFixtures.h") };
+
+        // Act
+        var result = ClangAstParser.Parse(headers, options);
+
+        // Assert: both fields of the nested union TaggedValue::Payload are public
+        var fixturesNs = result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+        var tagged = fixturesNs.Classes.Single(c => c.Name == "TaggedValue");
+        var payload = tagged.NestedClasses.Single(c => c.Name == "Payload");
+        Assert.Equal(CppAccessibility.Public, payload.Fields.Single(f => f.Name == "Integer").Accessibility);
+        Assert.Equal(CppAccessibility.Public, payload.Fields.Single(f => f.Name == "Real").Accessibility);
     }
 
     /// <summary>

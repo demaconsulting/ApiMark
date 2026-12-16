@@ -154,12 +154,11 @@ a build failure via `context.WriteError` when the configured severity is
 - Throws `ArgumentException` for invalid `Visibility` values; throws
   `NotSupportedException` for unrecognized or not-yet-implemented language
   identifiers.
-- For the `cpp` language, `CppGeneratorOptions` is populated with
-  `PublicIncludeRoots` (from `context.Includes`), `ApiHeaderPatterns` (from
-  `context.ApiHeaders`), and the other cpp-specific options (`LibraryName`,
-  `Description`, `Defines`, `CppStandard`, `Visibility`, `IncludeDeprecated`,
-  `ClangPath`). The `LibraryName` is resolved from `context.LibraryName` when
-  set; otherwise it falls back to the last segment of `context.Output`, or
+- For the `cpp` language, `CppGeneratorOptions` is populated with `PublicIncludeRoots` (from `context.Includes`),
+  `ApiHeaderPatterns` (from `context.ApiHeaders`), and the other cpp-specific options (`LibraryName`, `Description`,
+  `Defines`, `CppStandard`, `Visibility`, `IncludeDeprecated`, `ClangPath`, `ClangTimeoutMilliseconds`), and
+  `AdditionalCompilerArguments` is set from `context.ClangArgs` (the `--clang-arg` values, in order). The `LibraryName`
+  is resolved from `context.LibraryName` when set; otherwise it falls back to the last segment of `context.Output`, or
   `"Library"` if the output path is also absent.
 - For the `dotnet` language, `DotNetGeneratorOptions.ReferencePaths` is
   populated from `context.ReferencePaths` — the accumulated `--reference-paths`

@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -114,3 +114,49 @@ sections:
               A language tag enables correct syntax highlighting of non-C++ examples.
             tests:
               - ClangAstParser_Parse_CodeBlockLanguage_HonorsHintAndDefaults
+          - id: ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey
+            title: >-
+              ClangAstParser shall give members declared before any access specifier public
+              access in a struct or union and private access in a class.
+            justification: |
+              The C++ language makes the members of a struct or union public by default and only
+              the members of a class private by default. Recording the wrong access would hide
+              public union members from a public API reference and from documentation-coverage
+              checks, so readers could not see or rely on them.
+            tests:
+              - ClangAstParser_Parse_FixtureHeaders_UnionMembersDefaultToPublic
+              - ClangAstParser_Parse_FixtureHeaders_NestedUnionMembersDefaultToPublic
+          - id: ApiMarkCpp-ClangAstParser-ParseConcepts
+            title: >-
+              ClangAstParser shall return each namespace-scope concept declared in the selected
+              headers with its name, template parameters, template header and constraint expression
+              as written in the header (macro invocations kept as written), deprecation, source
+              location, and doc comment.
+            justification: |
+              Concepts are part of the public API of a C++20 library. Readers need the template
+              parameters and the constraint exactly as the author wrote it, including macros, to know
+              which types satisfy a concept; the doc comment and deprecation are needed so concepts
+              are documented and filtered like every other declaration.
+            children:
+              - Clang-AstDump-ExposesDeclarationSourceRanges
+            tests:
+              - ClangAstParser_Parse_ConceptFixture_ReturnsConceptsWithTemplateParameters
+              - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
+              - ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten
+              - ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint
+              - ClangAstParser_Parse_ConceptFixture_AttachesDocComment
+              - ClangAstParser_Parse_ConceptWithBomCrlfAndAttribute_RecoversConstraintAndDeprecation
+          - id: ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments
+            title: >-
+              ClangAstParser shall pass the configured additional compiler arguments to clang verbatim,
+              in their given order, after every argument it derives from the other options.
+            justification: |
+              Headers written for another target or toolchain only parse with clang arguments the
+              structured options do not cover, such as --target=arm-none-eabi. Passing them last lets
+              them override the derived arguments (clang honors the last -std=, for example).
+            children:
+              - Clang-AcceptsTargetSelection
+            tests:
+              - ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader
+              - ClangAstParser_Parse_X86TargetClangArgument_ReportsBuiltinError
+              - ClangAstParser_Parse_StandardClangArgument_OverridesCppStandard

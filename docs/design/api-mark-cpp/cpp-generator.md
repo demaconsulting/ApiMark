@@ -46,11 +46,15 @@ single-file or gradual-disclosure Markdown output.
   subprocess; defaults to `null`, meaning the `APIMARK_CLANG_TIMEOUT_MS` environment
   variable, then a built-in 120000ms default, applies.
 - `AdditionalCompilerArguments`: `IReadOnlyList<string>` — raw trailing clang
-  arguments used as an escape hatch for toolchain-specific switches.
+  arguments used as an escape hatch for toolchain-specific switches (for example
+  `--target=arm-none-eabi`). Passed to clang verbatim, in order, after every
+  argument derived from the other options, so they can override them (such as
+  `-std=`). Set from the tool's `--clang-arg` option and the MSBuild
+  `ApiMarkClangArgs` property.
 - `Visibility`: `ApiVisibility` — class-member visibility filter consumed later by
   `CppEmitter` during emission.
 - `IncludeDeprecated`: `bool` — parse-time declaration filter controlling whether
-  deprecated classes, free functions, enums, and type aliases are retained.
+  deprecated classes, free functions, enums, type aliases, and concepts are retained.
 - `EnforceDocsVisibility`: `ApiVisibility?` — optional documentation-coverage
   enforcement tier, independent of `Visibility` (which controls emission).
   Defaults to `null` (enforcement disabled). See the CppGenerator
@@ -75,7 +79,7 @@ parse-time deprecated filter, builds the known-type map, and returns a
 - *Preconditions*: `context` must not be null; when `ApiHeaderPatterns` is empty,
   each configured public include root must exist on disk.
 - *Postconditions*: the returned emitter contains all owned namespaces, classes,
-  free functions, enums, and type aliases from the selected headers; deprecated
+  free functions, enums, type aliases, and concepts from the selected headers; deprecated
   declarations are excluded during `CollectResultNamespace` when
   `IncludeDeprecated` is false; class-member visibility filtering is deferred to
   `CppEmitter` helper methods at emit time. The parsed namespace declarations are

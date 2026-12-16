@@ -21,8 +21,14 @@ Tests run with the standard xUnit.net test runner.
 - `CppField`, `CppFunction`, and `CppClass` expose their core behavioral flags correctly.
 - `CppField.Value` defaults to `null` when omitted and stores the supplied value when
   provided.
+- `CppConcept` stores its name, template parameters, template header, constraint expression,
+  and deprecated flag.
 
 ### Test Scenarios
+
+**CppConcept stores its declaration parts**: Verifies that constructing `CppConcept` stores the
+name, template parameters, template header, constraint expression, and deprecated flag. Tested by
+`CppConcept_Construction_SetsNameTemplateAndConstraint`.
 
 **CppDocComment note/example default to null**: Verifies that constructing `CppDocComment`
 without `Note` or `Example` leaves both properties `null`, matching the documented optional

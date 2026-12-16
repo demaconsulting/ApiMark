@@ -7,14 +7,16 @@ namespace ApiMark.Cpp;
 ///     The approved file names of every symbol of a documented C++ library.
 /// </summary>
 /// <remarks>
-///     Every namespace, class (including nested classes), enum, type alias, free-function page, class-member
-///     page and operators page is registered with a <see cref="SymbolNameRegistry"/> exactly once and
+///     Every namespace, class (including nested classes), enum, type alias, free-function page, concept page,
+///     class-member page and operators page is registered with a <see cref="SymbolNameRegistry"/> exactly once and
 ///     resolved up front, independent of the visibility filter, so a symbol has the same file name wherever
 ///     it is written or linked. The emitters and the link resolver only read names from this map; they never
 ///     sanitize a name themselves. Overloaded functions and constructors share one page named after the
-///     function. A class, enum, alias and function of the same name compete for the namespace folder in this
-///     order: class, enum, alias, function; the first keeps the plain name and the others receive a numeric
-///     suffix (<c>-2</c>, <c>-3</c>). The rules are documented in <c>docs/design/api-mark-core/file-naming-rules.md</c>.
+///     function. A class, enum, alias, function and concept of the same name compete for the namespace folder
+///     in this order: class, enum, alias, function, concept; the first keeps the plain name and the others
+///     receive a numeric suffix (<c>-2</c>, <c>-3</c>). Concepts are not types, so they are not added to the
+///     known-type map used for type links. The rules are documented in
+///     <c>docs/design/api-mark-core/file-naming-rules.md</c>.
 /// </remarks>
 internal sealed class CppNames
 {
@@ -74,6 +76,11 @@ internal sealed class CppNames
             {
                 RegisterOnce(registry, FunctionKey(key, name), key, name, SymbolKind.Type);
             }
+
+            foreach (var name in decls.Concepts.Select(concept => concept.Name))
+            {
+                RegisterOnce(registry, ConceptKey(key, name), key, name, SymbolKind.Type);
+            }
         }
 
         registry.Resolve();
@@ -108,6 +115,12 @@ internal sealed class CppNames
     /// <param name="name">The function name.</param>
     /// <returns>The key.</returns>
     internal static string FunctionKey(string namespaceKey, string name) => $"{namespaceKey}/T4:{name}";
+
+    /// <summary>Gets the registry key of the page of a C++20 concept.</summary>
+    /// <param name="namespaceKey">The registry key of the namespace.</param>
+    /// <param name="name">The concept name.</param>
+    /// <returns>The key.</returns>
+    internal static string ConceptKey(string namespaceKey, string name) => $"{namespaceKey}/T5:{name}";
 
     /// <summary>Gets the registry key of a class-member page (shared by all overloads of one name).</summary>
     /// <param name="classKey">The registry key of the class.</param>

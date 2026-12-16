@@ -27,6 +27,7 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-OmitTitlePromotesHeadings
               - ApiMarkCpp-CppEmitterSingleFile-CompactMembersAsAnchoredEntries
               - ApiMarkCpp-CppEmitterSingleFile-RejectCompactLevelBeforeOpening
+              - ApiMarkCpp-CppEmitterSingleFile-EmitsConceptSection
             tests: [CppEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter]
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
@@ -138,3 +139,11 @@ sections:
               is created and no open writer is left undisposed.
             tests:
               - CppEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter
+          - id: ApiMarkCpp-CppEmitterSingleFile-EmitsConceptSection
+            title: CppEmitterSingleFile shall emit a section for each documented namespace-level concept showing its declaration and summary.
+            justification: |
+              Single-file output must cover the same API surface as the gradual-disclosure layout;
+              without concept sections, C++20 concepts would be missing from the single-file reference.
+            tests:
+              - CppEmitterSingleFile_Emit_Concept_ContainsConceptSection
+              - CppEmitterSingleFile_Emit_CompactMembersConcept_StaysTypeHeadingWithDeclaration

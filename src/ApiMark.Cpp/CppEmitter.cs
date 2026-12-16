@@ -486,6 +486,22 @@ internal sealed class CppEmitter : IApiEmitter
     }
 
     /// <summary>
+    ///     Builds the declaration of a C++20 concept for display in a signature block: the
+    ///     template header on one line and the <c>concept</c> definition on the next.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by both output formats so a concept reads the same on its own page and in a
+    ///     single-file section. When the constraint expression could not be recovered from the
+    ///     header, <c>...</c> stands in for it so the declaration still shows the concept's shape.
+    /// </remarks>
+    /// <param name="concept">The concept to produce a declaration for.</param>
+    /// <returns>
+    ///     A string such as <c>template &lt;typename T&gt;\nconcept Small = sizeof(T) &lt;= 8;</c>.
+    /// </returns>
+    internal static string BuildConceptDeclaration(CppConcept concept) =>
+        $"{concept.TemplateHeader}\nconcept {concept.Name} = {concept.ConstraintExpression ?? "..."};";
+
+    /// <summary>
     ///     Simplifies a C++ type display name by replacing verbose internal STL names
     ///     with their idiomatic user-facing spellings.
     /// </summary>
@@ -672,6 +688,9 @@ internal sealed class CppEmitter : IApiEmitter
 
         /// <summary>Gets the list of owned free functions declared in this namespace.</summary>
         public List<CppFunction> FreeFunctions { get; } = [];
+
+        /// <summary>Gets the list of owned C++20 concepts declared in this namespace.</summary>
+        public List<CppConcept> Concepts { get; } = [];
     }
 }
 

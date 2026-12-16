@@ -411,3 +411,15 @@ sections:
               - ApiMarkTask_LogVersionMismatchWarning_LinkVersionOverride_LogsNothing
               - ApiMarkTask_LogVersionMismatchWarning_NoMismatch_LogsNothing
               - ApiMarkMsbuild_NuGetPackage_DotNetProject_VersionProperties_ExpandVersionTokenAndWarnOnMismatch
+          - id: ApiMarkMsbuild-ApiMarkTask-ForwardClangArgs
+            title: >-
+              ApiMarkTask shall forward each non-empty entry of the semicolon-separated ApiMarkClangArgs
+              property to the tool as a --clang-arg argument, in order, for C++ builds.
+            justification: |
+              C++ projects for embedded or cross-compiled targets need the same extra clang arguments
+              in the build as on the command line, so the target-specific headers parse during every
+              build. Keeping the order lets later entries override earlier ones, as they would on the
+              clang command line.
+            tests:
+              - ApiMarkTask_Cpp_ClangArgs_ForwardedAsRepeatableFlagsInOrder
+              - ApiMarkTask_Cpp_ClangArgsNotSet_OmitsClangArgFlag

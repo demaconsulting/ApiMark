@@ -85,6 +85,14 @@ interactive prompt (e.g. a first-run Xcode license prompt blocked on stdin) or a
 runner; check the diagnostic error message, which includes the OS, PID, elapsed time, and any
 partial stdout/stderr clang had already produced.
 
+### My headers target an embedded processor and clang reports undeclared builtins
+
+Headers written for another target, such as an ARM microcontroller, use builtins (for example
+`__builtin_arm_dsb`) that clang only knows when it parses for that target. Pass the target with
+`--clang-arg --target=arm-none-eabi` on the command line, or set
+`<ApiMarkClangArgs>--target=arm-none-eabi</ApiMarkClangArgs>` in MSBuild. Headers that include
+standard headers may also need the target's `--sysroot` or `-isystem` paths, passed the same way.
+
 ### No headers are being documented
 
 When `--api-headers` is not specified, ApiMark documents all headers with

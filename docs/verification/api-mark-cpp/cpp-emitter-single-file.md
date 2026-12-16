@@ -15,13 +15,16 @@ Tests run with the standard xUnit.net test runner.
 
 - `CppEmitterSingleFile.Emit` creates exactly one writer keyed as `("", "api")`.
 - The api file contains the library-name heading and namespace headings.
-- The api file emits class, free-function, enum, and namespace-level type-alias sections when present.
+- The api file emits class, free-function, enum, namespace-level type-alias, and concept sections when present.
 - Class-scoped type aliases appear as H{depth+3} sub-entries within their owning class section.
 - Member headings respect non-default heading-depth offsets.
 - A field signature line appends `= <value>` when `CppField.Value` is populated, and omits
   it otherwise.
 
 ### Test Scenarios
+
+**Emit concept section**: Verifies that a namespace-level concept is rendered as an H3 section with its
+declaration and summary. Tested by `CppEmitterSingleFile_Emit_Concept_ContainsConceptSection`.
 
 **Emit class section**: Verifies that class data is rendered into a dedicated class section.
 Tested by `CppEmitterSingleFile_Emit_ClassData_ContainsClassSection`.
@@ -93,6 +96,11 @@ the entries `<a id="setconst-char-"></a>**set(const char \*)**` and
 `<a id="operatorint"></a>**operator\*(int)**`: each asterisk is escaped so the bold text is not
 broken, and the ids are those of the default member headings. Tested by
 `CppEmitterSingleFile_Emit_CompactMembersPointerAndOperator_EscapesEntryText`.
+
+**Concepts stay headings with compact members**: Verifies that with `EmitConfig.CompactMembers`
+a namespace-level concept is still an H3 heading followed by its declaration and summary, and no
+anchored entry is written, because a concept is a type-level section. Tested by
+`CppEmitterSingleFile_Emit_CompactMembersConcept_StaysTypeHeadingWithDeclaration`.
 
 **Default output has no anchors**: Verifies that without compact members the member is an H4
 heading and no paragraph contains an explicit anchor. Tested by

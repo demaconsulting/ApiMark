@@ -28,6 +28,7 @@ internal sealed class CppEmitterGradualDisclosure
         ["Free function", "`{Namespace}/{FunctionName}.md`"],
         ["Enum", "`{Namespace}/{EnumName}.md`"],
         ["Type alias", "`{Namespace}/{AliasName}.md`"],
+        ["Concept", "`{Namespace}/{ConceptName}.md`"],
         ["Operators (class)", "`{Namespace}/{TypeName}/operators.md`"],
         ["Operators (namespace)", "`{Namespace}/operators.md`"],
     ];
@@ -140,6 +141,12 @@ internal sealed class CppEmitterGradualDisclosure
             {
                 WriteTypeAliasPage(factory, nsRegistryKey, nsDecls.DisplayName, alias, _cppResolver);
             }
+
+            // Write one concept page per owned C++20 concept declared in this namespace
+            foreach (var concept in nsDecls.Concepts)
+            {
+                WriteConceptPage(factory, nsRegistryKey, nsDecls.DisplayName, concept);
+            }
         }
     }
 
@@ -183,7 +190,7 @@ internal sealed class CppEmitterGradualDisclosure
         var rows = namespaces.Select(kv =>
         {
             var nsDecls = kv.Value;
-            var declarationCount = nsDecls.Classes.Count + nsDecls.Enums.Count + nsDecls.FreeFunctions.Count + nsDecls.TypeAliases.Count;
+            var declarationCount = nsDecls.Classes.Count + nsDecls.Enums.Count + nsDecls.FreeFunctions.Count + nsDecls.TypeAliases.Count + nsDecls.Concepts.Count;
             var description = CppEmitter.GetNamespaceDescription(nsDecls);
             return new[] { $"[{nsDecls.DisplayName}]({_names.Link(string.Empty, CppNames.NamespaceKey(kv.Key))})", declarationCount.ToString(), description };
         });
@@ -1075,8 +1082,71 @@ internal sealed class CppEmitterGradualDisclosure
     }
 
     /// <summary>
+    ///     Writes a documentation page for a C++20 <c>concept</c> declaration.
+    /// </summary>
+    /// <remarks>
+    ///     Mirrors <see cref="WriteTypeAliasPage"/>: the signature block gives the qualified name,
+    ///     the <c>#include</c> line, and the full declaration (template header and constraint) so a
+    ///     reader can see which template arguments satisfy the concept without opening the header.
+    /// </remarks>
+    /// <param name="factory">Factory for creating the output writer.</param>
+    /// <param name="parentKey">The registry key of the namespace that declares the concept.</param>
+    /// <param name="nsDisplayName">The qualified namespace name; empty for the global namespace.</param>
+    /// <param name="concept">The concept to document.</param>
+    private void WriteConceptPage(
+        IMarkdownWriterFactory factory,
+        string parentKey,
+        string nsDisplayName,
+        CppConcept concept)
+    {
+        var conceptKey = CppNames.ConceptKey(parentKey, concept.Name);
+        using var writer = factory.CreateMarkdown(_names.Directory(conceptKey), _names.Name(conceptKey));
+        writer.WriteHeading(1, concept.Name);
+
+        // Emit the fully-qualified name comment, optional #include, and the concept declaration
+        var qualifiedName = string.IsNullOrEmpty(nsDisplayName)
+            ? concept.Name
+            : $"{nsDisplayName}::{concept.Name}";
+        var declaration = CppEmitter.BuildConceptDeclaration(concept);
+        if (concept.Location != null)
+        {
+            var includePath = _emitter.GetIncludePath(concept.Location.File);
+            writer.WriteSignature("cpp", $"// {qualifiedName}\n#include \"{includePath}\"\n{declaration}");
+        }
+        else
+        {
+            writer.WriteSignature("cpp", $"// {qualifiedName}\n{declaration}");
+        }
+
+        // Emit summary from doc comment or placeholder
+        var summary = CppEmitter.GetSummary(concept.Doc);
+        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+
+        // Emit extended details when the doc comment contains a @details or @remarks block
+        var details = CppEmitter.GetDetails(concept.Doc);
+        if (!string.IsNullOrEmpty(details))
+        {
+            writer.WriteParagraph(details);
+        }
+
+        // Emit @note as a blockquote when present
+        var note = CppEmitter.GetNote(concept.Doc);
+        if (!string.IsNullOrEmpty(note))
+        {
+            writer.WriteParagraph($"> **Note:** {note}");
+        }
+
+        // Emit @code example block when present
+        var example = CppEmitter.GetExample(concept.Doc);
+        if (!string.IsNullOrEmpty(example))
+        {
+            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(concept.Doc), example);
+        }
+    }
+
+    /// <summary>
     ///     Writes the summary page for a single namespace, listing its owned types,
-    ///     enums, and free functions.
+    ///     enums, type aliases, concepts, and free functions.
     /// </summary>
     private void WriteNamespacePage(
         IMarkdownWriterFactory factory,
@@ -1138,6 +1208,21 @@ internal sealed class CppEmitterGradualDisclosure
                     return new[] { $"[{alias.Name}]({_names.Link(nsDir, CppNames.AliasKey(nsRegistryKey, alias.Name))})", underlying, summary };
                 });
             writer.WriteTable(aliasHeaders, aliasRows);
+        }
+
+        // Concept table — one row per owned C++20 concept, sorted alphabetically
+        if (nsDecls.Concepts.Count > 0)
+        {
+            writer.WriteHeading(2, "Concepts");
+            var conceptHeaders = new[] { "Concept", CppEmitter.DescriptionColumnHeader };
+            var conceptRows = nsDecls.Concepts
+                .OrderBy(c => c.Name, StringComparer.Ordinal)
+                .Select(concept =>
+                {
+                    var summary = CppEmitter.GetSummary(concept.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
+                    return new[] { $"[{concept.Name}]({_names.Link(nsDir, CppNames.ConceptKey(nsRegistryKey, concept.Name))})", summary };
+                });
+            writer.WriteTable(conceptHeaders, conceptRows);
         }
 
         // Partition free functions into regular functions and operator overloads; operator names

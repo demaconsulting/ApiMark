@@ -6,7 +6,7 @@
 ### Purpose
 
 `DocumentationCoverageChecker` scans the namespace declarations parsed by
-`CppGenerator` for classes, functions, fields, enums, and type aliases that
+`CppGenerator` for classes, functions, fields, enums, type aliases, and concepts that
 lack a Doxygen `@brief`/summary, at a caller-supplied visibility tier that is
 independent of the tier used for Markdown emission. It powers the opt-in
 `--enforce-docs` CLI flag and `ApiMarkEnforceDocs` MSBuild property for the
@@ -19,7 +19,7 @@ Reuses the shared `ApiMark.Core.DocumentationCoverageResult` and
 `ApiMark.Core.UndocumentedApiItem` types (see the IDocumentationCoverageCapable
 design document under the ApiMarkCore subsystem).
 `Kind` values produced by this checker: `Class`, `Function`, `Field`, `Enum`,
-`EnumValue`, `TypeAlias`.
+`EnumValue`, `TypeAlias`, `Concept`.
 
 **"Documented" bar (v1)**: A declaration is considered documented when its
 `CppDocComment.Summary` is a non-null, non-whitespace string. Checking for
@@ -44,7 +44,7 @@ nested class's own members.
 ### Key Methods
 
 **Check** (internal static): Scans `namespaceDecls` for classes, functions,
-fields, enums, enum values, and type aliases at or above `visibility` that
+fields, enums, enum values, type aliases, and concepts at or above `visibility` that
 lack a non-empty Doxygen summary.
 
 - *Parameters*: `SortedDictionary<string, CppEmitter.NamespaceDeclarations> namespaceDecls`
@@ -60,7 +60,8 @@ lack a non-empty Doxygen summary.
   checked. Does not mutate `namespaceDecls`.
 - *Algorithm*: for each namespace, walks its `Classes` (recursing into
   `NestedClasses` unconditionally), `FreeFunctions` (always public, still
-  deprecated-filtered), `Enums` (and each `CppEnumValue`), and `TypeAliases`,
+  deprecated-filtered), `Enums` (and each `CppEnumValue`), `TypeAliases`, and `Concepts`
+  (namespace-scope, so checked at every tier, still deprecated-filtered),
   applying the deprecated filter at every recursion level within the checker
   itself (a stricter behavior than `CppGenerator`'s own emission-path
   recursion depth, which does not re-apply the filter to nested classes).
@@ -70,8 +71,9 @@ delegates to `CheckClassMembers` and `CheckClassFields` (visible members and fie
 tier-filtered via `IsVisibleMember`), then checks its type aliases and —
 unconditionally, since already pre-filtered to public — its nested classes.
 
-**CheckFunction / CheckEnum / CheckTypeAlias** (private): Check a single free
-function, enum (and its values), or type alias for a missing summary.
+**CheckFunction / CheckEnum / CheckTypeAlias / CheckConcept** (private): Check a
+single free function, enum (and its values), type alias, or concept for a missing
+summary.
 
 **FormatParameterSignature** (private): Formats a parenthesized,
 comma-separated parameter-type signature (e.g. `(int, const std::string&)`)
@@ -94,7 +96,7 @@ undocumented.
 ### Dependencies
 
 - **CppAstModel** — `CppClass`, `CppFunction`, `CppField`, `CppEnum`,
-  `CppEnumValue`, `CppTypeAlias`, `CppAccessibility`, `CppDocComment`.
+  `CppEnumValue`, `CppTypeAlias`, `CppConcept`, `CppAccessibility`, `CppDocComment`.
 - **CppEmitter.NamespaceDeclarations** — the namespace-grouped declaration
   container produced by `CppGenerator.Parse`.
 - **ApiMark.Core** — `DocumentationCoverageResult`, `UndocumentedApiItem`.

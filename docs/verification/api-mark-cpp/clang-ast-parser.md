@@ -10,6 +10,10 @@ clang invocation, AST parsing, and representative namespace/type/member extracti
 
 Tests require fixture headers in `test/ApiMark.Cpp.Fixtures/include/` and a system clang
 installation accessible on PATH. When clang is not available, integration tests are skipped.
+Concept tests parse the separate `test/ApiMark.Cpp.Fixtures/include-cpp20/` root with `c++20`,
+because the shared root is parsed with the default C++17 standard, where `concept` is an error.
+Additional-argument tests parse the separate `test/ApiMark.Cpp.Fixtures/include-arm/` root, whose
+header calls an ARM builtin; they skip when `clang --print-targets` lists no `arm` target.
 
 ### Acceptance Criteria
 
@@ -37,6 +41,16 @@ installation accessible on PATH. When clang is not available, integration tests 
 - An invalid (non-numeric or non-positive) `APIMARK_CLANG_TIMEOUT_MS` value causes `Parse` to
   throw a clear `InvalidOperationException` naming the environment variable, rather than
   silently falling back to the default or throwing an unhelpful `FormatException`.
+- Members declared before any access specifier are public in a `struct` or `union` (including a
+  union nested in a struct) and private in a `class`; a member after `private:` stays private.
+- Every namespace-scope concept in the selected headers is returned with its template parameter names,
+  its template header and constraint expression as written (multi-line text keeps its line breaks, a
+  function-like macro invocation keeps its arguments, a UTF-8 byte-order mark and CRLF line endings do not
+  shift or alter the text, and `[[...]]` attributes before `=` are skipped), deprecation, location, and
+  doc comment.
+- Additional compiler arguments reach clang after the tool's own arguments: `--target=arm-none-eabi`
+  makes a header that calls an ARM builtin parse without errors (and the same header reports the
+  builtin error without it), and `-std=c++20` overrides the default C++17 standard.
 
 ### Test Scenarios
 
@@ -150,6 +164,53 @@ non-positive) `APIMARK_CLANG_TIMEOUT_MS` value produces a clear `InvalidOperatio
 naming the environment variable, instead of silently falling back to the default or throwing
 an unhelpful `FormatException`. Tested by
 `ClangAstParser_Parse_ClangTimeoutEnvVar_InvalidValue_ThrowsInvalidOperationException`.
+
+**Union members default to public**: Verifies that the fields and method of a namespace-level
+union declared before any access specifier are recorded as public, while a field after
+`private:` is recorded as private. Regression test for union members being recorded as private
+because only the `struct` class key defaulted to public. Tested by
+`ClangAstParser_Parse_FixtureHeaders_UnionMembersDefaultToPublic`.
+
+**Nested union members default to public**: Verifies that the fields of a union nested inside a
+struct are recorded as public. Tested by
+`ClangAstParser_Parse_FixtureHeaders_NestedUnionMembersDefaultToPublic`.
+
+**Concepts are returned with their template parameters**: Verifies that every concept in the C++20 fixture
+is returned with its template parameter names in declaration order and its source location. Tested by
+`ClangAstParser_Parse_ConceptFixture_ReturnsConceptsWithTemplateParameters`.
+
+**Concept template header recorded as written**: Verifies that the template header keeps the
+`typename`/`class` spelling and non-type parameters on one line. Tested by
+`ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten`.
+
+**Concept constraint recorded as written**: Verifies that a multi-line `requires` expression keeps its
+line breaks and simple constraints are exact. Tested by
+`ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten`.
+
+**Macro invocation kept in a constraint**: Verifies that a constraint spelled through a function-like macro
+is recorded as `FIXTURES_IS_SMALL(T)`, not only the macro name clang reports. Tested by
+`ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint`.
+
+**Concept doc comment attached**: Verifies that a documented concept carries its `@brief` summary and an
+uncommented concept has none. Tested by `ClangAstParser_Parse_ConceptFixture_AttachesDocComment`.
+
+**Byte-order mark, CRLF, and attribute handled**: Verifies, with a temporary header saved with a UTF-8
+byte-order mark and CRLF line endings, that a concept with `[[deprecated(...)]]` between its name and
+`=` is recovered exactly (CRLF becomes LF) and marked deprecated. Tested by
+`ClangAstParser_Parse_ConceptWithBomCrlfAndAttribute_RecoversConstraintAndDeprecation`.
+
+**Target argument decides whether a target-specific header parses**: Verifies that with
+`AdditionalCompilerArguments = ["--target=arm-none-eabi"]` the ARM fixture header parses with no
+errors and its `fixtures::barrier` function is returned, while with
+`AdditionalCompilerArguments = ["--target=x86_64-unknown-linux-gnu"]` clang reports
+`__builtin_arm_dsb` as undeclared. Both targets are passed explicitly so the result does not depend
+on clang's default target; each test skips when clang lacks its target. Tested by
+`ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader` and
+`ClangAstParser_Parse_X86TargetClangArgument_ReportsBuiltinError`.
+
+**Standard argument overrides the C++ standard**: Verifies that `-std=c++20` passed as an
+additional argument comes after the default `-std=c++17`, so the concept fixture parses without
+errors. Tested by `ClangAstParser_Parse_StandardClangArgument_OverridesCppStandard`.
 
 **Known integration-only gap**: Non-zero exit and malformed JSON paths are not isolated by the
 current implementation without adding a process seam, so those behaviors remain covered only by

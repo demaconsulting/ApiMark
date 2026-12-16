@@ -55,6 +55,7 @@ apimark cpp [options]
 | `--cpp-standard <std>` | C++ language standard passed to Clang (default: `c++17`) |
 | `--clang-path <path>` | Path to clang executable (default: auto-discovered, see *Prerequisites*) |
 | `--clang-timeout-ms <ms>` | Timeout in milliseconds for the clang subprocess (default: `120000`; see below) |
+| `--clang-arg <arg>` | Argument passed to clang verbatim, such as `--target=arm-none-eabi` (repeatable; see below) |
 | `--visibility <value>` | Visibility filter: `Public`, `PublicAndProtected`, `All` (default: `Public`) |
 | `--include-obsolete` | Include deprecated members in generated output |
 | `--enforce-docs <value>` | Enable documentation-coverage enforcement (default: disabled; see below) |
@@ -64,9 +65,41 @@ Option details:
 
 - `--clang-timeout-ms <ms>`: if the timeout is exceeded, the clang process (and its tree) is killed and a diagnostic
   error is raised.
+- `--clang-arg <arg>`: passes one argument to clang; repeat it for more (see *Passing Arguments to Clang*).
 - `--enforce-docs <value>`: enables documentation-coverage enforcement at the given visibility tier: `Public`,
   `PublicAndProtected`, or `All`.
 - `--enforce-docs-severity <value>`: `Warning` (report only) or `Error` (fail the build).
+
+## Passing Arguments to Clang
+
+Headers written for another target, such as an embedded ARM processor, may use builtins or macros that clang only
+knows for that target. For example, a header that calls `__builtin_arm_dsb(15)` fails on a desktop host with
+`use of undeclared identifier '__builtin_arm_dsb'`. Pass the target with `--clang-arg`:
+
+```text
+apimark cpp --includes include/ --output docs/api --clang-arg --target=arm-none-eabi
+```
+
+Each `--clang-arg` value is passed to clang verbatim, in the order given, after ApiMark's own arguments (the AST-dump
+flags, `-std=`, `-I`, `-isystem`, and `-D`). Because clang uses the last occurrence of most flags, a value such as
+`-std=c++20` overrides `--cpp-standard`. Give the option and its value as two separate arguments:
+
+- A value may start with `-` (`--clang-arg -Wall`), unless it is exactly one of ApiMark's own options, such as
+  `-v` or `--help`; ApiMark then reports that `--clang-arg` requires a clang argument. Use clang's long spelling
+  instead (for example `--verbose` for `-v`).
+- A value that starts with `@` is read as an ApiMark response file; write `@@args.rsp` to pass clang its own
+  `@args.rsp`.
+- Headers for another target that include standard headers may also need that target's `--sysroot` or `-isystem`
+  paths.
+
+In MSBuild, set `ApiMarkClangArgs` to a `;`-separated list; each entry becomes one `--clang-arg`. An entry cannot
+contain `;`, and leading and trailing spaces are removed.
+
+```xml
+<PropertyGroup>
+  <ApiMarkClangArgs>--target=arm-none-eabi;-Wall</ApiMarkClangArgs>
+</PropertyGroup>
+```
 
 ## File Discovery
 
@@ -126,10 +159,13 @@ ApiMark parses header files using Clang and produces documentation for the follo
 constructs.
 
 - **Namespaces** — all public namespaces containing at least one documented declaration
-- **Classes and structs** — with base classes, template parameters, and `final` specifier
+- **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier;
+  union members follow the same visibility rules as struct members (public by default)
 - **Functions** — free functions and member functions; variadic, deleted, and
   const-qualified signatures are all represented
 - **Type aliases** — `using` declarations
+- **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint
+  expression (as written in the header), and doc comment; parse with `--cpp-standard c++20`
 - **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations
 
 Constructs are filtered by the `--api-headers` patterns — only declarations from
@@ -230,9 +266,10 @@ A hierarchy of Markdown files designed for incremental context loading.
 | File | Description |
 | --- | --- |
 | `api.md` | Root index — lists all namespaces with type counts and one-line summaries |
-| `{namespace}.md` | Namespace summary — lists all types, enums, aliases, and functions with one-line summaries |
+| `{namespace}.md` | Namespace summary — lists types, enums, aliases, concepts, and functions with summaries |
 | `{namespace}/{type}.md` | Type page — members grouped by kind with signatures and doc comment details |
 | `{namespace}/{alias}.md` | Type alias page — `using` declaration, underlying type, and doc comment |
+| `{namespace}/{concept}.md` | Concept page — template header, constraint expression, and doc comment |
 | `{namespace}/{type}/{member}.md` | Member detail page — full signature, parameters, return value, remarks, example |
 | `{namespace}/{type}/{nested-type}.md` | Nested type page — same structure as a top-level type page |
 | `{namespace}/{type}/{alias}.md` | Class-scoped type alias page — alias declared inside a class body |
@@ -284,7 +321,7 @@ whatever comments exist today. This is opt-in and disabled by default.
 
 Pass `--enforce-docs <tier>` to enable the check, where `<tier>` is one of:
 
-- `Public` — flags public classes, functions, fields, enums, and type aliases missing a summary.
+- `Public` — flags public classes, functions, fields, enums, type aliases, and concepts missing a summary.
 - `PublicAndProtected` — additionally flags protected class members.
 - `All` — flags every declaration regardless of access specifier.
 
@@ -341,6 +378,7 @@ include structures, generated headers, or complex NuGet arrangements, use the
 | `ApiMarkCppStandard` | `c++17` | C++ language standard passed to Clang |
 | `ApiMarkClangPath` | *(auto-discovered)* | Path to clang executable; overrides PATH / xcrun / vswhere discovery |
 | `ApiMarkClangTimeoutMs` | `120000` | Timeout in milliseconds for the clang subprocess |
+| `ApiMarkClangArgs` | *(unset)* | Semicolon-separated arguments passed to clang verbatim (see below) |
 | `ApiMarkVisibility` | `Public` | Visibility filter: `Public`, `PublicAndProtected`, `All` |
 | `ApiMarkIncludeObsolete` | `false` | Include deprecated members in generated output |
 | `ApiMarkEnforceDocs` | (unset) | Enforcement visibility tier for documentation-coverage checking (see below) |
@@ -355,6 +393,8 @@ Property details:
 - `ApiMarkApiHeaders`: semicolon-separated, order-preserved list of glob and exclusion pattern strings. Entries with `!`
   are exclusion patterns; gitignore-style last-match-wins semantics apply. When unset, all headers with recognized C++
   extensions under `ApiMarkIncludePaths` are documented.
+- `ApiMarkClangArgs`: each trimmed, non-empty entry is forwarded as one `--clang-arg`, in order (for example
+  `--target=arm-none-eabi;-Wall`); see *Passing Arguments to Clang*.
 - `ApiMarkEnforceDocs`: `Public`, `PublicAndProtected`, or `All`; omitted disables enforcement.
 - `ApiMarkEnforceDocsSeverity`: `Warning` (report only) or `Error` (fail the build); only takes effect when
   `ApiMarkEnforceDocs` is also set.

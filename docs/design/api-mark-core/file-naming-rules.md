@@ -115,8 +115,8 @@ it into the displaced folder.
 #### NR-17 C++
 
 Namespaces use the qualified key (`a::b`) as one escaped segment; templates use `Foo{int}`; a class,
-enum, alias, and function with one name are separated in that kind order; overloaded free functions share one
-page. Reserved pages `api` and `operators` apply. The global namespace is `global`.
+enum, alias, function, and concept with one name are separated in that kind order; overloaded free functions
+share one page. Reserved pages `api` and `operators` apply. The global namespace is `global`.
 
 #### NR-18 VHDL
 

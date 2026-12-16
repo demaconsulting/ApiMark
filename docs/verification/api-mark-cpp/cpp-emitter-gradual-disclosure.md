@@ -17,6 +17,10 @@ Tests run with the standard xUnit.net test runner.
 - The emitter creates detail pages for visible members and free functions.
 - The emitter creates enum pages, type-alias pages (namespace-level and class-scoped),
   nested-type pages, class-level operator pages, and namespace-level operator pages.
+- The emitter creates a concept page with the concept's declaration and summary, and the namespace
+  summary page lists the concept in a Concepts table linking to that page.
+- When a concept's constraint text could not be recovered, its declaration shows the template header it
+  was given (synthesized from the parameter names) and `...` for the constraint.
 - Members whose names differ only in case get distinct pages (`-2` suffix).
 - Empty namespace collections still produce an `api.md` fallback page.
 - The api index page heading contains the configured library name.
@@ -25,6 +29,18 @@ Tests run with the standard xUnit.net test runner.
 - **Test Scenarios additions (see below)**: legal-name emission is verified without clang.
 
 ### Test Scenarios
+
+**Concept page and namespace listing**: Verifies, with a synthetic model and no clang, that a
+namespace-level concept gets a page whose signature block holds the qualified name, the template
+header, and `concept Name = constraint;` with its summary, and that the namespace page lists it in
+a Concepts table. Tested by `CppEmitterGradualDisclosure_Emit_Concept_CreatesConceptPage` and
+`CppEmitterGradualDisclosure_Emit_Concept_NamespacePageListsConcept`.
+
+**Concept without recoverable source text**: Verifies, with a synthetic model and no clang, that a
+concept with the synthesized header `template <typename From, typename To>` and no constraint
+expression gets a page whose signature block holds `concept Convertible = ...;` after that header,
+together with its summary. Tested by
+`CppEmitterGradualDisclosure_Emit_ConceptWithoutSourceText_ShowsPlaceholderConstraint`.
 
 **Legal file names**: Verifies, with synthetic models and no clang, that a class named
 `Foo<int>`, a class `Aux`, an enum `CON`, aliases named `a:b`, and a namespace key `aux`

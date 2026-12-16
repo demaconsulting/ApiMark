@@ -68,7 +68,8 @@ a wrong `help` argument; --silent hides some of them (more in
 - clang did not finish in time: Raise --clang-timeout-ms (more in
   [[cpp]]).
 - `clang reported errors in public headers`: Add the missing --includes or
-  --defines, or fix the header.
+  --defines, pass target flags with --clang-arg (such as
+  `--target=arm-none-eabi` for ARM builtins), or fix the header.
 - `--depth must be 1-3 for single-file output` (or a larger range): Lower
   --depth. --no-title and --compact-members each allow one more level
   (more in [[output]]).
@@ -96,5 +97,5 @@ argument is read as a language.
 For .NET, check that the XML file belongs to the same build as the
 assembly. A reference without types means that --visibility or --exclude
 left nothing to document. For C++, some kinds of declarations, such as
-concepts and `typedef` declarations, are never documented (list in
+`typedef` declarations and alias templates, are never documented (list in
 [[cpp]]).

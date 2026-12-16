@@ -269,6 +269,107 @@ public partial class CppEmitterGradualDisclosureTests
     }
 
     /// <summary>
+    ///     Emits a namespace that holds one documented concept and returns the in-memory output.
+    /// </summary>
+    /// <returns>The factory holding the generated pages.</returns>
+    private static InMemoryMarkdownWriterFactory EmitConceptData()
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Concepts.Add(new CppConcept(
+            "Small",
+            [new CppTemplateParam("T")],
+            "template <typename T>",
+            "sizeof(T) <= 8",
+            false,
+            null,
+            new CppDocComment("Satisfied by small types.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+        return factory;
+    }
+
+    /// <summary>Validates that a namespace-level concept receives its own page with its declaration and summary.</summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_Concept_CreatesConceptPage()
+    {
+        // Arrange / Act
+        var factory = EmitConceptData();
+
+        // Assert: the concept page holds the heading, the full declaration, and the summary
+        var writer = factory.GetWriter("testlib", "Small");
+        Assert.Equal("Small", writer.Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("// testlib::Small\ntemplate <typename T>\nconcept Small = sizeof(T) <= 8;", StringComparison.Ordinal));
+        Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "Satisfied by small types.");
+    }
+
+    /// <summary>Validates that the namespace page lists a concept in a Concepts table linking to its page.</summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_Concept_NamespacePageListsConcept()
+    {
+        // Arrange / Act
+        var factory = EmitConceptData();
+
+        // Assert: a Concepts table row links to the concept page and shows its summary
+        var writer = factory.GetWriter("", "testlib");
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Concepts");
+        var rows = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        Assert.Contains(rows, row => row[0] == "[Small](testlib/Small.md)" && row[1] == "Satisfied by small types.");
+    }
+
+    /// <summary>
+    ///     Validates that a concept whose source text could not be recovered still gets a page whose
+    ///     declaration shows the synthesized template header and <c>...</c> for the constraint.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_ConceptWithoutSourceText_ShowsPlaceholderConstraint()
+    {
+        // Arrange: a concept as the parser models it when the header text is unreadable — a template
+        // header synthesized from the parameter names and no constraint expression
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Concepts.Add(new CppConcept(
+            "Convertible",
+            [new CppTemplateParam("From"), new CppTemplateParam("To")],
+            "template <typename From, typename To>",
+            null,
+            false,
+            null,
+            new CppDocComment("Satisfied when From converts to To.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the concept page shows the synthesized header and the placeholder constraint
+        var writer = factory.GetWriter("testlib", "Convertible");
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains(
+                "// testlib::Convertible\ntemplate <typename From, typename To>\nconcept Convertible = ...;",
+                StringComparison.Ordinal));
+        Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "Satisfied when From converts to To.");
+    }
+
+    /// <summary>
     ///     Validates that a field with a non-null <see cref="CppField.Value"/> (a simple-literal
     ///     constexpr initializer) renders <c>= value</c> in its signature block.
     /// </summary>

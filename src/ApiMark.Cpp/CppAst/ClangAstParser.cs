@@ -22,6 +22,8 @@ namespace ApiMark.Cpp.CppAst;
 ///     each <see cref="Parse"/> call constructs a fresh internal parser instance.
 ///     A declaration is included only when its source file is both listed in the selected
 ///     headers set and under a <see cref="CppGeneratorOptions.PublicIncludeRoots"/> entry.
+///     The parser reads header files itself only to recover the text of C++20 concepts, whose
+///     template header and constraint expression clang does not spell out in the JSON AST.
 /// </remarks>
 internal sealed partial class ClangAstParser
 {
@@ -116,6 +118,14 @@ internal sealed partial class ClangAstParser
     /// </summary>
     private readonly Dictionary<string, NamespaceBuilder> _nsBuilders =
         new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     Caches the raw bytes of each header file read while recovering concept source text,
+    ///     keyed by the file path exactly as clang reports it. A <see langword="null"/> value
+    ///     records a file that could not be read, so the read is not retried for every concept in
+    ///     that file.
+    /// </summary>
+    private readonly Dictionary<string, byte[]?> _sourceCache = new(StringComparer.Ordinal);
 
     /// <summary>Private constructor — callers use the static <see cref="Parse"/> entry point.</summary>
     /// <param name="options">Generator options. Must not be null.</param>
@@ -695,7 +705,9 @@ internal sealed partial class ClangAstParser
             args.Add(define);
         }
 
-        // Escape-hatch arguments appended last so they can override structured options
+        // Additional compiler arguments (--clang-arg / ApiMarkClangArgs) are appended verbatim, in
+        // order, after every structured option so they can override them (clang honors the last
+        // -std=, for example) or add flags such as --target=
         foreach (var arg in options.AdditionalCompilerArguments)
         {
             args.Add(arg);
@@ -1139,6 +1151,10 @@ internal sealed partial class ClangAstParser
                 case "FunctionTemplateDecl":
                     ParseFreeFunction(node, nsQualName);
                     break;
+
+                case "ConceptDecl":
+                    ParseConcept(node, nsQualName);
+                    break;
             }
         }
     }
@@ -1289,9 +1305,11 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        // Determine the default access level: struct → public, class → private
+        // Determine the default access level: struct and union → public, class → private
+        // (C++ [class.access]/2: members of a class defined with the class-key struct or
+        // union are public by default; only the class-key class defaults to private)
         var tagUsed = node.TryGetProperty("tagUsed", out var tu) ? tu.GetString() : "class";
-        var currentAccess = tagUsed == "struct"
+        var currentAccess = tagUsed is "struct" or "union"
             ? CppAccessibility.Public
             : CppAccessibility.Private;
 
@@ -1337,7 +1355,7 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="baseTypes">Base types, pre-populated from the top-level <c>bases</c> array when present.</param>
     /// <param name="hasTopLevelBases">Whether base types were already collected from the top-level <c>bases</c> array.</param>
-    /// <param name="access">The initial access level (public for <c>struct</c>, private for <c>class</c>).</param>
+    /// <param name="access">The initial access level (public for <c>struct</c> and <c>union</c>, private for <c>class</c>).</param>
     /// <param name="isDeprecated">The initial deprecated flag.</param>
     private sealed class ClassBodyState(
         List<CppBaseType> baseTypes,
@@ -1947,6 +1965,334 @@ internal sealed partial class ClangAstParser
 
         var alias = new CppTypeAlias(name, underlyingType, isDeprecated, location, doc);
         GetNsBuilder(nsQualName).TypeAliases.Add(alias);
+    }
+
+    /// <summary>
+    ///     Parses a C++20 <c>ConceptDecl</c> node into a <see cref="CppConcept"/> and adds it to
+    ///     the appropriate namespace builder.
+    /// </summary>
+    /// <remarks>
+    ///     Concepts are part of the public API of a C++20 library: they name the requirements a
+    ///     caller's template arguments must satisfy. clang reports the template parameters, the
+    ///     doc comment, and deprecation as child nodes, but exposes the constraint expression only
+    ///     as an expression tree with no source spelling, so the template header and constraint
+    ///     are recovered from the header text (see <see cref="ReadConceptSourceText"/>). When the
+    ///     source text cannot be recovered, a template header is synthesized from the parameter
+    ///     names and the constraint is left <see langword="null"/>. Concepts may only be declared at
+    ///     namespace scope, so this method is reached only from <see cref="WalkNodes"/>.
+    /// </remarks>
+    /// <param name="node">The <c>ConceptDecl</c> JSON node.</param>
+    /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
+    private void ParseConcept(JsonElement node, string nsQualName)
+    {
+        // Skip when not owned by a selected public header
+        if (!IsOwned(_currentFile))
+        {
+            return;
+        }
+
+        var name = GetName(node);
+        if (string.IsNullOrEmpty(name))
+        {
+            return;
+        }
+
+        // Collect template parameter names, the doc comment, and any [[deprecated]] attribute
+        var templateParams = new List<CppTemplateParam>();
+        var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
+        CppDocComment? doc = null;
+        if (node.TryGetProperty(InnerProperty, out var inner))
+        {
+            foreach (var child in inner.EnumerateArray())
+            {
+                switch (GetKind(child))
+                {
+                    case "TemplateTypeParmDecl":
+                    case "NonTypeTemplateParmDecl":
+                    case "TemplateTemplateParmDecl":
+                        // Record each parameter name; skip unnamed parameters
+                        var paramName = GetName(child);
+                        if (!string.IsNullOrEmpty(paramName))
+                        {
+                            templateParams.Add(new CppTemplateParam(paramName));
+                        }
+
+                        break;
+                    case FullCommentKind:
+                        doc = ParseFullComment(child);
+                        break;
+                    case DeprecatedAttrKind:
+                        isDeprecated = true;
+                        break;
+                }
+            }
+        }
+
+        // Recover the template header and constraint from the header text, falling back to a
+        // header synthesized from the parameter names when the text is unavailable
+        var location = GetCurrentSourceLocation(node);
+        var (templateHeader, constraint) = ReadConceptSourceText(node);
+        templateHeader ??= $"template <{string.Join(", ", templateParams.Select(p => $"typename {p.Name}"))}>";
+
+        var concept = new CppConcept(name, templateParams, templateHeader, constraint, isDeprecated, location, doc);
+        GetNsBuilder(nsQualName).Concepts.Add(concept);
+    }
+
+    /// <summary>
+    ///     Recovers the template header and the constraint expression of a concept from the
+    ///     source text of the header that declares it.
+    /// </summary>
+    /// <remarks>
+    ///     The concept's <c>range.begin</c> is the <c>template</c> keyword, its <c>loc</c> is the
+    ///     concept name, and its <c>range.end</c> is the last token of the constraint. clang
+    ///     reports these as byte offsets into the file as stored (including any UTF-8 byte-order
+    ///     mark), so the header is read as bytes and sliced before decoding. The template header is
+    ///     the text from <c>template</c> up to the name, without the trailing <c>concept</c> keyword
+    ///     and with whitespace runs collapsed; the constraint is the text after the name, after any
+    ///     leading <c>[[...]]</c> attributes and the <c>=</c> sign. When the end of the constraint is
+    ///     inside a macro expansion, clang reports only the macro name, so the slice is extended
+    ///     through the macro's argument list. Either part is <see langword="null"/> when its text
+    ///     cannot be recovered (for example the name is produced by a macro, a location names
+    ///     another file, or the header cannot be read). Never throws for malformed input.
+    /// </remarks>
+    /// <param name="node">The <c>ConceptDecl</c> JSON node.</param>
+    /// <returns>The template header and the constraint expression; either may be <see langword="null"/>.</returns>
+    private (string? TemplateHeader, string? Constraint) ReadConceptSourceText(JsonElement node)
+    {
+        // The concept name must be spelled directly in the current header
+        if (!node.TryGetProperty("loc", out var loc) ||
+            !TryGetEndpoint(loc, out var nameOffset, out var nameLength, out var nameFromMacro) ||
+            nameFromMacro ||
+            !node.TryGetProperty("range", out var range))
+        {
+            return (null, null);
+        }
+
+        var source = ReadSourceBytes(_currentFile);
+        if (source == null)
+        {
+            return (null, null);
+        }
+
+        // Template header: from the template keyword up to the concept name
+        string? templateHeader = null;
+        if (range.TryGetProperty("begin", out var begin) &&
+            TryGetEndpoint(begin, out var beginOffset, out _, out var beginFromMacro) &&
+            !beginFromMacro)
+        {
+            templateHeader = NormalizeConceptTemplateHeader(SliceSource(source, beginOffset, nameOffset));
+        }
+
+        // Constraint: from after the concept name through the last token of the expression
+        string? constraint = null;
+        if (range.TryGetProperty("end", out var end) &&
+            TryGetEndpoint(end, out var endOffset, out var endLength, out var endFromMacro))
+        {
+            var endExclusive = endOffset + endLength;
+            if (endFromMacro)
+            {
+                endExclusive = ExtendThroughMacroArguments(source, endExclusive);
+            }
+
+            constraint = NormalizeConceptConstraint(SliceSource(source, nameOffset + nameLength, endExclusive));
+        }
+
+        return (templateHeader, constraint);
+    }
+
+    /// <summary>
+    ///     Reads the byte offset and token length of one clang source-location endpoint, preferring
+    ///     the macro expansion location (where the macro is written) over the spelling location.
+    /// </summary>
+    /// <param name="endpoint">A <c>loc</c>, <c>range.begin</c>, or <c>range.end</c> JSON object.</param>
+    /// <param name="offset">Receives the byte offset of the token in its file.</param>
+    /// <param name="tokenLength">Receives the token length in bytes.</param>
+    /// <param name="fromMacro">Receives whether the endpoint is inside a macro expansion.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the offset and token length are present and the endpoint is in
+    ///     the current header; <see langword="false"/> when either is missing or the endpoint names a
+    ///     different file.
+    /// </returns>
+    private bool TryGetEndpoint(JsonElement endpoint, out int offset, out int tokenLength, out bool fromMacro)
+    {
+        offset = 0;
+        tokenLength = 0;
+        fromMacro = endpoint.TryGetProperty("expansionLoc", out var expansion);
+        var location = fromMacro ? expansion : endpoint;
+
+        // A location in a different file cannot be sliced from the current header
+        if (location.TryGetProperty("file", out var file) &&
+            !string.Equals(file.GetString(), _currentFile, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!location.TryGetProperty("offset", out var offsetEl) || offsetEl.ValueKind != JsonValueKind.Number ||
+            !location.TryGetProperty("tokLen", out var tokLenEl) || tokLenEl.ValueKind != JsonValueKind.Number)
+        {
+            return false;
+        }
+
+        offset = offsetEl.GetInt32();
+        tokenLength = tokLenEl.GetInt32();
+        return offset >= 0 && tokenLength >= 0;
+    }
+
+    /// <summary>
+    ///     Returns the raw bytes of a header file, reading it once per parse and caching the result.
+    /// </summary>
+    /// <param name="file">The header path as reported by clang.</param>
+    /// <returns>The file bytes, or <see langword="null"/> when the path is empty or the file cannot be read.</returns>
+    private byte[]? ReadSourceBytes(string file)
+    {
+        if (string.IsNullOrEmpty(file))
+        {
+            return null;
+        }
+
+        if (!_sourceCache.TryGetValue(file, out var bytes))
+        {
+            try
+            {
+                bytes = File.ReadAllBytes(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+            {
+                // An unreadable header only loses the concept's source text; parsing continues
+                bytes = null;
+            }
+
+            _sourceCache[file] = bytes;
+        }
+
+        return bytes;
+    }
+
+    /// <summary>Decodes the UTF-8 text between two byte offsets of a source file.</summary>
+    /// <param name="source">The file bytes.</param>
+    /// <param name="start">The inclusive start byte offset.</param>
+    /// <param name="endExclusive">The exclusive end byte offset.</param>
+    /// <returns>The decoded text, or <see langword="null"/> when the offsets are out of range or reversed.</returns>
+    private static string? SliceSource(byte[] source, int start, int endExclusive)
+    {
+        if (start < 0 || endExclusive < start || endExclusive > source.Length)
+        {
+            return null;
+        }
+
+        return Encoding.UTF8.GetString(source, start, endExclusive - start);
+    }
+
+    /// <summary>
+    ///     Extends a source slice that ends at a function-like macro name through the macro's
+    ///     parenthesized argument list.
+    /// </summary>
+    /// <remarks>
+    ///     clang reports a macro-expanded endpoint by the expansion location of the macro name only,
+    ///     so <c>concept A = IS_SMALL(T);</c> would otherwise lose <c>(T)</c>. Parentheses are
+    ///     balanced by counting; parentheses inside string or character literals in the arguments
+    ///     are not recognized.
+    /// </remarks>
+    /// <param name="source">The file bytes.</param>
+    /// <param name="endExclusive">The exclusive end offset just after the macro name.</param>
+    /// <returns>
+    ///     The offset just after the closing parenthesis, or <paramref name="endExclusive"/> unchanged
+    ///     when no argument list follows or it is not closed.
+    /// </returns>
+    private static int ExtendThroughMacroArguments(byte[] source, int endExclusive)
+    {
+        // Skip whitespace between the macro name and a possible argument list
+        var index = endExclusive;
+        while (index < source.Length && source[index] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            index++;
+        }
+
+        if (index >= source.Length || source[index] != (byte)'(')
+        {
+            return endExclusive;
+        }
+
+        // Walk to the matching closing parenthesis
+        var depth = 0;
+        for (; index < source.Length; index++)
+        {
+            if (source[index] == (byte)'(')
+            {
+                depth++;
+            }
+            else if (source[index] == (byte)')' && --depth == 0)
+            {
+                return index + 1;
+            }
+        }
+
+        return endExclusive;
+    }
+
+    /// <summary>
+    ///     Turns the source text between the <c>template</c> keyword and the concept name into a
+    ///     one-line template header.
+    /// </summary>
+    /// <param name="text">The raw text, or <see langword="null"/>.</param>
+    /// <returns>
+    ///     The header (for example <c>template &lt;typename T&gt;</c>), or <see langword="null"/>
+    ///     when the text does not start with <c>template</c> and end with <c>concept</c>.
+    /// </returns>
+    private static string? NormalizeConceptTemplateHeader(string? text)
+    {
+        const string ConceptKeyword = "concept";
+        const string TemplateKeyword = "template";
+
+        var trimmed = text?.Trim();
+        if (trimmed == null ||
+            !trimmed.StartsWith(TemplateKeyword, StringComparison.Ordinal) ||
+            !trimmed.EndsWith(ConceptKeyword, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // Drop the concept keyword and collapse line breaks and indentation to single spaces
+        var header = WhitespaceRunRegex().Replace(trimmed[..^ConceptKeyword.Length], " ").Trim();
+        return header.Length > TemplateKeyword.Length ? header : null;
+    }
+
+    /// <summary>
+    ///     Turns the source text after the concept name into the constraint expression.
+    /// </summary>
+    /// <param name="text">The raw text, or <see langword="null"/>.</param>
+    /// <returns>
+    ///     The expression after <c>=</c> with line endings normalized to <c>\n</c>, or
+    ///     <see langword="null"/> when no <c>=</c> follows the name and its attributes or the
+    ///     expression is empty.
+    /// </returns>
+    private static string? NormalizeConceptConstraint(string? text)
+    {
+        var rest = text?.Trim();
+        if (rest == null)
+        {
+            return null;
+        }
+
+        // Skip any [[...]] attribute groups written between the name and the = sign
+        while (rest.StartsWith("[[", StringComparison.Ordinal))
+        {
+            var close = rest.IndexOf("]]", StringComparison.Ordinal);
+            if (close < 0)
+            {
+                return null;
+            }
+
+            rest = rest[(close + 2)..].TrimStart();
+        }
+
+        if (!rest.StartsWith('='))
+        {
+            return null;
+        }
+
+        var constraint = rest[1..].Trim().Replace("\r\n", "\n", StringComparison.Ordinal);
+        return constraint.Length > 0 ? constraint : null;
     }
 
     /// <summary>
@@ -3166,6 +3512,9 @@ internal sealed partial class ClangAstParser
         /// <summary>Gets the mutable list of type aliases being accumulated.</summary>
         public List<CppTypeAlias> TypeAliases { get; } = [];
 
+        /// <summary>Gets the mutable list of concepts being accumulated.</summary>
+        public List<CppConcept> Concepts { get; } = [];
+
         /// <summary>
         ///     Builds an immutable <see cref="CppNamespaceDecl"/> from the accumulated
         ///     declarations.
@@ -3175,7 +3524,7 @@ internal sealed partial class ClangAstParser
         {
             // Namespace-level doc comments are not reliably exposed in the clang JSON
             // AST dump for plain namespace declarations, so Doc is always null here
-            return new CppNamespaceDecl(QualifiedName, Classes, FreeFunctions, Enums, TypeAliases, Doc: null);
+            return new CppNamespaceDecl(QualifiedName, Classes, FreeFunctions, Enums, TypeAliases, Concepts, Doc: null);
         }
     }
 }

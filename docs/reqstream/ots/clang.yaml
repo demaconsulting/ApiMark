@@ -67,3 +67,23 @@ sections:
               - CppGenerator_Generate_ValidHeaders_CreatesTypePageForSampleClass
               - CppGenerator_Generate_ValidHeaders_CreatesEnumPage
               - CppGenerator_Generate_TemplateClass_CreatesTypePage
+          - id: Clang-AstDump-ExposesDeclarationSourceRanges
+            title: >-
+              Clang shall report, for each declaration in the JSON AST, the byte offsets and token
+              lengths of its name and of the first and last tokens of its source range, using the
+              macro expansion location when a token comes from a macro.
+            justification: |
+              Clang exposes the constraint expression of a C++20 concept only as an expression tree,
+              so ClangAstParser recovers the template header and constraint as written from the
+              header text. That needs exact byte offsets for the declaration's name and range.
+            tests:
+              - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
+              - ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten
+              - ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint
+          - id: Clang-AcceptsTargetSelection
+            title: Clang shall parse headers for the target named by a --target argument, including that target's builtins.
+            justification: |
+              Headers for embedded or cross-compiled targets use builtins and macros that clang only
+              defines for that target; ApiMark relies on clang's target selection to document them.
+            tests:
+              - ClangAstParser_Parse_TargetClangArgument_ParsesTargetSpecificHeader

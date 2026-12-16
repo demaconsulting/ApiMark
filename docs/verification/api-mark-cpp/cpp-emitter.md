@@ -18,6 +18,8 @@ Tests run with the standard xUnit.net test runner.
 - Single-file dispatch produces exactly one `api` file.
 - File names come from the shared registry: illegal characters, template brackets, and reserved device names become
   legal forms once, and collisions are resolved up front.
+- A concept with the same name as a function gets its own page after the function (kind order class, enum, alias,
+  function, concept).
 - `BuildClassDeclaration` renders non-final, final, and inherited class declarations correctly.
 - `WriteCombinedMemberPage` emits one shared page for all overloads of a member name.
 - `WriteCombinedMemberPage` rejects a `members` list containing fewer than two elements with `ArgumentException`.
@@ -28,6 +30,10 @@ Tests run with the standard xUnit.net test runner.
   writes nothing when the set is empty.
 
 ### Test Scenarios
+
+**Concept named like a function**: Verifies that a concept and a free function with one name each get a page, the
+function keeping the plain name and the concept receiving `-2`. Tested by
+`CppNames_ConceptSameNameAsFunction_IsSeparatedAfterFunction`.
 
 **Registry-based file names**: Verifies that file names come from the shared registry: illegal characters are replaced
 once, collisions are separated, and every link resolves. Tested by

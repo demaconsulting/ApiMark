@@ -11,6 +11,8 @@ tracking, and single-file output.
 ### Test Environment
 
 Tests require the fixture headers and a system clang installation accessible on PATH.
+`CppGeneratorFixture` also generates the separate `include-cpp20` fixture root (concepts) with
+`c++20` in both output formats, and once more with deprecated declarations included.
 `InMemoryMarkdownWriterFactory` captures output without writing files.
 
 ### Acceptance Criteria
@@ -20,6 +22,8 @@ Tests require the fixture headers and a system clang installation accessible on 
   by `ApiHeaderPatterns` when patterns are present.
 - Deprecated filtering occurs during parse-time namespace collection; visibility filtering is
   applied during emit-time member selection.
+- Union members follow the same visibility rules as struct members: those declared before any
+  access specifier are documented under `Public` visibility.
 - Every visible non-operator member and regular free function receives a deterministic detail
   page unless a case-insensitive collision requires a numbered page name.
 - Class operators and namespace operators are grouped onto shared operator pages.
@@ -27,12 +31,17 @@ Tests require the fixture headers and a system clang installation accessible on 
   tracked for External Types sections.
 - Type pages show fully qualified names, deleted notation, finality, and direct inheritance.
 - Public type aliases, enums, nested classes, and single-file output are documented correctly.
+- C++20 concepts get their own page with the template header, constraint, and summary, are listed on
+  the namespace page, and appear as sections in single-file output.
+- Deprecated concepts are left out unless `IncludeDeprecated` is set, like other deprecated declarations.
 - Gitignore-style `ApiHeaderPatterns` (include, exclude, re-include, last-match-wins) are
   applied correctly to restrict the documented header set.
 - Absolute `ApiHeaderPatterns` glob patterns are forwarded directly to `GlobFileCollector`
   without WorkingDirectory resolution, allowing headers outside the project tree to be
   documented.
 - The constructor rejects a null `CppGeneratorOptions` argument.
+- `AdditionalCompilerArguments` reach clang, so a header that needs `--target=arm-none-eabi` is
+  documented with it and fails with clang's errors without it.
 - Generation throws `DirectoryNotFoundException` when a configured public include root does
   not exist on disk.
 - When `CppGeneratorOptions.WorkingDirectory` is null or empty, relative `ApiHeaderPatterns`
@@ -46,6 +55,40 @@ Tests require the fixture headers and a system clang installation accessible on 
 **Inheritance signature includes base class**: Verifies that a derived class page includes its
 base class in the rendered class declaration line. Tested by
 `CppGenerator_Generate_InheritanceClass_EmitsBaseClassInSignature`.
+
+**Union members appear under Public visibility**: Verifies that a union's field and method
+declared before any access specifier receive member pages and are listed on the union's type
+page under `Public` visibility. Tested by
+`CppGenerator_Generate_PublicVisibility_IncludesUnionMembers`.
+
+**Additional compiler arguments reach clang**: Verifies that a generator over the ARM fixture root
+with `AdditionalCompilerArguments = ["--target=arm-none-eabi"]` writes the `fixtures/barrier`
+page. Skipped when clang has no ARM target. Tested by
+`CppGenerator_Generate_AdditionalCompilerArguments_DocumentsTargetSpecificHeader`.
+
+**Target-specific header fails for another target**: Verifies that a generator over the ARM
+fixture root with `AdditionalCompilerArguments = ["--target=x86_64-unknown-linux-gnu"]` throws
+`InvalidOperationException` from `Parse`, reporting clang errors in public headers. The target is
+passed explicitly so the result does not depend on clang's default target. Skipped when clang has
+no x86-64 target. Tested by
+`CppGenerator_Generate_TargetSpecificHeaderWithX86TargetArgument_ThrowsClangErrors`.
+
+**Concepts are documented in both formats**: Verifies that the concepts of the C++20 fixture get pages
+whose signature holds `template <class T, int MaxBytes>` and `concept SmallerThan = sizeof(T) <= MaxBytes;`
+with the summary, are listed in a Concepts table on the namespace page, and appear as single-file
+sections that keep macro invocations. Tested by `CppGenerator_Generate_Concept_CreatesConceptPage`,
+`CppGenerator_Generate_ConceptPage_ContainsDeclarationAndSummary`,
+`CppGenerator_Generate_NamespacePage_ListsConcepts`, and `CppGenerator_SingleFile_Concept_AppearsInOutput`.
+
+**Deprecated concepts follow the deprecated filter**: Verifies that the `[[deprecated]]` concept
+`RetiredSmall` of the C++20 fixture root has no page and no Concepts-table row when `IncludeDeprecated`
+is false, and gets a page when it is true. Tested by
+`CppGenerator_Generate_IncludeDeprecatedFalse_ExcludesDeprecatedConcept` and
+`CppGenerator_Generate_IncludeDeprecatedTrue_IncludesDeprecatedConcept`.
+
+**Private union member is filtered by visibility**: Verifies that a union field declared after
+`private:` is excluded under `Public` visibility and documented under `All`. Tested by
+`CppGenerator_Generate_PublicVisibility_ExcludesPrivateUnionMember`.
 
 **Case-collision members get separate pages**: Verifies that members whose names differ only by
 case are emitted on separate detail pages, `Name` and `name-2`. Tested by

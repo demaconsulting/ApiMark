@@ -203,6 +203,18 @@ internal sealed class Context : IContext, IDisposable
     public int? ClangTimeoutMilliseconds { get; private init; }
 
     /// <summary>
+    ///     Gets the extra arguments for clang collected from repeated <c>--clang-arg</c> options,
+    ///     in command-line order.
+    /// </summary>
+    /// <remarks>
+    ///     Each value is passed to clang verbatim, after every argument the tool derives from its
+    ///     other options, so a value such as <c>-std=c++20</c> or <c>--target=arm-none-eabi</c> can
+    ///     override or extend them. A value may start with <c>-</c> unless it is one of the tool's own
+    ///     option names. Defaults to an empty array.
+    /// </remarks>
+    public string[] ClangArgs { get; private init; } = [];
+
+    /// <summary>
     ///     Gets the ordered list of glob and exclusion pattern strings for the VHDL language subcommand.
     ///     Collected from repeated <c>--source</c> invocations; entries with a <c>!</c>
     ///     prefix are exclusion patterns. Order is significant — gitignore semantics apply
@@ -268,6 +280,7 @@ internal sealed class Context : IContext, IDisposable
             CppStandard = parser.CppStandard,
             ClangPath = parser.ClangPath,
             ClangTimeoutMilliseconds = parser.ClangTimeoutMilliseconds,
+            ClangArgs = [.. parser.ClangArgs],
             Sources = [.. parser.Sources],
         };
 
@@ -413,6 +426,7 @@ internal sealed class Context : IContext, IDisposable
             "--cpp-standard",
             "--clang-path",
             "--clang-timeout-ms",
+            "--clang-arg",
             "--source"
         };
 
@@ -585,6 +599,12 @@ internal sealed class Context : IContext, IDisposable
         ///     built-in 120000ms default is used.
         /// </summary>
         public int? ClangTimeoutMilliseconds { get; private set; }
+
+        /// <summary>
+        ///     Gets the extra clang arguments accumulated by repeated <c>--clang-arg</c> invocations,
+        ///     in command-line order; each invocation appends one argument verbatim.
+        /// </summary>
+        public List<string> ClangArgs { get; } = new List<string>();
 
         /// <summary>
         ///     Gets the VHDL source glob patterns from repeated --source flags.
@@ -921,6 +941,21 @@ internal sealed class Context : IContext, IDisposable
                     ClangTimeoutMilliseconds = GetRequiredIntArgument(
                         arg, args, index, "a clang timeout in milliseconds argument", 1000, int.MaxValue);
                     return index + 1;
+
+                case "--clang-arg":
+                    {
+                        // Append each --clang-arg value verbatim, in order; the value may start with
+                        // '-' (such as --target=arm-none-eabi) because only the tool's own option names
+                        // are rejected as values. A blank value is skipped, as for --reference-paths,
+                        // because MSBuild's semicolon-splitting of ApiMarkClangArgs can produce one.
+                        var clangArg = GetRequiredStringArgument(arg, args, index, "a clang argument");
+                        if (!string.IsNullOrWhiteSpace(clangArg))
+                        {
+                            ClangArgs.Add(clangArg);
+                        }
+
+                        return index + 1;
+                    }
 
                 case "--source":
                     {

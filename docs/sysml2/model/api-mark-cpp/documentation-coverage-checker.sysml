@@ -2,7 +2,7 @@ package ApiMarkCpp_DocumentationCoverageChecker {
     private import SoftwareItemMetadata::*;
 
     part def DocumentationCoverageChecker {
-        doc /* DocumentationCoverageChecker scans parsed C++ namespace declarations for classes, functions, fields, enums, and type aliases lacking a Doxygen summary, at a caller-supplied visibility tier independent of the emission visibility tier. */
+        doc /* DocumentationCoverageChecker scans parsed C++ namespace declarations for classes, functions, fields, enums, type aliases, and concepts lacking a Doxygen summary, at a caller-supplied visibility tier independent of the emission visibility tier. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/ApiMark.Cpp/DocumentationCoverageChecker.cs");

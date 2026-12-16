@@ -35,6 +35,15 @@ users to control the exact compiler version used for parsing.
 - **Doc comment nodes** — `FullComment`, `ParagraphComment`, `BlockCommandComment`,
   `ParamCommandComment`, and `TextComment` sub-nodes within each declaration carry the
   structured Doxygen documentation comment content.
+- **Declaration source ranges** — each declaration's `"loc"` and `"range"` endpoints carry the
+  byte `"offset"` of a token from the start of the file as stored (including any UTF-8
+  byte-order mark) and its `"tokLen"`; inside a macro expansion they carry `"spellingLoc"` and
+  `"expansionLoc"` instead. `ClangAstParser` uses these on `ConceptDecl` nodes to read the
+  template header and constraint expression of a C++20 concept from the header text, because
+  the JSON AST has no spelling for the constraint expression.
+- **Target selection** — a `--target=<triple>` argument passed through `--clang-arg` (for example
+  `--target=arm-none-eabi`) makes clang parse the headers for that target, with its builtins and predefined
+  macros, so headers for embedded or cross-compiled targets can be documented on any host.
 - **Clang discovery** — the parser locates the clang executable using this priority order:
   (1) `CppGeneratorOptions.ClangPath` when explicitly set;
   (2) the `APIMARK_CLANG_PATH` environment variable when set (allows project-wide or CI-wide
@@ -65,7 +74,8 @@ integration follows these steps:
    public include roots (after applying `ApiHeaderPatterns` gitignore-style filters).
 3. The parser constructs a clang command line: `-Xclang -ast-dump=json -fparse-all-comments
    -fsyntax-only -x c++` followed by include path flags (`-I`, `-isystem`), preprocessor defines (`-D`),
-   and the combined header file.
+   any additional compiler arguments from `--clang-arg` or `ApiMarkClangArgs` (verbatim, in order), and the
+   combined header file.
 4. Clang is launched via `Process.Start`; stdout is read and deserialized as a `JsonDocument`.
 5. `ClangAstParser` walks the JSON AST, collecting only nodes that satisfy both
    ownership conditions: (a) the node's `"loc.file"` falls under a configured

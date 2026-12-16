@@ -13,6 +13,8 @@ subcommand routing, option forwarding, and error reporting are all correct for t
 
 Tests require the .NET SDK, compiled sample assemblies with XML documentation files, and a writable
 output directory. No external service, privileged configuration, or network access is required.
+The `--clang-arg` tests also need clang with an ARM target (checked with `clang --print-targets`);
+they skip when it is missing.
 
 ### Acceptance Criteria
 
@@ -29,6 +31,9 @@ output directory. No external service, privileged configuration, or network acce
 - Invalid subcommands and missing required arguments return a non-zero exit code with descriptive
   error text.
 - Invalid visibility option values are rejected with a non-zero exit code.
+- `apimark cpp --clang-arg <arg>` passes the value to clang: with `--clang-arg --target=arm-none-eabi` a header that
+  calls an ARM builtin is documented and the exit code is zero; without it the same header fails with exit code 1
+  and clang's error on stderr.
 - When --visibility is absent, dotnet defaults to PublicAndProtected and cpp/vhdl to Public.
 - `apimark dotnet --external-link <name=path>` (repeatable) maps referenced assemblies to external
   ApiMark documentation (case-insensitive names, last entry wins, blank values skipped); missing or
@@ -82,6 +87,14 @@ output directory. No external service, privileged configuration, or network acce
   mirroring the dotnet behavior via the same `IDocumentationCoverageCapable` dispatch path.
 
 ### Test Scenarios
+
+**C++ clang arguments reach clang**: Verifies that `apimark cpp --clang-arg --target=arm-none-eabi` documents a
+temporary header that calls `__builtin_arm_dsb` (exit code zero, `fixtures/barrier.md` written), and that the
+same command with `--clang-arg --target=x86_64-unknown-linux-gnu` returns exit code 1 with the clang error naming
+`__builtin_arm_dsb` on stderr. Both targets are passed explicitly so the result does not depend on clang's default
+target; each test skips when clang lacks its target. Tested by
+`Program_Main_CppWithClangArgTarget_DocumentsTargetSpecificHeader` and
+`Program_Main_CppWithClangArgX86Target_ReportsClangError`.
 
 **DotNet subcommand with valid arguments generates expected output**: Verifies that invoking
 `apimark dotnet --assembly <path> --output <dir>` produces the expected Markdown tree and returns

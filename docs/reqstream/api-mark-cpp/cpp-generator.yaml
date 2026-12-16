@@ -9,8 +9,8 @@ sections:
             title: >-
               CppGenerator shall accept a configured set of public include roots and
               parse-environment
-              options specifying the directories, defines, and C++ standard to use
-              when parsing headers.
+              options specifying the directories, defines, C++ standard, and additional
+              clang arguments to use when parsing headers.
             justification: |
               The generator cannot produce correct C++ documentation unless it knows where the public
               headers reside (to determine ownership) and how to configure the Clang parser (to
@@ -24,6 +24,8 @@ sections:
               - CppGenerator_Generate_ApiHeaderPatterns_CwdRelativePattern_OnlyMatchingFilesDocumented
               - CppGenerator_Generate_ApiHeaderPatterns_CwdRelativeExclusionPattern_ExcludesMatchingFiles
               - CppGenerator_Generate_ApiHeaderPatterns_NullWorkingDirectory_FallsBackToCurrentDirectory
+              - CppGenerator_Generate_AdditionalCompilerArguments_DocumentsTargetSpecificHeader
+              - CppGenerator_Generate_TargetSpecificHeaderWithX86TargetArgument_ThrowsClangErrors
           - id: ApiMarkCpp-CppGenerator-ParseHeadersViaClang
             title: CppGenerator shall parse public header files via clang -ast-dump=json to obtain a fully resolved C++ AST.
             justification: |
@@ -87,10 +89,14 @@ sections:
               Different consumers need different views of the same C++ class, ranging from a
               public API reference to broader internal documentation for development teams. The
               visibility filter is applied by the emitter when it selects which members to render.
+              Union members follow the same rules as struct members, so a union's public members
+              appear in a public API reference.
             tests:
               - CppGenerator_Generate_PublicVisibility_ExcludesProtectedMethod
               - CppGenerator_Generate_PublicAndProtectedVisibility_IncludesProtectedMethod
               - CppGenerator_Generate_AllVisibility_IncludesPrivateMethod
+              - CppGenerator_Generate_PublicVisibility_IncludesUnionMembers
+              - CppGenerator_Generate_PublicVisibility_ExcludesPrivateUnionMember
           - id: ApiMarkCpp-CppGenerator-IncludeDeprecatedApisWhenRequested
             title: >-
               CppGenerator shall exclude deprecated declarations by default and include
@@ -103,6 +109,8 @@ sections:
             tests:
               - CppGenerator_Generate_IncludeDeprecatedFalse_ExcludesDeprecatedClass
               - CppGenerator_Generate_IncludeDeprecatedTrue_IncludesDeprecatedClass
+              - CppGenerator_Generate_IncludeDeprecatedFalse_ExcludesDeprecatedConcept
+              - CppGenerator_Generate_IncludeDeprecatedTrue_IncludesDeprecatedConcept
           - id: ApiMarkCpp-CppGenerator-RenderDoxygenDocComments
             title: CppGenerator shall extract and render Doxygen doc comments from parsed declarations.
             justification: |
@@ -281,6 +289,21 @@ sections:
               - CppGenerator_Generate_NamespacePage_ListsTypeAliases
               - CppGenerator_Generate_ClassScopedTypeAlias_CreatesAliasPage
               - CppGenerator_Generate_ClassScopedTypeAlias_ListedOnClassPage
+          - id: ApiMarkCpp-CppGenerator-DocumentConcepts
+            title: >-
+              CppGenerator shall document C++20 concepts declared in the documented API surface
+              as first-class entries showing the template parameters, the constraint expression,
+              and the Doxygen summary, in both output formats.
+            justification: |
+              A concept is a named, public part of a C++20 API: it states which template arguments
+              a caller may use. Skipping concepts silently hid documented API surface from readers
+              and AI agents; documenting each with its template parameters and constraint lets them
+              see which types satisfy it without opening the header.
+            tests:
+              - CppGenerator_Generate_Concept_CreatesConceptPage
+              - CppGenerator_Generate_ConceptPage_ContainsDeclarationAndSummary
+              - CppGenerator_Generate_NamespacePage_ListsConcepts
+              - CppGenerator_SingleFile_Concept_AppearsInOutput
           - id: ApiMarkCpp-CppGenerator-EmitSingleFileOutput
             title: CppGenerator shall emit a single api.md file when OutputFormat.SingleFile is selected.
             justification: |

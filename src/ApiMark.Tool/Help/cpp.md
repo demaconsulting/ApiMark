@@ -1,6 +1,6 @@
 ---
 title: C++ libraries
-summary: Document C++ headers with clang, and see what it skips, such as concepts.
+summary: Document C++ headers with clang, and see what it skips, such as `typedef`.
 aliases:
   - clang
   - headers
@@ -93,6 +93,20 @@ examples:
     content: '{{tool}} cpp --includes inc --output api'
     exit: 1
     expect: 'Error: Public include root not found'
+  - name: clang-arg
+    kind: snippet
+    language: shell
+    save-as: clang-arg.sh
+    description: Parse headers written for an ARM processor. Needs clang.
+    content: |
+      {{tool}} cpp --includes include --output api --clang-arg --target=arm-none-eabi
+  - name: missing-clang-arg
+    kind: command
+    language: shell
+    description: --clang-arg needs a value. Exits 1.
+    content: '{{tool}} cpp --includes include --output api --clang-arg'
+    exit: 1
+    expect: '--clang-arg requires a clang argument'
 ---
 `{{tool}} cpp` runs clang to read C++ headers with Doxygen comments, such as
 `///` or `/** */` with @brief, @param, @return, and @throws (full file:
@@ -120,6 +134,8 @@ include folder is documented, and each folder must exist (example:
 - --include-obsolete: Also document deprecated items.
 - --clang-path PATH: The clang to run.
 - --clang-timeout-ms MS: Time limit for clang, at least 1000.
+- --clang-arg ARG: An argument for clang, such as `--target=arm-none-eabi`;
+  may be repeated.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
 --includes and --api-headers may be repeated. --api-headers globs are
@@ -128,23 +144,34 @@ the other patterns select (example: [[#api-headers]]). A glob ending in a
 bare `*` selects only header files. Quote globs so that the shell does not
 expand them.
 
+## Arguments for clang
+
+Each --clang-arg value goes to clang as given, in order, after the tool's
+own arguments, so `-std=c++20` replaces --cpp-standard (example:
+[[#clang-arg]]). Headers written for another target may also need
+`--sysroot` or `-isystem`. A value may start with `-` but may not be one of
+the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
+`@@FILE` to give clang its own `@FILE`. A missing value is an error
+(example: [[#missing-clang-arg]]).
+
 ## What is documented
 
 Namespaces; classes, structs, and unions that are defined, not only
-declared; primary class templates; enums; `using` aliases; and free
-functions and function templates, including operators. In a class:
-constructors, methods, operators, fields, static data members, nested
-classes and class templates, and `using` aliases.
+declared; primary class templates; enums; `using` aliases; concepts
+(C++20; use --cpp-standard c++20); and free functions and function
+templates, including operators. In a class: constructors, methods,
+operators, fields, static data members, nested classes and class
+templates, and `using` aliases. Union members follow the same --visibility
+rules as struct members (public by default).
 
 ## What is not documented
 
-Concepts, `typedef` declarations, alias templates
+`typedef` declarations, alias templates
 (`template <...> using`), variable templates, variables and constants
 outside a class, macros, explicit and partial specializations, destructors,
 friend declarations, enums and `typedef` declarations inside a class, and
 any declaration inside an `extern "C"` block. The tool skips them without a
-warning, even when they have Doxygen comments. Union members count as
-private, so they appear only with --visibility All.
+warning, even when they have Doxygen comments.
 
 ## Finding clang
 

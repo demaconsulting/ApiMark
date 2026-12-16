@@ -24,6 +24,10 @@ records.
 **NamespaceBuilder** (private inner class): mutable namespace accumulator used
 while walking the JSON AST.
 
+**_sourceCache** (private field): `Dictionary<string, byte[]?>` of header bytes
+read while recovering concept source text, keyed by the path clang reports;
+`null` records an unreadable file. Lives for one `Parse` call.
+
 ### Key Methods
 
 #### Process orchestration
@@ -48,7 +52,12 @@ while walking the JSON AST.
   throwing `InvalidOperationException` when the process cannot be started, does
   not exit within the resolved timeout, or exits non-zero with no usable JSON
   present.
-- **BuildArguments** — assembles the ordered clang argument list.
+- **BuildArguments** — assembles the ordered clang argument list: AST-dump and
+  input-type flags, `-std=`, `-I` roots, `-isystem` paths, `-D` defines, then the
+  `AdditionalCompilerArguments` verbatim and in order (so they can override earlier
+  flags, since clang honors the last `-std=`, or add flags such as `--target=`), and
+  finally the header path. The arguments go through `ProcessStartInfo.ArgumentList`,
+  so no shell quoting applies.
 - **CollectStderrErrors** — filters stderr to `error` and `fatal error` lines
   only.
 
@@ -56,7 +65,9 @@ while walking the JSON AST.
 
 - **WalkTranslationUnit** — starts traversal at the root `inner` array.
 - **WalkNodes** — updates current-file tracking and dispatches each child node by
-  `kind`.
+  `kind` (`NamespaceDecl`, `ClassTemplateDecl`, `CXXRecordDecl`, `EnumDecl`,
+  `TypeAliasDecl`, `FunctionDecl`, `FunctionTemplateDecl`, `ConceptDecl`); other
+  kinds are skipped.
 - **WalkNamespace** — extends the namespace qualification and recurses.
 - **WalkClassTemplate** — collects template parameters before delegating the
   primary `CXXRecordDecl`.
@@ -65,6 +76,9 @@ while walking the JSON AST.
 
 - **ParseClass / BuildClass** — build `CppClass` records, including methods,
   fields, nested classes, aliases, deprecation, `final`, and direct base types.
+  Members declared before any access specifier take the default access of the
+  class key in `tagUsed`: public for `struct` and `union`, private for `class`.
+  Nested records go through the same method, so nested unions follow the same rule.
   Base-type extraction uses two paths: clang 18+ top-level `bases` array first,
   and older-clang `CXXBaseSpecifier` children through `HandleCxxBaseSpecifier`
   when the top-level array is absent.
@@ -76,6 +90,32 @@ while walking the JSON AST.
 - **ParseEnum** — builds `CppEnum` and enumerator records, including per-value
   comments.
 - **ParseTypeAlias** — builds namespace-level `CppTypeAlias` records.
+- **ParseConcept** — builds namespace-level `CppConcept` records for C++20
+  `ConceptDecl` nodes (concepts may only be declared at namespace scope): template
+  parameter names from `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and
+  `TemplateTemplateParmDecl` children, the doc comment from `FullComment`, and
+  deprecation from `isDeprecated` or a `DeprecatedAttr` child. clang exposes the
+  constraint only as an expression tree, so the template header and constraint
+  text are recovered by `ReadConceptSourceText`. When that fails, the header is
+  synthesized as `template <typename A, typename B>` from the parameter names and
+  the constraint is `null`; parsing never fails because of it.
+- **ReadConceptSourceText** — reads the selected header's bytes once per parse
+  (cached in `_sourceCache`; unreadable files cache `null`) and slices them by the
+  byte offsets clang reports, which count from the start of the file as stored,
+  including any UTF-8 byte-order mark, so slicing bytes before decoding UTF-8 is
+  exact and CRLF files need no special handling. The template header is the text
+  from `range.begin` (the `template` keyword) to `loc` (the concept name), without
+  the trailing `concept` keyword and with whitespace runs collapsed to one space.
+  The constraint is the text from the end of the name to
+  `range.end.offset + range.end.tokLen`, trimmed, after skipping any leading
+  `[[...]]` attribute groups and the `=` sign, with CRLF normalized to LF.
+  `TryGetEndpoint` prefers an endpoint's `expansionLoc` (where a macro is written)
+  and rejects an endpoint that names a file other than the current header. When the
+  end is inside a macro expansion, clang reports only the macro name, so
+  `ExtendThroughMacroArguments` extends the slice through a following balanced
+  `(...)` argument list (parentheses in string literals are not recognized). A
+  concept name produced by a macro, an endpoint in another file, out-of-range
+  offsets, or a missing `=` yield `null` for the affected part.
 - **ParseMethod** — builds `CppFunction` records for constructors and methods,
   including `IsDeleted` and default parameters.
 - **ParseField** — builds `CppField` records for instance and static members.

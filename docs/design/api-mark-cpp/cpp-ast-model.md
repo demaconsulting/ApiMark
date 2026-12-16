@@ -28,7 +28,8 @@ Cpp emitters.
 | `CppClass` | Class or struct (members listed below the table). |
 | `CppEnum` | Scoped or unscoped enum: name, values, deprecated flag, location, doc. |
 | `CppTypeAlias` | `using` alias: name, underlying type, deprecated flag, location, doc. |
-| `CppNamespaceDecl` | Namespace: qualified name, classes, free functions, enums, type aliases, doc. |
+| `CppConcept` | C++20 concept: name, template params, header, constraint, deprecated flag, location, doc. |
+| `CppNamespaceDecl` | Namespace: qualified name, classes, free functions, enums, type aliases, concepts, doc. |
 | `CppCompilationResult` | Parsed namespaces plus clang error/fatal-error lines. |
 
 The members of the larger model types are:
@@ -50,6 +51,12 @@ leading unary `+`/`-` directly over a literal (e.g. `-5`); it is `null` for
 computed expressions (e.g. `2 * 21`), references to other named constants,
 non-`constexpr` fields, and fields with no initializer. Both C++ emitters append
 `= {Value}` to the field signature line when it is non-null.
+
+`CppConcept.TemplateHeader` is always set: it is the template header as written
+in the header (whitespace runs collapsed), or one synthesized from the parameter
+names when the source text cannot be recovered. `CppConcept.ConstraintExpression`
+is the text after `=` as written (macro invocations kept, line endings normalized
+to `\n`), or `null` when it cannot be recovered; emitters then show `...`.
 
 ### Key Methods
 

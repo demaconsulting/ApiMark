@@ -332,6 +332,204 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             "Private method should appear with ApiVisibility.All");
     }
 
+    /// <summary>
+    ///     Validates that union members without an access specifier are documented under
+    ///     <see cref="ApiVisibility.Public"/>, like struct members.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_PublicVisibility_IncludesUnionMembers()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the union's field and method receive member pages under Public visibility
+        Assert.True(
+            factory.Writers.ContainsKey("fixtures/NumericValue/AsInt"),
+            "Union field AsInt should appear with Public visibility");
+        Assert.True(
+            factory.Writers.ContainsKey("fixtures/NumericValue/Reset"),
+            "Union method Reset should appear with Public visibility");
+
+        // Assert: the union type page lists the public members
+        var tableCells = factory.Writers["fixtures/NumericValue"].Operations
+            .OfType<TableOperation>()
+            .SelectMany(t => t.Rows)
+            .SelectMany(row => row)
+            .ToList();
+        Assert.Contains(tableCells, cell => cell.Contains("AsInt", StringComparison.Ordinal));
+        Assert.Contains(tableCells, cell => cell.Contains("Reset", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a union member declared after <c>private:</c> is excluded under
+    ///     <see cref="ApiVisibility.Public"/> and included under <see cref="ApiVisibility.All"/>.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_PublicVisibility_ExcludesPrivateUnionMember()
+    {
+        // Arrange
+        var publicFactory = _fixture.PublicFactory;
+        var allFactory = _fixture.AllFactory;
+
+        // Assert: the private union field only appears when all members are documented
+        Assert.False(
+            publicFactory.Writers.ContainsKey("fixtures/NumericValue/Reserved"),
+            "Private union field should not appear with Public visibility");
+        Assert.True(
+            allFactory.Writers.ContainsKey("fixtures/NumericValue/Reserved"),
+            "Private union field should appear with All visibility");
+    }
+
+    /// <summary>Validates that each public concept receives its own page in gradual-disclosure output.</summary>
+    [Fact]
+    public void CppGenerator_Generate_Concept_CreatesConceptPage()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+
+        // Assert: concept pages sit in the namespace folder, like type aliases
+        Assert.True(factory.Writers.ContainsKey("fixtures/Hashable"), "Expected concept page for Hashable");
+        Assert.True(factory.Writers.ContainsKey("fixtures/SmallerThan"), "Expected concept page for SmallerThan");
+        Assert.True(factory.Writers.ContainsKey("fixtures/Small"), "Expected concept page for Small");
+    }
+
+    /// <summary>Validates that a concept page shows the template parameters, the constraint, and the summary.</summary>
+    [Fact]
+    public void CppGenerator_Generate_ConceptPage_ContainsDeclarationAndSummary()
+    {
+        // Arrange
+        var writer = _fixture.Cpp20PublicFactory.Writers["fixtures/SmallerThan"];
+
+        // Assert: the signature block holds the full concept declaration
+        var signature = Assert.Single(writer.Operations.OfType<SignatureOperation>());
+        Assert.Contains("// fixtures::SmallerThan", signature.Code, StringComparison.Ordinal);
+        Assert.Contains(
+            "template <class T, int MaxBytes>\nconcept SmallerThan = sizeof(T) <= MaxBytes;",
+            signature.Code,
+            StringComparison.Ordinal);
+
+        // Assert: the Doxygen summary is rendered as a paragraph
+        Assert.Contains(
+            writer.Operations.OfType<ParagraphOperation>(),
+            p => p.Text.Contains("no larger than the given number of bytes", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that the namespace summary page lists concepts in a Concepts table.</summary>
+    [Fact]
+    public void CppGenerator_Generate_NamespacePage_ListsConcepts()
+    {
+        // Arrange
+        var writer = _fixture.Cpp20PublicFactory.Writers["fixtures"];
+
+        // Assert: a Concepts heading is followed by a table linking each concept page
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Concepts");
+        var cells = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(cells, cell => cell.Contains("[Hashable](fixtures/Hashable.md)", StringComparison.Ordinal));
+        Assert.Contains(cells, cell => cell.Contains("[Small](fixtures/Small.md)", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that a deprecated concept is excluded when <see cref="CppGeneratorOptions.IncludeDeprecated"/> is false.</summary>
+    [Fact]
+    public void CppGenerator_Generate_IncludeDeprecatedFalse_ExcludesDeprecatedConcept()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+
+        // Assert: the deprecated concept has no page and is not listed on the namespace page
+        Assert.False(
+            factory.Writers.ContainsKey("fixtures/RetiredSmall"),
+            "RetiredSmall should be excluded when IncludeDeprecated=false");
+        var cells = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]);
+        Assert.DoesNotContain(cells, cell => cell.Contains("RetiredSmall", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that a deprecated concept is included when <see cref="CppGeneratorOptions.IncludeDeprecated"/> is true.</summary>
+    [Fact]
+    public void CppGenerator_Generate_IncludeDeprecatedTrue_IncludesDeprecatedConcept()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20WithDeprecatedFactory;
+
+        // Assert
+        Assert.True(
+            factory.Writers.ContainsKey("fixtures/RetiredSmall"),
+            "RetiredSmall should be included when IncludeDeprecated=true");
+    }
+
+    /// <summary>Validates that a public concept appears as a section in single-file output.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_Concept_AppearsInOutput()
+    {
+        // Arrange
+        var writer = _fixture.Cpp20SingleFileFactory.Writers["api"];
+
+        // Assert: the concept has its own heading and its declaration keeps the macro invocation
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Small");
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("concept Small = FIXTURES_IS_SMALL(T);", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that additional compiler arguments reach clang: with <c>--target=arm-none-eabi</c>
+    ///     a header that calls an ARM builtin is documented.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_AdditionalCompilerArguments_DocumentsTargetSpecificHeader()
+    {
+        // Skip when clang, or its ARM target, is not available
+        if (!ClangAstParserTests.IsArmTargetAvailable())
+        {
+            Assert.Skip("clang with an ARM target is not available on this system.");
+        }
+
+        // Arrange
+        var options = BuildArmOptions(ClangAstParserTests.ArmTargetArgument);
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act: generate with the ARM target selected
+        new CppGenerator(options)
+            .Parse(new InMemoryContext())
+            .Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the free function page is written
+        Assert.True(factory.Writers.ContainsKey("fixtures/barrier"), "Expected a page for fixtures::barrier");
+    }
+
+    /// <summary>
+    ///     Validates that, with the <c>--target=x86_64-unknown-linux-gnu</c> compiler argument, a header
+    ///     that calls an ARM builtin stops generation with clang's errors for the public header. The
+    ///     x86-64 target is passed explicitly so the result does not depend on clang's default target.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TargetSpecificHeaderWithX86TargetArgument_ThrowsClangErrors()
+    {
+        // Skip when clang, or its x86-64 target, is not available
+        if (!ClangAstParserTests.IsX86TargetAvailable())
+        {
+            Assert.Skip("clang with an x86-64 target is not available on this system.");
+        }
+
+        // Arrange: the ARM fixture root compiled for an x86-64 target
+        var generator = new CppGenerator(BuildArmOptions(ClangAstParserTests.X86TargetArgument));
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() => generator.Parse(new InMemoryContext()));
+
+        // Assert: clang's errors in the public header are reported
+        Assert.Contains("clang reported errors in public headers", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Builds generator options for the ARM fixture root with the given extra clang arguments.</summary>
+    /// <param name="clangArgs">The additional compiler arguments to pass to clang.</param>
+    /// <returns>Options that document the ARM fixture root.</returns>
+    private static CppGeneratorOptions BuildArmOptions(params string[] clangArgs) => new()
+    {
+        LibraryName = "Arm",
+        PublicIncludeRoots = [FixturePaths.GetArmFixtureIncludeDir()],
+        AdditionalCompilerArguments = clangArgs,
+    };
+
     /// <summary>Validates that a method with parameters receives its own member page.</summary>
     [Fact]
     public void CppGenerator_Generate_MethodWithParameters_CreatesMemberPage()

@@ -940,6 +940,80 @@ public class PackageIntegrationTests
     }
 
     /// <summary>
+    ///     Validates that the <c>ApiMarkClangArgs</c> property set on a C++ vcxproj build reaches
+    ///     clang through the <c>DemaConsulting.ApiMark.MSBuild</c> package, so a declaration that
+    ///     exists only under a clang-argument define is documented.
+    /// </summary>
+    /// <remarks>
+    ///     This is the wiring proof that <c>ApiMarkTaskTests</c> (which sets the task property
+    ///     directly) cannot provide: it exercises the packed <c>.targets</c> file binding
+    ///     <c>$(ApiMarkClangArgs)</c> to the task. The fixture's <c>SampleLib::ClangArgProbe</c>
+    ///     class is guarded by <c>#ifdef X_CLANG_ARG_PROBE</c>, so it can only appear in the
+    ///     generated documentation when <c>-DX_CLANG_ARG_PROBE</c> passed from the MSBuild
+    ///     property through the task and the tool's <c>--clang-arg</c> option to clang. The test is
+    ///     skipped on non-Windows platforms and when MSBuild with C++ tools is not installed.
+    /// </remarks>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_CppVcxprojProject_ClangArgs_ReachClang()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Assert.Skip("vcxproj integration tests only run on Windows.");
+        }
+
+        var packagesDir = SkipIfPackageAbsent();
+
+        var msbuildExe = FindMsBuildExe();
+        if (msbuildExe == null)
+        {
+            Assert.Skip("MSBuild with C++ tools (VC.Tools.x86.x64) not found; skipping vcxproj test.");
+        }
+
+        RunInIsolation(packagesDir, "Cpp/SampleLib", "SampleLib.vcxproj", workDir =>
+        {
+            // Arrange: restore as a separate msbuild pass so the NuGet-generated .g.targets that
+            // imports the ApiMark targets is on disk before the Build evaluation begins
+            var restoreResult = RunProcess(
+                msbuildExe,
+                "SampleLib.vcxproj /t:restore",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            Assert.True(
+                restoreResult.ExitCode == 0,
+                $"msbuild restore failed (exit {restoreResult.ExitCode}).\nstdout:\n{restoreResult.Output}\nstderr:\n{restoreResult.Error}");
+
+            var outputDir = Path.Join(workDir, "api");
+
+            // Act: build with ApiMarkClangArgs defining the macro that enables the probe class
+            var buildResult = RunProcess(
+                msbuildExe,
+                "SampleLib.vcxproj /t:Build /p:Configuration=Release /p:Platform=x64 " +
+                $"/p:ApiMarkOutputDir=\"{outputDir}\" " +
+                "/p:ApiMarkClangArgs=-DX_CLANG_ARG_PROBE",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: the build succeeds and the generated documentation includes the probe class
+            Assert.True(
+                buildResult.ExitCode == 0,
+                $"msbuild build failed (exit {buildResult.ExitCode}).\nstdout:\n{buildResult.Output}\nstderr:\n{buildResult.Error}");
+
+            Assert.True(
+                Directory.Exists(outputDir),
+                $"Output directory '{outputDir}' was not created.\nBuild output:\n{buildResult.Output}");
+
+            var documentsProbe = Directory
+                .GetFiles(outputDir, "*.md", SearchOption.AllDirectories)
+                .Any(file => File.ReadAllText(file).Contains("ClangArgProbe", StringComparison.Ordinal));
+            Assert.True(
+                documentsProbe,
+                "The generated documentation does not mention ClangArgProbe, so ApiMarkClangArgs did not " +
+                $"reach clang.\nBuild output:\n{buildResult.Output}");
+        });
+    }
+
+    /// <summary>
     ///     Locates <c>msbuild.exe</c> with C++ tools via vswhere, returning null when not found.
     /// </summary>
     /// <remarks>

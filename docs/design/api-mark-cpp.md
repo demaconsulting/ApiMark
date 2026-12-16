@@ -123,6 +123,8 @@ flowchart TD
   - `$(ApiMarkDefines)` → `Defines`
   - `$(ApiMarkCppStandard)` → `CppStandard`
   - `$(ApiMarkClangPath)` → `ClangPath` (explicit clang executable override)
+  - `$(ApiMarkClangArgs)` → `AdditionalCompilerArguments` (through repeated
+    `--clang-arg`; extra clang arguments passed verbatim after ApiMark's own)
   - `$(ApiMarkVisibility)` → `Visibility` (access-specifier filter)
   - `$(ApiMarkIncludeObsolete)` → `IncludeDeprecated` (deprecated-API inclusion flag)
 - *Constraints*: missing or invalid option values surface through constructor
@@ -154,10 +156,10 @@ N/A - not a safety-classified software item.
 4. `CppEmitter.Emit` routes by `OutputFormat`: `GradualDisclosure` uses
    `CppEmitterGradualDisclosure`, which produces one `api.md` index and separate
    per-namespace, per-type, per-member, per-operator, per-enum, per-alias,
-   per-nested-type, and per-class-scoped-alias pages.
+   per-concept, per-nested-type, and per-class-scoped-alias pages.
    `SingleFile` uses `CppEmitterSingleFile`, which writes the entire API reference
    into a single `api.md` file with library-name and namespace headings followed by
-   type, free-function, enum, and type-alias sections (all at H{depth+2}) and
+   type, free-function, enum, type-alias, and concept sections (all at H{depth+2}) and
    individual member and class-scoped type-alias sub-entries at H{depth+3}.
 5. During emission, the `Visibility` access-specifier filter (Public/PublicAndProtected/All)
    is applied by `CppEmitter` helper methods to include or exclude class members based on
@@ -183,5 +185,5 @@ N/A - not a safety-classified software item.
   `DirectoryNotFoundException`; clang discovery or AST failures raise
   `InvalidOperationException`.
 - Output scope: operator overloads are grouped, macros are out of scope, and
-  primary template declarations are documented while partial specializations and
-  concepts are not in scope.
+  primary template declarations and C++20 concepts are documented while partial
+  specializations are not in scope.

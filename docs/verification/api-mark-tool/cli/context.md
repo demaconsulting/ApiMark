@@ -52,6 +52,9 @@ configuration are required.
 - `--clang-path` sets `ClangPath` to the supplied path.
 - `--clang-timeout-ms` sets `ClangTimeoutMilliseconds` to the supplied value (minimum 1000ms);
   absent, it remains `null`; a value below 1000ms throws `ArgumentException`.
+- `--clang-arg` values accumulate into `ClangArgs` verbatim and in order (also from a response file); values
+  starting with `-` are accepted; absent, `ClangArgs` is empty; a missing value, or a tool option in its place, throws
+  `ArgumentException` naming `--clang-arg`.
 - `--format` accepts `gradual` and `single-file`; defaults to `GradualDisclosure`; invalid values throw
   `ArgumentException`.
 - `--enforce-docs` sets `EnforceDocs` to the supplied visibility-tier string; absent, it
@@ -65,6 +68,23 @@ configuration are required.
   exactly one `@` stripped rather than expanding it as a response-file token.
 
 #### Test Scenarios
+
+**`Context_Create_WithClangArgOptions_CollectsValuesInOrder`**: repeated `--clang-arg` interleaved with another
+option → `ClangArgs` holds every value in command-line order.
+
+**`Context_Create_WithDashPrefixedClangArg_AcceptsValue`**: `--clang-arg --target=arm-none-eabi` and other
+`-`-prefixed values are accepted verbatim.
+
+**`Context_Create_WithoutClangArgOption_LeavesClangArgsEmpty`**: no `--clang-arg` → `ClangArgs` is empty.
+
+**`Context_Create_ClangArgWithoutValue_ThrowsArgumentException`**: `--clang-arg` as the last argument →
+`ArgumentException` with `--clang-arg requires a clang argument`.
+
+**`Context_Create_ClangArgFollowedByToolOption_ThrowsMissingValueError`**: `--clang-arg --output` →
+`ArgumentException` reporting another flag in place of the value.
+
+**`Context_Create_ClangArgsFromResponseFile_CollectsDashPrefixedValues`**: a response file with one argument per
+line, as the MSBuild task writes it, yields the `-`-prefixed values in order.
 
 **`Context_Create_WithVersionFlag_SetsVersionTrue`**: `--version` → `Version = true`.
 

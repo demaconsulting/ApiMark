@@ -99,6 +99,33 @@ public class DocumentationCoverageCheckerTests
     }
 
     /// <summary>
+    ///     Validates that an undocumented C++20 concept is reported with the <c>Concept</c> kind,
+    ///     while documented concepts are not reported.
+    /// </summary>
+    [Fact]
+    public void Check_UndocumentedConcept_ReportsConceptKind()
+    {
+        // Arrange — ConceptFixtures.h (C++20 root) has three documented concepts and one undocumented one
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Fixtures20",
+            PublicIncludeRoots = [FixturePaths.GetCpp20FixtureIncludeDir()],
+            ApiHeaderPatterns = [Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), "ConceptFixtures.h").Replace('\\', '/')],
+            CppStandard = "c++20",
+        };
+        var generator = new CppGenerator(options);
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert — only the undocumented concept is reported, with the Concept kind
+        var item = Assert.Single(result.UndocumentedItems);
+        Assert.Equal("Concept", item.Kind);
+        Assert.Equal("fixtures::UndocumentedConcept", item.DisplayName);
+    }
+
+    /// <summary>
     ///     Validates that undocumented overloaded constructors are each reported with a distinct,
     ///     unambiguous <c>DisplayName</c> that includes the parameter signature, so overloads of
     ///     the same name do not collapse into a single indistinguishable violation.

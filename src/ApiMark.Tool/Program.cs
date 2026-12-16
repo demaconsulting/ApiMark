@@ -497,6 +497,9 @@ internal static class Program
                 IncludeDeprecated = context.IncludeObsolete,
                 ClangPath = context.ClangPath,
                 ClangTimeoutMilliseconds = context.ClangTimeoutMilliseconds,
+
+                // --clang-arg values go to clang verbatim, after the arguments derived above
+                AdditionalCompilerArguments = context.ClangArgs,
                 EnforceDocsVisibility = cppEnforceDocsVisibility,
             }),
 

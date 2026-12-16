@@ -20,7 +20,8 @@ validation/fallback contract of `CppGenerator` itself.
 Tests require clang to be discoverable on the host (via `ClangPath`,
 `APIMARK_CLANG_PATH`, PATH, or platform-specific discovery), since
 `CppGenerator.Parse` invokes clang to produce the AST consumed by the
-checker. In sandboxes without clang installed, this test project is expected
+checker. Concept tests parse the separate `include-cpp20` fixture root with
+`c++20`. In sandboxes without clang installed, this test project is expected
 to fail to run — a pre-existing environmental limitation of the whole
 `ApiMark.Cpp.Tests` project, not specific to documentation-coverage
 enforcement.
@@ -35,8 +36,8 @@ enforcement.
   `fixtures::SampleClass::Refresh()`, including its empty parameter-signature
   suffix.
 - Every violation is labeled with the correct `Kind` string, and every
-  `Class`, `Function`, `Field`, `Enum`, `EnumValue`, and `TypeAlias` kind the
-  checker can produce is exercised against a genuinely undocumented
+  `Class`, `Function`, `Field`, `Enum`, `EnumValue`, `TypeAlias`, and `Concept` kind
+  the checker can produce is exercised against a genuinely undocumented
   declaration of that kind.
 - Undocumented overloaded constructors, methods, and free functions are each
   reported with a distinct `DisplayName` that includes a parenthesized
@@ -53,6 +54,11 @@ enforcement.
   `InvalidOperationException` when no tier is configured by either source.
 
 ### Test Scenarios
+
+**Undocumented concept is reported as a Concept**: Verifies that parsing the C++20 fixture header
+`include-cpp20/fixtures/ConceptFixtures.h` with `c++20` reports only its undocumented concept, as
+`Concept: fixtures::UndocumentedConcept`, and none of its documented concepts. This scenario is tested
+by `Check_UndocumentedConcept_ReportsConceptKind`.
 
 **Fully documented header reports zero violations**: Verifies that scanning
 `ProtectedMembersClass.h` (fully documented at every visibility tier) at the

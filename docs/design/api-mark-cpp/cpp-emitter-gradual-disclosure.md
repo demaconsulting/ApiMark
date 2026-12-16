@@ -10,7 +10,7 @@
 CppEmitterGradualDisclosure writes the multi-file Markdown layout for C++ API
 documentation. It produces one library entry page, one namespace summary page,
 one type page per class or nested class, one detail page per non-operator member,
-and dedicated pages for enums, type aliases, and grouped operator overloads.
+and dedicated pages for enums, type aliases, concepts, and grouped operator overloads.
 
 ### Data Model
 
@@ -26,11 +26,12 @@ and dedicated pages for enums, type aliases, and grouped operator overloads.
 | Free function | `{Namespace}/{FunctionName}.md` |
 | Enum | `{Namespace}/{EnumName}.md` |
 | Type alias | `{Namespace}/{AliasName}.md` |
+| Concept | `{Namespace}/{ConceptName}.md` |
 | Operators (class) | `{Namespace}/{TypeName}/operators.md` |
 | Operators (namespace) | `{Namespace}/operators.md` |
 
 Every `{...}` segment is the name approved by the shared `SymbolNameRegistry` (see `CppNames`;
-namespace keys, type, member, enum, alias, and function names), so `Foo<int>` is written as `Foo{int}.md`
+namespace keys, type, member, enum, alias, function, and concept names), so `Foo<int>` is written as `Foo{int}.md`
 and a type named `Aux` as `Aux_.md`. Relative links in tables use the same approved names while link text
 keeps the raw name. Names are escaped exactly once, when registered; collisions (case twins, a class and
 a function with one name, a declaration named `operators` or a namespace named `api`) are resolved up
@@ -54,7 +55,7 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
 
 - **Emit / EmitGradualDisclosure**: `public void Emit(IMarkdownWriterFactory factory,
   EmitConfig config, IContext context)` — writes `api.md`, then iterates namespaces,
-  types, nested types, free functions, enums, aliases, and operator groups.
+  types, nested types, free functions, enums, aliases, concepts, and operator groups.
 
   - *Parameters*: `IMarkdownWriterFactory factory`, `EmitConfig config`,
     `IContext context`.
@@ -63,7 +64,7 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Algorithm*: calls `WriteApiPage`, then for each namespace calls
     `WriteNamespacePage`, then for each class calls `WriteTypePage` and
     `WriteNestedTypePages`, then calls `WriteFreeFunctionPage`,
-    `WriteEnumPage`, `WriteTypeAliasPage`, `WriteClassOperatorsPage`, and
+    `WriteEnumPage`, `WriteTypeAliasPage`, `WriteConceptPage`, `WriteClassOperatorsPage`, and
     `WriteNamespaceOperatorsPage` as applicable.
 
 - **WriteApiPage**: `private void WriteApiPage(IMarkdownWriterFactory factory,
@@ -75,7 +76,8 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Algorithm*: creates a writer at `("", "api")`, emits the H1 title heading (`title`, or
     `{LibraryName} API Reference` when it is `null`),
     optional description paragraph, the namespace summary table (Namespace, Declarations,
-    Description columns), and the file-naming path-convention appendix table. Emits a
+    Description columns; Declarations counts the namespace's classes, enums, free functions,
+    type aliases, and concepts), and the file-naming path-convention appendix table. Emits a
     fallback paragraph when `namespaces` is empty.
 
 - **WriteNamespacePage**: `private static void WriteNamespacePage(IMarkdownWriterFactory factory,
@@ -85,7 +87,7 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
     `CppTypeLinkResolver cppResolver`.
   - *Preconditions*: `factory`, `nsKey`, and `nsDecls` must not be null.
   - *Algorithm*: creates a writer at `("", nsKey)`, emits an H1 namespace heading, then
-    emits Types, Enums, Type Aliases, Functions, and Operators sub-tables in that order —
+    emits Types, Enums, Type Aliases, Concepts, Functions, and Operators sub-tables in that order —
     each sub-table is omitted when the corresponding collection is empty. Accumulates external
     type references for the trailing External Types section.
 
@@ -135,6 +137,17 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
     declaration in a signature block, then summary, details, note, example, and External Types
     section. Calls `cppResolver.Linkify` on the underlying type to track any external
     type references.
+
+- **WriteConceptPage**: `private void WriteConceptPage(IMarkdownWriterFactory factory,
+  string parentKey, string nsDisplayName, CppConcept concept)` — writes a documentation page
+  for a C++20 concept.
+  - *Parameters*: `IMarkdownWriterFactory factory`, `string parentKey` (namespace registry key),
+    `string nsDisplayName`, `CppConcept concept`.
+  - *Preconditions*: `factory` and `concept` must not be null.
+  - *Algorithm*: creates a writer at the approved `CppNames.ConceptKey` path, emits an H1
+    heading, a signature block with the qualified-name comment, optional `#include` directive,
+    and `CppEmitter.BuildConceptDeclaration` (template header and constraint), then summary
+    (or placeholder), details, note, and example.
 
 - **WriteNestedTypePages**: `private void WriteNestedTypePages(IMarkdownWriterFactory factory,
   string parentKey, string parentDisplayName, CppClass cls, CppTypeLinkResolver cppResolver)` —

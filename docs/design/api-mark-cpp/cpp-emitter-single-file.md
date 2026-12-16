@@ -8,10 +8,10 @@
 ### Purpose
 
 CppEmitterSingleFile writes all C++ API documentation — classes, free functions,
-enums, and type aliases — into a single `api.md` file. All content is organized
+enums, type aliases, and concepts — into a single `api.md` file. All content is organized
 using heading levels offset by `EmitConfig.HeadingDepth`: H{depth} for the library
 title, H{depth+1} for each namespace, H{depth+2} for each type, free function, enum,
-or type alias, and H{depth+3} for individual members and class-scoped type aliases.
+type alias, or concept, and H{depth+3} for individual members and class-scoped type aliases.
 The library title text is `EmitConfig.Title` when one is supplied. When
 `EmitConfig.OmitTitle` is set, the title is left out and the base level is
 `HeadingDepth - 1`, so every other heading moves up one level and the namespace
@@ -56,8 +56,9 @@ single `api.md` file.
   iterates over namespaces. Within each namespace iteration, writes an H{depth+1}
   namespace heading (`nsDecls.DisplayName`) and an optional namespace summary
   paragraph, then calls `WriteSingleFileClassSection`,
-  `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`, and
-  `WriteSingleFileTypeAliasSection`.
+  `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`,
+  `WriteSingleFileTypeAliasSection`, and `WriteSingleFileConceptSection` (concepts
+  sorted by name, after the type aliases).
 
 **WriteSingleFileClassSection** (private): Emits an H{depth+2} section for a
 class.
@@ -83,6 +84,15 @@ for a namespace-level C++ type alias.
   declaration, and a summary paragraph (or the no-description placeholder when no
   doc comment is present). Mirrors the content produced by `WriteTypeAliasPage` in
   gradual-disclosure mode.
+
+**WriteSingleFileConceptSection** (private static): Emits an H{depth+2} section
+for a namespace-level C++20 concept.
+
+- *Algorithm*: Writes the concept name as an H{depth+2} heading, a fenced `cpp` code
+  block containing the qualified-name comment and `CppEmitter.BuildConceptDeclaration`
+  (template header and constraint), a summary paragraph (or the no-description
+  placeholder), and the extended details when present. Mirrors the content of the
+  gradual-disclosure concept page.
 
 **WriteSingleFileMemberSection** (private static): Emits an H{depth+3} section
 for a single class member (constructor, method, or field), including a fenced-code
