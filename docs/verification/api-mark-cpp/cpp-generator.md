@@ -74,6 +74,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   derived type.
 - Template headers show every parameter as declared and a Template Parameters table lists the `@tparam` text,
   for class, function, alias, variable, and concept templates, in both output formats.
+- No page mentions the fixed-name guards a framework's initialize macros declare, while the user's methods get
+  pages.
 
 ### Test Scenarios
 
@@ -345,3 +347,18 @@ by `CppGenerator_Generate_TemplateClassPage_ShowsParametersAsDeclared`,
 `CppGenerator_Generate_StackPage_ShowsTemplateParameterDoc`,
 `CppGenerator_Generate_OtherTemplatePages_ShowTemplateParameters`, and
 `CppGenerator_SingleFile_FunctionTemplate_ShowsTemplateParameters`.
+
+**Framework guards do not appear**: Verifies that no page key, table cell, signature, or heading of the macro
+fixture output contains `_ONLY_ONE_`, and that `fixtures/MacroTestClass/Setup` and `fixtures/ModuleSetup`
+are written. Tested by `CppGenerator_Generate_MacroFrameworkGuards_DoNotAppear`.
+
+**Manual check against the real CppUnitTest.h (not automated)**: The committed tests use the self-contained
+`macro-framework` header, so the rule was also checked once against the Microsoft C++ unit test framework of
+Visual Studio 2026 (18 Enterprise). A temporary header (outside the repository) used `TEST_MODULE_INITIALIZE`,
+`TEST_MODULE_CLEANUP`, `TEST_CLASS`, `TEST_CLASS_INITIALIZE`, `TEST_CLASS_CLEANUP`, `TEST_METHOD_INITIALIZE`,
+`TEST_METHOD_CLEANUP`, and `TEST_METHOD`, and was documented with
+`apimark cpp --includes <tmp> --output <tmp>/out --clang-arg -isystem --clang-arg "<VS>/VC/Auxiliary/VS/UnitTest/include"`
+(clang 22.1.8). Result: `YOU_CAN_ONLY_DESIGNATE` appears in no output file, and `module_setup`,
+`module_cleanup`, `class_setup`, `class_cleanup`, `method_setup`, `method_cleanup`, and `sets_value` are all
+documented with the comments above their macro uses. To repeat it, locate Visual Studio with
+`vswhere -latest -property installationPath` and search the output with `Select-String YOU_CAN_ONLY_DESIGNATE`.

@@ -100,3 +100,5 @@ sections:
             tests:
               - ClangAstParser_Parse_MacroTestClass_AttributesClassToUseSiteHeader
               - ClangAstParser_Parse_DeclarationAfterMacroUse_ReturnsDeclaration
+              - ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted
+              - ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept

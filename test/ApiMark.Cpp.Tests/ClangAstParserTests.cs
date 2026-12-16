@@ -2115,4 +2115,69 @@ public partial class ClangAstParserTests
         Assert.Equal(["typename", "int = 0"], tag.TemplateParams.Select(p => p.Declaration));
         Assert.All(tag.TemplateParams, p => Assert.Empty(p.Name));
     }
+
+    /// <summary>
+    ///     Validates that the fixed-name guard a test-method-initialize macro declares next to the user's
+    ///     method is omitted, while the user's method is returned with the comment above the macro use.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var testClass = ParseMacroFixture().Classes.Single(c => c.Name == "MacroTestClass");
+
+        // Assert
+        Assert.DoesNotContain(testClass.Members, m => m.Name.StartsWith("_ONLY_ONE_", StringComparison.Ordinal));
+        var setup = Assert.Single(testClass.Members, m => m.Name == "Setup");
+        Assert.Equal("Prepares each test.", setup.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that the namespace-scope guard a test-module-initialize macro declares is omitted
+    ///     while the user's function is returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroFrameworkGuardFunction_IsOmitted()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert
+        Assert.DoesNotContain(fixturesNs.FreeFunctions, f => f.Name.StartsWith("_ONLY_ONE_", StringComparison.Ordinal));
+        Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "ModuleSetup");
+    }
+
+    /// <summary>
+    ///     Validates that macro-produced members a user chooses are kept: a name from a macro argument,
+    ///     a pasted name, and a fixed name from a macro whose use declares no argument-named member.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var testClass = ParseMacroFixture().Classes.Single(c => c.Name == "MacroTestClass");
+
+        // Assert
+        Assert.Contains(testClass.Members, m => m.Name == "width");
+        Assert.Contains(testClass.Members, m => m.Name == "set_width");
+        Assert.Contains(testClass.Members, m => m.Name == "TestCount");
+    }
 }

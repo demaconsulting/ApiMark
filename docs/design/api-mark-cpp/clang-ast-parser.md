@@ -112,7 +112,21 @@ and the ordinary declarations that follow are treated as not owned.
   not end with `Decl` (a statement, expression, type, attribute, comment, or template
   argument) or is `ParmVarDecl` (`IsWalkedDeclarationKind`) marks itself and its whole
   subtree, so declarations in function bodies and initializers are replayed for their
-  locations but not stored.
+  locations but not stored. It also records where a macro-produced name
+  comes from: the replayed file right after the `spellingLoc` is where the name is written,
+  and `expansionLoc.isMacroArgExpansion` marks a name taken from a macro argument. A name
+  that is neither an argument nor pasted (spelled in `<scratch space>`) and is written in a
+  file that is not owned sets `NodeOrigin.FixedMacroName`; a documented declaration kind
+  named by an argument adds its use site to `_argumentNamedUseSites`.
+- **IsMacroFrameworkHelper** — true when the declaration being walked has a fixed macro
+  name and its use site is in `_argumentNamedUseSites`: the framework wrote the name and the
+  same macro use declares something the user named. This hides the
+  `YOU_CAN_ONLY_DESIGNATE_ONE_..._METHOD` guards that CppUnitTest.h's
+  `TEST_METHOD_INITIALIZE(setup)` (and the other initialize and cleanup macros) declare next
+  to `setup`, without a list of names, while argument and pasted names and macros that name
+  nothing by an argument (`Q_OBJECT`-style, a GoogleTest `TEST`) keep their declarations.
+  `ParseMethod`, `ParseField`, `ParseFreeFunction`, `BuildClass`, `BuildEnum`,
+  `BuildTypeAlias`, and `ParseVariable` skip such declarations.
 - **UpdateCurrentFile** — sets `_currentFile` and `_currentOrigin` from
   `_nodeOrigins` for the node being walked. A declaration the walk can enter with a
   non-empty `loc` but no recorded origin is in a file that is not owned, so the

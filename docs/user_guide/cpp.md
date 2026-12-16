@@ -254,6 +254,14 @@ Some declarations are left out:
   letter (`__name`, `_Name`) are reserved for compilers, standard libraries, and frameworks, such as the
   hidden helpers test macros generate. They are not documented, and a namespace with such a name is
   left out with its contents.
+- **Framework helpers** — a declaration whose name is written inside the macro of a header that is not
+  documented is left out when the same macro use also declares something named by one of its arguments.
+  This drops the `YOU_CAN_ONLY_DESIGNATE_ONE_..._METHOD` guards that `TEST_METHOD_INITIALIZE`,
+  `TEST_METHOD_CLEANUP`, `TEST_CLASS_INITIALIZE`, `TEST_CLASS_CLEANUP`, `TEST_MODULE_INITIALIZE`, and
+  `TEST_MODULE_CLEANUP` declare next to your method, while your method is documented. Names taken from
+  macro arguments or pasted together (`set_##name`), and the declarations of a macro that names nothing
+  by an argument, are always kept. A macro of your own in a header outside `--api-headers` follows the
+  same rule.
 - **Generated special members** — deleted, defaulted, or implicit constructors, destructors, and copy
   and move assignment operators produced by a macro are not documented. The same members written in
   the header itself, such as `Widget(const Widget&) = delete;`, are still documented, even when the

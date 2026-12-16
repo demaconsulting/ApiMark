@@ -463,6 +463,24 @@ sections:
               - CppGenerator_Generate_ClassAfterMacroUse_KeepsUserDeletedCopyConstructor
               - CppGenerator_Generate_HandWrittenSpecialMembersWithMacroSpelledName_KeepsConstructorPage
               - Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers
+          - id: ApiMarkCpp-CppGenerator-OmitMacroFrameworkHelpers
+            title: >-
+              CppGenerator shall leave out of the generated documentation a declaration produced by a
+              macro whose name is written in the body of a macro from a header that is not documented,
+              when the same macro use also declares something named by a macro argument, and shall keep
+              documenting macro-produced declarations named by a macro argument or by token pasting and
+              those of macro uses that declare nothing named by an argument.
+            justification: |
+              The Microsoft C++ unit test framework's TEST_METHOD_INITIALIZE, TEST_METHOD_CLEANUP,
+              TEST_CLASS_INITIALIZE, TEST_CLASS_CLEANUP, TEST_MODULE_INITIALIZE, and TEST_MODULE_CLEANUP
+              declare a public guard named YOU_CAN_ONLY_DESIGNATE_ONE_..._METHOD next to the user's
+              method; it is framework plumbing, not part of the tests. The rule tells such a helper from
+              the user's declaration by where its name comes from, without a list of framework names,
+              so legitimate declarations a macro produces stay documented.
+            children:
+              - ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers
+            tests:
+              - CppGenerator_Generate_MacroFrameworkGuards_DoNotAppear
           - id: ApiMarkCpp-CppGenerator-RenderMacroUseSiteDocComments
             title: >-
               CppGenerator shall render, for a class, member function, field, free function, enum, or

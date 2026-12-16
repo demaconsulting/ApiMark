@@ -35,7 +35,9 @@ users to control the exact compiler version used for parsing.
   `"loc"` with a `"spellingLoc"` (where its tokens are written, possibly the macro's header or
   `<scratch space>` for pasted tokens) followed by an `"expansionLoc"` (where the outermost macro is
   used). `ClangAstParser` attributes the declaration to the expansion location and uses its
-  `"offset"` to find the doc comment written above the macro use.
+  `"offset"` to find the doc comment written above the macro use. The expansion location carries
+  `"isMacroArgExpansion": true` when the name is a macro argument; with the spelling file this tells
+  a name the macro user chose from one the framework header wrote.
 - **Declaration metadata** — each node exposes its `"kind"` (`CXXRecordDecl`, `FunctionDecl`,
   `EnumDecl`, `FieldDecl`, etc.), `"name"`, `"type"`, `"access"`, `"isImplicit"`, and
   `"isDeprecated"` fields, which supply the metadata needed for documentation generation.

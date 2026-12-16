@@ -119,6 +119,16 @@ internal sealed partial class ClangAstParser
     private readonly HashSet<(string File, int Offset)> _useSites = [];
 
     /// <summary>
+    ///     The macro use sites (file and offset of the outermost macro name) at which a documented
+    ///     kind of declaration takes its name from a macro argument, such as <c>setup</c> in
+    ///     <c>TEST_METHOD_INITIALIZE(setup)</c>; see <see cref="IsMacroFrameworkHelper"/>.
+    /// </summary>
+    private readonly HashSet<(string File, int Offset)> _argumentNamedUseSites = [];
+
+    /// <summary>The file name clang reports for tokens produced by token pasting (<c>##</c>).</summary>
+    private const string ScratchSpaceFile = "<scratch space>";
+
+    /// <summary>
     ///     The doc comment written directly above each macro use site that has one, filled by
     ///     <see cref="LoadUseSiteDocs"/> and read by <see cref="GetUseSiteDoc"/>.
     /// </summary>
@@ -1189,7 +1199,11 @@ internal sealed partial class ClangAstParser
     /// <param name="Line">The line number in <paramref name="File"/>.</param>
     /// <param name="Offset">The byte offset in <paramref name="File"/>: of the outermost macro name when <paramref name="FromMacro"/>.</param>
     /// <param name="FromMacro">Whether the declaration was produced by a macro expansion.</param>
-    private readonly record struct NodeOrigin(string File, int Line, int Offset, bool FromMacro);
+    /// <param name="FixedMacroName">
+    ///     Whether the declaration's name is written in the body of a macro defined in a header that is
+    ///     not documented: it is neither a macro argument nor pasted from tokens.
+    /// </param>
+    private readonly record struct NodeOrigin(string File, int Line, int Offset, bool FromMacro, bool FixedMacroName = false);
 
     /// <summary>One open JSON array or object of the iterative traversal in <see cref="ReplayLocations"/>.</summary>
     private struct ReplayFrame
@@ -1433,6 +1447,9 @@ internal sealed partial class ClangAstParser
 
         // A macro location prints its spelling location and then its expansion location
         var fromMacro = false;
+        var fromMacroArgument = false;
+        string? spellingFile = null;
+        var spellingOwned = false;
         if (!TryReplayBareLocation(loc, out var offset))
         {
             var hasLocation = false;
@@ -1440,11 +1457,17 @@ internal sealed partial class ClangAstParser
             {
                 if (property.NameEquals("spellingLoc"))
                 {
+                    // The replayed file right after the spelling location is where the name is written
                     hasLocation |= TryReplayBareLocation(property.Value, out _);
+                    spellingFile = _replayFile;
+                    spellingOwned = _replayFileOwned;
                 }
                 else if (property.NameEquals("expansionLoc"))
                 {
                     fromMacro = true;
+                    fromMacroArgument = property.Value.ValueKind == JsonValueKind.Object &&
+                        property.Value.TryGetProperty("isMacroArgExpansion", out var argExpansion) &&
+                        argExpansion.ValueKind == JsonValueKind.True;
                     hasLocation |= TryReplayBareLocation(property.Value, out offset);
                 }
             }
@@ -1466,10 +1489,18 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        _nodeOrigins.TryAdd(nodeId.GetString()!, new NodeOrigin(_replayFile, _replayLine, offset, fromMacro));
+        // A name from the body of an undocumented header's macro is fixed by the framework, not chosen
+        // by the macro user; pasted names (spelled in the scratch space) and macro arguments are chosen
+        var fixedMacroName = fromMacro && !fromMacroArgument && !spellingOwned &&
+            !string.Equals(spellingFile, ScratchSpaceFile, StringComparison.Ordinal);
+        _nodeOrigins.TryAdd(nodeId.GetString()!, new NodeOrigin(_replayFile, _replayLine, offset, fromMacro, fixedMacroName));
         if (fromMacro && offset >= 0)
         {
             _useSites.Add((_replayFile, offset));
+            if (fromMacroArgument && IsDocumentedDeclarationKind(nodeKind.GetString()))
+            {
+                _argumentNamedUseSites.Add((_replayFile, offset));
+            }
         }
     }
 
@@ -1495,6 +1526,35 @@ internal sealed partial class ClangAstParser
         var name = kind.GetString();
         return name != null && name.EndsWith("Decl", StringComparison.Ordinal);
     }
+
+    /// <summary>
+    ///     Returns whether a clang node kind is a declaration kind that can be documented, as opposed
+    ///     to a parameter, template parameter, or expression.
+    /// </summary>
+    /// <param name="kind">The node kind.</param>
+    /// <returns><see langword="true"/> for a documented declaration kind.</returns>
+    private static bool IsDocumentedDeclarationKind(string? kind) => kind is
+        "FunctionDecl" or "CXXMethodDecl" or "CXXConstructorDecl" or "CXXConversionDecl" or
+        "FieldDecl" or "VarDecl" or CxxRecordDeclKind or "EnumDecl" or "TypedefDecl" or "TypeAliasDecl" or
+        "ClassTemplateDecl" or "FunctionTemplateDecl" or "VarTemplateDecl" or "TypeAliasTemplateDecl";
+
+    /// <summary>
+    ///     Returns whether the declaration being walked is a helper a framework macro declares next to
+    ///     the user's declaration, such as the <c>YOU_CAN_ONLY_DESIGNATE_ONE_..._METHOD</c> guard that
+    ///     CppUnitTest.h's <c>TEST_METHOD_INITIALIZE(setup)</c> declares before <c>setup</c>.
+    /// </summary>
+    /// <remarks>
+    ///     A declaration is such a helper when both hold: its name is written in the body of a macro
+    ///     from a header that is not documented (<see cref="NodeOrigin.FixedMacroName"/>), and the same
+    ///     outermost macro use also declares something whose name comes from a macro argument. So a
+    ///     macro that only declares fixed names (such as <c>Q_OBJECT</c>, or a GoogleTest <c>TEST</c>,
+    ///     whose class name is pasted) keeps them, and pasted or argument names are never hidden. No
+    ///     list of framework names is needed.
+    /// </remarks>
+    /// <returns><see langword="true"/> when the declaration is a framework helper and is not documented.</returns>
+    private bool IsMacroFrameworkHelper() =>
+        _currentOrigin is { FixedMacroName: true } origin &&
+        _argumentNamedUseSites.Contains((origin.File, origin.Offset));
 
     // =========================================================================
     // Use-site doc comments
@@ -2206,8 +2266,8 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        // Skip compiler-synthesized records (anonymous structs, etc.)
-        if (node.TryGetProperty(IsImplicitProperty, out var impl) && impl.GetBoolean())
+        // Skip compiler-synthesized records (anonymous structs, etc.) and framework helpers
+        if ((node.TryGetProperty(IsImplicitProperty, out var impl) && impl.GetBoolean()) || IsMacroFrameworkHelper())
         {
             return null;
         }
@@ -2782,8 +2842,8 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        // Skip compiler-synthesized functions
-        if (node.TryGetProperty(IsImplicitProperty, out var impl) && impl.GetBoolean())
+        // Skip compiler-synthesized functions and framework helpers a macro declares
+        if ((node.TryGetProperty(IsImplicitProperty, out var impl) && impl.GetBoolean()) || IsMacroFrameworkHelper())
         {
             return;
         }
@@ -2920,7 +2980,7 @@ internal sealed partial class ClangAstParser
     private CppEnum? BuildEnum(JsonElement node)
     {
         var name = GetDeclarationName(node);
-        if (string.IsNullOrEmpty(name))
+        if (string.IsNullOrEmpty(name) || IsMacroFrameworkHelper())
         {
             return null;
         }
@@ -3092,7 +3152,7 @@ internal sealed partial class ClangAstParser
         CppDocComment? fallbackDoc)
     {
         var name = GetDeclarationName(node);
-        if (string.IsNullOrEmpty(name) || GetBoolProperty(node, IsImplicitProperty))
+        if (string.IsNullOrEmpty(name) || GetBoolProperty(node, IsImplicitProperty) || IsMacroFrameworkHelper())
         {
             return null;
         }
@@ -3146,10 +3206,12 @@ internal sealed partial class ClangAstParser
         IReadOnlyList<CppTemplateParam> templateParams,
         CppDocComment? fallbackDoc)
     {
-        // Skip unowned, compiler-synthesized, and out-of-line static member definitions
+        // Skip unowned, compiler-synthesized, and out-of-line static member definitions, and
+        // framework helpers a macro declares
         if (!IsOwned(_currentFile) ||
             GetBoolProperty(node, IsImplicitProperty) ||
-            node.TryGetProperty("parentDeclContextId", out _))
+            node.TryGetProperty("parentDeclContextId", out _) ||
+            IsMacroFrameworkHelper())
         {
             return;
         }
@@ -3671,7 +3733,7 @@ internal sealed partial class ClangAstParser
         }
 
         var name = GetDeclarationName(node);
-        if (string.IsNullOrEmpty(name) || IsMacroGeneratedSpecialMember(node, kind, name, className))
+        if (string.IsNullOrEmpty(name) || IsMacroGeneratedSpecialMember(node, kind, name, className) || IsMacroFrameworkHelper())
         {
             return null;
         }
@@ -3744,8 +3806,8 @@ internal sealed partial class ClangAstParser
     /// </returns>
     private CppField? ParseField(JsonElement node, CppAccessibility accessibility)
     {
-        // Skip compiler-synthesized fields
-        if (GetBoolProperty(node, IsImplicitProperty))
+        // Skip compiler-synthesized fields and framework helpers a macro declares
+        if (GetBoolProperty(node, IsImplicitProperty) || IsMacroFrameworkHelper())
         {
             return null;
         }

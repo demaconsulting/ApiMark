@@ -51,6 +51,24 @@ protected:
 /// Declares a test method, like TEST_METHOD in CppUnitTest.h, through a nested macro.
 #define MACROFW_TEST_METHOD(m) MACROFW_DECLARE_HELPER(m) void m()
 
+/// Declares the method that runs before each test method, like TEST_METHOD_INITIALIZE in
+/// CppUnitTest.h: a public guard with a fixed name, which only one method may define, then the
+/// user's method named by the argument.
+#define MACROFW_TEST_METHOD_INITIALIZE(m) \
+    public: static const int* MACROFW_ONLY_ONE_INITIALIZE_METHOD() { return nullptr; } void m()
+
+/// Declares the function that runs before the tests of a module, like TEST_MODULE_INITIALIZE in
+/// CppUnitTest.h: a namespace-scope guard with a fixed name, then the user's function.
+#define MACROFW_TEST_MODULE_INITIALIZE(m) \
+    inline const int* MACROFW_ONLY_ONE_MODULE_INITIALIZE() { return nullptr; } inline void m()
+
+/// Declares a property: a getter named by the argument and a setter whose name is pasted.
+#define MACROFW_PROPERTY(n) \
+    int n() const { return 0; } void MACROFW_CATNAME(set_, n)(int) {}
+
+/// Declares a member with a fixed name and no argument, like Q_OBJECT.
+#define MACROFW_DECLARE_COUNT() static int TestCount() { return 0; }
+
 /// Builds the generated class name of a test, like GoogleTest.
 #define MACROFW_TEST_CLASS_NAME(s, n) s##_##n##_Test
 

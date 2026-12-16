@@ -22,7 +22,19 @@ public:
     /// @brief Separated from the macro use by a blank line.
 
     MACROFW_TEST_METHOD(UndocumentedTestMethod) {}
+
+    /// @brief Prepares each test.
+    MACROFW_TEST_METHOD_INITIALIZE(Setup) {}
+
+    /// @brief The width of the test area.
+    MACROFW_PROPERTY(width)
+
+    /// @brief Counts the tests.
+    MACROFW_DECLARE_COUNT()
 };
+
+/// @brief Prepares the test module.
+MACROFW_TEST_MODULE_INITIALIZE(ModuleSetup) {}
 
 /// @brief Verifies a test produced by a test macro.
 MACROFW_TEST(MacroSuite, MacroCase) {}

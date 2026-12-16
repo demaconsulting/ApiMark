@@ -2401,4 +2401,28 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             writer.Operations.OfType<TableOperation>(),
             t => t.Headers[0] == "Template Parameter" && t.Rows.Any(r => r[0] == "T" && r[1] == "The value type."));
     }
+
+    /// <summary>
+    ///     Validates that no page of the macro fixture output mentions the fixed-name guards a test
+    ///     framework's initialize macros declare, while the user's methods get pages.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MacroFrameworkGuards_DoNotAppear()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert
+        foreach (var (key, writer) in factory.Writers)
+        {
+            Assert.DoesNotContain("_ONLY_ONE_", key, StringComparison.Ordinal);
+            var texts = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r)
+                .Concat(writer.Operations.OfType<SignatureOperation>().Select(s => s.Code))
+                .Concat(writer.Operations.OfType<HeadingOperation>().Select(h => h.Text));
+            Assert.DoesNotContain(texts, text => text.Contains("_ONLY_ONE_", StringComparison.Ordinal));
+        }
+
+        Assert.True(factory.Writers.ContainsKey("fixtures/MacroTestClass/Setup"), "Expected the Setup page");
+        Assert.True(factory.Writers.ContainsKey("fixtures/ModuleSetup"), "Expected the ModuleSetup page");
+    }
 }

@@ -61,3 +61,9 @@ on other include directories resolve correctly. Tested by
 for each template parameter covers it exactly as written, default included, so ClangAstParser reads
 `Integral I = int` and `template <typename> class C = Box`. Tested by
 `ClangAstParser_Parse_TemplateParameters_RecordedAsWritten`.
+
+**Macro argument expansion marks user-chosen names**: Verifies that clang marks a macro-produced name taken
+from a macro argument with `isMacroArgExpansion` and reports the spelling file of a name written in the macro
+body, so ClangAstParser omits the framework guard declared next to a user's method and keeps argument,
+pasted, and the names of a macro without arguments. Tested by `ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted`
+and `ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept`.

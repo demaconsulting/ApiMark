@@ -90,6 +90,9 @@ spells one class name through its own `#define`, with hand-written special membe
 - Template parameters are returned with their declarations as written (`class T`, `unsigned long N = 4`,
   `Integral I = int`, `template <typename> class C = Box`, `typename... Ts`), a pack flag, and `@tparam`
   descriptions; function templates keep their parameters, and unnamed parameters are kept with an empty name.
+- A declaration whose name is fixed by an undocumented header's macro is omitted when the same macro use declares
+  something named by an argument (the test-method-initialize and module-initialize guards); argument names,
+  pasted names, and fixed names of macros that name nothing by an argument are kept.
 
 ### Test Scenarios
 
@@ -393,6 +396,17 @@ public field `value` with its own comment. Tested by
 
 **Unnamed template parameters kept**: Verifies that `UnnamedTag` has the unnamed parameters `typename` and
 `int = 0`. Tested by `ClangAstParser_Parse_UnnamedTemplateParameters_AreKept`.
+
+**Framework guard method omitted**: Verifies that `MacroTestClass` has no `*_ONLY_ONE_*` member while
+`Setup`, declared by the same test-method-initialize macro use, is returned with the comment above
+the macro use. Tested by `ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted`.
+
+**Framework guard function omitted**: Verifies that the namespace has no `*_ONLY_ONE_*` function while
+`ModuleSetup` is returned. Tested by `ClangAstParser_Parse_MacroFrameworkGuardFunction_IsOmitted`.
+
+**User-chosen macro names kept**: Verifies that the argument-named getter `width`, the pasted setter
+`set_width`, and the fixed-name `TestCount` of a macro without arguments are returned. Tested by
+`ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept`.
 
 ### ClangDiscovery
 
