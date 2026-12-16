@@ -130,6 +130,13 @@ concept keeping the plain name and the variable receiving `-2`. Tested by
 `const int &&temp` keep their `const`, because it qualifies the referred-to object, not the variable.
 Tested by `CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst`.
 
+**Constexpr pointer groups drop the implied const**: Verifies that the `constexpr` types clang reports
+as `void (*const)(int)`, `void (Widget::*const)(int) const`, and `const int (*const)[4]` are written
+`constexpr void (*Callback)(int);`, `inline constexpr void (Widget::*Handler)(int) const;`, and
+`constexpr const int (*Rows)[4];`, and that the reference `void (*const &)(int)` keeps its `const` as
+`constexpr void (*const &Ref)(int);`. Regression test for the implied `const` being repeated inside
+the declarator group. Tested by `CppEmitter_BuildVariableDeclaration_ConstexprPointerGroups_DropImpliedConst`.
+
 **Name inserted into the declarator**: Verifies `extern void (*callback)(int);`,
 `inline void (Widget::*handler)(int) const;`, `extern int (&arr)[4];`, and `extern int arr[4];` from
 function-pointer, member-pointer, array-reference, and array types, and that `BuildDeclarator` writes

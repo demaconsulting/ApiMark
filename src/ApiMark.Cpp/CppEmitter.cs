@@ -755,15 +755,31 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <remarks>
     ///     A reference (<c>&amp;</c> or <c>&amp;&amp;</c>) has no top-level <c>const</c>: a leading
     ///     <c>const</c> belongs to the referred-to object, as in <c>const int &amp;</c>, so a reference
-    ///     type is returned unchanged.
+    ///     type is returned unchanged. For a function or member-function pointer clang writes the
+    ///     top-level <c>const</c> inside the parenthesized declarator group, as in
+    ///     <c>void (*const)(int)</c>, so it is removed there (giving <c>void (*)(int)</c>); a group whose
+    ///     outermost operator is a reference, such as <c>(*const &amp;)</c>, is left unchanged.
     /// </remarks>
-    /// <param name="typeName">The type, such as <c>const int</c> or <c>const char *const</c>.</param>
-    /// <returns>The type without its top-level <c>const</c>, such as <c>int</c> or <c>const char *</c>.</returns>
+    /// <param name="typeName">The type, such as <c>const int</c>, <c>const char *const</c>, or <c>void (*const)(int)</c>.</param>
+    /// <returns>The type without its top-level <c>const</c>, such as <c>int</c>, <c>const char *</c>, or <c>void (*)(int)</c>.</returns>
     private static string RemoveImpliedConst(string typeName)
     {
         // A reference's leading const qualifies the referred-to object, so it must stay
         if (typeName.TrimEnd().EndsWith('&'))
         {
+            return typeName;
+        }
+
+        // A function or member pointer's top-level const ends its declarator group, where the name goes
+        var groupEnd = FindDeclaratorGroupEnd(typeName);
+        if (groupEnd >= 0)
+        {
+            var group = typeName[..groupEnd].TrimEnd();
+            if (group.EndsWith("*const", StringComparison.Ordinal))
+            {
+                return group[..^"const".Length] + typeName[groupEnd..];
+            }
+
             return typeName;
         }
 

@@ -135,11 +135,13 @@ supplies non-null values).
 - **BuildVariableDeclaration** — renders a namespace-scope variable as written: the template
   header line (for a variable template), then `extern`/`static`, `inline`, `constexpr`, the
   type, the name, and `= value` when known. For a `constexpr` variable the implied top-level
-  `const` clang includes in the type is removed (a leading `const`, or a pointer's trailing
-  `const`), and a pointer or reference type binds to the name without a space. A reference
-  type is left unchanged, because a reference has no top-level `const`: the leading `const` of
-  `const int &` qualifies the referred-to object. The type and name are combined by
-  `BuildDeclarator`.
+  `const` clang includes in the type is removed (a leading `const`, a pointer's trailing
+  `const`, or the trailing `const` inside the declarator group of a function, member-function,
+  or array pointer, as in `void (*const)(int)`), and a pointer or reference type binds to the
+  name without a space. A reference type is left unchanged, because a reference has no
+  top-level `const`: the leading `const` of `const int &` qualifies the referred-to object, and
+  a group ending in a reference, as in `void (*const &)(int)`, keeps its `const`. The type and
+  name are combined by `BuildDeclarator`.
 - **BuildDeclarator** — inserts a name into the abstract declarator clang prints as a type: into
   the first parenthesized pointer, reference, or member-pointer group (`void (*callback)(int)`,
   `int (&arr)[4]`, `void (*(*fp)(int))(double)`), otherwise before top-level array bounds

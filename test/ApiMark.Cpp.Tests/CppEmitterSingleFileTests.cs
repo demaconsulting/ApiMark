@@ -344,6 +344,64 @@ public class CppEmitterSingleFileTests
         Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "Pi in the requested type.");
     }
 
+    /// <summary>
+    ///     Validates that with compact members namespace-scope variables stay type-level headings with
+    ///     their declarations, because only member-level headings become anchored entries; a
+    ///     <c>constexpr</c> function pointer reads as written there too.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembersVariables_StayTypeHeadingsWithDeclarations()
+    {
+        // Arrange: a namespace with a variable template and a constexpr function pointer, emitted with compact members
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Variables.Add(new CppVariable(
+            "pi",
+            "const T",
+            [new CppTemplateParam("T")],
+            true,
+            true,
+            null,
+            null,
+            false,
+            null,
+            new CppDocComment("Pi in the requested type.", null, [], null)));
+        ns.Variables.Add(new CppVariable(
+            "Callback",
+            "void (*const)(int)",
+            [],
+            true,
+            false,
+            null,
+            null,
+            false,
+            null,
+            new CppDocComment("The default callback.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: both variables are H3 headings with their declarations, nothing is deeper, and no anchor is written
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(3, "pi"), operations);
+        Assert.Contains(new HeadingOperation(3, "Callback"), operations);
+        Assert.Equal(3, operations.OfType<HeadingOperation>().Max(h => h.Level));
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        Assert.Contains("// testlib::pi\ntemplate <typename T>\ninline constexpr T pi;", signatures);
+        Assert.Contains("// testlib::Callback\nconstexpr void (*Callback)(int);", signatures);
+        Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
+    }
+
     /// <summary>Validates that class-scoped type aliases appear as sub-entries below the owning class.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_ClassScopedTypeAlias_ContainsAliasSubEntry()

@@ -156,6 +156,7 @@ sections:
               without variable sections, namespace-scope constants would be missing from it.
             tests:
               - CppEmitterSingleFile_Emit_Variable_ContainsVariableSection
+              - CppEmitterSingleFile_Emit_CompactMembersVariables_StayTypeHeadingsWithDeclarations
           - id: ApiMarkCpp-CppEmitterSingleFile-EmitsNestedEnumSection
             title: CppEmitterSingleFile shall emit each public nested enum as a sub-entry of its class showing its summary and values.
             justification: |

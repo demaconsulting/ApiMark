@@ -158,6 +158,28 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> drops the top-level
+    ///     <c>const</c> that clang writes inside the declarator group of a <c>constexpr</c> function,
+    ///     member-function, or array pointer, so the declaration reads as written, while a
+    ///     <c>constexpr</c> reference to a const pointer keeps its <c>const</c>.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_ConstexprPointerGroups_DropImpliedConst()
+    {
+        // Arrange: the types as clang reports them for constexpr declarations
+        var callback = new CppVariable("Callback", "void (*const)(int)", [], true, false, null, null, false, null, null);
+        var handler = new CppVariable("Handler", "void (Widget::*const)(int) const", [], true, true, null, null, false, null, null);
+        var rows = new CppVariable("Rows", "const int (*const)[4]", [], true, false, null, null, false, null, null);
+        var reference = new CppVariable("Ref", "void (*const &)(int)", [], true, false, null, null, false, null, null);
+
+        // Act / Assert
+        Assert.Equal("constexpr void (*Callback)(int);", CppEmitter.BuildVariableDeclaration(callback));
+        Assert.Equal("inline constexpr void (Widget::*Handler)(int) const;", CppEmitter.BuildVariableDeclaration(handler));
+        Assert.Equal("constexpr const int (*Rows)[4];", CppEmitter.BuildVariableDeclaration(rows));
+        Assert.Equal("constexpr void (*const &Ref)(int);", CppEmitter.BuildVariableDeclaration(reference));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildDeclarator"/> handles a const function pointer, a
     ///     function pointer returning a function pointer, a pointer array, and array bounds inside template
     ///     arguments.

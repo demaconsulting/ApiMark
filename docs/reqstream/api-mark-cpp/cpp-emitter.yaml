@@ -96,6 +96,7 @@ sections:
             tests:
               - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
               - CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst
+              - CppEmitter_BuildVariableDeclaration_ConstexprPointerGroups_DropImpliedConst
               - CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator
               - CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition
               - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
