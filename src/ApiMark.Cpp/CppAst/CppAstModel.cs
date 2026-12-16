@@ -84,14 +84,19 @@ public record CppBaseType(string Name);
 ///     The parameter name as declared, e.g. <c>"T"</c> or <c>"N"</c>; empty for an unnamed parameter
 ///     (<c>template &lt;typename, int = 0&gt;</c>), which is kept so the template header stays complete.
 /// </param>
-/// <param name="Declaration">
-///     The parameter as written in the header with whitespace runs collapsed, including its kind,
-///     constraint, pack ellipsis, and default (e.g. <c>"std::integral I = int"</c>, <c>"typename... Ts"</c>,
-///     <c>"template &lt;typename&gt; class C = Box"</c>), or <see langword="null"/> when unknown; the
-///     template header then shows <c>typename</c> and the name.
-/// </param>
-/// <param name="IsPack"><see langword="true"/> when the parameter is a parameter pack.</param>
-public record CppTemplateParam(string Name, string? Declaration = null, bool IsPack = false);
+public record CppTemplateParam(string Name)
+{
+    /// <summary>
+    ///     Gets the parameter as written in the header with whitespace runs collapsed, including its kind,
+    ///     constraint, pack ellipsis, and default (e.g. <c>"std::integral I = int"</c>, <c>"typename... Ts"</c>,
+    ///     <c>"template &lt;typename&gt; class C = Box"</c>), or <see langword="null"/> when unknown; the
+    ///     template header then shows <c>typename</c> and the name.
+    /// </summary>
+    public string? Declaration { get; init; }
+
+    /// <summary>Gets a value indicating whether the parameter is a parameter pack.</summary>
+    public bool IsPack { get; init; }
+}
 
 /// <summary>Represents a single enumerator constant declared inside a C++ enum.</summary>
 /// <param name="Name">The enumerator name, e.g. <c>"Active"</c>.</param>
@@ -356,7 +361,6 @@ public record CppVariable(
 /// <param name="FreeFunctions">All owned free function declarations contributed to this namespace.</param>
 /// <param name="Enums">All owned enum declarations contributed to this namespace.</param>
 /// <param name="TypeAliases">All owned <c>using</c> type alias declarations contributed to this namespace.</param>
-/// <param name="Concepts">All owned C++20 <c>concept</c> declarations contributed to this namespace.</param>
 /// <param name="Doc">Doxygen documentation attached to the namespace, or <see langword="null"/> when absent.</param>
 public record CppNamespaceDecl(
     string QualifiedName,
@@ -364,9 +368,11 @@ public record CppNamespaceDecl(
     IReadOnlyList<CppFunction> FreeFunctions,
     IReadOnlyList<CppEnum> Enums,
     IReadOnlyList<CppTypeAlias> TypeAliases,
-    IReadOnlyList<CppConcept> Concepts,
     CppDocComment? Doc)
 {
+    /// <summary>Gets all owned C++20 <c>concept</c> declarations contributed to this namespace.</summary>
+    public IReadOnlyList<CppConcept> Concepts { get; init; } = [];
+
     /// <summary>Gets all owned namespace-scope variables and variable templates contributed to this namespace.</summary>
     public IReadOnlyList<CppVariable> Variables { get; init; } = [];
 }

@@ -149,3 +149,8 @@ and `CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable`.
 `testlib/Runner/Mode` whose signature is `// testlib::Runner::Mode`, and that the `Runner` page lists
 `[Mode](Runner/Mode.md)` in an Enums table. Tested by
 `CppEmitterGradualDisclosure_Emit_NestedEnum_CreatesEnumPageInClassFolder`.
+
+**Specializations follow their primary in the Types table**: Verifies, with a synthetic model declaring
+`traits`, `traits2`, `traits<int>`, and `traits<T *>`, that the namespace Types table lists `traits`,
+`traits<T *>`, `traits<int>`, then `traits2`. Tested by
+`CppEmitterGradualDisclosure_Emit_Specializations_FollowTheirPrimaryInTypesTable`.

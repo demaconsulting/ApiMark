@@ -22,6 +22,7 @@ sections:
               - ApiMarkCpp-CppEmitter-BuildClassDeclaration
               - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
               - ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
+              - ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             tests:
               - CppEmitter_Emit_GradualDisclosureFormat_ProducesMultipleFiles
@@ -95,6 +96,8 @@ sections:
             tests:
               - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
               - CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst
+              - CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator
+              - CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition
               - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
               - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
               - CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader
@@ -109,6 +112,15 @@ sections:
               unnamed parameter cannot be referred to and is left out.
             tests:
               - CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable
+          - id: ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
+            title: >-
+              CppEmitter shall order classes by name with each class template specialization placed
+              immediately after its primary template.
+            justification: |
+              Ordering by the raw name separates a specialization from its primary (traits2 sorts
+              before traits<int>), so readers would not find the specializations of a template together.
+            tests:
+              - CppEmitter_OrderClasses_Specializations_FollowTheirPrimary
           - id: ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             title: >-
               CppEmitter shall emit an External Types section listing referenced

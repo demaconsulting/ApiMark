@@ -24,7 +24,8 @@ Tests run with the standard xUnit.net test runner.
   function, concept, variable).
 - `BuildClassDeclaration` renders non-final, final, and inherited class declarations correctly.
 - `BuildVariableDeclaration` writes the storage class, `inline`, and `constexpr`, drops the top-level `const` a
-  `constexpr` variable implies, and binds a pointer to its name; `BuildTemplateHeader` writes `template <...>`,
+  `constexpr` variable implies, binds a pointer to its name, and puts the name inside a function-pointer,
+  member-pointer, or array declarator; `BuildTemplateHeader` writes `template <...>`,
   `template <>` for an explicit specialization, and nothing for a declaration that is not a template;
   `BuildTypeAliasDeclaration` writes `using Name = Type` with an alias template's header on the line before.
 - Template headers show each parameter's declaration as written (`typename Name` without one), the display suffix
@@ -128,6 +129,17 @@ concept keeping the plain name and the variable receiving `-2`. Tested by
 **Constexpr reference keeps const**: Verifies that the `constexpr` references `const int &ref` and
 `const int &&temp` keep their `const`, because it qualifies the referred-to object, not the variable.
 Tested by `CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst`.
+
+**Name inserted into the declarator**: Verifies `extern void (*callback)(int);`,
+`inline void (Widget::*handler)(int) const;`, `extern int (&arr)[4];`, and `extern int arr[4];` from
+function-pointer, member-pointer, array-reference, and array types, and that `BuildDeclarator` writes
+`int (*const fp)(int)`, `void (*(*fp)(int))(double)`, `const char *names[3]`, and
+`std::unique_ptr<int[]> buffer`. Tested by
+`CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator` and
+`CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition`.
+
+**Specializations ordered after their primary**: Verifies that `OrderClasses` orders `alpha`, `traits`,
+`traits<T *>`, `traits<int>`, `traits2`. Tested by `CppEmitter_OrderClasses_Specializations_FollowTheirPrimary`.
 
 **Alias declarations**: Verifies `using callback_t = void (*)(int)` for a plain alias and
 `template <typename T>` followed by `using vec_t = std::vector<T>` for an alias template. Tested by

@@ -238,6 +238,11 @@ line breaks and simple constraints are exact. Tested by
 is recorded as `FIXTURES_IS_SMALL(T)`, not only the macro name clang reports. Tested by
 `ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint`.
 
+**Parentheses inside macro-argument literals**: Verifies, with a temporary header, that macro constraints whose
+arguments hold `)` in a string literal (`")"`), in a comment beside a character literal (`/* ) */ ')'`), and in
+a raw string (`R"x()")x"`), as well as a digit separator (`char[1'000]`), are each kept whole. Tested by
+`ClangAstParser_Parse_ConceptMacroWithParenthesisInLiterals_KeepsWholeInvocation`.
+
 **Concept doc comment attached**: Verifies that a documented concept carries its `@brief` summary and an
 uncommented concept has none. Tested by `ClangAstParser_Parse_ConceptFixture_AttachesDocComment`.
 

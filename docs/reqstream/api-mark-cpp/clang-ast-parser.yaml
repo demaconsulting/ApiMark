@@ -145,6 +145,7 @@ sections:
               - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
               - ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten
               - ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint
+              - ClangAstParser_Parse_ConceptMacroWithParenthesisInLiterals_KeepsWholeInvocation
               - ClangAstParser_Parse_ConceptFixture_AttachesDocComment
               - ClangAstParser_Parse_ConceptWithBomCrlfAndAttribute_RecoversConstraintAndDeprecation
           - id: ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments

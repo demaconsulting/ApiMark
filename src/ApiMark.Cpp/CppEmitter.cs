@@ -10,7 +10,7 @@ namespace ApiMark.Cpp;
 /// <remarks>
 ///     Created exclusively by <see cref="CppGenerator.Parse"/>.
 /// </remarks>
-internal sealed class CppEmitter : IApiEmitter
+internal sealed partial class CppEmitter : IApiEmitter
 {
     /// <summary>Column header label used in all generated Markdown tables for the description column.</summary>
     internal const string DescriptionColumnHeader = "Description";
@@ -456,6 +456,32 @@ internal sealed class CppEmitter : IApiEmitter
     }
 
     /// <summary>
+    ///     Orders classes by name (ordinal) with each class template specialization placed right after
+    ///     its primary template, specializations of one template in ordinal order.
+    /// </summary>
+    /// <remarks>
+    ///     Sorting by the raw name would separate a specialization from its primary, because
+    ///     <c>traits2</c> sorts before <c>traits&lt;int&gt;</c>; the primary template name of a
+    ///     specialization is its name up to the first <c>&lt;</c>.
+    /// </remarks>
+    /// <param name="classes">The classes to order.</param>
+    /// <returns>The classes in display order.</returns>
+    internal static IEnumerable<CppClass> OrderClasses(IEnumerable<CppClass> classes) =>
+        classes
+            .OrderBy(GetPrimaryTemplateName, StringComparer.Ordinal)
+            .ThenBy(c => c.IsSpecialization)
+            .ThenBy(c => c.Name, StringComparer.Ordinal);
+
+    /// <summary>Returns the primary template name of a class: its name, without the template arguments of a specialization.</summary>
+    /// <param name="cls">The class.</param>
+    /// <returns>The name of the primary template, such as <c>traits</c> for <c>traits&lt;int&gt;</c>.</returns>
+    private static string GetPrimaryTemplateName(CppClass cls)
+    {
+        var lt = cls.IsSpecialization ? cls.Name.IndexOf('<', StringComparison.Ordinal) : -1;
+        return lt >= 0 ? cls.Name[..lt] : cls.Name;
+    }
+
+    /// <summary>
     ///     Builds the <c>template &lt;...&gt;</c> declaration line for a class, suitable for inclusion
     ///     before the <c>#include</c> line in the signature block.
     /// </summary>
@@ -562,20 +588,15 @@ internal sealed class CppEmitter : IApiEmitter
             sb.Append("constexpr ");
         }
 
-        // Pointer and reference types bind to the name without a space, as clang prints them
+        // The name goes into the declarator: after the type for a plain type, inside the parentheses
+        // of a function or array pointer/reference, and before the bounds of an array
         var typeName = SimplifyTypeName(variable.TypeName);
         if (variable.IsConstexpr)
         {
             typeName = RemoveImpliedConst(typeName);
         }
 
-        sb.Append(typeName);
-        if (!typeName.EndsWith('*') && !typeName.EndsWith('&'))
-        {
-            sb.Append(' ');
-        }
-
-        sb.Append(variable.Name);
+        sb.Append(BuildDeclarator(typeName, variable.Name));
         if (variable.Value != null)
         {
             sb.Append(" = ").Append(variable.Value);
@@ -584,6 +605,110 @@ internal sealed class CppEmitter : IApiEmitter
         sb.Append(';');
         return sb.ToString();
     }
+
+    /// <summary>
+    ///     Combines a type spelling, as clang prints it, with a declared name into a C++ declarator.
+    /// </summary>
+    /// <remarks>
+    ///     clang prints a type as an abstract declarator, so the name position is not always the end:
+    ///     <c>void (*)(int)</c> declares <c>void (*callback)(int)</c>, <c>int (&amp;)[4]</c> declares
+    ///     <c>int (&amp;arr)[4]</c>, and <c>int[4]</c> declares <c>int arr[4]</c>. The name goes into the
+    ///     first parenthesized pointer, reference, or member-pointer group (the innermost declarator of a
+    ///     nested one such as <c>void (*(*)(int))(double)</c>); otherwise before the array bounds;
+    ///     otherwise after the type. Pointer and reference punctuation binds to the name without a space.
+    /// </remarks>
+    /// <param name="typeName">The type spelling, such as <c>const char *</c> or <c>void (*)(int)</c>.</param>
+    /// <param name="name">The declared name.</param>
+    /// <returns>The declarator, such as <c>const char *name</c> or <c>void (*callback)(int)</c>.</returns>
+    internal static string BuildDeclarator(string typeName, string name)
+    {
+        // A parenthesized declarator group: the first ')' whose group holds only pointer operators
+        var groupEnd = FindDeclaratorGroupEnd(typeName);
+        if (groupEnd >= 0)
+        {
+            return $"{typeName[..groupEnd]}{SeparatorBefore(typeName[..groupEnd])}{name}{typeName[groupEnd..]}";
+        }
+
+        // Array bounds at the top level (not inside template arguments such as unique_ptr<int[]>)
+        var bounds = FindTopLevel(typeName, '[');
+        if (bounds >= 0)
+        {
+            var prefix = typeName[..bounds].TrimEnd();
+            return $"{prefix}{SeparatorBefore(prefix)}{name}{typeName[bounds..]}";
+        }
+
+        return $"{typeName}{SeparatorBefore(typeName)}{name}";
+    }
+
+    /// <summary>Returns the separator between a declarator prefix and the name: none after <c>*</c>, <c>&amp;</c>, or <c>(</c>, otherwise a space.</summary>
+    /// <param name="prefix">The text written before the name.</param>
+    /// <returns>An empty string or a single space.</returns>
+    private static string SeparatorBefore(string prefix) =>
+        prefix.Length == 0 || prefix[^1] is '*' or '&' or '(' or '^' ? string.Empty : " ";
+
+    /// <summary>
+    ///     Returns the offset of the <c>)</c> that closes the first parenthesized group of a type spelling
+    ///     whose content is a pointer, reference, or member-pointer operator (with optional cv-qualifiers),
+    ///     such as <c>(*)</c>, <c>(&amp;)</c>, <c>(*const)</c>, or <c>(Widget::*)</c>.
+    /// </summary>
+    /// <param name="typeName">The type spelling.</param>
+    /// <returns>The offset of the closing parenthesis, or -1 when the type has no such group.</returns>
+    private static int FindDeclaratorGroupEnd(string typeName)
+    {
+        for (var close = typeName.IndexOf(')'); close >= 0; close = typeName.IndexOf(')', close + 1))
+        {
+            var open = typeName.LastIndexOf('(', close);
+            if (open < 0)
+            {
+                return -1;
+            }
+
+            if (DeclaratorGroupPattern().IsMatch(typeName[(open + 1)..close]))
+            {
+                return close;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>Returns the offset of the first <paramref name="target"/> outside angle brackets and parentheses.</summary>
+    /// <param name="text">The text to search.</param>
+    /// <param name="target">The character to find.</param>
+    /// <returns>The offset, or -1 when it does not occur at the top level.</returns>
+    private static int FindTopLevel(string text, char target)
+    {
+        var depth = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            switch (text[i])
+            {
+                case '<' or '(':
+                    depth++;
+                    break;
+                case '>' or ')':
+                    depth--;
+                    break;
+                default:
+                    if (text[i] == target && depth == 0)
+                    {
+                        return i;
+                    }
+
+                    break;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    ///     Matches the content of a parenthesized declarator group: an optional class qualifier for a
+    ///     member pointer, then pointer or reference operators each optionally followed by cv-qualifiers.
+    /// </summary>
+    /// <returns>The compiled regular expression.</returns>
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:[\w:<>, ]*::)?(?:[*&^]\s*(?:(?:const|volatile|restrict|__restrict)\b\s*)*)+$")]
+    private static partial System.Text.RegularExpressions.Regex DeclaratorGroupPattern();
 
     /// <summary>
     ///     Writes the "Template Parameters" section of a templated declaration: one row per named

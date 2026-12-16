@@ -30,7 +30,7 @@ Cpp emitters.
 | `CppTypeAlias` | `using` alias, `typedef`, or alias template: name, underlying type, flags, location, doc. |
 | `CppConcept` | C++20 concept: name, template params, header, constraint, deprecated flag, location, doc. |
 | `CppVariable` | Namespace-scope variable or variable template (members listed below the table). |
-| `CppNamespaceDecl` | Namespace: qualified name, classes, functions, enums, aliases, concepts, doc, variables. |
+| `CppNamespaceDecl` | Namespace: qualified name, classes, functions, enums, aliases, doc, concepts, variables. |
 | `CppCompilationResult` | Parsed namespaces plus clang error/fatal-error lines. |
 
 The members of the larger model types are:
@@ -58,12 +58,15 @@ determines the field is `constexpr` and literal-initialized with a single simple
 literal (integer, floating-point, character, boolean, or string), including a
 leading unary `+`/`-` directly over a literal (e.g. `-5`); it is `null` for
 computed expressions (e.g. `2 * 21`), references to other named constants,
-non-`constexpr` fields, fields with no initializer, and literals longer than 64
-characters (omitted rather than cut). Both C++ emitters append `= {Value}` to the field
-signature line when it is non-null. `CppVariable.Value` follows the same rule.
+non-`constexpr` fields, and fields with no initializer. A field literal is kept
+whatever its length. Both C++ emitters append `= {Value}` to the field signature
+line when it is non-null. `CppVariable.Value` follows the same rule, except that it
+is also `null` for a literal longer than 64 characters (omitted rather than cut).
 
-New collections are added as `init` properties with an empty default (such as
-`CppNamespaceDecl.Variables`), so existing positional constructors keep compiling.
+New members are added as `init` properties with a default (such as
+`CppNamespaceDecl.Concepts`, `CppNamespaceDecl.Variables`, `CppTemplateParam.Declaration`,
+and `CppTemplateParam.IsPack`), so the original positional constructors keep compiling
+and binding.
 
 `CppConcept.TemplateHeader` is always set: it is the template header as written
 in the header (whitespace runs collapsed), or one synthesized from the parameter

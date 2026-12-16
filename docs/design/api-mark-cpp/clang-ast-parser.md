@@ -292,7 +292,9 @@ to a member function a macro declares together with a hidden helper (for example
   and rejects an endpoint that names a file other than the current header. When the
   end is inside a macro expansion, clang reports only the macro name, so
   `ExtendThroughMacroArguments` extends the slice through a following balanced
-  `(...)` argument list (parentheses in string literals are not recognized). A
+  `(...)` argument list, skipping string literals (raw strings included), character
+  literals, and comments so a `)` inside them does not close the list; a `'` inside a
+  number is a digit separator. A
   concept name produced by a macro, an endpoint in another file, out-of-range
   offsets, or a missing `=` yield `null` for the affected part.
 - **ParseMethod** — builds `CppFunction` records for constructors and methods,

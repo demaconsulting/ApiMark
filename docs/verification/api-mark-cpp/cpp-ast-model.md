@@ -25,6 +25,7 @@ Tests run with the standard xUnit.net test runner.
   and deprecated flag.
 - `CppVariable` stores its name, type, template parameters, qualifiers, and storage class, and
   `CppNamespaceDecl.Variables` is empty unless supplied.
+- `CppNamespaceDecl.Concepts` is empty unless supplied, so the original positional constructor still works.
 - `CppClass.Enums` is empty unless supplied.
 - `CppClass.IsSpecialization` is `false` unless supplied.
 - `CppTemplateParam` stores its declaration and pack flag; `CppDocComment.TemplateParams` and
@@ -123,6 +124,10 @@ in `Name` and its underlying type string in `UnderlyingTypeName` correctly. Test
 **CppNamespaceDecl stores qualified name**: Verifies that `CppNamespaceDecl` stores the
 fully-qualified namespace name in `QualifiedName` correctly. Tested by
 `CppNamespaceDecl_Construction_SetsQualifiedName`.
+
+**CppNamespaceDecl concepts default**: Verifies that the original positional `CppNamespaceDecl` constructor
+leaves `Concepts` empty and that one built `with { Concepts = ... }` holds them. Tested by
+`CppNamespaceDecl_Concepts_DefaultsToEmptyAndStoresSuppliedConcepts`.
 
 **CppCompilationResult stores namespaces and errors**: Verifies that `CppCompilationResult` stores
 the namespace list in `Namespaces` and the error string collection in `Errors` correctly. Tested by

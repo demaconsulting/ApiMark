@@ -138,7 +138,14 @@ supplies non-null values).
   `const` clang includes in the type is removed (a leading `const`, or a pointer's trailing
   `const`), and a pointer or reference type binds to the name without a space. A reference
   type is left unchanged, because a reference has no top-level `const`: the leading `const` of
-  `const int &` qualifies the referred-to object.
+  `const int &` qualifies the referred-to object. The type and name are combined by
+  `BuildDeclarator`.
+- **BuildDeclarator** — inserts a name into the abstract declarator clang prints as a type: into
+  the first parenthesized pointer, reference, or member-pointer group (`void (*callback)(int)`,
+  `int (&arr)[4]`, `void (*(*fp)(int))(double)`), otherwise before top-level array bounds
+  (`int arr[4]`), otherwise after the type.
+- **OrderClasses** — orders classes by name (ordinal), with each class template specialization
+  right after its primary template (the name up to the first `<`), so `traits<int>` precedes `traits2`.
 - **SimplifyTypeName** — replaces verbose clang STL spellings with user-facing
   equivalents such as `std::string`.
 

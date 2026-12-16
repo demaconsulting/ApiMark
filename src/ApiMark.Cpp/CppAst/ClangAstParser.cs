@@ -3427,19 +3427,11 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="inner">The <c>inner</c> JSON array of a template declaration.</param>
     /// <returns>The template parameters; empty when none are declared.</returns>
-    private List<CppTemplateParam> CollectTemplateParams(JsonElement inner)
-    {
-        var templateParams = new List<CppTemplateParam>();
-        foreach (var child in inner.EnumerateArray())
-        {
-            if (TryParseTemplateParam(child, out var templateParam))
-            {
-                templateParams.Add(templateParam);
-            }
-        }
-
-        return templateParams;
-    }
+    private List<CppTemplateParam> CollectTemplateParams(JsonElement inner) =>
+        inner.EnumerateArray()
+            .Select(child => TryParseTemplateParam(child, out var templateParam) ? templateParam : null)
+            .OfType<CppTemplateParam>()
+            .ToList();
 
     /// <summary>
     ///     Reads one template parameter from a <c>TemplateTypeParmDecl</c>,
@@ -3475,7 +3467,7 @@ internal sealed partial class ClangAstParser
             _ => $"template <...> class{(isPack ? "..." : string.Empty)} {name}",
         }).TrimEnd();
 
-        templateParam = new CppTemplateParam(name, declaration, isPack);
+        templateParam = new CppTemplateParam(name) { Declaration = declaration, IsPack = isPack };
         return true;
     }
 
@@ -3716,8 +3708,9 @@ internal sealed partial class ClangAstParser
     /// <remarks>
     ///     clang reports a macro-expanded endpoint by the expansion location of the macro name only,
     ///     so <c>concept A = IS_SMALL(T);</c> would otherwise lose <c>(T)</c>. Parentheses are
-    ///     balanced by counting; parentheses inside string or character literals in the arguments
-    ///     are not recognized.
+    ///     balanced by counting, skipping string literals (including raw strings), character
+    ///     literals, and comments, so <c>SAME_SIZE(T, ")")</c> is kept whole; a <c>'</c> inside a
+    ///     number is a digit separator, not a character literal.
     /// </remarks>
     /// <param name="source">The file bytes.</param>
     /// <param name="endExclusive">The exclusive end offset just after the macro name.</param>
@@ -3739,21 +3732,119 @@ internal sealed partial class ClangAstParser
             return endExclusive;
         }
 
-        // Walk to the matching closing parenthesis
+        // Walk to the matching closing parenthesis, stepping over literals and comments whole
         var depth = 0;
-        for (; index < source.Length; index++)
+        while (index < source.Length)
         {
-            if (source[index] == (byte)'(')
+            var current = source[index];
+            var next = index + 1 < source.Length ? source[index + 1] : (byte)0;
+            if (current == (byte)'/' && next == (byte)'/')
             {
-                depth++;
+                index = SkipPast(source, index + 2, "\n"u8);
             }
-            else if (source[index] == (byte)')' && --depth == 0)
+            else if (current == (byte)'/' && next == (byte)'*')
             {
-                return index + 1;
+                index = SkipPast(source, index + 2, "*/"u8);
+            }
+            else if (current == (byte)'"' && index > 0 && source[index - 1] == (byte)'R')
+            {
+                index = SkipRawStringLiteral(source, index);
+            }
+            else if (current == (byte)'"' || (current == (byte)'\'' && !IsDigitSeparator(source, index)))
+            {
+                index = SkipQuotedLiteral(source, index);
+            }
+            else
+            {
+                if (current == (byte)'(')
+                {
+                    depth++;
+                }
+                else if (current == (byte)')' && --depth == 0)
+                {
+                    return index + 1;
+                }
+
+                index++;
             }
         }
 
         return endExclusive;
+    }
+
+    /// <summary>Returns the offset just after the first occurrence of <paramref name="terminator"/> at or after <paramref name="start"/>.</summary>
+    /// <param name="source">The file bytes.</param>
+    /// <param name="start">The offset to start searching from.</param>
+    /// <param name="terminator">The byte sequence that ends the skipped region.</param>
+    /// <returns>The offset after the terminator, or the end of <paramref name="source"/> when it is not found.</returns>
+    private static int SkipPast(byte[] source, int start, ReadOnlySpan<byte> terminator)
+    {
+        var found = source.AsSpan(start).IndexOf(terminator);
+        return found < 0 ? source.Length : start + found + terminator.Length;
+    }
+
+    /// <summary>Returns the offset just after a string or character literal that opens at <paramref name="quoteIndex"/>.</summary>
+    /// <param name="source">The file bytes.</param>
+    /// <param name="quoteIndex">The offset of the opening <c>"</c> or <c>'</c>.</param>
+    /// <returns>The offset after the closing quote, or the end of <paramref name="source"/> when it is not closed.</returns>
+    private static int SkipQuotedLiteral(byte[] source, int quoteIndex)
+    {
+        var quote = source[quoteIndex];
+        var index = quoteIndex + 1;
+        while (index < source.Length)
+        {
+            if (source[index] == quote)
+            {
+                return index + 1;
+            }
+
+            // An escape sequence such as \" or \' never closes the literal
+            index += source[index] == (byte)'\\' ? 2 : 1;
+        }
+
+        return source.Length;
+    }
+
+    /// <summary>
+    ///     Returns the offset just after a raw string literal <c>R"delim( ... )delim"</c> whose opening
+    ///     quote is at <paramref name="quoteIndex"/>.
+    /// </summary>
+    /// <param name="source">The file bytes.</param>
+    /// <param name="quoteIndex">The offset of the <c>"</c> that follows the <c>R</c> prefix.</param>
+    /// <returns>The offset after the closing quote, or the end of <paramref name="source"/> when it is not closed.</returns>
+    private static int SkipRawStringLiteral(byte[] source, int quoteIndex)
+    {
+        // The delimiter runs from after the quote to the opening parenthesis
+        var open = Array.IndexOf(source, (byte)'(', quoteIndex + 1);
+        if (open < 0)
+        {
+            return source.Length;
+        }
+
+        var terminator = new byte[open - quoteIndex + 1];
+        terminator[0] = (byte)')';
+        Array.Copy(source, quoteIndex + 1, terminator, 1, open - quoteIndex - 1);
+        terminator[^1] = (byte)'"';
+        return SkipPast(source, open + 1, terminator);
+    }
+
+    /// <summary>
+    ///     Returns whether the <c>'</c> at <paramref name="quoteIndex"/> is a C++14 digit separator
+    ///     (as in <c>1'000</c>) rather than the start of a character literal.
+    /// </summary>
+    /// <param name="source">The file bytes.</param>
+    /// <param name="quoteIndex">The offset of the <c>'</c>.</param>
+    /// <returns><see langword="true"/> when the quote is inside a numeric literal.</returns>
+    private static bool IsDigitSeparator(byte[] source, int quoteIndex)
+    {
+        // Walk back over the preprocessing-number characters; the token is a number when it starts with a digit
+        var start = quoteIndex;
+        while (start > 0 && (char.IsAsciiLetterOrDigit((char)source[start - 1]) || source[start - 1] is (byte)'_' or (byte)'.' or (byte)'\''))
+        {
+            start--;
+        }
+
+        return start < quoteIndex && char.IsAsciiDigit((char)source[start]);
     }
 
     /// <summary>
@@ -5202,8 +5293,9 @@ internal sealed partial class ClangAstParser
         {
             // Namespace-level doc comments are not reliably exposed in the clang JSON
             // AST dump for plain namespace declarations, so Doc is always null here
-            return new CppNamespaceDecl(QualifiedName, Classes, FreeFunctions, Enums, TypeAliases, Concepts, Doc: null)
+            return new CppNamespaceDecl(QualifiedName, Classes, FreeFunctions, Enums, TypeAliases, Doc: null)
             {
+                Concepts = Concepts,
                 Variables = Variables,
             };
         }

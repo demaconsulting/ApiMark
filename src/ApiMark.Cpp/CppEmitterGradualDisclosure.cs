@@ -1281,13 +1281,13 @@ internal sealed class CppEmitterGradualDisclosure
         // Accumulate external type references found in type-column cells on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
 
-        // Type table — one row per owned class or struct, sorted alphabetically
+        // Type table — one row per owned class or struct, sorted alphabetically with each
+        // specialization right after its primary template
         if (nsDecls.Classes.Count > 0)
         {
             writer.WriteHeading(2, "Types");
             var typeHeaders = new[] { "Type", CppEmitter.DescriptionColumnHeader };
-            var typeRows = nsDecls.Classes
-                .OrderBy(c => c.Name, StringComparer.Ordinal)
+            var typeRows = CppEmitter.OrderClasses(nsDecls.Classes)
                 .Select(cls =>
                 {
                     var summary = CppEmitter.GetSummary(cls.Doc) ?? CppEmitter.NoDescriptionPlaceholder;

@@ -137,6 +137,67 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> puts the name inside the
+    ///     declarator of a function-pointer, member-pointer, array-reference, or array type instead of
+    ///     after the type spelling.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator()
+    {
+        // Arrange
+        var callback = new CppVariable("callback", "void (*)(int)", [], false, false, "extern", null, false, null, null);
+        var handler = new CppVariable("handler", "void (Widget::*)(int) const", [], false, true, null, null, false, null, null);
+        var arrayRef = new CppVariable("arr", "int (&)[4]", [], false, false, "extern", null, false, null, null);
+        var array = new CppVariable("arr", "int[4]", [], false, false, "extern", null, false, null, null);
+
+        // Act / Assert
+        Assert.Equal("extern void (*callback)(int);", CppEmitter.BuildVariableDeclaration(callback));
+        Assert.Equal("inline void (Widget::*handler)(int) const;", CppEmitter.BuildVariableDeclaration(handler));
+        Assert.Equal("extern int (&arr)[4];", CppEmitter.BuildVariableDeclaration(arrayRef));
+        Assert.Equal("extern int arr[4];", CppEmitter.BuildVariableDeclaration(array));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildDeclarator"/> handles a const function pointer, a
+    ///     function pointer returning a function pointer, a pointer array, and array bounds inside template
+    ///     arguments.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition()
+    {
+        // Act / Assert
+        Assert.Equal("int (*const fp)(int)", CppEmitter.BuildDeclarator("int (*const)(int)", "fp"));
+        Assert.Equal("void (*(*fp)(int))(double)", CppEmitter.BuildDeclarator("void (*(*)(int))(double)", "fp"));
+        Assert.Equal("const char *names[3]", CppEmitter.BuildDeclarator("const char *[3]", "names"));
+        Assert.Equal("std::unique_ptr<int[]> buffer", CppEmitter.BuildDeclarator("std::unique_ptr<int[]>", "buffer"));
+        Assert.Equal("int count", CppEmitter.BuildDeclarator("int", "count"));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.OrderClasses"/> places each specialization right after its
+    ///     primary template, ahead of a class whose raw name sorts between them.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_OrderClasses_Specializations_FollowTheirPrimary()
+    {
+        // Arrange
+        var classes = new[]
+        {
+            new CppClass("traits<int>", [], [], [], [], [], [], false, false, null, null) { IsSpecialization = true },
+            new CppClass("traits2", [], [], [], [], [], [], false, false, null, null),
+            new CppClass("traits<T *>", [], [], [], [], [], [], false, false, null, null) { IsSpecialization = true },
+            new CppClass("traits", [], [], [], [], [], [], false, false, null, null),
+            new CppClass("alpha", [], [], [], [], [], [], false, false, null, null),
+        };
+
+        // Act
+        var ordered = CppEmitter.OrderClasses(classes).Select(c => c.Name);
+
+        // Assert
+        Assert.Equal(["alpha", "traits", "traits<T *>", "traits<int>", "traits2"], ordered);
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildTemplateHeader"/> shows parameters as declared, falls
     ///     back to <c>typename</c> and the name without a declaration, and that the display suffix marks packs.
     /// </summary>
@@ -146,11 +207,11 @@ public class CppEmitterTests
         // Arrange
         CppTemplateParam[] parameters =
         [
-            new("T", "class T"),
-            new("N", "std::size_t N = 4"),
+            new("T") { Declaration = "class T" },
+            new("N") { Declaration = "std::size_t N = 4" },
             new("U"),
-            new(string.Empty, "typename"),
-            new("Ts", "typename... Ts", IsPack: true),
+            new(string.Empty) { Declaration = "typename" },
+            new("Ts") { Declaration = "typename... Ts", IsPack = true },
         ];
         var cls = new CppClass("Buffer", [], parameters, [], [], [], [], false, false, null, null);
 

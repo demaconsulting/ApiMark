@@ -274,10 +274,27 @@ public class CppAstModelTests
     public void CppNamespaceDecl_Construction_SetsQualifiedName()
     {
         // Arrange / Act
-        var ns = new CppNamespaceDecl("mylib::rendering", [], [], [], [], [], null);
+        var ns = new CppNamespaceDecl("mylib::rendering", [], [], [], [], null);
 
         // Assert
         Assert.Equal("mylib::rendering", ns.QualifiedName);
+    }
+
+    /// <summary>
+    ///     Validates that the original positional <see cref="CppNamespaceDecl"/> constructor leaves
+    ///     <see cref="CppNamespaceDecl.Concepts"/> empty and that concepts can be supplied by initializer.
+    /// </summary>
+    [Fact]
+    public void CppNamespaceDecl_Concepts_DefaultsToEmptyAndStoresSuppliedConcepts()
+    {
+        // Arrange / Act
+        var concept = new CppConcept("Small", [new CppTemplateParam("T")], "template <typename T>", "true", false, null, null);
+        var plain = new CppNamespaceDecl("mylib", [], [], [], [], null);
+        var withConcept = plain with { Concepts = [concept] };
+
+        // Assert
+        Assert.Empty(plain.Concepts);
+        Assert.Same(concept, Assert.Single(withConcept.Concepts));
     }
 
     /// <summary>
@@ -289,7 +306,7 @@ public class CppAstModelTests
     {
         // Arrange / Act
         var variable = new CppVariable("pi", "const T", [new CppTemplateParam("T")], true, true, null, null, false, null, null);
-        var empty = new CppNamespaceDecl("mylib", [], [], [], [], [], null);
+        var empty = new CppNamespaceDecl("mylib", [], [], [], [], null);
         var withVariable = empty with { Variables = [variable] };
 
         // Assert
@@ -311,7 +328,7 @@ public class CppAstModelTests
     public void CppTemplateParam_DeclarationAndPack_StoredAndDocDefaultsEmpty()
     {
         // Arrange / Act
-        var pack = new CppTemplateParam("Ts", "typename... Ts", IsPack: true);
+        var pack = new CppTemplateParam("Ts") { Declaration = "typename... Ts", IsPack = true };
         var doc = new CppDocComment("Summary.", null, [], null);
         var fn = new CppFunction("f", "void", [], CppAccessibility.Public, false, false, false, false, false, false, null, doc);
 
@@ -355,7 +372,7 @@ public class CppAstModelTests
     public void CppCompilationResult_Construction_SetsNamespacesAndErrors()
     {
         // Arrange
-        var ns = new CppNamespaceDecl("mylib", [], [], [], [], [], null);
+        var ns = new CppNamespaceDecl("mylib", [], [], [], [], null);
         var errors = new[] { "warning: something" };
 
         // Act

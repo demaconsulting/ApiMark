@@ -643,6 +643,50 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a constraint spelled through a function-like macro whose arguments contain
+    ///     <c>)</c> inside a string literal, a character literal, a raw string, and a comment keeps the
+    ///     whole macro invocation as written.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConceptMacroWithParenthesisInLiterals_KeepsWholeInvocation()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: each macro argument list holds a ')' that must not close it
+        var dir = Path.Join(Path.GetTempPath(), $"apimark-concept-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var header = Path.Join(dir, "literals.h");
+            var text = "#pragma once\n#define SAME_SIZE(T, S) (sizeof(T) == sizeof(S))\nnamespace literals {\n" +
+                       "template <class T>\nconcept TwoBytes = SAME_SIZE(T, \")\");\n" +
+                       "template <class T>\nconcept OneByte = SAME_SIZE(T, /* ) */ ')');\n" +
+                       "template <class T>\nconcept RawTwo = SAME_SIZE(T, R\"x()\")x\");\n" +
+                       "template <class T>\nconcept Thousand = SAME_SIZE(T, char[1'000]);\n}\n";
+            File.WriteAllText(header, text);
+            var options = new CppGeneratorOptions { LibraryName = "Literals", PublicIncludeRoots = [dir], CppStandard = "c++20" };
+
+            // Act
+            var result = ClangAstParser.Parse([header], options);
+
+            // Assert
+            var concepts = result.Namespaces.Single(ns => ns.QualifiedName == "literals").Concepts;
+            Assert.Equal("SAME_SIZE(T, \")\")", concepts.Single(c => c.Name == "TwoBytes").ConstraintExpression);
+            Assert.Equal("SAME_SIZE(T, /* ) */ ')')", concepts.Single(c => c.Name == "OneByte").ConstraintExpression);
+            Assert.Equal("SAME_SIZE(T, R\"x()\")x\")", concepts.Single(c => c.Name == "RawTwo").ConstraintExpression);
+            Assert.Equal("SAME_SIZE(T, char[1'000])", concepts.Single(c => c.Name == "Thousand").ConstraintExpression);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>
     ///     Validates that union members declared before any access specifier are public, like
     ///     struct members, while a member after <c>private:</c> stays private.
     /// </summary>

@@ -363,6 +363,40 @@ public partial class CppEmitterGradualDisclosureTests
         Assert.Contains(typePage.Operations.OfType<TableOperation>().SelectMany(t => t.Rows), r => r[0] == "[Mode](Runner/Mode.md)" && r[1] == "Run modes.");
     }
 
+    /// <summary>
+    ///     Validates that the namespace Types table lists each class template specialization right after
+    ///     its primary template, even when another class (<c>traits2</c>) sorts between them by raw name.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_Specializations_FollowTheirPrimaryInTypesTable()
+    {
+        // Arrange: declaration order puts traits2 between the primary and its specializations
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass("traits", [], [new CppTemplateParam("T")], [], [], [], [], false, false, null, null));
+        ns.Classes.Add(new CppClass("traits2", [], [], [], [], [], [], false, false, null, null));
+        ns.Classes.Add(new CppClass("traits<int>", [], [], [], [], [], [], false, false, null, null) { IsSpecialization = true });
+        ns.Classes.Add(new CppClass("traits<T *>", [], [new CppTemplateParam("T")], [], [], [], [], false, false, null, null) { IsSpecialization = true });
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: primary, its specializations (ordinal), then traits2
+        var typesTable = factory.GetWriter("", "testlib").Operations.OfType<TableOperation>().First();
+        Assert.Equal(
+            ["[traits](testlib/traits.md)", "[traits<T *>](testlib/traits{T_}.md)", "[traits<int>](testlib/traits{int}.md)", "[traits2](testlib/traits2.md)"],
+            typesTable.Rows.Select(r => r[0]));
+    }
+
     /// <summary>Validates that a namespace-scope variable receives its own page with its declaration and summary.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_Variable_CreatesVariablePage()

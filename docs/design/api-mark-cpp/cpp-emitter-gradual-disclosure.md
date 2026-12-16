@@ -90,8 +90,9 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Algorithm*: creates a writer at `("", nsKey)`, emits an H1 namespace heading, then
     emits Types, Enums, Type Aliases, Concepts, Functions, Operators, and Variables sub-tables in that order (the
     Variables table has Variable, Type, and Description columns) —
-    each sub-table is omitted when the corresponding collection is empty. Accumulates external
-    type references for the trailing External Types section.
+    each sub-table is omitted when the corresponding collection is empty. Rows are sorted by name (ordinal), except that
+    the Types table uses `CppEmitter.OrderClasses`, so each class template specialization sits right after its primary
+    template. Accumulates external type references for the trailing External Types section.
 
 - **WriteTypePage**: `private void WriteTypePage(CppTypePageWriteContext ctx)` — writes a
   type page for a single C++ class or struct.
@@ -101,9 +102,9 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Algorithm*: creates a writer at `(nsKey, className)`, emits an H1 heading with the display name, the signature
     block (qualified name comment, optional template declaration, `#include` directive, optional class declaration
     line), summary paragraph, extended details, note, example, the Template Parameters section, base-types paragraph,
-    then calls `WriteClassMemberTables`. If the class has no visible members, no nested classes, and no type aliases,
-    returns after emitting the heading, signature block, summary, details, note, example, and base-types paragraph;
-    otherwise proceeds to `WriteClassMemberTables`.
+    then calls `WriteClassMemberTables`. If the class has no visible members, no nested classes, no type aliases, and no
+    nested enums, returns after emitting the heading, signature block, summary, details, note, example, and base-types
+    paragraph; otherwise proceeds to `WriteClassMemberTables`.
 
 - **WriteMemberPage**: `private static void WriteMemberPage(IMarkdownWriterFactory factory,
   string nsKey, string nsDisplayName, CppClass cls, object member, string fileName,
