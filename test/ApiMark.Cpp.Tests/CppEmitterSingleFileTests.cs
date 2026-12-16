@@ -275,6 +275,35 @@ public class CppEmitterSingleFileTests
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
 
+    /// <summary>Validates that a public nested enum is emitted as an H4 sub-entry of its class with its values.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_NestedEnum_ContainsEnumSubEntry()
+    {
+        // Arrange: build a class with one documented nested enum
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        var mode = new CppEnum("Mode", [new CppEnumValue("Fast", new CppDocComment("Runs fast.", null, [], null))], false, null, new CppDocComment("Run modes.", null, [], null));
+        ns.Classes.Add(new CppClass("Runner", [], [], [], [], [], [], false, false, null, null) { Enums = [mode] });
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: the enum is an H4 heading under the class, with its summary and values
+        var writer = factory.GetWriter("", "api");
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 4 && h.Text == "Mode");
+        Assert.Contains(writer.Operations.OfType<ParagraphOperation>(), p => p.Text == "Run modes.");
+        Assert.Contains(writer.Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "Fast" && r[1] == "Runs fast."));
+    }
+
     /// <summary>Validates that a namespace-scope variable template is emitted as an H3 section with its declaration.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_Variable_ContainsVariableSection()

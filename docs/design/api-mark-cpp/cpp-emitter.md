@@ -141,7 +141,9 @@ supplies non-null values).
   case twins and same-named declarations receive `-N` as a last resort. Namespace-level declarations with one
   name are separated in the kind order class, enum, alias, function, concept, variable (`ConceptKey` registers
   concept pages after functions and `VariableKey` variable pages after concepts). Concepts and variables are not
-  types, so they are not added to the known-type map used for type links. Tests are clang-free (synthetic models).
+  types, so they are not added to the known-type map used for type links. Inside a class, nested enums are
+  registered in the class folder after nested classes (so no nested-class name changes) and added to the
+  known-type map as `Class::Enum`. Tests are clang-free (synthetic models).
 - **IsOperatorName** — true only for real operator overload names (`operator` followed by a symbol,
   space, or end), so identifiers such as `operators` or `operator_count` are ordinary members.
 - **WriteCombinedMemberPage** — writes one shared page for overloaded members; its folder and file name

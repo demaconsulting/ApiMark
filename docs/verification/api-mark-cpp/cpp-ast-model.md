@@ -25,6 +25,7 @@ Tests run with the standard xUnit.net test runner.
   and deprecated flag.
 - `CppVariable` stores its name, type, template parameters, qualifiers, and storage class, and
   `CppNamespaceDecl.Variables` is empty unless supplied.
+- `CppClass.Enums` is empty unless supplied.
 
 ### Test Scenarios
 
@@ -128,3 +129,6 @@ the namespace list in `Namespaces` and the error string collection in `Errors` c
 properties and that a `CppNamespaceDecl` built without variables has an empty `Variables` list, while one
 built `with { Variables = ... }` holds them. Tested by
 `CppVariable_Construction_SetsPropertiesAndNamespaceDefaultsToEmpty`.
+
+**CppClass nested enums default**: Verifies that a `CppClass` built without enums has an empty `Enums` list
+and one built `with { Enums = ... }` holds them. Tested by `CppClass_Enums_DefaultsToEmptyAndStoresSuppliedEnums`.

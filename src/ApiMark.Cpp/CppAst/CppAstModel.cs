@@ -210,7 +210,11 @@ public record CppClass(
     bool IsDeprecated,
     bool IsFinal,
     CppSourceLocation? Location,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>Gets the public enums declared inside the class body, in declaration order.</summary>
+    public IReadOnlyList<CppEnum> Enums { get; init; } = [];
+}
 
 /// <summary>Represents a C++ enum declaration (both scoped <c>enum class</c> and plain <c>enum</c>).</summary>
 /// <param name="Name">The unqualified enum name.</param>

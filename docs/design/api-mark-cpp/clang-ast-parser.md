@@ -179,6 +179,17 @@ to a member function a macro declares together with a hidden helper (for example
   and older-clang `CXXBaseSpecifier` children through `HandleCxxBaseSpecifier`
   when the top-level array is absent.
 - **HandleNestedCxxRecord** — parses public nested class definitions.
+- **Nested enums and typedefs** — in `ProcessClassBodyChild`, a public `EnumDecl` is built with
+  `BuildEnum` (shared with `ParseEnum`) into `CppClass.Enums`, and a `TypedefDecl` goes to
+  `HandleTypeAliasInClass` like a `using` alias. Both follow the nested-class rule: only public
+  ones are documented.
+- **FlattenAnonymousRecord** — an anonymous union or struct is an unnamed complete `CXXRecordDecl`
+  followed by an implicit unnamed `FieldDecl` (and implicit `IndirectFieldDecl`s). The class walk
+  keeps the unnamed record in `ClassBodyState.PendingAnonymousRecord`; when the next child is that
+  implicit field, the record's non-implicit `FieldDecl`s are added through `ParseField` to the
+  enclosing class's fields with the access in effect at the anonymous member, recursing into nested
+  anonymous members. Any other next child (such as the named field of `struct { int x; } named;`)
+  drops the pending record, so a named field of an unnamed type stays one field.
 - **HandleClassTemplate** — parses public nested class templates.
 - **HandleTypeAliasInClass / HandleTypeAliasTemplateInClass** — parse public class-scoped aliases and alias
   templates through `BuildTypeAlias` / `BuildTypeAliasTemplate`.

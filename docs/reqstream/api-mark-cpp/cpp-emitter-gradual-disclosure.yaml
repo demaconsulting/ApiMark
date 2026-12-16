@@ -26,6 +26,7 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitClassScopedTypeAliasPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitConceptPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitVariablePage
+              - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNestedEnumPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitClassOperatorsPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceOperatorsPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-LegalFileNames
@@ -189,3 +190,12 @@ sections:
             tests:
               - CppEmitterGradualDisclosure_Emit_Variable_CreatesVariablePage
               - CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitNestedEnumPage
+            title: >-
+              CppEmitterGradualDisclosure shall produce a page in the class folder for each public
+              nested enum, with its class-qualified name, and list it in an Enums table on the type page.
+            justification: |
+              A nested enum is named through its class (Widget::Mode), so its page sits with the
+              class's other members and is reachable from the type page.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_NestedEnum_CreatesEnumPageInClassFolder

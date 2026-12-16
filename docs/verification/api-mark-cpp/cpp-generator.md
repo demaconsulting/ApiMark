@@ -65,6 +65,9 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   `using` line on its page and in single-file output.
 - Declarations inside `extern "C"` blocks are documented in the enclosing namespace, including the global
   namespace.
+- Public nested enums get a page in the class folder and an Enums table on the type page, class-scope typedefs
+  are listed with the type aliases, and anonymous-union members are documented as fields (a private anonymous
+  member only at the `All` tier).
 
 ### Test Scenarios
 
@@ -306,3 +309,12 @@ Tested by `CppGenerator_Generate_NamespacePage_ListsVariables`,
 `device_init` from a global `extern "C"` block, that `global/device_init` is written, and that
 `CLinkageRecord` from an `extern "C"` block inside `fixtures` gets the page `fixtures/CLinkageRecord`.
 Tested by `CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace`.
+
+**Class-scope enums, typedefs, and anonymous members**: Verifies that the `ScopedValue` page lists
+`[Kind](ScopedValue/Kind.md)` in an Enums table and `int_type` with its aliases, never the protected `Hidden`;
+that `fixtures/ScopedValue/Kind` is written with the comment `// fixtures::ScopedValue::Kind`; that the
+anonymous-union fields `i` and `d` get field pages, while `hidden` gets one only at the `All` tier; and that
+single-file output has an H4 `Kind` section with its values. Tested by
+`CppGenerator_Generate_NestedEnumAndTypedef_ListedOnTypePage`,
+`CppGenerator_Generate_AnonymousMembers_DocumentedAsFields`, and
+`CppGenerator_SingleFile_NestedEnum_AppearsInOutput`.

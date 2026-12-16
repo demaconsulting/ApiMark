@@ -169,3 +169,8 @@ is tested by `Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers`.
 **Undocumented typedef is reported as a TypeAlias**: Verifies that the undocumented
 `typedef int undocumented_typedef_t;` of `UndocumentedKindsFixture.h` is reported as
 `TypeAlias: fixtures::undocumented_typedef_t`. Tested by `Check_UndocumentedTypedef_ReportsTypeAliasKind`.
+
+**Undocumented nested enum is reported as an Enum**: Verifies that the undocumented public nested enum of
+`UndocumentedKindsClass` is reported as `Enum: fixtures::UndocumentedKindsClass::UndocumentedNestedEnum` and
+its value as `EnumValue: fixtures::UndocumentedKindsClass::UndocumentedNestedEnum::Value`. Tested by
+`Check_UndocumentedNestedEnum_ReportsEnumKind`.

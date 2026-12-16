@@ -2228,4 +2228,51 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.True(factory.Writers.ContainsKey("global/device_init"), "Expected the device_init page");
         Assert.True(factory.Writers.ContainsKey("fixtures/CLinkageRecord"), "Expected the CLinkageRecord page");
     }
+
+    /// <summary>
+    ///     Validates that a type page lists public nested enums in an Enums table linking a page in the
+    ///     class folder, and lists class-scope typedefs with the using aliases.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_NestedEnumAndTypedef_ListedOnTypePage()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+        var writer = factory.Writers["fixtures/ScopedValue"];
+
+        // Assert
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Text == "Enums");
+        var cells = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains("[Kind](ScopedValue/Kind.md)", cells);
+        Assert.Contains("[int_type](ScopedValue/int_type.md)", cells);
+        Assert.DoesNotContain(cells, cell => cell.Contains("Hidden", StringComparison.Ordinal));
+        Assert.True(factory.Writers.ContainsKey("fixtures/ScopedValue/Kind"), "Expected the nested enum page");
+        Assert.Contains("// fixtures::ScopedValue::Kind", GetSignature(factory, "fixtures/ScopedValue/Kind"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the members of an anonymous union are documented as fields of the enclosing
+    ///     type, and that the members of a private anonymous struct appear only at the All tier.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_AnonymousMembers_DocumentedAsFields()
+    {
+        // Assert
+        Assert.True(_fixture.PublicFactory.Writers.ContainsKey("fixtures/ScopedValue/i"), "Expected the field page for i");
+        Assert.True(_fixture.PublicFactory.Writers.ContainsKey("fixtures/ScopedValue/d"), "Expected the field page for d");
+        Assert.False(_fixture.PublicFactory.Writers.ContainsKey("fixtures/ScopedValue/hidden"));
+        Assert.True(_fixture.AllFactory.Writers.ContainsKey("fixtures/ScopedValue/hidden"), "Expected the private field page at All");
+    }
+
+    /// <summary>Validates that single-file output shows a public nested enum below its class.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_NestedEnum_AppearsInOutput()
+    {
+        // Arrange
+        var writer = _fixture.PublicSingleFileFactory.Writers["api"];
+
+        // Assert
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 4 && h.Text == "Kind");
+        Assert.Contains(writer.Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "Integer"));
+    }
 }

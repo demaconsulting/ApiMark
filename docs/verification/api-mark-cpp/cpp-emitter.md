@@ -126,3 +126,7 @@ concept keeping the plain name and the variable receiving `-2`. Tested by
 **Alias declarations**: Verifies `using callback_t = void (*)(int)` for a plain alias and
 `template <typename T>` followed by `using vec_t = std::vector<T>` for an alias template. Tested by
 `CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm`.
+
+**Nested enum named like a nested class**: Verifies that a nested enum and a nested class with one name get
+pages in the class folder, the class keeping the plain name and the enum receiving `-2`. Tested by
+`CppNames_NestedEnumSameNameAsNestedClass_IsSeparatedAfterClass`.

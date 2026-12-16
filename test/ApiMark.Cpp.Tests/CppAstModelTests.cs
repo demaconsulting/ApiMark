@@ -303,6 +303,20 @@ public class CppAstModelTests
         Assert.Same(variable, Assert.Single(withVariable.Variables));
     }
 
+    /// <summary>Validates that <see cref="CppClass.Enums"/> defaults to empty and stores supplied nested enums.</summary>
+    [Fact]
+    public void CppClass_Enums_DefaultsToEmptyAndStoresSuppliedEnums()
+    {
+        // Arrange / Act
+        var nestedEnum = new CppEnum("Mode", [], false, null, null);
+        var plain = new CppClass("Runner", [], [], [], [], [], [], false, false, null, null);
+        var withEnum = plain with { Enums = [nestedEnum] };
+
+        // Assert
+        Assert.Empty(plain.Enums);
+        Assert.Same(nestedEnum, Assert.Single(withEnum.Enums));
+    }
+
     /// <summary>Validates that <see cref="CppCompilationResult"/> stores Namespaces and Errors correctly.</summary>
     [Fact]
     public void CppCompilationResult_Construction_SetsNamespacesAndErrors()

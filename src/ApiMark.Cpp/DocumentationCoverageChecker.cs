@@ -102,7 +102,8 @@ internal static class DocumentationCoverageChecker
 
     /// <summary>
     ///     Checks a single class for a missing summary, then checks its visible members, fields,
-    ///     and (unconditionally, since they are already pre-filtered to public) nested classes.
+    ///     type aliases, and (unconditionally, since they are already pre-filtered to public) nested
+    ///     enums and nested classes.
     /// </summary>
     /// <param name="cls">The class to check.</param>
     /// <param name="scopeDisplay">The fully-qualified display name of the enclosing scope.</param>
@@ -132,6 +133,12 @@ internal static class DocumentationCoverageChecker
         foreach (var alias in cls.TypeAliases.Where(a => includeDeprecated || !a.IsDeprecated))
         {
             CheckTypeAlias(alias, classDisplay, undocumented, ref checkedCount);
+        }
+
+        // Nested enums, like nested classes, are already pre-filtered to public-only
+        foreach (var en in cls.Enums.Where(e => includeDeprecated || !e.IsDeprecated))
+        {
+            CheckEnum(en, classDisplay, undocumented, ref checkedCount);
         }
 
         // Nested classes are already pre-filtered to public-only by ClangAstParser, so no

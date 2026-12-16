@@ -26,6 +26,10 @@ public:
     void DoWork(int count);
 
     int UndocumentedField;
+
+    enum class UndocumentedNestedEnum {
+        Value,
+    };
 };
 
 enum class UndocumentedKindsEnum {

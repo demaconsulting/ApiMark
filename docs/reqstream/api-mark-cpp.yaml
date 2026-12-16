@@ -33,6 +33,7 @@ sections:
           - ApiMarkCpp-CppGenerator-DocumentConcepts
           - ApiMarkCpp-CppGenerator-DocumentNamespaceVariables
           - ApiMarkCpp-CppGenerator-DocumentLinkageSpecificationMembers
+          - ApiMarkCpp-CppGenerator-DocumentClassScopeEnumsTypedefsAndAnonymousMembers
           - ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
           - ApiMarkCpp-CppGenerator-OmitReservedIdentifiers
           - ApiMarkCpp-CppGenerator-OmitMacroGeneratedSpecialMembers

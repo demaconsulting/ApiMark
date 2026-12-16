@@ -99,6 +99,22 @@ public class DocumentationCoverageCheckerTests
         Assert.Contains("Variable", kinds);
     }
 
+    /// <summary>Validates that an undocumented nested enum is reported as an <c>Enum</c> with its class-qualified name.</summary>
+    [Fact]
+    public void Check_UndocumentedNestedEnum_ReportsEnumKind()
+    {
+        // Arrange — UndocumentedKindsClass declares an undocumented public nested enum
+        var generator = new CppGenerator(BuildOptions("UndocumentedKindsFixture.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Enum", DisplayName: "fixtures::UndocumentedKindsClass::UndocumentedNestedEnum" });
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "EnumValue", DisplayName: "fixtures::UndocumentedKindsClass::UndocumentedNestedEnum::Value" });
+    }
+
     /// <summary>Validates that an undocumented <c>typedef</c> is reported as a <c>TypeAlias</c> with its qualified name.</summary>
     [Fact]
     public void Check_UndocumentedTypedef_ReportsTypeAliasKind()

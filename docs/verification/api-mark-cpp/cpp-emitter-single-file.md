@@ -17,7 +17,7 @@ Tests run with the standard xUnit.net test runner.
 - The api file contains the library-name heading and namespace headings.
 - The api file emits class, free-function, enum, namespace-level type-alias, concept, and variable sections when
   present.
-- Class-scoped type aliases appear as H{depth+3} sub-entries within their owning class section.
+- Class-scoped type aliases and public nested enums appear as H{depth+3} sub-entries within their owning class section.
 - Member headings respect non-default heading-depth offsets.
 - A field signature line appends `= <value>` when `CppField.Value` is populated, and omits
   it otherwise.
@@ -116,3 +116,6 @@ heading and no paragraph contains an explicit anchor. Tested by
 **Emit variable section**: Verifies that a namespace-scope variable template is rendered as an H3 section
 whose declaration is `template <typename T>` followed by `inline constexpr T pi;`, with its summary. Tested by
 `CppEmitterSingleFile_Emit_Variable_ContainsVariableSection`.
+
+**Emit nested enum sub-entry**: Verifies that the nested enum `Mode` of `Runner` is an H4 heading with its
+summary and a values table. Tested by `CppEmitterSingleFile_Emit_NestedEnum_ContainsEnumSubEntry`.

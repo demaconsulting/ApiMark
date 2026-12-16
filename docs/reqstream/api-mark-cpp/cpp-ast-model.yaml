@@ -44,6 +44,7 @@ sections:
               - CppConcept_Construction_SetsNameTemplateAndConstraint
               - CppNamespaceDecl_Construction_SetsQualifiedName
               - CppVariable_Construction_SetsPropertiesAndNamespaceDefaultsToEmpty
+              - CppClass_Enums_DefaultsToEmptyAndStoresSuppliedEnums
               - CppCompilationResult_Construction_SetsNamespacesAndErrors
               - CppAccessibility_Values_ArePublicProtectedPrivate
           - id: ApiMarkCpp-CppAstModel-SetsCoreProperties

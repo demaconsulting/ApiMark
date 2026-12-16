@@ -270,7 +270,7 @@ internal sealed class CppEmitterGradualDisclosure
         // Early exit when the class has no members, no nested classes, and no type aliases —
         // emitting an empty page with only the signature and summary is still valid output
         if (visibleCtors.Count == 0 && visibleMethods.Count == 0 && visibleFields.Count == 0
-            && ctx.Class.NestedClasses.Count == 0 && ctx.Class.TypeAliases.Count == 0)
+            && ctx.Class.NestedClasses.Count == 0 && ctx.Class.TypeAliases.Count == 0 && ctx.Class.Enums.Count == 0)
         {
             return;
         }
@@ -479,7 +479,7 @@ internal sealed class CppEmitterGradualDisclosure
 
     /// <summary>
     ///     Emits all member sub-tables (Constructors, Methods, Fields, Operators, Nested Classes,
-    ///     and Type Aliases) onto the type page in canonical section order.
+    ///     Enums, and Type Aliases) onto the type page in canonical section order.
     /// </summary>
     private void WriteClassMemberTables(
         IMarkdownWriter writer,
@@ -535,6 +535,20 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteTable(nestedHeaders, nestedRows);
         }
 
+        // Emit Enums table for public nested enums, which have their own pages in the class folder
+        if (ctx.Class.Enums.Count > 0)
+        {
+            writer.WriteHeading(2, "Enums");
+            var enumRows = ctx.Class.Enums
+                .OrderBy(e => e.Name, StringComparer.Ordinal)
+                .Select(en =>
+                {
+                    var summary = CppEmitter.GetSummary(en.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
+                    return new[] { $"[{en.Name}]({ctx.Link(CppNames.EnumKey(ctx.ClassKey, en.Name))})", summary };
+                });
+            writer.WriteTable(new[] { "Enum", CppEmitter.DescriptionColumnHeader }, enumRows);
+        }
+
         // Emit Type Aliases table for public class-scoped using-aliases
         if (ctx.Class.TypeAliases.Count > 0)
         {
@@ -555,7 +569,7 @@ internal sealed class CppEmitterGradualDisclosure
     }
 
     /// <summary>
-    ///     Recursively writes type alias pages and nested class pages for a class.
+    ///     Recursively writes type alias pages, nested enum pages, and nested class pages for a class.
     /// </summary>
     private void WriteNestedTypePages(
         IMarkdownWriterFactory factory,
@@ -572,6 +586,12 @@ internal sealed class CppEmitterGradualDisclosure
         foreach (var alias in cls.TypeAliases)
         {
             WriteTypeAliasPage(factory, clsKey, clsDisplayName, alias, cppResolver);
+        }
+
+        // Write one enum page per public nested enum
+        foreach (var en in cls.Enums)
+        {
+            WriteEnumPage(factory, clsKey, clsDisplayName, en);
         }
 
         // Write one type page per public nested class and recurse into its own children

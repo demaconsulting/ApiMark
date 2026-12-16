@@ -63,7 +63,8 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Preconditions*: `factory` must not be null.
   - *Algorithm*: calls `WriteApiPage`, then for each namespace calls
     `WriteNamespacePage`, then for each class calls `WriteTypePage` and
-    `WriteNestedTypePages`, then calls `WriteFreeFunctionPage`,
+    `WriteNestedTypePages` (class-scoped aliases, nested enums through `WriteEnumPage` in the class folder, and
+    nested classes), then calls `WriteFreeFunctionPage`,
     `WriteEnumPage`, `WriteTypeAliasPage`, `WriteConceptPage`, `WriteVariablePage`, `WriteClassOperatorsPage`, and
     `WriteNamespaceOperatorsPage` as applicable.
 

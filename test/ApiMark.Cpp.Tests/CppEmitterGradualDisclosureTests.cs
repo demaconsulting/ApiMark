@@ -330,6 +330,39 @@ public partial class CppEmitterGradualDisclosureTests
         return factory;
     }
 
+    /// <summary>
+    ///     Validates that a public nested enum gets a page in its class folder, with the class-qualified
+    ///     name, and that the type page lists it in an Enums table.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_NestedEnum_CreatesEnumPageInClassFolder()
+    {
+        // Arrange: a class with one documented nested enum
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        var mode = new CppEnum("Mode", [new CppEnumValue("Fast", null)], false, null, new CppDocComment("Run modes.", null, [], null));
+        ns.Classes.Add(new CppClass("Runner", [], [], [], [], [], [], false, false, null, null) { Enums = [mode] });
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var emitter = new CppEmitter(options, nsDecls, resolver);
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var enumPage = factory.GetWriter("testlib/Runner", "Mode");
+        Assert.Contains(enumPage.Operations.OfType<SignatureOperation>(), s => s.Code == "// testlib::Runner::Mode");
+        var typePage = factory.GetWriter("testlib", "Runner");
+        Assert.Contains(typePage.Operations.OfType<HeadingOperation>(), h => h.Text == "Enums");
+        Assert.Contains(typePage.Operations.OfType<TableOperation>().SelectMany(t => t.Rows), r => r[0] == "[Mode](Runner/Mode.md)" && r[1] == "Run modes.");
+    }
+
     /// <summary>Validates that a namespace-scope variable receives its own page with its declaration and summary.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_Variable_CreatesVariablePage()

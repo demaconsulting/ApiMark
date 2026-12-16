@@ -69,7 +69,8 @@ lack a non-empty Doxygen summary.
 **CheckClass** (private): Checks a single class for a missing summary, then
 delegates to `CheckClassMembers` and `CheckClassFields` (visible members and fields,
 tier-filtered via `IsVisibleMember`), then checks its type aliases and —
-unconditionally, since already pre-filtered to public — its nested classes.
+unconditionally, since already pre-filtered to public — its nested enums (with their values,
+as `Class::Enum`) and nested classes.
 
 **CheckFunction / CheckEnum / CheckTypeAlias / CheckConcept** (private): Check a
 single free function, enum (and its values), type alias, or concept for a missing

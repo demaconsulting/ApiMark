@@ -79,6 +79,9 @@ spells one class name through its own `#define`, with hand-written special membe
   parameters, and the implicit builtin typedefs clang declares are never returned.
 - Declarations inside `extern "C"` and `extern "C++"` blocks (nested or brace-less) are returned in the
   enclosing namespace.
+- A public nested enum and public class-scope `typedef` are returned with the class, and protected ones are not;
+  the members of an anonymous union or struct are fields of the enclosing class with the access at the anonymous
+  member, and a named field of an unnamed struct type stays one field.
 
 ### Test Scenarios
 
@@ -348,6 +351,19 @@ block of `ExternCFixtures.h`, is returned in the global namespace with its summa
 inside `fixtures`), `cpp_inside` (in an `extern "C++"` block nested in it), and `c_single` (a brace-less
 `extern "C"` declaration) belong to `fixtures`. Tested by
 `ClangAstParser_Parse_NestedLinkageBlocks_MembersBelongToEnclosingNamespace`.
+
+**Public nested enum**: Verifies that `ScopedValue` in `ClassScopeFixtures.h` has the nested enum `Kind` with
+the values `Integer` and `Double` and its summary, and not the protected `Hidden`. Tested by
+`ClangAstParser_Parse_NestedEnum_ReturnsPublicEnumOnly`.
+
+**Class-scope typedef**: Verifies that the public `typedef int int_type;` is returned as an alias with
+underlying type `int`, next to the `using` alias `size_type`, and the protected `protected_type` is not.
+Tested by `ClangAstParser_Parse_ClassScopeTypedef_ReturnsPublicAliases`.
+
+**Anonymous members flattened**: Verifies that `i` and `d` of the anonymous union are public fields of
+`ScopedValue` (with the doc comment of `i`), that `hidden` of the private anonymous struct is a private
+field, and that `struct { int x; } named;` yields the single field `named` and no field `x`. Tested by
+`ClangAstParser_Parse_AnonymousMembers_FlattenedIntoEnclosingClass`.
 
 ### ClangDiscovery
 

@@ -104,7 +104,7 @@ internal sealed class CppNames
     internal static string ClassKey(string parentKey, string name) => $"{parentKey}/T1:{name}";
 
     /// <summary>Gets the registry key of an enum.</summary>
-    /// <param name="namespaceKey">The registry key of the namespace.</param>
+    /// <param name="namespaceKey">The registry key of the namespace or enclosing class.</param>
     /// <param name="name">The enum name.</param>
     /// <returns>The key.</returns>
     internal static string EnumKey(string namespaceKey, string name) => $"{namespaceKey}/T2:{name}";
@@ -198,7 +198,7 @@ internal sealed class CppNames
         return known;
     }
 
-    /// <summary>Adds a class, its scoped aliases and its nested classes to the known-type map.</summary>
+    /// <summary>Adds a class, its scoped aliases, its nested classes and its nested enums to the known-type map.</summary>
     /// <param name="known">The map to extend.</param>
     /// <param name="parentDisplay">The qualified display name of the parent.</param>
     /// <param name="parentKey">The registry key of the parent.</param>
@@ -217,6 +217,11 @@ internal sealed class CppNames
         foreach (var nested in cls.NestedClasses)
         {
             AddClass(known, display, key, nested);
+        }
+
+        foreach (var name in cls.Enums.Select(en => en.Name))
+        {
+            known.TryAdd($"{display}::{name}", Path(EnumKey(key, name)));
         }
     }
 
@@ -246,7 +251,7 @@ internal sealed class CppNames
         }
     }
 
-    /// <summary>Registers a class, its operators page, its member pages, its aliases and its nested classes.</summary>
+    /// <summary>Registers a class, its operators page, its member pages, its aliases, its nested classes and its nested enums.</summary>
     /// <param name="registry">The registry.</param>
     /// <param name="parentKey">The key of the namespace or enclosing class.</param>
     /// <param name="cls">The class.</param>
@@ -269,6 +274,12 @@ internal sealed class CppNames
         foreach (var nested in cls.NestedClasses)
         {
             RegisterClass(registry, key, nested);
+        }
+
+        // Nested enums come after nested classes so no existing nested-class name changes
+        foreach (var name in cls.Enums.Select(en => en.Name))
+        {
+            RegisterOnce(registry, EnumKey(key, name), key, name, SymbolKind.Type);
         }
 
         foreach (var name in cls.Members

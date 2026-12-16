@@ -171,7 +171,8 @@ declared; primary class templates; enums; `using` aliases, `typedef`s
 templates, including operators; and variables and variable templates (a
 `constexpr` value only for a literal of up to 64 characters). In a class: constructors, methods,
 operators, fields, static data members, nested classes and class
-templates, and `using` aliases. Union members follow the same --visibility
+templates, enums, and aliases (public ones only); members of an anonymous
+union or struct are fields of the class, with its access there. Union members follow the same --visibility
 rules as struct members (public by default).
 
 Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD` test
@@ -184,8 +185,7 @@ concepts). Give clang the framework's include folder with `-isystem`
 ## What is not documented
 
 Macro definitions, explicit and partial specializations,
-destructors, friend declarations, enums and `typedef` declarations inside a
-class. The tool skips them
+destructors, and friend declarations. The tool skips them
 without a warning, even when they have Doxygen comments. So are reserved
 names (`__name`, `_Name`) and deleted, defaulted, or implicit special
 members from macros.

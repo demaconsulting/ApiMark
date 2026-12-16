@@ -196,6 +196,24 @@ public partial class CppFileNamingTests
         Assert.Equal("lib/Sortable-2", names.Path(CppNames.ConceptKey(ns, "Sortable")));
     }
 
+    /// <summary>A nested enum with the same name as a nested class gets its own page after the class, in the class folder.</summary>
+    [Fact]
+    public void CppNames_NestedEnumSameNameAsNestedClass_IsSeparatedAfterClass()
+    {
+        // Arrange
+        var lib = Ns("lib");
+        lib.Classes.Add(Cls("Outer", nested: [Cls("Mode")]) with { Enums = [Enm("Mode"), Enm("Color")] });
+
+        // Act
+        var names = CppNames.Build(Decls(("lib", lib)));
+        var outer = CppNames.ClassKey(CppNames.NamespaceKey("lib"), "Outer");
+
+        // Assert: the nested class keeps the plain name; the enum gets the next suffix
+        Assert.Equal("lib/Outer/Mode", names.Path(CppNames.ClassKey(outer, "Mode")));
+        Assert.Equal("lib/Outer/Mode-2", names.Path(CppNames.EnumKey(outer, "Mode")));
+        Assert.Equal("lib/Outer/Color", names.Path(CppNames.EnumKey(outer, "Color")));
+    }
+
     /// <summary>A variable with the same name as a concept gets its own page after the concept.</summary>
     [Fact]
     public void CppNames_VariableSameNameAsConcept_IsSeparatedAfterConcept()

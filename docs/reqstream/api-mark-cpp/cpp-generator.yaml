@@ -350,6 +350,25 @@ sections:
               - ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications
             tests:
               - CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace
+          - id: ApiMarkCpp-CppGenerator-DocumentClassScopeEnumsTypedefsAndAnonymousMembers
+            title: >-
+              CppGenerator shall document the public enums and the public typedef declarations declared
+              inside a class, in both output formats, and shall document the members of an anonymous
+              union or struct as fields of the enclosing class with the access in effect where the
+              anonymous member is declared.
+            justification: |
+              Classes commonly scope their enums and typedefs (for example a Kind enum or a size_type
+              typedef); skipping them hid part of the class's API. The members of an anonymous union
+              are accessed directly through the enclosing object (v.i), so readers need them listed as
+              its fields; showing a private anonymous member as public would misstate the API. Nested
+              enums and typedefs follow the rule already used for nested classes and using aliases:
+              only public ones are documented.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields
+            tests:
+              - CppGenerator_Generate_NestedEnumAndTypedef_ListedOnTypePage
+              - CppGenerator_Generate_AnonymousMembers_DocumentedAsFields
+              - CppGenerator_SingleFile_NestedEnum_AppearsInOutput
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test

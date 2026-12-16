@@ -1905,4 +1905,77 @@ public partial class ClangAstParserTests
         Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "cpp_inside");
         Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "c_single");
     }
+
+    /// <summary>Parses <c>ClassScopeFixtures.h</c> and returns its <c>ScopedValue</c> struct.</summary>
+    /// <returns>The parsed <c>ScopedValue</c> class.</returns>
+    private static CppClass ParseScopedValue() =>
+        ParseFixtureHeader("ClassScopeFixtures.h").Classes.Single(c => c.Name == "ScopedValue");
+
+    /// <summary>Validates that a public nested enum is returned with its values, while a protected one is not.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_NestedEnum_ReturnsPublicEnumOnly()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var taggedValue = ParseScopedValue();
+
+        // Assert
+        var kind = Assert.Single(taggedValue.Enums);
+        Assert.Equal("Kind", kind.Name);
+        Assert.Equal(["Integer", "Double"], kind.Values.Select(v => v.Name));
+        Assert.Equal("The kinds of value.", kind.Doc?.Summary);
+    }
+
+    /// <summary>Validates that public class-scope <c>typedef</c> and <c>using</c> aliases are returned, and a protected one is not.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_ClassScopeTypedef_ReturnsPublicAliases()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var taggedValue = ParseScopedValue();
+
+        // Assert
+        var intType = Assert.Single(taggedValue.TypeAliases, a => a.Name == "int_type");
+        Assert.Equal("int", intType.UnderlyingTypeName);
+        Assert.Contains(taggedValue.TypeAliases, a => a.Name == "size_type");
+        Assert.DoesNotContain(taggedValue.TypeAliases, a => a.Name == "protected_type");
+    }
+
+    /// <summary>
+    ///     Validates that the members of an anonymous union are fields of the enclosing class with
+    ///     their doc comments, that the members of a private anonymous struct are private fields, and
+    ///     that a named field of an unnamed struct type stays one field.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_AnonymousMembers_FlattenedIntoEnclosingClass()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var taggedValue = ParseScopedValue();
+
+        // Assert
+        var i = Assert.Single(taggedValue.Fields, f => f.Name == "i");
+        Assert.Equal(CppAccessibility.Public, i.Accessibility);
+        Assert.Equal("The integer value.", i.Doc?.Summary);
+        Assert.Equal(CppAccessibility.Public, taggedValue.Fields.Single(f => f.Name == "d").Accessibility);
+        Assert.Equal(CppAccessibility.Private, taggedValue.Fields.Single(f => f.Name == "hidden").Accessibility);
+        Assert.Contains(taggedValue.Fields, f => f.Name == "named");
+        Assert.DoesNotContain(taggedValue.Fields, f => f.Name == "x");
+        Assert.DoesNotContain(taggedValue.Fields, f => string.IsNullOrEmpty(f.Name));
+    }
 }

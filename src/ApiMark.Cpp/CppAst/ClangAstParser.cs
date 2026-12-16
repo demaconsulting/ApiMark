@@ -2109,7 +2109,10 @@ internal sealed partial class ClangAstParser
             state.IsDeprecated,
             state.IsFinal,
             location,
-            state.Doc ?? useSiteDoc);
+            state.Doc ?? useSiteDoc)
+        {
+            Enums = state.Enums,
+        };
     }
 
     /// <summary>
@@ -2142,6 +2145,15 @@ internal sealed partial class ClangAstParser
 
         /// <summary>Gets the parsed class-scoped type aliases.</summary>
         public List<CppTypeAlias> TypeAliases { get; } = [];
+
+        /// <summary>Gets the parsed public nested enums.</summary>
+        public List<CppEnum> Enums { get; } = [];
+
+        /// <summary>
+        ///     Gets or sets the unnamed record just walked, which is an anonymous union or struct member
+        ///     when the next child is the implicit field clang declares for it.
+        /// </summary>
+        public JsonElement? PendingAnonymousRecord { get; set; }
 
         /// <summary>Gets or sets the current access level, updated by <c>AccessSpecDecl</c> children.</summary>
         public CppAccessibility Access { get; set; } = access;
@@ -2205,6 +2217,11 @@ internal sealed partial class ClangAstParser
         UpdateCurrentFile(child);
         var kind = GetKind(child);
 
+        // An unnamed record is an anonymous member only when the implicit field clang declares for
+        // it comes next; any other child (such as a named field of the unnamed type) ends that chance
+        var pendingAnonymousRecord = state.PendingAnonymousRecord;
+        state.PendingAnonymousRecord = null;
+
         switch (kind)
         {
             case "AccessSpecDecl":
@@ -2227,6 +2244,11 @@ internal sealed partial class ClangAstParser
                     break;
                 }
 
+            case "FieldDecl" when pendingAnonymousRecord is { } anonymousRecord && GetBoolProperty(child, IsImplicitProperty):
+                // The members of an anonymous union or struct are fields of this class
+                FlattenAnonymousRecord(anonymousRecord, state.Access, state.Fields);
+                break;
+
             case "FieldDecl":
             case "VarDecl":
                 {
@@ -2240,8 +2262,25 @@ internal sealed partial class ClangAstParser
                     break;
                 }
 
+            case CxxRecordDeclKind when GetName(child) == null && GetBoolProperty(child, CompleteDefinitionProperty):
+                state.PendingAnonymousRecord = child;
+                break;
+
             case CxxRecordDeclKind:
                 HandleNestedCxxRecord(child, nsQualName, className, state.Access, state.NestedClasses);
+                break;
+
+            case "EnumDecl":
+                // Nested enums follow the nested-class rule: only public ones are documented
+                if (state.Access == CppAccessibility.Public && BuildEnum(child) is { } nestedEnum)
+                {
+                    state.Enums.Add(nestedEnum);
+                }
+
+                break;
+
+            case "TypedefDecl":
+                HandleTypeAliasInClass(child, state.Access, state.TypeAliases);
                 break;
 
             case "ClassTemplateDecl":
@@ -2300,6 +2339,52 @@ internal sealed partial class ClangAstParser
             if (nestedCls != null)
             {
                 nestedClasses.Add(nestedCls);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Adds the members of an anonymous union or struct to the fields of the enclosing class.
+    /// </summary>
+    /// <remarks>
+    ///     The members of an anonymous union or struct are named directly through the enclosing
+    ///     class (<c>v.i</c>), so they are documented as its fields, with the access in effect where
+    ///     the anonymous member is declared. Anonymous members nested inside it are flattened the
+    ///     same way.
+    /// </remarks>
+    /// <param name="record">The unnamed <c>CXXRecordDecl</c> JSON node of the anonymous member.</param>
+    /// <param name="access">The access in effect at the anonymous member.</param>
+    /// <param name="fields">Accumulator list that receives the flattened fields.</param>
+    private void FlattenAnonymousRecord(JsonElement record, CppAccessibility access, List<CppField> fields)
+    {
+        if (!record.TryGetProperty(InnerProperty, out var inner))
+        {
+            return;
+        }
+
+        JsonElement? pending = null;
+        foreach (var child in inner.EnumerateArray())
+        {
+            UpdateCurrentFile(child);
+            var nested = pending;
+            pending = null;
+            switch (GetKind(child))
+            {
+                case "FieldDecl" when nested is { } nestedRecord && GetBoolProperty(child, IsImplicitProperty):
+                    FlattenAnonymousRecord(nestedRecord, access, fields);
+                    break;
+
+                case "FieldDecl":
+                    if (ParseField(child, access) is { } field)
+                    {
+                        fields.Add(field);
+                    }
+
+                    break;
+
+                case CxxRecordDeclKind when GetName(child) == null && GetBoolProperty(child, CompleteDefinitionProperty):
+                    pending = child;
+                    break;
             }
         }
     }
@@ -2594,10 +2679,24 @@ internal sealed partial class ClangAstParser
             return;
         }
 
+        if (BuildEnum(node) is { } cppEnum)
+        {
+            GetNsBuilder(nsQualName).Enums.Add(cppEnum);
+        }
+    }
+
+    /// <summary>
+    ///     Builds a <see cref="CppEnum"/> from an <c>EnumDecl</c> node, for a namespace-scope or a
+    ///     nested enum.
+    /// </summary>
+    /// <param name="node">The <c>EnumDecl</c> JSON node.</param>
+    /// <returns>The enum, or <see langword="null"/> when it has no name or its name is reserved.</returns>
+    private CppEnum? BuildEnum(JsonElement node)
+    {
         var name = GetDeclarationName(node);
         if (string.IsNullOrEmpty(name))
         {
-            return;
+            return null;
         }
 
         var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
@@ -2614,8 +2713,7 @@ internal sealed partial class ClangAstParser
         }
 
         // An enum a macro produces takes the comment above the macro use when clang attaches none
-        var cppEnum = new CppEnum(name, values, isDeprecated, location, doc ?? GetUseSiteDoc());
-        GetNsBuilder(nsQualName).Enums.Add(cppEnum);
+        return new CppEnum(name, values, isDeprecated, location, doc ?? GetUseSiteDoc());
     }
 
     /// <summary>

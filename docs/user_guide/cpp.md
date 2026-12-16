@@ -161,7 +161,10 @@ constructs.
 - **Namespaces** — all public namespaces containing at least one documented declaration; declarations inside
   `extern "C"` and `extern "C++"` blocks (nested or not) belong to the enclosing namespace
 - **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier;
-  union members follow the same visibility rules as struct members (public by default)
+  union members follow the same visibility rules as struct members (public by default). Public nested
+  classes, enums, `using` aliases, and `typedef`s are documented with the class (nested enums get a page in
+  the class folder); the members of an anonymous union or struct are documented as fields of the enclosing
+  class, with the access in effect where the anonymous member is declared
 - **Functions** — free functions and member functions; variadic, deleted, and
   const-qualified signatures are all represented
 - **Type aliases** — `using` declarations, `typedef` declarations (shown in the equivalent `using` form, for
