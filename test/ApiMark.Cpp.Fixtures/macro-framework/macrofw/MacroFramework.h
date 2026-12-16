@@ -69,3 +69,15 @@ protected:
         void TestBody() override; \
     }; \
     inline void MACROFW_TEST_CLASS_NAME(s, n)::TestBody()
+
+/// Declares a counter data member whose name is pasted from the argument, like a fixture macro.
+#define MACROFW_COUNTER(n) int MACROFW_CATNAME(n, Count)
+
+/// Declares a registration function whose name is pasted from the argument, like a test macro.
+#define MACROFW_REGISTER(n) int MACROFW_CATNAME(Register, n)()
+
+/// Declares an empty scoped enum whose name is pasted from the argument.
+#define MACROFW_KIND(n) enum class MACROFW_CATNAME(n, Kind) : int {}
+
+/// Declares a type alias whose name is pasted from the argument.
+#define MACROFW_HANDLE(n) using MACROFW_CATNAME(n, Handle) = int

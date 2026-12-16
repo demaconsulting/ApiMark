@@ -222,3 +222,7 @@ sections:
               - ClangAstParser_Parse_MacroTestMethod_UsesCommentAboveMacroUse
               - ClangAstParser_Parse_MacroTestMethodWithBlockComment_UsesBlockComment
               - ClangAstParser_Parse_MacroTestMethodSeparatedFromComment_HasNoDoc
+              - ClangAstParser_Parse_MacroProducedField_UsesCommentAboveMacroUse
+              - ClangAstParser_Parse_MacroProducedFreeFunction_UsesCommentAboveMacroUse
+              - ClangAstParser_Parse_MacroProducedEnum_UsesCommentAboveMacroUse
+              - ClangAstParser_Parse_MacroProducedTypeAlias_UsesCommentAboveMacroUse

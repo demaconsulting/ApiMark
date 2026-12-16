@@ -367,6 +367,7 @@ sections:
               - ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment
             tests:
               - CppGenerator_Generate_MacroTestMethod_RendersCommentAboveMacroUse
+              - Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers
           - id: ApiMarkCpp-CppGenerator-EmitSingleFileOutput
             title: CppGenerator shall emit a single api.md file when OutputFormat.SingleFile is selected.
             justification: |

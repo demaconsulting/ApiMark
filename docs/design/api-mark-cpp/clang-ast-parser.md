@@ -34,8 +34,10 @@ keyed by the path clang reports; `null` records an unreadable file. Lives for on
 when the declaration comes from a macro), and `FromMacro`.
 
 **_nodeOrigins** (private field): `Dictionary<string, NodeOrigin>` keyed by clang node
-`id`, filled once by `ReplayLocations`. Only declarations in owned files are stored,
-so its size follows the documented API, not the standard library.
+`id`, filled once by `ReplayLocations`. Only declarations the walk can enter, in owned
+files, are stored: never comments, parameters, or declarations nested in a function
+body, initializer, type, or attribute. Its size follows the documented API, not the
+standard library or the size of inline function bodies.
 
 **_useSites / _useSiteDocs** (private fields): the distinct `(File, Offset)` macro use
 sites of owned macro-produced declarations, and the `CppDocComment` parsed from the
@@ -104,12 +106,18 @@ and the ordinary declarations that follow are treated as not owned.
   one, because it is printed last, so a macro-produced declaration belongs to the file
   where the outermost macro is used. `ReplayNodeLocation` stores a `NodeOrigin` only
   when that file is owned (ownership is recomputed with `IsOwned` only when the
-  replayed file changes) and skips comment nodes; for a macro-produced declaration it
-  also records the use site in `_useSites`.
+  replayed file changes) and the node is a declaration the walk can enter; for a
+  macro-produced declaration it also records the use site in `_useSites`. Each frame
+  carries whether it is inside a node the walk never enters: a node whose `kind` does
+  not end with `Decl` (a statement, expression, type, attribute, comment, or template
+  argument) or is `ParmVarDecl` (`IsWalkedDeclarationKind`) marks itself and its whole
+  subtree, so declarations in function bodies and initializers are replayed for their
+  locations but not stored.
 - **UpdateCurrentFile** — sets `_currentFile` and `_currentOrigin` from
-  `_nodeOrigins` for the node being walked. A node with a non-empty `loc` but no
-  recorded origin is in a file that is not owned, so the current file is cleared;
-  nodes without a location, with an empty location, or that are comments leave the
+  `_nodeOrigins` for the node being walked. A declaration the walk can enter with a
+  non-empty `loc` but no recorded origin is in a file that is not owned, so the
+  current file is cleared; nodes without a location or with an empty location, and
+  nodes the replay never records (comments, parameters, non-declarations), leave the
   state unchanged.
 - **GetCurrentSourceLocation** — returns `CppSourceLocation(File, Line)` from
   `_currentOrigin`, or `null` when the node is not in an owned file.

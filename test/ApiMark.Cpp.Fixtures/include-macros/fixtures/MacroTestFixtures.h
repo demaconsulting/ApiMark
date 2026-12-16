@@ -62,4 +62,29 @@ public:
     MACRO_FIXTURE_CLASS_NAME(const MACRO_FIXTURE_CLASS_NAME& other) = delete;
 };
 
+/// @brief A class whose data members are produced by a macro.
+class MacroCounters {
+public:
+    /// @brief The number of retries, declared by a macro.
+    MACROFW_COUNTER(retry);
+
+    MACROFW_COUNTER(undocumented);
+};
+
+/// @brief Registers the alpha suite, declared by a macro.
+/// @return The registration result.
+MACROFW_REGISTER(Alpha);
+
+MACROFW_REGISTER(Undocumented);
+
+/// @brief The kinds of a widget, declared by a macro.
+MACROFW_KIND(Widget);
+
+MACROFW_KIND(Undocumented);
+
+/// @brief The handle of a widget, declared by a macro.
+MACROFW_HANDLE(Widget);
+
+MACROFW_HANDLE(Undocumented);
+
 } // namespace fixtures

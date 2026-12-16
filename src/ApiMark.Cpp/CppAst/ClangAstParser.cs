@@ -104,9 +104,10 @@ internal sealed partial class ClangAstParser
     private NodeOrigin? _currentOrigin;
 
     /// <summary>
-    ///     The origin of every declaration in an owned file, keyed by the clang node <c>id</c>.
-    ///     Filled once by <see cref="ReplayLocations"/>; nodes in files that are not owned are not
-    ///     stored, so the size follows the documented API rather than the standard library.
+    ///     The origin of every declaration the walk can enter in an owned file, keyed by the clang
+    ///     node <c>id</c>. Filled once by <see cref="ReplayLocations"/>; nodes in files that are not
+    ///     owned, comments, parameters, and declarations inside function bodies or initializers are
+    ///     not stored, so the size follows the documented API rather than the standard library.
     /// </summary>
     private readonly Dictionary<string, NodeOrigin> _nodeOrigins = new(StringComparer.Ordinal);
 
@@ -1207,6 +1208,20 @@ internal sealed partial class ClangAstParser
 
         /// <summary>The object's <c>kind</c> value, when it has been read.</summary>
         public JsonElement? NodeKind;
+
+        /// <summary>
+        ///     Whether this frame is nested inside a node that the declaration walk never enters
+        ///     (a statement, expression, type, attribute, comment, or parameter), so no node in it
+        ///     needs a recorded origin. Its locations are still replayed.
+        /// </summary>
+        public bool InSkippedSubtree;
+
+        /// <summary>
+        ///     Whether this frame is, or is nested inside, a node the declaration walk never enters;
+        ///     starts as <see cref="InSkippedSubtree"/> and is set when the <c>kind</c> read is not a
+        ///     walked declaration kind. The values of this frame inherit it.
+        /// </summary>
+        public bool IsSkippedSubtree;
     }
 
     /// <summary>
@@ -1224,13 +1239,14 @@ internal sealed partial class ClangAstParser
     ///     consumed the replayed state is the declaration's attribution, because the expansion
     ///     location (the macro use) is printed last. The pass is iterative, with an explicit stack,
     ///     because the document can nest up to <see cref="MaxJsonDepth"/> levels; it does not copy
-    ///     the document, and it stores origins only for declarations in owned files.
+    ///     the document, and it stores origins only for the declarations the walk can enter in
+    ///     owned files.
     /// </remarks>
     /// <param name="root">The root JSON element of the clang AST dump.</param>
     private void ReplayLocations(JsonElement root)
     {
         var frames = new List<ReplayFrame>();
-        PushReplayValue(frames, root);
+        PushReplayValue(frames, root, inSkippedSubtree: false);
         while (frames.Count > 0)
         {
             ref var frame = ref CollectionsMarshal.AsSpan(frames)[^1];
@@ -1262,22 +1278,27 @@ internal sealed partial class ClangAstParser
 
                 if (property.NameEquals("kind"))
                 {
+                    // The kind is printed before the node's location and children, so it decides
+                    // in time whether they can need an origin; inside a node the walk skips it is not inspected
                     frame.NodeKind = property.Value;
+                    frame.IsSkippedSubtree = frame.InSkippedSubtree || !IsWalkedDeclarationKind(property.Value);
                     continue;
                 }
 
                 // A node's own location: consume it, then record the node's attribution
                 if (property.NameEquals("loc") && frame.NodeId is { } nodeId && frame.NodeKind is { } nodeKind)
                 {
-                    ReplayNodeLocation(nodeId, nodeKind, property.Value);
+                    ReplayNodeLocation(nodeId, nodeKind, property.Value, frame.IsSkippedSubtree);
                     continue;
                 }
 
                 value = property.Value;
             }
 
+            // Everything below a node the walk never enters (a function body, an initializer, a
+            // parameter, or a type) is replayed for its locations but needs no recorded origin.
             // Pushing may reallocate the frame list, so the frame reference is not used after this
-            PushReplayValue(frames, value);
+            PushReplayValue(frames, value, frame.IsSkippedSubtree);
         }
     }
 
@@ -1287,18 +1308,30 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="frames">The traversal stack.</param>
     /// <param name="value">The value to consume.</param>
-    private void PushReplayValue(List<ReplayFrame> frames, JsonElement value)
+    /// <param name="inSkippedSubtree">Whether the value is nested inside a node the declaration walk never enters.</param>
+    private void PushReplayValue(List<ReplayFrame> frames, JsonElement value, bool inSkippedSubtree)
     {
         switch (value.ValueKind)
         {
             case JsonValueKind.Array:
-                frames.Add(new ReplayFrame { IsArray = true, Items = value.EnumerateArray() });
+                frames.Add(new ReplayFrame
+                {
+                    IsArray = true,
+                    Items = value.EnumerateArray(),
+                    InSkippedSubtree = inSkippedSubtree,
+                    IsSkippedSubtree = inSkippedSubtree,
+                });
                 break;
 
             case JsonValueKind.Object:
                 if (!TryReplayBareLocation(value, out _))
                 {
-                    frames.Add(new ReplayFrame { Properties = value.EnumerateObject() });
+                    frames.Add(new ReplayFrame
+                    {
+                        Properties = value.EnumerateObject(),
+                        InSkippedSubtree = inSkippedSubtree,
+                        IsSkippedSubtree = inSkippedSubtree,
+                    });
                 }
 
                 break;
@@ -1376,13 +1409,22 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Consumes a node's <c>loc</c> during <see cref="ReplayLocations"/> and, when the node is
-    ///     a declaration in an owned file, records its <see cref="NodeOrigin"/> (and, for a
-    ///     declaration produced by a macro, its macro use site).
+    ///     a declaration the walk can enter in an owned file, records its <see cref="NodeOrigin"/>
+    ///     (and, for a declaration produced by a macro, its macro use site).
     /// </summary>
+    /// <remarks>
+    ///     The location is always replayed, because every printed location moves clang's
+    ///     de-duplication state; only the recording is skipped for nodes the walk never looks up,
+    ///     so the stored origins follow the documented declarations rather than function bodies.
+    /// </remarks>
     /// <param name="nodeId">The node's <c>id</c> value.</param>
     /// <param name="nodeKind">The node's <c>kind</c> value.</param>
     /// <param name="loc">The node's <c>loc</c> value.</param>
-    private void ReplayNodeLocation(JsonElement nodeId, JsonElement nodeKind, JsonElement loc)
+    /// <param name="isSkipped">
+    ///     Whether the node is not a walked declaration kind or is nested inside a node the walk
+    ///     never enters (a statement, expression, type, attribute, comment, or parameter).
+    /// </param>
+    private void ReplayNodeLocation(JsonElement nodeId, JsonElement nodeKind, JsonElement loc, bool isSkipped)
     {
         if (loc.ValueKind != JsonValueKind.Object)
         {
@@ -1414,11 +1456,12 @@ internal sealed partial class ClangAstParser
             }
         }
 
-        // Only declarations in owned files are recorded; comments never need an origin
-        if (!_replayFileOwned ||
+        // Only declarations the walk can enter, in owned files, are recorded: comments, parameters,
+        // and declarations inside function bodies or initializers are never looked up
+        if (isSkipped ||
+            !_replayFileOwned ||
             nodeId.ValueKind != JsonValueKind.String ||
-            nodeKind.ValueKind != JsonValueKind.String ||
-            IsCommentKind(nodeKind.GetString()))
+            nodeKind.ValueKind != JsonValueKind.String)
         {
             return;
         }
@@ -1430,11 +1473,28 @@ internal sealed partial class ClangAstParser
         }
     }
 
-    /// <summary>Returns whether a clang node kind is a documentation comment node, such as <c>FullComment</c>.</summary>
-    /// <param name="kind">The node kind.</param>
-    /// <returns><see langword="true"/> for comment node kinds.</returns>
-    private static bool IsCommentKind(string? kind) =>
-        kind != null && kind.EndsWith("Comment", StringComparison.Ordinal);
+    /// <summary>
+    ///     Returns whether a clang node kind is a declaration the walk can enter, so that it and the
+    ///     declarations nested in it may need a recorded origin.
+    /// </summary>
+    /// <remarks>
+    ///     Every declaration kind ends with <c>Decl</c>; statements, expressions, types, attributes,
+    ///     comments, and template arguments do not, and the walk never descends into them.
+    ///     <c>ParmVarDecl</c> is excluded because parameters are read through their function, which
+    ///     carries the attribution, and their default arguments are expressions.
+    /// </remarks>
+    /// <param name="kind">The node's <c>kind</c> value.</param>
+    /// <returns><see langword="true"/> for a declaration kind other than <c>ParmVarDecl</c>.</returns>
+    private static bool IsWalkedDeclarationKind(JsonElement kind)
+    {
+        if (kind.ValueKind != JsonValueKind.String || kind.ValueEquals("ParmVarDecl"))
+        {
+            return false;
+        }
+
+        var name = kind.GetString();
+        return name != null && name.EndsWith("Decl", StringComparison.Ordinal);
+    }
 
     // =========================================================================
     // Use-site doc comments
@@ -4115,9 +4175,10 @@ internal sealed partial class ClangAstParser
     ///     <see cref="ReplayLocations"/> recovered for a node.
     /// </summary>
     /// <remarks>
-    ///     A node with a recorded origin is in an owned file. A node with a non-empty <c>loc</c>
-    ///     but no recorded origin is in a file that is not owned, so the current file is cleared.
-    ///     A node without a location, with an empty location, or that is a comment leaves the
+    ///     A node with a recorded origin is in an owned file. A declaration the walk can enter with
+    ///     a non-empty <c>loc</c> but no recorded origin is in a file that is not owned, so the
+    ///     current file is cleared. A node without a location or with an empty location, and a
+    ///     node the replay never records (a comment, parameter, or non-declaration), leaves the
     ///     state unchanged.
     /// </remarks>
     /// <param name="node">The JSON node being walked.</param>
@@ -4135,7 +4196,8 @@ internal sealed partial class ClangAstParser
         if (!node.TryGetProperty("loc", out var loc) ||
             loc.ValueKind != JsonValueKind.Object ||
             !loc.EnumerateObject().Any() ||
-            IsCommentKind(GetKind(node)))
+            !node.TryGetProperty("kind", out var kind) ||
+            !IsWalkedDeclarationKind(kind))
         {
             return;
         }

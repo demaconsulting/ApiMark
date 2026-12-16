@@ -283,6 +283,18 @@ documents `BlockDocumentedTestMethod`. Tested by
 leaves `UndocumentedTestMethod` without documentation. Tested by
 `ClangAstParser_Parse_MacroTestMethodSeparatedFromComment_HasNoDoc`.
 
+**Comment above a macro use documents other declaration kinds**: Verifies, for each declaration
+path that takes the use-site comment besides classes and methods, that a declaration whose name a
+macro pastes from its argument takes the comment above the macro use and that the same macro used
+without a comment produces an undocumented declaration: the data member `MacroCounters::retryCount`
+(with `undocumentedCount`), the free function `RegisterAlpha` with its `@return` text (with
+`RegisterUndocumented`), the enum `WidgetKind` (with `UndocumentedKind`), and the type alias
+`WidgetHandle` (with `UndocumentedHandle`). Tested by
+`ClangAstParser_Parse_MacroProducedField_UsesCommentAboveMacroUse`,
+`ClangAstParser_Parse_MacroProducedFreeFunction_UsesCommentAboveMacroUse`,
+`ClangAstParser_Parse_MacroProducedEnum_UsesCommentAboveMacroUse`, and
+`ClangAstParser_Parse_MacroProducedTypeAlias_UsesCommentAboveMacroUse`.
+
 **Known integration-only gap**: Non-zero exit and malformed JSON paths are not isolated by the
 current implementation without adding a process seam, so those behaviors remain covered only by
 real-process integration when reproducible in environment-specific failure cases.

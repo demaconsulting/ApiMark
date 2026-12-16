@@ -150,10 +150,14 @@ This scenario is tested by
 `CppGenerator_CheckDocumentationCoverage_NoTierConfigured_ThrowsInvalidOperationException`.
 
 **Reserved and macro-generated members are not counted**: Verifies that scanning
-`include-macros/fixtures/MacroTestFixtures.h` at the `Public` tier reports exactly one
-violation, `Function: fixtures::MacroTestClass::UndocumentedTestMethod()`: the reserved
+`include-macros/fixtures/MacroTestFixtures.h` at the `Public` tier reports exactly the
+violations `Function: fixtures::MacroTestClass::UndocumentedTestMethod()`,
+`Field: fixtures::MacroCounters::undocumentedCount`, `Function: fixtures::RegisterUndocumented()`,
+`Enum: fixtures::UndocumentedKind`, and `TypeAlias: fixtures::UndocumentedHandle`: the reserved
 `__GetTestMethodInfo_*` helpers, the reserved members of `PlainAfterMacro`, and the generated
-constructors and assignment operators of `MacroSuite_MacroCase_Test` are not reported, the
-test methods documented by the comment above their macro use count as documented, and the
-documented hand-written constructors of `RenamedByMacro` are kept but not reported. This scenario
+constructors and assignment operators of `MacroSuite_MacroCase_Test` are not reported; the
+test methods and the macro-produced field `retryCount`, free function `RegisterAlpha`, enum
+`WidgetKind`, and type alias `WidgetHandle` documented by the comment above their macro use count
+as documented, while the same macros used without a comment are reported; and the documented
+hand-written constructors of `RenamedByMacro` are kept but not reported. This scenario
 is tested by `Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers`.

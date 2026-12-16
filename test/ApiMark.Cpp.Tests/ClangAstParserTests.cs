@@ -1566,5 +1566,93 @@ public partial class ClangAstParserTests
         var method = testClass.Members.Single(m => m.Name == "UndocumentedTestMethod");
         Assert.Null(method.Doc);
     }
+
+    /// <summary>
+    ///     Validates that a data member produced by a macro takes the comment written above the
+    ///     macro use, while a member from a use without a comment stays undocumented.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroProducedField_UsesCommentAboveMacroUse()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var counters = ParseMacroFixture().Classes.Single(c => c.Name == "MacroCounters");
+
+        // Assert: the pasted retryCount member takes its use-site comment; undocumentedCount has none
+        Assert.Equal("The number of retries, declared by a macro.", counters.Fields.Single(f => f.Name == "retryCount").Doc?.Summary);
+        Assert.Null(counters.Fields.Single(f => f.Name == "undocumentedCount").Doc);
+    }
+
+    /// <summary>
+    ///     Validates that a free function produced by a macro takes the comment written above the
+    ///     macro use, with its Doxygen commands interpreted, while a function from a use without a
+    ///     comment stays undocumented.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroProducedFreeFunction_UsesCommentAboveMacroUse()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert: RegisterAlpha takes the summary and @return of its use-site comment
+        var documented = fixturesNs.FreeFunctions.Single(f => f.Name == "RegisterAlpha");
+        Assert.NotNull(documented.Doc);
+        Assert.Equal("Registers the alpha suite, declared by a macro.", documented.Doc.Summary);
+        Assert.Equal("The registration result.", documented.Doc.Returns);
+        Assert.Null(fixturesNs.FreeFunctions.Single(f => f.Name == "RegisterUndocumented").Doc);
+    }
+
+    /// <summary>
+    ///     Validates that an enum produced by a macro takes the comment written above the macro use,
+    ///     while an enum from a use without a comment stays undocumented.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroProducedEnum_UsesCommentAboveMacroUse()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert: the pasted WidgetKind enum takes its use-site comment; UndocumentedKind has none
+        Assert.Equal("The kinds of a widget, declared by a macro.", fixturesNs.Enums.Single(e => e.Name == "WidgetKind").Doc?.Summary);
+        Assert.Null(fixturesNs.Enums.Single(e => e.Name == "UndocumentedKind").Doc);
+    }
+
+    /// <summary>
+    ///     Validates that a type alias produced by a macro takes the comment written above the macro
+    ///     use, while an alias from a use without a comment stays undocumented.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroProducedTypeAlias_UsesCommentAboveMacroUse()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert: the pasted WidgetHandle alias takes its use-site comment; UndocumentedHandle has none
+        Assert.Equal("The handle of a widget, declared by a macro.", fixturesNs.TypeAliases.Single(a => a.Name == "WidgetHandle").Doc?.Summary);
+        Assert.Null(fixturesNs.TypeAliases.Single(a => a.Name == "UndocumentedHandle").Doc);
+    }
 }
 
