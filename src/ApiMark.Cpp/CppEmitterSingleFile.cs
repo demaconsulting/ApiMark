@@ -179,6 +179,7 @@ internal sealed class CppEmitterSingleFile
 
         WriteSingleFileClassSignature(writer, nsDisplay, cls);
         WriteSingleFileClassDocBlock(writer, cls);
+        CppEmitter.WriteTemplateParametersSection(writer, 0, cls.TemplateParams, cls.Doc);
         WriteSingleFileClassMembers(writer, depth, nsDisplay, cls);
         WriteSingleFileClassTypeAliases(writer, depth, nsDisplay, cls);
         WriteSingleFileClassEnums(writer, depth, cls);
@@ -364,6 +365,8 @@ internal sealed class CppEmitterSingleFile
             writer.WriteParagraph(details);
         }
 
+        CppEmitter.WriteTemplateParametersSection(writer, 0, fn.TemplateParams, fn.Doc);
+
         // Parameters table (if any)
         if (fn.Parameters.Count > 0)
         {
@@ -424,6 +427,7 @@ internal sealed class CppEmitterSingleFile
         // Emit summary from doc comment or placeholder
         var summary = CppEmitter.GetSummary(alias.Doc);
         writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+        CppEmitter.WriteTemplateParametersSection(writer, 0, alias.TemplateParams, alias.Doc);
     }
 
     /// <summary>
@@ -460,6 +464,8 @@ internal sealed class CppEmitterSingleFile
         {
             writer.WriteParagraph(details);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, 0, concept.TemplateParams, concept.Doc);
     }
 
     /// <summary>
@@ -493,6 +499,8 @@ internal sealed class CppEmitterSingleFile
         {
             writer.WriteParagraph(details);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, 0, variable.TemplateParams, variable.Doc);
     }
 
     /// <summary>
@@ -640,7 +648,11 @@ internal sealed class CppEmitterSingleFile
         var qualifiedName = string.IsNullOrEmpty(nsDisplay)
             ? fn.Name
             : $"{nsDisplay}::{fn.Name}";
-        return $"{CppEmitter.SimplifyTypeName(fn.ReturnTypeName)} {qualifiedName}({paramList})";
+        var signature = $"{CppEmitter.SimplifyTypeName(fn.ReturnTypeName)} {qualifiedName}({paramList})";
+
+        // A function template shows its template header on the line before the signature
+        var templateHeader = CppEmitter.BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
+        return templateHeader.Length > 0 ? $"{templateHeader}\n{signature}" : signature;
     }
 
     /// <summary>

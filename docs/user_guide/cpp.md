@@ -160,6 +160,10 @@ constructs.
 
 - **Namespaces** — all public namespaces containing at least one documented declaration; declarations inside
   `extern "C"` and `extern "C++"` blocks (nested or not) belong to the enclosing namespace
+- **Template parameters** — every class, function, alias, variable, and concept template shows its template
+  header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as
+  `std::size_t N`, template template parameters, packs, and defaults) and a *Template Parameters* table with
+  each named parameter's `@tparam` description
 - **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier;
   union members follow the same visibility rules as struct members (public by default). Public nested
   classes, enums, `using` aliases, and `typedef`s are documented with the class (nested enums get a page in
@@ -280,6 +284,7 @@ Block form:
 | --- | --- |
 | `@brief` | One-line description shown in index tables and at the top of detail pages |
 | `@param <name>` | Description for a function parameter |
+| `@tparam <name>` | Description for a template parameter, shown in the *Template Parameters* table |
 | `@return` | Description for the return value |
 | `@throws <type>` | Documents an exception the function may throw |
 

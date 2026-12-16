@@ -1964,8 +1964,8 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        // Collect template type parameters from the wrapper before reaching the record
-        var templateParams = new List<CppTemplateParam>();
+        // Collect the template parameters from the wrapper before reaching the record
+        var templateParams = CollectTemplateParams(inner);
         var parsedDefinition = false;
 
         foreach (var child in inner.EnumerateArray())
@@ -1973,16 +1973,7 @@ internal sealed partial class ClangAstParser
             UpdateCurrentFile(child);
             var kind = GetKind(child);
 
-            if (kind is "TemplateTypeParmDecl" or "NonTypeTemplateParmDecl" or "TemplateTemplateParmDecl")
-            {
-                // Record each parameter name; skip unnamed/anonymous parameters
-                var tpName = GetName(child);
-                if (!string.IsNullOrEmpty(tpName))
-                {
-                    templateParams.Add(new CppTemplateParam(tpName));
-                }
-            }
-            else if (!parsedDefinition && kind == CxxRecordDeclKind &&
+            if (!parsedDefinition && kind == CxxRecordDeclKind &&
                      child.TryGetProperty(CompleteDefinitionProperty, out var cd) && cd.GetBoolean())
             {
                 // Process only the primary template definition; skip partial specializations
@@ -2648,23 +2639,14 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        // Gather template type parameters before reaching the CXXRecordDecl child
-        var tmplParams = new List<CppTemplateParam>();
+        // Gather the template parameters before reaching the CXXRecordDecl child
+        var tmplParams = CollectTemplateParams(tmplInner);
         var tmplParsed = false;
         foreach (var tmplChild in tmplInner.EnumerateArray())
         {
             UpdateCurrentFile(tmplChild);
             var tmplKind = GetKind(tmplChild);
-            if (tmplKind is "TemplateTypeParmDecl" or "NonTypeTemplateParmDecl"
-                or "TemplateTemplateParmDecl")
-            {
-                var tpName = GetName(tmplChild);
-                if (!string.IsNullOrEmpty(tpName))
-                {
-                    tmplParams.Add(new CppTemplateParam(tpName));
-                }
-            }
-            else if (!tmplParsed && tmplKind == CxxRecordDeclKind &&
+            if (!tmplParsed && tmplKind == CxxRecordDeclKind &&
                      tmplChild.TryGetProperty(CompleteDefinitionProperty, out var tcd) &&
                      tcd.GetBoolean())
             {
@@ -2771,11 +2753,21 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <remarks>
     ///     For <c>FunctionTemplateDecl</c>, the method unwraps the inner <c>FunctionDecl</c>
-    ///     and processes it directly; template parameters are not tracked for free functions.
+    ///     and processes it with the template's parameters.
     /// </remarks>
     /// <param name="node">The <c>FunctionDecl</c> or <c>FunctionTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
-    private void ParseFreeFunction(JsonElement node, string nsQualName)
+    private void ParseFreeFunction(JsonElement node, string nsQualName) =>
+        ParseFreeFunction(node, nsQualName, []);
+
+    /// <summary>
+    ///     Parses a <c>FunctionDecl</c> or <c>FunctionTemplateDecl</c> node, recording the template
+    ///     parameters of an enclosing function template.
+    /// </summary>
+    /// <param name="node">The <c>FunctionDecl</c> or <c>FunctionTemplateDecl</c> JSON node.</param>
+    /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
+    /// <param name="templateParams">The parameters of the enclosing function template; empty otherwise.</param>
+    private void ParseFreeFunction(JsonElement node, string nsQualName, IReadOnlyList<CppTemplateParam> templateParams)
     {
         // Unwrap FunctionTemplateDecl: find its inner FunctionDecl and re-enter
         if (GetKind(node) == "FunctionTemplateDecl")
@@ -2835,15 +2827,18 @@ internal sealed partial class ClangAstParser
             isDeprecated,
             isDeleted,
             location,
-            doc);
+            doc)
+        {
+            TemplateParams = templateParams,
+        };
 
         GetNsBuilder(nsQualName).FreeFunctions.Add(fn);
     }
 
     /// <summary>
     ///     Unwraps a <c>FunctionTemplateDecl</c> node by locating its inner primary
-    ///     <c>FunctionDecl</c> child and re-entering <see cref="ParseFreeFunction"/> on it.
-    ///     Template parameters are not tracked for free functions.
+    ///     <c>FunctionDecl</c> child and re-entering <see cref="ParseFreeFunction(JsonElement, string, IReadOnlyList{CppTemplateParam})"/>
+    ///     on it with the template's parameters.
     /// </summary>
     /// <param name="node">The <c>FunctionTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
@@ -2854,12 +2849,13 @@ internal sealed partial class ClangAstParser
             return;
         }
 
+        var templateParams = CollectTemplateParams(templateInner);
         foreach (var child in templateInner.EnumerateArray())
         {
             UpdateCurrentFile(child);
             if (GetKind(child) == "FunctionDecl")
             {
-                ParseFreeFunction(child, nsQualName);
+                ParseFreeFunction(child, nsQualName, templateParams);
                 return; // Process only the primary definition
             }
         }
@@ -3247,7 +3243,7 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="inner">The <c>inner</c> JSON array of a template declaration.</param>
     /// <returns>The template parameters; empty when none are declared.</returns>
-    private static List<CppTemplateParam> CollectTemplateParams(JsonElement inner)
+    private List<CppTemplateParam> CollectTemplateParams(JsonElement inner)
     {
         var templateParams = new List<CppTemplateParam>();
         foreach (var child in inner.EnumerateArray())
@@ -3263,27 +3259,64 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Reads one template parameter from a <c>TemplateTypeParmDecl</c>,
-    ///     <c>NonTypeTemplateParmDecl</c>, or <c>TemplateTemplateParmDecl</c> node.
+    ///     <c>NonTypeTemplateParmDecl</c>, or <c>TemplateTemplateParmDecl</c> node, with its
+    ///     declaration as written in the header.
     /// </summary>
+    /// <remarks>
+    ///     The JSON does not say whether <c>typename</c> or <c>class</c> was written for a constrained
+    ///     parameter, nor name its concept, so the declaration is the source text of the node's
+    ///     <c>range</c>, which covers the parameter exactly as written, default included. When an
+    ///     endpoint is in a macro expansion or another file, a declaration is rebuilt from the JSON
+    ///     without the default: <c>tagUsed</c> or the type, <c>...</c> for a pack, and the name. An
+    ///     unnamed parameter is kept with an empty name.
+    /// </remarks>
     /// <param name="node">The JSON node to read.</param>
-    /// <param name="templateParam">Receives the parameter when the node is a named template parameter.</param>
-    /// <returns><see langword="true"/> when <paramref name="node"/> is a named template parameter.</returns>
-    private static bool TryParseTemplateParam(JsonElement node, out CppTemplateParam templateParam)
+    /// <param name="templateParam">Receives the parameter when the node is a template parameter.</param>
+    /// <returns><see langword="true"/> when <paramref name="node"/> is a template parameter.</returns>
+    private bool TryParseTemplateParam(JsonElement node, out CppTemplateParam templateParam)
     {
         templateParam = null!;
-        if (GetKind(node) is not ("TemplateTypeParmDecl" or "NonTypeTemplateParmDecl" or "TemplateTemplateParmDecl"))
+        var kind = GetKind(node);
+        if (kind is not ("TemplateTypeParmDecl" or "NonTypeTemplateParmDecl" or "TemplateTemplateParmDecl"))
         {
             return false;
         }
 
-        var name = GetName(node);
-        if (string.IsNullOrEmpty(name))
+        var name = GetName(node) ?? string.Empty;
+        var isPack = GetBoolProperty(node, "isParameterPack");
+        var declaration = ReadRangeSourceText(node) ?? (kind switch
         {
-            return false;
-        }
+            "TemplateTypeParmDecl" => $"{(node.TryGetProperty("tagUsed", out var tag) ? tag.GetString() : "typename")}{(isPack ? "..." : string.Empty)} {name}",
+            "NonTypeTemplateParmDecl" => $"{GetQualType(node)}{(isPack ? "..." : string.Empty)} {name}",
+            _ => $"template <...> class{(isPack ? "..." : string.Empty)} {name}",
+        }).TrimEnd();
 
-        templateParam = new CppTemplateParam(name);
+        templateParam = new CppTemplateParam(name, declaration, isPack);
         return true;
+    }
+
+    /// <summary>
+    ///     Returns the source text of a node's <c>range</c>, from its first token through its last,
+    ///     with whitespace runs collapsed to one space.
+    /// </summary>
+    /// <param name="node">The JSON node.</param>
+    /// <returns>The text, or <see langword="null"/> when an endpoint is in a macro expansion or another file, or the header cannot be read.</returns>
+    private string? ReadRangeSourceText(JsonElement node)
+    {
+        if (!node.TryGetProperty("range", out var range) ||
+            !range.TryGetProperty("begin", out var begin) ||
+            !range.TryGetProperty("end", out var end) ||
+            !TryGetEndpoint(begin, out var beginOffset, out _, out var beginFromMacro) ||
+            !TryGetEndpoint(end, out var endOffset, out var endLength, out var endFromMacro) ||
+            beginFromMacro ||
+            endFromMacro ||
+            ReadSourceBytes(_currentFile) is not { } source)
+        {
+            return null;
+        }
+
+        var text = SliceSource(source, beginOffset, endOffset + endLength);
+        return string.IsNullOrWhiteSpace(text) ? null : WhitespaceRunRegex().Replace(text.Trim(), " ");
     }
 
     /// <summary>
@@ -3316,27 +3349,17 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        // Collect template parameter names, the doc comment, and any [[deprecated]] attribute
+        // Collect the template parameters, the doc comment, and any [[deprecated]] attribute
         var templateParams = new List<CppTemplateParam>();
         var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
         CppDocComment? doc = null;
         if (node.TryGetProperty(InnerProperty, out var inner))
         {
+            templateParams = CollectTemplateParams(inner);
             foreach (var child in inner.EnumerateArray())
             {
                 switch (GetKind(child))
                 {
-                    case "TemplateTypeParmDecl":
-                    case "NonTypeTemplateParmDecl":
-                    case "TemplateTemplateParmDecl":
-                        // Record each parameter name; skip unnamed parameters
-                        var paramName = GetName(child);
-                        if (!string.IsNullOrEmpty(paramName))
-                        {
-                            templateParams.Add(new CppTemplateParam(paramName));
-                        }
-
-                        break;
                     case FullCommentKind:
                         doc = ParseFullComment(child);
                         break;
@@ -3351,7 +3374,7 @@ internal sealed partial class ClangAstParser
         // header synthesized from the parameter names when the text is unavailable
         var location = GetCurrentSourceLocation();
         var (templateHeader, constraint) = ReadConceptSourceText(node);
-        templateHeader ??= $"template <{string.Join(", ", templateParams.Select(p => $"typename {p.Name}"))}>";
+        templateHeader ??= $"template <{string.Join(", ", templateParams.Select(p => p.Declaration ?? $"typename {p.Name}"))}>";
 
         var concept = new CppConcept(name, templateParams, templateHeader, constraint, isDeprecated, location, doc);
         GetNsBuilder(nsQualName).Concepts.Add(concept);
@@ -4208,7 +4231,8 @@ internal sealed partial class ClangAstParser
     /// <remarks>
     ///     Recognizes <c>@brief</c> (or first plain paragraph) as the summary,
     ///     <c>@details</c> / <c>@remarks</c> as extended details, <c>@param</c> as parameter
-    ///     docs, and <c>@return</c> / <c>@returns</c> as the return description. Text is
+    ///     docs, <c>@tparam</c> as template parameter docs, and <c>@return</c> / <c>@returns</c> as
+    ///     the return description. Text is
     ///     collected recursively from nested <c>TextComment</c> nodes.
     /// </remarks>
     /// <param name="node">The <c>FullComment</c> JSON node.</param>
@@ -4243,6 +4267,10 @@ internal sealed partial class ClangAstParser
                     HandleParamCommandComment(child, state.ParamDocs);
                     break;
 
+                case "TParamCommandComment":
+                    HandleParamCommandComment(child, state.TemplateParamDocs);
+                    break;
+
                 case "VerbatimBlockComment":
                     HandleVerbatimBlockComment(child, state);
                     break;
@@ -4257,7 +4285,8 @@ internal sealed partial class ClangAstParser
 
         return new CppDocComment(state.Summary, state.Details, state.ParamDocs, state.Returns, state.Note, state.Example)
         {
-            ExampleLanguage = state.ExampleLanguage
+            ExampleLanguage = state.ExampleLanguage,
+            TemplateParams = state.TemplateParamDocs,
         };
     }
 
@@ -4337,10 +4366,13 @@ internal sealed partial class ClangAstParser
         /// <summary>Gets the accumulated parameter documentation entries.</summary>
         public List<CppParamDoc> ParamDocs { get; } = [];
 
+        /// <summary>Gets the accumulated <c>@tparam</c> documentation entries.</summary>
+        public List<CppParamDoc> TemplateParamDocs { get; } = [];
+
         /// <summary>Gets whether no extractable documentation was accumulated.</summary>
         public bool IsEmpty =>
             Summary == null && Details == null && Returns == null && Note == null &&
-            Example == null && ParamDocs.Count == 0;
+            Example == null && ParamDocs.Count == 0 && TemplateParamDocs.Count == 0;
     }
 
     /// <summary>

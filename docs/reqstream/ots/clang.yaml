@@ -80,6 +80,7 @@ sections:
               - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
               - ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten
               - ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint
+              - ClangAstParser_Parse_TemplateParameters_RecordedAsWritten
           - id: Clang-AcceptsTargetSelection
             title: Clang shall parse headers for the target named by a --target argument, including that target's builtins.
             justification: |

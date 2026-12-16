@@ -87,6 +87,9 @@ spells one class name through its own `#define`, with hand-written special membe
   is not returned.
 - A using-declaration in a class adds the named base methods and field with the using-declaration's access; the
   methods take the using-declaration's comment and the field keeps its own.
+- Template parameters are returned with their declarations as written (`class T`, `unsigned long N = 4`,
+  `Integral I = int`, `template <typename> class C = Box`, `typename... Ts`), a pack flag, and `@tparam`
+  descriptions; function templates keep their parameters, and unnamed parameters are kept with an empty name.
 
 ### Test Scenarios
 
@@ -379,6 +382,17 @@ the explicit specialization `traits<int>` (no parameters, its own summary), the 
 public `run` overloads documented by the using-declaration's comment (one keeping its `count` parameter) and a
 public field `value` with its own comment. Tested by
 `ClangAstParser_Parse_UsingDeclarations_AddBaseMembersWithUsingAccess`.
+
+**Template parameters recorded as written**: Verifies that `Buffer` in
+`include-cpp20/fixtures/TemplateParamFixtures.h` has the declarations `class T`, `unsigned long N = 4`,
+`Integral I = int`, `template <typename> class C = Box`, and `typename... Ts` (the last a pack) and the
+`@tparam` entries `T` and `N`. Tested by `ClangAstParser_Parse_TemplateParameters_RecordedAsWritten`.
+
+**Function template parameters and docs**: Verifies that `larger` has the parameter `typename T` and the
+`@tparam` text `The value type.`. Tested by `ClangAstParser_Parse_FunctionTemplate_RecordsTemplateParametersAndDocs`.
+
+**Unnamed template parameters kept**: Verifies that `UnnamedTag` has the unnamed parameters `typename` and
+`int = 0`. Tested by `ClangAstParser_Parse_UnnamedTemplateParameters_AreKept`.
 
 ### ClangDiscovery
 

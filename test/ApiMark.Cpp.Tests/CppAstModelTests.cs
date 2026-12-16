@@ -303,6 +303,26 @@ public class CppAstModelTests
         Assert.Same(variable, Assert.Single(withVariable.Variables));
     }
 
+    /// <summary>
+    ///     Validates that <see cref="CppTemplateParam"/> stores its declaration and pack flag, and that
+    ///     <see cref="CppDocComment.TemplateParams"/> and <see cref="CppFunction.TemplateParams"/> default to empty.
+    /// </summary>
+    [Fact]
+    public void CppTemplateParam_DeclarationAndPack_StoredAndDocDefaultsEmpty()
+    {
+        // Arrange / Act
+        var pack = new CppTemplateParam("Ts", "typename... Ts", IsPack: true);
+        var doc = new CppDocComment("Summary.", null, [], null);
+        var fn = new CppFunction("f", "void", [], CppAccessibility.Public, false, false, false, false, false, false, null, doc);
+
+        // Assert
+        Assert.Equal("typename... Ts", pack.Declaration);
+        Assert.True(pack.IsPack);
+        Assert.Null(new CppTemplateParam("T").Declaration);
+        Assert.Empty(doc.TemplateParams);
+        Assert.Empty(fn.TemplateParams);
+    }
+
     /// <summary>Validates that <see cref="CppClass.IsSpecialization"/> defaults to <see langword="false"/> and stores a supplied value.</summary>
     [Fact]
     public void CppClass_IsSpecialization_DefaultsToFalse()

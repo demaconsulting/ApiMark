@@ -65,6 +65,9 @@ public record CppDocComment(
     ///     or <c>cpp</c> when no valid hint was given.
     /// </summary>
     public string ExampleLanguage { get; init; } = "cpp";
+
+    /// <summary>Gets one entry for each <c>@tparam</c> tag found on the declaration.</summary>
+    public IReadOnlyList<CppParamDoc> TemplateParams { get; init; } = [];
 }
 
 /// <summary>Names a base type in a C++ class inheritance list.</summary>
@@ -75,13 +78,20 @@ public record CppDocComment(
 public record CppBaseType(string Name);
 
 /// <summary>
-///     Names a single template type parameter of a class or function template.
+///     Describes a single template parameter of a class, function, alias, variable, or concept template.
 /// </summary>
 /// <param name="Name">
-///     The parameter name as declared, e.g. <c>"T"</c> or <c>"U"</c>. Non-type
-///     template parameters also appear here with their declared name.
+///     The parameter name as declared, e.g. <c>"T"</c> or <c>"N"</c>; empty for an unnamed parameter
+///     (<c>template &lt;typename, int = 0&gt;</c>), which is kept so the template header stays complete.
 /// </param>
-public record CppTemplateParam(string Name);
+/// <param name="Declaration">
+///     The parameter as written in the header with whitespace runs collapsed, including its kind,
+///     constraint, pack ellipsis, and default (e.g. <c>"std::integral I = int"</c>, <c>"typename... Ts"</c>,
+///     <c>"template &lt;typename&gt; class C = Box"</c>), or <see langword="null"/> when unknown; the
+///     template header then shows <c>typename</c> and the name.
+/// </param>
+/// <param name="IsPack"><see langword="true"/> when the parameter is a parameter pack.</param>
+public record CppTemplateParam(string Name, string? Declaration = null, bool IsPack = false);
 
 /// <summary>Represents a single enumerator constant declared inside a C++ enum.</summary>
 /// <param name="Name">The enumerator name, e.g. <c>"Active"</c>.</param>
@@ -167,7 +177,11 @@ public record CppFunction(
     bool IsDeprecated,
     bool IsDeleted,
     CppSourceLocation? Location,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>Gets the template parameters of a free function template; empty otherwise.</summary>
+    public IReadOnlyList<CppTemplateParam> TemplateParams { get; init; } = [];
+}
 
 /// <summary>Represents a C++ class or struct declaration.</summary>
 /// <remarks>

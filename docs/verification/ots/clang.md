@@ -56,3 +56,8 @@ uses the macro and still finds the plain class written after the macro uses. Tes
 through CppGeneratorOptions are accepted and applied during clang invocation so headers that depend
 on other include directories resolve correctly. Tested by
 `CppGenerator_Generate_ValidHeaders_CreatesApiEntrypoint`.
+
+**Declaration source ranges cover template parameters as written**: Verifies that the `range` clang reports
+for each template parameter covers it exactly as written, default included, so ClangAstParser reads
+`Integral I = int` and `template <typename> class C = Box`. Tested by
+`ClangAstParser_Parse_TemplateParameters_RecordedAsWritten`.

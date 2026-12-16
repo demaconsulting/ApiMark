@@ -257,6 +257,7 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(ctx.Class.Doc), typeExample);
         }
 
+        CppEmitter.WriteTemplateParametersSection(writer, 2, ctx.Class.TemplateParams, ctx.Class.Doc);
         WriteClassBaseTypesParagraph(writer, ctx.Class);
 
         // Collect visible constructors, methods, and fields; sorted alphabetically for deterministic output
@@ -735,7 +736,11 @@ internal sealed class CppEmitterGradualDisclosure
         var qualifiedName = string.IsNullOrEmpty(nsDisplayName)
             ? fn.Name
             : $"{nsDisplayName}::{fn.Name}";
-        var signature = CppEmitter.BuildMethodSignature(fn);
+        // A function template shows its template header on the line before the signature
+        var templateHeader = CppEmitter.BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
+        var signature = templateHeader.Length > 0
+            ? $"{templateHeader}\n{CppEmitter.BuildMethodSignature(fn)}"
+            : CppEmitter.BuildMethodSignature(fn);
         if (fn.Location != null)
         {
             var includePath = _emitter.GetIncludePath(fn.Location.File);
@@ -770,6 +775,8 @@ internal sealed class CppEmitterGradualDisclosure
         {
             writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(fn.Doc), example);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, parametersHeadingLevel, fn.TemplateParams, fn.Doc);
 
         // Emit parameter table when the function has at least one parameter
         if (fn.Parameters.Count > 0)
@@ -1103,6 +1110,8 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(alias.Doc), aliasExample);
         }
 
+        CppEmitter.WriteTemplateParametersSection(writer, 2, alias.TemplateParams, alias.Doc);
+
         // Resolve the underlying type to track any non-std external type references
         cppResolver.Linkify(simplifiedUnderlying, aliasFolder, externalTypes);
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
@@ -1169,6 +1178,8 @@ internal sealed class CppEmitterGradualDisclosure
         {
             writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(concept.Doc), example);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, 2, concept.TemplateParams, concept.Doc);
     }
 
     /// <summary>
@@ -1212,6 +1223,7 @@ internal sealed class CppEmitterGradualDisclosure
         }
 
         WriteDocBody(writer, variable.Doc);
+        CppEmitter.WriteTemplateParametersSection(writer, 2, variable.TemplateParams, variable.Doc);
 
         // Resolve the variable type to track any non-std external type references
         var externalTypes = new SortedSet<CppExternalTypeInfo>();

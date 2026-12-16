@@ -396,6 +396,25 @@ sections:
               - ApiMarkCpp-ClangAstParser-ParseUsingDeclarations
             tests:
               - CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage
+          - id: ApiMarkCpp-CppGenerator-RenderTemplateParametersAsDeclared
+            title: >-
+              CppGenerator shall show the template header of every documented class, function, alias,
+              variable, and concept template with each template parameter as declared (typename or
+              class, constraint, non-type parameter type, template template parameter, pack, and
+              default), and shall list each named template parameter with its @tparam description in a
+              Template Parameters section, in both output formats.
+            justification: |
+              A template header rewritten as typename T for every parameter misstated constrained,
+              non-type, and template template parameters, dropped defaults and packs, and was not
+              valid C++ for most real templates. Readers and AI agents need the header as written to
+              instantiate the template, and the @tparam text to know what each argument means.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten
+            tests:
+              - CppGenerator_Generate_TemplateClassPage_ShowsParametersAsDeclared
+              - CppGenerator_Generate_StackPage_ShowsTemplateParameterDoc
+              - CppGenerator_Generate_OtherTemplatePages_ShowTemplateParameters
+              - CppGenerator_SingleFile_FunctionTemplate_ShowsTemplateParameters
           - id: ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
             title: >-
               CppGenerator shall document declarations produced by macro expansions, such as unit-test

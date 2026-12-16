@@ -36,6 +36,7 @@ sections:
           - ApiMarkCpp-CppGenerator-DocumentClassScopeEnumsTypedefsAndAnonymousMembers
           - ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
           - ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
+          - ApiMarkCpp-CppGenerator-RenderTemplateParametersAsDeclared
           - ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
           - ApiMarkCpp-CppGenerator-OmitReservedIdentifiers
           - ApiMarkCpp-CppGenerator-OmitMacroGeneratedSpecialMembers

@@ -2036,4 +2036,83 @@ public partial class ClangAstParserTests
         Assert.Equal(CppAccessibility.Public, value.Accessibility);
         Assert.Equal("The stored value.", value.Doc?.Summary);
     }
+
+    /// <summary>Parses <c>include-cpp20/fixtures/TemplateParamFixtures.h</c> with <c>c++20</c> and returns its <c>fixtures</c> namespace.</summary>
+    /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
+    private static CppNamespaceDecl ParseTemplateParamFixture()
+    {
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Fixtures20",
+            PublicIncludeRoots = [FixturePaths.GetCpp20FixtureIncludeDir()],
+            CppStandard = "c++20",
+        };
+        var header = Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), "TemplateParamFixtures.h");
+        var result = ClangAstParser.Parse([header], options);
+        Assert.Empty(result.Errors);
+        return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+    }
+
+    /// <summary>
+    ///     Validates that class template parameters are recorded as written (class or typename,
+    ///     constraint, non-type type, template template, default, and pack) with their <c>@tparam</c> docs.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TemplateParameters_RecordedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var buffer = ParseTemplateParamFixture().Classes.Single(c => c.Name == "Buffer");
+
+        // Assert
+        Assert.Equal(
+            ["class T", "unsigned long N = 4", "Integral I = int", "template <typename> class C = Box", "typename... Ts"],
+            buffer.TemplateParams.Select(p => p.Declaration));
+        Assert.Equal(["T", "N", "I", "C", "Ts"], buffer.TemplateParams.Select(p => p.Name));
+        Assert.True(buffer.TemplateParams[4].IsPack);
+        Assert.False(buffer.TemplateParams[0].IsPack);
+        Assert.Equal(["T", "N"], buffer.Doc!.TemplateParams.Select(p => p.Name));
+        Assert.Equal("The capacity.", buffer.Doc.TemplateParams[1].Description);
+    }
+
+    /// <summary>Validates that a function template records its template parameters and <c>@tparam</c> doc.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_FunctionTemplate_RecordsTemplateParametersAndDocs()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var larger = ParseTemplateParamFixture().FreeFunctions.Single(f => f.Name == "larger");
+
+        // Assert
+        Assert.Equal("typename T", Assert.Single(larger.TemplateParams).Declaration);
+        Assert.Equal("The value type.", Assert.Single(larger.Doc!.TemplateParams).Description);
+    }
+
+    /// <summary>Validates that unnamed template parameters are kept with an empty name and their declaration.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_UnnamedTemplateParameters_AreKept()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var tag = ParseTemplateParamFixture().Classes.Single(c => c.Name == "UnnamedTag");
+
+        // Assert
+        Assert.Equal(["typename", "int = 0"], tag.TemplateParams.Select(p => p.Declaration));
+        Assert.All(tag.TemplateParams, p => Assert.Empty(p.Name));
+    }
 }

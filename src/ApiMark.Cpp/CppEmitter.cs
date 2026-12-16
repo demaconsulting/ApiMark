@@ -441,56 +441,31 @@ internal sealed class CppEmitter : IApiEmitter
     internal static string BuildTemplateParamDisplay(CppClass cls)
     {
         // A specialization's name already holds its template arguments
-        if (cls.IsSpecialization || cls.TemplateParams.Count == 0)
+        if (cls.IsSpecialization)
         {
             return string.Empty;
         }
 
-        // Collect the name of each parameter; skip unnamed parameters
+        // Collect the name of each parameter, with ... after a pack; skip unnamed parameters
         var paramNames = cls.TemplateParams
-            .Select(tp => tp.Name)
-            .Where(n => !string.IsNullOrEmpty(n))
+            .Where(tp => !string.IsNullOrEmpty(tp.Name))
+            .Select(tp => tp.IsPack ? $"{tp.Name}..." : tp.Name)
             .ToList();
 
         return paramNames.Count > 0 ? $"<{string.Join(", ", paramNames)}>" : string.Empty;
     }
 
     /// <summary>
-    ///     Builds the full <c>template&lt;typename T&gt;</c> declaration line for a class,
-    ///     suitable for inclusion before the <c>#include</c> line in the signature block.
+    ///     Builds the <c>template &lt;...&gt;</c> declaration line for a class, suitable for inclusion
+    ///     before the <c>#include</c> line in the signature block.
     /// </summary>
     /// <param name="cls">The class to inspect for template parameters.</param>
     /// <returns>
-    ///     A string such as <c>template&lt;typename T, typename U&gt;</c> when the class has
-    ///     template parameters, or an empty string for non-template classes.
+    ///     A string such as <c>template &lt;class T, unsigned long N = 4&gt;</c>, <c>template &lt;&gt;</c>
+    ///     for an explicit specialization, or an empty string for non-template classes.
     /// </returns>
-    internal static string BuildTemplateDeclaration(CppClass cls)
-    {
-        // A specialization shows template <> or the partial specialization's own parameters
-        if (cls.IsSpecialization)
-        {
-            return BuildTemplateHeader(cls.TemplateParams, isSpecialization: true);
-        }
-
-        if (cls.TemplateParams.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var paramNames = cls.TemplateParams
-            .Select(tp => tp.Name)
-            .Where(n => !string.IsNullOrEmpty(n))
-            .ToList();
-
-        if (paramNames.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        // Each type parameter is prefixed with "typename" to form a valid template declaration
-        var typedParams = string.Join(", ", paramNames.Select(n => $"typename {n}"));
-        return $"template<{typedParams}>";
-    }
+    internal static string BuildTemplateDeclaration(CppClass cls) =>
+        BuildTemplateHeader(cls.TemplateParams, cls.IsSpecialization);
 
     /// <summary>
     ///     Builds the declaration of a C++20 concept for display in a signature block: the
@@ -510,7 +485,7 @@ internal sealed class CppEmitter : IApiEmitter
 
     /// <summary>
     ///     Builds the <c>template &lt;...&gt;</c> header line of a template declaration from its
-    ///     parameters.
+    ///     parameters, each shown as declared (kind, constraint, pack, and default).
     /// </summary>
     /// <remarks>
     ///     Shared by every templated declaration (classes, functions, aliases, and variables) so each
@@ -530,7 +505,8 @@ internal sealed class CppEmitter : IApiEmitter
             return isSpecialization ? "template <>" : string.Empty;
         }
 
-        return $"template <{string.Join(", ", templateParams.Select(tp => $"typename {tp.Name}"))}>";
+        // Each parameter is shown as declared; one without a recorded declaration shows typename
+        return $"template <{string.Join(", ", templateParams.Select(tp => tp.Declaration ?? $"typename {tp.Name}".TrimEnd()))}>";
     }
 
     /// <summary>
@@ -607,6 +583,45 @@ internal sealed class CppEmitter : IApiEmitter
 
         sb.Append(';');
         return sb.ToString();
+    }
+
+    /// <summary>
+    ///     Writes the "Template Parameters" section of a templated declaration: one row per named
+    ///     template parameter with its <c>@tparam</c> description, or the no-description placeholder.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by the class, free-function, alias, variable, and concept pages so a reader learns
+    ///     what each template argument means. Unnamed parameters cannot be documented and are left out;
+    ///     nothing is written when no parameter is named.
+    /// </remarks>
+    /// <param name="writer">The Markdown writer for the current page.</param>
+    /// <param name="headingLevel">The heading level of the section, or 0 to write the table without a heading.</param>
+    /// <param name="templateParams">The template parameters, in declaration order.</param>
+    /// <param name="doc">The doc comment holding the <c>@tparam</c> descriptions, or <see langword="null"/>.</param>
+    internal static void WriteTemplateParametersSection(
+        IMarkdownWriter writer,
+        int headingLevel,
+        IReadOnlyList<CppTemplateParam> templateParams,
+        CppDocComment? doc)
+    {
+        var named = templateParams.Where(tp => !string.IsNullOrEmpty(tp.Name)).ToList();
+        if (named.Count == 0)
+        {
+            return;
+        }
+
+        if (headingLevel > 0)
+        {
+            writer.WriteHeading(headingLevel, "Template Parameters");
+        }
+
+        var rows = named.Select(tp => new[]
+        {
+            tp.Name,
+            doc?.TemplateParams.FirstOrDefault(p => string.Equals(p.Name, tp.Name, StringComparison.Ordinal))?.Description
+                ?? NoDescriptionPlaceholder,
+        });
+        writer.WriteTable(new[] { headingLevel > 0 ? "Parameter" : "Template Parameter", DescriptionColumnHeader }, rows);
     }
 
     /// <summary>

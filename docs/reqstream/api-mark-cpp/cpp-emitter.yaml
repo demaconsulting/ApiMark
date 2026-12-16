@@ -21,6 +21,7 @@ sections:
               - ApiMarkCpp-CppEmitter-FileNames
               - ApiMarkCpp-CppEmitter-BuildClassDeclaration
               - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
+              - ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             tests:
               - CppEmitter_Emit_GradualDisclosureFormat_ProducesMultipleFiles
@@ -96,6 +97,17 @@ sections:
               - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
               - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
               - CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader
+              - CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten
+          - id: ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
+            title: >-
+              CppEmitter shall write a Template Parameters table listing each named template parameter
+              with its @tparam description, or the no-description placeholder, and shall write nothing
+              when no template parameter is named.
+            justification: |
+              Every templated declaration page shows the same section, so it is written once; an
+              unnamed parameter cannot be referred to and is left out.
+            tests:
+              - CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable
           - id: ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             title: >-
               CppEmitter shall emit an External Types section listing referenced

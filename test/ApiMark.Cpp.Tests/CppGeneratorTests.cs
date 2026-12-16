@@ -2315,4 +2315,90 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.True(factory.Writers.ContainsKey("fixtures/UsingDerived/run"), "Expected the run page on the derived type");
         Assert.True(factory.Writers.ContainsKey("fixtures/UsingDerived/value"), "Expected the value page on the derived type");
     }
+
+    /// <summary>
+    ///     Validates that a class template page shows its template header as declared and a Template
+    ///     Parameters table with the <c>@tparam</c> descriptions.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TemplateClassPage_ShowsParametersAsDeclared()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+
+        // Act
+        var signature = GetSignature(factory, "fixtures/Buffer");
+        var writer = factory.Writers["fixtures/Buffer"];
+
+        // Assert
+        Assert.Contains(
+            "template <class T, unsigned long N = 4, Integral I = int, template <typename> class C = Box, typename... Ts>",
+            signature,
+            StringComparison.Ordinal);
+        Assert.Equal("Buffer<T, N, I, C, Ts...>", writer.Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 2 && h.Text == "Template Parameters");
+        var rows = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        Assert.Contains(rows, r => r[0] == "N" && r[1] == "The capacity.");
+        Assert.Contains(rows, r => r[0] == "Ts" && r[1] == "*No description provided.*");
+    }
+
+    /// <summary>Validates that the Stack page shows <c>template &lt;typename T&gt;</c> and its <c>@tparam</c> description.</summary>
+    [Fact]
+    public void CppGenerator_Generate_StackPage_ShowsTemplateParameterDoc()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.Contains("template <typename T>", GetSignature(factory, "fixtures/Stack"), StringComparison.Ordinal);
+        Assert.Contains(
+            factory.Writers["fixtures/Stack"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows),
+            r => r[0] == "T" && r[1] == "The element type.");
+    }
+
+    /// <summary>
+    ///     Validates that function, alias, variable, and concept templates show their template header
+    ///     and a Template Parameters table, and that unnamed parameters keep the header complete.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_OtherTemplatePages_ShowTemplateParameters()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+
+        // Assert: headers
+        Assert.Contains("template <typename T>\nT larger(T a, T b)", GetSignature(factory, "fixtures/larger"), StringComparison.Ordinal);
+        Assert.Contains("template <unsigned long Capacity>\nusing IntBuffer", GetSignature(factory, "fixtures/IntBuffer"), StringComparison.Ordinal);
+        Assert.Contains("template <typename, int = 0>", GetSignature(factory, "fixtures/UnnamedTag"), StringComparison.Ordinal);
+
+        // Assert: Template Parameters rows from @tparam
+        foreach (var (page, name, description) in new[]
+        {
+            ("fixtures/larger", "T", "The value type."),
+            ("fixtures/IntBuffer", "Capacity", "The capacity."),
+            ("fixtures/zero_of", "T", "The type."),
+            ("fixtures/Integral", "T", "The type to check."),
+        })
+        {
+            Assert.Contains(
+                factory.Writers[page].Operations.OfType<TableOperation>().SelectMany(t => t.Rows),
+                r => r[0] == name && r[1] == description);
+        }
+    }
+
+    /// <summary>Validates that single-file output shows a function template header and its template parameter table.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_FunctionTemplate_ShowsTemplateParameters()
+    {
+        // Arrange
+        var writer = _fixture.Cpp20SingleFileFactory.Writers["api"];
+
+        // Assert
+        Assert.Contains(
+            writer.Operations.OfType<SignatureOperation>(),
+            s => s.Code.Contains("template <typename T>\nT fixtures::larger(T a, T b)", StringComparison.Ordinal));
+        Assert.Contains(
+            writer.Operations.OfType<TableOperation>(),
+            t => t.Headers[0] == "Template Parameter" && t.Rows.Any(r => r[0] == "T" && r[1] == "The value type."));
+    }
 }

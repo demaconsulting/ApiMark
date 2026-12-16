@@ -27,6 +27,8 @@ Tests run with the standard xUnit.net test runner.
   `constexpr` variable implies, and binds a pointer to its name; `BuildTemplateHeader` writes `template <...>`,
   `template <>` for an explicit specialization, and nothing for a declaration that is not a template;
   `BuildTypeAliasDeclaration` writes `using Name = Type` with an alias template's header on the line before.
+- Template headers show each parameter's declaration as written (`typename Name` without one), the display suffix
+  marks packs with `...`, and the Template Parameters section lists named parameters with their `@tparam` text.
 - `WriteCombinedMemberPage` emits one shared page for all overloads of a member name.
 - `WriteCombinedMemberPage` rejects a `members` list containing fewer than two elements with `ArgumentException`.
 - `GetIncludePath` returns a root-relative path when the source file is under a configured public root; returns the full
@@ -138,3 +140,10 @@ and `lib/pair{T_,U}`, and that the known type `lib::pair` still links to the pri
 **Specialization template headers**: Verifies `template <>` for an explicit specialization, `template <typename T>`
 for a partial one, and no parameter suffix. Tested by
 `CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader`.
+
+**Template parameters as declared**: Verifies that `BuildTemplateHeader` writes
+`template <class T, std::size_t N = 4, typename U, typename, typename... Ts>` and the display suffix is
+`<T, N, U, Ts...>`, and that `WriteTemplateParametersSection` writes a `Template Parameters` heading and rows for
+`T` (its `@tparam` text) and `N` (the placeholder) but nothing when no parameter is named. Tested by
+`CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten` and
+`CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable`.

@@ -117,7 +117,7 @@ examples:
         --clang-arg -isystem --clang-arg "$FRAMEWORK_INCLUDE"
 ---
 `{{tool}} cpp` runs clang to read C++ headers with Doxygen comments, such as
-`///` or `/** */` with @brief, @param, @return, and @throws (full file:
+`///` or `/** */` with @brief, @param, @tparam, @return, and @throws (full file:
 [[#header]]). Install LLVM clang first; the commands that generate pages
 need it.
 
@@ -174,7 +174,8 @@ constructors, methods, operators, fields (members of anonymous unions
 included), static data members, and public nested classes, enums, and
 aliases; `using Base::f;` adds base members. Union members follow the
 --visibility rules of struct members. A `constexpr` value is shown only
-for a literal of up to 64 characters.
+for a literal of up to 64 characters; template parameters are shown as
+declared.
 
 Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD` test
 classes and methods, are documented under the header that uses the macro.

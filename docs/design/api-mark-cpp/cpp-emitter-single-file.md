@@ -73,7 +73,9 @@ class.
 
 **WriteSingleFileFreeFunctionSection** (private static): Emits an H{depth+2}
 section for a free function, including parameter types in the heading,
-a fenced-code signature block, summary, details, and a parameters table.
+a fenced-code signature block (template header first for a function template), summary, details,
+the template parameter table, and a parameters table. Class, alias, variable, and concept sections
+also write the template parameter table (`CppEmitter.WriteTemplateParametersSection` with no heading).
 
 **WriteSingleFileEnumSection** (private static): Emits an H{depth+2} section for
 a C++ enum, including summary and an enum values table.

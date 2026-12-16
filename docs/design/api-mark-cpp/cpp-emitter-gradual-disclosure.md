@@ -98,13 +98,12 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Parameters*: `CppTypePageWriteContext ctx` — bundles factory, namespace key, namespace
     display name, class, and resolver.
   - *Preconditions*: `ctx` must not be null; `ctx.Class` must not be null.
-  - *Algorithm*: creates a writer at `(nsKey, className)`, emits an H1 heading with the
-    display name, the signature block (qualified name comment, optional template declaration,
-    `#include` directive, optional class declaration line), summary paragraph, extended
-    details, note, example, base-types paragraph, then calls `WriteClassMemberTables`. If
-    the class has no visible members, no nested classes, and no type aliases, returns after
-    emitting the heading, signature block, summary, details, note, example, and base-types
-    paragraph; otherwise proceeds to `WriteClassMemberTables`.
+  - *Algorithm*: creates a writer at `(nsKey, className)`, emits an H1 heading with the display name, the signature
+    block (qualified name comment, optional template declaration, `#include` directive, optional class declaration
+    line), summary paragraph, extended details, note, example, the Template Parameters section, base-types paragraph,
+    then calls `WriteClassMemberTables`. If the class has no visible members, no nested classes, and no type aliases,
+    returns after emitting the heading, signature block, summary, details, note, example, and base-types paragraph;
+    otherwise proceeds to `WriteClassMemberTables`.
 
 - **WriteMemberPage**: `private static void WriteMemberPage(IMarkdownWriterFactory factory,
   string nsKey, string nsDisplayName, CppClass cls, object member, string fileName,

@@ -121,6 +121,56 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildTemplateHeader"/> shows parameters as declared, falls
+    ///     back to <c>typename</c> and the name without a declaration, and that the display suffix marks packs.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten()
+    {
+        // Arrange
+        CppTemplateParam[] parameters =
+        [
+            new("T", "class T"),
+            new("N", "std::size_t N = 4"),
+            new("U"),
+            new(string.Empty, "typename"),
+            new("Ts", "typename... Ts", IsPack: true),
+        ];
+        var cls = new CppClass("Buffer", [], parameters, [], [], [], [], false, false, null, null);
+
+        // Act / Assert
+        Assert.Equal(
+            "template <class T, std::size_t N = 4, typename U, typename, typename... Ts>",
+            CppEmitter.BuildTemplateHeader(parameters, isSpecialization: false));
+        Assert.Equal("<T, N, U, Ts...>", CppEmitter.BuildTemplateParamDisplay(cls));
+    }
+
+    /// <summary>
+    ///     Validates that the Template Parameters section lists named parameters with their
+    ///     <c>@tparam</c> text or the placeholder, and writes nothing when no parameter is named.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable()
+    {
+        // Arrange
+        var writer = new InMemoryMarkdownWriter();
+        var empty = new InMemoryMarkdownWriter();
+        var doc = new CppDocComment("A buffer.", null, [], null) { TemplateParams = [new CppParamDoc("T", "The element type.")] };
+
+        // Act
+        CppEmitter.WriteTemplateParametersSection(writer, 2, [new CppTemplateParam("T"), new CppTemplateParam(string.Empty), new CppTemplateParam("N")], doc);
+        CppEmitter.WriteTemplateParametersSection(empty, 2, [new CppTemplateParam(string.Empty)], doc);
+
+        // Assert
+        Assert.Equal("Template Parameters", Assert.Single(writer.Operations.OfType<HeadingOperation>()).Text);
+        var table = Assert.Single(writer.Operations.OfType<TableOperation>());
+        Assert.Equal(["T", "N"], table.Rows.Select(r => r[0]));
+        Assert.Equal("The element type.", table.Rows[0][1]);
+        Assert.Equal("*No description provided.*", table.Rows[1][1]);
+        Assert.Empty(empty.Operations);
+    }
+
+    /// <summary>
     ///     Validates that a class template specialization shows <c>template &lt;&gt;</c> (explicit) or its
     ///     own parameters (partial) and no extra template parameter suffix, because its name holds its arguments.
     /// </summary>

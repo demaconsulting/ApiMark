@@ -113,17 +113,22 @@ supplies non-null values).
   including default values and `= delete` when `CppFunction.IsDeleted` is true.
 - **BuildClassDeclaration** — renders `class Name`, optional `final`, and direct
   inheritance (`: public Base1, public Base2`).
-- **BuildTemplateParamDisplay** — renders `<T, U>` for headings and qualified names; empty for a
-  specialization, whose name already holds its arguments.
-- **BuildTemplateDeclaration** — renders `template<typename T, ...>` for signature
-  blocks; for a specialization it delegates to `BuildTemplateHeader` (`template <>` for an explicit
-  specialization, the partial specialization's own parameters otherwise).
+- **BuildTemplateParamDisplay** — renders `<T, U, Ts...>` (named parameters, `...` after a pack) for
+  headings and qualified names; empty for a specialization, whose name already holds its arguments.
+- **BuildTemplateDeclaration** — delegates to `BuildTemplateHeader` with the class's parameters
+  (`template <>` for an explicit specialization).
 - **BuildConceptDeclaration** — renders a C++20 concept as its template header and
   `concept Name = constraint;` on the next line (`...` when the constraint is
   unknown); shared by both output formats.
-- **BuildTemplateHeader** — renders `template <...>` from a parameter list, `template <>` for
+- **BuildTemplateHeader** — renders `template <...>` from a parameter list, each parameter shown by its
+  `Declaration` as written (or `typename Name` without one), `template <>` for
   an explicit specialization, or an empty string for a declaration that is not a template;
   shared by every templated declaration.
+- **WriteTemplateParametersSection** — writes the "Template Parameters" table (`Parameter`, `Description`)
+  of a templated declaration: one row per named parameter with its `@tparam` text or the no-description
+  placeholder; nothing when no parameter is named. Gradual-disclosure pages pass a heading level (2, or the
+  parameters level of a free function); single-file sections pass 0 and get a `Template Parameter` column
+  without a heading. Used for class, free-function, alias, variable, and concept templates.
 - **BuildTypeAliasDeclaration** — renders `using Name = Underlying` (a `typedef` in the equivalent
   `using` form), after the template header line for an alias template; shared by the alias page and
   both single-file alias sections.

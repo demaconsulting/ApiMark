@@ -27,6 +27,8 @@ Tests run with the standard xUnit.net test runner.
   `CppNamespaceDecl.Variables` is empty unless supplied.
 - `CppClass.Enums` is empty unless supplied.
 - `CppClass.IsSpecialization` is `false` unless supplied.
+- `CppTemplateParam` stores its declaration and pack flag; `CppDocComment.TemplateParams` and
+  `CppFunction.TemplateParams` are empty unless supplied.
 
 ### Test Scenarios
 
@@ -136,3 +138,8 @@ and one built `with { Enums = ... }` holds them. Tested by `CppClass_Enums_Defau
 
 **CppClass specialization flag**: Verifies that `IsSpecialization` defaults to `false` and is kept when set.
 Tested by `CppClass_IsSpecialization_DefaultsToFalse`.
+
+**Template parameter details and defaults**: Verifies that `CppTemplateParam` keeps `typename... Ts` and its
+pack flag, that `Declaration` is `null` when omitted, and that `CppDocComment.TemplateParams` and
+`CppFunction.TemplateParams` are empty by default. Tested by
+`CppTemplateParam_DeclarationAndPack_StoredAndDocDefaultsEmpty`.

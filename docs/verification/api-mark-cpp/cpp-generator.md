@@ -72,6 +72,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   (`traits{int}`, `traits{T_}`), show `template <>` or their own parameters, are listed right after the primary
   template, and explicit instantiations get no page; members named by using-declarations get pages on the
   derived type.
+- Template headers show every parameter as declared and a Template Parameters table lists the `@tparam` text,
+  for class, function, alias, variable, and concept templates, in both output formats.
 
 ### Test Scenarios
 
@@ -331,3 +333,15 @@ Types table lists `traits` first among the `traits` rows. Tested by
 
 **Using-declaration members on the derived type**: Verifies that `fixtures/UsingDerived/run` and
 `fixtures/UsingDerived/value` are written. Tested by `CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage`.
+
+**Template parameters as declared**: Verifies that the `Buffer` page signature holds
+`template <class T, unsigned long N = 4, Integral I = int, template <typename> class C = Box, typename... Ts>`,
+its heading is `Buffer<T, N, I, C, Ts...>`, and its Template Parameters table lists `N` with `The capacity.` and
+`Ts` with the placeholder; that `Stack` shows `template <typename T>` and `The element type.`; that `larger`,
+`IntBuffer`, and `UnnamedTag` show `template <typename T>`, `template <unsigned long Capacity>`, and
+`template <typename, int = 0>`; that `larger`, `IntBuffer`, `zero_of`, and `Integral` list their `@tparam`
+text; and that single-file output shows the `larger` template header and a `Template Parameter` table. Tested
+by `CppGenerator_Generate_TemplateClassPage_ShowsParametersAsDeclared`,
+`CppGenerator_Generate_StackPage_ShowsTemplateParameterDoc`,
+`CppGenerator_Generate_OtherTemplatePages_ShowTemplateParameters`, and
+`CppGenerator_SingleFile_FunctionTemplate_ShowsTemplateParameters`.

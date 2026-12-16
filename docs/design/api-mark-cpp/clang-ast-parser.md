@@ -240,7 +240,16 @@ to a member function a macro declares together with a hidden helper (for example
   first `VarDecl` to `ParseVariable`; later children (specializations) are not documented.
 - **CollectTemplateParams / TryParseTemplateParam** — read the `TemplateTypeParmDecl`,
   `NonTypeTemplateParmDecl`, and `TemplateTemplateParmDecl` children of a template
-  declaration as `CppTemplateParam` records, in declaration order.
+  declaration as `CppTemplateParam` records, in declaration order, for class templates
+  (`WalkClassTemplate`, `HandleClassTemplate`), function templates (`ParseFreeFunctionTemplate`, which
+  passes them to `ParseFreeFunction`), alias and variable templates, partial specializations, and
+  concepts. `tagUsed` reports `class` for a constrained parameter and the JSON does not name its
+  concept, so the declaration is the source text of the parameter's `range`
+  (`ReadRangeSourceText`: begin through the end token, whitespace runs collapsed), which covers the
+  parameter exactly as written, default included (`typename... Ts`, `unsigned long N = 4`,
+  `Integral I = int`, `template <typename> class C = Box`). When an endpoint is in a macro or
+  another file, a declaration is rebuilt without the default (`tagUsed` or the type, `...` for a
+  pack, the name). `isParameterPack` sets `IsPack`; unnamed parameters are kept with an empty name.
 - **ParseConcept** — builds namespace-level `CppConcept` records for C++20
   `ConceptDecl` nodes (concepts may only be declared at namespace scope): template
   parameter names from `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and
@@ -336,7 +345,8 @@ to a member function a macro declares together with a hidden helper (for example
 - **ParseFullComment** — converts `FullComment` nodes into `CppDocComment`.
 - **HandleBlockCommandComment** — processes `@brief`, `@details`, `@remarks`,
   `@return`, `@returns`, and `@note`.
-- **HandleParamCommandComment** — extracts `@param` entries.
+- **HandleParamCommandComment** — extracts `@param` entries and, for `TParamCommandComment`
+  nodes, `@tparam` entries into `CppDocComment.TemplateParams`.
 - **CollectText / CollectTextNodes** — flatten text-comment content; render `InlineCommandComment`
   (`b` → `**`, `em`/`e`/`a` → `*`, `c`/`p` → backticks, trailing punctuation kept outside markers, the
   argument word is never dropped) and flat `HTMLStartTagComment`/`HTMLEndTagComment` pairs for
