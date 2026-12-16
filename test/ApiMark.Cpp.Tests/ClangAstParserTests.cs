@@ -2154,7 +2154,7 @@ public partial class ClangAstParserTests
         var testClass = ParseMacroFixture().Classes.Single(c => c.Name == "MacroTestClass");
 
         // Assert
-        Assert.DoesNotContain(testClass.Members, m => m.Name.StartsWith("_ONLY_ONE_", StringComparison.Ordinal));
+        Assert.DoesNotContain(testClass.Members, m => m.Name.Contains("_ONLY_ONE_", StringComparison.Ordinal));
         var setup = Assert.Single(testClass.Members, m => m.Name == "Setup");
         Assert.Equal("Prepares each test.", setup.Doc?.Summary);
     }
@@ -2176,7 +2176,7 @@ public partial class ClangAstParserTests
         var fixturesNs = ParseMacroFixture();
 
         // Assert
-        Assert.DoesNotContain(fixturesNs.FreeFunctions, f => f.Name.StartsWith("_ONLY_ONE_", StringComparison.Ordinal));
+        Assert.DoesNotContain(fixturesNs.FreeFunctions, f => f.Name.Contains("_ONLY_ONE_", StringComparison.Ordinal));
         Assert.Contains(fixturesNs.FreeFunctions, f => f.Name == "ModuleSetup");
     }
 
