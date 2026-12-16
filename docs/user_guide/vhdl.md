@@ -123,6 +123,7 @@ constructs when they carry `--!` doc comments.
 
 Each entity gets its own page containing:
 
+- A Tests list of the entity's `@test` descriptions, written only when it has any
 - A generics table (name, type, default value, description), written only when the
   entity declares at least one generic
 - A ports table (name, direction, type, description), written only when the entity
@@ -153,9 +154,51 @@ component ports.
 | `@brief` | One-line description shown in index tables and at the top of detail pages |
 | `@param <name>` | Description for a subprogram parameter, port, or generic |
 | `@return` | Description for a function return value |
+| `@test <text>` | One test the item performs, for example a check made by a test bench (one line per tag) |
 
 If `@brief` is absent, the first non-empty line of the doc comment block becomes the
 summary. Missing descriptions render as *No description provided.* in the output.
+
+### Tests
+
+Each `@test` line describes one test. The `@test` lines are taken out of the description
+and listed, in source order, as a bulleted list under a **Tests** heading on the section or
+page of an entity, package, or subprogram, after its description. In single-file output a
+subprogram's list follows a bold **Tests:** label instead of a heading, because the
+subprogram heading is already the deepest heading. On any other item, such
+as an architecture, type, constant, or component, `@test` lines are removed from the
+description and not shown. A `@test` line without text is ignored.
+
+```vhdl
+--! @brief Simple inverter.
+--!
+--! **Test Abstract**
+--! Drives the input high and low and checks the output.
+--!
+--! @test Output is low when input is high.
+--! @test Output is high when input is low.
+entity inverter_tb is
+end entity inverter_tb;
+```
+
+The entity above gets the description paragraph and this Tests list:
+
+```markdown
+- Output is low when input is high.
+- Output is high when input is low.
+```
+
+### Line Breaks and Paragraphs
+
+The description text keeps the lines of the `--!` block, and it is Markdown: consecutive
+lines form one paragraph, and a single line break shows as a space. This lets long prose be
+wrapped over several `--!` lines. To start a new paragraph, put a blank `--!` line between
+the two parts.
+
+A line that holds only a bold or emphasis label, such as `**Test Abstract**`, `__Inputs__`,
+`*Note*:`, or `@b Outputs`, is the exception: it is kept as its own paragraph, so no blank `--!`
+line is needed before or after it. In the example above, `**Test Abstract**` shows on a line of
+its own, above the sentence that follows it. Lines inside code blocks are never changed.
 
 For subprogram parameters, object-class keywords (`SIGNAL`, `VARIABLE`, `CONSTANT`,
 `FILE`) are stripped from display and direction keywords (`IN`, `OUT`, `INOUT`,
@@ -209,9 +252,11 @@ A hierarchy of Markdown files designed for incremental context loading.
 | File | Description |
 | --- | --- |
 | `api.md` | Root index — lists all entities and packages with one-line summaries |
-| `{entity-name}.md` | Entity page — generics and ports tables (when present) and inline architecture list |
-| `{package-name}.md` | Package page — types, constants, components, and subprogram index |
-| `{package-name}/{subprogram-name}.md` | Subprogram detail page — parameters table, optional returns, and signature |
+| `{entity-name}.md` | Entity page — tests, generics and ports tables, and inline architecture list |
+| `{package-name}.md` | Package page — tests, types, constants, components, and subprogram index |
+| `{package-name}/{subprogram-name}.md` | Subprogram detail page — tests, parameters table, returns, and signature |
+
+Tests, generics, ports, and parameters appear only when present, and returns only for functions.
 
 An AI agent can read the root index first, drill into the relevant entity or package
 page, and then read the subprogram detail — consuming only as much context as the task

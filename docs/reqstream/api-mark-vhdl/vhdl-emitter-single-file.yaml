@@ -16,6 +16,7 @@ sections:
               - ApiMarkVhdl-VhdlEmitterSingleFile-CompactMembersAsAnchoredEntries
               - ApiMarkVhdl-VhdlEmitterSingleFile-RejectCompactLevelBeforeOpening
               - ApiMarkVhdl-VhdlEmitterSingleFile-OmitEmptyEntitySections
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RenderTests
             tests:
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesApiFileOnly
@@ -73,3 +74,19 @@ sections:
               - VhdlEmitterSingleFile_Emit_EntityWithNoGenerics_OmitsGenericsSection
               - VhdlEmitterSingleFile_Emit_EntityWithNoPorts_OmitsPortsSection
               - VhdlEmitterSingleFile_Emit_EntityWithGenerics_EmitsGenericsTable
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderTests
+            title: VhdlEmitterSingleFile shall write the test descriptions of an entity or package as a bulleted list under a Tests heading in that item's section, and those of a subprogram as a bulleted list after a bold Tests label, in both cases after the item's description, and shall write neither for an item without test descriptions.
+            justification: |
+              Readers of a test bench's documentation need to see which behaviors it checks. A list
+              under its own heading keeps the tests apart from the description and is easy for both
+              people and AI agents to scan; entities, packages, and subprograms are the items with
+              their own section, so they are the items whose tests are listed. The subprogram
+              heading is the deepest heading, like a C++ or .NET member, so its tests use a bold
+              label like its Returns paragraph; this keeps every --depth within H6 and lets
+              compact members turn the entity and package Tests headings into anchored entries.
+            tests:
+              - VhdlEmitterSingleFile_Emit_EntityWithTests_EmitsTestsList
+              - VhdlEmitterSingleFile_Emit_SubprogramWithTests_EmitsTestsList
+              - VhdlEmitterSingleFile_Emit_EntityWithoutTests_OmitsTestsHeading
+              - VhdlEmitterSingleFile_Emit_Depth3WithTests_NoHeadingAboveH6
+              - VhdlEmitterSingleFile_Emit_CompactMembersWithTests_TestsAreAnchoredEntries

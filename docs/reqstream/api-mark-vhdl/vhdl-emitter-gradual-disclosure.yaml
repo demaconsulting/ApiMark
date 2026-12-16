@@ -14,6 +14,7 @@ sections:
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-ReservedApiPageName
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-IndexUsesConfiguredTitle
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-OmitEmptyEntitySections
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderTests
             tests:
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesEntityPage
@@ -67,3 +68,14 @@ sections:
               - VhdlEmitterGradualDisclosure_Emit_EntityWithNoGenerics_OmitsGenericsSection
               - VhdlEmitterGradualDisclosure_Emit_EntityWithNoPorts_OmitsPortsSection
               - VhdlEmitterGradualDisclosure_Emit_EntityWithGenerics_EmitsGenericsTable
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderTests
+            title: VhdlEmitterGradualDisclosure shall write the test descriptions of an entity, package, or subprogram as a bulleted list under a Tests heading on that item's page, after its description, and shall write no Tests heading on the page of an item without test descriptions.
+            justification: |
+              Readers of a test bench's documentation need to see which behaviors it checks. A list
+              under its own heading keeps the tests apart from the description and is easy for both
+              people and AI agents to scan; entities, packages, and subprograms are the items with
+              their own page, so they are the items whose tests are listed.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_EntityWithTests_EmitsTestsList
+              - VhdlEmitterGradualDisclosure_Emit_SubprogramWithTests_DetailPageEmitsTestsList
+              - VhdlEmitterGradualDisclosure_Emit_EntityWithoutTests_OmitsTestsHeading

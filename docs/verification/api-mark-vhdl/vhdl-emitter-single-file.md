@@ -27,6 +27,10 @@ configuration are required.
   deeper than the entity or package level; by default no anchors are written.
 - An entity's Generics and Ports sections are written only when the entity declares at least
   one generic or port, respectively; no empty-section placeholder is written.
+- The `@test` descriptions of an entity or package are written as a bulleted list under a Tests
+  heading one level below the item's heading, and those of a subprogram after a bold
+  `**Tests:**` label with no heading, in both cases after the item's description; nothing is
+  written for an item without test descriptions.
 
 ### Test Scenarios
 
@@ -91,6 +95,35 @@ Generics heading followed directly by a table row holding the generic's name, ty
 and summary.
 This scenario is tested by
 `VhdlEmitterSingleFile_Emit_EntityWithGenerics_EmitsGenericsTable`.
+
+**Entity with tests emits Tests list**: Verifies that an entity whose doc comment has two test
+descriptions gets an H{depth+3} Tests heading directly after its details paragraph, followed by the
+paragraph `- Output is low.\n- Output is high.` and then the Ports heading.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_EntityWithTests_EmitsTestsList`.
+
+**Package and subprogram with tests emit Tests lists**: Verifies that a package with a test
+description gets an H{depth+3} Tests list in its section and that its subprogram gets no Tests
+heading but a `**Tests:**` paragraph after its summary, followed by the list and then the
+parameters table.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_SubprogramWithTests_EmitsTestsList`.
+
+**Tests at depth 3 stay within H6**: Verifies that with `HeadingDepth = 3` the entity and package
+Tests headings and the subprogram heading are H6 and no heading is deeper.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_Depth3WithTests_NoHeadingAboveH6`.
+
+**Compact members turn Tests headings into anchored entries**: Verifies that with compact members
+no Tests heading is written, the entity and package Tests sections are anchored `**Tests**`
+entries, the subprogram keeps its `**Tests:**` label, and all three lists are written.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_CompactMembersWithTests_TestsAreAnchoredEntries`.
+
+**Items without tests omit Tests heading**: Verifies that no Tests heading is written when the
+entity, package, and subprogram doc comments have no test descriptions.
+This scenario is tested by
+`VhdlEmitterSingleFile_Emit_EntityWithoutTests_OmitsTestsHeading`.
 
 **Entity section contains attribution paragraph**: Verifies that the entity section includes
 an attribution paragraph naming the source file.

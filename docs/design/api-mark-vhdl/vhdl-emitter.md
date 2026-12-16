@@ -9,7 +9,7 @@
 
 VhdlEmitter implements `IApiEmitter`, validates the mandatory `factory` argument,
 and dispatches to `VhdlEmitterGradualDisclosure` or `VhdlEmitterSingleFile` based
-on `config.Format`. It also holds shared constants and a helper used by both
+on `config.Format`. It also holds shared constants and helpers used by both
 format-specific emitters.
 
 ### Data Model
@@ -22,6 +22,8 @@ format-specific emitters.
   shared by both format-specific emitters.
 - `NoDescriptionPlaceholder`: `internal const string` — `"*No description provided.*"`;
   cell text used when no summary is available.
+- `TestsHeading`: `internal const string` — `"Tests"`; heading of the list of `@test`
+  descriptions written by `WriteTests`.
 - `ObjectClassKeywords`: `private static readonly HashSet<string>` — set of VHDL
   object-class keywords (`SIGNAL`, `VARIABLE`, `CONSTANT`, `FILE`) stripped from
   parameter modes by `FormatParamType`.
@@ -66,6 +68,26 @@ type string for display in the parameters table.
   `FILE`) are stripped; direction keywords (`IN`, `OUT`, `INOUT`, `BUFFER`) are
   prepended to the type name (e.g. `OUT STD_LOGIC`); bare type names are returned
   as-is.
+
+**VhdlEmitter.WriteTests** (internal static): Writes the Tests section shared by both
+format-specific emitters for entities, packages, and subprograms.
+
+- *Parameters*: `IMarkdownWriter writer`, `VhdlDocComment? doc` — may be null; `int level` —
+  heading level of the Tests heading.
+- *Returns*: `void`.
+- *Algorithm*: when `doc` is null or `doc.Tests` is empty, writes nothing. Otherwise writes
+  the heading `TestsHeading` at `level`, then one paragraph holding one `- {description}`
+  line per test, joined with `\n`, in source order (a Markdown bulleted list).
+- Other items (ports, generics, architectures, types, constants, components) never get a
+  Tests section: their `@test` descriptions are parsed but not written.
+
+**VhdlEmitter.WriteTestsParagraph** (internal static): Writes the tests of a single-file
+subprogram, whose heading is the deepest heading, without a heading.
+
+- *Parameters*: `IMarkdownWriter writer`, `VhdlDocComment? doc` — may be null.
+- *Returns*: `void`.
+- *Algorithm*: when `doc` is null or `doc.Tests` is empty, writes nothing. Otherwise writes
+  the paragraph `**Tests:**`, then the same bulleted-list paragraph as `WriteTests`.
 
 **VhdlNames** (internal): Builds the `SymbolNameRegistry` for the parsed model. Every entity, package and
 subprogram page name comes from it and is escaped exactly once; reserved device names (for example `aux`) get a

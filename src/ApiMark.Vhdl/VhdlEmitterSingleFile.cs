@@ -101,7 +101,7 @@ internal sealed class VhdlEmitterSingleFile
     }
 
     /// <summary>
-    ///     Emits the heading, summary, generics, ports, and architectures for a single VHDL
+    ///     Emits the heading, summary, tests, generics, ports, and architectures for a single VHDL
     ///     entity into the shared single-file writer.
     /// </summary>
     /// <param name="writer">Markdown writer to emit into.</param>
@@ -132,6 +132,8 @@ internal sealed class VhdlEmitterSingleFile
         {
             writer.WriteParagraph(details);
         }
+
+        VhdlEmitter.WriteTests(writer, entity.Doc, depth + 3);
 
         // Generics and Ports sections are emitted only when the entity declares at least one item
         if (entity.Generics.Count > 0)
@@ -187,7 +189,7 @@ internal sealed class VhdlEmitterSingleFile
     }
 
     /// <summary>
-    ///     Emits the heading, summary, types, constants, components, and subprograms for a
+    ///     Emits the heading, summary, tests, types, constants, components, and subprograms for a
     ///     single VHDL package into the shared single-file writer.
     /// </summary>
     /// <param name="writer">Markdown writer to emit into.</param>
@@ -199,6 +201,7 @@ internal sealed class VhdlEmitterSingleFile
         writer.WriteHeading(depth + 2, pkg.Name);
 
         EmitPackageSummary(writer, pkg, fileName);
+        VhdlEmitter.WriteTests(writer, pkg.Doc, depth + 3);
         EmitPackageTypes(writer, pkg, depth);
         EmitPackageConstants(writer, pkg, depth);
         EmitPackageComponents(writer, pkg, depth);
@@ -323,13 +326,13 @@ internal sealed class VhdlEmitterSingleFile
 
     /// <summary>
     ///     Emits a single subprogram sub-section within a package section, laid out like a C++ or
-    ///     .NET member: signature, summary, optional details, parameters table, and return value.
+    ///     .NET member: signature, summary, optional details, tests, parameters table, and return value.
     /// </summary>
     /// <remarks>
     ///     The subprogram heading is the deepest heading (depth+3), the same level as C++ and .NET
     ///     members, so a <c>--depth</c> that is valid for one front end is valid for all three and a
     ///     table-of-contents depth cut-off hides the same kind of content in each. The parts below the
-    ///     heading are therefore a code block, paragraphs, and a table instead of sub-headings.
+    ///     heading are therefore a code block, paragraphs, a list, and a table instead of sub-headings.
     /// </remarks>
     /// <param name="writer">Markdown writer to emit into.</param>
     /// <param name="s">The subprogram declaration to emit.</param>
@@ -351,6 +354,9 @@ internal sealed class VhdlEmitterSingleFile
         {
             writer.WriteParagraph(subDetails);
         }
+
+        // Bold-labeled tests list (no heading) if the doc comment has @test descriptions
+        VhdlEmitter.WriteTestsParagraph(writer, s.Doc);
 
         // Parameters table (no heading) if the subprogram has parsed formal parameters
         if (s.Parameters.Count > 0)

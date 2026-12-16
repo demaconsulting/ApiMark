@@ -237,15 +237,30 @@ raw line at the given line number for the last `--!` occurrence and use the text
 after the marker as the summary.
 
 **VhdlAstParser.ParseDocCommentLines** (private static): Parses a list of `--!` comment
-lines into a `VhdlDocComment`, recognizing `@brief`, `@param`, and `@return` tags.
+lines into a `VhdlDocComment`, recognizing `@brief`, `@param`, `@return`, and `@test` tags.
 
 - `@brief <text>` → `Summary`
 - `@param <name> <description>` → `VhdlParamDoc` entry in `Params`
 - `@return <text>` → `Returns`
+- `@test <text>` → one entry in `Tests`, in source order (`IsTestTag` accepts `@test` alone or followed
+  by whitespace, so `@testing` stays text); a `@test` line without text is dropped. `@test` lines never
+  reach `Details`.
 - Non-tagged lines → `Details` (or `Summary` when no `@brief` is present)
 
+Details lines keep their line structure (joined with `\n`); single line breaks are not turned into
+Markdown hard breaks, because `--!` prose is usually wrapped over several lines. Removing the `@test`
+lines leaves a preceding abstract as its own paragraph.
+
+Label paragraphs (`ConvertInlineDoxygenLines`): outside fenced code blocks, after inline conversion, a
+line whose trimmed text matches `EmphasisLabelRegex` — solely `**Label**`, `__Label__`, `*Label*`, or
+`_Label_`, with an optional `:` inside or after the closing marker and no marker character inside the
+label — is preceded by an inserted empty line when the previous output line is not blank, and followed by
+an inserted empty line when its next source line is not blank. The label then renders as its own paragraph
+instead of joining the text before or after it under soft-break rules. Lines with other text around the
+emphasis, and lines inside fences, are left unchanged.
+
 Inline Doxygen commands (`@b`/`\b` → `**`, `@em`/`@e`/`@a` → `*`, `@c`/`@p` → backticks) are converted
-by `ConvertInlineDoxygen` in summaries, parameter and return descriptions, details, and trailing port
+by `ConvertInlineDoxygen` in summaries, parameter, return, and test descriptions, details, and trailing port
 comments. Single-word arguments only; trailing punctuation stays outside the markers; text inside code
 spans and fenced blocks and commands preceded by a word character (e-mail addresses) are left untouched.
 

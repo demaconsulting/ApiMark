@@ -3,10 +3,12 @@
 ## Verification Approach
 
 ApiMarkVhdl is verified with unit tests in `test/ApiMark.Vhdl.Tests/` that exercise
-the VHDL generation pipeline using three VHDL fixture files with --! doc comments
+the VHDL generation pipeline using VHDL fixture files with --! doc comments
 located in `test/ApiMark.Vhdl.Tests/Fixtures/`: `counter.vhd` (entity with generics,
-ports, and inline doc comments), `mux.vhd` (entity with two architecture bodies), and
-`common_types.vhd` (package with types, constants, components, and subprograms). The
+ports, and inline doc comments), `mux.vhd` (entity with two architecture bodies),
+`common_types.vhd` (package with types, constants, components, and subprograms), and
+`inverter_tb.vhd` (test bench entity with no generics or ports, a Test Abstract paragraph,
+and `@test` tags). The
 VHDL front end (VhdlLexer, VhdlBodySkipper, and the generated declaration parser on the
 ANTLR4 runtime) is used as-is so verification proves the interaction between VHDL parsing,
 doc comment extraction, and Markdown emission. Parser, lexer, and body-skipper unit tests
@@ -35,6 +37,9 @@ runtime is a NuGet package, and the generated lexer and parser are committed sou
 - When an entity has associated architectures, the gradual-disclosure emitter renders them
   inline on the entity detail page (not as separate files), including source-filename attribution.
 - The single-file emitter creates exactly one file.
+- A test bench entity documented with a Test Abstract and `@test` tags is rendered with the abstract
+  as its own paragraph and the tests as a bulleted list under a Tests heading, with no empty Generics
+  or Ports section and no literal `@test` text.
 - The parser throws `InvalidOperationException` when given a file with invalid VHDL syntax in the
   structure of a parsed declaration, an invalid character or an unterminated block comment, or an
   unclosed design unit, and accepts statement-level
@@ -84,6 +89,12 @@ returns a `VhdlFileModel` with at least one package declaration. Tested by
 
 **Generator creates entity page**: Verifies that the full pipeline produces an entity
 detail page. Tested by `VhdlGenerator_Generate_FixtureFile_CreatesEntityPage`.
+
+**Generator renders test bench tests**: Verifies that the full pipeline, run in single-file format on
+`inverter_tb.vhd`, writes the Test Abstract paragraph with a blank line between the `**Test Abstract**`
+label and its text, a Tests heading with the two `@test`
+descriptions as a bulleted list, no Generics or Ports heading, and no literal `@test` text. Tested by
+`VhdlGenerator_Generate_InverterTbFixture_RendersTestsWithoutEmptySections`.
 
 **Emitter null factory throws**: Verifies that `VhdlEmitter.Emit(null!, ...)` throws
 `ArgumentNullException`. Tested by `VhdlEmitter_Emit_NullFactory_ThrowsArgumentNullException`.

@@ -136,6 +136,37 @@ public class VhdlGeneratorTests
         Assert.DoesNotContain(factory.Writers.Keys, k => k.Contains("_arch", StringComparison.Ordinal));
     }
 
+    /// <summary>Validates that a test bench with @test tags renders a Tests list and no empty sections or literal tags.</summary>
+    [Fact]
+    public void VhdlGenerator_Generate_InverterTbFixture_RendersTestsWithoutEmptySections()
+    {
+        // Arrange: the inverter_tb fixture is the issue example (no generics or ports, a Test Abstract, two @test tags)
+        var options = new VhdlGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            WorkingDirectory = FixturePaths.FixturesDirectory,
+            Sources = ["inverter_tb.vhd"],
+        };
+        var generator = new VhdlGenerator(options);
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        generator.Parse(context).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, context);
+
+        // Assert: the abstract and the Tests list are rendered, with no empty sections and no literal @test text
+        Assert.Empty(context.Errors);
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+        var paragraphs = operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains("Tests", headings);
+        Assert.DoesNotContain("Generics", headings);
+        Assert.DoesNotContain("Ports", headings);
+        Assert.Contains("**Test Abstract**\n\nDrives the input high and low and checks the output.", paragraphs);
+        Assert.Contains("- Output is low when input is high.\n- Output is high when input is low.", paragraphs);
+        Assert.DoesNotContain(paragraphs, p => p.Contains("@test", StringComparison.Ordinal));
+    }
+
     /// <summary>Validates that a file that fails to parse emits an error and is skipped while valid files still produce output.</summary>
     [Fact]
     public void VhdlGenerator_Parse_InvalidVhdlFile_EmitsErrorAndSkipsFile()

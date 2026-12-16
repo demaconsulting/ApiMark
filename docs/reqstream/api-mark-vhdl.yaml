@@ -37,6 +37,9 @@ sections:
           - ApiMarkVhdl-VhdlAstParser-IgnoreBodyContents
           - ApiMarkVhdl-VhdlAstParser-RenderInlineEmphasis
           - ApiMarkVhdl-VhdlAstParser-CodeBlockLanguage
+          - ApiMarkVhdl-VhdlAstParser-ParseTestTags
+          - ApiMarkVhdl-VhdlAstParser-SeparateLabelParagraphs
         tests:
           - VhdlGenerator_Generate_FixtureFile_CreatesApiEntrypoint
+          - VhdlGenerator_Generate_InverterTbFixture_RendersTestsWithoutEmptySections
           - ApiMark_VhdlGeneration

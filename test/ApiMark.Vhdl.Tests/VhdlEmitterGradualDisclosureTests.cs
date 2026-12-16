@@ -342,6 +342,99 @@ public partial class VhdlEmitterGradualDisclosureTests
         Assert.Equal(new[] { "WIDTH", "natural", "8", "Bus width." }, row);
     }
 
+    /// <summary>Builds data with an entity and a package subprogram whose doc comments carry the given @test descriptions.</summary>
+    /// <param name="tests">Test descriptions for the entity, the package, and the subprogram.</param>
+    private static (VhdlEmitter emitter, IReadOnlyList<VhdlFileModel> fileModels) BuildDataWithTests(IReadOnlyList<string> tests)
+    {
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var entity = new VhdlEntityDecl(
+            "MyEntity",
+            [],
+            [new VhdlPortDoc("clk", "IN", "std_logic", null)],
+            new VhdlDocComment("A test entity.", "Entity details.", []) { Tests = tests });
+        var subprogram = new VhdlSubprogramDecl(
+            "my_proc",
+            VhdlSubprogramKind.Procedure,
+            "PROCEDURE my_proc(v : IN INTEGER)",
+            [new VhdlParamDecl("v", "IN", "INTEGER")],
+            null,
+            new VhdlDocComment("A procedure.", null, []) { Tests = tests });
+        var pkg = new VhdlPackageDecl(
+            "my_pkg",
+            new VhdlDocComment("A test package.", null, []) { Tests = tests },
+            [],
+            [],
+            [],
+            [subprogram]);
+        var fileModels = new List<VhdlFileModel> { new("test.vhd", [entity], [], [pkg]) };
+        return (new VhdlEmitter(options, fileModels), fileModels);
+    }
+
+    /// <summary>Validates that an entity page with @test descriptions gets an H2 Tests heading and bulleted list after the details.</summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_EntityWithTests_EmitsTestsList()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithTests(["Output is low.", "Output is high."]);
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: Tests follows the details and comes before the Ports section
+        var operations = factory.GetWriter("", "MyEntity").Operations.ToList();
+        var testsIndex = operations.FindIndex(o => o is HeadingOperation { Text: "Tests" });
+        Assert.True(testsIndex >= 0, "Expected a Tests heading on the entity page");
+        Assert.Equal(new HeadingOperation(2, "Tests"), operations[testsIndex]);
+        Assert.Equal(new ParagraphOperation("Entity details."), operations[testsIndex - 1]);
+        Assert.Equal(new ParagraphOperation("- Output is low.\n- Output is high."), operations[testsIndex + 1]);
+        Assert.Equal(new HeadingOperation(2, "Ports"), operations[testsIndex + 2]);
+    }
+
+    /// <summary>Validates that the package page and the subprogram detail page with @test descriptions each get an H2 Tests list.</summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_SubprogramWithTests_DetailPageEmitsTestsList()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithTests(["Clears the vector."]);
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the package page lists the tests before its Subprograms section
+        var pkgOperations = factory.GetWriter("", "my_pkg").Operations.ToList();
+        var pkgTestsIndex = pkgOperations.FindIndex(o => o is HeadingOperation { Text: "Tests" });
+        Assert.True(pkgTestsIndex >= 0, "Expected a Tests heading on the package page");
+        Assert.Equal(new HeadingOperation(2, "Tests"), pkgOperations[pkgTestsIndex]);
+        Assert.Equal(new ParagraphOperation("- Clears the vector."), pkgOperations[pkgTestsIndex + 1]);
+        Assert.Equal(new HeadingOperation(2, "Subprograms"), pkgOperations[pkgTestsIndex + 2]);
+
+        // Assert: the subprogram detail page lists the tests before its Parameters section
+        var subOperations = factory.GetWriter("my_pkg", "my_proc").Operations.ToList();
+        var subTestsIndex = subOperations.FindIndex(o => o is HeadingOperation { Text: "Tests" });
+        Assert.True(subTestsIndex >= 0, "Expected a Tests heading on the subprogram detail page");
+        Assert.Equal(new HeadingOperation(2, "Tests"), subOperations[subTestsIndex]);
+        Assert.Equal(new ParagraphOperation("- Clears the vector."), subOperations[subTestsIndex + 1]);
+        Assert.Equal(new HeadingOperation(2, "Parameters"), subOperations[subTestsIndex + 2]);
+    }
+
+    /// <summary>Validates that no page gets a Tests heading when no doc comment has @test descriptions.</summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_EntityWithoutTests_OmitsTestsHeading()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildDataWithTests([]);
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.All(factory.Writers.Values, w =>
+            Assert.DoesNotContain(w.Operations.OfType<HeadingOperation>(), h => h.Text.Equals("Tests", StringComparison.Ordinal)));
+    }
+
     /// <summary>Validates that the entity page includes an attribution paragraph naming the source file.</summary>
     [Fact]
     public void VhdlEmitterGradualDisclosure_Emit_Entity_PageContainsEntityAttributionParagraph()

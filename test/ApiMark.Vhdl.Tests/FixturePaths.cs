@@ -20,6 +20,9 @@ internal static class FixturePaths
     /// <summary>Gets the absolute path to the common_types.vhd fixture file.</summary>
     public static string CommonTypesVhd => GetFixtureFilePath("common_types.vhd");
 
+    /// <summary>Gets the absolute path to the inverter_tb.vhd fixture file (a test bench entity with @test tags).</summary>
+    public static string InverterTbVhd => GetFixtureFilePath("inverter_tb.vhd");
+
     /// <summary>Returns the absolute path to a named fixture file.</summary>
     /// <param name="fileName">File name within the Fixtures directory.</param>
     /// <returns>Absolute path to the fixture file.</returns>

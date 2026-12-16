@@ -23,6 +23,9 @@ configuration are required.
   Architectures section rendered inline (not as separate files).
 - An entity page's Generics and Ports sections are written only when the entity declares at
   least one generic or port, respectively; no empty-section placeholder is written.
+- The `@test` descriptions of an entity, package, or subprogram are written as a bulleted list
+  under an H2 Tests heading on the item's page, after its description; no Tests heading is
+  written on the page of an item without test descriptions.
 
 ### Test Scenarios
 
@@ -98,3 +101,20 @@ has a Generics heading followed directly by a table row holding the generic's na
 value, and summary.
 This scenario is tested by
 `VhdlEmitterGradualDisclosure_Emit_EntityWithGenerics_EmitsGenericsTable`.
+
+**Entity page with tests emits Tests list**: Verifies that the page of an entity whose doc comment
+has two test descriptions has an H2 Tests heading directly after its details paragraph, followed by
+the paragraph `- Output is low.\n- Output is high.` and then the Ports heading.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_EntityWithTests_EmitsTestsList`.
+
+**Package and subprogram pages with tests emit Tests lists**: Verifies that the package page has an
+H2 Tests list before its Subprograms section and that the subprogram detail page has an H2 Tests list
+before its Parameters heading.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_SubprogramWithTests_DetailPageEmitsTestsList`.
+
+**Pages without tests omit Tests heading**: Verifies that no page has a Tests heading when the
+entity, package, and subprogram doc comments have no test descriptions.
+This scenario is tested by
+`VhdlEmitterGradualDisclosure_Emit_EntityWithoutTests_OmitsTestsHeading`.

@@ -10,7 +10,11 @@ public record VhdlParamDoc(string Name, string Description);
 /// <param name="Details">Extended description body text.</param>
 /// <param name="Params">One entry per @param tag.</param>
 /// <param name="Returns">Return description from @return tag, or null.</param>
-public record VhdlDocComment(string? Summary, string? Details, IReadOnlyList<VhdlParamDoc> Params, string? Returns = null);
+public record VhdlDocComment(string? Summary, string? Details, IReadOnlyList<VhdlParamDoc> Params, string? Returns = null)
+{
+    /// <summary>Gets the test descriptions, one per @test tag, in source order; empty when there are none.</summary>
+    public IReadOnlyList<string> Tests { get; init; } = [];
+}
 
 /// <summary>Represents a port in a VHDL entity declaration.</summary>
 /// <param name="Name">Port name.</param>

@@ -12,6 +12,9 @@ internal sealed class VhdlEmitter : IApiEmitter
     /// <summary>Placeholder text for members without documentation.</summary>
     internal const string NoDescriptionPlaceholder = "*No description provided.*";
 
+    /// <summary>Heading of the section listing the @test descriptions of an entity, package, or subprogram.</summary>
+    internal const string TestsHeading = "Tests";
+
     /// <summary>VHDL object-class keywords (SIGNAL, VARIABLE, CONSTANT, FILE) stripped from parameter mode strings by FormatParamType.</summary>
     private static readonly HashSet<string> ObjectClassKeywords =
         new(StringComparer.OrdinalIgnoreCase) { "SIGNAL", "VARIABLE", "CONSTANT", "FILE" };
@@ -84,5 +87,52 @@ internal sealed class VhdlEmitter : IApiEmitter
                 .Where(t => !ObjectClassKeywords.Contains(t)));
         return string.IsNullOrEmpty(direction) ? param.TypeName : $"{direction} {param.TypeName}";
     }
+
+    /// <summary>
+    ///     Writes the Tests section of an entity, package, or subprogram: a <c>Tests</c> heading followed by
+    ///     a bulleted list with one item per <c>@test</c> description, in source order.
+    /// </summary>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="doc">The doc comment holding the test descriptions, or null.</param>
+    /// <param name="level">Heading level of the Tests heading.</param>
+    /// <remarks>Writes nothing when <paramref name="doc"/> is null or has no test descriptions.</remarks>
+    internal static void WriteTests(IMarkdownWriter writer, VhdlDocComment? doc, int level)
+    {
+        if (doc == null || doc.Tests.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteHeading(level, TestsHeading);
+        writer.WriteParagraph(FormatTestsList(doc.Tests));
+    }
+
+    /// <summary>
+    ///     Writes the tests of a single-file subprogram without a heading: a bold <c>**Tests:**</c> paragraph
+    ///     followed by a bulleted list with one item per <c>@test</c> description, in source order.
+    /// </summary>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="doc">The doc comment holding the test descriptions, or null.</param>
+    /// <remarks>
+    ///     The single-file subprogram heading is the deepest heading, like a C++ or .NET member, so its
+    ///     tests are labeled the same way as its <c>**Returns:**</c> paragraph instead of using a sub-heading.
+    ///     Writes nothing when <paramref name="doc"/> is null or has no test descriptions.
+    /// </remarks>
+    internal static void WriteTestsParagraph(IMarkdownWriter writer, VhdlDocComment? doc)
+    {
+        if (doc == null || doc.Tests.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteParagraph($"**{TestsHeading}:**");
+        writer.WriteParagraph(FormatTestsList(doc.Tests));
+    }
+
+    /// <summary>Formats test descriptions as a Markdown bulleted list, one item per description.</summary>
+    /// <param name="tests">The test descriptions, in source order.</param>
+    /// <returns>The bulleted list text.</returns>
+    private static string FormatTestsList(IReadOnlyList<string> tests) =>
+        string.Join("\n", tests.Select(t => $"- {t}"));
 
 }

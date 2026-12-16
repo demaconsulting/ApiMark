@@ -115,6 +115,147 @@ public class VhdlAstParserTests
         }
     }
 
+    /// <summary>Validates that @test tags are collected in source order and removed from the details text.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails()
+    {
+        // Arrange: the inverter_tb fixture has a Test Abstract paragraph followed by two @test lines
+        var path = FixturePaths.InverterTbVhd;
+
+        // Act
+        var entity = Assert.Single(VhdlAstParser.Parse(path).Entities);
+
+        // Assert: the tests are collected in order and the abstract stays as its own details paragraph
+        Assert.NotNull(entity.Doc);
+        Assert.Equal("Simple inverter.", entity.Doc.Summary);
+        Assert.Equal(
+            new[] { "Output is low when input is high.", "Output is high when input is low." },
+            entity.Doc.Tests);
+        Assert.Equal("**Test Abstract**\n\nDrives the input high and low and checks the output.", entity.Doc.Details);
+    }
+
+    /// <summary>
+    ///     Validates that a line holding only a bold or emphasis label becomes its own paragraph, separated by blank
+    ///     lines from the text before and after it.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_LabelLineFollowedByText_SeparateParagraph()
+    {
+        // Act: label forms with and without a colon, labels directly after text, a label already followed by a
+        // blank line, a label at the end, and a label inside a fenced block
+        var model = ParseText(
+            "--! @brief Summary.",
+            "--! **Test Abstract**",
+            "--! Drives the input.",
+            "--! __Inputs:__",
+            "--! Clock and reset.",
+            "--! *Note*:",
+            "--! Synchronous.",
+            "--! @b Outputs",
+            "--! Count value.",
+            "--! **Already separated**",
+            "--!",
+            "--! Text.",
+            "--! ```",
+            "--! **fenced**",
+            "--! a <= b;",
+            "--! ```",
+            "--! **Trailing**",
+            "ENTITY labeled IS",
+            "END ENTITY labeled;");
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.NotNull(entity.Doc);
+        Assert.Equal(
+            string.Join(
+                "\n",
+                "**Test Abstract**",
+                "",
+                "Drives the input.",
+                "",
+                "__Inputs:__",
+                "",
+                "Clock and reset.",
+                "",
+                "*Note*:",
+                "",
+                "Synchronous.",
+                "",
+                "**Outputs**",
+                "",
+                "Count value.",
+                "",
+                "**Already separated**",
+                "",
+                "Text.",
+                "```vhdl",
+                "**fenced**",
+                "a <= b;",
+                "```",
+                "",
+                "**Trailing**"),
+            entity.Doc.Details);
+    }
+
+    /// <summary>Validates that ordinary wrapped prose, including inline emphasis, keeps its single line breaks.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_WrappedProse_SoftBreaksUnchanged()
+    {
+        // Act: wrapped prose lines, one starting and one ending with emphasis but not solely a label
+        var model = ParseText(
+            "--! @brief Summary.",
+            "--! Counts clock edges and",
+            "--! **wraps** at the limit,",
+            "--! then sets **done**",
+            "--! **a** and **b**",
+            "--! until reset.",
+            "ENTITY wrapped IS",
+            "END ENTITY wrapped;");
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.NotNull(entity.Doc);
+        Assert.Equal(
+            "Counts clock edges and\n**wraps** at the limit,\nthen sets **done**\n**a** and **b**\nuntil reset.",
+            entity.Doc.Details);
+    }
+
+    /// <summary>Validates that inline commands in @test text are converted and that a @test tag without text is dropped.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_TestTagWithInlineCommand_Converted()
+    {
+        // Act: a @test with an inline command, a bare @test, and a @testing word that is not a tag
+        var model = ParseText(
+            "--! @brief Summary.",
+            "--! @test Checks @c q after reset.",
+            "--! @test",
+            "--! @testing is ordinary text.",
+            "ENTITY tagged IS",
+            "END ENTITY tagged;");
+
+        // Assert
+        var entity = Assert.Single(model.Entities);
+        Assert.NotNull(entity.Doc);
+        Assert.Equal(new[] { "Checks `q` after reset." }, entity.Doc.Tests);
+        Assert.Equal("@testing is ordinary text.", entity.Doc.Details);
+    }
+
+    /// <summary>Validates that a doc comment without @test tags has an empty Tests list.</summary>
+    [Fact]
+    public void VhdlAstParser_Parse_DocCommentWithoutTestTags_TestsEmpty()
+    {
+        // Arrange: counter.vhd documents its entity without any @test tag
+        var path = FixturePaths.CounterVhd;
+
+        // Act
+        var entity = Assert.Single(VhdlAstParser.Parse(path).Entities);
+
+        // Assert
+        Assert.NotNull(entity.Doc);
+        Assert.Empty(entity.Doc.Tests);
+    }
+
     /// <summary>Validates that the parser returns a non-null entity from the fixture file.</summary>
     [Fact]
     public void VhdlAstParser_Parse_FixtureFile_ReturnsEntity()

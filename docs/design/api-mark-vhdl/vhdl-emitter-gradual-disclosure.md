@@ -23,11 +23,11 @@ their own detail page under a per-package subfolder.
 
 - `api.md` — library index listing all entities and packages with descriptions and
   relative Markdown links.
-- `{entityName}.md` — entity detail page with generics table, ports table, and
+- `{entityName}.md` — entity detail page with optional tests list, generics table, ports table, and
   inline architecture list.
-- `{packageName}.md` — package detail page with types, constants, components, and
+- `{packageName}.md` — package detail page with optional tests list, types, constants, components, and
   subprogram index.
-- `{packageName}/{subprogramName}.md` — subprogram detail page with parameters
+- `{packageName}/{subprogramName}.md` — subprogram detail page with optional tests list, parameters
   table, optional returns section, and signature.
 
 ### Key Methods
@@ -59,7 +59,8 @@ index page.
 entity detail page.
 
 - H1 entity name, ``*Entity declared in `{fileName}`*`` attribution paragraph,
-  summary, details, optional Generics table (H2 Name/Type/Default/Description —
+  summary, details, optional Tests list (H2, written by `VhdlEmitter.WriteTests`),
+  optional Generics table (H2 Name/Type/Default/Description —
   section omitted when the entity has no generics), optional Ports table
   (H2 Name/Direction/Type/Description — section omitted when the entity has no ports),
   optional Architectures section (H2 — section omitted when no architectures implement
@@ -71,14 +72,15 @@ entity detail page.
 package detail page and calls `EmitSubprogramDetailPage` for each subprogram.
 
 - H1 package name, ``*Package declared in `{fileName}`*`` attribution paragraph,
-  summary, details, Types paragraphs, Constants paragraphs,
+  summary, details, optional Tests list (H2), Types paragraphs, Constants paragraphs,
   Components as `**name** — summary` paragraphs, Subprograms section with links
   to per-subprogram detail pages.
 
 **VhdlEmitterGradualDisclosure.EmitSubprogramDetailPage** (private static): Writes
 one `{packageName}/{subprogramName}.md` detail file.
 
-- H1 subprogram name, kind attribution, summary, details, Parameters table
+- H1 subprogram name, kind attribution, summary, details, optional Tests list (H2),
+  Parameters table
   (Name/Type/Description — type formatted by `VhdlEmitter.FormatParamType`),
   optional Returns paragraph (functions only), Signature fenced code block.
 
@@ -92,7 +94,7 @@ one `{packageName}/{subprogramName}.md` detail file.
 ### Dependencies
 
 - **VhdlEmitter** (internal) — instantiates this class and supplies `Options` and
-  shared helpers (`GetSummary`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
+  shared helpers (`GetSummary`, `WriteTests`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create each per-file Markdown
   writer.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,

@@ -243,3 +243,27 @@ sections:
             justification: |
               A language tag enables syntax highlighting of examples.
             tests: [VhdlAstParser_Parse_CodeBlocks_FencedWithLanguage]
+          - id: ApiMarkVhdl-VhdlAstParser-ParseTestTags
+            title: VhdlAstParser shall collect the text of each @test line of a --! doc comment block as a test description, in source order, and shall not include @test lines in the doc comment's details text.
+            justification: |
+              Test bench entities, and the packages and subprograms that support them, describe the
+              checks they perform with Doxygen @test tags. Shown as literal text, the tags clutter the
+              description and hide the list of tests; collected separately, they can be shown as a
+              list of the behaviors the test bench verifies. A @test line without text describes no
+              test and is dropped.
+            tests:
+              - VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails
+              - VhdlAstParser_Parse_TestTagWithInlineCommand_Converted
+              - VhdlAstParser_Parse_DocCommentWithoutTestTags_TestsEmpty
+          - id: ApiMarkVhdl-VhdlAstParser-SeparateLabelParagraphs
+            title: VhdlAstParser shall render a doc comment details line consisting solely of a bold or emphasis label, optionally ending with a colon, as its own paragraph separated from the text before and after it, and shall keep other consecutive details lines and fenced code block lines unchanged.
+            justification: |
+              Authors head a block of text with a label such as **Test Abstract** on its own --!
+              line. Under Markdown soft-break rules the label would run into the text above and below
+              it and lose its role as a heading of that text, so it is kept as a separate paragraph. Ordinary
+              prose is often wrapped over several --! lines and must still read as one paragraph, and
+              code must stay as written.
+            tests:
+              - VhdlAstParser_Parse_LabelLineFollowedByText_SeparateParagraph
+              - VhdlAstParser_Parse_WrappedProse_SoftBreaksUnchanged
+              - VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails

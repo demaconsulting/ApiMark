@@ -99,7 +99,7 @@ internal sealed class VhdlEmitterGradualDisclosure
     }
 
     /// <summary>
-    ///     Emits the detail page for a single VHDL entity, including its summary, generics,
+    ///     Emits the detail page for a single VHDL entity, including its summary, tests, generics,
     ///     ports, and the architectures that implement it.
     /// </summary>
     /// <param name="factory">Factory for creating the per-entity Markdown writer.</param>
@@ -129,6 +129,8 @@ internal sealed class VhdlEmitterGradualDisclosure
         {
             writer.WriteParagraph(details);
         }
+
+        VhdlEmitter.WriteTests(writer, entity.Doc, 2);
 
         // Generics and Ports sections are emitted only when the entity declares at least one item
         if (entity.Generics.Count > 0)
@@ -198,6 +200,7 @@ internal sealed class VhdlEmitterGradualDisclosure
         writer.WriteHeading(1, pkg.Name);
 
         EmitPackageSummary(writer, pkg, fileName);
+        VhdlEmitter.WriteTests(writer, pkg.Doc, 2);
         EmitPackageTypes(writer, pkg);
         EmitPackageConstants(writer, pkg);
         EmitPackageComponents(writer, pkg);
@@ -345,7 +348,7 @@ internal sealed class VhdlEmitterGradualDisclosure
 
     /// <summary>
     ///     Emits the per-subprogram detail file for a single VHDL subprogram within a package,
-    ///     including attribution, summary, parameters, return type, and signature.
+    ///     including attribution, summary, tests, parameters, return type, and signature.
     /// </summary>
     /// <param name="factory">Factory for creating the per-subprogram Markdown writer.</param>
     /// <param name="pkg">The owning package declaration, used for attribution.</param>
@@ -372,6 +375,8 @@ internal sealed class VhdlEmitterGradualDisclosure
         {
             subWriter.WriteParagraph(subDetails);
         }
+
+        VhdlEmitter.WriteTests(subWriter, s.Doc, 2);
 
         // Parameters table if the subprogram has parsed formal parameters
         if (s.Parameters.Count > 0)

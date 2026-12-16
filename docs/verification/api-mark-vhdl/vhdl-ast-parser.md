@@ -36,6 +36,13 @@ directory; each test deletes its file.
   comments; tool directives; VHDL-2008 generate statements) and VHDL-2019 formal generic type
   definitions are accepted.
 - Body contents (statements, local packages) are neither documented nor syntax-checked.
+- `@test` lines of a doc comment are collected, in source order and with inline commands converted,
+  into the test descriptions and never appear in the details text; a `@test` line without text is
+  dropped, and a word such as `@testing` stays text.
+- A details line holding only a bold or emphasis label (with or without a colon, including one
+  produced by `@b`) is preceded by a blank line when it directly follows a non-blank line, and
+  followed by a blank line when a non-blank line follows it; wrapped prose, a label already
+  separated by blank lines, and fenced code lines are unchanged.
 - Syntax errors in the declaration structure of parsed declarations (including a malformed optional
   generic, port, parameter, or generic map clause in an entity or component header, a package header,
   an instantiation, a subprogram declaration, or a protected type, which is never skipped as part of a
@@ -150,6 +157,27 @@ port comments while backtick spans, fenced blocks, and e-mail-like text are unto
 
 **Code block language**: Verifies `@code`, `@code{.py}`, and a bare fence in details become fences tagged
 `vhdl`, `py`, and `vhdl`. Tested by `VhdlAstParser_Parse_CodeBlocks_FencedWithLanguage`.
+
+**Test tags collected**: Verifies that parsing the `inverter_tb.vhd` fixture gives the entity the two
+`@test` descriptions in source order and the details `**Test Abstract**\n\nDrives the input high and low
+and checks the output.` (the label as its own paragraph), with no `@test` text. Tested by
+`VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails`.
+
+**Label line followed by text**: Verifies that `**Test Abstract**`, `__Inputs:__`, `*Note*:`, and
+`@b Outputs`, each followed by a text line, are each followed by a blank line, while a label already
+followed by a blank line, a label ending the block, and a `**fenced**` line inside a fenced block are
+unchanged. Tested by `VhdlAstParser_Parse_LabelLineFollowedByText_SeparateParagraph`.
+
+**Wrapped prose unchanged**: Verifies that wrapped prose lines, including lines that start or end with
+emphasis or hold two emphasized words, are joined with single line breaks and no blank line is inserted.
+Tested by `VhdlAstParser_Parse_WrappedProse_SoftBreaksUnchanged`.
+
+**Test tag inline commands and bare tags**: Verifies that `@c q` in a `@test` text becomes `` `q` ``,
+that a bare `@test` line is dropped, and that a line starting with `@testing` stays in the details.
+Tested by `VhdlAstParser_Parse_TestTagWithInlineCommand_Converted`.
+
+**No test tags**: Verifies that the `counter.vhd` entity, documented without `@test` tags, has an empty
+test list. Tested by `VhdlAstParser_Parse_DocCommentWithoutTestTags_TestsEmpty`.
 
 **Type and value text preserved verbatim**: Verifies that a generic type with internal spaces, a
 default value, a constant type, and a multi-line constant value are reported exactly as written. Tested

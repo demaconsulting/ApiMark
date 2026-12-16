@@ -53,16 +53,32 @@ internal static partial class VhdlAstParser
     }
 
     /// <summary>
+    ///     Matches a line that consists solely of a bold or emphasis label (<c>**Label**</c>, <c>__Label__</c>,
+    ///     <c>*Label*</c> or <c>_Label_</c>), optionally ending with a colon inside or outside the markers.
+    /// </summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^(?:\*\*[^*\s](?:[^*]*[^*\s])?\*\*|__[^_\s](?:[^_]*[^_\s])?__|\*[^*\s](?:[^*]*[^*\s])?\*|_[^_\s](?:[^_]*[^_\s])?_):?$")]
+    private static partial Regex EmphasisLabelRegex();
+
+    /// <summary>
     ///     Converts inline Doxygen commands line by line, leaving lines inside fenced code blocks untouched.
     /// </summary>
+    /// <remarks>
+    ///     Outside fenced code blocks, a line consisting solely of a bold or emphasis label is its own paragraph
+    ///     rather than running into the text around it under Markdown soft-break rules: a blank line is inserted
+    ///     before it when it directly follows a non-blank line, and after it when it is directly followed by a
+    ///     non-blank line.
+    /// </remarks>
     /// <param name="lines">The documentation lines.</param>
     /// <returns>The converted lines joined with newlines.</returns>
     private static string ConvertInlineDoxygenLines(IEnumerable<string> lines)
     {
         var inFence = false;
         var result = new List<string>();
-        foreach (var line in lines)
+        var source = lines.ToList();
+        for (var index = 0; index < source.Count; index++)
         {
+            var line = source[index];
             var trimmed = line.Trim();
             var codeMatch = CodeStartRegex().Match(trimmed);
             if (!inFence && codeMatch.Success)
@@ -83,9 +99,30 @@ internal static partial class VhdlAstParser
                 result.Add(!inFence && trimmed == "```" ? "```vhdl" : line);
                 inFence = !inFence;
             }
+            else if (inFence)
+            {
+                result.Add(line);
+            }
             else
             {
-                result.Add(inFence ? line : ConvertInlineDoxygen(line));
+                var converted = ConvertInlineDoxygen(line);
+                var isLabel = EmphasisLabelRegex().IsMatch(converted.Trim());
+
+                // A label line directly after a non-blank line starts its own paragraph
+                if (isLabel && result.Count > 0 && !string.IsNullOrWhiteSpace(result[^1]))
+                {
+                    result.Add(string.Empty);
+                }
+
+                result.Add(converted);
+
+                // A label line directly followed by text becomes its own paragraph
+                if (isLabel
+                    && index + 1 < source.Count
+                    && !string.IsNullOrWhiteSpace(source[index + 1]))
+                {
+                    result.Add(string.Empty);
+                }
             }
         }
 
@@ -743,8 +780,12 @@ internal static partial class VhdlAstParser
 
         /// <summary>
         ///     Parses a list of --! comment lines into a structured <see cref="VhdlDocComment"/>,
-        ///     recognizing <c>@brief</c>, <c>@param</c>, and <c>@return</c> tags.
+        ///     recognizing <c>@brief</c>, <c>@param</c>, <c>@return</c>, and <c>@test</c> tags.
         /// </summary>
+        /// <remarks>
+        ///     Each <c>@test</c> line adds one entry to <see cref="VhdlDocComment.Tests"/> and is removed
+        ///     from the details text; a <c>@test</c> line without text is dropped.
+        /// </remarks>
         /// <param name="lines">Pre-extracted comment line texts (without the --! prefix).</param>
         /// <returns>A <see cref="VhdlDocComment"/> or null when <paramref name="lines"/> is empty.</returns>
         private static VhdlDocComment? ParseDocCommentLines(List<string> lines)
@@ -757,6 +798,7 @@ internal static partial class VhdlAstParser
             string? summary = null;
             string? returns = null;
             var paramDocs = new List<VhdlParamDoc>();
+            var tests = new List<string>();
             var bodyLines = new List<string>();
 
             foreach (var line in lines)
@@ -785,6 +827,15 @@ internal static partial class VhdlAstParser
                 {
                     returns = ConvertInlineDoxygen(line["@return ".Length..].Trim());
                 }
+                else if (IsTestTag(line))
+                {
+                    // One test description per @test line; a tag without text documents nothing and is dropped
+                    var testText = line["@test".Length..].Trim();
+                    if (testText.Length > 0)
+                    {
+                        tests.Add(ConvertInlineDoxygen(testText));
+                    }
+                }
                 else
                 {
                     bodyLines.Add(line);
@@ -809,8 +860,15 @@ internal static partial class VhdlAstParser
             var detailText = ConvertInlineDoxygenLines(bodyLines.SkipWhile(l => string.IsNullOrWhiteSpace(l))).Trim();
             string? details = !string.IsNullOrEmpty(detailText) ? detailText : null;
 
-            return new VhdlDocComment(summary, details, paramDocs, returns);
+            return new VhdlDocComment(summary, details, paramDocs, returns) { Tests = tests };
         }
+
+        /// <summary>Determines whether a doc comment line is a <c>@test</c> tag, with or without text.</summary>
+        /// <param name="line">The comment line text without the --! prefix and leading whitespace.</param>
+        /// <returns>True when the line is <c>@test</c> alone or followed by whitespace; false otherwise (for example <c>@tests</c>).</returns>
+        private static bool IsTestTag(string line) =>
+            line.StartsWith("@test", StringComparison.Ordinal)
+            && (line.Length == "@test".Length || char.IsWhiteSpace(line["@test".Length]));
     }
 
     /// <summary>

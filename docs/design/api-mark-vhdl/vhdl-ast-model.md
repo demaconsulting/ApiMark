@@ -16,7 +16,9 @@ and consumed by the VHDL emitters.
 **VhdlParamDoc**: `(string Name, string Description)` — one entry per `@param` tag.
 
 **VhdlDocComment**: `(string? Summary, string? Details, IReadOnlyList<VhdlParamDoc> Params,
-string? Returns)` — structured doc comment extracted from `--!` comment blocks.
+string? Returns)` — structured doc comment extracted from `--!` comment blocks. The init-only
+property `IReadOnlyList<string> Tests` (default empty) holds one description per `@test` tag, in
+source order; it is an init property so that existing positional constructions stay valid.
 
 **VhdlPortDoc**: `(string Name, string Direction, string TypeName, VhdlDocComment? Doc)` —
 a single port in an entity.
