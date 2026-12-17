@@ -232,6 +232,18 @@ internal sealed partial class CppEmitter : IApiEmitter
     }
 
     /// <summary>
+    ///     Returns the dependent using-declarations of a class that the configured
+    ///     <see cref="CppGeneratorOptions.Visibility"/> shows, in declaration order.
+    /// </summary>
+    /// <remarks>A using-declaration cannot be marked deprecated, so only the visibility filter applies.</remarks>
+    /// <param name="cls">The class whose using-declarations to filter.</param>
+    /// <returns>The visible using-declarations.</returns>
+    internal IEnumerable<CppUsingDeclaration> GetVisibleUsingDeclarations(CppClass cls)
+    {
+        return cls.UsingDeclarations.Where(u => IsVisibleMember(u.Accessibility));
+    }
+
+    /// <summary>
     ///     Determines whether a class member with the given accessibility should appear in the
     ///     generated output based on <see cref="CppGeneratorOptions.Visibility"/>.
     /// </summary>
@@ -328,12 +340,13 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// </summary>
     /// <remarks>
     ///     Constructors omit the return type. The <c>static</c> and <c>virtual</c> prefixes
-    ///     are mutually exclusive; <c>static</c> takes priority. Variadic functions append
-    ///     <c>...</c> to the parameter list.
+    ///     are mutually exclusive; <c>static</c> takes priority. Each parameter is written with
+    ///     <see cref="BuildParameterDeclarator"/>, so its name sits inside a function-pointer or array
+    ///     declarator. Variadic functions append <c>...</c> to the parameter list.
     /// </remarks>
     /// <param name="fn">The method or constructor to produce a signature for.</param>
     /// <returns>
-    ///     A C++ declaration string such as <c>static string GetGreeting(const string&amp; name)</c>
+    ///     A C++ declaration string such as <c>static string GetGreeting(const string &amp;name)</c>
     ///     or <c>Circle(double radius)</c> for constructors.
     /// </returns>
     internal static string BuildMethodSignature(CppFunction fn)
@@ -363,8 +376,8 @@ internal sealed partial class CppEmitter : IApiEmitter
         // Build the parameter list; append "..." for variadic functions
         var paramParts = fn.Parameters
             .Select(p => p.DefaultValue != null
-                ? $"{SimplifyTypeName(p.TypeName)} {p.Name} = {p.DefaultValue}"
-                : $"{SimplifyTypeName(p.TypeName)} {p.Name}")
+                ? $"{BuildParameterDeclarator(p)} = {p.DefaultValue}"
+                : BuildParameterDeclarator(p))
             .ToList();
         if (fn.IsVariadic)
         {
@@ -380,6 +393,26 @@ internal sealed partial class CppEmitter : IApiEmitter
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    ///     Builds the declaration of a function, method, or constructor for display in a signature block:
+    ///     the template header of a function template on its own line, then the signature.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by free-function pages and class member pages in both output formats, so a member
+    ///     function template shows its template header the same way a free function template does.
+    /// </remarks>
+    /// <param name="fn">The function to produce a declaration for.</param>
+    /// <returns>
+    ///     A declaration such as <c>template &lt;typename T&gt;\nT as()</c>, or <see cref="BuildMethodSignature"/>
+    ///     alone for a function that is not a template.
+    /// </returns>
+    internal static string BuildFunctionDeclaration(CppFunction fn)
+    {
+        var templateHeader = BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
+        var signature = BuildMethodSignature(fn);
+        return templateHeader.Length > 0 ? $"{templateHeader}\n{signature}" : signature;
     }
 
     /// <summary>
@@ -467,18 +500,41 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <param name="classes">The classes to order.</param>
     /// <returns>The classes in display order.</returns>
     internal static IEnumerable<CppClass> OrderClasses(IEnumerable<CppClass> classes) =>
-        classes
-            .OrderBy(GetPrimaryTemplateName, StringComparer.Ordinal)
-            .ThenBy(c => c.IsSpecialization)
-            .ThenBy(c => c.Name, StringComparer.Ordinal);
+        OrderByPrimaryTemplate(classes, c => c.Name, c => c.IsSpecialization);
 
-    /// <summary>Returns the primary template name of a class: its name, without the template arguments of a specialization.</summary>
-    /// <param name="cls">The class.</param>
+    /// <summary>
+    ///     Orders namespace-scope variables by name (ordinal) with each variable template specialization
+    ///     placed right after its primary template, specializations of one template in ordinal order.
+    /// </summary>
+    /// <remarks>Applies the rule of <see cref="OrderClasses"/> to variables, so <c>size_v&lt;int&gt;</c> follows <c>size_v</c>.</remarks>
+    /// <param name="variables">The variables to order.</param>
+    /// <returns>The variables in display order.</returns>
+    internal static IEnumerable<CppVariable> OrderVariables(IEnumerable<CppVariable> variables) =>
+        OrderByPrimaryTemplate(variables, v => v.Name, v => v.IsSpecialization);
+
+    /// <summary>
+    ///     Orders declarations by the name of their primary template, then primaries before
+    ///     specializations, then by name (all ordinal).
+    /// </summary>
+    /// <typeparam name="T">The declaration record type.</typeparam>
+    /// <param name="items">The declarations to order.</param>
+    /// <param name="name">Selects a declaration's name (a specialization's holds its template arguments).</param>
+    /// <param name="isSpecialization">Selects whether a declaration is a specialization.</param>
+    /// <returns>The declarations in display order.</returns>
+    private static IEnumerable<T> OrderByPrimaryTemplate<T>(IEnumerable<T> items, Func<T, string> name, Func<T, bool> isSpecialization) =>
+        items
+            .OrderBy(item => GetPrimaryTemplateName(name(item), isSpecialization(item)), StringComparer.Ordinal)
+            .ThenBy(isSpecialization)
+            .ThenBy(name, StringComparer.Ordinal);
+
+    /// <summary>Returns the primary template name of a declaration: its name, without the template arguments of a specialization.</summary>
+    /// <param name="name">The declaration name.</param>
+    /// <param name="isSpecialization">Whether the declaration is a specialization.</param>
     /// <returns>The name of the primary template, such as <c>traits</c> for <c>traits&lt;int&gt;</c>.</returns>
-    private static string GetPrimaryTemplateName(CppClass cls)
+    private static string GetPrimaryTemplateName(string name, bool isSpecialization)
     {
-        var lt = cls.IsSpecialization ? cls.Name.IndexOf('<', StringComparison.Ordinal) : -1;
-        return lt >= 0 ? cls.Name[..lt] : cls.Name;
+        var lt = isSpecialization ? name.IndexOf('<', StringComparison.Ordinal) : -1;
+        return lt >= 0 ? name[..lt] : name;
     }
 
     /// <summary>
@@ -560,14 +616,15 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     The qualifiers are written in the order <c>extern</c>/<c>static</c>, <c>inline</c>,
     ///     <c>constexpr</c>. clang reports the type of a <c>constexpr</c> variable with the implied
     ///     top-level <c>const</c>, which is dropped so the declaration reads as written
-    ///     (<c>inline constexpr int max_widgets = 16;</c>).
+    ///     (<c>inline constexpr int max_widgets = 16;</c>). An explicit variable template specialization
+    ///     shows <c>template &lt;&gt;</c> and a partial one its own parameters.
     /// </remarks>
     /// <param name="variable">The variable to produce a declaration for.</param>
     /// <returns>A declaration such as <c>inline constexpr int MaxWidgets = 16;</c>.</returns>
     internal static string BuildVariableDeclaration(CppVariable variable)
     {
         var sb = new System.Text.StringBuilder();
-        var templateHeader = BuildTemplateHeader(variable.TemplateParams, isSpecialization: false);
+        var templateHeader = BuildTemplateHeader(variable.TemplateParams, variable.IsSpecialization);
         if (templateHeader.Length > 0)
         {
             sb.Append(templateHeader).Append('\n');
@@ -607,14 +664,56 @@ internal sealed partial class CppEmitter : IApiEmitter
     }
 
     /// <summary>
+    ///     Builds the declaration of a class field for display in a signature block, with the name
+    ///     placed inside its declarator and the literal value appended when one is known.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by the gradual-disclosure member pages, the combined member pages, and the single-file
+    ///     member sections (including compact members) so a field reads the same everywhere. A field
+    ///     signature does not show <c>static</c> or <c>constexpr</c>, so the type keeps clang's spelling,
+    ///     including the top-level <c>const</c> that <c>constexpr</c> implies (<c>void (*const noop)(int)</c>,
+    ///     <c>const int MaxCount = 42</c>); only namespace-scope variables, which show <c>constexpr</c>,
+    ///     drop it.
+    /// </remarks>
+    /// <param name="field">The field to produce a declaration for.</param>
+    /// <returns>A declaration such as <c>void (*callback)(int);</c>, <c>int values[4];</c>, or <c>int MaxCount = 42;</c>.</returns>
+    internal static string BuildFieldDeclaration(CppField field)
+    {
+        var declarator = BuildDeclarator(SimplifyTypeName(field.TypeName), field.Name);
+        return field.Value is not null ? $"{declarator} = {field.Value};" : $"{declarator};";
+    }
+
+    /// <summary>
+    ///     Builds the declarator of a function parameter for a signature, with the name placed inside its
+    ///     declarator, or the type alone for an unnamed parameter.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by every signature that names its parameters (gradual-disclosure, combined, and single-file
+    ///     member pages and the single-file free-function sections) so a parameter reads the same as a field:
+    ///     <c>void (*cb)(int)</c>, <c>int (&amp;values)[4]</c>, <c>void (Widget::*handler)(int)</c>, and
+    ///     <c>const char *name</c>, while a function pointer inside template arguments stays in the type
+    ///     (<c>box&lt;void (*)(int)&gt; callbacks</c>). Headings and the Type column of parameter tables show the
+    ///     type alone, which is already valid as written.
+    /// </remarks>
+    /// <param name="parameter">The parameter to produce a declarator for.</param>
+    /// <returns>The declarator, such as <c>int count</c> or <c>void (*cb)(int)</c>, or the type when unnamed.</returns>
+    internal static string BuildParameterDeclarator(CppParameter parameter)
+    {
+        var typeName = SimplifyTypeName(parameter.TypeName);
+        return string.IsNullOrEmpty(parameter.Name) ? typeName : BuildDeclarator(typeName, parameter.Name);
+    }
+
+    /// <summary>
     ///     Combines a type spelling, as clang prints it, with a declared name into a C++ declarator.
     /// </summary>
     /// <remarks>
     ///     clang prints a type as an abstract declarator, so the name position is not always the end:
     ///     <c>void (*)(int)</c> declares <c>void (*callback)(int)</c>, <c>int (&amp;)[4]</c> declares
     ///     <c>int (&amp;arr)[4]</c>, and <c>int[4]</c> declares <c>int arr[4]</c>. The name goes into the
-    ///     first parenthesized pointer, reference, or member-pointer group (the innermost declarator of a
-    ///     nested one such as <c>void (*(*)(int))(double)</c>); otherwise before the array bounds;
+    ///     first parenthesized pointer, reference, or member-pointer group outside template arguments
+    ///     (<c>box&lt;void (*)(int)&gt;</c> declares <c>box&lt;void (*)(int)&gt; name</c>), and of a
+    ///     nested one such as <c>void (*(*)(int))(double)</c> the innermost, before any array bounds in it
+    ///     (<c>void (*[4])(int)</c> declares <c>void (*handlers[4])(int)</c>); otherwise before the array bounds;
     ///     otherwise after the type. Pointer and reference punctuation binds to the name without a space.
     /// </remarks>
     /// <param name="typeName">The type spelling, such as <c>const char *</c> or <c>void (*)(int)</c>.</param>
@@ -622,11 +721,12 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <returns>The declarator, such as <c>const char *name</c> or <c>void (*callback)(int)</c>.</returns>
     internal static string BuildDeclarator(string typeName, string name)
     {
-        // A parenthesized declarator group: the first ')' whose group holds only pointer operators
+        // A parenthesized declarator group: the first group that holds only pointer operators and bounds
         var groupEnd = FindDeclaratorGroupEnd(typeName);
         if (groupEnd >= 0)
         {
-            return $"{typeName[..groupEnd]}{SeparatorBefore(typeName[..groupEnd])}{name}{typeName[groupEnd..]}";
+            var prefix = typeName[..groupEnd].TrimEnd();
+            return $"{prefix}{SeparatorBefore(prefix)}{name}{typeName[groupEnd..]}";
         }
 
         // Array bounds at the top level (not inside template arguments such as unique_ptr<int[]>)
@@ -647,12 +747,17 @@ internal sealed partial class CppEmitter : IApiEmitter
         prefix.Length == 0 || prefix[^1] is '*' or '&' or '(' or '^' ? string.Empty : " ";
 
     /// <summary>
-    ///     Returns the offset of the <c>)</c> that closes the first parenthesized group of a type spelling
-    ///     whose content is a pointer, reference, or member-pointer operator (with optional cv-qualifiers),
-    ///     such as <c>(*)</c>, <c>(&amp;)</c>, <c>(*const)</c>, or <c>(Widget::*)</c>.
+    ///     Returns the offset where the name goes in the first parenthesized group of a type spelling whose
+    ///     content is a pointer, reference, or member-pointer operator (with optional cv-qualifiers),
+    ///     optionally followed by array bounds, such as <c>(*)</c>, <c>(&amp;)</c>, <c>(*const)</c>,
+    ///     <c>(Widget::*)</c>, or <c>(*[4])</c>: the start of the bounds, else the closing <c>)</c>.
     /// </summary>
+    /// <remarks>
+    ///     A group inside template arguments belongs to the argument type, not to the declarator, so it is
+    ///     skipped: <c>box&lt;void (*)(int)&gt;</c> declares <c>box&lt;void (*)(int)&gt; name</c>.
+    /// </remarks>
     /// <param name="typeName">The type spelling.</param>
-    /// <returns>The offset of the closing parenthesis, or -1 when the type has no such group.</returns>
+    /// <returns>The offset of the name position, or -1 when the type has no such group.</returns>
     private static int FindDeclaratorGroupEnd(string typeName)
     {
         for (var close = typeName.IndexOf(')'); close >= 0; close = typeName.IndexOf(')', close + 1))
@@ -663,14 +768,38 @@ internal sealed partial class CppEmitter : IApiEmitter
                 return -1;
             }
 
-            if (DeclaratorGroupPattern().IsMatch(typeName[(open + 1)..close]))
+            // A group nested inside template arguments is part of an argument type
+            if (AngleDepthAt(typeName, open) > 0)
             {
-                return close;
+                continue;
+            }
+
+            var match = DeclaratorGroupPattern().Match(typeName[(open + 1)..close]);
+            if (match.Success)
+            {
+                var bounds = match.Groups["bounds"];
+                return bounds.Length > 0 ? open + 1 + bounds.Index : close;
             }
         }
 
         return -1;
     }
+
+    /// <summary>Returns the number of template-argument lists that are open at an offset of a type spelling.</summary>
+    /// <remarks>
+    ///     Angle brackets inside a closed group, such as the parameter list of <c>void (*)(box&lt;int&gt;)</c>,
+    ///     are balanced and cancel out.
+    /// </remarks>
+    /// <param name="text">The type spelling.</param>
+    /// <param name="offset">The offset to measure the depth at.</param>
+    /// <returns>The number of unclosed <c>&lt;</c> before <paramref name="offset"/>.</returns>
+    private static int AngleDepthAt(string text, int offset) =>
+        text.Take(offset).Sum(c => c switch
+        {
+            '<' => 1,
+            '>' => -1,
+            _ => 0,
+        });
 
     /// <summary>Returns the offset of the first <paramref name="target"/> outside angle brackets and parentheses.</summary>
     /// <param name="text">The text to search.</param>
@@ -704,10 +833,11 @@ internal sealed partial class CppEmitter : IApiEmitter
 
     /// <summary>
     ///     Matches the content of a parenthesized declarator group: an optional class qualifier for a
-    ///     member pointer, then pointer or reference operators each optionally followed by cv-qualifiers.
+    ///     member pointer, then pointer or reference operators each optionally followed by cv-qualifiers,
+    ///     then optional array bounds (captured as <c>bounds</c>) for an array of pointers.
     /// </summary>
     /// <returns>The compiled regular expression.</returns>
-    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:[\w:<>, ]*::)?(?:[*&^]\s*(?:(?:const|volatile|restrict|__restrict)\b\s*)*)+$")]
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:[\w:<>, ]*::)?(?:[*&^]\s*(?:(?:const|volatile|restrict|__restrict)\b\s*)*)+(?<bounds>(?:\[[^\]]*\]\s*)*)$")]
     private static partial System.Text.RegularExpressions.Regex DeclaratorGroupPattern();
 
     /// <summary>

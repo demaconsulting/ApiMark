@@ -21,8 +21,29 @@ Tests run with the standard xUnit.net test runner.
 - Member headings respect non-default heading-depth offsets.
 - A field signature line appends `= <value>` when `CppField.Value` is populated, and omits
   it otherwise.
+- A field signature line puts the field name inside a function-pointer declarator and before array bounds, also with
+  compact members.
+- A free function or method signature puts each parameter name inside its function-pointer, array-reference, or
+  member-function-pointer declarator, also with compact members.
+- A member function template's section shows its template header before the signature and a Template Parameter table.
 
 ### Test Scenarios
+
+**Function-pointer field declarator**: Verifies that the member section of a field typed `void (*)(int)` shows
+`void (*callback)(int);`. Regression test for fields rendered as `Type name;`. Tested by
+`CppEmitterSingleFile_Emit_FunctionPointerField_NameInsideDeclarator`.
+
+**Compact array field declarator**: Verifies that with `EmitConfig.CompactMembers` the entry of a field typed
+`int[4]` shows `int values[4];`. Tested by `CppEmitterSingleFile_Emit_CompactMembers_ArrayField_NameBeforeBounds`.
+
+**Function-pointer parameter declarator**: Verifies that the section of a free function taking a `void (*)(int)`
+parameter shows `void testlib::on_change(void (*cb)(int))`. Regression test for parameters rendered as `Type name`
+(issue #137). Tested by `CppEmitterSingleFile_Emit_FunctionPointerParameter_NameInsideDeclarator`.
+
+**Compact parameter declarators**: Verifies that with `EmitConfig.CompactMembers` the entry of a method taking
+`int (&)[4]` and `void (testlib::Holder::*)(int)` parameters shows
+`void fill(int (&values)[4], void (testlib::Holder::*handler)(int))`. Tested by
+`CppEmitterSingleFile_Emit_CompactMembers_DeclaratorParameters_NameInsideDeclarator`.
 
 **Emit concept section**: Verifies that a namespace-level concept is rendered as an H3 section with its
 declaration and summary. Tested by `CppEmitterSingleFile_Emit_Concept_ContainsConceptSection`.
@@ -125,3 +146,13 @@ and `constexpr void (*Callback)(int);`, and no anchored entry is written. Tested
 
 **Emit nested enum sub-entry**: Verifies that the nested enum `Mode` of `Runner` is an H4 heading with its
 summary and a values table. Tested by `CppEmitterSingleFile_Emit_NestedEnum_ContainsEnumSubEntry`.
+
+**Member function template section**: Verifies, with a synthetic model, that the section of the member template `as`
+has the signature `// testlib::Holder::as`, `template <typename T>`, `T as()` and a `Template Parameter` table that
+lists `T` with `The target type.`. Tested by
+`CppEmitterSingleFile_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters`.
+
+**Using Declarations section**: Verifies, with a synthetic class with a documented public, an undocumented public, and
+a private using-declaration, that the class section has an H4 `Using Declarations` heading followed by a
+`Declaration`/`Description` table listing the two public declarations with the summary and the no-description
+placeholder, and not the private one. Tested by `CppEmitterSingleFile_Emit_UsingDeclarations_ListedInSection`.

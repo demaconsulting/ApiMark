@@ -2394,4 +2394,511 @@ public partial class ClangAstParserTests
             "First line of the details continues on the next line with extra spaces and ends here.",
             docs["wrapped"]!.Details);
     }
+
+    /// <summary>
+    ///     Validates that free functions declared with a calling convention (<c>__cdecl</c>,
+    ///     <c>__stdcall</c>, <c>__fastcall</c>, <c>__vectorcall</c>, or the attribute form) are returned
+    ///     with their return type and without the convention.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var functions = ParseFixtureHeader("CallingConventionFixtures.h").FreeFunctions;
+
+        // Assert
+        Assert.Equal("int", functions.Single(f => f.Name == "cc_start").ReturnTypeName);
+        Assert.Equal("const char *", functions.Single(f => f.Name == "cc_name").ReturnTypeName);
+        Assert.Equal("long", functions.Single(f => f.Name == "cc_fast").ReturnTypeName);
+        Assert.Equal("double", functions.Single(f => f.Name == "cc_vector").ReturnTypeName);
+        Assert.Equal("int", functions.Single(f => f.Name == "cc_attribute").ReturnTypeName);
+        Assert.Equal("int *", functions.Single(f => f.Name == "cc_pointer").ReturnTypeName);
+        Assert.Equal("Starts the module.", functions.Single(f => f.Name == "cc_start").Doc?.Summary);
+    }
+
+    /// <summary>Validates that methods declared with a calling convention are returned with their return type and without the convention.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var widget = ParseFixtureHeader("CallingConventionFixtures.h").Classes.Single(c => c.Name == "CallingConventionWidget");
+
+        // Assert
+        Assert.Equal("int", widget.Members.Single(m => m.Name == "Get").ReturnTypeName);
+        var make = widget.Members.Single(m => m.Name == "Make");
+        Assert.Equal("int", make.ReturnTypeName);
+        Assert.True(make.IsStatic);
+    }
+
+    /// <summary>
+    ///     Validates that the function-pointer types of a parameter, field, variable, and typedef declared with a
+    ///     calling convention are returned without it.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("CallingConventionFixtures.h");
+
+        // Assert
+        var register = fixturesNs.FreeFunctions.Single(f => f.Name == "cc_register");
+        Assert.Equal("void", register.ReturnTypeName);
+        Assert.Equal("void (*)(int)", Assert.Single(register.Parameters).TypeName);
+        Assert.Equal("void (*)(int)", fixturesNs.Variables.Single(v => v.Name == "cc_handler").TypeName);
+        Assert.Equal("void (*)(int)", fixturesNs.TypeAliases.Single(a => a.Name == "cc_callback_t").UnderlyingTypeName);
+        var widget = fixturesNs.Classes.Single(c => c.Name == "CallingConventionWidget");
+        Assert.Equal("void (*)(int)", widget.Fields.Single(f => f.Name == "on_change").TypeName);
+    }
+
+    /// <summary>
+    ///     Validates that a function declared without parameter names or a comment and then defined with
+    ///     them is returned once, with the definition's parameter names and doc comment and the
+    ///     declaration's default argument.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_RedeclaredFunction_ReturnedOnceWithLaterNamesAndDoc()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("RedeclarationFixtures.h");
+
+        // Assert
+        var sum = Assert.Single(fixturesNs.FreeFunctions, f => f.Name == "redeclared_sum");
+        Assert.Equal("int", sum.ReturnTypeName);
+        Assert.Equal(["a", "b"], sum.Parameters.Select(p => p.Name));
+        Assert.Equal("2", sum.Parameters[1].DefaultValue);
+        Assert.Equal("Adds two values.", sum.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that an <c>extern</c> variable and its definition, an opaque enum and its definition,
+    ///     and a repeated <c>typedef</c> are each returned once, the enum with its values and the variable
+    ///     with the qualifiers of its definition.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("RedeclarationFixtures.h");
+
+        // Assert
+        var counter = Assert.Single(fixturesNs.Variables, v => v.Name == "redeclared_counter");
+        Assert.Equal("Counts the calls.", counter.Doc?.Summary);
+        Assert.Null(counter.StorageClass);
+        Assert.True(counter.IsInline);
+        var mode = Assert.Single(fixturesNs.Enums, e => e.Name == "RedeclaredMode");
+        Assert.Equal(["First", "Second"], mode.Values.Select(v => v.Name));
+        Assert.Equal("The modes of a redeclared enum.", mode.Doc?.Summary);
+        var handle = Assert.Single(fixturesNs.TypeAliases, a => a.Name == "redeclared_handle_t");
+        Assert.Equal("A handle declared twice.", handle.Doc?.Summary);
+    }
+
+    /// <summary>Validates that a function template declared and then defined is returned once, with its template parameter and doc.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("RedeclarationFixtures.h");
+
+        // Assert
+        var identity = Assert.Single(fixturesNs.FreeFunctions, f => f.Name == "redeclared_identity");
+        Assert.Equal("T", Assert.Single(identity.TemplateParams).Name);
+        Assert.Equal("Returns its argument.", identity.Doc?.Summary);
+    }
+
+    /// <summary>Validates that a function declared in one namespace block and defined in a later block of the same namespace is returned once.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_RedeclarationInReopenedNamespace_ReturnedOnce()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("RedeclarationFixtures.h");
+
+        // Assert
+        var scale = Assert.Single(fixturesNs.FreeFunctions, f => f.Name == "redeclared_scale");
+        Assert.Equal("Scales a value.", scale.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that a module-cleanup macro which, like CppUnitTest.h's <c>TEST_MODULE_CLEANUP</c>,
+    ///     declares a prototype, a guard, and the definition head of the user's function with a calling
+    ///     convention returns the function once, with a <c>void</c> return type and the comment above the
+    ///     macro use, and no guard.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroModuleCleanup_ReturnedOnceWithVoidReturn()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseMacroFixture();
+
+        // Assert
+        var cleanup = Assert.Single(fixturesNs.FreeFunctions, f => f.Name == "ModuleCleanup");
+        Assert.Equal("void", cleanup.ReturnTypeName);
+        Assert.Equal("Cleans up the test module.", cleanup.Doc?.Summary);
+        Assert.DoesNotContain(fixturesNs.FreeFunctions, f => f.Name.Contains("_ONLY_ONE_", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that member function templates, a static member template, a constructor template, and a
+    ///     protected member template are returned once each with their template parameters and docs, and
+    ///     that the instantiations clang adds after them are not returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MemberFunctionTemplates_ReturnedWithTemplateParameters()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var widget = ParseFixtureHeader("MemberTemplateFixtures.h").Classes.Single(c => c.Name == "TemplateMemberWidget");
+
+        // Assert: one entry per template, with the templated signature rather than an instantiation
+        var asMethod = Assert.Single(widget.Members, m => m.Name == "as");
+        Assert.Equal("T", asMethod.ReturnTypeName);
+        Assert.Equal("typename T", Assert.Single(asMethod.TemplateParams).Declaration);
+        Assert.Equal("The target type.", Assert.Single(asMethod.Doc!.TemplateParams).Description);
+        var make = Assert.Single(widget.Members, m => m.Name == "make");
+        Assert.True(make.IsStatic);
+        Assert.Equal(["typename T", "int N = 2"], make.TemplateParams.Select(p => p.Declaration));
+        Assert.Equal("T", Assert.Single(make.Parameters).TypeName);
+        var constructor = Assert.Single(widget.Members, m => m.IsConstructor);
+        Assert.Equal("U", Assert.Single(constructor.TemplateParams).Name);
+        Assert.Equal("U", Assert.Single(constructor.Parameters).TypeName);
+        Assert.Equal(CppAccessibility.Protected, Assert.Single(widget.Members, m => m.Name == "protected_as").Accessibility);
+    }
+
+    /// <summary>
+    ///     Validates that a using-declaration naming a base member function template adds it to the derived
+    ///     class with the using-declaration's access and comment and the template's parameters.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_UsingDeclaration_MemberFunctionTemplate_AddedToDerived()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("MemberTemplateFixtures.h").Classes.Single(c => c.Name == "TemplateMemberDerived");
+
+        // Assert
+        var asMethod = Assert.Single(derived.Members, m => m.Name == "as");
+        Assert.Equal(CppAccessibility.Public, asMethod.Accessibility);
+        Assert.Equal("T", Assert.Single(asMethod.TemplateParams).Name);
+        Assert.Equal("Converts the value, exposed from the base class.", asMethod.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that unnamed records and an unnamed enum named by a namespace-scope <c>typedef</c> are
+    ///     returned as the class or enum of the typedef's name with their fields, values, and docs, that the
+    ///     typedef is not returned as an alias as well, and that a second typedef declarator naming a
+    ///     pointer stays an alias.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TypedefNamedRecords_ReturnedAsNamedClassesAndEnum()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("TypedefRecordFixtures.h");
+
+        // Assert: the records and the enum take the typedef names
+        var point = Assert.Single(fixturesNs.Classes, c => c.Name == "point_t");
+        Assert.Equal(["x", "y"], point.Fields.Select(f => f.Name));
+        Assert.Equal("The horizontal coordinate.", point.Fields[0].Doc?.Summary);
+        Assert.Equal("A point in the plane.", point.Doc?.Summary);
+        Assert.Equal(["i", "f"], fixturesNs.Classes.Single(c => c.Name == "number_t").Fields.Select(f => f.Name));
+        var mode = Assert.Single(fixturesNs.Enums, e => e.Name == "power_mode_t");
+        Assert.Equal(["power_on", "power_off"], mode.Values.Select(v => v.Name));
+        Assert.Contains(fixturesNs.Classes, c => c.Name == "multi_t");
+
+        // Assert: the naming typedefs are not aliases, the pointer typedef is
+        Assert.DoesNotContain(fixturesNs.TypeAliases, a => a.Name is "point_t" or "number_t" or "power_mode_t" or "multi_t");
+        Assert.Equal("struct multi_t *", Assert.Single(fixturesNs.TypeAliases, a => a.Name == "multi_ptr_t").UnderlyingTypeName);
+    }
+
+    /// <summary>
+    ///     Validates that an unnamed record and an unnamed enum named by a public class-scope <c>typedef</c>
+    ///     are returned as a nested class and a nested enum named after the typedef.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ClassScopeTypedefNamedRecord_ReturnedAsNestedClass()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var host = ParseFixtureHeader("TypedefRecordFixtures.h").Classes.Single(c => c.Name == "TypedefRecordHost");
+
+        // Assert
+        var cell = Assert.Single(host.NestedClasses, c => c.Name == "cell_t");
+        Assert.Equal("a", Assert.Single(cell.Fields).Name);
+        Assert.Equal("A cell of the host.", cell.Doc?.Summary);
+        Assert.Equal("cell_empty", Assert.Single(Assert.Single(host.Enums, e => e.Name == "cell_kind_t").Values).Name);
+        Assert.Empty(host.TypeAliases);
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial specializations of a member class template are returned as
+    ///     nested specializations named with their template arguments as written, next to the primary.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MemberClassTemplateSpecializations_ReturnedAsNestedSpecializations()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var host = ParseFixtureHeader("MemberSpecializationFixtures.h").Classes.Single(c => c.Name == "SpecializationHost");
+
+        // Assert
+        Assert.False(Assert.Single(host.NestedClasses, c => c.Name == "inner").IsSpecialization);
+        var explicitSpecialization = Assert.Single(host.NestedClasses, c => c.Name == "inner<int>");
+        Assert.True(explicitSpecialization.IsSpecialization);
+        Assert.Empty(explicitSpecialization.TemplateParams);
+        Assert.Equal("number", Assert.Single(explicitSpecialization.Fields).Name);
+        Assert.Equal("Describes int.", explicitSpecialization.Doc?.Summary);
+        var partial = Assert.Single(host.NestedClasses, c => c.Name == "inner<T*>");
+        Assert.True(partial.IsSpecialization);
+        Assert.Equal("T", Assert.Single(partial.TemplateParams).Name);
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial variable template specializations are returned as variables
+    ///     marked as specializations, named with their template arguments as written, with their values and
+    ///     docs, and that explicit and implicit instantiations are not returned.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_VariableTemplateSpecializations_ReturnsExplicitAndPartialOnly()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var variables = ParseFixtureHeader("MemberSpecializationFixtures.h").Variables;
+
+        // Assert
+        Assert.False(Assert.Single(variables, v => v.Name == "spec_size_v").IsSpecialization);
+        var explicitSpecialization = Assert.Single(variables, v => v.Name == "spec_size_v<int>");
+        Assert.True(explicitSpecialization.IsSpecialization);
+        Assert.Empty(explicitSpecialization.TemplateParams);
+        Assert.Equal("4", explicitSpecialization.Value);
+        Assert.Equal("The size class of int.", explicitSpecialization.Doc?.Summary);
+        var partial = Assert.Single(variables, v => v.Name == "spec_size_v<T*>");
+        Assert.Equal("T", Assert.Single(partial.TemplateParams).Name);
+        Assert.Equal("8", partial.Value);
+        Assert.Equal(3, variables.Count(v => v.Name.StartsWith("spec_size_v", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    ///     Validates that using-declarations naming a base alias, class, enum, and typedef are returned as class type
+    ///     aliases named after the target and aliasing the name as written, documented by the using-declaration's
+    ///     comment, else the target's.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TypeUsingDeclarations_ReturnedAsClassAliases()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "UsingTypeDerived");
+
+        // Assert
+        Assert.Equal(["value_type", "node", "kind", "size_type"], derived.TypeAliases.Select(a => a.Name));
+        var valueType = derived.TypeAliases[0];
+        Assert.Equal("UsingTypeBase::value_type", valueType.UnderlyingTypeName);
+        Assert.Equal("The value type, exposed from the base class.", valueType.Doc?.Summary);
+        Assert.Equal("A node of the base.", derived.TypeAliases[1].Doc?.Summary);
+        Assert.Equal("UsingTypeBase::size_type", derived.TypeAliases[3].UnderlyingTypeName);
+    }
+
+    /// <summary>
+    ///     Validates that a using-declaration naming a member function template of a base declared in another header
+    ///     adds it to the derived class with its template parameters as written in the base's header.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_UsingDeclaration_BaseTemplateInOtherHeader_ReadsParametersFromBaseHeader()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "UsingTypeDerived");
+
+        // Assert
+        var convert = Assert.Single(derived.Members, m => m.Name == "convert");
+        Assert.Equal("typename U", Assert.Single(convert.TemplateParams).Declaration);
+        Assert.Equal("Converts the derived object, exposed from the base class.", convert.Doc?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that an inheriting-constructor declaration adds the base constructors to the derived class, named
+    ///     after it, with the base constructor's access and template parameters (read as written from the base's own
+    ///     header) and the using-declaration's comment, and that the base copy and move constructors and an inherited
+    ///     constructor the class hides are not added.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_InheritingConstructors_ListedOnDerivedWithBaseAccess()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "UsingTypeDerived");
+        var constructors = derived.Members.Where(m => m.IsConstructor).ToList();
+
+        // Assert: the inherited constructors, named after the derived class
+        Assert.All(constructors, c => Assert.Equal("UsingTypeDerived", c.Name));
+        var fromValue = Assert.Single(constructors, c => c.Parameters is [{ TypeName: "int" }]);
+        Assert.Equal(CppAccessibility.Public, fromValue.Accessibility);
+        Assert.Equal("Inherits the constructors of the base class.", fromValue.Doc?.Summary);
+        var fromPointer = Assert.Single(constructors, c => c.Parameters is [{ TypeName: "T *" }]);
+        Assert.Equal("typename T", Assert.Single(fromPointer.TemplateParams).Declaration);
+        Assert.Equal(CppAccessibility.Protected, Assert.Single(constructors, c => c.Parameters is [{ TypeName: "const char *" }]).Accessibility);
+
+        // Assert: the class's own constructor hides the inherited one; copy and move are not inherited
+        var fromTwo = Assert.Single(constructors, c => c.Parameters.Count == 2);
+        Assert.Equal("Creates a derived object from two values, hiding the inherited constructor.", fromTwo.Doc?.Summary);
+        Assert.Equal(4, constructors.Count);
+    }
+
+    /// <summary>
+    ///     Validates that using-declarations naming members of a dependent base are returned as written, with the name
+    ///     they bring in, their access, and their doc comments.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "DependentDerived");
+
+        // Assert
+        Assert.Equal(
+            ["using DependentBase<T>::run;", "using typename DependentBase<T>::value_type;", "using DependentBase<T>::DependentBase;"],
+            derived.UsingDeclarations.Select(u => u.Declaration));
+        Assert.Equal(["run", "value_type", "DependentBase"], derived.UsingDeclarations.Select(u => u.Name));
+        Assert.All(derived.UsingDeclarations, u => Assert.Equal(CppAccessibility.Public, u.Accessibility));
+        Assert.Equal("Runs the base, exposed from the dependent base.", derived.UsingDeclarations[0].Doc?.Summary);
+    }
+
+    /// <summary>Validates that a pack-expansion using-declaration of dependent bases is returned with its ellipsis.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_PackExpansionUsingDeclaration_KeepsEllipsis()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var overloaded = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "Overloaded");
+
+        // Assert
+        var usingDeclaration = Assert.Single(overloaded.UsingDeclarations);
+        Assert.Equal("using Ts::operator()...;", usingDeclaration.Declaration);
+        Assert.Equal("operator()", usingDeclaration.Name);
+    }
+
+    /// <summary>
+    ///     Validates that a using-declaration of a dependent base's conversion operator whose type is qualified is named
+    ///     after the whole operator, not after the last <c>::</c> of its type.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConversionUsingDeclaration_NamedAfterOperator()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "ConvertingDerived");
+
+        // Assert
+        var usingDeclaration = Assert.Single(derived.UsingDeclarations);
+        Assert.Equal("using ConvertingBase<T>::operator UsingTypeBase::size_type;", usingDeclaration.Declaration);
+        Assert.Equal("operator UsingTypeBase::size_type", usingDeclaration.Name);
+    }
 }

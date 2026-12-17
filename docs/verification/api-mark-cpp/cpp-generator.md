@@ -78,6 +78,20 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   for class, function, alias, variable, and concept templates, in both output formats.
 - No page mentions the fixed-name guards a framework's initialize macros declare, while the user's methods get
   pages.
+- Class fields typed as function pointers, member pointers, arrays, and pointers to arrays show the field name inside
+  the declarator on their pages and in single-file output.
+- Function and method parameters typed as function pointers, member-function pointers, references to arrays, and
+  pointers to arrays show the parameter name inside the declarator on their pages and in single-file output.
+- Functions, methods, and function-pointer types declared with a calling convention are shown with their return type
+  and without the convention.
+- A function declared and then defined (also by a module-cleanup macro) is listed once and gets one page.
+- Member function templates and constructor templates are listed on the type page and get pages (and single-file
+  sections) with their template header and Template Parameters table; a base member template named by a
+  using-declaration is documented on the derived type.
+- Unnamed records and enums named by `typedef` get class and enum pages (with field pages) under the typedef name, also
+  in a class; specializations of a member class template get nested class pages after their primary; explicit and
+  partial variable template specializations get pages with their template header and value after their primary, in
+  both formats, and instantiations get none.
 
 ### Test Scenarios
 
@@ -367,10 +381,101 @@ Visual Studio 2026 (18 Enterprise). A temporary header (outside the repository) 
 `apimark cpp --includes <tmp> --output <tmp>/out --clang-arg -isystem --clang-arg "<VS>/VC/Auxiliary/VS/UnitTest/include"`
 (clang 22.1.8). Result: `YOU_CAN_ONLY_DESIGNATE` appears in no output file, and `module_setup`,
 `module_cleanup`, `class_setup`, `class_cleanup`, `method_setup`, `method_cleanup`, and `sets_value` are all
-documented with the comments above their macro uses. To repeat it, locate Visual Studio with
+documented with the comments above their macro uses. A second check with a header holding
+`TEST_MODULE_INITIALIZE(module_setup)`, `TEST_MODULE_CLEANUP(module_cleanup)`, and a `TEST_CLASS` (after the
+calling-convention and redeclaration fixes) gave one Functions row and one page for each of `module_setup` and
+`module_cleanup`, each with the signature `void module_setup()` or `void module_cleanup()` and its comment, and no
+`__attribute__` or `YOU_CAN_ONLY_DESIGNATE` in any output file. To repeat it, locate Visual Studio with
 `vswhere -latest -property installationPath` and search the output with `Select-String YOU_CAN_ONLY_DESIGNATE`.
 
 **Details list reaches the generated page**: Verifies that a header with the issue example
 (`@details Supported formats:` followed by `- plain text` and `- JSON`) produces the paragraph
 `Supported formats:\n\n- plain text\n- JSON` in both gradual-disclosure and single-file output, so the emitters
 do not join the items again. Tested by `CppGenerator_Generate_DetailsWithList_EmitsMarkdownList`.
+
+**Field declarators read as written**: Verifies that the `DeclaratorHolder` field pages end with
+`void (*callback)(int);`, `int values[4];`, `DeclaratorTarget::*method)(int);`, `DeclaratorTarget::*member;`,
+`int (*table)[3];`, `const char *names[2];`, and `void (*handlers[4])(int);`, that the `constexpr` fields show
+`void (*const noop)(int)` and `const int sizes[2]`, that the fields whose `DeclaratorBox` template arguments hold a
+function or array pointer end with `DeclaratorBox<void (*)(int)> callbacks;`,
+`DeclaratorBox<int, int (*)(char *)> cleanup;`, and `DeclaratorBox<int (*)[3]> rows;` (and the variable with
+`DeclaratorBox<void (*)(int)> g_declarator_callbacks;`), and that single-file output shows the same declarations. The
+member-pointer assertions compare only the tail, because older clang versions qualify the class
+(`fixtures::DeclaratorTarget`). Regression test for fields rendered as `Type name;`. Tested by
+`CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator` and
+`CppGenerator_SingleFile_FieldDeclarators_NameInsideDeclarator`.
+
+**Parameter declarators read as written**: Verifies that the page of `on_declarator_change` shows
+`void on_declarator_change(void (*cb)(int), int (*rows)[3], int *legacy,` followed by the
+`DeclaratorBox<void (*)(int)> callbacks` parameter (the array parameter `int legacy[2]` as the pointer clang adjusts
+it to, and the function pointer inside template arguments left in the type), that its Parameters table shows the type
+`void (*)(int)` for `cb`, that the page of `DeclaratorTarget::apply` shows `void apply(int (&values)[3], void (` and
+ends with `DeclaratorTarget::*handler)(int))`, and that single-file output shows the same signatures. Class names are
+compared around their qualifier, because older clang versions qualify them. Regression test for parameters rendered as
+`Type name` (issue #137). Tested by `CppGenerator_Generate_ParameterDeclarators_NameInsideDeclarator` and
+`CppGenerator_SingleFile_ParameterDeclarators_NameInsideDeclarator`.
+
+**Calling conventions left out**: Verifies that the pages of `cc_start`, `cc_name`, `cc_pointer`, `cc_callback_t`,
+`cc_handler`, `CallingConventionWidget::Get`, and `CallingConventionWidget::on_change` end with `int cc_start()`,
+`const char * cc_name(int id)`, `int * cc_pointer()`, `using cc_callback_t = void (*)(int)`,
+`extern void (*cc_handler)(int);`, `int Get()`, and `void (*on_change)(int);`, that no signature or table cell of
+those pages contains `__attribute__`, and that single-file output shows `long fixtures::cc_fast(int a, int b)`.
+Regression test for return types rendered as `int () __attribute__`. Tested by
+`CppGenerator_Generate_CallingConventionFunctions_ShowSignatureWithoutConvention` and
+`CppGenerator_SingleFile_CallingConventionFunction_ShowsReturnType`.
+
+**Function declared twice documented once**: Verifies that `ModuleCleanup`, which the macro fixture's module-cleanup
+macro declares twice, has one row in the `fixtures` namespace tables and one page whose signature ends with
+`void ModuleCleanup()` and which has no per-overload H2 section, and that single-file output has one
+`redeclared_sum(int, int)` heading. Regression test for `TEST_MODULE_*` functions listed twice. Tested by
+`CppGenerator_Generate_MacroModuleCleanup_DocumentedOnce` and `CppGenerator_SingleFile_RedeclaredFunction_AppearsOnce`.
+
+**Extern variable shown as defined**: Verifies that `redeclared_counter`, declared `extern int redeclared_counter;` and
+then defined `inline int redeclared_counter = 3;`, shows a signature ending with `inline int redeclared_counter;` on
+its page and in single-file output. Regression test for the merged entry claiming the variable is defined elsewhere.
+Tested by `CppGenerator_Generate_ExternThenInlineVariable_ShowsDefinition`.
+
+**Member function templates documented**: Verifies that the `TemplateMemberWidget` page lists
+`[as()](TemplateMemberWidget/as.md)`, that the `as` page ends with `template <typename T>` and `T as()` and lists `T`
+with `The target type.`, that the constructor page ends with `template <typename U>` and
+`TemplateMemberWidget(U value)`, that `fixtures/TemplateMemberDerived/as` is written, and that the protected
+`protected_as` has no page at the Public tier; and that single-file output shows `template <typename T, int N = 2>`
+before `static T make(T seed)` with a `Template Parameter` table listing `T` with its `@tparam` text and `N` with the
+placeholder. Regression test for member function templates being skipped. Tested by
+`CppGenerator_Generate_MemberFunctionTemplates_DocumentedOnTypePage` and
+`CppGenerator_SingleFile_MemberFunctionTemplate_ShowsTemplateParameters`.
+
+**Typedef-named records documented**: Verifies that the `point_t` page has a Fields section and the `point_t/x` page
+ends with `int x;`, that `number_t/f` and `TypedefRecordHost/cell_t/a` are written, that the `power_mode_t` page lists
+`power_on`, and that the `multi_ptr_t` alias page ends with `using multi_ptr_t = struct multi_t *`. Regression test for
+the fields of `typedef struct { ... } name;` being skipped. Tested by
+`CppGenerator_Generate_TypedefNamedRecords_DocumentedAsClasses`.
+
+**Member class template specializations documented**: Verifies that `SpecializationHost/inner{int}` shows `template <>`
+and has the field page `number`, that `SpecializationHost/inner{T_}` shows `template <typename T>`, and that the
+`SpecializationHost` Nested Classes table lists `inner`, `inner<T*>`, then `inner<int>`. Tested by
+`CppGenerator_Generate_MemberClassTemplateSpecializations_DocumentedAsNestedClasses`.
+
+**Variable template specializations documented**: Verifies that the `spec_size_v{int}` page ends with `template <>` and
+`constexpr int spec_size_v<int> = 4;`, that `spec_size_v{T_}` ends with `template <typename T>` and
+`constexpr int spec_size_v<T*> = 8;`, that `spec_size_v{long}` and `spec_size_v{char}` are not written, that the
+namespace Variables table lists `spec_size_v`, `spec_size_v<T*>`, then `spec_size_v<int>`, and that single-file output
+shows the `spec_size_v<int>` declaration. Tested by
+`CppGenerator_Generate_VariableTemplateSpecializations_DocumentedAfterPrimary` and
+`CppGenerator_SingleFile_VariableTemplateSpecialization_AppearsInOutput`.
+
+**Type using-declarations documented as aliases**: Verifies that the `UsingTypeDerived` page has a Type Aliases table
+with four rows, one being `value_type` with its summary, and that the `UsingTypeDerived/value_type` page ends with
+`using value_type = UsingTypeBase::value_type`. Regression test for `using Base::type;` being dropped. Tested by
+`CppGenerator_Generate_TypeUsingDeclarations_ListedAsTypeAliases`.
+
+**Inherited constructors documented**: Verifies that the Constructors table of the `UsingTypeDerived` page lists
+`UsingTypeDerived(int` and `UsingTypeDerived(T` entries and no entry named `UsingTypeBase`. Regression test for
+inheriting constructors being dropped. Tested by `CppGenerator_Generate_InheritedConstructors_ListedOnDerivedTypePage`.
+
+**Dependent using-declarations shown as written**: Verifies that the `DependentDerived` page has a Using Declarations
+table listing `using DependentBase<T>::run;`, `using typename DependentBase<T>::value_type;`, and
+`using DependentBase<T>::DependentBase;`, and that the single-file `DependentDerived` section has a Using
+Declarations table listing `using DependentBase<T>::run;`. Tested by
+`CppGenerator_Generate_DependentUsingDeclarations_ShownAsWritten` and
+`CppGenerator_SingleFile_DependentUsingDeclarations_ShownAsWritten`.

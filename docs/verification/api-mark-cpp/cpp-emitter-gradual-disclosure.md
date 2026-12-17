@@ -30,6 +30,11 @@ Tests run with the standard xUnit.net test runner.
 - The api index page heading contains the configured library name.
 - A field signature line appends `= <value>` when `CppField.Value` is populated, and omits
   it otherwise.
+- A field signature line puts the field name inside a function-pointer declarator and before array bounds.
+- A function or method signature puts each parameter name inside its function-pointer, array-reference, or
+  member-function-pointer declarator, while the Parameters table shows the type alone.
+- A member function template's page shows its template header before the signature and a Template Parameters table.
+- A type page's Nested Classes table lists each specialization of a member class template right after its primary.
 - **Test Scenarios additions (see below)**: legal-name emission is verified without clang.
 
 ### Test Scenarios
@@ -135,6 +140,23 @@ constant). Tested by
 contains no `=` when `CppField.Value` is `null`. Tested by
 `CppEmitterGradualDisclosure_Emit_FieldWithoutValue_SignatureContainsNoEquals`.
 
+**Function-pointer field declarator**: Verifies, with a synthetic model, that the page of a field typed
+`void (*)(int)` shows `void (*callback)(int);`. Regression test for fields rendered as `Type name;`. Tested by
+`CppEmitterGradualDisclosure_Emit_FunctionPointerField_NameInsideDeclarator`.
+
+**Array field declarator**: Verifies, with a synthetic model, that the page of a field typed `int[4]` shows
+`int values[4];`. Tested by `CppEmitterGradualDisclosure_Emit_ArrayField_NameBeforeBounds`.
+
+**Function-pointer parameter declarator**: Verifies, with a synthetic model, that the page of a free function taking
+a `void (*)(int)` parameter shows `void on_change(void (*cb)(int))` and that its Parameters table shows the type
+`void (*)(int)`. Regression test for parameters rendered as `Type name` (issue #137). Tested by
+`CppEmitterGradualDisclosure_Emit_FunctionPointerParameter_NameInsideDeclarator`.
+
+**Array-reference and member-pointer parameter declarators**: Verifies, with a synthetic model, that the page of a
+method taking `int (&)[4]` and `void (testlib::Holder::*)(int)` parameters shows
+`void fill(int (&values)[4], void (testlib::Holder::*handler)(int))`. Tested by
+`CppEmitterGradualDisclosure_Emit_ArrayReferenceAndMemberPointerParameters_NameInsideDeclarator`.
+
 **Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
 H1 heading of the `api.md` index page. Tested by
 `CppEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle`.
@@ -154,3 +176,18 @@ and `CppEmitterGradualDisclosure_Emit_Variable_NamespacePageListsVariable`.
 `traits`, `traits2`, `traits<int>`, and `traits<T *>`, that the namespace Types table lists `traits`,
 `traits<T *>`, `traits<int>`, then `traits2`. Tested by
 `CppEmitterGradualDisclosure_Emit_Specializations_FollowTheirPrimaryInTypesTable`.
+
+**Member function template page**: Verifies, with a synthetic model, that the page of the member template `as` has the
+signature `// testlib::Holder::as`, `template <typename T>`, `T as()` and a `Template Parameters` heading whose table
+lists `T` with `The target type.`. Tested by
+`CppEmitterGradualDisclosure_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters`.
+
+**Nested specializations follow their primary**: Verifies, with a synthetic model declaring the nested classes
+`inner<int>` (a specialization), `inner2`, and `inner`, that the `Host` page's Nested Classes table lists `inner`,
+`inner<int>`, then `inner2`. Tested by `CppEmitterGradualDisclosure_Emit_NestedSpecializations_FollowTheirPrimary`.
+
+**Using Declarations table**: Verifies, with a synthetic class whose only members are a documented public, an
+undocumented public, and a private using-declaration, that the type page has a `Using Declarations` heading followed by
+a `Declaration`/`Description` table listing `using Base<T>::run;` with its summary and `using Base<T>::step;` with
+the no-description placeholder, and not the private one. Tested by
+`CppEmitterGradualDisclosure_Emit_UsingDeclarations_ListedInTable`.

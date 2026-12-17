@@ -158,6 +158,23 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> writes the name after a type whose
+    ///     template arguments hold a function pointer, and drops the implied <c>const</c> of such a
+    ///     <c>constexpr</c> variable from the front of the type.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_DeclaratorsInsideTemplateArguments_NameAfterType()
+    {
+        // Arrange
+        var callbacks = new CppVariable("g_callbacks", "box<void (*)(int)>", [], false, false, "extern", null, false, null, null);
+        var empty = new CppVariable("empty", "const box<void (*)(int)>", [], true, true, null, "{}", false, null, null);
+
+        // Act / Assert
+        Assert.Equal("extern box<void (*)(int)> g_callbacks;", CppEmitter.BuildVariableDeclaration(callbacks));
+        Assert.Equal("inline constexpr box<void (*)(int)> empty = {};", CppEmitter.BuildVariableDeclaration(empty));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> drops the top-level
     ///     <c>const</c> that clang writes inside the declarator group of a <c>constexpr</c> function,
     ///     member-function, or array pointer, so the declaration reads as written, while a
@@ -181,8 +198,8 @@ public class CppEmitterTests
 
     /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildDeclarator"/> handles a const function pointer, a
-    ///     function pointer returning a function pointer, a pointer array, and array bounds inside template
-    ///     arguments.
+    ///     function pointer returning a function pointer, a pointer array, arrays of function pointers, and array
+    ///     bounds inside template arguments.
     /// </summary>
     [Fact]
     public void CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition()
@@ -191,8 +208,152 @@ public class CppEmitterTests
         Assert.Equal("int (*const fp)(int)", CppEmitter.BuildDeclarator("int (*const)(int)", "fp"));
         Assert.Equal("void (*(*fp)(int))(double)", CppEmitter.BuildDeclarator("void (*(*)(int))(double)", "fp"));
         Assert.Equal("const char *names[3]", CppEmitter.BuildDeclarator("const char *[3]", "names"));
+        Assert.Equal("void (*handlers[4])(int)", CppEmitter.BuildDeclarator("void (*[4])(int)", "handlers"));
+        Assert.Equal("void (*const grid[2][3])(int)", CppEmitter.BuildDeclarator("void (*const[2][3])(int)", "grid"));
         Assert.Equal("std::unique_ptr<int[]> buffer", CppEmitter.BuildDeclarator("std::unique_ptr<int[]>", "buffer"));
         Assert.Equal("int count", CppEmitter.BuildDeclarator("int", "count"));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildDeclarator"/> leaves a function-pointer or array-pointer
+    ///     type inside template arguments alone and puts the name after the whole type, or into the
+    ///     declarator group that follows the template arguments.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildDeclarator_DeclaratorsInsideTemplateArguments_NameAfterType()
+    {
+        // Act / Assert
+        Assert.Equal("std::vector<void (*)(int)> callbacks", CppEmitter.BuildDeclarator("std::vector<void (*)(int)>", "callbacks"));
+        Assert.Equal("std::unique_ptr<FILE, int (*)(FILE *)> file", CppEmitter.BuildDeclarator("std::unique_ptr<FILE, int (*)(FILE *)>", "file"));
+        Assert.Equal("std::map<int, void (*)()> handlers", CppEmitter.BuildDeclarator("std::map<int, void (*)()>", "handlers"));
+        Assert.Equal("box<int (*)[4]> rows", CppEmitter.BuildDeclarator("box<int (*)[4]>", "rows"));
+        Assert.Equal("box<box<void (&)(int)>> nested", CppEmitter.BuildDeclarator("box<box<void (&)(int)>>", "nested"));
+        Assert.Equal("box<void (*)(int)> (*make)(int)", CppEmitter.BuildDeclarator("box<void (*)(int)> (*)(int)", "make"));
+        Assert.Equal("void (*accept)(box<void (*)(int)>)", CppEmitter.BuildDeclarator("void (*)(box<void (*)(int)>)", "accept"));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildFieldDeclaration"/> puts the field name inside the
+    ///     declarator of a function-pointer, array, member-pointer, and pointer-to-array type, keeps the
+    ///     <c>const</c> of a constexpr pointer field, appends a literal value, and writes the name after a
+    ///     type whose template arguments hold a function pointer or an array pointer.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator()
+    {
+        // Arrange: fields typed as clang reports them
+        static CppField Field(string name, string type, string? value = null) =>
+            new(name, type, CppAccessibility.Public, false, false, null, null, value);
+
+        // Act / Assert
+        Assert.Equal("void (*callback)(int);", CppEmitter.BuildFieldDeclaration(Field("callback", "void (*)(int)")));
+        Assert.Equal("int values[4];", CppEmitter.BuildFieldDeclaration(Field("values", "int[4]")));
+        Assert.Equal("void (Target::*method)(int);", CppEmitter.BuildFieldDeclaration(Field("method", "void (Target::*)(int)")));
+        Assert.Equal("int Target::*member;", CppEmitter.BuildFieldDeclaration(Field("member", "int Target::*")));
+        Assert.Equal("int (*table)[3];", CppEmitter.BuildFieldDeclaration(Field("table", "int (*)[3]")));
+        Assert.Equal("void (*const noop)(int) = nullptr;", CppEmitter.BuildFieldDeclaration(Field("noop", "void (*const)(int)", "nullptr")));
+        Assert.Equal("const int MaxCount = 42;", CppEmitter.BuildFieldDeclaration(Field("MaxCount", "const int", "42")));
+        Assert.Equal("box<void (*)(int)> callbacks;", CppEmitter.BuildFieldDeclaration(Field("callbacks", "box<void (*)(int)>")));
+        Assert.Equal("box<int, int (*)(char *)> cleanup;", CppEmitter.BuildFieldDeclaration(Field("cleanup", "box<int, int (*)(char *)>")));
+        Assert.Equal("box<int (*)[3]> rows;", CppEmitter.BuildFieldDeclaration(Field("rows", "box<int (*)[3]>")));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> puts each parameter name inside the
+    ///     declarator of a function-pointer, member-function-pointer, reference-to-array, and pointer-to-array
+    ///     type, after a pointer type without a space, after a type whose template arguments hold a function
+    ///     pointer, and before a default value, and writes an unnamed parameter as its type alone.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_DeclaratorParameters_NameInsideDeclarator()
+    {
+        // Arrange: parameters typed as clang reports them
+        var fn = new CppFunction(
+            "on_change",
+            "void",
+            [
+                new CppParameter("cb", "void (*)(int)"),
+                new CppParameter("handler", "void (Widget::*)(int)"),
+                new CppParameter("values", "int (&)[4]"),
+                new CppParameter("rows", "int (*)[3]"),
+                new CppParameter("name", "const char *"),
+                new CppParameter("callbacks", "box<void (*)(int)>"),
+                new CppParameter(string.Empty, "void (*)(double)"),
+                new CppParameter(string.Empty, "int"),
+                new CppParameter("fallback", "void (*)(int)", "nullptr"),
+            ],
+            CppAccessibility.Public,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            null,
+            null);
+
+        // Act
+        var signature = CppEmitter.BuildMethodSignature(fn);
+
+        // Assert
+        Assert.Equal(
+            "void on_change(void (*cb)(int), void (Widget::*handler)(int), int (&values)[4], int (*rows)[3], " +
+            "const char *name, box<void (*)(int)> callbacks, void (*)(double), int, void (*fallback)(int) = nullptr)",
+            signature);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildFunctionDeclaration"/> writes a member function template's
+    ///     header on its own line before the signature, and the signature alone for a non-template member.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildFunctionDeclaration_MemberTemplate_WritesHeaderLine()
+    {
+        // Arrange
+        var plain = new CppFunction("get", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, null);
+        var template = new CppFunction("as", "T", [], CppAccessibility.Public, false, false, false, false, false, false, null, null)
+        {
+            TemplateParams = [new CppTemplateParam("T") { Declaration = "typename T" }],
+        };
+
+        // Act / Assert
+        Assert.Equal("int get()", CppEmitter.BuildFunctionDeclaration(plain));
+        Assert.Equal("template <typename T>\nT as()", CppEmitter.BuildFunctionDeclaration(template));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> writes <c>template &lt;&gt;</c> before an
+    ///     explicit variable template specialization and the own parameters before a partial one.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_Specialization_WritesEmptyTemplateHeader()
+    {
+        // Arrange
+        var explicitSpecialization = new CppVariable("size_v<int>", "const int", [], true, false, null, "4", false, null, null) { IsSpecialization = true };
+        var partial = new CppVariable("size_v<T*>", "const int", [new CppTemplateParam("T")], true, false, null, "8", false, null, null) { IsSpecialization = true };
+
+        // Act / Assert
+        Assert.Equal("template <>\nconstexpr int size_v<int> = 4;", CppEmitter.BuildVariableDeclaration(explicitSpecialization));
+        Assert.Equal("template <typename T>\nconstexpr int size_v<T*> = 8;", CppEmitter.BuildVariableDeclaration(partial));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.OrderVariables"/> places each variable template specialization
+    ///     right after its primary template, ahead of a variable whose raw name sorts between them.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_OrderVariables_Specializations_FollowTheirPrimary()
+    {
+        // Arrange
+        static CppVariable Variable(string name, bool isSpecialization = false) =>
+            new(name, "int", [], false, false, null, null, false, null, null) { IsSpecialization = isSpecialization };
+        CppVariable[] variables = [Variable("size_v<int>", true), Variable("size_v2"), Variable("size_v<T*>", true), Variable("size_v"), Variable("alpha")];
+
+        // Act
+        var ordered = CppEmitter.OrderVariables(variables).Select(v => v.Name);
+
+        // Assert
+        Assert.Equal(["alpha", "size_v", "size_v<T*>", "size_v<int>", "size_v2"], ordered);
     }
 
     /// <summary>

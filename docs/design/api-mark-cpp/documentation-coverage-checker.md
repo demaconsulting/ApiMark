@@ -6,8 +6,8 @@
 ### Purpose
 
 `DocumentationCoverageChecker` scans the namespace declarations parsed by
-`CppGenerator` for classes, functions, fields, enums, type aliases, concepts, and namespace-scope variables that
-lack a Doxygen `@brief`/summary, at a caller-supplied visibility tier that is
+`CppGenerator` for classes, functions, fields, enums, type aliases, concepts, namespace-scope variables, and dependent
+using-declarations that lack a Doxygen `@brief`/summary, at a caller-supplied visibility tier that is
 independent of the tier used for Markdown emission. It powers the opt-in
 `--enforce-docs` CLI flag and `ApiMarkEnforceDocs` MSBuild property for the
 `cpp` language, mirroring `ApiMark.DotNet.DocumentationCoverageChecker` as
@@ -15,16 +15,21 @@ closely as the C++ AST model allows.
 
 ### Data Model
 
-Reuses the shared `ApiMark.Core.DocumentationCoverageResult` and
-`ApiMark.Core.UndocumentedApiItem` types (see the IDocumentationCoverageCapable
-design document under the ApiMarkCore subsystem).
-`Kind` values produced by this checker: `Class`, `Function`, `Field`, `Enum`,
-`EnumValue`, `TypeAlias`, `Concept`, `Variable` (display name `ns::name`).
+Reuses the shared `ApiMark.Core.DocumentationCoverageResult` and `ApiMark.Core.UndocumentedApiItem` types (see the
+IDocumentationCoverageCapable design document under the ApiMarkCore subsystem). `Kind` values produced by this checker:
+`Class`, `Function`, `Field`, `Enum`, `EnumValue`, `TypeAlias`, `Concept`, `Variable`, `UsingDeclaration` (display name
+`ns::name`; a `UsingDeclaration` is `ns::Class::name`).
 
-**"Documented" bar (v1)**: A declaration is considered documented when its
-`CppDocComment.Summary` is a non-null, non-whitespace string. Checking for
-complete `@param`/`@return` coverage is out of scope and noted as a possible
-future enhancement, exactly as for .NET.
+**"Documented" bar (v1)**: A declaration is considered documented when its `CppDocComment.Summary` is a non-null,
+non-whitespace string. **Design decision**: template parameters are held to the same bar as function parameters, as
+issue #133 requires (a missing `@tparam` is reported where a missing `@param` would be). Neither the C++ nor the .NET
+checker reports a missing `@param` (or `<param>`), so a missing `@tparam` is not reported either, and the Template
+Parameters table shows the no-description placeholder for it. Checking `@param`/`@tparam`/`@return` completeness is a
+possible future enhancement that would cover function and template parameters together. Member
+function templates and constructor templates are `CppClass.Members` like any other member, so they are checked and
+reported as `Function` items. Using-declarations of base types and inherited constructors become `CppClass.TypeAliases`
+and constructors, so they are checked as `TypeAlias` and `Function` items and are documented when the using-declaration
+or the base declaration has a comment.
 
 **Known limitation — no exclude-pattern support**: `CppGeneratorOptions` has
 no namespace/type exclude-pattern option analogous to
@@ -43,9 +48,8 @@ nested class's own members.
 
 ### Key Methods
 
-**Check** (internal static): Scans `namespaceDecls` for classes, functions,
-fields, enums, enum values, type aliases, concepts, and variables at or above `visibility` that
-lack a non-empty Doxygen summary.
+**Check** (internal static): Scans `namespaceDecls` for classes, functions, fields, enums, enum values, type aliases,
+concepts, variables, and dependent using-declarations at or above `visibility` that lack a non-empty Doxygen summary.
 
 - *Parameters*: `SortedDictionary<string, CppEmitter.NamespaceDeclarations> namespaceDecls`
   — the namespace declarations collected by `CppGenerator.Parse`;
@@ -67,8 +71,8 @@ lack a non-empty Doxygen summary.
   recursion depth, which does not re-apply the filter to nested classes).
 
 **CheckClass** (private): Checks a single class for a missing summary, then
-delegates to `CheckClassMembers` and `CheckClassFields` (visible members and fields,
-tier-filtered via `IsVisibleMember`), then checks its type aliases and —
+delegates to `CheckClassMembers`, `CheckClassFields`, and `CheckClassUsingDeclarations` (visible members, fields,
+and dependent using-declarations, tier-filtered via `IsVisibleMember`), then checks its type aliases and —
 unconditionally, since already pre-filtered to public — its nested enums (with their values,
 as `Class::Enum`) and nested classes.
 

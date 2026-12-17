@@ -28,6 +28,14 @@ Tests run with the standard xUnit.net test runner.
   member-pointer, or array declarator; `BuildTemplateHeader` writes `template <...>`,
   `template <>` for an explicit specialization, and nothing for a declaration that is not a template;
   `BuildTypeAliasDeclaration` writes `using Name = Type` with an alias template's header on the line before.
+- `BuildFieldDeclaration` puts a field's name inside its function-pointer, member-pointer, array, or pointer-to-array
+  declarator, keeps the `const` clang reports for a `constexpr` pointer field, and appends a literal value.
+- `BuildMethodSignature` puts each parameter name inside its function-pointer, member-function-pointer,
+  array-reference, or array-pointer declarator, after a type whose template arguments hold a function pointer, and
+  before a default value, and writes an unnamed parameter as its type alone.
+- `BuildFunctionDeclaration` writes a member function template's header on its own line before the signature.
+- `BuildVariableDeclaration` writes `template <>` before an explicit variable template specialization and the own
+  parameters before a partial one; `OrderVariables` places each variable template specialization after its primary.
 - Template headers show each parameter's declaration as written (`typename Name` without one), the display suffix
   marks packs with `...`, and the Template Parameters section lists named parameters with their `@tparam` text.
 - `WriteCombinedMemberPage` emits one shared page for all overloads of a member name.
@@ -140,10 +148,34 @@ the declarator group. Tested by `CppEmitter_BuildVariableDeclaration_ConstexprPo
 **Name inserted into the declarator**: Verifies `extern void (*callback)(int);`,
 `inline void (Widget::*handler)(int) const;`, `extern int (&arr)[4];`, and `extern int arr[4];` from
 function-pointer, member-pointer, array-reference, and array types, and that `BuildDeclarator` writes
-`int (*const fp)(int)`, `void (*(*fp)(int))(double)`, `const char *names[3]`, and
-`std::unique_ptr<int[]> buffer`. Tested by
+`int (*const fp)(int)`, `void (*(*fp)(int))(double)`, `const char *names[3]`, `void (*handlers[4])(int)`,
+`void (*const grid[2][3])(int)`, and `std::unique_ptr<int[]> buffer`. Tested by
 `CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator` and
 `CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition`.
+
+**Field declarations with declarators**: Verifies that `BuildFieldDeclaration` writes `void (*callback)(int);`,
+`int values[4];`, `void (Target::*method)(int);`, `int Target::*member;`, `int (*table)[3];`,
+`void (*const noop)(int) = nullptr;`, and `const int MaxCount = 42;` from hand-built fields. Regression test for
+fields rendered as `Type name;`. Tested by `CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator`.
+
+**Parameter declarators in signatures**: Verifies that `BuildMethodSignature` writes
+`void on_change(void (*cb)(int), void (Widget::*handler)(int), int (&values)[4], int (*rows)[3], const char *name, box<void (*)(int)> callbacks, void (*)(double), int, void (*fallback)(int) = nullptr)`
+from hand-built parameters, so names sit inside their declarators, a function pointer inside template arguments stays in
+the type, unnamed parameters show their type alone, and a default value follows the declarator. Regression test for
+parameters rendered as `Type name` (issue #137). Tested by
+`CppEmitter_BuildMethodSignature_DeclaratorParameters_NameInsideDeclarator`.
+
+**Declarators inside template arguments left in the type**: Verifies that `BuildDeclarator` writes
+`std::vector<void (*)(int)> callbacks`, `std::unique_ptr<FILE, int (*)(FILE *)> file`,
+`std::map<int, void (*)()> handlers`, `box<int (*)[4]> rows`, and `box<box<void (&)(int)>> nested`, that a
+declarator group after the template arguments still takes the name (`box<void (*)(int)> (*make)(int)`,
+`void (*accept)(box<void (*)(int)>)`), that `BuildFieldDeclaration` writes `box<void (*)(int)> callbacks;`,
+`box<int, int (*)(char *)> cleanup;`, and `box<int (*)[3]> rows;`, and that `BuildVariableDeclaration` writes
+`extern box<void (*)(int)> g_callbacks;` and drops the implied `const` of a `constexpr` such variable from the front
+of the type. Regression test for the name being placed inside a function pointer of a template argument. Tested by
+`CppEmitter_BuildDeclarator_DeclaratorsInsideTemplateArguments_NameAfterType`,
+`CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator`, and
+`CppEmitter_BuildVariableDeclaration_DeclaratorsInsideTemplateArguments_NameAfterType`.
 
 **Specializations ordered after their primary**: Verifies that `OrderClasses` orders `alpha`, `traits`,
 `traits<T *>`, `traits<int>`, `traits2`. Tested by `CppEmitter_OrderClasses_Specializations_FollowTheirPrimary`.
@@ -170,3 +202,14 @@ for a partial one, and no parameter suffix. Tested by
 `T` (its `@tparam` text) and `N` (the placeholder) but nothing when no parameter is named. Tested by
 `CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten` and
 `CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable`.
+
+**Member template declaration**: Verifies that `BuildFunctionDeclaration` writes `template <typename T>` and `T as()`
+on two lines for a member function template and `int get()` alone for a plain member. Tested by
+`CppEmitter_BuildFunctionDeclaration_MemberTemplate_WritesHeaderLine`.
+
+**Variable template specialization declarations**: Verifies `template <>` followed by `constexpr int size_v<int> = 4;`
+and `template <typename T>` followed by `constexpr int size_v<T*> = 8;`. Tested by
+`CppEmitter_BuildVariableDeclaration_Specialization_WritesEmptyTemplateHeader`.
+
+**Variable specializations ordered after their primary**: Verifies that `OrderVariables` orders `alpha`, `size_v`,
+`size_v<T*>`, `size_v<int>`, `size_v2`. Tested by `CppEmitter_OrderVariables_Specializations_FollowTheirPrimary`.

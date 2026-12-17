@@ -22,11 +22,12 @@ through the ApiMarkCore interfaces. The system contains the following units:
   computed expressions so compound initializers are never folded.
 - **CppEmitter** — format dispatcher and shared-helper hub.
 - **CppEmitterGradualDisclosure** — writes namespace, type, member, operator,
-  enum, alias, nested-type, and class-scoped alias pages. Appends `= <value>`
-  to a field's signature line when `CppField.Value` is populated.
+  enum, alias, nested-type, and class-scoped alias pages. Shows each field's
+  declaration with the name inside its declarator and appends `= <value>`
+  when `CppField.Value` is populated.
 - **CppEmitterSingleFile** — writes all documentation into one `api.md` file,
-  appending `= <value>` to a field's signature line when `CppField.Value` is
-  populated, mirroring the gradual-disclosure rendering.
+  showing field declarations the same way, mirroring the gradual-disclosure
+  rendering.
 - **CppTypeLinkResolver** — resolves intra-library type links and tracks external
   types.
 - **DocumentationCoverageChecker** — scans parsed namespace declarations for

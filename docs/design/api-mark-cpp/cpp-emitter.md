@@ -93,6 +93,8 @@ supplies non-null values).
   `ApiVisibility` and deprecated filtering.
 - **GetVisibleFields** — returns visible fields after applying `ApiVisibility` and
   deprecated filtering.
+- **GetVisibleUsingDeclarations** — returns the dependent using-declarations of a class whose access passes
+  `ApiVisibility` (they carry no deprecated flag).
 - **IsVisibleMember** — evaluates a single `CppAccessibility` against
   `CppGeneratorOptions.Visibility`.
 
@@ -110,7 +112,19 @@ supplies non-null values).
 #### Signature builders
 
 - **BuildMethodSignature** — builds method, constructor, and variadic signatures,
-  including default values and `= delete` when `CppFunction.IsDeleted` is true.
+  including default values and `= delete` when `CppFunction.IsDeleted` is true. Each parameter is written by
+  `BuildParameterDeclarator`.
+- **BuildParameterDeclarator** — renders a parameter as `BuildDeclarator` of the simplified type and the name, so a
+  parameter reads the same as a field (`void (*cb)(int)`, `int (&values)[4]`, `void (Widget::*handler)(int)`,
+  `const char *name`), and a function pointer inside template arguments stays in the type
+  (`box<void (*)(int)> callbacks`); an unnamed parameter is its type alone. clang reports an array parameter
+  with the pointer type it is adjusted to, so `int values[4]` reads `int *values`. Shared by `BuildMethodSignature`
+  and the single-file free-function signature; headings and the Type column of Parameters tables show the type
+  alone, which is valid as written.
+- **BuildFunctionDeclaration** — the template header of a function template (`BuildTemplateHeader`) on its own
+  line, then `BuildMethodSignature`; just the signature for a function that is not a template. Shared by the
+  free-function pages and the class member pages and sections of both formats, so member function templates and
+  constructor templates show their header the same way free function templates do.
 - **BuildClassDeclaration** — renders `class Name`, optional `final`, and direct
   inheritance (`: public Base1, public Base2`).
 - **BuildTemplateParamDisplay** — renders `<T, U, Ts...>` (named parameters, `...` after a pack) for
@@ -142,12 +156,25 @@ supplies non-null values).
   top-level `const`: the leading `const` of `const int &` qualifies the referred-to object, and
   a group ending in a reference, as in `void (*const &)(int)`, keeps its `const`. The type and
   name are combined by `BuildDeclarator`.
+- **BuildFieldDeclaration** — renders a class field as `{declarator} = {Value};` or `{declarator};`,
+  where the declarator is `BuildDeclarator` of the simplified type and the name
+  (`void (*callback)(int);`, `int values[4];`, `int Target::*member;`). A field signature shows
+  no `static` or `constexpr`, so the type keeps clang's spelling, including the top-level `const`
+  that `constexpr` implies (`void (*const noop)(int)`, `const int MaxCount = 42;`). Shared by the
+  gradual-disclosure field and combined member pages and the single-file member sections (including
+  compact members).
 - **BuildDeclarator** — inserts a name into the abstract declarator clang prints as a type: into
   the first parenthesized pointer, reference, or member-pointer group (`void (*callback)(int)`,
-  `int (&arr)[4]`, `void (*(*fp)(int))(double)`), otherwise before top-level array bounds
-  (`int arr[4]`), otherwise after the type.
-- **OrderClasses** — orders classes by name (ordinal), with each class template specialization
-  right after its primary template (the name up to the first `<`), so `traits<int>` precedes `traits2`.
+  `int (&arr)[4]`, `void (*(*fp)(int))(double)`), before any array bounds in that group (`void (*handlers[4])(int)`),
+  otherwise before top-level array bounds
+  (`int arr[4]`), otherwise after the type. A group or bounds inside template arguments belong to the argument type
+  and are skipped, so `std::vector<void (*)(int)>` declares `std::vector<void (*)(int)> callbacks`.
+- **OrderClasses / OrderVariables** — order classes, or namespace-scope variables, by name (ordinal), with each class or
+  variable template specialization right after its primary template (the name up to the first `<`), so `traits<int>`
+  precedes `traits2`; both use the private generic `OrderByPrimaryTemplate`. `OrderClasses` also orders nested classes,
+  so a specialization of a member class template follows its primary.
+- **BuildVariableDeclaration** writes `template <>` before an explicit variable template specialization and its own
+  parameters before a partial one (`CppVariable.IsSpecialization`).
 - **SimplifyTypeName** — replaces verbose clang STL spellings with user-facing
   equivalents such as `std::string`.
 

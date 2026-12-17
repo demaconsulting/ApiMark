@@ -87,11 +87,11 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Parameters*: `IMarkdownWriterFactory factory`, `string nsKey`, `CppEmitter.NamespaceDeclarations nsDecls`,
     `CppTypeLinkResolver cppResolver`.
   - *Preconditions*: `factory`, `nsKey`, and `nsDecls` must not be null.
-  - *Algorithm*: creates a writer at `("", nsKey)`, emits an H1 namespace heading, then
-    emits Types, Enums, Type Aliases, Concepts, Functions, Operators, and Variables sub-tables in that order (the
-    Variables table has Variable, Type, and Description columns) —
-    each sub-table is omitted when the corresponding collection is empty. Rows are sorted by name (ordinal), except that
-    the Types table uses `CppEmitter.OrderClasses`, so each class template specialization sits right after its primary
+  - *Algorithm*: creates a writer at `("", nsKey)`, emits an H1 namespace heading, then emits Types, Enums, Type
+    Aliases, Concepts, Functions, Operators, and Variables sub-tables in that order (the Variables table has Variable,
+    Type, and Description columns) — each sub-table is omitted when the corresponding collection is empty. Rows are
+    sorted by name (ordinal), except that the Types table uses `CppEmitter.OrderClasses` and the Variables table
+    `CppEmitter.OrderVariables`, so each class or variable template specialization sits right after its primary
     template. Accumulates external type references for the trailing External Types section.
 
 - **WriteTypePage**: `private void WriteTypePage(CppTypePageWriteContext ctx)` — writes a
@@ -102,9 +102,9 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Algorithm*: creates a writer at `(nsKey, className)`, emits an H1 heading with the display name, the signature
     block (qualified name comment, optional template declaration, `#include` directive, optional class declaration
     line), summary paragraph, extended details, note, example, the Template Parameters section, base-types paragraph,
-    then calls `WriteClassMemberTables`. If the class has no visible members, no nested classes, no type aliases, and no
-    nested enums, returns after emitting the heading, signature block, summary, details, note, example, and base-types
-    paragraph; otherwise proceeds to `WriteClassMemberTables`.
+    then calls `WriteClassMemberTables`. If the class has no visible members, no nested classes, no type aliases, no
+    nested enums, and no visible using-declarations, returns after emitting the heading, signature block, summary,
+    details, note, example, and base-types paragraph; otherwise proceeds to `WriteClassMemberTables`.
 
 - **WriteMemberPage**: `private static void WriteMemberPage(IMarkdownWriterFactory factory,
   string nsKey, string nsDisplayName, CppClass cls, object member, string fileName,
@@ -178,7 +178,10 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Parameters*: writer, ctx, operator methods list, pre-built row lists for constructors,
     methods, and fields, and accumulated external types.
   - *Algorithm*: emits Constructors, Methods, Fields, Operators, Nested Classes, and Type Aliases
-    sub-tables in canonical order, each only when the corresponding collection is non-empty.
+    sub-tables in canonical order, each only when the corresponding collection is non-empty. The Nested Classes rows are
+    ordered by `CppEmitter.OrderClasses`, so a specialization of a member class template follows its primary.
+    Then emits a Using Declarations table (Declaration in a code span, Description) of the visible dependent
+    using-declarations in declaration order; they name no resolvable member, so they get no pages.
     Calls `WriteClassOperatorsPage` when operator methods are present. Appends the External Types
     section at the end.
 
@@ -233,17 +236,21 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   CppFunctionWriteContext ctx)` — write the H1 heading and body for a class method page.
   - *Parameters*: writer, method, context bundling namespace, class name, resolver, folder,
     external types, and heading level.
-  - *Algorithm*: emits a qualified-name comment + signature block, summary, details, note,
-    example, optional Parameters table, and optional Returns section.
+  - *Algorithm*: emits a qualified-name comment + signature block (`CppEmitter.BuildFunctionDeclaration`, so a
+    member function template or constructor template shows its template header first, and each parameter name sits
+    inside its declarator, as in `void fill(int (&values)[4])`), summary, details, note,
+    example, the Template Parameters table of a template (`CppEmitter.WriteTemplateParametersSection` at the
+    parameters heading level), optional Parameters table, and optional Returns section.
 
 - **WriteFieldPage / WriteFieldContent**: `private static void WriteFieldPage(...)` and
   `internal static void WriteFieldContent(IMarkdownWriter writer, string nsDisplayName,
   string className, CppField field)` — write the H1 heading and body for a class field page.
   - *Parameters*: writer, namespace display name, class name, field.
-  - *Algorithm*: emits a qualified-name comment + field-type signature, summary, details, note,
-    and example. The field-type signature line is `{Type} {Name} = {Value};` when
+  - *Algorithm*: emits a qualified-name comment + field declaration, summary, details, note,
+    and example. The declaration is `CppEmitter.BuildFieldDeclaration`: the field name inside
+    its declarator (`void (*callback)(int);`, `int values[4];`) followed by `= {Value}` when
     `CppField.Value` is non-null (i.e. the field is a `constexpr`/literal-initialized
-    constant), otherwise `{Type} {Name};`.
+    constant).
 
 - **WriteFreeFunctionPage / WriteFreeFunctionContent**: `private void WriteFreeFunctionPage(
   IMarkdownWriterFactory factory, string nsKey, string nsDisplayName, CppFunction fn,
@@ -251,8 +258,9 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   for a namespace-level free function.
   - *Parameters*: factory, namespace key and display name, function, resolver.
   - *Algorithm*: creates a writer at `(nsKey, sanitizedFunctionName)`, emits a qualified-name
-    comment + `#include` + signature block, summary, details, note, example, optional Parameters
-    table, and optional Returns section. Appends External Types section.
+    comment + `#include` + signature block (`CppEmitter.BuildFunctionDeclaration`, with each parameter name inside
+    its declarator, as in `void on_change(void (*cb)(int))`), summary, details, note, example, optional Parameters
+    table (the parameter type alone in the Type column), and optional Returns section. Appends External Types section.
 
 - **WriteClassOperatorsPage**: `private void WriteClassOperatorsPage(IMarkdownWriterFactory
   factory, string nsKey, string nsDisplayName, CppClass cls, IReadOnlyList<CppFunction>

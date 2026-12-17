@@ -43,6 +43,16 @@ standard library or the size of inline function bodies.
 sites of owned macro-produced declarations, and the `CppDocComment` parsed from the
 doc comment written directly above each use site that has one.
 
+**_canonicalIds** (private field): `Dictionary<string, string>` mapping the clang node `id` of
+every namespace-scope declaration walked of a kind that can be redeclared (`FunctionDecl`, `FunctionTemplateDecl`,
+`VarDecl`, `VarTemplateDecl`, `EnumDecl`, `TypedefDecl`, `TypeAliasDecl`) to the `id` of the first
+declaration of its entity, filled by `TrackRedeclaration`.
+
+**_entityIndex** (private field): `Dictionary<string, (NamespaceBuilder Builder, int Index)>` keyed
+by the first-declaration `id`: the namespace builder and list position of the entry recorded for
+that entity, so a later declaration merges into it (`AddOrMerge`). It is global rather than per
+namespace builder, so a declaration in a reopened namespace block also merges.
+
 ### Key Methods
 
 #### Process orchestration
@@ -177,21 +187,47 @@ to a member function a macro declares together with a hidden helper (for example
   `FunctionTemplateDecl`, `ConceptDecl`, `VarDecl`, `VarTemplateDecl`, `LinkageSpecDecl`); other
   kinds are skipped. A `LinkageSpecDecl` (`extern "C"` or `extern "C++"`, with or without braces,
   nested or not) does not open a scope, so its `inner` children are walked with the same namespace.
+  Each node of a kind that can be redeclared (`FunctionDecl`, `FunctionTemplateDecl`, `VarDecl`, `VarTemplateDecl`,
+  `EnumDecl`, `TypedefDecl`, `TypeAliasDecl`) first goes through `TrackRedeclaration`, before the
+  ownership check, and its parser receives the returned first-declaration id.
+- **Typedef-named records and enums** — `WalkNodes` holds an unnamed complete `CXXRecordDecl` or unnamed `EnumDecl`
+  for one node. When the next node is a `TypedefDecl` that owns it (`TypedefOwnsTag`: the typedef's first type node
+  is an `ElaboratedType` whose `ownedTagDecl` is the tag, as clang 18 and Apple clang write it, or a `RecordType`/
+  `EnumType` whose `decl` is the tag, as clang 22 writes it; a `PointerType` does not match),
+  `ParseTypedefNamedTag` documents the record as the class, or the enum as the enum, of the typedef's name, through
+  `BuildClass`/`BuildEnum` with a name override and the typedef's comment as the fallback doc, and the typedef is not
+  documented as an alias. Any other next node drops the held tag, so only the first declarator of
+  `typedef struct { ... } a, *pa;` names it and `pa` stays an alias. **Design decision**: the class key word on the page
+  stays `class` for structs and unions, as for every other class.
+- **ParseVariableSpecialization** — handles top-level `VarTemplateSpecializationDecl` and
+  `VarTemplatePartialSpecializationDecl` nodes. clang lists implicit and explicit instantiations at namespace scope too;
+  clang 22 marks them with `TemplateInstantiationPattern` and clang 18 does not, but in both their `loc` is the name of
+  the primary template, which no template argument list follows. So a node is skipped when it carries
+  `TemplateInstantiationPattern`, is an explicit instantiation by its source (`IsExplicitInstantiation`), or has no
+  argument text after its name (`ReadTemplateArgumentText`). An instantiation of a partial specialization instead takes
+  the `loc` and range of that partial specialization, so a non-partial node whose source starts with a non-empty
+  template parameter list (`StartsWithTemplateParameters`) is skipped too. A partial specialization's own parameters
+  come from `CollectTemplateParams`. The variable is built by `BuildVariable` (shared with `ParseVariable`) and named
+  `Name + arguments` with `IsSpecialization = true`.
+- **TrackRedeclaration** — records the node in `_canonicalIds` and returns the id of the first
+  declaration of its entity: the first-declaration id of its `previousDecl` when that is known,
+  else the `previousDecl` itself, else the node's own id. clang sets `previousDecl` on every
+  redeclaration in all supported versions, so declarations are matched by entity, never by name
+  (overloads stay separate).
 - **ParseClassSpecialization** — handles top-level `ClassTemplateSpecializationDecl` and
-  `ClassTemplatePartialSpecializationDecl` nodes. Implicit instantiations appear only inside the
-  `ClassTemplateDecl`, so every top-level node is written in the source; it is skipped when it is not
-  a complete definition, is implicit, is an explicit instantiation such as `template struct X<long>;`
-  (`IsExplicitInstantiation`: the node carries `TemplateInstantiationPattern`, which older clang
-  versions such as clang 18 and Apple clang omit, or its source does not begin with `template`
-  followed by `<`), or its name is qualified
-  (`IsQualifiedDeclaratorName`: the source before the name ends in `::`, as in
-  `template <> struct std::hash<W>` written outside `std`, which clang lists in the lexical scope).
-  A partial specialization's own parameters come from `CollectTemplateParams`. The class is built by
+  `ClassTemplatePartialSpecializationDecl` nodes. Implicit instantiations appear only inside the `ClassTemplateDecl`, so
+  every top-level node is written in the source; it is skipped when it is not a complete definition, is implicit, is an
+  explicit instantiation such as `template struct X<long>;` (`IsExplicitInstantiation`: the node carries
+  `TemplateInstantiationPattern`, which older clang versions such as clang 18 and Apple clang omit, or its source does
+  not begin with `template` followed by `<`), or its name is qualified (`IsQualifiedDeclaratorName`: the source before
+  the name ends in `::`, as in `template <> struct std::hash<W>` written outside `std`, which clang lists in the lexical
+  scope). A partial specialization's own parameters come from `CollectTemplateParams`. The class is built by
   `BuildClass` and named `Name + arguments` with `IsSpecialization = true`. The arguments come from
-  `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`,
-  counting nested `<>` and skipping `(...)`, whitespace runs collapsed. When the text cannot be read,
-  `BuildTemplateArgumentFallback` joins the `TemplateArgument` `qualType`s, naming
-  `type-parameter-0-N` after the Nth parameter, or uses `<...>`.
+  `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`, counting nested
+  `<>` and skipping `(...)`, whitespace runs collapsed. When the text cannot be read, `BuildTemplateArgumentFallback`
+  joins the `TemplateArgument` `qualType`s, naming `type-parameter-0-N` after the Nth parameter, or uses `<...>`. The
+  checks and naming are in `BuildClassSpecialization`, shared with the class-body walk, so a public explicit or partial
+  specialization of a member class template is a nested class of the enclosing class.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace
   with a reserved name is skipped with its contents.
 - **WalkClassTemplate** — collects template parameters before delegating the
@@ -208,18 +244,55 @@ to a member function a macro declares together with a hidden helper (for example
   and older-clang `CXXBaseSpecifier` children through `HandleCxxBaseSpecifier`
   when the top-level array is absent.
 - **HandleNestedCxxRecord** — parses public nested class definitions.
-- **HandleUsingShadow** — a `UsingDecl` in a class body stores its comment in
-  `ClassBodyState.PendingUsingDoc`; each following implicit `UsingShadowDecl` names a base member.
-  Recent clang versions hold a copy of it in the shadow's `inner`; older ones (clang 18, Apple
-  clang) give only its `target.id`, which `FindDeclarationById` resolves through an index of the
-  dump's method and field declarations, built by one iterative pass over the `inner` arrays on first
-  use. A `CXXMethodDecl`/`CXXConversionDecl` target goes through
+- **HandleTypedefNamedTagInClass** — an unnamed record held in `ClassBodyState.PendingAnonymousRecord` or an unnamed
+  enum held in `ClassBodyState.PendingUnnamedEnum`, followed by a public `TypedefDecl` that owns it, becomes a nested
+  class or nested enum named after the typedef, as at namespace scope.
+- **Member class template specializations** — a `ClassTemplateSpecializationDecl` or
+  `ClassTemplatePartialSpecializationDecl` child of a class body is built by `BuildClassSpecialization` and added to the
+  nested classes when the access is public; implicit instantiations appear only inside the `ClassTemplateDecl`.
+- **ParseMemberFunctionTemplate** — a `FunctionTemplateDecl` in a class body is a member function template,
+  constructor template, or conversion template. Its template parameters come from `CollectTemplateParams`, and the
+  templated member is the **first** `CXXMethodDecl`, `CXXConstructorDecl`, or `CXXConversionDecl` child, built by
+  `ParseMethod` with the current access; the instantiations clang lists after it are skipped. clang 22 marks them
+  with `TemplateInstantiationPattern`, but clang 18 and Apple clang do not, so the position decides, as in
+  `ParseFreeFunctionTemplate`. The member's own doc comment wins and the template's is the fallback. The origin is
+  refreshed from the templated member, except for a template a using-declaration names.
+- **HandleUsingShadow** — a `UsingDecl` in a class body stores its comment and name in
+  `ClassBodyState.PendingUsingDoc` and `PendingUsingName`; each following implicit `UsingShadowDecl` names a base
+  member. Recent clang versions hold a copy of it in the shadow's `inner`; older ones (clang 18, Apple
+  clang) give only its `target {id, kind, name}`, so `ResolveShadowTarget` takes the copy when its `kind` matches
+  and else resolves the id through `FindDeclarationById`. That uses an index of the dump's method, conversion,
+  constructor, field, variable, function template, alias, typedef, record, and enum declarations (those with a source
+  range, so not clang's reference stubs), built by `EnsureDeclarationIndex` in one iterative pass over the `inner`
+  arrays on first use. A `CXXMethodDecl`/`CXXConversionDecl` target goes through
   `ParseMethod` and a `FieldDecl`/`VarDecl` target through `ParseField`, with the current access (that
   of the using-declaration), and the member takes the using-declaration's comment, else its own. The
-  origin is not refreshed from the target, so the member stays attributed to the derived class. Any
-  other child clears the pending comment. `ConstructorUsingShadowDecl` (inheriting constructors),
-  shadows of types and member templates, and dependent `UnresolvedUsingValueDecl`s are not
-  documented.
+  origin is not refreshed from the target, so the member stays attributed to the derived class. The base may be written
+  in another header, and clang's JSON names a file only where it changes, so every target is parsed through
+  `ReadInSourceFileOf`, which reads source text (such as template parameters) from the file the replay recorded for the
+  target, or reads none when the target is in a header that is not owned. Any
+  other child clears the pending comment. A `FunctionTemplateDecl` target goes through
+  `ParseMemberFunctionTemplate` without refreshing the origin. A `TypeAliasDecl`, `TypedefDecl`, `CXXRecordDecl`,
+  or `EnumDecl` target becomes a `CppTypeAlias` of the class named after the target, aliasing the using-declaration's
+  name as written (`UsingTypeBase::value_type`), with the using-declaration's comment, else the target's; it is
+  added when the access is public, like other class-scope aliases.
+- **HandleInheritedConstructor** — an inheriting-constructor declaration (`using Base::Base;`) is followed by one
+  implicit `ConstructorUsingShadowDecl` per base constructor, including the base's implicit copy and move
+  constructors. Implicit targets and constructors whose only parameter is a reference to the base (copy and move,
+  which are never inherited) are skipped. A `CXXConstructorDecl` target goes through `ParseMethod` and a
+  `FunctionTemplateDecl` target through `ParseMemberFunctionTemplate`; each is renamed to the derived class and
+  takes the using-declaration's comment, else its own. clang's JSON carries no access on members, so the base
+  constructor's access is replayed from the `AccessSpecDecl`s of the base class body by `RecordMemberAccess` (while
+  building the index) into `_memberAccessById`. After the class body is walked, `BuildClass` adds the inherited
+  constructors except those whose parameter types equal those of a constructor the class declares, which hides them.
+- **HandleDependentUsing** — in a class template, a using-declaration of a dependent base is an
+  `UnresolvedUsingValueDecl` or `UnresolvedUsingTypenameDecl`: clang cannot resolve it before instantiation. It is
+  returned as a `CppUsingDeclaration` in `CppClass.UsingDeclarations` with the declaration as written, read from the
+  header through its source range plus `...` when it follows the range (a pack expansion) and `;` (else `using` +
+  clang's name, with `type-parameter-0-0` spellings replaced by the class's template parameter names), the text after
+  the last `::` of that declaration as `Name` (from `operator` on for an operator name, so a conversion such as
+  `operator std::string` keeps its own `::`; clang's name when the declaration has no `::`), the current access, and its
+  own comment.
 - **Nested enums and typedefs** — in `ProcessClassBodyChild`, a public `EnumDecl` is built with
   `BuildEnum` (shared with `ParseEnum`) into `CppClass.Enums`, and a `TypedefDecl` goes to
   `HandleTypeAliasInClass` like a `using` alias. Both follow the nested-class rule: only public
@@ -236,6 +309,25 @@ to a member function a macro declares together with a hidden helper (for example
   templates through `BuildTypeAlias` / `BuildTypeAliasTemplate`.
 - **ParseFreeFunction** — unwraps `FunctionTemplateDecl` when needed and builds
   namespace-level `CppFunction` records.
+- **AddOrMerge** — adds a namespace-scope function, variable, enum, or type alias to its
+  namespace builder and records its position in `_entityIndex`, or, when the entity already has an
+  entry, replaces that entry with the result of the kind's merge method. **Design decision**: one
+  entry per entity. The entry keeps the first documented declaration's signature, location,
+  namespace, and template parameters:
+  - **MergeFunction** — parameters are merged position by position when the counts match (the first
+    non-empty name and the first default argument win, so `int f(int, int = 2);` then
+    `int f(int a, int b) {}` gives `int f(int a, int b = 2)`); the first doc comment found wins; the
+    function is deprecated when any declaration is.
+  - **MergeVariable** — the first literal value and doc comment found win; deprecation is OR-ed. When the first
+    declaration is `extern` and the later one is not, the later one is the definition and supplies the type, storage
+    class, and `inline`/`constexpr` flags, so the entry does not claim that a variable the header defines is defined
+    elsewhere.
+  - **MergeEnum** — the values come from the declaration that has them (an opaque declaration has
+    none); the first doc comment wins; deprecation is OR-ed.
+  - **MergeTypeAlias** — the first doc comment wins; deprecation is OR-ed.
+
+  This documents the prototype and definition head that CppUnitTest.h's `TEST_MODULE_INITIALIZE` and
+  `TEST_MODULE_CLEANUP` expand to once (clang attaches the comment above the macro use to both).
 - **ParseEnum** — builds `CppEnum` and enumerator records, including per-value
   comments.
 - **ParseTypeAlias / ParseTypeAliasTemplate** — build namespace-level `CppTypeAlias` records from
@@ -256,19 +348,18 @@ to a member function a macro declares together with a hidden helper (for example
   of a static data member (`inline int Host::count = 0;`), which is already a field of its
   class, so it is skipped, as are implicit and reserved-name variables.
 - **ParseVariableTemplate** — collects the parameters of a `VarTemplateDecl` and passes its
-  first `VarDecl` to `ParseVariable`; later children (specializations) are not documented.
-- **CollectTemplateParams / TryParseTemplateParam** — read the `TemplateTypeParmDecl`,
-  `NonTypeTemplateParmDecl`, and `TemplateTemplateParmDecl` children of a template
-  declaration as `CppTemplateParam` records, in declaration order, for class templates
-  (`WalkClassTemplate`, `HandleClassTemplate`), function templates (`ParseFreeFunctionTemplate`, which
-  passes them to `ParseFreeFunction`), alias and variable templates, partial specializations, and
-  concepts. `tagUsed` reports `class` for a constrained parameter and the JSON does not name its
-  concept, so the declaration is the source text of the parameter's `range`
-  (`ReadRangeSourceText`: begin through the end token, whitespace runs collapsed), which covers the
-  parameter exactly as written, default included (`typename... Ts`, `unsigned long N = 4`,
-  `Integral I = int`, `template <typename> class C = Box`). When an endpoint is in a macro or
-  another file, a declaration is rebuilt without the default (`tagUsed` or the type, `...` for a
-  pack, the name). `isParameterPack` sets `IsPack`; unnamed parameters are kept with an empty name.
+  first `VarDecl` to `ParseVariable`; later children are references to the specializations and instantiations,
+  which are walked at namespace scope (`ParseVariableSpecialization`).
+- **CollectTemplateParams / TryParseTemplateParam** — read the `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and
+  `TemplateTemplateParmDecl` children of a template declaration as `CppTemplateParam` records, in declaration order, for
+  class templates (`WalkClassTemplate`, `HandleClassTemplate`), function templates (`ParseFreeFunctionTemplate`, which
+  passes them to `ParseFreeFunction`), member function templates (`ParseMemberFunctionTemplate`), alias and variable
+  templates, partial specializations, and concepts. `tagUsed` reports `class` for a constrained parameter and the JSON
+  does not name its concept, so the declaration is the source text of the parameter's `range` (`ReadRangeSourceText`:
+  begin through the end token, whitespace runs collapsed), which covers the parameter exactly as written, default
+  included (`typename... Ts`, `unsigned long N = 4`, `Integral I = int`, `template <typename> class C = Box`). When an
+  endpoint is in a macro or another file, a declaration is rebuilt without the default (`tagUsed` or the type, `...` for
+  a pack, the name). `isParameterPack` sets `IsPack`; unnamed parameters are kept with an empty name.
 - **ParseConcept** — builds namespace-level `CppConcept` records for C++20
   `ConceptDecl` nodes (concepts may only be declared at namespace scope): template
   parameter names from `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and
@@ -404,7 +495,24 @@ to a member function a macro declares together with a hidden helper (for example
 - **ExtractReturnType** — scans the function `qualType` string from right to left
   to find the outermost parameter-list opening parenthesis, allowing template
   return types such as `std::pair<int, int> (int)` to be reduced to
-  `std::pair<int, int>`.
+  `std::pair<int, int>`. The spelling it receives has no calling-convention attribute
+  (see `GetQualType`), whose parentheses would otherwise be taken for the parameter list
+  (`int () __attribute__((cdecl))` gave `int () __attribute__`).
+- **GetQualType / RemoveCallingConventions** — every type the parser records (return,
+  parameter, field, variable, alias, base, and template-argument fallback types) is read
+  through `GetQualType`, which removes each calling-convention type attribute clang appends
+  (`CallingConventionAttributeRegex`: `__attribute__((cdecl))`, `stdcall`, `fastcall`,
+  `thiscall`, `vectorcall`, `regcall`, `pascal`, `ms_abi`, `sysv_abi`, the Swift, preserve,
+  AArch64, RISC-V, and `pcs("...")` conventions, with the whitespace before it), wherever it
+  occurs, including inside a function-pointer parameter type. clang prints a convention in this
+  form whatever the header wrote (`__cdecl`, `__stdcall`, a macro such as `WINAPI` or
+  `CALLING_CONVENTION`, or the attribute), on every target. **Design decision**: calling
+  conventions are omitted rather than reproduced, because the convention is an ABI detail the
+  compiler takes from the header and callers never write; it is often spelled through a macro, so
+  reproducing it as written would need source slicing that macros make unreliable, and clang
+  reports only its canonical attribute. Other type attributes (such as `neon_vector_type`) are kept.
+  On a target that does not support a convention, clang prints a `-Wignored-attributes` warning
+  (not an error) and may drop the attribute; the result is the same.
 - **UpdateCurrentFile / GetCurrentSourceLocation** — see *Location attribution*.
 - **IsOwned** — enforces the selected-header plus include-root ownership rule.
   Uses `ApiMark.Core.PathHelpers.NormalizeCase` to resolve the source file, and
@@ -430,7 +538,7 @@ to a member function a macro declares together with a hidden helper (for example
   normalization pass) rather than a fresh re-scan. This also keeps the
   constructor correct on its own if it is ever invoked with un-normalized
   options and a fresh cache directly.
-- **GetKind / GetName / GetQualType / GetNsBuilder / BuildNamespaces** — JSON and
+- **GetKind / GetName / GetNsBuilder / BuildNamespaces** — JSON and
   namespace-builder utilities.
 - **GetDeclarationName / IsReservedIdentifier** — return a declaration's name, or
   `null` when it is reserved for the C++ implementation: it begins with two

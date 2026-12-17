@@ -582,6 +582,228 @@ public partial class CppEmitterGradualDisclosureTests
         Assert.DoesNotContain(signatures, s => s.Code.Contains('='));
     }
 
+    /// <summary>Emits one documented class whose fields have the given types and returns the factory.</summary>
+    /// <param name="fields">The field names and types, as clang reports the types.</param>
+    /// <returns>The factory holding the emitted pages.</returns>
+    private static InMemoryMarkdownWriterFactory EmitFieldTypes(params (string Name, string Type)[] fields)
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass(
+            "Holder",
+            [],
+            [],
+            [],
+            fields.Select(f => new CppField(f.Name, f.Type, CppAccessibility.Public, false, false, null, new CppDocComment("A field.", null, [], null))).ToList(),
+            [],
+            [],
+            false,
+            false,
+            null,
+            new CppDocComment("Holds fields.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+        return factory;
+    }
+
+    /// <summary>
+    ///     Validates that a function-pointer field's page shows the name inside the declarator
+    ///     (<c>void (*callback)(int);</c>), not after the type spelling.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_FunctionPointerField_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var factory = EmitFieldTypes(("callback", "void (*)(int)"));
+
+        // Assert
+        var signature = Assert.Single(factory.GetWriter("testlib/Holder", "callback").Operations.OfType<SignatureOperation>());
+        Assert.Equal("// testlib::Holder::callback\nvoid (*callback)(int);", signature.Code);
+    }
+
+    /// <summary>Validates that an array field's page shows the name before the bounds (<c>int values[4];</c>).</summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_ArrayField_NameBeforeBounds()
+    {
+        // Arrange / Act
+        var factory = EmitFieldTypes(("values", "int[4]"));
+
+        // Assert
+        var signature = Assert.Single(factory.GetWriter("testlib/Holder", "values").Operations.OfType<SignatureOperation>());
+        Assert.Equal("// testlib::Holder::values\nint values[4];", signature.Code);
+    }
+
+    /// <summary>
+    ///     Emits a free function <c>on_change</c> with a function-pointer parameter and a class <c>Holder</c>
+    ///     whose method <c>fill</c> takes a reference to an array and a member-function pointer, and returns the
+    ///     factory.
+    /// </summary>
+    /// <returns>The factory holding the emitted pages.</returns>
+    private static InMemoryMarkdownWriterFactory EmitDeclaratorParameters()
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.FreeFunctions.Add(new CppFunction(
+            "on_change",
+            "void",
+            [new CppParameter("cb", "void (*)(int)")],
+            CppAccessibility.Public, false, false, false, false, false, false, null,
+            new CppDocComment("Registers a callback.", null, [new CppParamDoc("cb", "Called on change.")], null)));
+        var fill = new CppFunction(
+            "fill",
+            "void",
+            [new CppParameter("values", "int (&)[4]"), new CppParameter("handler", "void (testlib::Holder::*)(int)")],
+            CppAccessibility.Public, false, false, false, false, false, false, null,
+            new CppDocComment("Fills the values.", null, [], null));
+        ns.Classes.Add(new CppClass("Holder", [], [], [fill], [], [], [], false, false, null, new CppDocComment("Holds values.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+        return factory;
+    }
+
+    /// <summary>
+    ///     Validates that a free function's page shows a function-pointer parameter with its name inside the
+    ///     declarator (<c>void (*cb)(int)</c>), while the Parameters table shows the type alone.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_FunctionPointerParameter_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var writer = EmitDeclaratorParameters().GetWriter("testlib", "on_change");
+
+        // Assert
+        var signature = Assert.Single(writer.Operations.OfType<SignatureOperation>());
+        Assert.Equal("// testlib::on_change\nvoid on_change(void (*cb)(int))", signature.Code);
+        Assert.Contains(writer.Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "cb" && r[1] == "void (*)(int)"));
+    }
+
+    /// <summary>
+    ///     Validates that a method's page shows a reference-to-array and a member-function-pointer parameter with
+    ///     their names inside the declarators (<c>int (&amp;values)[4]</c>, <c>void (testlib::Holder::*handler)(int)</c>).
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_ArrayReferenceAndMemberPointerParameters_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var writer = EmitDeclaratorParameters().GetWriter("testlib/Holder", "fill");
+
+        // Assert
+        var signature = Assert.Single(writer.Operations.OfType<SignatureOperation>());
+        Assert.Equal("// testlib::Holder::fill\nvoid fill(int (&values)[4], void (testlib::Holder::*handler)(int))", signature.Code);
+    }
+
+    /// <summary>
+    ///     Validates that a member function template's page shows its template header before the signature
+    ///     and a Template Parameters table with the <c>@tparam</c> description.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters()
+    {
+        // Arrange: a class with one documented member function template
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var doc = new CppDocComment("Converts the value.", null, [], "The value.") { TemplateParams = [new CppParamDoc("T", "The target type.")] };
+        var asMethod = new CppFunction("as", "T", [], CppAccessibility.Public, false, false, false, false, false, false, null, doc)
+        {
+            TemplateParams = [new CppTemplateParam("T") { Declaration = "typename T" }],
+        };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass("Holder", [], [], [asMethod], [], [], [], false, false, null, new CppDocComment("Holds.", null, [], null)));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("testlib/Holder", "as").Operations;
+        Assert.Equal("// testlib::Holder::as\ntemplate <typename T>\nT as()", Assert.Single(operations.OfType<SignatureOperation>()).Code);
+        Assert.Contains(new HeadingOperation(2, "Template Parameters"), operations);
+        Assert.Contains(operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "T" && r[1] == "The target type."));
+    }
+
+    /// <summary>
+    ///     Validates that the Nested Classes table of a type page lists each specialization of a member class
+    ///     template right after its primary template, ahead of a nested class whose raw name sorts between them.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_NestedSpecializations_FollowTheirPrimary()
+    {
+        // Arrange: a class with a member class template, a specialization, and a nested class named inner2
+        static CppClass Nested(string name, bool isSpecialization = false) =>
+            new(name, [], [], [], [], [], [], false, false, null, new CppDocComment("Nested.", null, [], null)) { IsSpecialization = isSpecialization };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass("Host", [], [], [], [], [Nested("inner<int>", true), Nested("inner2"), Nested("inner")], [], false, false, null, new CppDocComment("Hosts.", null, [], null)));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("testlib", "Host").Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(2, "Nested Classes"));
+        var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
+        Assert.Equal(
+            ["[inner](Host/inner.md)", "[inner<int>](Host/inner{int}.md)", "[inner2](Host/inner2.md)"],
+            table.Rows.Select(r => r[0]));
+    }
+
+    /// <summary>
+    ///     Validates that a class's visible using-declarations are listed as written in a Using Declarations table on
+    ///     its type page, even when the class has no other members, while a private one is omitted at the default
+    ///     visibility.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_UsingDeclarations_ListedInTable()
+    {
+        // Arrange: a class template whose only members are a documented public, an undocumented public, and a private using-declaration
+        var derived = new CppClass("Derived", [], [], [], [], [], [], false, false, null, new CppDocComment("Derives.", null, [], null))
+        {
+            UsingDeclarations =
+            [
+                new CppUsingDeclaration("run", "using Base<T>::run;", CppAccessibility.Public, null, new CppDocComment("Runs the base.", null, [], null)),
+                new CppUsingDeclaration("step", "using Base<T>::step;", CppAccessibility.Public, null, null),
+                new CppUsingDeclaration("hidden", "using Base<T>::hidden;", CppAccessibility.Private, null, null),
+            ],
+        };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(derived);
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("testlib", "Derived").Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(2, "Using Declarations"));
+        Assert.True(headingIndex >= 0);
+        var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
+        Assert.Equal(["Declaration", CppEmitter.DescriptionColumnHeader], table.Headers);
+        Assert.Equal(
+            [["`using Base<T>::run;`", "Runs the base."], ["`using Base<T>::step;`", CppEmitter.NoDescriptionPlaceholder]],
+            table.Rows);
+    }
+
     /// <summary>Validates that class-scoped operators are grouped onto a shared operators page.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_ClassOperators_CreatesOperatorsPage()

@@ -404,4 +404,77 @@ public class DocumentationCoverageCheckerTests
             ],
             reported);
     }
+
+    /// <summary>Validates that an undocumented member function template is reported as a <c>Function</c> with its parameter signature.</summary>
+    [Fact]
+    public void Check_UndocumentedMemberFunctionTemplate_ReportsFunctionKind()
+    {
+        // Arrange — UndocumentedKindsClass declares an undocumented member function template
+        var generator = new CppGenerator(BuildOptions("UndocumentedKindsFixture.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Function", DisplayName: "fixtures::UndocumentedKindsClass::UndocumentedTemplate(T)" });
+    }
+
+    /// <summary>
+    ///     Validates that documented templates whose function parameters lack <c>@param</c> text and whose template
+    ///     parameters lack <c>@tparam</c> text are not reported: a missing <c>@tparam</c> is treated exactly like a
+    ///     missing <c>@param</c>, and a summary alone makes a declaration documented.
+    /// </summary>
+    [Fact]
+    public void Check_DocumentedTemplateWithoutParamOrTparam_ReportsNoViolation()
+    {
+        // Arrange — MemberTemplateFixtures.h gives every declaration a summary, but convert_value has no @param
+        // or @tparam text, and make's N has no @tparam text
+        var generator = new CppGenerator(BuildOptions("MemberTemplateFixtures.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("All");
+
+        // Assert — the templates are checked, yet none is reported
+        Assert.True(result.CheckedCount > 0, "Expected the documented templates to be checked");
+        Assert.Empty(result.UndocumentedItems);
+    }
+
+    /// <summary>
+    ///     Validates that an undocumented unnamed record named by <c>typedef</c> is reported as a <c>Class</c> under the
+    ///     typedef name, and its undocumented field as a <c>Field</c>.
+    /// </summary>
+    [Fact]
+    public void Check_UndocumentedTypedefNamedRecord_ReportsClassAndFieldKinds()
+    {
+        // Arrange — UndocumentedKindsFixture.h declares an undocumented typedef struct { int x; }
+        var generator = new CppGenerator(BuildOptions("UndocumentedKindsFixture.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Class", DisplayName: "fixtures::undocumented_record_t" });
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Field", DisplayName: "fixtures::undocumented_record_t::x" });
+    }
+
+    /// <summary>
+    ///     Validates that an undocumented dependent using-declaration is reported as a <c>UsingDeclaration</c> named after
+    ///     the class and the name it brings in.
+    /// </summary>
+    [Fact]
+    public void Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind()
+    {
+        // Arrange — UndocumentedKindsFixture.h declares an undocumented using UndocumentedDependentBase<T>::step;
+        var generator = new CppGenerator(BuildOptions("UndocumentedKindsFixture.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("Public");
+
+        // Assert
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "UsingDeclaration", DisplayName: "fixtures::UndocumentedDependentDerived::step" });
+    }
 }

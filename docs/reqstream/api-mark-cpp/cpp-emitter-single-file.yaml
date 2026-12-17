@@ -56,6 +56,8 @@ sections:
             title: CppEmitterSingleFile shall emit a section for each documented class.
             justification: |
               Class sections keep type-level information discoverable in single-file output.
+            children:
+              - ApiMarkCpp-CppEmitterSingleFile-ListUsingDeclarations
             tests: [CppEmitterSingleFile_Emit_ClassData_ContainsClassSection]
           - id: ApiMarkCpp-CppEmitterSingleFile-EmitsFreeFunctionSection
             title: CppEmitterSingleFile shall emit a section for each documented free function.
@@ -78,7 +80,53 @@ sections:
               Member sections preserve drill-down detail while keeping the document linear.
             children:
               - ApiMarkCpp-CppEmitterSingleFile-RenderFieldConstantValue
+              - ApiMarkCpp-CppEmitterSingleFile-RenderFieldDeclarator
+              - ApiMarkCpp-CppEmitterSingleFile-RenderParameterDeclarator
+              - ApiMarkCpp-CppEmitterSingleFile-ShowMemberTemplateHeader
             tests: [CppEmitterSingleFile_Emit_NonDefaultHeadingDepth_OffsetsHeadings]
+          - id: ApiMarkCpp-CppEmitterSingleFile-RenderFieldDeclarator
+            title: >-
+              CppEmitterSingleFile shall show a field's declaration in its member section, and in its
+              compact member entry, with the field name inside the declarator of a function-pointer,
+              member-pointer, or array type, mirroring the gradual-disclosure rendering.
+            justification: |
+              The single-file reference must show the same valid C++ declaration as the
+              gradual-disclosure pages, whichever member layout is configured.
+            tests:
+              - CppEmitterSingleFile_Emit_FunctionPointerField_NameInsideDeclarator
+              - CppEmitterSingleFile_Emit_CompactMembers_ArrayField_NameBeforeBounds
+          - id: ApiMarkCpp-CppEmitterSingleFile-RenderParameterDeclarator
+            title: >-
+              CppEmitterSingleFile shall show the signature of a free function in its section, and of a method
+              in its member section and compact member entry, with each parameter name inside the declarator of
+              a function-pointer, member-function-pointer, or array-reference type, mirroring the
+              gradual-disclosure rendering.
+            justification: |
+              The single-file reference must show the same valid C++ signature as the gradual-disclosure
+              pages, whichever member layout is configured.
+            tests:
+              - CppEmitterSingleFile_Emit_FunctionPointerParameter_NameInsideDeclarator
+              - CppEmitterSingleFile_Emit_CompactMembers_DeclaratorParameters_NameInsideDeclarator
+          - id: ApiMarkCpp-CppEmitterSingleFile-ShowMemberTemplateHeader
+            title: >-
+              CppEmitterSingleFile shall show the template header of a member function template in its
+              member section before the signature, followed by a Template Parameter table with the
+              @tparam descriptions, mirroring the gradual-disclosure rendering.
+            justification: |
+              The single-file reference must give a member function template the same information as its
+              gradual-disclosure page.
+            tests:
+              - CppEmitterSingleFile_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters
+          - id: ApiMarkCpp-CppEmitterSingleFile-ListUsingDeclarations
+            title: >-
+              CppEmitterSingleFile shall list a class's visible dependent using-declarations as written,
+              each with its summary or a no-description placeholder, in a Using Declarations table in the
+              class section, mirroring the gradual-disclosure rendering.
+            justification: |
+              The single-file reference must show the same using-declarations as the gradual-disclosure
+              type page.
+            tests:
+              - CppEmitterSingleFile_Emit_UsingDeclarations_ListedInSection
           - id: ApiMarkCpp-CppEmitterSingleFile-RenderFieldConstantValue
             title: >-
               CppEmitterSingleFile shall append "= value" to a field's signature line

@@ -2489,4 +2489,374 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             Directory.Delete(includeDir, recursive: true);
         }
     }
+
+    /// <summary>
+    ///     Validates that the field pages of a class show each field name inside its declarator: a
+    ///     function pointer, an array, a member-function pointer, a data-member pointer, a pointer to an
+    ///     array, a pointer array, an array of function pointers, a constexpr function pointer, which keeps its implied const,
+    ///     and template arguments that hold a function pointer or an array pointer, which stay inside the type; a
+    ///     namespace variable of such a type also shows its name after the type.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: older clang versions qualify the member-pointer class, so only the tail is compared
+        Assert.EndsWith("\nvoid (*callback)(int);", GetSignature(factory, "fixtures/DeclaratorHolder/callback"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint values[4];", GetSignature(factory, "fixtures/DeclaratorHolder/values"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorTarget::*method)(int);", GetSignature(factory, "fixtures/DeclaratorHolder/method"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorTarget::*member;", GetSignature(factory, "fixtures/DeclaratorHolder/member"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint (*table)[3];", GetSignature(factory, "fixtures/DeclaratorHolder/table"), StringComparison.Ordinal);
+        Assert.EndsWith("\nconst char *names[2];", GetSignature(factory, "fixtures/DeclaratorHolder/names"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*handlers[4])(int);", GetSignature(factory, "fixtures/DeclaratorHolder/handlers"), StringComparison.Ordinal);
+        Assert.Contains("\nvoid (*const noop)(int)", GetSignature(factory, "fixtures/DeclaratorHolder/noop"), StringComparison.Ordinal);
+        Assert.Contains("\nconst int sizes[2]", GetSignature(factory, "fixtures/DeclaratorHolder/sizes"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorBox<void (*)(int)> callbacks;", GetSignature(factory, "fixtures/DeclaratorHolder/callbacks"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorBox<int, int (*)(char *)> cleanup;", GetSignature(factory, "fixtures/DeclaratorHolder/cleanup"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorBox<int (*)[3]> rows;", GetSignature(factory, "fixtures/DeclaratorHolder/rows"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorBox<void (*)(int)> g_declarator_callbacks;", GetSignature(factory, "fixtures/g_declarator_callbacks"), StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that single-file output shows class fields with their names inside their declarators.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_FieldDeclarators_NameInsideDeclarator()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert
+        Assert.Contains("// fixtures::DeclaratorHolder::callback\nvoid (*callback)(int);", signatures);
+        Assert.Contains("// fixtures::DeclaratorHolder::values\nint values[4];", signatures);
+        Assert.Contains(signatures, s => s.StartsWith("// fixtures::DeclaratorHolder::method\nvoid (", StringComparison.Ordinal) &&
+                                         s.EndsWith("DeclaratorTarget::*method)(int);", StringComparison.Ordinal));
+        Assert.Contains(signatures, s => s.StartsWith("// fixtures::DeclaratorHolder::callbacks\n", StringComparison.Ordinal) &&
+                                         s.EndsWith("DeclaratorBox<void (*)(int)> callbacks;", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that function and method pages show each parameter name inside its declarator: a function
+    ///     pointer, a pointer to an array, a reference to an array, and a member-function pointer; an array
+    ///     parameter as the pointer clang adjusts it to; and a parameter whose template arguments hold a function
+    ///     pointer with its name after the type. The Parameters table shows each type alone.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ParameterDeclarators_NameInsideDeclarator()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: older clang versions qualify class names, so only the pieces around them are compared
+        var change = GetSignature(factory, "fixtures/on_declarator_change");
+        Assert.Contains("\nvoid on_declarator_change(void (*cb)(int), int (*rows)[3], int *legacy, ", change, StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorBox<void (*)(int)> callbacks)", change, StringComparison.Ordinal);
+        var apply = GetSignature(factory, "fixtures/DeclaratorTarget/apply");
+        Assert.Contains("\nvoid apply(int (&values)[3], void (", apply, StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorTarget::*handler)(int))", apply, StringComparison.Ordinal);
+        Assert.Contains(
+            factory.Writers["fixtures/on_declarator_change"].Operations.OfType<TableOperation>(),
+            t => t.Rows.Any(r => r[0] == "cb" && r[1] == "void (*)(int)"));
+    }
+
+    /// <summary>Validates that single-file output shows function and method parameters with their names inside their declarators.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_ParameterDeclarators_NameInsideDeclarator()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert: older clang versions qualify class names, so only the pieces around them are compared
+        Assert.Contains(signatures, s => s.StartsWith("void fixtures::on_declarator_change(void (*cb)(int), int (*rows)[3], int *legacy, ", StringComparison.Ordinal) &&
+                                         s.EndsWith("DeclaratorBox<void (*)(int)> callbacks)", StringComparison.Ordinal));
+        Assert.Contains(signatures, s => s.StartsWith("// fixtures::DeclaratorTarget::apply\nvoid apply(int (&values)[3], void (", StringComparison.Ordinal) &&
+                                         s.EndsWith("DeclaratorTarget::*handler)(int))", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that functions, methods, and function-pointer types declared with a calling convention
+    ///     are shown with their return type and without the convention.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_CallingConventionFunctions_ShowSignatureWithoutConvention()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the signatures read as callers write them
+        Assert.EndsWith("\nint cc_start()", GetSignature(factory, "fixtures/cc_start"), StringComparison.Ordinal);
+        Assert.EndsWith("\nconst char * cc_name(int id)", GetSignature(factory, "fixtures/cc_name"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint * cc_pointer()", GetSignature(factory, "fixtures/cc_pointer"), StringComparison.Ordinal);
+        Assert.EndsWith("\nusing cc_callback_t = void (*)(int)", GetSignature(factory, "fixtures/cc_callback_t"), StringComparison.Ordinal);
+        Assert.EndsWith("\nextern void (*cc_handler)(int);", GetSignature(factory, "fixtures/cc_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint Get()", GetSignature(factory, "fixtures/CallingConventionWidget/Get"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*on_change)(int);", GetSignature(factory, "fixtures/CallingConventionWidget/on_change"), StringComparison.Ordinal);
+
+        // Assert: no page of the fixture shows a calling-convention attribute
+        foreach (var (key, writer) in factory.Writers.Where(w => w.Key.Contains("cc_", StringComparison.Ordinal) || w.Key.Contains("CallingConvention", StringComparison.Ordinal)))
+        {
+            var texts = writer.Operations.OfType<SignatureOperation>().Select(s => s.Code)
+                .Concat(writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r));
+            Assert.DoesNotContain(texts, text => text.Contains("__attribute__", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>Validates that single-file output shows a function declared with a calling convention with its return type.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_CallingConventionFunction_ShowsReturnType()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert
+        Assert.Contains("long fixtures::cc_fast(int a, int b)", signatures);
+        Assert.DoesNotContain(signatures, s => s.Contains("cc_", StringComparison.Ordinal) && s.Contains("__attribute__", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a function a module-cleanup macro declares twice (a prototype and the definition
+    ///     head, as CppUnitTest.h's <c>TEST_MODULE_CLEANUP</c> does) is listed once on the namespace page and
+    ///     gets one page with one <c>void</c> signature.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MacroModuleCleanup_DocumentedOnce()
+    {
+        // Arrange
+        var factory = _fixture.MacroPublicFactory;
+
+        // Assert: one row in the namespace tables
+        var cells = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]);
+        Assert.Single(cells, cell => cell.Contains("[ModuleCleanup]", StringComparison.Ordinal));
+
+        // Assert: one page with one signature and no per-overload sections
+        Assert.EndsWith("\nvoid ModuleCleanup()", GetSignature(factory, "fixtures/ModuleCleanup"), StringComparison.Ordinal);
+        Assert.DoesNotContain(factory.Writers["fixtures/ModuleCleanup"].Operations.OfType<HeadingOperation>(), h => h.Level == 2);
+    }
+
+    /// <summary>Validates that single-file output shows a function declared and then defined in one section.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_RedeclaredFunction_AppearsOnce()
+    {
+        // Arrange
+        var headings = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<HeadingOperation>();
+
+        // Assert
+        Assert.Single(headings, h => h.Text == "redeclared_sum(int, int)");
+    }
+
+    /// <summary>
+    ///     Validates that a variable declared <c>extern</c> and then defined <c>inline</c> in the header is shown
+    ///     with the definition's qualifiers, not as defined elsewhere, in both output formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ExternThenInlineVariable_ShowsDefinition()
+    {
+        // Arrange
+        var singleFileSignatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code);
+
+        // Assert
+        Assert.EndsWith("\ninline int redeclared_counter;", GetSignature(_fixture.PublicFactory, "fixtures/redeclared_counter"), StringComparison.Ordinal);
+        Assert.Contains(singleFileSignatures, s => s.EndsWith("\ninline int redeclared_counter;", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that member function templates and a constructor template are listed on the type page and
+    ///     get pages with their template header and Template Parameters table, that a using-declaration brings a
+    ///     base member template onto the derived page, and that a protected member template stays hidden at the
+    ///     Public tier.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MemberFunctionTemplates_DocumentedOnTypePage()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the type page lists the template and the template's page shows its header and parameters
+        var cells = factory.Writers["fixtures/TemplateMemberWidget"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains("[as()](TemplateMemberWidget/as.md)", cells);
+        Assert.EndsWith("\ntemplate <typename T>\nT as()", GetSignature(factory, "fixtures/TemplateMemberWidget/as"), StringComparison.Ordinal);
+        Assert.Contains(
+            factory.Writers["fixtures/TemplateMemberWidget/as"].Operations.OfType<TableOperation>(),
+            t => t.Rows.Any(r => r[0] == "T" && r[1] == "The target type."));
+        Assert.EndsWith(
+            "\ntemplate <typename U>\nTemplateMemberWidget(U value)",
+            GetSignature(factory, "fixtures/TemplateMemberWidget/TemplateMemberWidget"),
+            StringComparison.Ordinal);
+        Assert.True(factory.Writers.ContainsKey("fixtures/TemplateMemberDerived/as"), "Expected the as page on the derived type");
+        Assert.False(factory.Writers.ContainsKey("fixtures/TemplateMemberWidget/protected_as"));
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows a static member function template with its template header and a
+    ///     Template Parameter table, with the placeholder for a parameter without <c>@tparam</c>.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_SingleFile_MemberFunctionTemplate_ShowsTemplateParameters()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+
+        // Assert
+        Assert.Contains(
+            operations.OfType<SignatureOperation>(),
+            s => s.Code == "// fixtures::TemplateMemberWidget::make\ntemplate <typename T, int N = 2>\nstatic T make(T seed)");
+        Assert.Contains(
+            operations.OfType<TableOperation>(),
+            t => t.Headers[0] == "Template Parameter" &&
+                 t.Rows.Any(r => r[0] == "T" && r[1] == "The value type.") &&
+                 t.Rows.Any(r => r[0] == "N" && r[1] == "*No description provided.*"));
+    }
+
+    /// <summary>
+    ///     Validates that unnamed records and an unnamed enum named by <c>typedef</c> get class and enum pages under
+    ///     the typedef name, with field pages, that a class-scope one is a nested class of its host, and that a
+    ///     pointer typedef declared with them stays an alias.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TypedefNamedRecords_DocumentedAsClasses()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the class page lists the fields, each with its page
+        Assert.Contains(factory.Writers["fixtures/point_t"].Operations.OfType<HeadingOperation>(), h => h.Text == "Fields");
+        Assert.EndsWith("\nint x;", GetSignature(factory, "fixtures/point_t/x"), StringComparison.Ordinal);
+        Assert.True(factory.Writers.ContainsKey("fixtures/number_t/f"), "Expected the union field page");
+        Assert.True(factory.Writers.ContainsKey("fixtures/TypedefRecordHost/cell_t/a"), "Expected the nested record field page");
+
+        // Assert: the enum page lists its values, and the pointer typedef is an alias
+        Assert.Contains(factory.Writers["fixtures/power_mode_t"].Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "power_on"));
+        Assert.EndsWith("\nusing multi_ptr_t = struct multi_t *", GetSignature(factory, "fixtures/multi_ptr_t"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial specializations of a member class template get nested class pages named
+    ///     with their template arguments, show their template header, and are listed right after the primary.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MemberClassTemplateSpecializations_DocumentedAsNestedClasses()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: pages and template headers
+        Assert.Contains("template <>", GetSignature(factory, "fixtures/SpecializationHost/inner{int}"), StringComparison.Ordinal);
+        Assert.Contains("template <typename T>", GetSignature(factory, "fixtures/SpecializationHost/inner{T_}"), StringComparison.Ordinal);
+        Assert.True(factory.Writers.ContainsKey("fixtures/SpecializationHost/inner{int}/number"), "Expected the specialization's field page");
+
+        // Assert: the Nested Classes table lists the specializations right after the primary
+        var cells = factory.Writers["fixtures/SpecializationHost"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0])
+            .Where(cell => cell.StartsWith("[inner", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(["[inner](SpecializationHost/inner.md)", "[inner<T*>](SpecializationHost/inner{T_}.md)", "[inner<int>](SpecializationHost/inner{int}.md)"], cells);
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial variable template specializations get pages with their template header and
+    ///     value, are listed right after the primary template, and that instantiations get no page.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_VariableTemplateSpecializations_DocumentedAfterPrimary()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: pages and declarations
+        Assert.EndsWith("\ntemplate <>\nconstexpr int spec_size_v<int> = 4;", GetSignature(factory, "fixtures/spec_size_v{int}"), StringComparison.Ordinal);
+        Assert.EndsWith("\ntemplate <typename T>\nconstexpr int spec_size_v<T*> = 8;", GetSignature(factory, "fixtures/spec_size_v{T_}"), StringComparison.Ordinal);
+        Assert.False(factory.Writers.ContainsKey("fixtures/spec_size_v{long}"));
+        Assert.False(factory.Writers.ContainsKey("fixtures/spec_size_v{char}"));
+
+        // Assert: the Variables table lists the specializations right after the primary
+        var cells = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0])
+            .Where(cell => cell.StartsWith("[spec_size_v", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(["[spec_size_v](fixtures/spec_size_v.md)", "[spec_size_v<T*>](fixtures/spec_size_v{T_}.md)", "[spec_size_v<int>](fixtures/spec_size_v{int}.md)"], cells);
+    }
+
+    /// <summary>Validates that single-file output shows a variable template specialization with its template header.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_VariableTemplateSpecialization_AppearsInOutput()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code);
+
+        // Assert
+        Assert.Contains("// fixtures::spec_size_v<int>\ntemplate <>\nconstexpr int spec_size_v<int> = 4;", signatures);
+    }
+
+    /// <summary>
+    ///     Validates that using-declarations naming base types are listed in the Type Aliases table of the derived
+    ///     type page and get alias pages that alias the name as written.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TypeUsingDeclarations_ListedAsTypeAliases()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the Type Aliases table lists each type brought in from the base
+        var operations = factory.Writers["fixtures/UsingTypeDerived"].Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(2, "Type Aliases"));
+        Assert.True(headingIndex >= 0, "Expected a Type Aliases table");
+        var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
+        Assert.Equal(4, table.Rows.Count);
+        Assert.Contains(table.Rows, r => r[0].Contains("value_type", StringComparison.Ordinal) && r[^1] == "The value type, exposed from the base class.");
+
+        // Assert: the alias page aliases the name as written
+        Assert.EndsWith("\nusing value_type = UsingTypeBase::value_type", GetSignature(factory, "fixtures/UsingTypeDerived/value_type"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that inherited constructors are listed on the derived type page under the derived class name,
+    ///     with the base constructor's parameters.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_InheritedConstructors_ListedOnDerivedTypePage()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: the Constructors table lists the inherited constructors under the derived class name
+        var operations = factory.Writers["fixtures/UsingTypeDerived"].Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(2, "Constructors"));
+        Assert.True(headingIndex >= 0, "Expected a Constructors table");
+        var cells = Assert.IsType<TableOperation>(operations[headingIndex + 1]).Rows.Select(r => r[0]).ToList();
+        Assert.Contains(cells, c => c.Contains("UsingTypeDerived(int", StringComparison.Ordinal));
+        Assert.Contains(cells, c => c.Contains("UsingTypeDerived(T", StringComparison.Ordinal));
+        Assert.DoesNotContain(cells, c => c.Contains("UsingTypeBase", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that dependent using-declarations are listed as written on the class template's type page.</summary>
+    [Fact]
+    public void CppGenerator_Generate_DependentUsingDeclarations_ShownAsWritten()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        var operations = factory.Writers["fixtures/DependentDerived"].Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(2, "Using Declarations"));
+        Assert.True(headingIndex >= 0, "Expected a Using Declarations table");
+        Assert.Equal(
+            ["`using DependentBase<T>::run;`", "`using typename DependentBase<T>::value_type;`", "`using DependentBase<T>::DependentBase;`"],
+            Assert.IsType<TableOperation>(operations[headingIndex + 1]).Rows.Select(r => r[0]));
+    }
+
+    /// <summary>Validates that single-file output lists dependent using-declarations as written.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_DependentUsingDeclarations_ShownAsWritten()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations.ToList();
+
+        // Assert: the DependentDerived section has a Using Declarations table listing the declarations as written
+        var classIndex = operations.FindIndex(o => o is HeadingOperation { Text: "DependentDerived" });
+        Assert.True(classIndex >= 0, "Expected the DependentDerived section");
+        var headingIndex = operations.FindIndex(classIndex, o => o is HeadingOperation { Text: "Using Declarations" });
+        Assert.True(headingIndex >= 0, "Expected a Using Declarations table");
+        Assert.Contains(
+            "`using DependentBase<T>::run;`",
+            Assert.IsType<TableOperation>(operations[headingIndex + 1]).Rows.Select(r => r[0]));
+    }
 }

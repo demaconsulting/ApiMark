@@ -59,7 +59,8 @@ single `api.md` file.
   `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`,
   `WriteSingleFileTypeAliasSection`, `WriteSingleFileConceptSection` (concepts
   sorted by name, after the type aliases), and `WriteSingleFileVariableSection`
-  (variables sorted by name, after the concepts).
+  (variables in `CppEmitter.OrderVariables` order, so a variable template specialization follows its primary, after the
+  concepts).
 
 **WriteSingleFileClassSection** (private): Emits an H{depth+2} section for a
 class.
@@ -70,7 +71,10 @@ class.
   member via `WriteSingleFileMemberSection`, H{depth+3} sub-entries for each
   class-scoped type alias (with the Template Parameters table of an alias template) and (through
   `WriteSingleFileClassEnums`, with summary and values table)
-  each public nested enum, and peer H{depth+2} sections for nested classes.
+  each public nested enum, an H{depth+3} Using Declarations table (through
+  `WriteSingleFileClassUsingDeclarations`) of the visible dependent using-declarations as written, and peer
+  H{depth+2} sections for nested classes (in `CppEmitter.OrderClasses` order, so a
+  specialization of a member class template follows its primary).
 
 **WriteSingleFileFreeFunctionSection** (private static): Emits an H{depth+2}
 section for a free function, including parameter types in the heading,
@@ -108,17 +112,22 @@ present. Mirrors the gradual-disclosure variable page.
 for a single class member (constructor, method, or field), including a fenced-code
 signature block, summary, parameters table (when applicable), Returns line (for
 non-void non-constructor methods), and example block (when present). For a field
-member, the signature line is `{Type} {Name} = {Value};` when `CppField.Value` is
-non-null (i.e. the field is a `constexpr`/literal-initialized constant), otherwise
-`{Type} {Name};` — this is implemented by the private `WriteSingleFileFieldMemberBody`
-helper and mirrors `WriteFieldContent`'s gradual-disclosure rendering exactly.
+member, the signature is `CppEmitter.BuildFunctionDeclaration` for a function (the template header first for a
+member function template or constructor template, followed after the summary by the template parameter table),
+and for a field member, the signature line is `CppEmitter.BuildFieldDeclaration`: the field name inside
+its declarator (`void (*callback)(int);`, `int values[4];`) followed by `= {Value}` when
+`CppField.Value` is non-null (i.e. the field is a `constexpr`/literal-initialized
+constant). This is implemented by the private `WriteSingleFileFieldMemberBody` helper,
+covers compact member entries too, and mirrors `WriteFieldContent`'s gradual-disclosure
+rendering exactly.
 
 **WriteSingleFileParametersTable** (private static): Writes a Parameters table
 with columns (Parameter, Type, Description) for a function when it has at least
 one parameter.
 
 **BuildFunctionSignature** (private static): Returns a one-line C++ function
-signature string suitable for a fenced code block.
+signature string suitable for a fenced code block, with each parameter written by
+`CppEmitter.BuildParameterDeclarator` (`void on_change(void (*cb)(int))`), as in the member sections.
 
 **GetMemberDisplayAndSummary** (private static): Returns the display name and
 one-line summary for a class member; constructors use the class name as the

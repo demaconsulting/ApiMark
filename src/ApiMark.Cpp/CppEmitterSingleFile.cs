@@ -144,8 +144,9 @@ internal sealed class CppEmitterSingleFile
                 WriteSingleFileConceptSection(writer, depth, nsDisplay, concept);
             }
 
-            // Emit each namespace-scope variable as an H{depth+2} section
-            foreach (var variable in nsDecls.Variables.OrderBy(v => v.Name, StringComparer.Ordinal))
+            // Emit each namespace-scope variable as an H{depth+2} section, each variable template
+            // specialization right after its primary template
+            foreach (var variable in CppEmitter.OrderVariables(nsDecls.Variables))
             {
                 WriteSingleFileVariableSection(writer, depth, nsDisplay, variable);
             }
@@ -183,9 +184,11 @@ internal sealed class CppEmitterSingleFile
         WriteSingleFileClassMembers(writer, depth, nsDisplay, cls);
         WriteSingleFileClassTypeAliases(writer, depth, nsDisplay, cls);
         WriteSingleFileClassEnums(writer, depth, cls);
+        WriteSingleFileClassUsingDeclarations(writer, depth, cls);
 
-        // Emit nested classes as peer H{depth+2} sections with a parent-context note
-        foreach (var nested in cls.NestedClasses.OrderBy(n => n.Name, StringComparer.Ordinal))
+        // Emit nested classes as peer H{depth+2} sections with a parent-context note, each
+        // specialization of a member class template right after its primary template
+        foreach (var nested in CppEmitter.OrderClasses(cls.NestedClasses))
         {
             WriteSingleFileClassSection(writer, depth, nsDisplay, nested, cls.Name);
         }
@@ -336,6 +339,31 @@ internal sealed class CppEmitterSingleFile
                     en.Values.Select(item => new[] { item.Name, CppEmitter.GetSummary(item.Doc) ?? CppEmitter.NoDescriptionPlaceholder }));
             }
         }
+    }
+
+    /// <summary>
+    ///     Emits the visible dependent using-declarations of a class as one H{depth+3} "Using Declarations"
+    ///     sub-entry, below the nested enums, with a table of each declaration as written and its summary.
+    /// </summary>
+    /// <remarks>
+    ///     A dependent using-declaration (<c>using Base&lt;T&gt;::f;</c>) names no member that can be resolved, so
+    ///     it is listed as written rather than as a member section.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to write to.</param>
+    /// <param name="depth">Heading depth offset from the library-level heading.</param>
+    /// <param name="cls">The class whose using-declarations to emit.</param>
+    private void WriteSingleFileClassUsingDeclarations(IMarkdownWriter writer, int depth, CppClass cls)
+    {
+        var rows = _emitter.GetVisibleUsingDeclarations(cls)
+            .Select(u => new[] { $"`{u.Declaration}`", CppEmitter.GetSummary(u.Doc) ?? CppEmitter.NoDescriptionPlaceholder })
+            .ToList();
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteHeading(depth + 3, "Using Declarations");
+        writer.WriteTable(new[] { "Declaration", CppEmitter.DescriptionColumnHeader }, rows);
     }
 
     /// <summary>
@@ -551,14 +579,17 @@ internal sealed class CppEmitterSingleFile
         CppFunction fn,
         string memberSummary)
     {
-        // Build fully-qualified comment + unqualified signature — matches gradual page style
+        // Build fully-qualified comment + unqualified signature — matches gradual page style; a member
+        // function template shows its template header on the line before the signature
         var qualifiedName = string.IsNullOrEmpty(nsDisplay)
             ? $"{className}::{fn.Name}"
             : $"{nsDisplay}::{className}::{fn.Name}";
-        var fnSig = CppEmitter.BuildMethodSignature(fn);
+        var fnSig = CppEmitter.BuildFunctionDeclaration(fn);
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{fnSig}");
 
         writer.WriteParagraph(!string.IsNullOrEmpty(memberSummary) ? memberSummary : CppEmitter.NoDescriptionPlaceholder);
+
+        CppEmitter.WriteTemplateParametersSection(writer, 0, fn.TemplateParams, fn.Doc);
 
         if (fn.Parameters.Count > 0)
         {
@@ -604,12 +635,9 @@ internal sealed class CppEmitterSingleFile
         var qualifiedFieldName = string.IsNullOrEmpty(nsDisplay)
             ? $"{className}::{field.Name}"
             : $"{nsDisplay}::{className}::{field.Name}";
-        // Append the literal value when the field is a constexpr/literal-initialized constant so
-        // readers can see compile-time values without opening the header
-        var fieldSig = field.Value is not null
-            ? $"{CppEmitter.SimplifyTypeName(field.TypeName)} {field.Name} = {field.Value};"
-            : $"{CppEmitter.SimplifyTypeName(field.TypeName)} {field.Name};";
-        writer.WriteSignature("cpp", $"// {qualifiedFieldName}\n{fieldSig}");
+        // The name goes inside the declarator, and a literal value of a constexpr/literal-initialized
+        // constant is appended so readers can see compile-time values without opening the header
+        writer.WriteSignature("cpp", $"// {qualifiedFieldName}\n{CppEmitter.BuildFieldDeclaration(field)}");
 
         writer.WriteParagraph(!string.IsNullOrEmpty(memberSummary) ? memberSummary : CppEmitter.NoDescriptionPlaceholder);
 
@@ -645,8 +673,7 @@ internal sealed class CppEmitterSingleFile
     /// <returns>A one-line C++ function signature string.</returns>
     private static string BuildFunctionSignature(CppFunction fn, string nsDisplay)
     {
-        var paramList = string.Join(", ", fn.Parameters.Select(p =>
-            $"{CppEmitter.SimplifyTypeName(p.TypeName)} {p.Name}"));
+        var paramList = string.Join(", ", fn.Parameters.Select(CppEmitter.BuildParameterDeclarator));
         var qualifiedName = string.IsNullOrEmpty(nsDisplay)
             ? fn.Name
             : $"{nsDisplay}::{fn.Name}";

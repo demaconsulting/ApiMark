@@ -118,8 +118,7 @@ examples:
 ---
 `{{tool}} cpp` runs clang to read C++ headers with Doxygen comments, such as
 `///` or `/** */` with @brief, @param, @tparam, @return, and @throws (full file:
-[[#header]]). Install LLVM clang first; the commands that generate pages
-need it.
+[[#header]]). Install LLVM clang first to generate pages.
 
 ```shell
 {{tool}} cpp --includes include --output api
@@ -134,7 +133,7 @@ include folder is documented, and each folder must exist (example:
 - --includes DIR: An include folder for clang -I. Required.
 - --api-headers GLOB: The headers to document; `!` excludes.
 - --output DIR: The folder for the pages. Required.
-- --library-name NAME: The top heading; default: the output folder name.
+- --library-name NAME: The top heading; default: the output folder.
 - --library-description TEXT: The text at the top of api.md.
 - --defines A,B: Preprocessor definitions, such as `MYLIB_API=,NDEBUG`.
 - --cpp-standard STD: The language standard; default c++17.
@@ -149,8 +148,8 @@ include folder is documented, and each folder must exist (example:
 --includes and --api-headers may be repeated. --api-headers globs are
 relative to the current folder; a `!` pattern removes files from those that
 the other patterns select (example: [[#api-headers]]). A glob ending in a
-bare `*` selects only header files. Quote globs so that the shell does not
-expand them.
+bare `*` selects only header files. Quote globs so the shell does not expand
+them.
 
 ## Arguments for clang
 
@@ -165,16 +164,20 @@ the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
 ## What is documented
 
 Namespaces (with `extern "C"` blocks); defined classes, structs, and
-unions; class templates and their explicit and partial specializations;
-enums; `using` and `typedef` aliases and alias templates; concepts
-(C++20); and functions, variables, and their templates. In a class: constructors, methods, operators, fields
-(anonymous union members too), static data members, public nested types
-and aliases, and base members named by `using Base::f;`. Union members
-are public by default. Template parameters are shown as declared;
-`constexpr` variable values only up to 64 characters.
+unions (also `typedef`-named ones); class templates and their explicit
+and partial specializations, also in a class; enums; `using` and
+`typedef` aliases and alias templates; concepts (C++20); and functions,
+variables, and their templates and specializations. In a class:
+constructors, methods, operators, and their templates, fields (anonymous
+union members too), static data members, public nested types and
+aliases, base members and types named by `using Base::f;` (dependent
+ones as written), and inherited constructors. Union members are
+public by default. Template parameters are shown as declared;
+`constexpr` variable values only up to 64 characters. Calling
+conventions are left out; a redeclaration shares one entry.
 
 Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD`
-tests, are documented under the header that uses the macro, and take the
+tests, are documented under the header that uses the macro, with the
 `///` or `/** */` comment above the macro use when they have none (not
 enum values or concepts); guards such as `YOU_CAN_ONLY_...` are left
 out. Give clang the framework's include folder with `-isystem`
@@ -182,12 +185,10 @@ out. Give clang the framework's include folder with `-isystem`
 
 ## What is not documented
 
-Member function templates, specializations in a class or of variable
-templates, fields of `typedef struct {...} T;`, `using` of types,
-inheriting constructors, dependent `using Base<T>::f;`, macros,
-destructors, and friends are skipped silently, even if documented, as
-are reserved names (`__name`, `_Name`) and deleted,
-defaulted, or implicit special members from macros.
+Member variable templates, macros, destructors, friends, `using` of
+member class or alias templates, reserved names (`__name`, `_Name`), and
+the special members a macro generates are skipped silently, even if
+documented.
 
 ## Finding clang
 

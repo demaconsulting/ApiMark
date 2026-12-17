@@ -21,6 +21,7 @@ sections:
               - ApiMarkCpp-CppEmitter-FileNames
               - ApiMarkCpp-CppEmitter-BuildClassDeclaration
               - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
+              - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
               - ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
               - ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
@@ -87,22 +88,41 @@ sections:
             title: >-
               CppEmitter shall render the template header of a templated declaration (template <> for
               an explicit specialization), the using declaration of a type alias (a typedef in the
-              equivalent using form), and the declaration of a namespace-scope variable as written,
-              with its storage class, inline, and constexpr qualifiers and its value.
+              equivalent using form), the declaration of a namespace-scope variable as written,
+              with its storage class, inline, and constexpr qualifiers and its value, and the
+              declaration of a class field with its name inside its declarator and its value.
             justification: |
-              Both output formats show the same declaration text for a variable or template, so the
-              text is built once. clang reports the implied const of a constexpr variable as part of its
-              type; repeating it would not read as the header was written.
+              Both output formats show the same declaration text for a variable, field, or template, so
+              the text is built once. clang reports the implied const of a constexpr variable as part of
+              its type; repeating it would not read as the header was written. A field declaration
+              shows no constexpr, so it keeps that const.
             tests:
               - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
               - CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst
               - CppEmitter_BuildVariableDeclaration_ConstexprPointerGroups_DropImpliedConst
               - CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator
               - CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition
+              - CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator
+              - CppEmitter_BuildDeclarator_DeclaratorsInsideTemplateArguments_NameAfterType
+              - CppEmitter_BuildVariableDeclaration_DeclaratorsInsideTemplateArguments_NameAfterType
+              - CppEmitter_BuildFunctionDeclaration_MemberTemplate_WritesHeaderLine
+              - CppEmitter_BuildVariableDeclaration_Specialization_WritesEmptyTemplateHeader
               - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader
               - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
               - CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader
               - CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten
+          - id: ApiMarkCpp-CppEmitter-BuildParameterDeclarators
+            title: >-
+              CppEmitter shall render each named parameter of a function signature with its name inside the
+              declarator of a function-pointer, member-function-pointer, array-reference, or array-pointer type,
+              after the type when such a declarator is only inside template arguments, and an unnamed parameter
+              as its type alone.
+            justification: |
+              A signature such as void on_change(void (*)(int) cb) is not valid C++ and does not read as the
+              header was written. Building each parameter the same way as a field or variable keeps every
+              declaration shown by both output formats consistent.
+            tests:
+              - CppEmitter_BuildMethodSignature_DeclaratorParameters_NameInsideDeclarator
           - id: ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
             title: >-
               CppEmitter shall write a Template Parameters table listing each named template parameter
@@ -115,13 +135,14 @@ sections:
               - CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable
           - id: ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
             title: >-
-              CppEmitter shall order classes by name with each class template specialization placed
-              immediately after its primary template.
+              CppEmitter shall order classes, and namespace-scope variables, by name with each class or
+              variable template specialization placed immediately after its primary template.
             justification: |
               Ordering by the raw name separates a specialization from its primary (traits2 sorts
               before traits<int>), so readers would not find the specializations of a template together.
             tests:
               - CppEmitter_OrderClasses_Specializations_FollowTheirPrimary
+              - CppEmitter_OrderVariables_Specializations_FollowTheirPrimary
           - id: ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
             title: >-
               CppEmitter shall emit an External Types section listing referenced

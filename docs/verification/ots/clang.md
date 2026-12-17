@@ -67,3 +67,33 @@ from a macro argument with `isMacroArgExpansion` and reports the spelling file o
 body, so ClangAstParser omits the framework guard declared next to a user's method and keeps argument,
 pasted, and the names of a macro without arguments. Tested by `ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted`
 and `ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept`.
+
+**Calling conventions are spelled as type attributes**: Verifies that clang spells the `__cdecl`, `__stdcall`,
+`__fastcall`, `__vectorcall`, `__thiscall`, and `__attribute__((cdecl))` conventions of the calling-convention
+fixture as trailing type attributes that ClangAstParser can remove, and that the fixture parses without errors on
+targets that do not support every convention. Tested by
+`ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention`,
+`ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention`, and
+`ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention`.
+
+**Redeclarations reference their previous declaration**: Verifies that clang's `previousDecl` links each
+redeclaration of the redeclaration fixture (a function, a variable, an opaque enum, a `typedef`, and a function
+template) to the declaration before it, so ClangAstParser returns each entity once. Tested by
+`ClangAstParser_Parse_RedeclaredFunction_ReturnedOnceWithLaterNamesAndDoc`,
+`ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce`, and
+`ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce`.
+
+**Typedefs reference the unnamed record they declare**: Verifies that clang links each `typedef struct { ... } name;`
+of the typedef-record fixture to its unnamed record or enum (`ownedTagDecl` in clang 18, `decl` with `isTagOwned`
+in clang 22), so ClangAstParser documents the record under the typedef name. Tested by
+`ClangAstParser_Parse_TypedefNamedRecords_ReturnedAsNamedClassesAndEnum`.
+
+**Using-declaration shadows reference the base declaration**: Verifies that clang's `target` on each using shadow of
+the using-declaration fixture names the base type or base constructor, with or without a copy of it in `inner`, so
+ClangAstParser documents the base types and inherited constructors of the derived class. Tested by
+`ClangAstParser_Parse_TypeUsingDeclarations_ReturnedAsClassAliases` and
+`ClangAstParser_Parse_InheritingConstructors_ListedOnDerivedWithBaseAccess`.
+
+**Dependent using-declarations have exact source ranges**: Verifies that the `range` of each unresolved
+using-declaration covers it as written up to the name, so ClangAstParser shows `using DependentBase<T>::run;`.
+Tested by `ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten`.

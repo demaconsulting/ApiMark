@@ -28,6 +28,7 @@ Tests run with the standard xUnit.net test runner.
 - `CppNamespaceDecl.Concepts` is empty unless supplied, so the original positional constructor still works.
 - `CppClass.Enums` is empty unless supplied.
 - `CppClass.IsSpecialization` is `false` unless supplied.
+- `CppVariable.IsSpecialization` is `false` unless supplied.
 - `CppTemplateParam` stores its declaration and pack flag; `CppDocComment.TemplateParams` and
   `CppFunction.TemplateParams` are empty unless supplied.
 
@@ -144,6 +145,15 @@ and one built `with { Enums = ... }` holds them. Tested by `CppClass_Enums_Defau
 **CppClass specialization flag**: Verifies that `IsSpecialization` defaults to `false` and is kept when set.
 Tested by `CppClass_IsSpecialization_DefaultsToFalse`.
 
+**CppVariable specialization flag**: Verifies that `CppVariable.IsSpecialization` defaults to `false` and is kept when
+set. Tested by `CppVariable_IsSpecialization_DefaultsToFalse`.
+
+**CppUsingDeclaration construction**: Verifies that a `CppUsingDeclaration` keeps its name, declaration, access,
+location, and doc. Tested by `CppUsingDeclaration_Construction_SetsProperties`.
+
+**CppClass using-declarations**: Verifies that `CppClass.UsingDeclarations` defaults to empty and that a class built
+`with { UsingDeclarations = ... }` holds them. Tested by
+`CppClass_UsingDeclarations_DefaultsToEmptyAndStoresSuppliedDeclarations`.
 **Template parameter details and defaults**: Verifies that `CppTemplateParam` keeps `typename... Ts` and its
 pack flag, that `Declaration` is `null` when omitted, and that `CppDocComment.TemplateParams` and
 `CppFunction.TemplateParams` are empty by default. Tested by

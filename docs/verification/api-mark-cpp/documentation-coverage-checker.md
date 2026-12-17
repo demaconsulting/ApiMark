@@ -56,6 +56,9 @@ enforcement.
   tier value, falls back to `CppGeneratorOptions.EnforceDocsVisibility` when
   the method parameter is `null` or an empty string, and throws
   `InvalidOperationException` when no tier is configured by either source.
+- An undocumented member function template is reported as a `Function`; documented templates whose parameters have
+  no `@param` text and whose template parameters have no `@tparam` text are not reported.
+- An undocumented unnamed record named by `typedef` is reported as a `Class` under the typedef name, with its fields.
 
 ### Test Scenarios
 
@@ -174,3 +177,24 @@ is tested by `Check_MacroTestFixture_ExcludesReservedAndGeneratedMembers`.
 `UndocumentedKindsClass` is reported as `Enum: fixtures::UndocumentedKindsClass::UndocumentedNestedEnum` and
 its value as `EnumValue: fixtures::UndocumentedKindsClass::UndocumentedNestedEnum::Value`. Tested by
 `Check_UndocumentedNestedEnum_ReportsEnumKind`.
+
+**Undocumented member function template is reported as a Function**: Verifies that the undocumented
+`template <typename T> void UndocumentedTemplate(T value);` of `UndocumentedKindsClass` is reported as
+`Function: fixtures::UndocumentedKindsClass::UndocumentedTemplate(T)`. Tested by
+`Check_UndocumentedMemberFunctionTemplate_ReportsFunctionKind`.
+
+**Missing `@tparam` is treated like missing `@param`**: Verifies that `MemberTemplateFixtures.h`, whose
+`convert_value` function template has a brief but neither `@param` nor `@tparam` text and whose `make` documents `T`
+but not `N` with `@tparam`, reports no undocumented item at the `All` tier while still checking its declarations,
+because a summary alone makes a declaration documented for template parameters exactly as for function parameters.
+Tested by `Check_DocumentedTemplateWithoutParamOrTparam_ReportsNoViolation`.
+
+**Undocumented typedef-named record is reported as a Class**: Verifies that the undocumented
+`typedef struct { int x; } undocumented_record_t;` of `UndocumentedKindsFixture.h` is reported as
+`Class: fixtures::undocumented_record_t` and its field as `Field: fixtures::undocumented_record_t::x`. Tested by
+`Check_UndocumentedTypedefNamedRecord_ReportsClassAndFieldKinds`.
+
+**Undocumented dependent using-declaration is reported**: Verifies that the undocumented
+`using UndocumentedDependentBase<T>::step;` of `UndocumentedDependentDerived` in `UndocumentedKindsFixture.h` is
+reported as `UsingDeclaration: fixtures::UndocumentedDependentDerived::step`. Tested by
+`Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind`.

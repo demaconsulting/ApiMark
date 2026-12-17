@@ -22,6 +22,9 @@ need neither Visual Studio nor GoogleTest. The framework header expands a namesp
 header, pastes tokens into reserved helper names, nests macros, and generates defaulted and deleted
 special members, as the Microsoft C++ unit test framework and GoogleTest do. The fixture header also
 spells one class name through its own `#define`, with hand-written special members.
+`CallingConventionFixtures.h` and the macro fixture parse without errors with clang 18 (Ubuntu) and clang 22 (Windows),
+which print the same type spellings for them; on targets that do not support a calling convention, clang prints only
+`-Wignored-attributes` warnings.
 
 ### Acceptance Criteria
 
@@ -98,6 +101,23 @@ spells one class name through its own `#define`, with hand-written special membe
   keep their indentation relative to the first item; a line not indented past the first item ends the
   list as a new paragraph, so a later list starts a new list block; wrapped prose without list items, and
   the summary, stay joined into one line.
+- A function, method, parameter, field, variable, or typedef declared with a calling convention (`__cdecl`,
+  `__stdcall`, `__fastcall`, `__vectorcall`, `__thiscall`, or `__attribute__((cdecl))`) is returned with its
+  return type and its types without the convention.
+- A namespace-scope function, function template, variable, enum, or typedef declared more than once (declaration then
+  definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace, or a module-cleanup macro
+  that declares a prototype and a definition) is returned once, with the definition's parameter names and doc comment,
+  the declaration's default argument, the enum's values, and an `extern` variable's definition qualifiers.
+- A member function template, a static member template, a constructor template, and a protected member template are
+  returned once each with their template parameters as written, their access, the templated signature, and their
+  `@tparam` docs, and the instantiations clang adds after them are not returned; a using-declaration naming a base
+  member template adds it to the derived class with the using-declaration's access and comment.
+- An unnamed struct, union, or enum named by a typedef, at namespace scope or public in a class, is returned as a class
+  or enum named after the typedef with its fields or values and docs, and the typedef is not also returned as an alias;
+  a pointer typedef declared with it stays an alias.
+- Explicit and partial specializations of a member class template are returned as nested specializations, and explicit
+  and partial variable template specializations as variables marked as specializations with their values; explicit and
+  implicit instantiations of a variable template, which clang 18 does not mark, are not returned.
 
 ### Test Scenarios
 
@@ -444,6 +464,109 @@ the macro use. Tested by `ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitt
 **User-chosen macro names kept**: Verifies that the argument-named getter `width`, the pasted setter
 `set_width`, and the fixed-name `TestCount` of a macro without arguments are returned. Tested by
 `ClangAstParser_Parse_MacroArgumentPastedAndFixedOnlyNames_AreKept`.
+
+**Calling conventions omitted from return types**: Verifies that `cc_start`, `cc_name`, `cc_fast`, `cc_vector`,
+`cc_attribute`, and `cc_pointer` in `CallingConventionFixtures.h` have the return types `int`, `const char *`,
+`long`, `double`, `int`, and `int *`, and that `cc_start` keeps its summary. Regression test for return types such as
+`int () __attribute__`. Tested by `ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention`.
+
+**Calling conventions omitted from methods**: Verifies that the `__thiscall` method `Get` and the static `__stdcall`
+method `Make` of `CallingConventionWidget` return `int`. Tested by
+`ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention`.
+
+**Calling conventions omitted from function-pointer types**: Verifies that the parameter of `cc_register`, the
+variable `cc_handler`, the typedef `cc_callback_t`, and the field `on_change` all have the type `void (*)(int)`.
+Tested by `ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention`.
+**Redeclared function returned once**: Verifies that `redeclared_sum`, declared as `int redeclared_sum(int, int = 2);`
+without a comment and then defined with documented parameters `a` and `b`, is returned once with the parameter names
+`a` and `b`, the default `2`, and the summary `Adds two values.`. Tested by
+`ClangAstParser_Parse_RedeclaredFunction_ReturnedOnceWithLaterNamesAndDoc`.
+
+**Redeclared variable, enum, and typedef returned once**: Verifies that the `extern` variable `redeclared_counter` and
+its definition, the opaque enum `RedeclaredMode` and its definition (with the values `First` and `Second`), and the
+repeated `typedef` `redeclared_handle_t` are each returned once with their summaries, and that the variable has the
+qualifiers of its `inline` definition (no storage class, `IsInline` set). Tested by
+`ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce`.
+
+**Redeclared function template returned once**: Verifies that `redeclared_identity`, declared and then defined, is
+returned once with the template parameter `T` and its summary. Tested by
+`ClangAstParser_Parse_RedeclaredFunctionTemplate_ReturnedOnce`.
+
+**Redeclaration in a reopened namespace**: Verifies that `redeclared_scale`, declared in one `namespace fixtures`
+block and defined in a later one, is returned once with its summary. Tested by
+`ClangAstParser_Parse_RedeclarationInReopenedNamespace_ReturnedOnce`.
+
+**Module-cleanup macro returned once**: Verifies that `ModuleCleanup`, declared with the macro fixture's module-cleanup
+macro, which mirrors CppUnitTest.h's `TEST_MODULE_CLEANUP` (a `__stdcall` prototype, a fixed-name guard, and the
+`__stdcall` definition head), is returned once with the return type `void` and the comment above the macro use, and that
+no `_ONLY_ONE_` guard is returned. Regression test for the function being listed twice. Tested by
+`ClangAstParser_Parse_MacroModuleCleanup_ReturnedOnceWithVoidReturn`.
+
+**Member function templates returned once**: Verifies that `TemplateMemberWidget` in `MemberTemplateFixtures.h` has one
+`as` (return type `T`, parameter `typename T`, `@tparam` text `The target type.`), one static `make` with the
+parameters `typename T` and `int N = 2` and the parameter type `T`, one constructor template with parameter `U`, and
+a protected `protected_as`. The fixture's inline function instantiates `as<int>` and `make<long>`, so the test
+fails if an instantiation (which clang 18 does not mark) is returned. Tested by
+`ClangAstParser_Parse_MemberFunctionTemplates_ReturnedWithTemplateParameters`.
+
+**Using-declaration of a member template**: Verifies that `TemplateMemberDerived`, a private `TemplateMemberWidget`
+subclass, has a public `as` with the template parameter `T` and the using-declaration's summary. Tested by
+`ClangAstParser_Parse_UsingDeclaration_MemberFunctionTemplate_AddedToDerived`.
+
+**Typedef-named records**: Verifies that `TypedefRecordFixtures.h` yields the classes `point_t` (fields `x` and `y`
+with their docs and the summary `A point in the plane.`), `number_t` (fields `i` and `f`), and `multi_t`, the enum
+`power_mode_t` with the values `power_on` and `power_off`, no alias named after any of them, and the alias
+`multi_ptr_t` with the underlying type `struct multi_t *`. Tested by
+`ClangAstParser_Parse_TypedefNamedRecords_ReturnedAsNamedClassesAndEnum`.
+
+**Class-scope typedef-named records**: Verifies that `TypedefRecordHost` has the nested class `cell_t` with the field
+`a` and its summary, the nested enum `cell_kind_t` with the value `cell_empty`, and no type alias. Tested by
+`ClangAstParser_Parse_ClassScopeTypedefNamedRecord_ReturnedAsNestedClass`.
+
+**Member class template specializations**: Verifies that `SpecializationHost` has the nested primary `inner`, the
+explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial
+specialization `inner<T*>` (parameter `T`). Tested by
+`ClangAstParser_Parse_MemberClassTemplateSpecializations_ReturnedAsNestedSpecializations`.
+
+**Variable template specializations**: Verifies that `MemberSpecializationFixtures.h` yields the primary `spec_size_v`,
+the explicit specialization `spec_size_v<int>` (value `4`, no parameters, its summary), and the partial specialization
+`spec_size_v<T*>` (value `8`, parameter `T`), and no other `spec_size_v` entry, although the fixture also has the
+explicit instantiation `spec_size_v<long>` and the implicit instantiations `spec_size_v<char>` and `spec_size_v<int*>`;
+clang 18 marks neither, and the instantiation of the partial specialization takes its location and range. Tested by
+`ClangAstParser_Parse_VariableTemplateSpecializations_ReturnsExplicitAndPartialOnly`.
+
+**Using-declarations of base types**: Verifies that `UsingTypeDerived` in `UsingDeclarationFixtures.h` has the type
+aliases `value_type`, `node`, `kind`, and `size_type` in declaration order, that `value_type` aliases
+`UsingTypeBase::value_type` with the using-declaration's summary, that the undocumented `using UsingTypeBase::node;`
+takes the summary of the base `node`, and that `size_type` aliases `UsingTypeBase::size_type`. Tested by
+`ClangAstParser_Parse_TypeUsingDeclarations_ReturnedAsClassAliases`.
+
+**Using-declaration of a base member template in another header**: Verifies that `UsingTypeDerived` has the member
+`convert` that `using UsingTypeBase::convert;` names, with the template parameter `typename U` as written in
+`UsingDeclarationBaseFixtures.h` (not text read from the derived class's header at the base's offsets) and the
+using-declaration's summary. Tested by
+`ClangAstParser_Parse_UsingDeclaration_BaseTemplateInOtherHeader_ReadsParametersFromBaseHeader`. **Inheriting
+constructors**: Verifies that `UsingTypeDerived` has exactly four constructors, all named `UsingTypeDerived`: the public
+`(int)` with the using-declaration's summary, the template `(T *)` with the template parameter `typename T` as written
+in the base's header, the protected `(const char *)`, and its own `(int, double)` with its own summary, which hides the
+inherited one, and that the base copy, move, and default constructors are not added. The fixture's inline function uses
+the inherited constructors, so clang 18 and clang 22 both declare them in the derived class. Tested by
+`ClangAstParser_Parse_InheritingConstructors_ListedOnDerivedWithBaseAccess`.
+
+**Dependent using-declarations**: Verifies that `DependentDerived` has the using-declarations
+`using DependentBase<T>::run;`, `using typename DependentBase<T>::value_type;`, and
+`using DependentBase<T>::DependentBase;` as written, with the names `run`, `value_type`, and `DependentBase`,
+public access, and the first one's summary. Tested by
+`ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten`.
+
+**Pack-expansion using-declaration**: Verifies that `Overloaded<Ts...>` has the single using-declaration
+`using Ts::operator()...;` with its ellipsis, which clang's range leaves out, and the name `operator()`. Tested by
+`ClangAstParser_Parse_PackExpansionUsingDeclaration_KeepsEllipsis`.
+
+**Conversion using-declaration named after the operator**: Verifies that `ConvertingDerived<T>` has the single
+using-declaration `using ConvertingBase<T>::operator UsingTypeBase::size_type;` named
+`operator UsingTypeBase::size_type`, not after the last `::` of the conversion type. Tested by
+`ClangAstParser_Parse_ConversionUsingDeclaration_NamedAfterOperator`.
 
 ### ClangDiscovery
 

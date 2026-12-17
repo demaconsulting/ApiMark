@@ -36,6 +36,9 @@ public:
 /// @brief Prepares the test module.
 MACROFW_TEST_MODULE_INITIALIZE(ModuleSetup) {}
 
+/// @brief Cleans up the test module.
+MACROFW_TEST_MODULE_CLEANUP(ModuleCleanup) {}
+
 /// @brief Verifies a test produced by a test macro.
 MACROFW_TEST(MacroSuite, MacroCase) {}
 

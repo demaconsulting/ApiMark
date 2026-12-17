@@ -34,8 +34,18 @@ sections:
           - ApiMarkCpp-CppGenerator-DocumentNamespaceVariables
           - ApiMarkCpp-CppGenerator-DocumentLinkageSpecificationMembers
           - ApiMarkCpp-CppGenerator-DocumentClassScopeEnumsTypedefsAndAnonymousMembers
+          - ApiMarkCpp-CppGenerator-RenderFieldDeclaratorsAsWritten
+          - ApiMarkCpp-CppGenerator-RenderParameterDeclaratorsAsWritten
+          - ApiMarkCpp-CppGenerator-OmitCallingConventions
+          - ApiMarkCpp-CppGenerator-DocumentEachEntityOnce
+          - ApiMarkCpp-CppGenerator-DocumentMemberFunctionTemplates
+          - ApiMarkCpp-CppGenerator-DocumentTypedefNamedRecords
+          - ApiMarkCpp-CppGenerator-DocumentVariableTemplateSpecializations
           - ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
           - ApiMarkCpp-CppGenerator-DocumentUsingDeclarationMembers
+          - ApiMarkCpp-CppGenerator-DocumentTypeUsingDeclarations
+          - ApiMarkCpp-CppGenerator-DocumentInheritedConstructors
+          - ApiMarkCpp-CppGenerator-DocumentDependentUsingDeclarations
           - ApiMarkCpp-CppGenerator-RenderTemplateParametersAsDeclared
           - ApiMarkCpp-CppGenerator-DocumentMacroGeneratedDeclarations
           - ApiMarkCpp-CppGenerator-OmitReservedIdentifiers
@@ -52,6 +62,7 @@ sections:
           - ApiMarkCpp-EmitExternalTypesSection
           - ApiMarkCpp-DocumentationCoverageChecker-ScanAtVisibilityTier
           - ApiMarkCpp-DocumentationCoverageChecker-DetectMissingSummaryByKind
+          - ApiMarkCpp-DocumentationCoverageChecker-TreatTparamLikeParam
           - ApiMarkCpp-DocumentationCoverageChecker-ApplyDeprecatedFilter
           - ApiMarkCpp-DocumentationCoverageChecker-ValidateEnforceTier
         tests:

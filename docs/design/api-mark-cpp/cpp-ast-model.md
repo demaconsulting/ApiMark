@@ -28,6 +28,7 @@ Cpp emitters.
 | `CppClass` | Class or struct (members listed below the table). |
 | `CppEnum` | Scoped or unscoped enum: name, values, deprecated flag, location, doc. |
 | `CppTypeAlias` | `using` alias, `typedef`, or alias template: name, underlying type, flags, location, doc. |
+| `CppUsingDeclaration` | Dependent using-declaration: name, declaration as written, accessibility, location, doc. |
 | `CppConcept` | C++20 concept: name, template params, header, constraint, deprecated flag, location, doc. |
 | `CppVariable` | Namespace-scope variable or variable template (members listed below the table). |
 | `CppNamespaceDecl` | Namespace: qualified name, classes, functions, enums, aliases, doc, concepts, variables. |
@@ -39,11 +40,17 @@ The members of the larger model types are:
 - `CppFunction`: name, return type, parameters, accessibility, static/virtual/constructor/variadic/deprecated/deleted
   flags, location, doc.
 - `CppDocComment`: also `TemplateParams` (init property, default empty) for `@tparam` entries.
-- `CppFunction`: also `TemplateParams` (init property, default empty) for a free function template.
+- `CppFunction`: also `TemplateParams` (init property, default empty) for a function template: a free function
+  template, a member function template, or a constructor or conversion template.
 - `CppClass`: also `Enums` (init property, default empty) for public nested enums, and `IsSpecialization` (init
   property) for an explicit or partial class template specialization, whose `Name` then holds the template
   arguments as written (`traits<int>`, `traits<T *>`).
+- `CppClass`: also `UsingDeclarations` (init property, default empty) for the dependent using-declarations of a
+  class template, which cannot be resolved to members.
 - `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template.
+- `CppVariable`: also `IsSpecialization` (init property, default `false`) for an explicit or partial variable template
+  specialization, whose `Name` holds its template arguments as written (`size_v<int>`); an init property rather than a
+  constructor parameter, so existing callers of the public record keep compiling.
 - `CppVariable`: name, type, template params, constexpr/inline flags, storage class, optional literal value,
   deprecated flag, location, doc.
 - `CppClass`: name, base types, template params, members, fields, nested classes, type aliases, deprecated/final flags,

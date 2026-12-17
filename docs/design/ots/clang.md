@@ -41,6 +41,25 @@ users to control the exact compiler version used for parsing.
 - **Declaration metadata** — each node exposes its `"kind"` (`CXXRecordDecl`, `FunctionDecl`,
   `EnumDecl`, `FieldDecl`, etc.), `"name"`, `"type"`, `"access"`, `"isImplicit"`, and
   `"isDeprecated"` fields, which supply the metadata needed for documentation generation.
+- **Declaration references** — a redeclaration (a definition after a prototype, an `extern` variable then its
+  definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace) carries `"previousDecl"`
+  with the `"id"` of the declaration before it, on `FunctionDecl`, `FunctionTemplateDecl` (and its inner
+  `FunctionDecl`), `VarDecl`, `EnumDecl`, and `TypedefDecl` nodes, the same in every clang version probed.
+  `ClangAstParser` follows it to document each entity once. A `TypedefDecl` that declares an unnamed record or enum
+  refers to it from its first type node: clang 18 and Apple clang write an `ElaboratedType` with `ownedTagDecl`, clang
+  22 a `RecordType` or `EnumType` with `decl` and `isTagOwned`; `ClangAstParser` accepts both. Each implicit
+  `UsingShadowDecl` and `ConstructorUsingShadowDecl` after a `UsingDecl` in a class carries `"target"` with the
+  `"id"`, `"kind"`, and `"name"` of the base declaration it names (for inheriting constructors, one per base
+  constructor, including the implicit copy and move constructors). clang 22 also copies that declaration into the
+  shadow's `inner`; clang 18 and Apple clang do not, so `ClangAstParser` resolves the `id`. Members carry no
+  `"access"`, so the access of a base constructor is taken from the `AccessSpecDecl`s of the base class body. A
+  using-declaration of a dependent base is an `UnresolvedUsingValueDecl` or `UnresolvedUsingTypenameDecl` whose
+  `"name"` spells template parameters canonically (`DependentBase<type-parameter-0-0>`) in every version probed.
+- **Template instantiation markers** — clang 22 marks the implicit and explicit instantiations it lists (member function
+  template instantiations inside a `FunctionTemplateDecl`, variable template instantiations at namespace scope) with
+  `TemplateInstantiationPattern`; clang 18 and Apple clang do not. `ClangAstParser` therefore relies on facts that hold
+  in every version: the templated member is the first member child of its `FunctionTemplateDecl`, and the `loc` of a
+  variable template instantiation is the primary template's name, which no template argument list follows.
 - **Template parameter nodes** — `ClassTemplateDecl` nodes wrap `CXXRecordDecl` children and
   carry `TemplateTypeParmDecl` and `NonTypeTemplateParmDecl` children that describe template
   parameters.
@@ -58,12 +77,18 @@ users to control the exact compiler version used for parsing.
   template header and constraint expression of a C++20 concept from the header text, because
   the JSON AST has no spelling for the constraint expression, and on template parameter nodes to
   read each parameter as written (the JSON reports `class` for a constrained parameter and does
-  not name its concept). It also checks whether a deleted
+  not name its concept), and on dependent using-declarations to read them as written. It also checks whether a deleted
   or defaulted special member's `"range"` `"end"` is inside a macro expansion, to tell a member a
   macro generates from one written by hand whose name alone is spelled through a macro.
 - **Target selection** — a `--target=<triple>` argument passed through `--clang-arg` (for example
   `--target=arm-none-eabi`) makes clang parse the headers for that target, with its builtins and predefined
   macros, so headers for embedded or cross-compiled targets can be documented on any host.
+- **Calling-convention spelling** — clang spells a declared calling convention in `"type"."qualType"` as a
+  trailing type attribute, such as `int () __attribute__((cdecl))`, `int () const __attribute__((thiscall))`,
+  or `void (*)(int) __attribute__((stdcall))`, whether the header wrote `__cdecl`, `__stdcall`, a macro, or
+  the attribute. The spelling is the same in every clang version and for every target probed (x86 and x64
+  Windows, x64 Linux, AArch64 Linux and macOS); a convention the target does not support is reported as a
+  `-Wignored-attributes` warning, not an error. `ClangAstParser` removes these attributes from every type.
 - **Clang discovery** — the parser locates the clang executable using this priority order:
   (1) `CppGeneratorOptions.ClangPath` when explicitly set;
   (2) the `APIMARK_CLANG_PATH` environment variable when set (allows project-wide or CI-wide

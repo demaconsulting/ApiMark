@@ -25,6 +25,9 @@ public:
 
     void DoWork(int count);
 
+    template <typename T>
+    void UndocumentedTemplate(T value);
+
     int UndocumentedField;
 
     enum class UndocumentedNestedEnum {
@@ -40,7 +43,21 @@ using undocumented_alias_t = int;
 
 typedef int undocumented_typedef_t;
 
+typedef struct {
+    int x;
+} undocumented_record_t;
+
 extern int undocumented_variable;
+
+template <typename T>
+struct UndocumentedDependentBase {
+    void step();
+};
+
+template <typename T>
+struct UndocumentedDependentDerived : UndocumentedDependentBase<T> {
+    using UndocumentedDependentBase<T>::step;
+};
 
 void UndocumentedFreeFunction();
 

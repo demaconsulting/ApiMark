@@ -47,6 +47,9 @@ sections:
               - CppVariable_Construction_SetsPropertiesAndNamespaceDefaultsToEmpty
               - CppClass_Enums_DefaultsToEmptyAndStoresSuppliedEnums
               - CppClass_IsSpecialization_DefaultsToFalse
+              - CppVariable_IsSpecialization_DefaultsToFalse
+              - CppUsingDeclaration_Construction_SetsProperties
+              - CppClass_UsingDeclarations_DefaultsToEmptyAndStoresSuppliedDeclarations
               - CppTemplateParam_DeclarationAndPack_StoredAndDocDefaultsEmpty
               - CppCompilationResult_Construction_SetsNamespacesAndErrors
               - CppAccessibility_Values_ArePublicProtectedPrivate

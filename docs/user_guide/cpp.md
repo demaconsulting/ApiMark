@@ -164,28 +164,50 @@ constructs.
   header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as
   `std::size_t N`, template template parameters, packs, and defaults) and a *Template Parameters* table with
   each named parameter's `@tparam` description
-- **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier;
+- **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier; an unnamed struct,
+  union, or enum declared by a `typedef` (`typedef struct { ... } point_t;`, also in a class) is documented as the class
+  or enum `point_t` with its fields or values, and the `typedef` is not listed as an alias as well;
   union members follow the same visibility rules as struct members (public by default). Public nested
   classes, enums, `using` aliases, and `typedef`s are documented with the class (nested enums get a page in
   the class folder); the members of an anonymous union or struct are documented as fields of the enclosing
-  class, with the access in effect where the anonymous member is declared
-- **Functions** — free functions and member functions; variadic, deleted, and
-  const-qualified signatures are all represented
+  class, with the access in effect where the anonymous member is declared. A field is shown as declared, with
+  its name inside a function-pointer, member-pointer, or array declarator (`void (*callback)(int);`,
+  `int values[4];`)
+- **Functions** — free functions and member functions, including member function templates and constructor templates
+  (each with its template header and *Template Parameters* table); variadic, deleted, and const-qualified signatures are
+  all represented. A calling convention such as `__cdecl`, `__stdcall`, or
+  `__attribute__((stdcall))` (also through a macro such as `WINAPI`) is left out of every signature and type:
+  it is an ABI detail the compiler takes from the header, and callers never write it. A function, variable, enum, or
+  `typedef` declared more than once (for example a prototype and then its definition, or an opaque enum and then its
+  definition) is documented once, with the first doc comment and the parameter names of whichever declaration has
+  them; a variable declared `extern` and then defined in the header shows the qualifiers of its definition (for
+  example `inline int counter;`). A parameter is shown as declared, like a field, with its name inside a
+  function-pointer, member-function-pointer, or array-reference declarator (`void on_change(void (*cb)(int))`,
+  `int (&values)[4]`); an array parameter such as `int values[4]` is shown as the pointer the compiler adjusts it to
+  (`int *values`)
 - **Type aliases** — `using` declarations, `typedef` declarations (shown in the equivalent `using` form, for
   example `using callback_t = void (*)(int)`), and alias templates (with their template header)
 - **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint
   expression (as written in the header), and doc comment; parse with `--cpp-standard c++20`
 - **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations
 - **Class template specializations** — explicit (`template <> struct traits<int>`) and partial
-  (`template <typename T> struct traits<T*>`) specializations at namespace scope, each on its own page
-  next to the primary template; implicit and explicit instantiations (`template struct traits<long>;`) are
-  not documented, and neither is a specialization written with a qualified name outside its namespace
-  (`template <> struct std::hash<W>`)
+  (`template <typename T> struct traits<T*>`) specializations at namespace scope, and those of a member class template
+  in a class (documented as nested classes), each on its own page next to the primary template; implicit and explicit
+  instantiations (`template struct traits<long>;`) are not documented, and neither is a specialization written with a
+  qualified name outside its namespace (`template <> struct std::hash<W>`)
 - **Using-declarations** — `using Base::member;` in a class documents the named base methods and fields as
-  members of the class, with the access of the using-declaration and its doc comment (else the member's own)
-- **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`,
-  `inline`, and `constexpr` qualifiers, template parameters, and doc comment; the out-of-line definition
-  of a static data member is documented only as the field of its class
+  members of the class, with the access of the using-declaration and its doc comment (else the member's own).
+  `using Base::value_type;` documents the base type alias, typedef, class, or enum as a type alias of the class
+  (`using value_type = Base::value_type`). An inheriting-constructor declaration (`using Base::Base;`) lists the
+  constructors the class inherits as its own constructors, with the parameters and access of the base constructors;
+  the base copy and move constructors, and an inherited constructor the class hides with its own constructor of the same
+  parameter types, are not listed. In a class template, a using-declaration of a dependent base
+  (`using Base<T>::f;`) is listed as written in a *Using Declarations* table, because what it names is not known until
+  the template is instantiated
+- **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`, `inline`, and
+  `constexpr` qualifiers, template parameters, and doc comment; the out-of-line definition of a static data member is
+  documented only as the field of its class. Explicit (`template <> constexpr int size_v<int> = 4;`) and partial
+  variable template specializations get their own pages next to the primary template; instantiations are not documented
 
 Constructs are filtered by the `--api-headers` patterns — only declarations from
 matched headers appear in the output. `static constexpr` fields and `constexpr` variables
@@ -201,13 +223,9 @@ because a shortened literal would not be valid C++; a field shows its literal at
 
 These declarations are skipped without a warning, even when they have doc comments:
 
-- Member function templates (a `template` member function inside a class)
-- Class template specializations declared inside a class, and variable template specializations
-- The fields of the unnamed struct in a C-style `typedef struct { ... } name_t;` (the typedef itself is
-  documented)
-- Using-declarations that name types, inheriting constructors (`using Base::Base;`), and dependent
-  using-declarations (`using Base<T>::f;`)
 - Macro definitions, destructors, and friend declarations
+- Variable templates declared in a class (static data member templates) and their specializations
+- Using-declarations that name a member class template or alias template
 
 ## Declarations Produced by Macros
 
@@ -246,7 +264,8 @@ public:
 ```
 
 Every undocumented class, member function, field, free function, enum, or type alias produced by one
-macro use shares that comment. Enum values and concepts do not take it.
+macro use shares that comment. Enum values and concepts do not take it. A function that a macro both
+declares and defines, as `TEST_MODULE_INITIALIZE` and `TEST_MODULE_CLEANUP` do, is listed once.
 
 Some declarations are left out:
 
@@ -440,8 +459,8 @@ whatever comments exist today. This is opt-in and disabled by default.
 
 Pass `--enforce-docs <tier>` to enable the check, where `<tier>` is one of:
 
-- `Public` — flags public classes, functions, fields, enums, type aliases, concepts, and namespace-scope variables
-  missing a summary.
+- `Public` — flags public classes, functions, fields, enums, type aliases, concepts, namespace-scope variables, and
+  dependent using-declarations missing a summary.
 - `PublicAndProtected` — additionally flags protected class members.
 - `All` — flags every declaration regardless of access specifier.
 
@@ -467,7 +486,9 @@ implementation and the special members a macro generates (see
 [Declarations Produced by Macros](#declarations-produced-by-macros)) are never
 counted. A declaration is considered
 "documented" when it has a non-empty Doxygen `@brief`/summary; completeness
-of `@param`/`@return`/`@throws` tags is not checked.
+of `@param`/`@tparam`/`@return`/`@throws` tags is not checked: a template parameter without `@tparam` text is not
+reported, the same as a function parameter without `@param` text, and shows *No description provided.* in the
+*Template Parameters* table.
 
 Unlike the `dotnet` subcommand, the `cpp` subcommand has no `--exclude`
 equivalent — `CppGeneratorOptions` only supports file-selection glob patterns

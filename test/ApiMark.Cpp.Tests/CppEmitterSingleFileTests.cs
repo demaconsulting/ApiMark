@@ -546,6 +546,159 @@ public class CppEmitterSingleFileTests
         Assert.DoesNotContain(signatures, s => s.Code.Contains('='));
     }
 
+    /// <summary>Emits one documented class whose fields have the given types into single-file output.</summary>
+    /// <param name="config">The emission configuration.</param>
+    /// <param name="fields">The field names and types, as clang reports the types.</param>
+    /// <returns>The signature blocks of <c>api.md</c>.</returns>
+    private static List<SignatureOperation> EmitFieldTypes(EmitConfig config, params (string Name, string Type)[] fields)
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass(
+            "Holder",
+            [],
+            [],
+            [],
+            fields.Select(f => new CppField(f.Name, f.Type, CppAccessibility.Public, false, false, null, new CppDocComment("A field.", null, [], null))).ToList(),
+            [],
+            [],
+            false,
+            false,
+            null,
+            new CppDocComment("Holds fields.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+        return factory.GetWriter("", "api").Operations.OfType<SignatureOperation>().ToList();
+    }
+
+    /// <summary>
+    ///     Validates that a function-pointer field's section shows the name inside the declarator
+    ///     (<c>void (*callback)(int);</c>), not after the type spelling.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_FunctionPointerField_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var signatures = EmitFieldTypes(new EmitConfig { Format = OutputFormat.SingleFile }, ("callback", "void (*)(int)"));
+
+        // Assert
+        Assert.Contains(signatures, s => s.Code == "// testlib::Holder::callback\nvoid (*callback)(int);");
+    }
+
+    /// <summary>
+    ///     Validates that with compact members an array field's entry shows the name before the bounds
+    ///     (<c>int values[4];</c>).
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembers_ArrayField_NameBeforeBounds()
+    {
+        // Arrange / Act
+        var signatures = EmitFieldTypes(new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true }, ("values", "int[4]"));
+
+        // Assert
+        Assert.Contains(signatures, s => s.Code == "// testlib::Holder::values\nint values[4];");
+    }
+
+    /// <summary>
+    ///     Emits a free function <c>on_change</c> with a function-pointer parameter and a class <c>Holder</c>
+    ///     whose method <c>fill</c> takes a reference to an array and a member-function pointer into single-file
+    ///     output.
+    /// </summary>
+    /// <param name="config">The emission configuration.</param>
+    /// <returns>The signature blocks of <c>api.md</c>.</returns>
+    private static List<SignatureOperation> EmitDeclaratorParameters(EmitConfig config)
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.FreeFunctions.Add(new CppFunction(
+            "on_change",
+            "void",
+            [new CppParameter("cb", "void (*)(int)")],
+            CppAccessibility.Public, false, false, false, false, false, false, null,
+            new CppDocComment("Registers a callback.", null, [new CppParamDoc("cb", "Called on change.")], null)));
+        var fill = new CppFunction(
+            "fill",
+            "void",
+            [new CppParameter("values", "int (&)[4]"), new CppParameter("handler", "void (testlib::Holder::*)(int)")],
+            CppAccessibility.Public, false, false, false, false, false, false, null,
+            new CppDocComment("Fills the values.", null, [], null));
+        ns.Classes.Add(new CppClass("Holder", [], [], [fill], [], [], [], false, false, null, new CppDocComment("Holds values.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+        return factory.GetWriter("", "api").Operations.OfType<SignatureOperation>().ToList();
+    }
+
+    /// <summary>
+    ///     Validates that a free function's section shows a function-pointer parameter with its name inside the
+    ///     declarator (<c>void (*cb)(int)</c>), not after the type spelling.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_FunctionPointerParameter_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var signatures = EmitDeclaratorParameters(new EmitConfig { Format = OutputFormat.SingleFile });
+
+        // Assert
+        Assert.Contains(signatures, s => s.Code == "void testlib::on_change(void (*cb)(int))");
+    }
+
+    /// <summary>
+    ///     Validates that with compact members a method's entry shows a reference-to-array and a
+    ///     member-function-pointer parameter with their names inside the declarators.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembers_DeclaratorParameters_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var signatures = EmitDeclaratorParameters(new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true });
+
+        // Assert
+        Assert.Contains(signatures, s => s.Code == "// testlib::Holder::fill\nvoid fill(int (&values)[4], void (testlib::Holder::*handler)(int))");
+    }
+
+    /// <summary>
+    ///     Validates that a member function template's section shows its template header before the signature
+    ///     and a Template Parameter table with the <c>@tparam</c> description.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters()
+    {
+        // Arrange: a class with one documented member function template
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var doc = new CppDocComment("Converts the value.", null, [], "The value.") { TemplateParams = [new CppParamDoc("T", "The target type.")] };
+        var asMethod = new CppFunction("as", "T", [], CppAccessibility.Public, false, false, false, false, false, false, null, doc)
+        {
+            TemplateParams = [new CppTemplateParam("T") { Declaration = "typename T" }],
+        };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Classes.Add(new CppClass("Holder", [], [], [asMethod], [], [], [], false, false, null, new CppDocComment("Holds.", null, [], null)));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(operations.OfType<SignatureOperation>(), s => s.Code == "// testlib::Holder::as\ntemplate <typename T>\nT as()");
+        Assert.Contains(operations.OfType<TableOperation>(), t => t.Headers[0] == "Template Parameter" && t.Rows.Any(r => r[0] == "T" && r[1] == "The target type."));
+    }
+
     /// <summary>Validates that a configured title replaces the default top heading text.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_CustomTitle_UsesTitleHeading()
@@ -740,5 +893,43 @@ public class CppEmitterSingleFileTests
         var operations = factory.GetWriter("", "api").Operations;
         Assert.Contains(new HeadingOperation(4, "GetValue()"), operations);
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a class's visible using-declarations are listed as written under a Using Declarations
+    ///     heading below the class's members, while a private one is omitted at the default visibility.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_UsingDeclarations_ListedInSection()
+    {
+        // Arrange: a class template with a documented public, an undocumented public, and a private using-declaration
+        var derived = new CppClass("Derived", [], [], [], [], [], [], false, false, null, new CppDocComment("Derives.", null, [], null))
+        {
+            UsingDeclarations =
+            [
+                new CppUsingDeclaration("run", "using Base<T>::run;", CppAccessibility.Public, null, new CppDocComment("Runs the base.", null, [], null)),
+                new CppUsingDeclaration("step", "using Base<T>::step;", CppAccessibility.Public, null, null),
+                new CppUsingDeclaration("hidden", "using Base<T>::hidden;", CppAccessibility.Private, null, null),
+            ],
+        };
+        var options = new CppGeneratorOptions { LibraryName = "Probe", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("probe", null);
+        ns.Classes.Add(derived);
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["probe"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var headingIndex = operations.IndexOf(new HeadingOperation(4, "Using Declarations"));
+        Assert.True(headingIndex >= 0);
+        var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
+        Assert.Equal(["Declaration", CppEmitter.DescriptionColumnHeader], table.Headers);
+        Assert.Equal(
+            [["`using Base<T>::run;`", "Runs the base."], ["`using Base<T>::step;`", CppEmitter.NoDescriptionPlaceholder]],
+            table.Rows);
     }
 }

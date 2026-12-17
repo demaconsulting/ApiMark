@@ -5,7 +5,8 @@ namespace ApiMark.Cpp;
 
 /// <summary>
 ///     Scans the namespace declarations parsed by <see cref="CppGenerator"/> for classes,
-///     functions, fields, enums, type aliases, and concepts that lack a Doxygen <c>@brief</c>/summary, at a
+///     functions, fields, enums, type aliases, concepts, variables, and dependent using-declarations that lack a
+///     Doxygen <c>@brief</c>/summary, at a
 ///     caller-supplied visibility tier that is independent of the tier used for Markdown emission.
 /// </summary>
 /// <remarks>
@@ -31,16 +32,19 @@ namespace ApiMark.Cpp;
 ///       </item>
 ///     </list>
 ///     The v1 bar for "documented" mirrors .NET: a declaration is considered documented when its
-///     <see cref="CppDocComment.Summary"/> is a non-null, non-whitespace string. Checking for
-///     complete <c>@param</c>/<c>@return</c> coverage is out of scope and noted as a future
-///     enhancement, exactly as for .NET.
+///     <see cref="CppDocComment.Summary"/> is a non-null, non-whitespace string. Template parameters are held to the
+///     same bar as function parameters: neither a missing <c>@param</c> nor a missing <c>@tparam</c> description is
+///     reported, just as .NET never reports a missing <c>&lt;param&gt;</c>. Checking for complete
+///     <c>@param</c>/<c>@tparam</c>/<c>@return</c> coverage together is noted as a future enhancement, exactly as for
+///     .NET. Member function templates and constructor templates are counted as <c>Function</c> items like any other
+///     member.
 /// </remarks>
 internal static class DocumentationCoverageChecker
 {
     /// <summary>
     ///     Scans <paramref name="namespaceDecls"/> for classes, functions, fields, enums, enum
-    ///     values, type aliases, concepts, and namespace-scope variables at or above <paramref name="visibility"/> that lack a
-    ///     non-empty Doxygen summary.
+    ///     values, type aliases, concepts, namespace-scope variables, and dependent using-declarations at or above
+    ///     <paramref name="visibility"/> that lack a non-empty Doxygen summary.
     /// </summary>
     /// <param name="namespaceDecls">The namespace declarations collected by <see cref="CppGenerator.Parse"/>.</param>
     /// <param name="visibility">The enforcement visibility tier, independent of any emission visibility tier.</param>
@@ -102,8 +106,8 @@ internal static class DocumentationCoverageChecker
 
     /// <summary>
     ///     Checks a single class for a missing summary, then checks its visible members, fields,
-    ///     type aliases, and (unconditionally, since they are already pre-filtered to public) nested
-    ///     enums and nested classes.
+    ///     dependent using-declarations, type aliases, and (unconditionally, since they are already pre-filtered
+    ///     to public) nested enums and nested classes.
     /// </summary>
     /// <param name="cls">The class to check.</param>
     /// <param name="scopeDisplay">The fully-qualified display name of the enclosing scope.</param>
@@ -129,6 +133,7 @@ internal static class DocumentationCoverageChecker
 
         CheckClassMembers(cls, classDisplay, visibility, includeDeprecated, undocumented, ref checkedCount);
         CheckClassFields(cls, classDisplay, visibility, includeDeprecated, undocumented, ref checkedCount);
+        CheckClassUsingDeclarations(cls, classDisplay, visibility, undocumented, ref checkedCount);
 
         foreach (var alias in cls.TypeAliases.Where(a => includeDeprecated || !a.IsDeprecated))
         {
@@ -200,6 +205,36 @@ internal static class DocumentationCoverageChecker
             if (string.IsNullOrWhiteSpace(field.Doc?.Summary))
             {
                 undocumented.Add(new UndocumentedApiItem("Field", $"{classDisplay}::{field.Name}"));
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Checks the visible dependent using-declarations of a class template for missing summaries,
+    ///     reporting each as a <c>UsingDeclaration</c> named after the class and the name it brings in.
+    /// </summary>
+    /// <remarks>
+    ///     A dependent using-declaration (<c>using Base&lt;T&gt;::f;</c>) is documented as written, so a reader
+    ///     relies on its comment to know what it brings in; it has no deprecated flag of its own.
+    /// </remarks>
+    /// <param name="cls">The class whose using-declarations are checked.</param>
+    /// <param name="classDisplay">The fully-qualified display name of the class.</param>
+    /// <param name="visibility">The enforcement visibility tier.</param>
+    /// <param name="undocumented">The accumulator list to append violations to.</param>
+    /// <param name="checkedCount">Running count of declarations checked, incremented by reference.</param>
+    private static void CheckClassUsingDeclarations(
+        CppClass cls,
+        string classDisplay,
+        ApiVisibility visibility,
+        List<UndocumentedApiItem> undocumented,
+        ref int checkedCount)
+    {
+        foreach (var usingDeclaration in cls.UsingDeclarations.Where(u => IsVisibleMember(u.Accessibility, visibility)))
+        {
+            checkedCount++;
+            if (string.IsNullOrWhiteSpace(usingDeclaration.Doc?.Summary))
+            {
+                undocumented.Add(new UndocumentedApiItem("UsingDeclaration", $"{classDisplay}::{usingDeclaration.Name}"));
             }
         }
     }

@@ -65,16 +65,20 @@ sections:
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-OrderSpecializationsInTypesTable
             title: >-
               CppEmitterGradualDisclosure shall list each class template specialization in the namespace
-              Types table immediately after its primary template.
+              Types table, and in the Nested Classes table of a type page, and each variable template
+              specialization in the namespace Variables table, immediately after its primary template.
             justification: |
               A specialization is a variant of its primary template, so readers expect to find it beside
               the primary rather than wherever its raw name sorts.
             tests:
               - CppEmitterGradualDisclosure_Emit_Specializations_FollowTheirPrimaryInTypesTable
+              - CppEmitterGradualDisclosure_Emit_NestedSpecializations_FollowTheirPrimary
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitTypePage
             title: CppEmitterGradualDisclosure shall produce a type page for each documented class.
             justification: |
               Type pages aggregate member links, nested types, aliases, and inheritance context.
+            children:
+              - ApiMarkCpp-CppEmitterGradualDisclosure-ListUsingDeclarations
             tests:
               - CppEmitterGradualDisclosure_Emit_MinimalData_CreatesTypePage
               - CppEmitterGradualDisclosure_Emit_NestedClass_CreatesNestedClassPage
@@ -87,9 +91,53 @@ sections:
               case-collision edge cases safely.
             children:
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldConstantValue
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldDeclarator
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderParameterDeclarator
+              - ApiMarkCpp-CppEmitterGradualDisclosure-ShowMemberTemplateHeader
             tests:
               - CppEmitterGradualDisclosure_Emit_MethodMember_CreatesMemberDetailPage
               - CppEmitterGradualDisclosure_Emit_CaseTwinMembers_GetDistinctPages
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldDeclarator
+            title: >-
+              CppEmitterGradualDisclosure shall show a field's declaration on its member page with the
+              field name inside the declarator of a function-pointer, member-pointer, or array type.
+            justification: |
+              The declaration on a field page must be valid C++ that reads as the header was written;
+              putting the name after the type spelling (void (*)(int) callback;) is neither.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_FunctionPointerField_NameInsideDeclarator
+              - CppEmitterGradualDisclosure_Emit_ArrayField_NameBeforeBounds
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderParameterDeclarator
+            title: >-
+              CppEmitterGradualDisclosure shall show the signature of a function or method on its page with each
+              parameter name inside the declarator of a function-pointer, member-function-pointer, or
+              array-reference type, while the Parameters table shows the parameter type alone.
+            justification: |
+              The signature on a function page must be valid C++ that reads as the header was written;
+              putting the name after the type spelling (void on_change(void (*)(int) cb)) is neither.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_FunctionPointerParameter_NameInsideDeclarator
+              - CppEmitterGradualDisclosure_Emit_ArrayReferenceAndMemberPointerParameters_NameInsideDeclarator
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-ShowMemberTemplateHeader
+            title: >-
+              CppEmitterGradualDisclosure shall show the template header of a member function template on
+              its member page before the signature, followed by a Template Parameters table with the
+              @tparam descriptions.
+            justification: |
+              A member function template cannot be called correctly without knowing its template
+              parameters and what they mean, the same as a free function template.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_MemberFunctionTemplate_ShowsHeaderAndTemplateParameters
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-ListUsingDeclarations
+            title: >-
+              CppEmitterGradualDisclosure shall list a class's visible dependent using-declarations as
+              written, each with its summary or a no-description placeholder, in a Using Declarations
+              table on its type page.
+            justification: |
+              A dependent using-declaration names no member that can be given a page, so the type page is
+              the only place readers can see it.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_UsingDeclarations_ListedInTable
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldConstantValue
             title: >-
               CppEmitterGradualDisclosure shall append "= value" to a field's signature

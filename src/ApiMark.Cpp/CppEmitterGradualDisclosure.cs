@@ -264,14 +264,16 @@ internal sealed class CppEmitterGradualDisclosure
         var visibleCtors = _emitter.GetVisibleConstructors(ctx.Class).OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
         var visibleMethods = _emitter.GetVisibleMethods(ctx.Class).OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
         var visibleFields = _emitter.GetVisibleFields(ctx.Class).OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
+        var visibleUsingDeclarations = _emitter.GetVisibleUsingDeclarations(ctx.Class).ToList();
 
         // Accumulate external type references found in type-column cells on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
 
-        // Early exit when the class has no members, no nested classes, and no type aliases —
-        // emitting an empty page with only the signature and summary is still valid output
+        // Early exit when the class has no members, no nested classes, no type aliases, and no
+        // using-declarations — emitting an empty page with only the signature and summary is still valid output
         if (visibleCtors.Count == 0 && visibleMethods.Count == 0 && visibleFields.Count == 0
-            && ctx.Class.NestedClasses.Count == 0 && ctx.Class.TypeAliases.Count == 0 && ctx.Class.Enums.Count == 0)
+            && ctx.Class.NestedClasses.Count == 0 && ctx.Class.TypeAliases.Count == 0 && ctx.Class.Enums.Count == 0
+            && visibleUsingDeclarations.Count == 0)
         {
             return;
         }
@@ -480,7 +482,7 @@ internal sealed class CppEmitterGradualDisclosure
 
     /// <summary>
     ///     Emits all member sub-tables (Constructors, Methods, Fields, Operators, Nested Classes,
-    ///     Enums, and Type Aliases) onto the type page in canonical section order.
+    ///     Enums, Type Aliases, and Using Declarations) onto the type page in canonical section order.
     /// </summary>
     private void WriteClassMemberTables(
         IMarkdownWriter writer,
@@ -526,8 +528,7 @@ internal sealed class CppEmitterGradualDisclosure
         {
             writer.WriteHeading(2, "Nested Classes");
             var nestedHeaders = new[] { "Type", CppEmitter.DescriptionColumnHeader };
-            var nestedRows = ctx.Class.NestedClasses
-                .OrderBy(n => n.Name, StringComparer.Ordinal)
+            var nestedRows = CppEmitter.OrderClasses(ctx.Class.NestedClasses)
                 .Select(nested =>
                 {
                     var summary = CppEmitter.GetSummary(nested.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
@@ -564,6 +565,16 @@ internal sealed class CppEmitterGradualDisclosure
                     return new[] { $"[{alias.Name}]({ctx.Link(CppNames.AliasKey(ctx.ClassKey, alias.Name))})", underlying, summary };
                 });
             writer.WriteTable(aliasHeaders, aliasRows);
+        }
+
+        // Emit the dependent using-declarations as written; they name no resolvable member, so they get no pages
+        var usingRows = _emitter.GetVisibleUsingDeclarations(ctx.Class)
+            .Select(u => new[] { $"`{u.Declaration}`", CppEmitter.GetSummary(u.Doc) ?? CppEmitter.NoDescriptionPlaceholder })
+            .ToList();
+        if (usingRows.Count > 0)
+        {
+            writer.WriteHeading(2, "Using Declarations");
+            writer.WriteTable(new[] { "Declaration", CppEmitter.DescriptionColumnHeader }, usingRows);
         }
 
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
@@ -737,10 +748,7 @@ internal sealed class CppEmitterGradualDisclosure
             ? fn.Name
             : $"{nsDisplayName}::{fn.Name}";
         // A function template shows its template header on the line before the signature
-        var templateHeader = CppEmitter.BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
-        var signature = templateHeader.Length > 0
-            ? $"{templateHeader}\n{CppEmitter.BuildMethodSignature(fn)}"
-            : CppEmitter.BuildMethodSignature(fn);
+        var signature = CppEmitter.BuildFunctionDeclaration(fn);
         if (fn.Location != null)
         {
             var includePath = _emitter.GetIncludePath(fn.Location.File);
@@ -861,11 +869,12 @@ internal sealed class CppEmitterGradualDisclosure
         CppFunctionWriteContext ctx)
     {
         // Emit the fully-qualified name as a comment followed by the C++ signature so that
-        // an AI reader has the namespace and class context needed to call the member correctly
+        // an AI reader has the namespace and class context needed to call the member correctly;
+        // a member function template shows its template header on the line before the signature
         var qualifiedName = string.IsNullOrEmpty(ctx.NsDisplayName)
             ? $"{ctx.ClassName}::{method.Name}"
             : $"{ctx.NsDisplayName}::{ctx.ClassName}::{method.Name}";
-        var signature = CppEmitter.BuildMethodSignature(method);
+        var signature = CppEmitter.BuildFunctionDeclaration(method);
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{signature}");
 
         // Emit summary from doc comment or placeholder
@@ -892,6 +901,8 @@ internal sealed class CppEmitterGradualDisclosure
         {
             writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(method.Doc), example);
         }
+
+        CppEmitter.WriteTemplateParametersSection(writer, ctx.ParametersHeadingLevel, method.TemplateParams, method.Doc);
 
         // Emit parameter table when the method has at least one parameter
         if (method.Parameters.Count > 0)
@@ -948,12 +959,9 @@ internal sealed class CppEmitterGradualDisclosure
         var qualifiedName = string.IsNullOrEmpty(nsDisplayName)
             ? $"{className}::{field.Name}"
             : $"{nsDisplayName}::{className}::{field.Name}";
-        // Append the literal value when the field is a constexpr/literal-initialized constant so
-        // readers can see compile-time values without opening the header
-        var signature = field.Value is not null
-            ? $"{CppEmitter.SimplifyTypeName(field.TypeName)} {field.Name} = {field.Value};"
-            : $"{CppEmitter.SimplifyTypeName(field.TypeName)} {field.Name};";
-        writer.WriteSignature("cpp", $"// {qualifiedName}\n{signature}");
+        // The name goes inside the declarator, and a literal value of a constexpr/literal-initialized
+        // constant is appended so readers can see compile-time values without opening the header
+        writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildFieldDeclaration(field)}");
 
         // Emit summary from doc comment or placeholder
         var summary = CppEmitter.GetSummary(field.Doc);
@@ -1389,13 +1397,13 @@ internal sealed class CppEmitterGradualDisclosure
                 new[] { new[] { $"[operators]({_names.Link(nsDir, CppNames.OperatorsKey(nsRegistryKey))})", "Operator overloads" } });
         }
 
-        // Variable table — one row per owned namespace-scope variable, sorted alphabetically
+        // Variable table — one row per owned namespace-scope variable, sorted alphabetically with each
+        // variable template specialization right after its primary template
         if (nsDecls.Variables.Count > 0)
         {
             writer.WriteHeading(2, "Variables");
             var variableHeaders = new[] { "Variable", "Type", CppEmitter.DescriptionColumnHeader };
-            var variableRows = nsDecls.Variables
-                .OrderBy(v => v.Name, StringComparer.Ordinal)
+            var variableRows = CppEmitter.OrderVariables(nsDecls.Variables)
                 .Select(variable =>
                 {
                     var summary = CppEmitter.GetSummary(variable.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
