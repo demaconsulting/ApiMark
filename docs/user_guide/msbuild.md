@@ -45,8 +45,20 @@ and an optional `Format`. When `ApiMarkOutput` items are present they replace th
 </ItemGroup>
 ```
 
-Give every item its own `OutputDir`: each item deletes the pages it wrote before and does not write again (see
-*Stale Pages*), so two items that share a folder would delete each other's pages.
+Items may share one `OutputDir`. Each item keeps its own page list in the folder, named after the item's `Include`:
+`.apimark-manifest-<name>`, in lower case, with every character other than an ASCII letter, digit, `-` or `_` turned
+into `-` (so `Include="Single File"` gives `.apimark-manifest-single-file`). An item deletes only the stale pages of
+its own list and never a page that another item's list names, so items in one folder keep each other's pages across
+rebuilds (see *Stale Pages*). Because the list follows the name only, changing an item's `Format`, `Visibility`, or
+`OutputDir` keeps its list.
+
+- Two items whose names give the same list in the same folder, such as `Docs` and `docs`, fail the build with an
+  error before any item runs, because they would delete each other's pages. A relative `OutputDir` is relative to
+  the project folder, so `api` and `$(MSBuildProjectDirectory)\api` are the same folder. Rename one item so the list
+  names differ, or give the items different `OutputDir` values.
+- A page that several items write holds the version of the item that ran last (items run in the order they are
+  listed). Every item writes `api.md`, so in a shared folder `api.md` is the index of the last item. Use separate
+  folders when each tree must be complete, as in the example above.
 
 ## Default Visibility
 
@@ -83,11 +95,14 @@ logs a warning naming both values and the one that `{version}` uses, because the
 ## Stale Pages
 
 Every build rewrites all pages, so a page for a type or member that was removed or renamed would otherwise stay in
-`ApiMarkOutputDir` and be packed with `ApiMarkPackDocs`. ApiMark therefore keeps a list of the files it wrote in
-`.apimark-manifest` in the output folder. On the next build it deletes the listed pages that it does not write again,
-and the folders this leaves empty. Files that ApiMark did not write, such as your own notes, are never deleted, even
-when they are Markdown files. Besides the listed pages, ApiMark only removes old temporary copies of its list
-(`.apimark-manifest.<32 hex digits>.tmp`) that an interrupted build left in the root of the folder.
+`ApiMarkOutputDir` and be packed with `ApiMarkPackDocs`. ApiMark therefore keeps a list of the files it wrote, its
+page list, in the output folder: `.apimark-manifest` for a project without `ApiMarkOutput` items, and
+`.apimark-manifest-<name>` for each `ApiMarkOutput` item. On the next build it deletes the pages that list names but
+it does not write again, and the folders this leaves empty, but never a page that another page list in the folder
+names. Files that ApiMark did not write, such as your own notes, are never deleted, even when they are Markdown files.
+Besides the listed pages, ApiMark only removes old temporary copies of page lists
+(`.apimark-manifest.<32 hex digits>.tmp` or `.apimark-manifest-<name>.<32 hex digits>.tmp`) that an interrupted build
+left in the root of the folder.
 
 - **First build after an upgrade**: there is no list yet, so no page is deleted. When the folder holds Markdown files
   that the build did not write, the build log shows one `Warning:` line (a normal message, so `TreatWarningsAsErrors`
@@ -95,10 +110,19 @@ when they are Markdown files. Besides the listed pages, ApiMark only removes old
 - **Multi-targeted projects**: the pages are generated, and stale pages removed, once per build, in the inner build of
   the first target framework. The other target frameworks do not run ApiMark, so none of them can delete pages
   another wrote.
-- **One folder per project and output item**: do not point several projects or `ApiMarkOutput` items at the same
-  folder, because each would delete the pages of the others. To share a folder on purpose, set
-  `ApiMarkKeepStalePages` to `true`; then no page is deleted, but every page is still listed so a later build without
-  the property removes the stale ones.
+- **Output items may share a folder; projects may not**: the `ApiMarkOutput` items of a project each keep their own
+  page list (see *Multiple Output Trees*). A stale page that another item's list also names is kept, with one `Note:`
+  line that names that list; the other item deletes it once it stops writing it. Several projects without
+  `ApiMarkOutput` items all use the plain `.apimark-manifest`, so give each project its own folder. To share a folder
+  between projects on purpose, set `ApiMarkKeepStalePages` to `true`; then no page is deleted, but every page is still
+  listed so a later build without the property removes the stale ones.
+- **Renamed or removed output items**: the page list of the old name stays in the folder and keeps the pages it names,
+  so they are never deleted by the other items. When you rename or remove an `ApiMarkOutput` item that shares a
+  folder, or switch between `ApiMarkOutputDir` alone and `ApiMarkOutput` items, delete its old page list
+  (`.apimark-manifest-<old name>` or `.apimark-manifest`) once. Pages that the old list kept after it was left behind
+  must then be deleted by hand, or empty the folder and build again.
+- **Other page lists that cannot be read**: when another page list in the folder cannot be read, the build deletes no
+  page, with a `Warning:` line, and a later build removes the stale pages.
 - **Linked folders and locked files**: pages behind a symbolic link or junction inside the output folder, and pages
   that cannot be deleted (for example read-only files on Windows), are kept with a `Warning:` line and retried on the
   next build. When the page list itself cannot be read, no page is deleted and the list is left unchanged, with a
@@ -114,8 +138,9 @@ the `.nupkg`.
 The feature works with both `dotnet pack` and `dotnet pack --no-build` — the docs are
 included if they already exist on disk at pack time.
 
-The page list `.apimark-manifest` is not packed. Because each build deletes the pages of removed or renamed items
-(see *Stale Pages*), the package holds only the current pages and any files you placed in the folder yourself.
+The page lists (every `.apimark-manifest*` file in the root of the folder) are not packed. Because each build deletes
+the pages of removed or renamed items (see *Stale Pages*), the package holds only the current pages and any files you
+placed in the folder yourself.
 
 ## See Also
 

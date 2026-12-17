@@ -3,38 +3,60 @@ using System.Text;
 namespace ApiMark.Core;
 
 /// <summary>
-///     Keeps the page list (<see cref="FileName"/>) of an output folder and removes the pages an
-///     earlier run wrote that the current run did not write again.
+///     Keeps the page list of one output in an output folder (<see cref="FileName"/>, or
+///     <c>.apimark-manifest-&lt;key&gt;</c> for an output with a key) and removes the pages its earlier
+///     run wrote that the current run did not write again.
 /// </summary>
 /// <remarks>
 ///     <para>
 ///         Without this unit, pages of removed or renamed API items stay in the output folder forever,
 ///         mislead readers and AI agents, and get shipped when the folder is packed. Wiping the folder
 ///         is not an option because users may keep their own files there. So every run lists the files
-///         it wrote in <see cref="FileName"/>, and the next run deletes only listed files that it did
-///         not write again (plus old temporary copies of the list that an interrupted run left in the
-///         root). A file that ApiMark never listed or wrote is never deleted.
+///         it wrote in its page list, and the next run with the same list deletes only listed files that
+///         it did not write again (plus old temporary copies of any page list that an interrupted run
+///         left in the root). A file that ApiMark never listed or wrote is never deleted.
+///     </para>
+///     <para>
+///         Several outputs may share one folder when each uses its own key: a run deletes only stale
+///         pages of its own earlier list and never a page that another page list in the folder names;
+///         such a page is handed over to that list (dropped from this one, kept on disk), so the output
+///         that still lists it deletes it once it stops writing it.
 ///     </para>
 ///     <para>
 ///         Safety rules: only <c>.md</c> entries that are legal relative paths inside the output folder
 ///         are ever deleted; nothing is deleted through a linked folder (symbolic link or junction)
 ///         inside the output folder (the output folder itself is the user's choice and is not checked);
 ///         a page whose name changed only in case is kept when it is the file just written; a file
-///         that cannot be deleted stays listed so a later run retries it; a page list that exists but
-///         cannot be read is left unchanged and nothing is deleted. One run at a time may use
-///         an output folder; the list itself is replaced atomically so a concurrent reader never sees
-///         a partial list.
+///         that cannot be deleted stays listed so a later run retries it; a page list of this output
+///         that exists but cannot be read is left unchanged and nothing is deleted; when another page
+///         list cannot be read, nothing is deleted. One run at a time may use an output folder; each
+///         list is replaced atomically so a concurrent reader never sees a partial list.
 ///     </para>
 ///     <para>Stateless and safe to call concurrently for different output folders.</para>
 /// </remarks>
 public static class OutputManifest
 {
-    /// <summary>Name of the page list file in the root of the output folder.</summary>
+    /// <summary>
+    ///     Name of the page list file in the root of the output folder for an output without a key;
+    ///     also the prefix of every keyed page list name.
+    /// </summary>
     /// <remarks>
     ///     The leading dot hides the file on Linux and macOS, and it is not a <c>.md</c> file, so it is
     ///     never mistaken for a page.
     /// </remarks>
     public const string FileName = ".apimark-manifest";
+
+    /// <summary>Largest number of characters in a page list key (see <see cref="IsValidKey"/>).</summary>
+    public const int MaxKeyLength = 64;
+
+    /// <summary>Separator between <see cref="FileName"/> and the key in a keyed page list name.</summary>
+    private const char KeySeparator = '-';
+
+    /// <summary>Extension of a temporary page list, written before it replaces the list.</summary>
+    private const string TemporaryExtension = ".tmp";
+
+    /// <summary>Number of hexadecimal digits of the unique part of a temporary page list name.</summary>
+    private const int TemporaryIdLength = 32;
 
     /// <summary>Extension of every page ApiMark writes; only files with it are ever deleted.</summary>
     private const string PageExtension = ".md";
@@ -64,31 +86,150 @@ public static class OutputManifest
     private static readonly TimeSpan LeftoverTemporaryFileAge = TimeSpan.FromMinutes(10);
 
     /// <summary>
-    ///     Records the files written by this run and, when <paramref name="removeStale"/> is
-    ///     <see langword="true"/>, deletes the files the previous run listed that this run did not write
-    ///     again, and the folders that leaves empty.
+    ///     Determines whether a value can be used as a page list key.
     /// </summary>
     /// <remarks>
+    ///     The key becomes part of a file name in the root of the output folder, so the grammar is
+    ///     deliberately narrow: 1 to <see cref="MaxKeyLength"/> ASCII letters, digits, <c>-</c> and
+    ///     <c>_</c>, starting with a letter or digit. It holds no <c>.</c>, <c>/</c> or <c>\</c>, so a
+    ///     page list name can never leave the folder or look like a temporary page list, and it never
+    ///     starts with <c>-</c>, so a key on a command line is never mistaken for an option. Stateless and
+    ///     thread-safe.
+    /// </remarks>
+    /// <param name="key">The value to check; may be null.</param>
+    /// <returns><see langword="true"/> when <paramref name="key"/> follows the grammar; otherwise <see langword="false"/>.</returns>
+    public static bool IsValidKey(string? key)
+    {
+        return key is { Length: > 0 and <= MaxKeyLength } &&
+               char.IsAsciiLetterOrDigit(key[0]) &&
+               key.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+    }
+
+    /// <summary>
+    ///     Returns the name of the page list file for a key.
+    /// </summary>
+    /// <remarks>
+    ///     The key is stored in lower case, so keys that differ only in case name the same list on every
+    ///     file system, whether it ignores case or not. Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="key">The key, or <see langword="null"/> for an output without a key.</param>
+    /// <returns>
+    ///     <see cref="FileName"/> when <paramref name="key"/> is <see langword="null"/>; otherwise
+    ///     <c>.apimark-manifest-</c> followed by the key in lower case.
+    /// </returns>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when <paramref name="key"/> is not null and not a valid key (see <see cref="IsValidKey"/>).
+    /// </exception>
+    public static string GetFileName(string? key)
+    {
+        if (key == null)
+        {
+            return FileName;
+        }
+
+        if (!IsValidKey(key))
+        {
+            throw new ArgumentException(
+                $"Page list key '{key}' is not valid: it must be 1 to {MaxKeyLength} letters, digits, '-' or '_', starting with a letter or digit.",
+                nameof(key));
+        }
+
+        return FileName + KeySeparator + key.ToLowerInvariant();
+    }
+
+    /// <summary>
+    ///     Determines whether a file name in the root of an output folder is a page list or a temporary
+    ///     page list, rather than a page or a user's file.
+    /// </summary>
+    /// <remarks>
+    ///     Lenient, so that anything that may be ApiMark's bookkeeping is recognized: the
+    ///     <c>.apimark-manifest</c> prefix and the key may be in any case. Recognized names are
+    ///     <c>.apimark-manifest</c>, <c>.apimark-manifest-&lt;key&gt;</c>, and either of them followed by
+    ///     <c>.&lt;32 hex digits&gt;.tmp</c>. A name that holds a folder separator is never a page list.
+    ///     Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="fileName">The file name (or relative path with <c>/</c> separators) to check; must not be null.</param>
+    /// <returns><see langword="true"/> for a page list or temporary page list name; otherwise <see langword="false"/>.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="fileName"/> is null.</exception>
+    public static bool IsPageListFile(string fileName)
+    {
+        ArgumentNullException.ThrowIfNull(fileName);
+        return IsPageListName(fileName, strict: false) || IsTemporaryPageListName(fileName, strict: false);
+    }
+
+    /// <summary>
+    ///     Records the files written by this run in the plain page list (<see cref="FileName"/>) and, when
+    ///     <paramref name="removeStale"/> is <see langword="true"/>, deletes the files the previous run
+    ///     listed that this run did not write again, and the folders that leaves empty.
+    /// </summary>
+    /// <remarks>
+    ///     Same as <see cref="Update(string, string?, IReadOnlyCollection{string}, bool, IContext)"/> with
+    ///     no key; see there for the behavior, side effects and thread safety.
+    /// </remarks>
+    /// <param name="outputDirectory">Output folder, absolute or relative. Must not be null, empty, or white space.</param>
+    /// <param name="writtenFiles">
+    ///     Paths of the files written by this run, relative to <paramref name="outputDirectory"/>, with
+    ///     <c>/</c> separators. Must not be null; every path must be a legal relative <c>.md</c> path
+    ///     inside the folder.
+    /// </param>
+    /// <param name="removeStale">
+    ///     <see langword="true"/> to delete stale pages; <see langword="false"/> (keep mode) to delete
+    ///     nothing and list both the earlier and the new pages, so a later run can still delete them.
+    /// </param>
+    /// <param name="context">Receives the warning and note lines. Must not be null.</param>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when <paramref name="outputDirectory"/> is null, empty, or white space, or when an entry
+    ///     of <paramref name="writtenFiles"/> is not a legal relative <c>.md</c> path inside the folder.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">
+    ///     Thrown when <paramref name="writtenFiles"/> or <paramref name="context"/> is null.
+    /// </exception>
+    /// <exception cref="IOException">Thrown when the page list cannot be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the page list may not be written.</exception>
+    public static void Update(string outputDirectory, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext context) =>
+        Update(outputDirectory, key: null, writtenFiles, removeStale, context);
+
+    /// <summary>
+    ///     Records the files written by this run in this output's page list and, when
+    ///     <paramref name="removeStale"/> is <see langword="true"/>, deletes the files the previous run with
+    ///     the same list listed that this run did not write again, and the folders that leaves empty.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The page list is <see cref="FileName"/> without a key, or <c>.apimark-manifest-&lt;key&gt;</c>
+    ///         (see <see cref="GetFileName"/>), so outputs that share one folder with different keys each
+    ///         keep their own list. Only this list's own stale pages are ever deleted: a stale page that
+    ///         another page list in the folder also names is kept on disk and dropped from this list, and
+    ///         one <c>Note:</c> line names the other lists, so the output that still lists the page
+    ///         deletes it once it stops writing it (handing it over rather than keeping it in both lists
+    ///         avoids two lists protecting a page from each other forever).
+    ///     </para>
     ///     <para>
     ///         With no earlier page list (the first run, or the first run after an upgrade), nothing is
     ///         deleted, because ApiMark cannot tell its own old pages from the user's files. When
     ///         <paramref name="removeStale"/> is <see langword="true"/> and the folder holds Markdown files
-    ///         this run did not write, one <c>Warning:</c> line says so, so the user can delete stale pages
-    ///         by hand once.
+    ///         that neither this run wrote nor another page list names, one <c>Warning:</c> line says so,
+    ///         so the user can delete stale pages by hand once.
     ///     </para>
     ///     <para>
     ///         Side effects: deletes files and empty folders under <paramref name="outputDirectory"/>,
-    ///         deletes temporary page list files an interrupted run left in its root (only those older
-    ///         than ten minutes, so another run's in-flight file is kept), replaces
-    ///         <see cref="FileName"/> there, and writes <c>Warning:</c> lines to
-    ///         <paramref name="context"/> through <see cref="IContext.WriteLine"/> for entries that are
-    ///         ignored and pages that could not be deleted. When the earlier page list exists but cannot
-    ///         be read, nothing is deleted and the list is left unchanged, with a warning. Warnings
-    ///         never fail the run.
+    ///         deletes temporary page list files of any output that an interrupted run left in its root
+    ///         (only those older than ten minutes, so another run's in-flight file is kept), reads the
+    ///         other page lists in the root, replaces this output's page list there, and writes
+    ///         <c>Warning:</c> and <c>Note:</c> lines to <paramref name="context"/> through
+    ///         <see cref="IContext.WriteLine"/> for entries that are ignored, pages that could not be
+    ///         deleted, and pages kept for another list. When this output's earlier page list exists but
+    ///         cannot be read, nothing is deleted and the list is left unchanged, with a warning; when
+    ///         another page list cannot be read, nothing is deleted, with a warning, and this output's
+    ///         list keeps naming its earlier pages that still exist. Warnings never fail the run.
     ///     </para>
     ///     <para>Not safe to call concurrently for the same output folder.</para>
     /// </remarks>
     /// <param name="outputDirectory">Output folder, absolute or relative. Must not be null, empty, or white space.</param>
+    /// <param name="key">
+    ///     Key that names this output's page list, or <see langword="null"/> for the plain list. Keys that
+    ///     differ only in case name the same list. Must be null or valid (see <see cref="IsValidKey"/>).
+    /// </param>
     /// <param name="writtenFiles">
     ///     Paths of the files written by this run, relative to <paramref name="outputDirectory"/>, with
     ///     <c>/</c> separators (for example <see cref="FileMarkdownWriterFactory.WrittenFiles"/>). Must not
@@ -98,10 +239,12 @@ public static class OutputManifest
     ///     <see langword="true"/> to delete stale pages; <see langword="false"/> (keep mode) to delete
     ///     nothing and list both the earlier and the new pages, so a later run can still delete them.
     /// </param>
-    /// <param name="context">Receives the warning lines. Must not be null.</param>
+    /// <param name="context">Receives the warning and note lines. Must not be null.</param>
     /// <exception cref="ArgumentException">
-    ///     Thrown when <paramref name="outputDirectory"/> is null, empty, or white space, or when an entry
-    ///     of <paramref name="writtenFiles"/> is not a legal relative <c>.md</c> path inside the folder.
+    ///     Thrown when <paramref name="outputDirectory"/> is null, empty, or white space, when
+    ///     <paramref name="key"/> is not null and not valid, or when an entry of
+    ///     <paramref name="writtenFiles"/> is not a legal relative <c>.md</c> path inside the folder.
+    ///     Nothing on disk is changed.
     /// </exception>
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="writtenFiles"/> or <paramref name="context"/> is null.
@@ -111,12 +254,13 @@ public static class OutputManifest
     ///     next run could not clean up otherwise.
     /// </exception>
     /// <exception cref="UnauthorizedAccessException">Thrown when the page list may not be written.</exception>
-    public static void Update(string outputDirectory, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext context)
+    public static void Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext context)
     {
         // Validate the arguments before touching the disk
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         ArgumentNullException.ThrowIfNull(writtenFiles);
         ArgumentNullException.ThrowIfNull(context);
+        var manifestName = GetFileName(key);
 
         var root = Path.GetFullPath(outputDirectory);
         var invalid = writtenFiles.FirstOrDefault(entry => !IsSafeEntry(root, entry));
@@ -132,31 +276,55 @@ public static class OutputManifest
             return;
         }
 
-        // Clear temporary lists left by a run that stopped between writing and replacing the list
+        // Clear temporary lists left by a run that stopped between writing and replacing a list
         DeleteLeftoverTemporaryFiles(root);
 
         // An earlier list that exists but cannot be read still owns its pages: delete nothing and
         // leave it in place, so a later run that can read it still removes those pages
-        if (!TryReadPreviousEntries(root, context, out var previous))
+        if (!TryReadPreviousEntries(root, manifestName, context, out var previous))
         {
             return;
         }
 
+        // The pages of other outputs that share the folder are never deleted; when one of their
+        // lists cannot be read, its pages are unknown, so nothing at all is deleted this run
+        var otherEntries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (removeStale && !TryReadOtherPageLists(root, manifestName, context, otherEntries))
+        {
+            removeStale = false;
+        }
+
         // Decide which earlier entries stay listed: deleted or vanished pages are dropped, kept or
-        // undeletable pages are carried over so a later run can still remove them
+        // undeletable pages are carried over so a later run can still remove them, and pages another
+        // list names are handed over to that list
         var carried = new List<string>();
+        var keptForOthers = 0;
+        var keepingLists = new SortedSet<string>(StringComparer.Ordinal);
         if (previous == null)
         {
-            // First run: nothing is known to be ApiMark's, so nothing is deleted
+            // First run: nothing is known to be ApiMark's, so nothing is deleted; the pages of
+            // other lists are known to be ApiMark's, so they are not counted as unlisted
             if (removeStale)
             {
-                WarnAboutUnlistedPages(root, written, context);
+                WarnAboutUnlistedPages(root, written.Concat(otherEntries.Keys), context);
             }
         }
         else
         {
             foreach (var entry in previous.Where(entry => !written.Contains(entry)))
             {
+                if (removeStale && otherEntries.TryGetValue(entry, out var otherList))
+                {
+                    // Hand the page over: keep it on disk, drop it from this list
+                    if (File.Exists(ToFullPath(root, entry)))
+                    {
+                        keptForOthers++;
+                        keepingLists.Add(otherList);
+                    }
+
+                    continue;
+                }
+
                 var keepListing = removeStale
                     ? TryRemoveStalePage(root, entry, written, context)
                     : File.Exists(ToFullPath(root, entry));
@@ -167,14 +335,154 @@ public static class OutputManifest
             }
         }
 
+        // One line surfaces a list that keeps stale pages, for example one left by a renamed output
+        if (keptForOthers > 0)
+        {
+            context.WriteLine(
+                $"Note: kept {keptForOthers} stale page(s) in '{root}' that another ApiMark page list also names " +
+                $"({string.Join(", ", keepingLists)}); if no output uses such a list any more, delete it and those pages by hand.");
+        }
+
         // Record the new list last, so a failure above never loses the ownership of a page
-        WriteManifest(root, written.Concat(carried));
+        WriteManifest(root, manifestName, written.Concat(carried));
     }
 
     /// <summary>
-    ///     Reads the valid entries of the earlier page list.
+    ///     Reads the entries of every other page list in the root of the output folder.
     /// </summary>
     /// <param name="root">Full path of the output folder.</param>
+    /// <param name="manifestName">Name of this output's own page list, which is skipped (in any case).</param>
+    /// <param name="context">Receives a warning when a list cannot be read.</param>
+    /// <param name="entries">
+    ///     Filled with every entry of the other lists (case ignored), mapped to the name of the first list
+    ///     that names it. Entries are not validated: an invalid entry never equals a valid own entry.
+    /// </param>
+    /// <returns>
+    ///     <see langword="false"/> when the folder cannot be listed or another list cannot be read, so the
+    ///     caller must delete nothing; otherwise <see langword="true"/>.
+    /// </returns>
+    /// <remarks>
+    ///     Names are matched leniently (any case of the prefix and key), so a list that might be another
+    ///     output's always protects its pages; the own list is compared ignoring case, so on a file system
+    ///     that ignores case it is never read as another list.
+    /// </remarks>
+    private static bool TryReadOtherPageLists(string root, string manifestName, IContext context, Dictionary<string, string> entries)
+    {
+        // List the root only: page lists are never written to subfolders
+        var options = new EnumerationOptions
+        {
+            MatchCasing = MatchCasing.CaseInsensitive,
+            MatchType = MatchType.Simple,
+            IgnoreInaccessible = false,
+            AttributesToSkip = 0,
+        };
+
+        string[] names;
+        try
+        {
+            names = Directory.EnumerateFiles(root, FileName + "*", options)
+                .Select(path => Path.GetFileName(path))
+                .Where(name => IsPageListName(name, strict: false) &&
+                               !string.Equals(name, manifestName, StringComparison.OrdinalIgnoreCase))
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            context.WriteLine($"Warning: could not list the ApiMark page lists of other outputs in '{root}', so no stale pages were deleted: {ex.Message}");
+            return false;
+        }
+
+        // Collect every entry; the first list that names a page is the one reported in the note
+        foreach (var name in names)
+        {
+            var path = Path.Join(root, name);
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path, ManifestEncoding);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                context.WriteLine($"Warning: could not read the ApiMark page list '{path}' of another output, so no stale pages were deleted: {ex.Message}");
+                return false;
+            }
+
+            foreach (var line in lines.Where(line => line.Length > 0 && !line.StartsWith('#')))
+            {
+                entries.TryAdd(line, name);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Determines whether a file name is a page list name (not a temporary one).
+    /// </summary>
+    /// <param name="name">The file name to check.</param>
+    /// <param name="strict">
+    ///     <see langword="true"/> to accept only names ApiMark writes (exact-case prefix, lower-case key);
+    ///     <see langword="false"/> to accept any case.
+    /// </param>
+    /// <returns>
+    ///     <see langword="true"/> for <c>.apimark-manifest</c> or <c>.apimark-manifest-&lt;key&gt;</c>
+    ///     with a valid key; otherwise <see langword="false"/>.
+    /// </returns>
+    private static bool IsPageListName(string name, bool strict)
+    {
+        var comparison = strict ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        if (!name.StartsWith(FileName, comparison))
+        {
+            return false;
+        }
+
+        if (name.Length == FileName.Length)
+        {
+            return true;
+        }
+
+        var key = name[(FileName.Length + 1)..];
+        return name[FileName.Length] == KeySeparator &&
+               IsValidKey(key) &&
+               (!strict || string.Equals(key, key.ToLowerInvariant(), StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Determines whether a file name is a temporary page list name:
+    ///     <c>&lt;page list name&gt;.&lt;32 hex digits&gt;.tmp</c>.
+    /// </summary>
+    /// <param name="name">The file name to check.</param>
+    /// <param name="strict">
+    ///     <see langword="true"/> to accept only names ApiMark writes (exact case); <see langword="false"/>
+    ///     to accept any case.
+    /// </param>
+    /// <returns><see langword="true"/> for a temporary page list name; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    ///     A key never holds a <c>.</c>, so the unique part is always after the last <c>.</c> of the
+    ///     name without its extension, and a temporary name can never be a page list name.
+    /// </remarks>
+    private static bool IsTemporaryPageListName(string name, bool strict)
+    {
+        var comparison = strict ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        if (!name.EndsWith(TemporaryExtension, comparison))
+        {
+            return false;
+        }
+
+        var stem = name[..^TemporaryExtension.Length];
+        var dot = stem.LastIndexOf('.');
+        return dot > 0 &&
+               stem.Length - dot - 1 == TemporaryIdLength &&
+               Guid.TryParseExact(stem.AsSpan(dot + 1), "N", out _) &&
+               IsPageListName(stem[..dot], strict);
+    }
+
+    /// <summary>
+    ///     Reads the valid entries of this output's earlier page list.
+    /// </summary>
+    /// <param name="root">Full path of the output folder.</param>
+    /// <param name="manifestName">Name of this output's page list.</param>
     /// <param name="context">Receives a warning for every ignored entry and for an unreadable list.</param>
     /// <param name="entries">
     ///     <see langword="null"/> when there is no page list or it cannot be read; otherwise the distinct
@@ -185,11 +493,11 @@ public static class OutputManifest
     ///     permission error), so the caller must delete nothing and leave the list as it is;
     ///     otherwise <see langword="true"/>.
     /// </returns>
-    private static bool TryReadPreviousEntries(string root, IContext context, out HashSet<string>? entries)
+    private static bool TryReadPreviousEntries(string root, string manifestName, IContext context, out HashSet<string>? entries)
     {
         // No list means no earlier run in this folder (or one from before page lists existed)
         entries = null;
-        var manifestPath = Path.Join(root, FileName);
+        var manifestPath = Path.Join(root, manifestName);
         if (!File.Exists(manifestPath))
         {
             return true;
@@ -445,10 +753,14 @@ public static class OutputManifest
     }
 
     /// <summary>
-    ///     Writes one <c>Warning:</c> line when the folder holds Markdown files this run did not write.
+    ///     Writes one <c>Warning:</c> line when the folder holds Markdown files that are not known to be
+    ///     ApiMark's.
     /// </summary>
     /// <param name="root">Full path of the output folder.</param>
-    /// <param name="written">The entries written by this run.</param>
+    /// <param name="known">
+    ///     The entries written by this run and the entries other page lists in the folder name; these
+    ///     are ApiMark's pages and are not counted.
+    /// </param>
     /// <param name="context">Receives the warning.</param>
     /// <remarks>
     ///     Only the first run warns: later runs know which files are ApiMark's, and files they did not
@@ -458,7 +770,7 @@ public static class OutputManifest
     ///     comparison, because a file system that ignores case keeps the stored spelling of a page that
     ///     was overwritten under a different spelling.
     /// </remarks>
-    private static void WarnAboutUnlistedPages(string root, HashSet<string> written, IContext context)
+    private static void WarnAboutUnlistedPages(string root, IEnumerable<string> known, IContext context)
     {
         var options = new EnumerationOptions
         {
@@ -468,7 +780,7 @@ public static class OutputManifest
 
         // Walk the folders by hand, so that only real links are skipped (the same test as IsLink):
         // other reparse points, such as cloud-storage placeholders, are searched like plain folders
-        var writtenIgnoringCase = new HashSet<string>(written, StringComparer.OrdinalIgnoreCase);
+        var knownIgnoringCase = new HashSet<string>(known, StringComparer.OrdinalIgnoreCase);
         var unlisted = 0;
         var pending = new Stack<string>();
         pending.Push(root);
@@ -480,7 +792,7 @@ public static class OutputManifest
                 unlisted += Directory.EnumerateFiles(folder, "*" + PageExtension, options)
                     .Select(path => Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, EntrySeparator))
                     .Count(relative => relative.EndsWith(PageExtension, StringComparison.OrdinalIgnoreCase) &&
-                                       !writtenIgnoringCase.Contains(relative));
+                                       !knownIgnoringCase.Contains(relative));
                 foreach (var child in Directory.EnumerateDirectories(folder, "*", options).Where(child => !IsLink(child)))
                 {
                     pending.Push(child);
@@ -502,13 +814,18 @@ public static class OutputManifest
     }
 
     /// <summary>
-    ///     Writes the page list atomically: to a temporary file first, which then replaces the list.
+    ///     Writes a page list atomically: to a temporary file first, which then replaces the list.
     /// </summary>
     /// <param name="root">Full path of the output folder, which must exist.</param>
+    /// <param name="manifestName">Name of the page list to write (see <see cref="GetFileName"/>).</param>
     /// <param name="entries">The entries to list; duplicates are removed and the list is sorted.</param>
+    /// <remarks>
+    ///     The temporary name is <c>&lt;page list name&gt;.&lt;32 hex digits&gt;.tmp</c>; a key never holds a
+    ///     <c>.</c>, so a temporary name can never be the name of any page list.
+    /// </remarks>
     /// <exception cref="IOException">Thrown when the list cannot be written or replaced.</exception>
     /// <exception cref="UnauthorizedAccessException">Thrown when the list may not be written.</exception>
-    private static void WriteManifest(string root, IEnumerable<string> entries)
+    private static void WriteManifest(string root, string manifestName, IEnumerable<string> entries)
     {
         // Sorted and with '\n' line endings, so the same pages always give the same bytes
         var builder = new StringBuilder();
@@ -518,8 +835,8 @@ public static class OutputManifest
         }
 
         // Write next to the list and move it into place, so no reader ever sees a partial list
-        var manifestPath = Path.Join(root, FileName);
-        var temporaryPath = Path.Join(root, $"{FileName}.{Guid.NewGuid():N}.tmp");
+        var manifestPath = Path.Join(root, manifestName);
+        var temporaryPath = Path.Join(root, $"{manifestName}.{Guid.NewGuid():N}{TemporaryExtension}");
         try
         {
             File.WriteAllText(temporaryPath, builder.ToString(), ManifestEncoding);
@@ -534,20 +851,20 @@ public static class OutputManifest
 
     /// <summary>
     ///     Deletes the temporary page list files that a run which stopped between writing and replacing
-    ///     the list left in the root of the output folder.
+    ///     a list left in the root of the output folder, for every output that shares the folder.
     /// </summary>
     /// <param name="root">Full path of the output folder.</param>
     /// <remarks>
-    ///     Best effort and never throws: only files in the root itself whose name is exactly
-    ///     <c>.apimark-manifest.&lt;32 hex digits&gt;.tmp</c> (the name <see cref="WriteManifest"/> uses)
-    ///     and that were last written more than <see cref="LeftoverTemporaryFileAge"/> ago are deleted,
-    ///     so the in-flight temporary file of another run on the same folder is never touched; a file
-    ///     that cannot be deleted is left for a later run.
+    ///     Best effort and never throws: only files in the root itself whose name is exactly a name
+    ///     <see cref="WriteManifest"/> uses (<c>.apimark-manifest.&lt;32 hex digits&gt;.tmp</c> or
+    ///     <c>.apimark-manifest-&lt;key&gt;.&lt;32 hex digits&gt;.tmp</c> with a lower-case key) and that were
+    ///     last written more than <see cref="LeftoverTemporaryFileAge"/> ago are deleted, so the in-flight
+    ///     temporary file of another run on the same folder is never touched; a file that cannot be
+    ///     deleted is left for a later run. Sweeping the temporary files of every output also clears the
+    ///     leftovers of an output that was removed or renamed.
     /// </remarks>
     private static void DeleteLeftoverTemporaryFiles(string root)
     {
-        const string prefix = FileName + ".";
-        const string suffix = ".tmp";
         try
         {
             if (!Directory.Exists(root))
@@ -557,18 +874,13 @@ public static class OutputManifest
 
             var cutoff = DateTime.UtcNow - LeftoverTemporaryFileAge;
             var options = new EnumerationOptions { MatchType = MatchType.Simple, IgnoreInaccessible = true, AttributesToSkip = 0 };
-            foreach (var path in Directory.EnumerateFiles(root, prefix + "*" + suffix, options))
+            // The pattern also matches names a user may have chosen, so only exact names count
+            var leftovers = Directory.EnumerateFiles(root, FileName + "*" + TemporaryExtension, options)
+                .Where(path => IsTemporaryPageListName(Path.GetFileName(path), strict: true) &&
+                               File.GetLastWriteTimeUtc(path) < cutoff);
+            foreach (var path in leftovers)
             {
-                // Confirm the exact name: the pattern also matches names a user may have chosen
-                var name = Path.GetFileName(path);
-                if (name.Length == prefix.Length + 32 + suffix.Length &&
-                    name.StartsWith(prefix, StringComparison.Ordinal) &&
-                    name.EndsWith(suffix, StringComparison.Ordinal) &&
-                    Guid.TryParseExact(name.AsSpan(prefix.Length, 32), "N", out _) &&
-                    File.GetLastWriteTimeUtc(path) < cutoff)
-                {
-                    DeleteTemporaryFile(path);
-                }
+                DeleteTemporaryFile(path);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

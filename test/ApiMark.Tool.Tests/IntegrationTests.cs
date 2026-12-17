@@ -287,6 +287,74 @@ public class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that two runs with different <c>--manifest-key</c> values that share one output folder keep
+    ///     each other's pages across reruns, and that each run still deletes its own stale pages.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_StalePages_TwoManifestKeysShareFolder_KeepEachOthersPages()
+    {
+        // Arrange: two VHDL sources and one output folder that also holds a user file
+        var rootDir = Path.Join(Path.GetTempPath(), $"integration_test_{Guid.NewGuid():N}");
+        var output = Path.Join(rootDir, "api");
+        try
+        {
+            Directory.CreateDirectory(output);
+            var userFile = Path.Join(output, "notes.md");
+            File.WriteAllText(userFile, "# My notes\n");
+            var sourceA = Path.Join(rootDir, "a.vhd");
+            var sourceB = Path.Join(rootDir, "b.vhd");
+            WriteVhdlSource(sourceA, "alpha", "beta");
+            WriteVhdlSource(sourceB, "gamma", "delta");
+            string[] runA = [_dllPath, "vhdl", "--source", sourceA, "--output", output, "--manifest-key", "a"];
+            string[] runB = [_dllPath, "vhdl", "--source", sourceB, "--output", output, "--manifest-key", "b"];
+
+            // Act: both runs, then both again with the same sources
+            var exits = new[] { runA, runB, runA, runB }
+                .Select(args => (Exit: Runner.Run(out var text, "dotnet", args), Text: text))
+                .ToList();
+            var pagesAfterRerun = Pages(output);
+
+            // Act: each source loses one entity, and both runs repeat
+            WriteVhdlSource(sourceA, "alpha");
+            WriteVhdlSource(sourceB, "gamma");
+            exits.Add((Runner.Run(out var thirdA, "dotnet", runA), thirdA));
+            exits.Add((Runner.Run(out var thirdB, "dotnet", runB), thirdB));
+
+            // Assert: every run succeeds; the reruns kept every page of both runs
+            Assert.All(exits, run => Assert.True(run.Exit == 0, run.Text));
+            Assert.Equal(["alpha.md", "api.md", "beta.md", "delta.md", "gamma.md", "notes.md"], pagesAfterRerun);
+
+            // Assert: each run's stale page is gone; the current pages, api.md and the user file stay
+            Assert.Equal(["alpha.md", "api.md", "gamma.md", "notes.md"], Pages(output));
+            Assert.Equal("# My notes\n", File.ReadAllText(userFile));
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, true);
+            }
+        }
+    }
+
+    /// <summary>Writes a VHDL source file with one documented entity per name.</summary>
+    /// <param name="path">Path of the source file.</param>
+    /// <param name="entities">The entity names.</param>
+    private static void WriteVhdlSource(string path, params string[] entities) =>
+        File.WriteAllText(path, string.Concat(entities.Select(name =>
+            $"-- The {name} entity.\nENTITY {name} IS\n    PORT ( {name}_in : IN BIT );\nEND ENTITY {name};\n\n")));
+
+    /// <summary>Lists the Markdown files in a folder.</summary>
+    /// <param name="folder">The folder to list.</param>
+    /// <returns>Their '/'-separated relative paths in ordinal order.</returns>
+    private static string[] Pages(string folder) =>
+    [
+        .. Directory.GetFiles(folder, "*.md", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(folder, path).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal),
+    ];
+
+    /// <summary>
     ///     Test that an option of the tool given as the --log value is a missing-value error, not a file name.
     /// </summary>
     [Fact]

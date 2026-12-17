@@ -352,3 +352,12 @@ reports a missing log file name, proving `--compact-members` is a known option.
 the next argument as its value; it is `false` by default.
 `Context_Create_LogFollowedByKeepStalePages_ThrowsMissingValueError` — `--log --keep-stale-pages`
 reports a missing log file name, proving `--keep-stale-pages` is a known option.
+
+**Manifest-key option**: `Context_Create_WithManifestKey_SetsManifestKey` — `--manifest-key` sets
+`ManifestKey` as given, before and after the language subcommand, and the next option is still parsed.
+`Context_Create_WithoutManifestKey_ManifestKeyIsNull` — without the option, `ManifestKey` is null.
+`Context_Create_WithInvalidManifestKey_ThrowsArgumentException` — `a.b`, `../x`, `a/b`, `-a`, and a
+65-character key are rejected with a message that names `--manifest-key` and the value.
+`Context_Create_LogFollowedByManifestKey_ThrowsMissingValueError` — `--log --manifest-key x` reports a
+missing log file name, proving `--manifest-key` is a known option, and `--manifest-key` without a value is
+a missing-value error.

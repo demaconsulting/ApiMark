@@ -49,8 +49,9 @@ is a public static utility consumed by ApiMarkCpp and ApiMarkVhdl to discover so
 `IDocumentationCoverageCapable` is an optional capability interface implemented by `DotNetGenerator`, `CppGenerator`,
 and `VhdlGenerator`; ApiMarkTool tests for it via `generator is IDocumentationCoverageCapable` to keep the
 `--enforce-docs` CLI wiring language-agnostic. `OutputManifest` is a public static utility that ApiMarkTool calls
-after `Emit` with the files `FileMarkdownWriterFactory` reports as written: it keeps the page list of the output folder
-and deletes the pages an earlier run wrote that this run did not write again.
+after `Emit` with the files `FileMarkdownWriterFactory` reports as written: it keeps the run's page list in the output
+folder and deletes the pages that list named before that this run did not write again, but never a page that another
+output's page list in the folder names.
 
 ## External Interfaces
 
@@ -214,22 +215,26 @@ language emitters for naming and by `FileMarkdownWriterFactory` for validation. 
   for segments that do not exist on disk, and a caller-supplied
   `directoryEntryCache` is not synchronized on the caller's behalf.
 
-**OutputManifest (public)**: Public static utility that keeps the page list
-(`.apimark-manifest`) of an output folder and removes stale pages.
+**OutputManifest (public)**: Public static utility that keeps one output's page list
+(`.apimark-manifest`, or `.apimark-manifest-<key>`) in an output folder and removes that output's
+stale pages.
 
 - *Type*: In-process .NET public API.
 - *Role*: Shared utility — ApiMarkTool's `Program` calls it once per run, after the emitter
-  has written the pages, with `FileMarkdownWriterFactory.WrittenFiles`.
-- *Contract*: `const string FileName`; `void Update(string outputDirectory,
-  IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext context)` lists the
-  written pages and, when `removeStale` is `true`, deletes the pages the earlier list names that
-  were not written again, plus emptied folders. See
+  has written the pages, with `FileMarkdownWriterFactory.WrittenFiles` and the `--manifest-key`
+  value; `Context` and `Validation` use its key and name checks.
+- *Contract*: `const string FileName`; `const int MaxKeyLength`; `bool IsValidKey(string? key)`;
+  `string GetFileName(string? key)`; `bool IsPageListFile(string fileName)`; `void Update(string
+  outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext
+  context)` (and the same without `key`, for the plain list) lists the written pages in the key's list
+  and, when `removeStale` is `true`, deletes the pages that list named before that were not written
+  again and that no other page list in the folder names, plus emptied folders. See
   `docs/design/api-mark-core/output-manifest.md`.
 - *Constraints*: deletes only listed `.md` entries that stay inside the output folder and are not
-  behind a linked folder inside it, plus its own leftover temporary page lists
-  (`.apimark-manifest.<32 hex digits>.tmp`, older than ten minutes) in the output folder root;
-  deletes no page without an earlier list or when the earlier list cannot be read; one run at a time
-  per folder.
+  behind a linked folder inside it, plus leftover temporary page lists of any output
+  (`.apimark-manifest[-<key>].<32 hex digits>.tmp`, older than ten minutes) in the output folder root;
+  never deletes a page another page list names; deletes no page without an earlier list, when the
+  earlier list cannot be read, or when another list cannot be read; one run at a time per folder.
 
 **CompactHeadingMarkdownWriter (public)**: `IMarkdownWriter` decorator that writes
 headings below a maximum level as `<a id="{id}"></a>**{text}**` entries, with the ids

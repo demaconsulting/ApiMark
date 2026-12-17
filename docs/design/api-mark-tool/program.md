@@ -116,10 +116,12 @@ the generator, and calls `Parse` then `Emit`.
   `emitConfig` is constructed from `context.Format`, `context.HeadingDepth`,
   `context.Title`, `context.NoTitle` (as `OmitTitle`), and `context.CompactMembers`.
   All exceptions are caught and routed to `context.WriteError`.
-- After `Emit` returns, calls `OutputManifest.Update(context.Output, factory.WrittenFiles,
-  removeStale: !context.KeepStalePages, context)`. This writes the page list of the output
-  folder and, unless `--keep-stale-pages` was given, deletes the pages of the earlier run that
-  were not written again. It runs only after every page is written, so a run never deletes a
+- After `Emit` returns, calls `OutputManifest.Update(context.Output, context.ManifestKey,
+  factory.WrittenFiles, removeStale: !context.KeepStalePages, context)`. This writes the run's
+  page list in the output folder (`.apimark-manifest`, or `.apimark-manifest-<key>` with
+  `--manifest-key`) and, unless `--keep-stale-pages` was given, deletes the pages that list named
+  before that were not written again, but never a page that another page list in the folder
+  names. It runs only after every page is written, so a run never deletes a
   page before its replacement exists. A page list that cannot be written is an error (exit
   code 1), because the next run could not clean up otherwise. Documentation-coverage failures
   at `Error` severity do not stop `Emit`, so the cleanup still runs and the exit code stays 1.
@@ -128,7 +130,9 @@ the generator, and calls `Parse` then `Emit`.
   argument or generator errors) does not touch the page list.
 
 **Program.TryRecordPagesAfterFailure** (private static): Best-effort
-`OutputManifest.Update(..., removeStale: false, ...)` after a failed `Emit`. It lists the
+`OutputManifest.Update(context.Output, context.ManifestKey, ..., removeStale: false, ...)`
+after a failed `Emit`, so the pages are recorded in the same page list a successful run with
+the same `--manifest-key` uses. It lists the
 pages the failed run wrote (so a later successful run can delete those it does not write
 again) and deletes no page, because the earlier pages may be all the user has until the
 error is fixed. Any exception while recording, expected or not, is written as a
@@ -241,7 +245,9 @@ language that points to its help topic (`apimark help dotnet`, `cpp`, `vhdl`) to
 output stream; the language-specific options are described in those topics. Every line fits
 80 columns, with long descriptions wrapped under the description column. The `--depth` entry
 states that the option sets the level of the first heading, that all other headings move with
-it, and that it is not a limit on how deep the output goes. The usage synopsis
+it, and that it is not a limit on how deep the output goes. The global options include
+`--keep-stale-pages` and `--manifest-key KEY`, which names the run's page list so runs that
+share one `--output` folder keep each other's pages. The usage synopsis
 includes the
 line `apimark help [topic]` (taken from `HelpCommand.ToolName`), and the text ends with a
 blank line and `HelpCommand.Default.Footer`, the pointer to the help command. Called for

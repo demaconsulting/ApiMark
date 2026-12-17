@@ -34,6 +34,13 @@ to infer the generation language when `ApiMarkLanguage` is not explicitly set.
 A value of `.vcxproj` (case-insensitive) causes the task to infer `cpp`; all
 other extensions infer `dotnet`.
 
+**ApiMarkTask.ProjectDirectory**: `string` — MSBuild property
+`$(MSBuildProjectDirectory)`; optional. The directory the tool process starts in, so the
+tool resolves a relative `--output` (and every other relative path) against it, and the
+directory `HaveDistinctPageLists` resolves relative output folders against, so both agree
+(see `GetBaseDirectory`). When it is empty or does not exist, the current directory is used,
+which MSBuild sets to the project directory while the task runs.
+
 **ApiMarkTask.ApiMarkOutputDir**: `string` — MSBuild property `$(ApiMarkOutputDir)`;
 the directory where Markdown output is written.
 
@@ -204,16 +211,20 @@ headings. Defaults to `false`.
 `$(ApiMarkKeepStalePages)`; when true, the valueless `--keep-stale-pages` flag is passed,
 so the tool deletes none of the pages an earlier build wrote but this build does not
 write, while still listing them so a later build without the flag removes them. Like the
-other common output options it applies to every `ApiMarkOutput` item. Defaults to
-`false`.
+other common output options it applies to every `ApiMarkOutput` item. It is meant for
+several projects that share one output folder on purpose; the `ApiMarkOutput` items of one
+project do not need it, because each keeps its own page list. Defaults to `false`.
 
 **ApiMarkTask.ApiMarkOutputs**: `ITaskItem[]` — MSBuild item group
 `@(ApiMarkOutput)`; optional. When non-empty, the task spawns one child process
 per item. Each item's `OutputDir`, `Format`, and `Visibility` metadata override
 the corresponding scalar properties (`ApiMarkOutputDir`, `ApiMarkFormat`,
-`ApiMarkVisibility`) for that invocation. The scalar `ApiMarkOutputDir`,
+`ApiMarkVisibility`) for that invocation, and the item's name (`Include`) gives the
+key of its own page list (`--manifest-key`, see `GetManifestKey`), so items may share an
+output folder and keep each other's pages. Two items whose names give the same page list
+in the same folder fail the build (see `HaveDistinctPageLists`). The scalar `ApiMarkOutputDir`,
 `ApiMarkFormat`, and `ApiMarkVisibility` remain fully backward-compatible; when
-`ApiMarkOutputs` is empty or absent, the task behaves exactly as before.
+`ApiMarkOutputs` is empty or absent, the task behaves exactly as before and passes no key.
 
 Example item group usage:
 
@@ -389,9 +400,57 @@ one child process per item.
 
 - *Parameters*: `string dotnetExe`, `string language`.
 - *Returns*: `bool` — true only when every child process exits with code zero.
-- *Algorithm*: for each `ApiMarkOutputs` item calls `BuildArgumentsForOutput` then
-  `RunToolProcessWithResponseFile`; accumulates failures; returns false if any
-  process failed.
+- *Algorithm*: first calls `HaveDistinctPageLists`; when two items would share a page list,
+  returns false without starting any process. Otherwise, for each `ApiMarkOutputs` item calls
+  `BuildArgumentsForOutput` then `RunToolProcessWithResponseFile`; accumulates failures; returns
+  false if any process failed.
+
+**ApiMarkTask.BuildArgumentsForOutput** (internal): Builds the argument list of one
+`ApiMarkOutput` item. It saves the scalar `ApiMarkOutputDir`, `ApiMarkVisibility`, and
+`ApiMarkFormat`, overrides each with the item's non-empty `OutputDir`, `Visibility`, or
+`Format` metadata, calls `BuildArguments`, and restores the scalars in a `finally` block. When
+`GetManifestKey(item.ItemSpec)` returns a key, it appends `--manifest-key <key>`, so each item
+writes its own page list in its output folder. The tool accepts global options anywhere, so the
+position after the language options is valid.
+
+**ApiMarkTask.GetManifestKey** (internal static): Derives the page list key of an item from its
+name (`ItemSpec`). Returns `null` for a null, empty, or white-space name. Otherwise it trims the
+name, lower-cases ASCII `A`–`Z` by hand, replaces every other character outside `a-z`, `0-9`, `-`,
+and `_` (including every non-ASCII letter, such as U+0130 or U+212A) with `-`, removes
+leading `-` and `_`, and cuts the result to 64 characters; it returns `null` when nothing is left
+(for example a name of only non-ASCII letters), and that item then uses the plain list. It uses no
+culture or Unicode case rules (`ToLowerInvariant` would map U+0130 and U+212A to ASCII letters,
+and its result can differ between the NLS globalization of .NET Framework MSBuild and the ICU of
+`dotnet build`), so the same item gets the same key, and keeps its list, in both. Examples:
+`gradual` gives `gradual`, `Single File` gives `single-file`, `docs/api.v2` gives `docs-api-v2`.
+The result always satisfies the tool's key rule (`OutputManifest.IsValidKey`), which the task
+cannot call because it does not reference ApiMark.Core. A readable key, not a hash, lets a user
+find and delete the list of a renamed item (`.apimark-manifest-gradual`), and because it depends on
+the name only, editing an item's metadata keeps its list.
+
+**ApiMarkTask.HaveDistinctPageLists** (private): Checks, before any item runs, that no two
+`ApiMarkOutputs` items would share one page list in one folder. The folder of an item is its
+`OutputDir` metadata, otherwise `ApiMarkOutputDir`; a relative folder is resolved against
+`GetBaseDirectory`, the directory the tool process starts in, so `api` and
+`$(MSBuildProjectDirectory)\api` are the same folder, exactly as the tool will write them. The
+folder is compared as a full path (`Path.GetFullPath(Path.Combine(base, folder))`, or the trimmed
+value when that fails) without a trailing separator, ignoring case. An item without a folder
+writes no pages and is skipped. The page list is `.apimark-manifest-<key>`, or `.apimark-manifest`
+for an item without a key. For the first pair that matches, it logs the error `ApiMark: the
+ApiMarkOutput items '<a>' and '<b>' write to the same folder '<dir>' and would share the page list
+'<name>', so each would delete the other's pages. Rename one item (the list is named after its
+Include in lower case, with characters other than ASCII letters, digits, '-' and '_' turned into
+'-', leading '-' and '_' removed, and cut to 64 characters), or give the items different OutputDir
+values.` and returns false. Two items that shared a list
+would silently delete each other's pages on every build; ignoring case in the folder comparison
+may report a false conflict on a file system that tells case apart, but never misses a real one.
+
+**ApiMarkTask.GetBaseDirectory** (private): Returns the directory against which relative paths are
+resolved: the full path of `ProjectDirectory` when it is set and exists, otherwise the current
+directory (which MSBuild sets to the project directory while the task runs). `RunToolProcess`
+starts the tool process in this directory (`ProcessStartInfo.WorkingDirectory`), and
+`HaveDistinctPageLists` resolves relative output folders against it, so the duplicate check and
+the tool always agree on which folder a relative `OutputDir` names.
 
 ### Error Handling
 
@@ -401,7 +460,9 @@ found, the task logs a clear error identifying the problem and returns false. If
 `ToolDllPath` does not exist, the task logs an error and returns false before
 attempting to spawn the process. When `DisableApiMark` is true, `ApiMarkXmlDocPath`
 is not set (dotnet language), or `ApiMarkIncludePaths` is not set (cpp language),
-the task returns true silently with no side effects.
+the task returns true silently with no side effects. When two `ApiMarkOutput` items would
+share one page list in one folder, the task logs an error and returns false before it starts
+any process.
 
 ### Dependencies
 

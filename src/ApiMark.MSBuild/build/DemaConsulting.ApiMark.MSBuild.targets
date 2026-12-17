@@ -93,6 +93,7 @@
       DisableApiMark="$(DisableApiMark)"
       ApiMarkLanguage="$(ApiMarkLanguage)"
       ProjectExtension="$(MSBuildProjectExtension)"
+      ProjectDirectory="$(MSBuildProjectDirectory)"
       ApiMarkOutputDir="$(ApiMarkOutputDir)"
       ApiMarkVisibility="$(ApiMarkVisibility)"
       ApiMarkIncludeObsolete="$(ApiMarkIncludeObsolete)"
@@ -129,7 +130,8 @@
           Condition="Exists('$(ApiMarkOutputDir)')
                      and ('$(TargetFramework)' == '' or '$(TargetFramework)' == '$(_ApiMarkPackDocsTargetFramework)')">
     <ItemGroup>
-      <!-- ApiMark's page list (.apimark-manifest) is bookkeeping for the output folder, not a page -->
+      <!-- ApiMark's page lists (.apimark-manifest, .apimark-manifest-<key>) and their temporary
+           copies are bookkeeping for the output folder, not pages -->
       <TfmSpecificPackageFile Include="$(ApiMarkOutputDir)\**\*"
                               Exclude="$(ApiMarkOutputDir)\.apimark-manifest*"
                               PackagePath="api/%(RecursiveDir)%(Filename)%(Extension)" />

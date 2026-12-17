@@ -80,6 +80,20 @@ sections:
           - ApiMarkTool-RemoveStalePages
         tests:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_MultiTarget_RemovedTypePagesDeletedAndNotPacked
+      - id: ApiMarkMsbuild-OutputItemsShareFolder
+        title: ApiMarkMsbuild shall, when several ApiMarkOutput items write to one folder, keep every item's pages across rebuilds, delete each item's stale pages, and not pack any page list.
+        tags: [system]
+        justification: |
+          Users put several output trees of one project, such as a full and a public reference,
+          into one folder. An item that deleted another item's pages as its own stale pages
+          would silently destroy real output on every build, and the packed documentation would
+          lack those pages.
+        children:
+          - ApiMarkMsbuild-ApiMarkTask-ForwardOutputItemManifestKey
+          - ApiMarkMsbuild-ApiMarkTask-RejectSharedPageList
+          - ApiMarkTool-SharedOutputFolder
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsShareFolder_KeepEachOthersPagesAndRemoveOwnStalePages
       - id: ApiMarkMsbuild-PackageSbomCompleteness
         title: ApiMarkMsbuild shall embed in its NuGet package an SBOM that lists a package for every third-party assembly the package ships.
         tags: [system]

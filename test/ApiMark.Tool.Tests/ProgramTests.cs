@@ -2155,6 +2155,111 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     Validates that two runs with different <c>--manifest-key</c> values into one output folder keep
+    ///     each other's pages across reruns, and that each run still deletes its own stale pages.
+    /// </summary>
+    [Fact]
+    public void Program_Main_TwoManifestKeysShareFolder_KeepEachOthersPages()
+    {
+        // Arrange: two sources documented into one folder, and a user page there
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSourceFile("a.vhd", "alpha", "beta");
+        workspace.WriteSourceFile("b.vhd", "gamma", "delta");
+
+        // Act: both runs, then both runs again with the same sources
+        int[] exits =
+        [
+            workspace.RunOn("a.vhd", "--manifest-key", "a"),
+            workspace.RunOn("b.vhd", "--manifest-key", "b"),
+        ];
+        File.WriteAllText(workspace.OutputPath("notes.md"), "# My notes\n");
+        exits = [.. exits, workspace.RunOn("a.vhd", "--manifest-key", "a"), workspace.RunOn("b.vhd", "--manifest-key", "b")];
+
+        // Assert: every page of both runs is still there
+        Assert.All(exits, exit => Assert.Equal(0, exit));
+        Assert.All(["alpha.md", "beta.md", "gamma.md", "delta.md", "api.md", "notes.md"], page => Assert.True(workspace.HasFile(page), page));
+
+        // Act: each source loses one entity, and both runs repeat
+        workspace.WriteSourceFile("a.vhd", "alpha");
+        workspace.WriteSourceFile("b.vhd", "gamma");
+        var thirdA = workspace.RunOn("a.vhd", "--manifest-key", "a");
+        var thirdB = workspace.RunOn("b.vhd", "--manifest-key", "b");
+
+        // Assert: each run's stale page is gone; the current pages, api.md and the user page stay
+        Assert.Equal(0, thirdA);
+        Assert.Equal(0, thirdB);
+        Assert.False(workspace.HasFile("beta.md"));
+        Assert.False(workspace.HasFile("delta.md"));
+        Assert.All(["alpha.md", "gamma.md", "api.md", "notes.md"], page => Assert.True(workspace.HasFile(page), page));
+        Assert.True(workspace.HasFile(".apimark-manifest-a"));
+        Assert.True(workspace.HasFile(".apimark-manifest-b"));
+        Assert.False(workspace.HasFile(".apimark-manifest"));
+    }
+
+    /// <summary>
+    ///     Validates that a run with <c>--manifest-key</c> that fails while writing pages records them in
+    ///     its keyed page list, deletes nothing, and that the next successful run with the key deletes the
+    ///     stale page.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WritingPagesFails_WithManifestKey_RecordsPagesInKeyedList()
+    {
+        // Arrange: an earlier run with key k wrote alpha and beta; a folder named delta.md then blocks
+        // the page of delta, so writing the pages fails part way
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSource("alpha", "beta");
+        var firstExit = workspace.Run("--manifest-key", "k");
+        workspace.WriteSource("alpha", "delta");
+        Directory.CreateDirectory(workspace.OutputPath("delta.md"));
+
+        // Act: run with the blocked page
+        var secondExit = workspace.Run("--manifest-key", "k");
+
+        // Assert: the run fails, the keyed list is the only list, and beta's page is kept
+        Assert.Equal(0, firstExit);
+        Assert.Equal(1, secondExit);
+        Assert.True(workspace.HasFile(".apimark-manifest-k"));
+        Assert.False(workspace.HasFile(".apimark-manifest"));
+        Assert.True(workspace.HasFile("beta.md"));
+
+        // Act: remove the blocking folder and run again with the key
+        Directory.Delete(workspace.OutputPath("delta.md"));
+        var thirdExit = workspace.Run("--manifest-key", "k");
+
+        // Assert: the stale page is gone
+        Assert.Equal(0, thirdExit);
+        Assert.False(workspace.HasFile("beta.md"));
+        Assert.True(workspace.HasFile("delta.md"));
+    }
+
+    /// <summary>
+    ///     Validates that the <c>--help</c> usage text lists the <c>--manifest-key</c> option.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithHelpFlag_ListsManifestKeyOption()
+    {
+        // Arrange: capture stdout to inspect the help output
+        var originalOut = Console.Out;
+        using var writer = new StringWriter();
+
+        try
+        {
+            Console.SetOut(writer);
+
+            // Act
+            var exitCode = Program.Main(["--help"]);
+
+            // Assert: the option is listed
+            Assert.Equal(0, exitCode);
+            Assert.Contains("--manifest-key KEY", writer.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+    }
+
+    /// <summary>
     ///     A temporary VHDL source folder and output folder for running the tool in-process several times.
     /// </summary>
     private sealed class VhdlWorkspace : IDisposable
@@ -2176,17 +2281,28 @@ public class ProgramTests
 
         /// <summary>Writes the VHDL source with one documented entity per name, replacing the earlier source.</summary>
         /// <param name="entities">The entity names.</param>
-        public void WriteSource(params string[] entities)
+        public void WriteSource(params string[] entities) => WriteSourceFile("design.vhd", entities);
+
+        /// <summary>Writes a VHDL source file with one documented entity per name, replacing the earlier file.</summary>
+        /// <param name="fileName">Name of the source file in the source folder.</param>
+        /// <param name="entities">The entity names.</param>
+        public void WriteSourceFile(string fileName, params string[] entities)
         {
             var text = string.Concat(entities.Select(name =>
                 $"-- The {name} entity.\nENTITY {name} IS\n    PORT ( {name}_in : IN BIT );\nEND ENTITY {name};\n\n"));
-            File.WriteAllText(Path.Join(_root, "src", "design.vhd"), text);
+            File.WriteAllText(Path.Join(_root, "src", fileName), text);
         }
 
-        /// <summary>Runs the tool on the source into the output folder.</summary>
+        /// <summary>Runs the tool on all the source files into the output folder.</summary>
         /// <param name="extraArgs">Further options.</param>
         /// <returns>The exit code.</returns>
-        public int Run(params string[] extraArgs)
+        public int Run(params string[] extraArgs) => RunOn("*.vhd", extraArgs);
+
+        /// <summary>Runs the tool on the matching source files into the output folder.</summary>
+        /// <param name="sourcePattern">File name or wildcard pattern in the source folder.</param>
+        /// <param name="extraArgs">Further options.</param>
+        /// <returns>The exit code.</returns>
+        public int RunOn(string sourcePattern, params string[] extraArgs)
         {
             var originalOut = Console.Out;
             var originalError = Console.Error;
@@ -2196,7 +2312,7 @@ public class ProgramTests
             {
                 Console.SetOut(outWriter);
                 Console.SetError(errorWriter);
-                return Program.Main(["vhdl", "--source", Path.Join(_root, "src", "*.vhd"), "--output", Output, .. extraArgs]);
+                return Program.Main(["vhdl", "--source", Path.Join(_root, "src", sourcePattern), "--output", Output, .. extraArgs]);
             }
             finally
             {
@@ -2210,6 +2326,11 @@ public class ProgramTests
         /// <param name="relative">The file name relative to the output folder.</param>
         /// <returns>The full path.</returns>
         public string OutputPath(string relative) => Path.Join(Output, relative);
+
+        /// <summary>Determines whether a file exists in the output folder.</summary>
+        /// <param name="relative">The file name relative to the output folder.</param>
+        /// <returns><see langword="true"/> when the file exists.</returns>
+        public bool HasFile(string relative) => File.Exists(OutputPath(relative));
 
         /// <summary>Lists the Markdown files in the output folder.</summary>
         /// <returns>Their '/'-separated relative paths in ordinal order.</returns>

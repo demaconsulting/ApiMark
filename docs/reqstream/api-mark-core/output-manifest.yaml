@@ -6,7 +6,7 @@ sections:
       - title: OutputManifest Requirements
         requirements:
           - id: ApiMarkCore-OutputManifest-RecordWrittenPages
-            title: OutputManifest shall write the list of the pages a run wrote to a file named .apimark-manifest in the root of the output folder, which is not a Markdown page, replacing the list of the earlier run.
+            title: OutputManifest shall write the list of the pages a run wrote to a file in the root of the output folder, named .apimark-manifest without a key or .apimark-manifest-<key> with a key, which is not a Markdown page, replacing the list of the earlier run with the same key.
             justification: |
               A later run can only remove the pages of an earlier run when it knows which files
               that run wrote. Keeping the list in the output folder makes it travel with the pages,
@@ -62,7 +62,7 @@ sections:
             tests:
               - windows@OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList
           - id: ApiMarkCore-OutputManifest-RemoveLeftoverTemporaryLists
-            title: OutputManifest shall delete the temporary list files that an interrupted run left in the root of the output folder and that were last written more than ten minutes ago, and no other files.
+            title: OutputManifest shall delete the temporary list files of any page list that an interrupted run left in the root of the output folder and that were last written more than ten minutes ago, and no other files.
             justification: |
               The list is written to a temporary file that then replaces it. A run that stops
               between the two steps leaves the temporary file behind, which would clutter the
@@ -71,6 +71,7 @@ sections:
             tests:
               - OutputManifest_Update_LeftoverTemporaryList_IsDeleted
               - OutputManifest_Update_FreshTemporaryList_IsKept
+              - OutputManifest_Update_LeftoverKeyedTemporaryList_IsDeleted
           - id: ApiMarkCore-OutputManifest-KeepModeKeepsOwnership
             title: OutputManifest shall, when asked to keep stale pages, delete no page and list both the earlier and the new pages, so that a later run can still delete the stale ones.
             justification: |
@@ -79,3 +80,38 @@ sections:
               entries in the list means the pages are still removed once they are stale.
             tests:
               - OutputManifest_Update_RemoveStaleFalse_KeepsPagesAndStillListsThem
+          - id: ApiMarkCore-OutputManifest-SeparatePageListPerKey
+            title: OutputManifest shall keep a separate page list for each key, treat keys that differ only in case as the same key, and reject a key that is not 1 to 64 ASCII letters, digits, '-' or '_' starting with a letter or digit before changing anything on disk.
+            justification: |
+              Several outputs that share one folder need their own record of the pages they wrote,
+              or each would take the other's pages for its own stale pages. The key becomes part of
+              a file name, so it must never be able to name a file outside the output folder, and it
+              must name the same file on file systems that ignore case and on those that do not.
+            tests:
+              - OutputManifest_Update_WithKey_WritesKeyedPageListOnly
+              - OutputManifest_Update_KeyDiffersOnlyInCase_UsesSamePageList
+              - OutputManifest_Update_InvalidKey_ThrowsArgumentException
+              - OutputManifest_IsValidKey_ReturnsExpected
+              - OutputManifest_GetFileName_ReturnsPlainOrKeyedName
+              - OutputManifest_IsPageListFile_RecognizesPageListsAndTemporaryLists
+          - id: ApiMarkCore-OutputManifest-KeepPagesOfOtherPageLists
+            title: OutputManifest shall delete only the stale pages of the run's own page list, shall never delete a page that another page list in the output folder names, shall drop such a page from its own list and report it in one note, and shall not count the pages of other page lists as unlisted files on a first run.
+            justification: |
+              Outputs that share a folder must keep each other's pages across rebuilds; deleting
+              them would silently destroy real output. Handing a shared stale page to the other list,
+              instead of keeping it in both, lets the output that still lists it delete it once it
+              stops writing it, so two lists never protect a stale page from each other for good.
+              The note names a list that keeps stale pages, for example one left by a renamed output.
+            tests:
+              - OutputManifest_Update_TwoPageListsShareFolder_EachDeletesOnlyItsOwnStalePages
+              - OutputManifest_Update_StalePageListedByOtherPageList_IsKeptAndNoted
+              - OutputManifest_Update_SharedPageNoLongerWrittenByEither_IsDeletedByLaterRun
+              - OutputManifest_Update_NoPreviousManifest_IgnoresPagesOfOtherPageLists
+          - id: ApiMarkCore-OutputManifest-KeepPagesWhenOtherListUnreadable
+            title: OutputManifest shall, when another page list in the output folder cannot be read, warn, delete no page, and still list the earlier and the new pages of its own list.
+            justification: |
+              A page list that cannot be read for a moment still names pages of another output.
+              Deleting without knowing them could delete that output's pages; keeping the own
+              earlier entries listed means a later run still removes the stale ones.
+            tests:
+              - windows@OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages

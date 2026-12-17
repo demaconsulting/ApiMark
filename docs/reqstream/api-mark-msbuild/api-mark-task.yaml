@@ -180,13 +180,35 @@ sections:
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardKeepStalePagesFlag
             title: ApiMarkTask shall forward the ApiMarkKeepStalePages property to the tool as the --keep-stale-pages flag when true, without taking any other argument as its value.
             justification: |
-              Projects that share one output folder with other projects or runs on purpose need to
-              keep the pages the build does not write. A valueless flag that took the next argument
-              as its value would corrupt the command line.
+              Projects that share one output folder with other projects on purpose need to keep the
+              pages the build does not write. A valueless flag that took the next argument as its
+              value would corrupt the command line.
             tests:
               - ApiMarkTask_KeepStalePages_True_ForwardsKeepStalePagesFlag
               - ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine
               - ApiMarkMsbuild_NuGetPackage_DotNetProject_KeepStalePages_KeepsRemovedTypePages
+          - id: ApiMarkMsbuild-ApiMarkTask-ForwardOutputItemManifestKey
+            title: ApiMarkTask shall pass each ApiMarkOutput item's own page list key to the tool as --manifest-key, derived only from the item's name without culture or Unicode case rules so that it stays the same when the item's metadata changes or the build runs under another MSBuild, and always satisfies the tool's key rule, and shall pass no key when there are no ApiMarkOutput items.
+            justification: |
+              Items that share an output folder keep each other's pages only when each has its own
+              page list. A key that changed with the format, visibility, or the MSBuild host's
+              globalization would leave the old list behind, and a key the tool rejects would fail
+              the build.
+            tests:
+              - ApiMarkTask_GetManifestKey_SanitizesItemSpec
+              - ApiMarkTask_BuildArgumentsForOutput_ForwardsManifestKeyFromItemSpec
+              - ApiMarkTask_BuildArguments_WithoutOutputItems_PassesNoManifestKey
+          - id: ApiMarkMsbuild-ApiMarkTask-RejectSharedPageList
+            title: ApiMarkTask shall fail the build with an error, before running any item, when two ApiMarkOutput items would use the same page list in the same output folder, resolving a relative folder against the project directory.
+            justification: |
+              Two items that shared a page list would delete each other's pages on every build
+              without any message. A build error that names both items and the folder lets the
+              user fix it with a rename. A relative and an absolute spelling of one folder are the
+              same folder to the tool, so the check must resolve them the same way.
+            tests:
+              - ApiMarkTask_Execute_ItemsWithSamePageListInSameFolder_LogsErrorAndRunsNothing
+              - ApiMarkTask_Execute_RelativeAndAbsoluteOutputDirOfSameFolder_LogsErrorAndRunsNothing
+              - ApiMarkTask_Execute_ItemsWithSameNameInDifferentFolders_RunsEach
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardCppLibraryName
             title: ApiMarkTask shall forward the ApiMarkLibraryName property to the tool as the --library-name argument for C++ builds.
             justification: |

@@ -83,6 +83,17 @@ internal sealed class Context : IContext, IDisposable
     public bool KeepStalePages { get; private init; }
 
     /// <summary>
+    ///     Gets the key from <c>--manifest-key</c> that names this run's page list in the output folder
+    ///     (<c>.apimark-manifest-&lt;key&gt;</c>), so runs that share one folder keep each other's pages,
+    ///     or <see langword="null"/> when absent, which uses the plain <c>.apimark-manifest</c> list.
+    /// </summary>
+    /// <remarks>
+    ///     A non-null value always satisfies <see cref="OutputManifest.IsValidKey"/>: the parser rejects
+    ///     any other value, so the key can never name a file outside the output folder.
+    /// </remarks>
+    public string? ManifestKey { get; private init; }
+
+    /// <summary>
     ///     Gets the language subcommand (<c>dotnet</c>, <c>cpp</c>, or null if not given).
     /// </summary>
     public string? Language { get; private init; }
@@ -269,6 +280,7 @@ internal sealed class Context : IContext, IDisposable
             NoTitle = parser.NoTitle,
             CompactMembers = parser.CompactMembers,
             KeepStalePages = parser.KeepStalePages,
+            ManifestKey = parser.ManifestKey,
             Language = parser.Language,
             Assembly = parser.Assembly,
             XmlDoc = parser.XmlDoc,
@@ -416,6 +428,7 @@ internal sealed class Context : IContext, IDisposable
             "--no-title",
             "--compact-members",
             "--keep-stale-pages",
+            "--manifest-key",
             "--format",
             "--assembly",
             "--xml-doc",
@@ -499,6 +512,11 @@ internal sealed class Context : IContext, IDisposable
         ///     Gets a value indicating whether the <c>--keep-stale-pages</c> flag was specified.
         /// </summary>
         public bool KeepStalePages { get; private set; }
+
+        /// <summary>
+        ///     Gets the validated page list key from <c>--manifest-key</c>, or <see langword="null"/> when absent.
+        /// </summary>
+        public string? ManifestKey { get; private set; }
 
         /// <summary>
         ///     Gets the language subcommand (<c>dotnet</c>, <c>cpp</c>, or null if not specified).
@@ -821,6 +839,23 @@ internal sealed class Context : IContext, IDisposable
                 case "--keep-stale-pages":
                     KeepStalePages = true;
                     return index;
+
+                case "--manifest-key":
+                    {
+                        // The key becomes part of a file name in the output folder, so only the safe
+                        // grammar of OutputManifest is accepted: it can never leave the folder, and a
+                        // key that starts with a letter or digit is never mistaken for an option
+                        var key = GetRequiredStringArgument(arg, args, index, "a page list key argument");
+                        if (!OutputManifest.IsValidKey(key))
+                        {
+                            throw new ArgumentException(
+                                $"--manifest-key requires 1 to {OutputManifest.MaxKeyLength} letters, digits, '-' or '_', " +
+                                $"starting with a letter or digit, got '{key}'");
+                        }
+
+                        ManifestKey = key;
+                        return index + 1;
+                    }
 
                 case "--format":
                     {

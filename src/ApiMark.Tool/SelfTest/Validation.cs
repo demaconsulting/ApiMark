@@ -308,15 +308,17 @@ internal static partial class Validation
     /// <param name="expected">The expected file paths, relative to <paramref name="directory"/>, using <c>/</c>.</param>
     /// <returns><see langword="null"/> when the file set matches; otherwise the failure message.</returns>
     /// <remarks>
-    ///     The page list (<see cref="OutputManifest.FileName"/>) that every run writes into the output
-    ///     folder is not a page, so it is left out of the comparison; the checks compare pages only.
+    ///     The page lists (<see cref="OutputManifest.FileName"/>, or one named by a key) and their
+    ///     temporary copies that a run writes into the root of the output folder are not pages, so
+    ///     <see cref="OutputManifest.IsPageListFile"/> leaves them out of the comparison; the checks
+    ///     compare pages only.
     /// </remarks>
     private static string? CheckFiles(string directory, params string[] expected)
     {
         var actual = Directory.Exists(directory)
             ? Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
                 .Select(f => Path.GetRelativePath(directory, f).Replace('\\', '/'))
-                .Where(f => !string.Equals(f, OutputManifest.FileName, StringComparison.Ordinal))
+                .Where(f => !OutputManifest.IsPageListFile(f))
                 .Order(StringComparer.Ordinal)
                 .ToList()
             : [];

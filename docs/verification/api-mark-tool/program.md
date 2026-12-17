@@ -73,6 +73,9 @@ they skip when it is missing.
   single-file output leaves only `api.md` and the user's files; `--keep-stale-pages` keeps the stale
   page until a later run without it; a run that fails while writing pages exits with code 1 and
   deletes no earlier page; the usage information lists `--keep-stale-pages`.
+- Runs with different `--manifest-key` values into one folder keep each other's pages across reruns and
+  each deletes only its own stale pages; a failed run with a key records its pages in the keyed page list;
+  the usage information lists `--manifest-key KEY`.
 - `apimark dotnet --enforce-docs <tier>` with `--enforce-docs-severity Warning` (the default)
   reports undocumented API items to the console but still returns exit code zero.
 - `apimark dotnet --enforce-docs <tier> --enforce-docs-severity Error` returns a non-zero
@@ -253,6 +256,20 @@ removed, the next run deletes the stale page and writes the new one. Tested by
 
 **Help lists the keep-stale-pages option**: Verifies that the `--help` output lists `--keep-stale-pages`.
 Tested by `Program_Main_WithHelpFlag_ListsKeepStalePagesOption`.
+
+**Two manifest keys share a folder**: Two VHDL sources (entities `alpha` and `beta`, and `gamma` and
+`delta`) are documented into one folder with `--manifest-key a` and `--manifest-key b`, twice; every page,
+`api.md`, and a user page stay. Then `beta` and `delta` are removed and both runs repeat: their pages are
+gone, the other pages stay, and only `.apimark-manifest-a` and `.apimark-manifest-b` exist. Tested by
+`Program_Main_TwoManifestKeysShareFolder_KeepEachOthersPages`.
+
+**Failed run with a key records its pages in the keyed list**: As *Failed run deletes nothing*, with
+`--manifest-key k`: the failed run exits with code 1, `.apimark-manifest-k` exists and no plain
+`.apimark-manifest`, and the stale page stays; once the blocking folder is removed, the next run with the key
+deletes it. Tested by `Program_Main_WritingPagesFails_WithManifestKey_RecordsPagesInKeyedList`.
+
+**Help lists the manifest-key option**: Verifies that the `--help` output lists `--manifest-key KEY`. Tested
+by `Program_Main_WithHelpFlag_ListsManifestKeyOption`.
 
 **Compact members end to end**: Verifies that `--format single-file --compact-members` exits
 with code 0 and writes an `api.md` with anchored bold entries and no `####` heading. This

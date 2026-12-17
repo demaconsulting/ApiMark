@@ -21,6 +21,7 @@ Usage: apimark [OPTIONS] [LANGUAGE [LANGUAGE-OPTIONS]]
 | `--no-title` | Leave out the top heading of single-file output and move the other headings up one level |
 | `--compact-members` | Write the members of single-file output as anchored bold entries instead of headings |
 | `--keep-stale-pages` | Keep the pages an earlier run wrote that this run does not write (default: delete them) |
+| `--manifest-key` | Key of this run's page list, so runs that share an `--output` folder keep each other's pages |
 | `--log <file>` | Write all output to log file; a missing folder is created |
 
 The `--depth` value sets the level of the **first** heading of single-file output and of the self-validation
@@ -45,26 +46,46 @@ writes it to the log file, and the exit code is still `1`.
 
 ### Stale Pages
 
-Each run writes a list of the files it wrote, `.apimark-manifest`, in the `--output` folder, and deletes the pages
-that the list of the earlier run names but this run does not write again, with the folders that leaves empty. So the
-pages of removed or renamed items disappear, and switching between `--format gradual` and `--format single-file`
-removes the pages of the other format. Files that ApiMark did not write are never deleted; besides the listed pages, it
-only removes old temporary copies of its list (`.apimark-manifest.<32 hex digits>.tmp`) that an interrupted run left
-in the root of the folder. The first run in a folder without a list deletes no pages and prints one `Warning:` line
-when the folder holds Markdown files it did not write; delete stale pages from an earlier version by hand once. A run
-that fails while writing pages deletes no pages. Pages behind a symbolic link or junction inside the output folder,
-pages that cannot be deleted, and all pages when the list itself cannot be read, are kept with a `Warning:` line, so a
-later run can still remove them. When the list cannot be read, it is left unchanged, so the pages that run writes are
+Each run writes a list of the files it wrote, its page list, in the root of the `--output` folder:
+`.apimark-manifest`, or `.apimark-manifest-<key>` with `--manifest-key <key>`. The next run with the same list deletes
+the pages that list names but this run does not write again, with the folders that leaves empty. So the pages of
+removed or renamed items disappear, and switching between `--format gradual` and `--format single-file` removes the
+pages of the other format. Files that ApiMark did not write are never deleted; besides the listed pages, it only
+removes old temporary copies of page lists (`.apimark-manifest.<32 hex digits>.tmp` or
+`.apimark-manifest-<key>.<32 hex digits>.tmp`) that an interrupted run left in the root of the folder. The first run
+of a list in a folder deletes no pages and prints one `Warning:` line when the folder holds Markdown files that it did
+not write and that no other page list names; delete stale pages from an earlier version by hand once. A run that fails
+while writing pages deletes no pages. Pages behind a symbolic link or junction inside the output folder, pages that
+cannot be deleted, and all pages when the run's own list cannot be read, are kept with a `Warning:` line, so a later
+run can still remove them. When the own list cannot be read, it is left unchanged, so the pages that run writes are
 not added to it: if a later run no longer writes one of them, delete it by hand.
 
-Give each run its own output folder. `--keep-stale-pages` deletes no pages but still lists every page, so a later run
-without it removes the stale ones; use it when several runs share one folder on purpose.
+Runs that share one output folder use different `--manifest-key` values, and then never delete each other's pages: a
+run deletes only pages of its own earlier list, and never a page that another page list in the folder names. Such a
+page is kept, and one `Note:` line names the other list; the page is removed by the run that owns that list once it
+stops writing the page. When another page list cannot be read, the run deletes no pages, with a `Warning:` line. The
+key is 1 to 64 letters, digits, `-` or `_`, starting with a letter or digit; keys that differ only in case name the
+same list (the file name uses lower case). A page that several runs write, such as `api.md`, which every run writes,
+holds the version of the run that ran last, so give each run its own folder when each needs a complete index. When
+you stop using a key, delete its page list once: until then, the pages it names are kept. Without `--manifest-key` a
+run uses the plain `.apimark-manifest`, so two runs without a key into one folder would still delete each other's
+pages.
+
+`--keep-stale-pages` deletes no pages but still lists every page, so a later run without it removes the stale ones.
 
 ```bash
 # The first run documents the entities alpha and beta; after beta is removed from
 # the source, the second run deletes api/beta.md
 apimark vhdl --source "src/*.vhd" --output api
 apimark vhdl --source "src/*.vhd" --output api
+```
+
+```bash
+# Two runs share one folder: each keeps its own page list, so neither deletes the
+# other's pages, and each still deletes its own stale pages; api.md holds the index
+# of the run that ran last
+apimark vhdl --source "src/core/*.vhd" --output api --manifest-key core
+apimark vhdl --source "src/io/*.vhd" --output api --manifest-key io
 ```
 
 ### Single-File Headings

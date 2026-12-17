@@ -482,6 +482,332 @@ public sealed class OutputManifestTests : IDisposable
         Assert.Equal(["api.md"], ReadEntries());
     }
 
+    /// <summary>
+    ///     Verifies that a run with a key writes its pages to the keyed page list, with the key in lower
+    ///     case, and does not write the plain page list.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_WithKey_WritesKeyedPageListOnly()
+    {
+        // Arrange: the pages of a run with a key
+        WritePages("api.md", "Ns/A.md");
+
+        // Act: record the pages under the key "Docs"
+        OutputManifest.Update(_outputDirectory, "Docs", ["api.md", "Ns/A.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: only .apimark-manifest-docs exists, and it names the pages
+        Assert.Equal(["Ns/A.md", "api.md"], ReadEntries("docs"));
+        Assert.False(File.Exists(ManifestPath));
+        Assert.Equal(
+            [OutputManifest.FileName + "-docs"],
+            Directory.GetFiles(_outputDirectory, OutputManifest.FileName + "*").Select(Path.GetFileName));
+    }
+
+    /// <summary>
+    ///     Verifies that keys that differ only in case name the same page list, so a later run with the
+    ///     other spelling still deletes the stale pages of the earlier run.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_KeyDiffersOnlyInCase_UsesSamePageList()
+    {
+        // Arrange: a run with the key "Docs" wrote a.md and b.md
+        WritePages("a.md", "b.md");
+        OutputManifest.Update(_outputDirectory, "Docs", ["a.md", "b.md"], removeStale: true, new InMemoryContext());
+
+        // Act: a run with the key "docs" writes only a.md
+        OutputManifest.Update(_outputDirectory, "docs", ["a.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: b.md was the same list's stale page, so it is gone
+        Assert.True(File.Exists(Path.Join(_outputDirectory, "a.md")));
+        Assert.False(File.Exists(Path.Join(_outputDirectory, "b.md")));
+        Assert.Equal(["a.md"], ReadEntries("docs"));
+    }
+
+    /// <summary>
+    ///     Verifies that two outputs with different page lists in one folder keep each other's pages
+    ///     across reruns, and that each still deletes its own stale pages but never a user's file.
+    /// </summary>
+    /// <param name="firstKey">Key of the first output; null for the plain page list.</param>
+    /// <param name="secondKey">Key of the second output.</param>
+    [Theory]
+    [InlineData(null, "b")]
+    [InlineData("a", "b")]
+    public void OutputManifest_Update_TwoPageListsShareFolder_EachDeletesOnlyItsOwnStalePages(string? firstKey, string secondKey)
+    {
+        // Arrange: a user's file, and the pages of both outputs (both write api.md)
+        WritePages("notes.md", "api.md", "x1.md", "x2.md", "y1.md", "y2.md");
+
+        // Act: both outputs run, then both run again with the same pages
+        OutputManifest.Update(_outputDirectory, firstKey, ["api.md", "x1.md", "x2.md"], removeStale: true, new InMemoryContext());
+        OutputManifest.Update(_outputDirectory, secondKey, ["api.md", "y1.md", "y2.md"], removeStale: true, new InMemoryContext());
+        OutputManifest.Update(_outputDirectory, firstKey, ["api.md", "x1.md", "x2.md"], removeStale: true, new InMemoryContext());
+        OutputManifest.Update(_outputDirectory, secondKey, ["api.md", "y1.md", "y2.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: no output deleted the other's pages
+        Assert.All(["notes.md", "api.md", "x1.md", "x2.md", "y1.md", "y2.md"], page => Assert.True(PageExists(page), page));
+
+        // Act: each output stops writing one of its pages
+        OutputManifest.Update(_outputDirectory, firstKey, ["api.md", "x1.md"], removeStale: true, new InMemoryContext());
+        OutputManifest.Update(_outputDirectory, secondKey, ["api.md", "y1.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: each output's stale page is gone; the shared page, the current pages and the user's file stay
+        Assert.False(PageExists("x2.md"));
+        Assert.False(PageExists("y2.md"));
+        Assert.All(["notes.md", "api.md", "x1.md", "y1.md"], page => Assert.True(PageExists(page), page));
+        Assert.Equal(["api.md", "x1.md"], ReadEntries(firstKey));
+        Assert.Equal(["api.md", "y1.md"], ReadEntries(secondKey));
+    }
+
+    /// <summary>
+    ///     Verifies that a stale page that another page list also names (in any case) is kept on disk,
+    ///     dropped from this output's list, and reported in exactly one <c>Note:</c> line that names the
+    ///     other list.
+    /// </summary>
+    /// <param name="otherEntry">How the other page list spells the shared page.</param>
+    [Theory]
+    [InlineData("shared/p.md")]
+    [InlineData("Shared/P.md")]
+    public void OutputManifest_Update_StalePageListedByOtherPageList_IsKeptAndNoted(string otherEntry)
+    {
+        // Arrange: list b names the shared page; list a wrote it and api.md
+        WritePages("api.md", "shared/p.md");
+        OutputManifest.Update(_outputDirectory, "b", [otherEntry], removeStale: true, new InMemoryContext());
+        OutputManifest.Update(_outputDirectory, "a", ["api.md", "shared/p.md"], removeStale: true, new InMemoryContext());
+        var context = new InMemoryContext();
+
+        // Act: list a stops writing the shared page
+        OutputManifest.Update(_outputDirectory, "a", ["api.md"], removeStale: true, context);
+
+        // Assert: the page stays, list a no longer names it, and one note names list b
+        Assert.True(PageExists("shared/p.md"));
+        Assert.Equal(["api.md"], ReadEntries("a"));
+        var note = Assert.Single(context.Lines);
+        Assert.StartsWith("Note: kept 1 stale page(s)", note, StringComparison.Ordinal);
+        Assert.Contains(OutputManifest.FileName + "-b", note, StringComparison.Ordinal);
+        Assert.Empty(context.Errors);
+    }
+
+    /// <summary>
+    ///     Verifies that a page that both lists named is deleted once neither output writes it any more,
+    ///     so two lists never protect a stale page from each other for good.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_SharedPageNoLongerWrittenByEither_IsDeletedByLaterRun()
+    {
+        // Arrange: lists a and b both wrote the shared page; list a has already stopped writing it
+        WritePages("api.md", "shared/p.md");
+        OutputManifest.Update(_outputDirectory, "a", ["api.md", "shared/p.md"], removeStale: true, new InMemoryContext());
+        OutputManifest.Update(_outputDirectory, "b", ["api.md", "shared/p.md"], removeStale: true, new InMemoryContext());
+        OutputManifest.Update(_outputDirectory, "a", ["api.md"], removeStale: true, new InMemoryContext());
+        Assert.True(PageExists("shared/p.md"));
+
+        // Act: list b stops writing it too
+        OutputManifest.Update(_outputDirectory, "b", ["api.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: the page and the folder it leaves empty are gone; api.md stays
+        Assert.False(PageExists("shared/p.md"));
+        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "shared")));
+        Assert.True(PageExists("api.md"));
+    }
+
+    /// <summary>
+    ///     Verifies that the first run of an output does not count the pages another page list names as
+    ///     unlisted Markdown files in its warning.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_NoPreviousManifest_IgnoresPagesOfOtherPageLists()
+    {
+        // Arrange: list b names b.md; user.md is the user's file
+        WritePages("b.md", "user.md", "a.md");
+        OutputManifest.Update(_outputDirectory, "b", ["b.md"], removeStale: true, new InMemoryContext());
+        var context = new InMemoryContext();
+
+        // Act: the first run of list a
+        OutputManifest.Update(_outputDirectory, "a", ["a.md"], removeStale: true, context);
+
+        // Assert: the warning counts only the user's file, and nothing was deleted
+        var warning = Assert.Single(context.Lines);
+        Assert.StartsWith("Warning:", warning, StringComparison.Ordinal);
+        Assert.Contains(" 1 Markdown file(s)", warning, StringComparison.Ordinal);
+        Assert.True(PageExists("b.md"));
+        Assert.True(PageExists("user.md"));
+    }
+
+    /// <summary>
+    ///     Verifies that when another page list cannot be read, the run deletes nothing, warns once, and
+    ///     still lists its earlier and new pages, so a later run deletes the stale page. Skipped where an
+    ///     open file does not block other readers.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages()
+    {
+        // Arrange: list a wrote old.md, which it will not write again; list b exists
+        WritePages("api.md", "old.md", "new.md", "b.md");
+        OutputManifest.Update(_outputDirectory, "a", ["api.md", "old.md"], removeStale: true, new InMemoryContext());
+        OutputManifest.Update(_outputDirectory, "b", ["b.md"], removeStale: true, new InMemoryContext());
+        var otherList = PageListPath("b");
+        var context = new InMemoryContext();
+
+        using (var lockStream = new FileStream(otherList, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            if (CanRead(otherList))
+            {
+                Assert.Skip("An open file does not block other readers on this platform.");
+            }
+
+            // Act: run list a while list b cannot be read
+            OutputManifest.Update(_outputDirectory, "a", ["api.md", "new.md"], removeStale: true, context);
+        }
+
+        // Assert: nothing deleted, one warning names list b, and list a names all its pages
+        Assert.True(PageExists("old.md"));
+        var warning = Assert.Single(context.Lines);
+        Assert.StartsWith("Warning: could not read the ApiMark page list", warning, StringComparison.Ordinal);
+        Assert.Contains(OutputManifest.FileName + "-b", warning, StringComparison.Ordinal);
+        Assert.Equal(["api.md", "new.md", "old.md"], ReadEntries("a"));
+
+        // Act: once list b can be read, the next run deletes the stale page
+        OutputManifest.Update(_outputDirectory, "a", ["api.md", "new.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: the stale page is gone, the other list's page stays
+        Assert.False(PageExists("old.md"));
+        Assert.True(PageExists("b.md"));
+        Assert.Equal(["api.md", "new.md"], ReadEntries("a"));
+    }
+
+    /// <summary>
+    ///     Verifies that old leftover temporary lists of keyed page lists, including another output's, are
+    ///     deleted, while a fresh one, names ApiMark never writes, and the page list itself are kept.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_LeftoverKeyedTemporaryList_IsDeleted()
+    {
+        // Arrange: old and fresh temporary lists, and similar names ApiMark never writes
+        WritePages("api.md");
+        var longAgo = DateTime.UtcNow.AddHours(-1);
+        var ownLeftover = Path.Join(_outputDirectory, $"{OutputManifest.FileName}-a.{Guid.NewGuid():N}.tmp");
+        var otherLeftover = Path.Join(_outputDirectory, $"{OutputManifest.FileName}-zz.{Guid.NewGuid():N}.tmp");
+        var fresh = Path.Join(_outputDirectory, $"{OutputManifest.FileName}-a.{Guid.NewGuid():N}.tmp");
+        var userFile = Path.Join(_outputDirectory, $"{OutputManifest.FileName}-a.notes.tmp");
+        var upperCase = Path.Join(_outputDirectory, $"{OutputManifest.FileName}-A.{Guid.NewGuid():N}.tmp");
+        foreach (var file in new[] { ownLeftover, otherLeftover, fresh, userFile, upperCase })
+        {
+            File.WriteAllText(file, "api.md\n");
+        }
+
+        foreach (var file in new[] { ownLeftover, otherLeftover, userFile, upperCase })
+        {
+            File.SetLastWriteTimeUtc(file, longAgo);
+        }
+
+        // Act: a normal run with the key a
+        OutputManifest.Update(_outputDirectory, "a", ["api.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: only the old leftovers with exact names are gone; the page list was written
+        Assert.False(File.Exists(ownLeftover));
+        Assert.False(File.Exists(otherLeftover));
+        Assert.True(File.Exists(fresh));
+        Assert.True(File.Exists(userFile));
+        Assert.True(File.Exists(upperCase));
+        Assert.Equal(["api.md"], ReadEntries("a"));
+    }
+
+    /// <summary>
+    ///     Verifies that a key outside the safe grammar is rejected before anything on disk changes, so a
+    ///     key can never name a file outside the output folder.
+    /// </summary>
+    /// <param name="key">The invalid key.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("a.b")]
+    [InlineData("../x")]
+    [InlineData("a/b")]
+    [InlineData("a\\b")]
+    [InlineData("-a")]
+    [InlineData("é")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public void OutputManifest_Update_InvalidKey_ThrowsArgumentException(string key)
+    {
+        // Arrange: an earlier plain list with a page this run does not write
+        WritePages("api.md", "old.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "old.md"], removeStale: true, new InMemoryContext());
+        var before = Directory.GetFiles(_outputDirectory, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+
+        // Act / Assert: the key is rejected
+        var exception = Assert.Throws<ArgumentException>(
+            () => OutputManifest.Update(_outputDirectory, key, ["api.md"], removeStale: true, new InMemoryContext()));
+        Assert.Equal("key", exception.ParamName);
+
+        // Assert: nothing on disk changed
+        Assert.Equal(before, Directory.GetFiles(_outputDirectory, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["api.md", "old.md"], ReadEntries());
+    }
+
+    /// <summary>
+    ///     Verifies the page list key grammar: 1 to 64 ASCII letters, digits, '-' and '_', starting with
+    ///     a letter or digit.
+    /// </summary>
+    /// <param name="key">The value to check.</param>
+    /// <param name="expected">Whether it is a valid key.</param>
+    [Theory]
+    [InlineData("a", true)]
+    [InlineData("A1", true)]
+    [InlineData("docs_api-2", true)]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData(" ", false)]
+    [InlineData("a.b", false)]
+    [InlineData("../x", false)]
+    [InlineData("a/b", false)]
+    [InlineData("a\\b", false)]
+    [InlineData("-a", false)]
+    [InlineData("_a", false)]
+    [InlineData("é", false)]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false)]
+    public void OutputManifest_IsValidKey_ReturnsExpected(string? key, bool expected)
+    {
+        // Act / Assert: the grammar decides
+        Assert.Equal(expected, OutputManifest.IsValidKey(key));
+    }
+
+    /// <summary>
+    ///     Verifies that no key gives the plain page list name and a key gives the keyed name in lower case.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_GetFileName_ReturnsPlainOrKeyedName()
+    {
+        // Act / Assert: plain and keyed names
+        Assert.Equal(".apimark-manifest", OutputManifest.GetFileName(null));
+        Assert.Equal(".apimark-manifest-docs", OutputManifest.GetFileName("Docs"));
+        Assert.Throws<ArgumentException>(() => OutputManifest.GetFileName("../x"));
+    }
+
+    /// <summary>
+    ///     Verifies that page lists and temporary page lists are recognized in any case, and that pages,
+    ///     other names, and paths in subfolders are not.
+    /// </summary>
+    /// <param name="fileName">The file name to check.</param>
+    /// <param name="expected">Whether it is a page list or temporary page list.</param>
+    [Theory]
+    [InlineData(".apimark-manifest", true)]
+    [InlineData(".apimark-manifest-docs", true)]
+    [InlineData(".apimark-manifest-Docs", true)]
+    [InlineData(".apimark-manifest.0123456789abcdef0123456789abcdef.tmp", true)]
+    [InlineData(".apimark-manifest-docs.0123456789abcdef0123456789abcdef.tmp", true)]
+    [InlineData("api.md", false)]
+    [InlineData(".apimark-manifest-", false)]
+    [InlineData(".apimark-manifest.bak", false)]
+    [InlineData(".apimark-manifest-a.b", false)]
+    [InlineData("sub/.apimark-manifest", false)]
+    [InlineData(".apimark-manifest-docs.notes.tmp", false)]
+    public void OutputManifest_IsPageListFile_RecognizesPageListsAndTemporaryLists(string fileName, bool expected)
+    {
+        // Act / Assert: only page list names are recognized
+        Assert.Equal(expected, OutputManifest.IsPageListFile(fileName));
+    }
+
     /// <summary>Gets the path of the page list in the output folder under test.</summary>
     private string ManifestPath => Path.Join(_outputDirectory, OutputManifest.FileName);
 
@@ -531,10 +857,25 @@ public sealed class OutputManifestTests : IDisposable
         return process.ExitCode == 0 && Directory.Exists(link);
     }
 
-    /// <summary>Reads the entries of the page list, without comment and blank lines.</summary>
+    /// <summary>Gets the path of a page list in the output folder under test.</summary>
+    /// <param name="key">Key of the page list; null for the plain page list.</param>
+    /// <returns>The full path of the page list.</returns>
+    private string PageListPath(string? key) => Path.Join(_outputDirectory, OutputManifest.GetFileName(key));
+
+    /// <summary>Reads the entries of the plain page list, without comment and blank lines.</summary>
     /// <returns>The entries, in file order.</returns>
-    private string[] ReadEntries() =>
-        [.. File.ReadAllLines(ManifestPath).Where(line => line.Length > 0 && !line.StartsWith('#'))];
+    private string[] ReadEntries() => ReadEntries(null);
+
+    /// <summary>Reads the entries of a page list, without comment and blank lines.</summary>
+    /// <param name="key">Key of the page list; null for the plain page list.</param>
+    /// <returns>The entries, in file order.</returns>
+    private string[] ReadEntries(string? key) =>
+        [.. File.ReadAllLines(PageListPath(key)).Where(line => line.Length > 0 && !line.StartsWith('#'))];
+
+    /// <summary>Determines whether a page exists in the output folder under test.</summary>
+    /// <param name="relativePath">Page path relative to the output folder, with '/' separators.</param>
+    /// <returns><see langword="true"/> when the file exists.</returns>
+    private bool PageExists(string relativePath) => File.Exists(Path.Join(_outputDirectory, relativePath));
 
     /// <summary>Creates pages in the output folder under test.</summary>
     /// <param name="relativePaths">Page paths relative to the output folder, with '/' separators.</param>

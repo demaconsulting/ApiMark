@@ -33,6 +33,21 @@ public class ApiMarkTask : Task
     /// </summary>
     private const string UndocumentedLinePrefix = "  [Undocumented] ";
     /// <summary>
+    ///     Name of the plain page list the tool writes in an output folder, and the prefix of every
+    ///     keyed page list name (<c>.apimark-manifest-&lt;key&gt;</c>).
+    /// </summary>
+    /// <remarks>
+    ///     Mirrors <c>OutputManifest.FileName</c> in <c>ApiMark.Core</c>, which this out-of-process task
+    ///     does not reference (see the class remarks); it is only used to name the list in an error.
+    /// </remarks>
+    private const string PageListFileName = ".apimark-manifest";
+    /// <summary>
+    ///     Largest number of characters in a page list key, mirroring <c>OutputManifest.MaxKeyLength</c>
+    ///     in <c>ApiMark.Core</c>; <see cref="GetManifestKey"/> never returns a longer key, so the tool
+    ///     always accepts it.
+    /// </summary>
+    private const int MaxManifestKeyLength = 64;
+    /// <summary>
     ///     Gets or sets a value indicating whether documentation generation is suppressed.
     /// </summary>
     /// <remarks>
@@ -63,6 +78,18 @@ public class ApiMarkTask : Task
     /// </remarks>
     [Required]
     public string ProjectExtension { get; set; } = string.Empty;
+
+    /// <summary>
+    ///     Gets or sets the directory of the MSBuild project, against which relative folders are resolved.
+    /// </summary>
+    /// <remarks>
+    ///     Maps to <c>$(MSBuildProjectDirectory)</c>. The tool process starts in this directory, so it
+    ///     resolves a relative <c>--output</c> (and every other relative path) against it, and
+    ///     <see cref="HaveDistinctPageLists"/> resolves relative output folders against it too, so both
+    ///     agree. Optional — when it is empty or does not exist, the current directory is used, which
+    ///     MSBuild sets to the project directory while the task runs.
+    /// </remarks>
+    public string? ProjectDirectory { get; set; }
 
     /// <summary>
     ///     Gets or sets the directory where generated Markdown documentation is written.
@@ -340,8 +367,9 @@ public class ApiMarkTask : Task
     /// <remarks>
     ///     When <c>true</c>, the <c>--keep-stale-pages</c> flag is passed to the tool, which then
     ///     deletes nothing but still lists every page it wrote, so a later build without the flag can
-    ///     remove the stale ones. Intended for output folders that several projects or runs share on
-    ///     purpose. Maps to <c>$(ApiMarkKeepStalePages)</c>. Defaults to <c>false</c>.
+    ///     remove the stale ones. Intended for output folders that several projects share on purpose
+    ///     (the <c>ApiMarkOutput</c> items of one project may share a folder without it, because each
+    ///     keeps its own page list). Maps to <c>$(ApiMarkKeepStalePages)</c>. Defaults to <c>false</c>.
     /// </remarks>
     public bool ApiMarkKeepStalePages { get; set; }
 
@@ -354,6 +382,9 @@ public class ApiMarkTask : Task
     ///     the task spawns one child process per item instead of the single-invocation path.
     ///     When empty or absent, the task uses the scalar <see cref="ApiMarkOutputDir"/>,
     ///     <see cref="ApiMarkVisibility"/>, and <see cref="ApiMarkFormat"/> properties.
+    ///     Each item's name (its <c>Include</c>) gives its own page list in the output folder (see
+    ///     <see cref="GetManifestKey"/>), so items that share a folder keep each other's pages; two
+    ///     items whose names would give the same list in one folder fail the build before anything runs.
     /// </remarks>
     public Microsoft.Build.Framework.ITaskItem[]? ApiMarkOutputs { get; set; }
 
@@ -684,8 +715,15 @@ public class ApiMarkTask : Task
 
     /// <summary>
     ///     Builds the argument list for a named output item from the <c>ApiMarkOutput</c> item group,
-    ///     overriding scalar output, visibility, and format values with item metadata.
+    ///     overriding scalar output, visibility, and format values with item metadata, and naming the
+    ///     item's own page list with <c>--manifest-key</c>.
     /// </summary>
+    /// <remarks>
+    ///     The key comes from the item's name only (see <see cref="GetManifestKey"/>), so editing an
+    ///     item's <c>Format</c>, <c>Visibility</c>, or <c>OutputDir</c> keeps its page list. An item
+    ///     whose name gives no key passes no <c>--manifest-key</c> and uses the plain page list. The
+    ///     scalar properties are always restored, even when building the arguments fails.
+    /// </remarks>
     /// <param name="language">Resolved language string (<c>"dotnet"</c> or <c>"cpp"</c>).</param>
     /// <param name="outputItem">The MSBuild item providing per-output metadata.</param>
     /// <returns>An ordered list of arguments for the child process invocation.</returns>
@@ -717,7 +755,16 @@ public class ApiMarkTask : Task
                 ApiMarkFormat = itemFormat;
             }
 
-            return BuildArguments(language);
+            // Name the item's own page list, so items sharing a folder keep each other's pages
+            var args = new List<string>(BuildArguments(language));
+            var key = GetManifestKey(outputItem.ItemSpec);
+            if (key != null)
+            {
+                args.Add("--manifest-key");
+                args.Add(key);
+            }
+
+            return args;
         }
         finally
         {
@@ -725,6 +772,174 @@ public class ApiMarkTask : Task
             ApiMarkVisibility = savedVisibility;
             ApiMarkFormat = savedFormat;
         }
+    }
+
+    /// <summary>
+    ///     Derives the page list key of an <c>ApiMarkOutput</c> item from its name (<c>Include</c>).
+    /// </summary>
+    /// <remarks>
+    ///     A readable key (<c>.apimark-manifest-gradual</c> rather than a hash) lets a user find and
+    ///     delete the list of a renamed item. The key depends only on the name, so it stays the same
+    ///     when the item's metadata changes. The result always satisfies the tool's key rule: the name
+    ///     is trimmed, ASCII <c>A-Z</c> are lower-cased, every character other than <c>a-z</c>,
+    ///     <c>0-9</c>, <c>-</c> and <c>_</c> (including every non-ASCII letter) becomes <c>-</c>, leading
+    ///     <c>-</c> and <c>_</c> are removed (so the key starts with a letter or digit and is never taken
+    ///     for an option), and the key is cut to <see cref="MaxManifestKeyLength"/> characters. Only
+    ///     ASCII letters are lower-cased, by hand rather than with culture or Unicode case rules, so the
+    ///     key is the same under every culture and globalization mode (.NET Framework MSBuild and
+    ///     <c>dotnet build</c> give the same key, and an item keeps its list in both). Examples:
+    ///     <c>Single File</c> gives <c>single-file</c>, <c>docs/api.v2</c> gives <c>docs-api-v2</c>.
+    ///     Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="itemSpec">The item's name; may be null or empty.</param>
+    /// <returns>
+    ///     The key, or <see langword="null"/> when <paramref name="itemSpec"/> is null, empty, or white
+    ///     space, or contains no ASCII letter or digit (for example a name of only non-ASCII letters);
+    ///     such an item uses the plain page list.
+    /// </returns>
+    internal static string? GetManifestKey(string? itemSpec)
+    {
+        if (string.IsNullOrWhiteSpace(itemSpec))
+        {
+            return null;
+        }
+
+        // Keep the safe ASCII characters, lower-case A-Z by hand, and turn every other one into a separator
+        var builder = new System.Text.StringBuilder(itemSpec!.Length);
+        foreach (var c in itemSpec.Trim())
+        {
+            builder.Append(c switch
+            {
+                >= 'A' and <= 'Z' => (char)(c + ('a' - 'A')),
+                (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-' or '_' => c,
+                _ => '-',
+            });
+        }
+
+        // Start with a letter or digit, and stay within the length the tool accepts
+        var key = builder.ToString().TrimStart('-', '_');
+        if (key.Length > MaxManifestKeyLength)
+        {
+            key = key.Substring(0, MaxManifestKeyLength);
+        }
+
+        return key.Length == 0 ? null : key;
+    }
+
+    /// <summary>
+    ///     Checks that no two <c>ApiMarkOutput</c> items would share one page list in one folder, and logs
+    ///     an error when two would.
+    /// </summary>
+    /// <remarks>
+    ///     Two items that share a page list would each delete the other's pages as stale on every build,
+    ///     silently. That can only happen when their names give the same key (see
+    ///     <see cref="GetManifestKey"/>, for example <c>Docs</c> and <c>docs</c>) and they write to the
+    ///     same folder, so the build fails before any item runs, and the message says how to fix it.
+    ///     The folder of an item is its <c>OutputDir</c> metadata, otherwise <see cref="ApiMarkOutputDir"/>;
+    ///     a relative folder is resolved against <see cref="GetBaseDirectory"/>, the directory the tool
+    ///     process starts in, so it is compared as the tool will write it (<c>api</c> and
+    ///     <c>$(MSBuildProjectDirectory)\api</c> are the same folder). Folders are compared as full paths
+    ///     ignoring case, which may report a false conflict on a file system that respects case but never
+    ///     misses a real one. An item without a folder writes no pages (the tool reports the missing
+    ///     folder), so it is not compared.
+    /// </remarks>
+    /// <returns><c>true</c> when every item has its own page list; otherwise <c>false</c>.</returns>
+    private bool HaveDistinctPageLists()
+    {
+        var baseDirectory = GetBaseDirectory();
+        var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in ApiMarkOutputs!)
+        {
+            // Resolve the folder the same way BuildArgumentsForOutput does
+            var itemOutputDir = item.GetMetadata("OutputDir");
+            var folder = NormalizeFolder(string.IsNullOrEmpty(itemOutputDir) ? ApiMarkOutputDir : itemOutputDir, baseDirectory);
+            if (folder.Length == 0)
+            {
+                continue;
+            }
+
+            // Page list names are lower case already, so ignoring case only affects the folder
+            var key = GetManifestKey(item.ItemSpec);
+            var pageList = key == null ? PageListFileName : PageListFileName + "-" + key;
+            var identity = pageList + "|" + folder;
+            if (owners.TryGetValue(identity, out var owner))
+            {
+                Log.LogError(
+                    $"ApiMark: the ApiMarkOutput items '{owner}' and '{item.ItemSpec}' write to the same folder " +
+                    $"'{folder}' and would share the page list '{pageList}', so each would delete the other's pages. " +
+                    "Rename one item (the list is named after its Include in lower case, with characters other than " +
+                    "ASCII letters, digits, '-' and '_' turned into '-', leading '-' and '_' removed, and cut to 64 " +
+                    "characters), or give the items different OutputDir values.");
+                return false;
+            }
+
+            owners[identity] = item.ItemSpec;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Gets the directory against which relative paths are resolved: the one the tool process starts
+    ///     in, and the one <see cref="HaveDistinctPageLists"/> resolves relative output folders against.
+    /// </summary>
+    /// <returns>
+    ///     The full path of <see cref="ProjectDirectory"/> when it is set and exists; otherwise the current
+    ///     directory, which MSBuild sets to the project directory while the task runs and which the tool
+    ///     process then inherits.
+    /// </returns>
+    private string GetBaseDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(ProjectDirectory))
+        {
+            try
+            {
+                var full = Path.GetFullPath(ProjectDirectory!.Trim());
+                if (Directory.Exists(full))
+                {
+                    return full;
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // An invalid project directory falls back to the current directory below
+            }
+        }
+
+        return Directory.GetCurrentDirectory();
+    }
+
+    /// <summary>
+    ///     Converts an output folder to a full path without a trailing separator, for comparison.
+    /// </summary>
+    /// <param name="folder">The folder as configured; may be null, empty, relative, or invalid.</param>
+    /// <param name="baseDirectory">The full path a relative <paramref name="folder"/> is resolved against.</param>
+    /// <returns>
+    ///     The full path; the trimmed value as given when it is not a valid path; an empty string when
+    ///     <paramref name="folder"/> is null, empty, or white space.
+    /// </returns>
+    private static string NormalizeFolder(string? folder, string baseDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return string.Empty;
+        }
+
+        string full;
+        try
+        {
+            // Path.Combine keeps a rooted folder as it is and puts a relative one under the base
+            full = Path.GetFullPath(Path.Combine(baseDirectory, folder!.Trim()));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            // Compare an invalid path as written; the tool reports it when the item runs
+            full = folder!.Trim();
+        }
+
+        // Keep the separator of a root such as C:\ or /, which is part of its name
+        var trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return trimmed.Length == 0 || trimmed.EndsWith(":", StringComparison.Ordinal) ? full : trimmed;
     }
 
     /// <summary>
@@ -816,18 +1031,26 @@ public class ApiMarkTask : Task
     /// <remarks>
     ///     Each item may override the scalar <see cref="ApiMarkOutputDir"/>,
     ///     <see cref="ApiMarkVisibility"/>, and <see cref="ApiMarkFormat"/> properties for its
-    ///     own invocation via item metadata. When any child process fails, the method continues
+    ///     own invocation via item metadata. Before any process starts, the items are checked for two
+    ///     that would share one page list in one folder (see <see cref="HaveDistinctPageLists"/>); then
+    ///     nothing runs. When any child process fails, the method continues
     ///     processing the remaining items so that all failures are reported in a single build
     ///     rather than stopping at the first error.
     /// </remarks>
     /// <param name="dotnetExe">Full path to the <c>dotnet</c> executable used to spawn each tool process.</param>
     /// <param name="language">Resolved language string (<c>"dotnet"</c> or <c>"cpp"</c>).</param>
     /// <returns>
-    ///     <c>true</c> when every child process exits with code zero; <c>false</c> if any
-    ///     invocation fails, causing MSBuild to mark the build as failed.
+    ///     <c>true</c> when every child process exits with code zero; <c>false</c> if two items would
+    ///     share a page list or any invocation fails, causing MSBuild to mark the build as failed.
     /// </returns>
     private bool ExecuteAllOutputs(string dotnetExe, string language)
     {
+        // Items sharing one page list would delete each other's pages, so run none of them
+        if (!HaveDistinctPageLists())
+        {
+            return false;
+        }
+
         // ToList forces all child processes to run before any result is inspected,
         // ensuring failures in one output do not suppress execution of the others.
         var results = ApiMarkOutputs!
@@ -1102,6 +1325,9 @@ public class ApiMarkTask : Task
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+
+            // Start in the directory HaveDistinctPageLists resolves relative output folders against
+            WorkingDirectory = GetBaseDirectory(),
         };
 
         // First argument is the tool DLL path, followed by the language-specific arguments

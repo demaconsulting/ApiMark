@@ -30,6 +30,7 @@ argument array.
 | `NoTitle` | `bool` | `false` | `--no-title` flag |
 | `CompactMembers` | `bool` | `false` | `--compact-members` flag |
 | `KeepStalePages` | `bool` | `false` | `--keep-stale-pages` flag |
+| `ManifestKey` | `string?` | `null` | Key from `--manifest-key`; always valid for `OutputManifest.IsValidKey` |
 | `Language` | `string?` | `null` | First positional non-flag token |
 | `Assembly` | `string?` | `null` | Path from `--assembly` |
 | `XmlDoc` | `string?` | `null` | Path from `--xml-doc` |
@@ -159,6 +160,13 @@ is pointed at the flag that does that. `--no-title` and `--compact-members` are 
 `KnownOptions`; it sets `KeepStalePages`, which `Program.RunToolLogic` uses to keep, rather than delete, the pages an
 earlier run wrote that this run does not write. Context does not reject the two together: that is a cross-argument rule
 enforced by `Program.RunToolLogic`, like the single-file depth limit.
+
+**`--manifest-key`**: a global option that takes one value, the key of the run's page list in the output folder. It is
+in `KnownOptions`. The value must pass `OutputManifest.IsValidKey` (ApiMarkCore): 1 to `OutputManifest.MaxKeyLength`
+(64) ASCII letters, digits, `-` and `_`, starting with a letter or digit. Any other value throws `ArgumentException`
+with the message `--manifest-key requires 1 to 64 letters, digits, '-' or '_', starting with a letter or digit, got
+'<value>'`, so a key can never name a file outside the output folder. The value is kept as given in `ManifestKey`;
+`OutputManifest` lower-cases it for the file name. Absent, `ManifestKey` is `null` and the plain page list is used.
 
 **Context.WriteLine(string message)** — Writes a line to stdout and to the
 log file.

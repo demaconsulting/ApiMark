@@ -116,6 +116,21 @@ sections:
           - ApiMarkCore-OutputManifest-KeepModeKeepsOwnership
         tests:
           - ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote
+      - id: ApiMarkTool-SharedOutputFolder
+        title: ApiMarkTool shall, when runs with different --manifest-key values write to one output folder, delete only the stale pages of the run's own earlier run and never a page that another run's page list names.
+        tags: [system]
+        justification: |
+          Several outputs often belong in one folder, for example a public and a full reference
+          of one library. Without a page list per output, each run would take the other's pages
+          for its own stale pages and delete them, silently destroying real output.
+        children:
+          - ApiMarkTool-Cli-Context-ParseManifestKeyOption
+          - ApiMarkTool-Program-UseManifestKey
+          - ApiMarkCore-OutputManifest-SeparatePageListPerKey
+          - ApiMarkCore-OutputManifest-KeepPagesOfOtherPageLists
+          - ApiMarkCore-OutputManifest-KeepPagesWhenOtherListUnreadable
+        tests:
+          - ApiMarkTool_StalePages_TwoManifestKeysShareFolder_KeepEachOthersPages
       - id: ApiMarkTool-ProvideHelpTopics
         title: ApiMarkTool shall list its help topics when run with the help command.
         tags: [system]

@@ -51,6 +51,9 @@ on non-Windows environments.
   type's pages and the user's files, and `dotnet pack --no-build` packs exactly the pages on disk, without the old
   type's pages and without the `.apimark-manifest` page list.
 - `ApiMarkKeepStalePages=true` keeps the pages of a renamed type.
+- Two `ApiMarkOutput` items that share one folder each have their own page list, keep each other's pages across a
+  no-op rebuild, delete all pages of a renamed type between them, and `dotnet pack --no-build` packs exactly the
+  pages on disk and no page list.
 - The SBOM embedded in the packed package names a package for every third-party assembly the
   package ships.
 - For C++ projects, when `ApiMarkIncludePaths` is not explicitly set, the task automatically
@@ -119,6 +122,18 @@ Markdown pages that are on disk. This scenario is tested by
 again with `ApiMarkKeepStalePages=true`; the pages of `SampleClass` are still there next to those of
 `RenamedClass`. This scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_KeepStalePages_KeepsRemovedTypePages`.
+
+**Output items that share a folder keep each other's pages**: Adds two `ApiMarkOutput` items to the copied
+`SampleLib` project: `full` (no `OutputDir`, so it falls back to `ApiMarkOutputDir`, visibility
+`PublicAndProtected`) runs first, and `public` (`OutputDir` set to the same folder, visibility `Public`) runs
+second. After the first build, a page for the protected `ProtectedSentinelValue` member, which only `full`
+writes, still exists, and the folder holds exactly the page lists `.apimark-manifest-full` and
+`.apimark-manifest-public`. A no-op rebuild keeps exactly the same pages. After a user file is added and
+`SampleClass` is renamed to `RenamedClass`, a rebuild leaves no entry named `SampleClass` (each item deleted its
+own stale pages, the second one also those the first handed over), a `RenamedClass` page for
+`ProtectedSentinelValue` exists, and the user file is unchanged. `dotnet pack --no-build` packs no
+`api/.apimark-manifest*` entry and exactly the Markdown pages on disk. This scenario is tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsShareFolder_KeepEachOthersPagesAndRemoveOwnStalePages`.
 
 **C++ library name is forwarded to the tool**: Verifies that the `ApiMarkLibraryName` property
 is passed to the spawned tool as the `--library-name` argument for C++ builds. This scenario is

@@ -1384,6 +1384,234 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.GetManifestKey"/> turns an item name into a key the
+    ///     tool accepts: ASCII letters in lower case, every other character (including non-ASCII letters
+    ///     such as U+0130 and U+212A, which Unicode case rules would map to <c>i</c> and <c>k</c>) as
+    ///     <c>-</c>, starting with a letter or digit, at most 64 characters, and no key for a name that
+    ///     leaves nothing.
+    /// </summary>
+    /// <param name="itemSpec">The item name.</param>
+    /// <param name="expected">The expected key, or null for no key.</param>
+    [Theory]
+    [InlineData("gradual", "gradual")]
+    [InlineData("Single File", "single-file")]
+    [InlineData("docs/api.v2", "docs-api-v2")]
+    [InlineData("  Public_API  ", "public_api")]
+    [InlineData("--x", "x")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("文档", null)]
+    [InlineData("a\u0130b", "a-b")]
+    [InlineData("x\u212A", "x-")]
+    [InlineData("\u212A1", "1")]
+    [InlineData("\u00C4PI", "pi")]
+    public void ApiMarkTask_GetManifestKey_SanitizesItemSpec(string itemSpec, string? expected)
+    {
+        // Act
+        var key = ApiMarkTask.GetManifestKey(itemSpec);
+
+        // Assert: the expected key, which always follows the tool's key rule
+        Assert.Equal(expected, key);
+        if (key != null)
+        {
+            Assert.Matches("^[a-z0-9][a-z0-9_-]{0,63}$", key);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArgumentsForOutput"/> passes the key derived from
+    ///     the item name as <c>--manifest-key</c>, and that the key stays the same when the item's format
+    ///     and visibility change.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_BuildArgumentsForOutput_ForwardsManifestKeyFromItemSpec()
+    {
+        // Arrange: the same item name with two different sets of metadata
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+            ApiMarkOutputDir = "/base/output",
+        };
+
+        var first = Substitute.For<ITaskItem>();
+        first.ItemSpec.Returns("Gradual Docs");
+        first.GetMetadata("Format").Returns("gradual");
+        first.GetMetadata("Visibility").Returns("Public");
+
+        var second = Substitute.For<ITaskItem>();
+        second.ItemSpec.Returns("Gradual Docs");
+        second.GetMetadata("Format").Returns("single-file");
+        second.GetMetadata("Visibility").Returns("All");
+
+        // Act
+        var firstArgs = task.BuildArgumentsForOutput("dotnet", first).ToList();
+        var secondArgs = task.BuildArgumentsForOutput("dotnet", second).ToList();
+
+        // Assert: both pass the same sanitized key
+        var firstIndex = firstArgs.IndexOf("--manifest-key");
+        var secondIndex = secondArgs.IndexOf("--manifest-key");
+        Assert.True(firstIndex >= 0, "--manifest-key flag must appear");
+        Assert.True(secondIndex >= 0, "--manifest-key flag must appear");
+        Assert.Equal("gradual-docs", firstArgs[firstIndex + 1]);
+        Assert.Equal("gradual-docs", secondArgs[secondIndex + 1]);
+    }
+
+    /// <summary>
+    ///     Validates that the single-invocation path (no <c>ApiMarkOutput</c> items) passes no
+    ///     <c>--manifest-key</c>, so it uses the plain page list like a CLI run without a key.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_BuildArguments_WithoutOutputItems_PassesNoManifestKey()
+    {
+        // Arrange
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+            ApiMarkOutputDir = "/base/output",
+        };
+
+        // Act
+        var args = task.BuildArguments("dotnet");
+
+        // Assert
+        Assert.DoesNotContain("--manifest-key", args);
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items whose names give the same page list in the same
+    ///     folder (one by <c>OutputDir</c>, one by falling back to <c>ApiMarkOutputDir</c>) fail the build
+    ///     with an error before any tool process runs.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_ItemsWithSamePageListInSameFolder_LogsErrorAndRunsNothing()
+    {
+        // Arrange: items "Docs" and "docs" that both write to the scalar output folder
+        var buildEngine = Substitute.For<IBuildEngine>();
+        var folder = Path.Join(Path.GetTempPath(), "apimark-shared-output");
+
+        var first = Substitute.For<ITaskItem>();
+        first.ItemSpec.Returns("Docs");
+        first.GetMetadata("OutputDir").Returns(folder + Path.DirectorySeparatorChar);
+
+        var second = Substitute.For<ITaskItem>();
+        second.ItemSpec.Returns("docs");
+        second.GetMetadata("OutputDir").Returns(string.Empty);
+
+        var task = new RecordingApiMarkTask
+        {
+            BuildEngine = buildEngine,
+            ProjectExtension = ".csproj",
+            ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+            ApiMarkAssemblyPath = "test.dll",
+            ApiMarkXmlDocPath = "test.xml",
+            ApiMarkOutputDir = folder,
+            ApiMarkOutputs = [first, second],
+        };
+
+        // Act
+        var result = task.Execute();
+
+        // Assert: the build fails with an error that names the shared page list, and nothing runs
+        Assert.False(result);
+        Assert.Equal(0, task.RunToolProcessCallCount);
+        buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e =>
+            e.Message != null &&
+            e.Message.Contains(".apimark-manifest-docs", StringComparison.Ordinal) &&
+            e.Message.Contains("'Docs'", StringComparison.Ordinal) &&
+            e.Message.Contains("'docs'", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    ///     Validates that a relative <c>OutputDir</c> is resolved against <see cref="ApiMarkTask.ProjectDirectory"/>,
+    ///     not the current directory, so an item with <c>OutputDir="api"</c> and an item with the same key and
+    ///     <c>OutputDir="&lt;project&gt;\api"</c> are found to share a page list, fail the build, and run nothing.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_RelativeAndAbsoluteOutputDirOfSameFolder_LogsErrorAndRunsNothing()
+    {
+        // Arrange: a project directory that is not the current directory, and items "Docs" and "docs"
+        // naming its api folder once relative and once absolute
+        var buildEngine = Substitute.For<IBuildEngine>();
+        var projectDirectory = Path.GetFullPath(Path.GetTempPath());
+        var apiFolder = Path.Join(projectDirectory, "api");
+
+        var first = Substitute.For<ITaskItem>();
+        first.ItemSpec.Returns("Docs");
+        first.GetMetadata("OutputDir").Returns("api");
+
+        var second = Substitute.For<ITaskItem>();
+        second.ItemSpec.Returns("docs");
+        second.GetMetadata("OutputDir").Returns(apiFolder);
+
+        var task = new RecordingApiMarkTask
+        {
+            BuildEngine = buildEngine,
+            ProjectExtension = ".csproj",
+            ProjectDirectory = projectDirectory,
+            ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+            ApiMarkAssemblyPath = "test.dll",
+            ApiMarkXmlDocPath = "test.xml",
+            ApiMarkOutputs = [first, second],
+        };
+
+        // Act
+        var result = task.Execute();
+
+        // Assert: the build fails with an error that names the project's api folder, and nothing runs
+        Assert.False(result);
+        Assert.Equal(0, task.RunToolProcessCallCount);
+        buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e =>
+            e.Message != null &&
+            e.Message.Contains($"'{apiFolder}'", StringComparison.Ordinal) &&
+            e.Message.Contains(".apimark-manifest-docs", StringComparison.Ordinal) &&
+            e.Message.Contains("different OutputDir values", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items with the same name but different folders each run,
+    ///     because their page lists are in different folders.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_ItemsWithSameNameInDifferentFolders_RunsEach()
+    {
+        // Arrange: the same item name in two folders
+        var buildEngine = Substitute.For<IBuildEngine>();
+
+        var first = Substitute.For<ITaskItem>();
+        first.ItemSpec.Returns("docs");
+        first.GetMetadata("OutputDir").Returns("/output/one");
+
+        var second = Substitute.For<ITaskItem>();
+        second.ItemSpec.Returns("docs");
+        second.GetMetadata("OutputDir").Returns("/output/two");
+
+        var task = new RecordingApiMarkTask
+        {
+            BuildEngine = buildEngine,
+            ProjectExtension = ".csproj",
+            ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+            ApiMarkAssemblyPath = "test.dll",
+            ApiMarkXmlDocPath = "test.xml",
+            ApiMarkOutputs = [first, second],
+        };
+
+        // Act
+        var result = task.Execute();
+
+        // Assert: both run without errors
+        Assert.True(result);
+        Assert.Equal(2, task.RunToolProcessCallCount);
+        buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+    }
+
+    /// <summary>
     ///     Regression test proving that a normal/small <see cref="ApiMarkTask.ApiMarkReferencePaths"/>
     ///     list still succeeds and results in a single <c>@</c>-prefixed response-file invocation
     ///     (the design always uses a response file whenever <c>ApiMarkReferencePaths</c> is

@@ -288,6 +288,119 @@ public class PackageIntegrationTests
     }
 
     /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items that share one output folder keep each other's
+    ///     pages across a no-op rebuild, that a rename still removes every stale page of both, and that
+    ///     <c>dotnet pack</c> packs exactly the pages on disk and none of the items' page lists.
+    /// </summary>
+    /// <remarks>
+    ///     Item <c>full</c> runs first and documents the protected <c>ProtectedSentinelValue</c> member,
+    ///     on a page of its own; item <c>public</c> runs second in the same folder and does not write that
+    ///     page. With one shared page list, <c>public</c> would delete it on the very first build. Item
+    ///     <c>full</c> has no <c>OutputDir</c>, so it also covers the fallback to <c>ApiMarkOutputDir</c>.
+    /// </remarks>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsShareFolder_KeepEachOthersPagesAndRemoveOwnStalePages()
+    {
+        // Arrange: skip when the package is absent
+        var packagesDir = SkipIfPackageAbsent();
+        const string protectedMember = "ProtectedSentinelValue";
+
+        RunInIsolation(packagesDir, "DotNet/SampleLib", "SampleLib.csproj", workDir =>
+        {
+            // Arrange: two output items that write to the same folder with different visibility
+            var projectPath = Path.Join(workDir, "SampleLib.csproj");
+            File.WriteAllText(
+                projectPath,
+                File.ReadAllText(projectPath).Replace(
+                    "</Project>",
+                    "  <ItemGroup>\n" +
+                    "    <ApiMarkOutput Include=\"full\" Visibility=\"PublicAndProtected\" />\n" +
+                    "    <ApiMarkOutput Include=\"public\" OutputDir=\"$(ApiMarkOutputDir)\" Visibility=\"Public\" />\n" +
+                    "  </ItemGroup>\n" +
+                    "</Project>",
+                    StringComparison.Ordinal));
+            var outputDir = Path.Join(workDir, "api");
+            var packOutputDir = Path.Join(workDir, "pkg");
+            Directory.CreateDirectory(packOutputDir);
+            var buildArguments =
+                $"build SampleLib.csproj --configuration Release " +
+                $"-p:ApiMarkOutputDir=\"{outputDir}\" --disable-build-servers";
+
+            // Act: the first build runs both items
+            var firstBuild = RunProcess("dotnet", buildArguments, workDir, IsolatedNuGetEnv(workDir));
+
+            // Assert: the page only item full writes survived item public, and each item has its own list
+            Assert.True(
+                firstBuild.ExitCode == 0,
+                $"first dotnet build failed (exit {firstBuild.ExitCode}).\nstdout:\n{firstBuild.Output}\nstderr:\n{firstBuild.Error}");
+            Assert.Contains(PageNames(outputDir), name => name.Contains(protectedMember, StringComparison.Ordinal));
+            var pageLists = Directory.GetFiles(outputDir, ".apimark-manifest*")
+                .Select(path => Path.GetFileName(path))
+                .Where(name => !name.EndsWith(".tmp", StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal);
+            Assert.Equal([".apimark-manifest-full", ".apimark-manifest-public"], pageLists);
+            var currentPages = PageNames(outputDir);
+
+            // Act / Assert: a no-op rebuild keeps every page
+            var noOpBuild = RunProcess("dotnet", buildArguments, workDir, IsolatedNuGetEnv(workDir));
+            Assert.True(
+                noOpBuild.ExitCode == 0,
+                $"no-op dotnet build failed (exit {noOpBuild.ExitCode}).\nstdout:\n{noOpBuild.Output}\nstderr:\n{noOpBuild.Error}");
+            Assert.Equal(currentPages, PageNames(outputDir));
+
+            // Arrange: the user adds a file and renames the type
+            var userFile = Path.Join(outputDir, "notes.txt");
+            File.WriteAllText(userFile, "user notes");
+            var sourcePath = Path.Join(workDir, "SampleClass.cs");
+            File.WriteAllText(
+                sourcePath,
+                File.ReadAllText(sourcePath).Replace("class SampleClass", "class RenamedClass", StringComparison.Ordinal));
+
+            // Act: rebuild, then pack the result without building again
+            var secondBuild = RunProcess("dotnet", buildArguments, workDir, IsolatedNuGetEnv(workDir));
+            var pack = RunProcess(
+                "dotnet",
+                $"pack SampleLib.csproj --configuration Release --no-build " +
+                $"-p:ApiMarkOutputDir=\"{outputDir}\" --disable-build-servers " +
+                $"--output \"{packOutputDir}\"",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: both runs succeeded
+            Assert.True(
+                secondBuild.ExitCode == 0,
+                $"second dotnet build failed (exit {secondBuild.ExitCode}).\nstdout:\n{secondBuild.Output}\nstderr:\n{secondBuild.Error}");
+            Assert.True(
+                pack.ExitCode == 0,
+                $"dotnet pack failed (exit {pack.ExitCode}).\nstdout:\n{pack.Output}\nstderr:\n{pack.Error}");
+
+            // Assert: nothing of the old type is left, the new type is documented by both items, and
+            // the user file stays
+            var entries = Directory.GetFileSystemEntries(outputDir, "*", SearchOption.AllDirectories);
+            Assert.DoesNotContain(entries, path => Path.GetFileName(path).Contains("SampleClass", StringComparison.Ordinal));
+            var pages = PageNames(outputDir);
+            Assert.Contains(pages, name => name.Contains("RenamedClass", StringComparison.Ordinal) &&
+                                           name.Contains(protectedMember, StringComparison.Ordinal));
+            Assert.Equal("user notes", File.ReadAllText(userFile));
+
+            // Assert: the package holds exactly the pages on disk and none of the page lists
+            var nupkg = Directory.GetFiles(packOutputDir, "*.nupkg").FirstOrDefault();
+            Assert.NotNull(nupkg);
+            using var zip = ZipFile.OpenRead(nupkg);
+            var packedApiEntries = zip.Entries
+                .Select(e => e.FullName)
+                .Where(name => name.StartsWith("api/", StringComparison.Ordinal))
+                .ToList();
+            Assert.DoesNotContain(packedApiEntries, name => name.StartsWith("api/.apimark-manifest", StringComparison.Ordinal));
+            var packedPages = packedApiEntries
+                .Where(name => name.EndsWith(".md", StringComparison.Ordinal))
+                .Select(name => name["api/".Length..])
+                .Order(StringComparer.Ordinal);
+            Assert.Equal(pages, packedPages);
+        });
+    }
+
+    /// <summary>
     ///     Lists the Markdown pages under <paramref name="outputDir"/>.
     /// </summary>
     /// <param name="outputDir">The ApiMark output directory of a completed build.</param>

@@ -43,7 +43,8 @@ users or CI pipelines.
   below); otherwise `apimark [options] [language [language-options]]`. Standard options:
   `-v, --version`, `-?, -h, --help`, `--silent`, `--validate`,
   `--results <file>` (alias: `--result <file>`), `--format <format>` (values:
-  `gradual (default)`, `single-file`), `--depth <#>`, `--log <file>`, `--keep-stale-pages`.
+  `gradual (default)`, `single-file`), `--depth <#>`, `--log <file>`, `--keep-stale-pages`,
+  `--manifest-key <key>`.
   Supported subcommands: `dotnet`, `cpp`, `vhdl`.
   Options for `dotnet`: `--assembly <path>`, `--xml-doc <path>`, `--output <dir>`,
   `--visibility <value>` (when omitted the default is per language: `PublicAndProtected` for
@@ -160,12 +161,14 @@ N/A - not a safety-classified software item.
    and `vhdl` alike), and finally calls
    `IApiEmitter.Emit(factory, emitConfig, context)`.
 7. After `Emit` has written every page, Program calls `OutputManifest.Update` (ApiMarkCore)
-   with the files that `FileMarkdownWriterFactory` reports as written. It writes the page list
-   `.apimark-manifest` in the output folder and, unless `--keep-stale-pages` was given, deletes the
-   pages the earlier list names that this run did not write, with the folders this leaves empty.
-   Files that ApiMark did not write are never deleted: apart from the listed pages, it deletes only
-   old temporary copies of the page list that an interrupted run left in the root of the output
-   folder. When `Emit` fails, the written pages are listed but no page is deleted.
+   with the `--manifest-key` value and the files that `FileMarkdownWriterFactory` reports as
+   written. It writes the run's page list in the output folder (`.apimark-manifest`, or
+   `.apimark-manifest-<key>` with a key) and, unless `--keep-stale-pages` was given, deletes the
+   pages that list named before that this run did not write, with the folders this leaves empty,
+   but never a page that another page list in the folder names, so runs with different keys can
+   share a folder. Files that ApiMark did not write are never deleted: apart from the listed pages,
+   it deletes only old temporary copies of page lists that an interrupted run left in the root of
+   the output folder. When `Emit` fails, the written pages are listed but no page is deleted.
 8. When the documentation-coverage check runs, violations are written
    to standard output; if `--enforce-docs-severity Error` was specified and at least
    one violation was found, Program reports a build failure via the same non-zero

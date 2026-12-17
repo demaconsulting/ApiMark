@@ -42,6 +42,11 @@ MSBuild and VC++ tools installed; those tests skip gracefully when the package i
   shows each property changing the generated headings.
 - `ApiMarkKeepStalePages` is forwarded as the valueless `--keep-stale-pages` flag when true and not by
   default; a packaged build with it keeps the pages of a renamed type.
+- Each `ApiMarkOutput` item passes `--manifest-key` with a key derived from its name only, which always follows
+  the tool's key rule and lower-cases only ASCII letters (non-ASCII letters become `-`); the single-invocation path
+  passes no key; two items that would share a page list in one folder fail the build with an error before any
+  process runs, also when one names the folder relative to the project directory and the other absolute, while
+  items of the same name in different folders run.
 - For the `dotnet` language, `ApiMarkExclude` is split on `;` and each non-empty
   trimmed entry is forwarded as a separate `--exclude` argument.
 - For the `dotnet` language, `ApiMarkReferencePaths` is split on `;` and each
@@ -499,6 +504,35 @@ fixture, build it, and rename `SampleClass` to `RenamedClass`. Act: build again 
 those of `RenamedClass`, which happens only when the `.targets` file passed the property to the task and the task
 forwarded `--keep-stale-pages`. Tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_KeepStalePages_KeepsRemovedTypePages`.
+
+**Manifest key is derived from the item name**: Verifies that `GetManifestKey` gives `gradual` for `gradual`,
+`single-file` for `Single File`, `docs-api-v2` for `docs/api.v2`, `public_api` for `  Public_API  `, `x` for
+`--x`, 64 characters for a 70-character name, and no key for an empty, white-space, or non-ASCII name, and that
+every key matches `^[a-z0-9][a-z0-9_-]{0,63}$`. Non-ASCII letters, which Unicode case rules could map to ASCII,
+become `-`: `a-b` for `a` U+0130 `b`, `x-` for `x` U+212A, `1` for U+212A `1`, and `pi` for U+00C4 `PI`.
+Tested by `ApiMarkTask_GetManifestKey_SanitizesItemSpec`.
+
+**Output items forward their manifest key**: Verifies that `BuildArgumentsForOutput` adds `--manifest-key
+gradual-docs` for an item named `Gradual Docs`, and the same key for a second item of that name with different
+`Format` and `Visibility`. Tested by `ApiMarkTask_BuildArgumentsForOutput_ForwardsManifestKeyFromItemSpec`.
+
+**Single invocation passes no manifest key**: Verifies that `BuildArguments` without output items contains no
+`--manifest-key`. Tested by `ApiMarkTask_BuildArguments_WithoutOutputItems_PassesNoManifestKey`.
+
+**Output items that would share a page list are rejected**: Items `Docs` (with `OutputDir` set to the scalar
+folder plus a trailing separator) and `docs` (falling back to `ApiMarkOutputDir`) make `Execute` return false
+with one error that names both items and `.apimark-manifest-docs`, and no tool process runs. Tested by
+`ApiMarkTask_Execute_ItemsWithSamePageListInSameFolder_LogsErrorAndRunsNothing`.
+
+**Relative and absolute spellings of one folder are the same folder**: With `ProjectDirectory` set to a directory
+other than the current directory, items `Docs` (`OutputDir="api"`) and `docs` (`OutputDir` set to the project
+directory's `api` folder as an absolute path) make `Execute` return false with one error that names the absolute
+`api` folder, `.apimark-manifest-docs`, and the advice to rename an item or use different `OutputDir` values,
+and no tool process runs. Tested by
+`ApiMarkTask_Execute_RelativeAndAbsoluteOutputDirOfSameFolder_LogsErrorAndRunsNothing`.
+
+**Output items of the same name in different folders run**: Two items named `docs` with different `OutputDir` values
+both run, with no error. Tested by `ApiMarkTask_Execute_ItemsWithSameNameInDifferentFolders_RunsEach`.
 
 **Deferred: end-to-end Warning-severity package test**: A package-level test proving that
 default (Warning) severity findings surface as MSBuild warnings is deferred. The elevation logic is

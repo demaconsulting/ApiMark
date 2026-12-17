@@ -64,7 +64,7 @@ Set them in a `PropertyGroup` of the project (snippet: [[#properties]]):
   options (more in [[doc-coverage]]).
 - DisableApiMark: true turns generation off.
 - ApiMarkPackDocs: true adds the pages to the NuGet package as api/,
-  without the page list .apimark-manifest.
+  without the page lists .apimark-manifest*.
 
 ## .NET projects
 
@@ -87,5 +87,11 @@ ApiMarkClangArgs lists arguments for --clang-arg, separated by `;`.
 
 ApiMarkOutput items, each with OutputDir and an optional Format and
 Visibility, write more than one tree in one build and replace the three
-matching properties. Give each item, and each project, its own folder: a
-run deletes the pages it wrote before and does not write again.
+matching properties. Each item keeps its own page list, named after its
+Include (.apimark-manifest-NAME, in lower case), so items may share a
+folder and keep each other's pages; a page both write, such as api.md,
+holds the last item's version. Two items whose names give the same list
+name may not share a folder; the build fails instead. After renaming an
+item, delete its old list file once. A relative OutputDir is relative to
+the project folder. Give each project its own folder, or set
+ApiMarkKeepStalePages.

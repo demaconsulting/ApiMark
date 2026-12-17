@@ -4,7 +4,9 @@
 
 OutputManifest is verified with unit tests in `test/ApiMark.Core.Tests/OutputManifestTests.cs`. The tests
 call the real `OutputManifest.Update` on the real file system, because its behavior is about files and
-folders on disk: which pages are deleted, which are kept, and what the page list holds. Each test creates
+folders on disk: which pages are deleted, which are kept, and what the page lists hold. Outputs that share
+a folder are simulated by calling `Update` with different keys on the same folder. The pure key and name
+checks (`IsValidKey`, `GetFileName`, `IsPageListFile`) are called directly. Each test creates
 a unique temporary folder with an output folder inside it, so that files "outside" the output folder can
 be checked too, and deletes it afterward. The warning lines are captured with the in-memory `IContext`
 test double (`InMemoryContext`). Page list contents are read back from the file the unit wrote. No other
@@ -22,6 +24,8 @@ The tests need a writable temporary folder. Two scenarios depend on the platform
 - `OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList` holds the page list open without
   sharing, which blocks other readers on Windows. It is skipped where an open file does not block other
   readers, and its requirement is traced to the Windows run.
+- `OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages` holds another output's
+  page list open the same way and is skipped and traced in the same way.
 
 `OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage` probes whether the temporary folder tells case
 apart and adds the case-sensitive assertion only there.
@@ -44,6 +48,15 @@ apart and adds the case-sensitive assertion only there.
   minutes old; a younger one, similar user files, and files in subfolders are kept.
 - Keep mode deletes no page and lists old and new pages; a later normal run deletes the stale ones.
 - An invalid written path is rejected before anything is written.
+- A key gives its own page list in lower case; keys that differ only in case share it; an invalid key is
+  rejected before anything on disk changes.
+- Outputs with different page lists in one folder keep each other's pages across reruns, each deletes its
+  own stale pages, and a stale page that another list names is kept, dropped from the own list, and
+  reported in one note; once no list names it any more, it is deleted.
+- The first run of a list does not count other lists' pages as unlisted.
+- When another page list cannot be read, nothing is deleted, one warning names it, and the own list still
+  names the earlier pages.
+- Old leftover temporary lists of any key are deleted; fresh ones and names ApiMark never writes are kept.
 
 ### Test Scenarios
 
@@ -98,3 +111,47 @@ folder, is not a page, or uses a back slash is rejected and no list is written.
 
 **OutputManifest_Update_NothingWrittenAndNoFolder_CreatesNothing**: an empty run into a folder that does
 not exist does not create the folder.
+
+**OutputManifest_Update_WithKey_WritesKeyedPageListOnly**: a run with the key `Docs` writes
+`.apimark-manifest-docs` naming its pages, and no plain `.apimark-manifest`.
+
+**OutputManifest_Update_KeyDiffersOnlyInCase_UsesSamePageList**: a run with the key `Docs` writes `a.md` and
+`b.md`; a run with `docs` writes only `a.md` and deletes `b.md`, proving both use one list.
+
+**OutputManifest_Update_TwoPageListsShareFolder_EachDeletesOnlyItsOwnStalePages**: for the plain list with
+the key `b`, and for the keys `a` and `b`, two outputs write `api.md` and two pages each into one folder
+with a user file, twice; every page stays. Then each stops writing one page: those two pages are deleted,
+while `api.md`, the current pages, and the user file stay, and each list names only its own pages.
+
+**OutputManifest_Update_StalePageListedByOtherPageList_IsKeptAndNoted**: list `b` names `shared/p.md` (once
+spelled the same, once as `Shared/P.md`); list `a` wrote it and then stops writing it. The page stays, list
+`a` no longer names it, and exactly one `Note:` line names `.apimark-manifest-b`.
+
+**OutputManifest_Update_SharedPageNoLongerWrittenByEither_IsDeletedByLaterRun**: after list `a` handed the
+shared page to list `b`, list `b` stops writing it too; the page and its emptied folder are deleted.
+
+**OutputManifest_Update_NoPreviousManifest_IgnoresPagesOfOtherPageLists**: list `b` names `b.md`; the first
+run of list `a` warns about ` 1 Markdown file(s)`, the user's file only, and deletes nothing.
+
+**OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages**: while list `b` is held
+open without sharing, list `a` stops writing `old.md`; `old.md` stays, one warning names list `b`, and list
+`a` names `old.md` with the new pages. Once list `b` is released, the next run deletes `old.md`.
+
+**OutputManifest_Update_LeftoverKeyedTemporaryList_IsDeleted**: an hour-old
+`.apimark-manifest-a.<guid>.tmp` and an hour-old `.apimark-manifest-zz.<guid>.tmp` of another output are
+deleted; a fresh `.apimark-manifest-a.<guid>.tmp`, `.apimark-manifest-a.notes.tmp`, and
+`.apimark-manifest-A.<guid>.tmp` (a name ApiMark never writes) are kept.
+
+**OutputManifest_Update_InvalidKey_ThrowsArgumentException**: an empty, white-space, dotted, path-like,
+back-slash, dash-first, non-ASCII, or 65-character key throws `ArgumentException` for `key`, and no file in
+the folder changes.
+
+**OutputManifest_IsValidKey_ReturnsExpected**: `a`, `A1`, `docs_api-2`, and 64 letters are valid; null,
+empty, white space, `a.b`, `../x`, `a/b`, `a`, `-a`, `_a`, `é`, and 65 letters are not.
+
+**OutputManifest_GetFileName_ReturnsPlainOrKeyedName**: no key gives `.apimark-manifest`, `Docs` gives
+`.apimark-manifest-docs`, and an invalid key throws.
+
+**OutputManifest_IsPageListFile_RecognizesPageListsAndTemporaryLists**: plain and keyed lists in any case and
+their temporary names are recognized; `api.md`, `.apimark-manifest-`, `.apimark-manifest.bak`,
+`.apimark-manifest-a.b`, `sub/.apimark-manifest`, and `.apimark-manifest-docs.notes.tmp` are not.

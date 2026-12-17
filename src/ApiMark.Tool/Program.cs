@@ -181,9 +181,11 @@ internal static class Program
     /// </summary>
     /// <param name="context">The context containing parsed options and program state.</param>
     /// <remarks>
-    ///     After the pages are written, the page list of the output folder is updated and the pages an
-    ///     earlier run wrote but this run did not are deleted (see <see cref="OutputManifest"/>), unless
-    ///     <c>--keep-stale-pages</c> was given. A run that fails while writing pages deletes nothing.
+    ///     After the pages are written, this run's page list of the output folder (the plain list, or the
+    ///     one named by <c>--manifest-key</c>) is updated and the pages an earlier run with the same list
+    ///     wrote but this run did not are deleted (see <see cref="OutputManifest"/>), unless
+    ///     <c>--keep-stale-pages</c> was given; pages that another page list in the folder names are
+    ///     never deleted. A run that fails while writing pages deletes nothing.
     /// </remarks>
     private static void RunToolLogic(Context context)
     {
@@ -265,9 +267,9 @@ internal static class Program
                 throw;
             }
 
-            // All pages are written: list them and delete the earlier pages not written again,
-            // unless --keep-stale-pages asks to keep them
-            OutputManifest.Update(context.Output!, factory.WrittenFiles, removeStale: !context.KeepStalePages, context);
+            // All pages are written: list them in this run's page list (named by --manifest-key) and
+            // delete the earlier pages not written again, unless --keep-stale-pages asks to keep them
+            OutputManifest.Update(context.Output!, context.ManifestKey, factory.WrittenFiles, removeStale: !context.KeepStalePages, context);
         }
         // Catch all generator construction and execution errors so failures produce
         // clean non-zero exits without an unhandled-exception stack trace
@@ -291,7 +293,7 @@ internal static class Program
     {
         try
         {
-            OutputManifest.Update(context.Output!, factory.WrittenFiles, removeStale: false, context);
+            OutputManifest.Update(context.Output!, context.ManifestKey, factory.WrittenFiles, removeStale: false, context);
         }
         catch (Exception ex)
         {
@@ -667,6 +669,8 @@ internal static class Program
         context.WriteLine("                             entries, not headings, for a short contents");
         context.WriteLine("  --keep-stale-pages         Keep pages an earlier run wrote that this run");
         context.WriteLine("                             does not write (default: delete them)");
+        context.WriteLine("  --manifest-key KEY         Name of this run's page list, so runs that");
+        context.WriteLine("                             share one --output folder keep each other's pages");
         context.WriteLine("  --visibility VALUE         Public, PublicAndProtected, or All (default per");
         context.WriteLine("                             language)");
         context.WriteLine("  --enforce-docs TIER        Report undocumented items at TIER: Public,");
