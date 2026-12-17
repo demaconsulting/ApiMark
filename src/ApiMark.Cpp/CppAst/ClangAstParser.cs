@@ -24,10 +24,12 @@ namespace ApiMark.Cpp.CppAst;
 ///     headers set and under a <see cref="CppGeneratorOptions.PublicIncludeRoots"/> entry. A
 ///     declaration produced by a macro expansion belongs to the file where the outermost macro is
 ///     used, not to the file that defines the macro; the parser recovers every declaration's file
-///     by replaying clang's location de-duplication over the whole document once
-///     (<see cref="ReplayLocations"/>) before the walk. Declarations whose names are reserved for
-///     the C++ implementation, and deleted, defaulted, or implicit special members produced by a
-///     macro, are omitted.
+///     by replaying clang's location de-duplication over the whole document once, while streaming
+///     it (<see cref="ReadAstDocument"/>), before the walk. clang's output goes to a temporary file
+///     and is read as a stream into a pruned document that keeps only what the walk reads, so
+///     memory follows the documented declarations rather than the size of the output.
+///     Declarations whose names are reserved for the C++ implementation, and deleted, defaulted,
+///     or implicit special members produced by a macro, are omitted.
 ///     The parser reads header files itself only to recover the text of C++20 concepts, whose
 ///     template header and constraint expression clang does not spell out in the JSON AST, and
 ///     the doc comment written directly above a macro use, which clang does not attach to a
@@ -92,7 +94,7 @@ internal sealed partial class ClangAstParser
     ///     Tracks the source file the declaration currently being walked is attributed to: the
     ///     file of its <see cref="_currentOrigin"/>, or an empty string when the declaration is in
     ///     a file that is not owned. Set by <see cref="UpdateCurrentFile"/> from the origins that
-    ///     <see cref="ReplayLocations"/> recovered, because clang prints a location's file only
+    ///     <see cref="ReadAstDocument"/> recovered, because clang prints a location's file only
     ///     when it differs from the previously printed location's file.
     /// </summary>
     private string _currentFile = string.Empty;
@@ -105,7 +107,7 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     The origin of every declaration the walk can enter in an owned file, keyed by the clang
-    ///     node <c>id</c>. Filled once by <see cref="ReplayLocations"/>; nodes in files that are not
+    ///     node <c>id</c>. Filled once by the location replay of <see cref="ReadAstDocument"/>; nodes in files that are not
     ///     owned, comments, parameters, and declarations inside function bodies or initializers are
     ///     not stored, so the size follows the documented API rather than the standard library.
     /// </summary>
@@ -114,7 +116,7 @@ internal sealed partial class ClangAstParser
     /// <summary>
     ///     The distinct macro use sites (file and byte offset of the outermost macro name) of the
     ///     owned declarations produced by a macro expansion, collected by
-    ///     <see cref="ReplayLocations"/>.
+    ///     <see cref="ReadAstDocument"/>.
     /// </summary>
     private readonly HashSet<(string File, int Offset)> _useSites = [];
 
@@ -162,7 +164,7 @@ internal sealed partial class ClangAstParser
     /// <summary>
     ///     Memoizes <see cref="IsOwned"/> results keyed by the as-supplied (non-normalized) source
     ///     file path, since the same file is checked many times (each time
-    ///     <see cref="ReplayLocations"/> moves into it, and for every declaration walked in it)
+    ///     <see cref="ReadAstDocument"/> moves into it, and for every declaration walked in it)
     ///     and each call would otherwise re-normalize and re-scan
     ///     <see cref="_normalizedPublicIncludeRoots"/> for the same file.
     /// </summary>
@@ -245,16 +247,19 @@ internal sealed partial class ClangAstParser
     ///       <item>Resolve the clang executable from <see cref="CppGeneratorOptions.ClangPath"/>
     ///         or automatic discovery.</item>
     ///       <item>Build the argument list from all structured options.</item>
-    ///       <item>Start clang, capturing stdout (JSON) and stderr (diagnostics) concurrently.</item>
+    ///       <item>Start clang, copying stdout (JSON) into a temporary file and capturing stderr
+    ///         (diagnostics) concurrently.</item>
     ///       <item>Throw when clang exits non-zero and stdout is empty or invalid.</item>
-    ///       <item>Replay the JSON document's source locations once to attribute every
-    ///         declaration to its file (the macro use site for macro-produced declarations).</item>
+    ///       <item>Stream the JSON once, replaying its source locations to attribute every
+    ///         declaration to its file (the macro use site for macro-produced declarations) and
+    ///         keeping a pruned document of what the walk reads.</item>
     ///       <item>When owned macro-produced declarations have a doc comment directly above the
     ///         macro use, parse those comments with one comment-only clang run.</item>
-    ///       <item>Walk the <c>TranslationUnitDecl</c> JSON tree, filtering by public include
-    ///         root ownership.</item>
+    ///       <item>Walk the pruned <c>TranslationUnitDecl</c> JSON tree, filtering by public include
+    ///         root ownership, and delete the temporary file.</item>
     ///       <item>Return merged namespaces and any stderr error lines.</item>
     ///     </list>
+    ///     The temporary file needs free space of about the size of clang's output.
     /// </remarks>
     /// <param name="headers">
     ///     Absolute paths of the header files to parse. These paths also define the
@@ -270,7 +275,8 @@ internal sealed partial class ClangAstParser
     /// <returns>A <see cref="CppCompilationResult"/> containing parsed namespaces and any errors.</returns>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the clang executable cannot be located, when clang exits non-zero and
-    ///     produces no usable JSON, or when the JSON output cannot be parsed.
+    ///     produces no usable JSON, when the JSON output cannot be parsed (including output that
+    ///     ends early), or when the temporary file for clang's output cannot be created, written, or read.
     /// </exception>
     public static CppCompilationResult Parse(
         IReadOnlyList<string> headers,
@@ -321,9 +327,11 @@ internal sealed partial class ClangAstParser
             var timeoutMilliseconds = TimeoutOverrideMillisecondsForTests
                 ?? ResolveClangTimeoutMilliseconds(normalizedOptions.ClangTimeoutMilliseconds);
 
-            // Invoke clang, fail clearly when it produces no JSON, and collect its error lines
+            // Invoke clang, fail clearly when it produces no JSON, and collect its error lines.
+            // clang's JSON goes to a temporary file, deleted when this block ends, because it can be
+            // longer than the longest string
             var errors = new List<string>();
-            var stdout = RunClangForJson(fileName, args, timeoutMilliseconds, errors);
+            using var spool = RunClangForJson(fileName, args, timeoutMilliseconds, errors);
 
             // Build the normalized set of selected header paths so that IsOwned() can
             // restrict output to declarations physically defined in those files.
@@ -339,16 +347,17 @@ internal sealed partial class ClangAstParser
                 .Select(h => PathHelpers.NormalizeCase(Path.GetFullPath(h), directoryEntryCache))
                 .ToHashSet(PathHelpers.Comparer);
 
-            // Parse the JSON, replay its locations, and walk the AST.
-            // The replay is one linear pass that recovers the file of every declaration (clang
-            // prints a location's file only when it changes) before the walk reads it. When owned
+            // Stream the JSON once, replaying its locations and keeping only what the walk reads,
+            // then walk the AST. The replay recovers the file of every declaration (clang prints a
+            // location's file only when it changes) before the walk reads it. When owned
             // declarations produced by macros have a doc comment directly above the macro use,
-            // those comments are parsed by one more, comment-only, clang run.
+            // those comments are parsed by one more, comment-only, clang run. The walk may read
+            // base-class declarations back from the temporary file, so it lives until the walk ends.
             var parser = new ClangAstParser(normalizedOptions, selectedHeaders, directoryEntryCache);
             try
             {
-                using var doc = ParseClangJson(stdout);
-                parser.ReplayLocations(doc.RootElement);
+                using var doc = parser.ReadAstDocument(spool);
+
                 parser.LoadUseSiteDocs(fileName, prefix, timeoutMilliseconds, errors);
                 parser.WalkTranslationUnit(doc.RootElement);
             }
@@ -356,6 +365,10 @@ internal sealed partial class ClangAstParser
             {
                 throw new InvalidOperationException(
                     $"Failed to parse clang JSON AST output: {ex.Message}", ex);
+            }
+            finally
+            {
+                parser.ReleaseDeclarationDocuments();
             }
 
             // Merge namespace builders into immutable records and return
@@ -858,18 +871,23 @@ internal sealed partial class ClangAstParser
     // =========================================================================
 
     /// <summary>
-    ///     Starts a process, reads stdout and stderr concurrently to avoid pipe deadlock,
-    ///     and returns the combined output with the exit code.
+    ///     Starts a process, copies its stdout byte for byte into a temporary file while reading stderr
+    ///     concurrently (to avoid pipe deadlock), and returns the file, stderr, and the exit code.
     /// </summary>
     /// <remarks>
-    ///     The wait is bounded by <paramref name="timeoutMilliseconds"/> so that a clang (or
-    ///     <c>xcrun</c>) invocation that never exits — e.g. a first-run Xcode license prompt
-    ///     blocked on stdin, or a process starved by heavy CI-runner contention — fails this
-    ///     single call instead of hanging the calling test (and, transitively, the whole CI
-    ///     job) indefinitely. The process (and any children it spawned) is killed on timeout.
-    ///     The resulting exception carries the OS, PID, elapsed time, full command line, and
-    ///     any partial stdout/stderr the process had already produced, so a hang can be
-    ///     diagnosed from CI output alone without needing to reproduce it locally.
+    ///     stdout goes to a temporary file (<see cref="AstSpool"/>) rather than a string because clang's
+    ///     JSON for one translation unit can be longer than the longest .NET string. The wait is bounded
+    ///     by <paramref name="timeoutMilliseconds"/> so that a clang (or <c>xcrun</c>) invocation that
+    ///     never exits — e.g. a first-run Xcode license prompt blocked on stdin, or a process starved by
+    ///     heavy CI-runner contention — fails this single call instead of hanging the calling test (and,
+    ///     transitively, the whole CI job) indefinitely. The process (and any children it spawned) is
+    ///     killed on timeout. The resulting exception carries the OS, PID, elapsed time, full command
+    ///     line, and any partial stdout/stderr the process had already produced, so a hang can be
+    ///     diagnosed from CI output alone without needing to reproduce it locally. When the copy into the
+    ///     temporary file fails (for example on a full disk), the process is killed at once rather than
+    ///     left blocked on its full stdout pipe until the timeout. The timeout covers clang only; the
+    ///     output is parsed after it exits. The temporary file is deleted on every failure; on success
+    ///     the caller owns it.
     /// </remarks>
     /// <param name="fileName">Executable to launch.</param>
     /// <param name="arguments">Arguments to pass to the executable.</param>
@@ -878,12 +896,12 @@ internal sealed partial class ClangAstParser
     ///     <see cref="ResolveClangTimeoutMilliseconds"/> (and the
     ///     <see cref="TimeoutOverrideMillisecondsForTests"/> test seam, which always wins).
     /// </param>
-    /// <returns>A tuple of (stdout, stderr, exitCode).</returns>
+    /// <returns>A tuple of (the temporary file holding stdout, stderr, exitCode); the caller disposes the file.</returns>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when the process cannot be started, or when it does not exit within
-    ///     <paramref name="timeoutMilliseconds"/>.
+    ///     Thrown when the temporary file cannot be created or written, when the process cannot be
+    ///     started, or when it does not exit within <paramref name="timeoutMilliseconds"/>.
     /// </exception>
-    private static (string Stdout, string Stderr, int ExitCode) RunProcess(
+    private static (AstSpool Stdout, string Stderr, int ExitCode) RunProcess(
         string fileName,
         IReadOnlyList<string> arguments,
         int timeoutMilliseconds)
@@ -903,50 +921,119 @@ internal sealed partial class ClangAstParser
         }
 
         var commandLine = BuildDiagnosticCommandLine(fileName, arguments);
-        var stopwatch = Stopwatch.StartNew();
 
-        using var process = Process.Start(psi)
-            ?? throw new InvalidOperationException(
-                $"Failed to start process '{fileName}'. Command: {commandLine}");
-
-        // Capture the PID up front — it is still readable after Kill(), but not reliably
-        // so once the process has fully exited and been reaped on some platforms
-        var processId = process.Id;
-
-        // Read stdout and stderr concurrently — reading them sequentially can deadlock
-        // when one pipe's buffer fills while the other is not being drained
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
-
-        if (!process.WaitForExit(timeoutMilliseconds))
+        // Create the temporary file before starting the process, so a file that cannot be created
+        // never leaves a running clang behind
+        var spool = new AstSpool();
+        try
         {
-            TryKillProcess(process);
+            var stopwatch = Stopwatch.StartNew();
+            using var process = Process.Start(psi)
+                ?? throw new InvalidOperationException(
+                    $"Failed to start process '{fileName}'. Command: {commandLine}");
 
-            // Best-effort: give the now-killed process's pipes a short grace period to flush
-            // so partial output (e.g. a diagnostic clang had already printed) can be reported.
-            // This wait is bounded independently of timeoutMilliseconds so a pipe that
-            // never closes cannot extend the hang.
-            var partialStdout = TryGetPartialOutput(stdoutTask);
-            var partialStderr = TryGetPartialOutput(stderrTask);
+            // Capture the PID up front — it is still readable after Kill(), but not reliably
+            // so once the process has fully exited and been reaped on some platforms
+            var processId = process.Id;
 
-            throw new InvalidOperationException(
-                $"Process did not exit within {timeoutMilliseconds}ms and was killed.\n" +
-                $"  OS: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})\n" +
-                $"  PID: {processId}\n" +
-                $"  Elapsed: {stopwatch.Elapsed}\n" +
-                $"  Command: {commandLine}\n" +
-                $"  Partial stdout ({partialStdout.Length} chars): {Truncate(partialStdout)}\n" +
-                $"  Partial stderr ({partialStderr.Length} chars): {Truncate(partialStderr)}");
+            // Drain stdout and stderr concurrently — reading them sequentially can deadlock
+            // when one pipe's buffer fills while the other is not being drained. stdout is copied
+            // as raw bytes, so its size is limited only by the free space of the temporary folder
+            var spoolDestination = SpoolStreamOverrideForTests?.Invoke(spool.Stream) ?? spool.Stream;
+            var stdoutTask = process.StandardOutput.BaseStream.CopyToAsync(spoolDestination, SpoolCopyBufferBytes);
+            var stderrTask = process.StandardError.ReadToEndAsync();
+
+            if (!WaitForExitOrSpoolFault(process, stdoutTask, timeoutMilliseconds))
+            {
+                TryKillProcess(process);
+
+                // Best-effort: give the now-killed process's pipes a short grace period to flush
+                // so partial output (e.g. a diagnostic clang had already printed) can be reported.
+                // This wait is bounded independently of timeoutMilliseconds so a pipe that
+                // never closes cannot extend the hang.
+                var partialStdout = TryGetPartialSpoolOutput(stdoutTask, spool, out var partialStdoutBytes);
+                var partialStderr = TryGetPartialOutput(stderrTask);
+
+                // A copy still running (a child holding the pipe) fails once the file is closed;
+                // observe that fault so it is not reported as unobserved
+                ObserveFault(stdoutTask);
+
+                throw new InvalidOperationException(
+                    $"Process did not exit within {timeoutMilliseconds}ms and was killed.\n" +
+                    $"  OS: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})\n" +
+                    $"  PID: {processId}\n" +
+                    $"  Elapsed: {stopwatch.Elapsed}\n" +
+                    $"  Command: {commandLine}\n" +
+                    $"  Partial stdout ({partialStdoutBytes} bytes): {Truncate(partialStdout)}\n" +
+                    $"  Partial stderr ({partialStderr.Length} chars): {Truncate(partialStderr)}");
+            }
+
+            // A failed copy into the temporary file (usually a full disk) leaves nothing reading
+            // stdout, so a process still writing would block until the timeout: stop it now and
+            // report the write failure instead
+            if (stdoutTask.IsFaulted)
+            {
+                TryKillProcess(process);
+                process.WaitForExit(PartialOutputGraceMilliseconds);
+                ObserveFault(stderrTask);
+                throw CreateSpoolWriteException(spool, stdoutTask.Exception);
+            }
+
+            // The process itself exited within the timeout, but a grandchild it spawned (e.g. a
+            // wrapper that backgrounds a helper) could still be holding a redirected pipe open,
+            // which would otherwise make these reads hang indefinitely despite the process-level
+            // timeout above. Bound them too so the timeout guarantee covers the whole call.
+            WaitForSpoolOrThrow(stdoutTask, spool, processId, commandLine, stopwatch.Elapsed);
+            var stderr = GetOutputOrThrow(stderrTask, "stderr", processId, commandLine, stopwatch.Elapsed);
+            return (spool, stderr, process.ExitCode);
+        }
+        catch
+        {
+            // Every failure deletes the temporary file; on success the caller owns it
+            spool.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    ///     Waits, at most <paramref name="timeoutMilliseconds"/>, until a process exits or the copy of its
+    ///     stdout into the temporary file fails.
+    /// </summary>
+    /// <remarks>
+    ///     A process blocks once its stdout pipe is full and nothing reads it, so a copy that fails part-way
+    ///     (for example on a full disk) must end the wait at once rather than when the timeout expires. A
+    ///     copy that ends normally first (the process closed its stdout but still runs) leaves the rest of
+    ///     the timeout to the process.
+    /// </remarks>
+    /// <param name="process">The running process.</param>
+    /// <param name="copyTask">The task copying the process's stdout into the temporary file.</param>
+    /// <param name="timeoutMilliseconds">The maximum time to wait, in milliseconds; positive.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the process exited or <paramref name="copyTask"/> faulted;
+    ///     <see langword="false"/> when the timeout expired first.
+    /// </returns>
+    private static bool WaitForExitOrSpoolFault(Process process, Task copyTask, int timeoutMilliseconds)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var exitTask = process.WaitForExitAsync();
+        var completed = Task.WaitAny([exitTask, copyTask], timeoutMilliseconds);
+        if (completed != 1 || copyTask.IsFaulted)
+        {
+            return completed != -1;
         }
 
-        // The process itself exited within the timeout, but a grandchild it spawned (e.g. a
-        // wrapper that backgrounds a helper) could still be holding a redirected pipe open,
-        // which would otherwise make these reads hang indefinitely despite the process-level
-        // timeout above. Bound them too so the timeout guarantee covers the whole call.
-        var stdout = GetOutputOrThrow(stdoutTask, "stdout", processId, commandLine, stopwatch.Elapsed);
-        var stderr = GetOutputOrThrow(stderrTask, "stderr", processId, commandLine, stopwatch.Elapsed);
-        return (stdout, stderr, process.ExitCode);
+        var remainingMilliseconds = Math.Max(0, timeoutMilliseconds - stopwatch.ElapsedMilliseconds);
+        return exitTask.Wait(TimeSpan.FromMilliseconds(remainingMilliseconds));
     }
+
+    /// <summary>
+    ///     Test-only replacement for the stream that clang's stdout is copied into, scoped to the calling
+    ///     thread like <see cref="TimeoutOverrideMillisecondsForTests"/>: given the temporary file's stream,
+    ///     it returns the stream to write to instead, so a test can make the write fail as on a full disk.
+    ///     Tests must reset this to <see langword="null"/> in a <c>finally</c> block.
+    /// </summary>
+    [ThreadStatic]
+    internal static Func<Stream, Stream>? SpoolStreamOverrideForTests;
 
     /// <summary>
     ///     Built-in fallback timeout (milliseconds) used when neither
@@ -1035,17 +1122,134 @@ internal sealed partial class ClangAstParser
             return readTask.Result;
         }
 
-        throw new InvalidOperationException(
+        throw CreateOutputNotCompleteException(streamName, processId, commandLine, elapsed);
+    }
+
+    /// <summary>
+    ///     Waits for the copy of stdout into the temporary file to finish, bounded by
+    ///     <see cref="SuccessPathOutputGraceMilliseconds"/> like <see cref="GetOutputOrThrow"/>.
+    /// </summary>
+    /// <remarks>
+    ///     A copy that fails is almost always a write to a full temporary folder, so the error names the
+    ///     temporary file; the caller deletes it.
+    /// </remarks>
+    /// <param name="copyTask">The task copying stdout into <paramref name="spool"/>.</param>
+    /// <param name="spool">The temporary file, named in the error message.</param>
+    /// <param name="processId">PID of the process, for diagnostics.</param>
+    /// <param name="commandLine">Command line used to start the process, for diagnostics.</param>
+    /// <param name="elapsed">Time elapsed since the process was started, for diagnostics.</param>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the copy fails (for example because the disk is full), or when it does not
+    ///     complete within <see cref="SuccessPathOutputGraceMilliseconds"/>.
+    /// </exception>
+    private static void WaitForSpoolOrThrow(
+        Task copyTask,
+        AstSpool spool,
+        int processId,
+        string commandLine,
+        TimeSpan elapsed)
+    {
+        bool completed;
+        try
+        {
+            completed = copyTask.Wait(SuccessPathOutputGraceMilliseconds);
+        }
+        catch (AggregateException ex)
+        {
+            throw CreateSpoolWriteException(spool, ex);
+        }
+
+        if (!completed)
+        {
+            ObserveFault(copyTask);
+            throw CreateOutputNotCompleteException("stdout", processId, commandLine, elapsed);
+        }
+    }
+
+    /// <summary>
+    ///     Creates the error for a failed copy of clang's stdout into the temporary file, which is almost
+    ///     always a write to a full temporary folder.
+    /// </summary>
+    /// <param name="spool">The temporary file, named in the message.</param>
+    /// <param name="failure">The copy's failure; the exception it wraps becomes the inner exception.</param>
+    /// <returns>The exception to throw.</returns>
+    private static InvalidOperationException CreateSpoolWriteException(AstSpool spool, AggregateException? failure)
+    {
+        Exception? cause = failure?.InnerException ?? failure;
+        return new InvalidOperationException(
+            $"Failed to write clang's JSON output to the temporary file '{spool.FilePath}': {cause?.Message} " +
+            "Make sure the temporary folder (TEMP or TMPDIR) has free space about the size of the output.",
+            cause);
+    }
+
+    /// <summary>
+    ///     Creates the error for a process that exited while a child it spawned still holds one of its
+    ///     redirected pipes open.
+    /// </summary>
+    /// <param name="streamName">Stream name (<c>"stdout"</c> or <c>"stderr"</c>).</param>
+    /// <param name="processId">PID of the process.</param>
+    /// <param name="commandLine">Command line used to start the process.</param>
+    /// <param name="elapsed">Time elapsed since the process was started.</param>
+    /// <returns>The exception to throw.</returns>
+    private static InvalidOperationException CreateOutputNotCompleteException(
+        string streamName,
+        int processId,
+        string commandLine,
+        TimeSpan elapsed) =>
+        new(
             $"Process exited but reading {streamName} did not complete within " +
             $"{SuccessPathOutputGraceMilliseconds}ms — a child process it spawned may still be " +
             "holding the redirected handle open.\n" +
             $"  PID: {processId}\n" +
             $"  Elapsed: {elapsed}\n" +
             $"  Command: {commandLine}");
+
+    /// <summary>
+    ///     Best-effort retrieval of the stdout a killed process copied into the temporary file, bounded by
+    ///     <see cref="PartialOutputGraceMilliseconds"/> like <see cref="TryGetPartialOutput"/>.
+    /// </summary>
+    /// <param name="copyTask">The task copying stdout into <paramref name="spool"/>.</param>
+    /// <param name="spool">The temporary file.</param>
+    /// <param name="byteCount">Receives the number of bytes copied so far.</param>
+    /// <returns>The beginning of the text, or an empty string when the file cannot be read.</returns>
+    private static string TryGetPartialSpoolOutput(Task copyTask, AstSpool spool, out long byteCount)
+    {
+        try
+        {
+            copyTask.Wait(PartialOutputGraceMilliseconds);
+        }
+        catch (AggregateException)
+        {
+            // The copy itself faulted (e.g. pipe torn down mid-read) — report what reached the file
+        }
+
+        // Only the head is decoded, so a large partial output does not prolong this failure path
+        try
+        {
+            byteCount = spool.Length;
+            return spool.ReadTextHead(PartialOutputMaxChars);
+        }
+        catch (InvalidOperationException)
+        {
+            byteCount = 0;
+            return string.Empty;
+        }
     }
 
     /// <summary>
-    ///     Best-effort retrieval of a stdout/stderr read task's result after the owning
+    ///     Observes the exception of a task that is abandoned while it may still fail, so the failure is
+    ///     not raised as an unobserved task exception.
+    /// </summary>
+    /// <param name="task">The abandoned task.</param>
+    private static void ObserveFault(Task task) =>
+        task.ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+    /// <summary>
+    ///     Best-effort retrieval of a stderr read task's result after the owning
     ///     process has been killed, bounded by <see cref="PartialOutputGraceMilliseconds"/> so
     ///     a pipe that never reports complete cannot extend the timeout exception path.
     /// </summary>
@@ -1098,54 +1302,63 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Runs clang with arguments that dump the JSON AST, returns the JSON, and appends clang's
-    ///     error lines to <paramref name="errors"/>. Shared by the main run and the comment-only
-    ///     run of <see cref="ParseUseSiteComments"/> so both handle failures the same way.
+    ///     Runs clang with arguments that dump the JSON AST, returns the temporary file holding the
+    ///     JSON, and appends clang's error lines to <paramref name="errors"/>. Shared by the main run
+    ///     and the comment-only run of <see cref="ParseUseSiteComments"/> so both handle failures the
+    ///     same way.
     /// </summary>
     /// <param name="fileName">The clang executable (or <c>xcrun</c>).</param>
     /// <param name="arguments">The complete clang argument list.</param>
     /// <param name="timeoutMilliseconds">The maximum time to wait for clang to exit.</param>
     /// <param name="errors">Receives the error lines clang printed to stderr.</param>
-    /// <returns>The JSON text clang wrote to stdout.</returns>
+    /// <returns>The temporary file holding the JSON clang wrote to stdout; the caller disposes it, which deletes it.</returns>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when clang cannot be started, times out, or exits non-zero without writing JSON.
+    ///     Thrown when the temporary file cannot be created or written, or clang cannot be started,
+    ///     times out, or exits non-zero without writing JSON.
     /// </exception>
-    private static string RunClangForJson(
+    private static AstSpool RunClangForJson(
         string fileName,
         IReadOnlyList<string> arguments,
         int timeoutMilliseconds,
         List<string> errors)
     {
         // Capture stdout (JSON) and stderr (diagnostics) without deadlock
-        var (stdout, stderr, exitCode) = RunProcess(fileName, arguments, timeoutMilliseconds);
-
-        // Surface a clear error when clang fails and produces no JSON — the empty check
-        // guards against the common case where clang prints "command not found" to stderr
-        if (exitCode != 0 && string.IsNullOrWhiteSpace(stdout))
+        var (spool, stderr, exitCode) = RunProcess(fileName, arguments, timeoutMilliseconds);
+        try
         {
-            throw new InvalidOperationException(
-                $"clang exited with code {exitCode} and produced no JSON output.\n{stderr.Trim()}");
-        }
+            // Surface a clear error when clang fails and produces no JSON — the empty check
+            // guards against the common case where clang prints "command not found" to stderr
+            if (exitCode != 0 && !spool.HasContent())
+            {
+                throw new InvalidOperationException(
+                    $"clang exited with code {exitCode} and produced no JSON output.\n{stderr.Trim()}");
+            }
 
-        // Collect error lines from stderr for the caller to log
-        errors.AddRange(CollectStderrErrors(stderr));
-        return stdout;
+            // Collect error lines from stderr for the caller to log
+            errors.AddRange(CollectStderrErrors(stderr));
+            return spool;
+        }
+        catch
+        {
+            spool.Dispose();
+            throw;
+        }
     }
 
-    /// <summary>Parses the single JSON object clang writes for one translation unit.</summary>
+    /// <summary>Parses the single JSON object clang writes for one translation unit, from its bytes.</summary>
     /// <remarks>
-    ///     Uses <see cref="Utf8JsonReader"/> with an explicit <c>MaxDepth</c> because clang's JSON
-    ///     AST can nest hundreds of levels deep inside standard library template instantiations.
-    ///     <see cref="JsonDocument.ParseValue"/> reads exactly one JSON object from the reader
-    ///     position, consuming the entire translation unit in one call.
+    ///     Used for the small output of the comment-only run; the main run's output is streamed
+    ///     (<see cref="ReadAstDocument"/>). Uses <see cref="Utf8JsonReader"/> with an explicit
+    ///     <c>MaxDepth</c> because clang's JSON AST can nest hundreds of levels deep inside standard
+    ///     library template instantiations. <see cref="JsonDocument.ParseValue"/> reads exactly one JSON
+    ///     object from the reader position, so anything after it is ignored, as in the streamed run.
     /// </remarks>
-    /// <param name="json">The JSON text.</param>
+    /// <param name="json">The JSON bytes.</param>
     /// <returns>The parsed document; the caller disposes it.</returns>
-    /// <exception cref="JsonException">Thrown when the text is not valid JSON.</exception>
-    private static JsonDocument ParseClangJson(string json)
+    /// <exception cref="JsonException">Thrown when the bytes are not valid JSON.</exception>
+    private static JsonDocument ParseClangJson(byte[] json)
     {
-        var jsonBytes = Encoding.UTF8.GetBytes(json);
-        var reader = new Utf8JsonReader(jsonBytes, new JsonReaderOptions { MaxDepth = MaxJsonDepth });
+        var reader = new Utf8JsonReader(json, AstReaderOptions);
         reader.Read(); // Advance to the first token (StartObject of TranslationUnitDecl)
         return JsonDocument.ParseValue(ref reader);
     }
@@ -1233,305 +1446,6 @@ internal sealed partial class ClangAstParser
     /// </param>
     private readonly record struct NodeOrigin(string File, int Line, int Offset, bool FromMacro, bool FixedMacroName = false);
 
-    /// <summary>One open JSON array or object of the iterative traversal in <see cref="ReplayLocations"/>.</summary>
-    private struct ReplayFrame
-    {
-        /// <summary>Whether this frame is an array (<see cref="Items"/>) rather than an object (<see cref="Properties"/>).</summary>
-        public bool IsArray;
-
-        /// <summary>The enumerator over the array items.</summary>
-        public JsonElement.ArrayEnumerator Items;
-
-        /// <summary>The enumerator over the object properties.</summary>
-        public JsonElement.ObjectEnumerator Properties;
-
-        /// <summary>The object's <c>id</c> value, when it has been read.</summary>
-        public JsonElement? NodeId;
-
-        /// <summary>The object's <c>kind</c> value, when it has been read.</summary>
-        public JsonElement? NodeKind;
-
-        /// <summary>
-        ///     Whether this frame is nested inside a node that the declaration walk never enters
-        ///     (a statement, expression, type, attribute, comment, or parameter), so no node in it
-        ///     needs a recorded origin. Its locations are still replayed.
-        /// </summary>
-        public bool InSkippedSubtree;
-
-        /// <summary>
-        ///     Whether this frame is, or is nested inside, a node the declaration walk never enters;
-        ///     starts as <see cref="InSkippedSubtree"/> and is set when the <c>kind</c> read is not a
-        ///     walked declaration kind. The values of this frame inherit it.
-        /// </summary>
-        public bool IsSkippedSubtree;
-    }
-
-    /// <summary>
-    ///     Recovers the file, line, and offset of every declaration in an owned file by replaying
-    ///     the location de-duplication of clang's JSON dumper over the whole document.
-    /// </summary>
-    /// <remarks>
-    ///     clang prints a location's <c>file</c> only when it differs from the file of the
-    ///     previously printed location, and its <c>line</c> only when either differs. Every
-    ///     printed location counts: a declaration's own <c>loc</c> (its spelling location and then
-    ///     its expansion location when it comes from a macro), the <c>begin</c> and <c>end</c> of
-    ///     every <c>range</c>, and the locations of every nested node, attribute, and comment. So
-    ///     a declaration's file can only be known by visiting everything printed before it, in
-    ///     document order, which this single pass does. Right after a declaration's <c>loc</c> is
-    ///     consumed the replayed state is the declaration's attribution, because the expansion
-    ///     location (the macro use) is printed last. The pass is iterative, with an explicit stack,
-    ///     because the document can nest up to <see cref="MaxJsonDepth"/> levels; it does not copy
-    ///     the document, and it stores origins only for the declarations the walk can enter in
-    ///     owned files.
-    /// </remarks>
-    /// <param name="root">The root JSON element of the clang AST dump.</param>
-    private void ReplayLocations(JsonElement root)
-    {
-        var frames = new List<ReplayFrame>();
-        PushReplayValue(frames, root, inSkippedSubtree: false);
-        while (frames.Count > 0)
-        {
-            ref var frame = ref CollectionsMarshal.AsSpan(frames)[^1];
-            JsonElement value;
-            if (frame.IsArray)
-            {
-                if (!frame.Items.MoveNext())
-                {
-                    frames.RemoveAt(frames.Count - 1);
-                    continue;
-                }
-
-                value = frame.Items.Current;
-            }
-            else
-            {
-                if (!frame.Properties.MoveNext())
-                {
-                    frames.RemoveAt(frames.Count - 1);
-                    continue;
-                }
-
-                var property = frame.Properties.Current;
-                if (property.NameEquals("id"))
-                {
-                    frame.NodeId = property.Value;
-                    continue;
-                }
-
-                if (property.NameEquals("kind"))
-                {
-                    // The kind is printed before the node's location and children, so it decides
-                    // in time whether they can need an origin; inside a node the walk skips it is not inspected
-                    frame.NodeKind = property.Value;
-                    frame.IsSkippedSubtree = frame.InSkippedSubtree || !IsWalkedDeclarationKind(property.Value);
-                    continue;
-                }
-
-                // A node's own location: consume it, then record the node's attribution
-                if (property.NameEquals("loc") && frame.NodeId is { } nodeId && frame.NodeKind is { } nodeKind)
-                {
-                    ReplayNodeLocation(nodeId, nodeKind, property.Value, frame.IsSkippedSubtree);
-                    continue;
-                }
-
-                value = property.Value;
-            }
-
-            // Everything below a node the walk never enters (a function body, an initializer, a
-            // parameter, or a type) is replayed for its locations but needs no recorded origin.
-            // Pushing may reallocate the frame list, so the frame reference is not used after this
-            PushReplayValue(frames, value, frame.IsSkippedSubtree);
-        }
-    }
-
-    /// <summary>
-    ///     Consumes a JSON value during <see cref="ReplayLocations"/>: a bare location updates the
-    ///     replayed state, and any other array or object is pushed to be traversed.
-    /// </summary>
-    /// <param name="frames">The traversal stack.</param>
-    /// <param name="value">The value to consume.</param>
-    /// <param name="inSkippedSubtree">Whether the value is nested inside a node the declaration walk never enters.</param>
-    private void PushReplayValue(List<ReplayFrame> frames, JsonElement value, bool inSkippedSubtree)
-    {
-        switch (value.ValueKind)
-        {
-            case JsonValueKind.Array:
-                frames.Add(new ReplayFrame
-                {
-                    IsArray = true,
-                    Items = value.EnumerateArray(),
-                    InSkippedSubtree = inSkippedSubtree,
-                    IsSkippedSubtree = inSkippedSubtree,
-                });
-                break;
-
-            case JsonValueKind.Object:
-                if (!TryReplayBareLocation(value, out _))
-                {
-                    frames.Add(new ReplayFrame
-                    {
-                        Properties = value.EnumerateObject(),
-                        InSkippedSubtree = inSkippedSubtree,
-                        IsSkippedSubtree = inSkippedSubtree,
-                    });
-                }
-
-                break;
-        }
-    }
-
-    /// <summary>
-    ///     Applies a bare clang source location (an object whose first property is a numeric
-    ///     <c>offset</c>, with <c>col</c> and <c>tokLen</c>) to the replayed state: its
-    ///     <c>file</c> and <c>line</c>, when printed, become the last printed file and line.
-    /// </summary>
-    /// <remarks>
-    ///     <c>presumedFile</c> and <c>includedFrom</c> do not take part in clang's
-    ///     de-duplication of <c>file</c> and <c>line</c>, so they are ignored.
-    /// </remarks>
-    /// <param name="value">The JSON object to apply.</param>
-    /// <param name="offset">Receives the location's byte offset, or -1 when it is not a bare location.</param>
-    /// <returns><see langword="true"/> when <paramref name="value"/> is a bare location.</returns>
-    private bool TryReplayBareLocation(JsonElement value, out int offset)
-    {
-        offset = -1;
-        var properties = value.EnumerateObject();
-        if (!properties.MoveNext() ||
-            !properties.Current.NameEquals("offset") ||
-            !properties.Current.Value.TryGetInt32(out var locationOffset))
-        {
-            return false;
-        }
-
-        string? file = null;
-        int? line = null;
-        var hasColumn = false;
-        var hasTokenLength = false;
-        while (properties.MoveNext())
-        {
-            var property = properties.Current;
-            if (property.NameEquals("file"))
-            {
-                file = property.Value.GetString();
-            }
-            else if (property.NameEquals("line") && property.Value.TryGetInt32(out var lineValue))
-            {
-                line = lineValue;
-            }
-            else if (property.NameEquals("col"))
-            {
-                hasColumn = true;
-            }
-            else if (property.NameEquals("tokLen"))
-            {
-                hasTokenLength = true;
-            }
-        }
-
-        if (!hasColumn || !hasTokenLength)
-        {
-            return false;
-        }
-
-        // Ownership is recomputed only when the file changes, which is far rarer than locations
-        if (file != null && !string.Equals(file, _replayFile, StringComparison.Ordinal))
-        {
-            _replayFile = file;
-            _replayFileOwned = IsOwned(file);
-        }
-
-        if (line is { } newLine)
-        {
-            _replayLine = newLine;
-        }
-
-        offset = locationOffset;
-        return true;
-    }
-
-    /// <summary>
-    ///     Consumes a node's <c>loc</c> during <see cref="ReplayLocations"/> and, when the node is
-    ///     a declaration the walk can enter in an owned file, records its <see cref="NodeOrigin"/>
-    ///     (and, for a declaration produced by a macro, its macro use site).
-    /// </summary>
-    /// <remarks>
-    ///     The location is always replayed, because every printed location moves clang's
-    ///     de-duplication state; only the recording is skipped for nodes the walk never looks up,
-    ///     so the stored origins follow the documented declarations rather than function bodies.
-    /// </remarks>
-    /// <param name="nodeId">The node's <c>id</c> value.</param>
-    /// <param name="nodeKind">The node's <c>kind</c> value.</param>
-    /// <param name="loc">The node's <c>loc</c> value.</param>
-    /// <param name="isSkipped">
-    ///     Whether the node is not a walked declaration kind or is nested inside a node the walk
-    ///     never enters (a statement, expression, type, attribute, comment, or parameter).
-    /// </param>
-    private void ReplayNodeLocation(JsonElement nodeId, JsonElement nodeKind, JsonElement loc, bool isSkipped)
-    {
-        if (loc.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
-
-        // A macro location prints its spelling location and then its expansion location
-        var fromMacro = false;
-        var fromMacroArgument = false;
-        string? spellingFile = null;
-        var spellingOwned = false;
-        if (!TryReplayBareLocation(loc, out var offset))
-        {
-            var hasLocation = false;
-            foreach (var property in loc.EnumerateObject())
-            {
-                if (property.NameEquals("spellingLoc"))
-                {
-                    // The replayed file right after the spelling location is where the name is written
-                    hasLocation |= TryReplayBareLocation(property.Value, out _);
-                    spellingFile = _replayFile;
-                    spellingOwned = _replayFileOwned;
-                }
-                else if (property.NameEquals("expansionLoc"))
-                {
-                    fromMacro = true;
-                    fromMacroArgument = property.Value.ValueKind == JsonValueKind.Object &&
-                        property.Value.TryGetProperty("isMacroArgExpansion", out var argExpansion) &&
-                        argExpansion.ValueKind == JsonValueKind.True;
-                    hasLocation |= TryReplayBareLocation(property.Value, out offset);
-                }
-            }
-
-            // An empty location ({}) prints nothing and moves nothing
-            if (!hasLocation)
-            {
-                return;
-            }
-        }
-
-        // Only declarations the walk can enter, in owned files, are recorded: comments, parameters,
-        // and declarations inside function bodies or initializers are never looked up
-        if (isSkipped ||
-            !_replayFileOwned ||
-            nodeId.ValueKind != JsonValueKind.String ||
-            nodeKind.ValueKind != JsonValueKind.String)
-        {
-            return;
-        }
-
-        // A name from the body of an undocumented header's macro is fixed by the framework, not chosen
-        // by the macro user; pasted names (spelled in the scratch space) and macro arguments are chosen
-        var fixedMacroName = fromMacro && !fromMacroArgument && !spellingOwned &&
-            !string.Equals(spellingFile, ScratchSpaceFile, StringComparison.Ordinal);
-        _nodeOrigins.TryAdd(nodeId.GetString()!, new NodeOrigin(_replayFile, _replayLine, offset, fromMacro, fixedMacroName));
-        if (fromMacro && offset >= 0)
-        {
-            _useSites.Add((_replayFile, offset));
-            if (fromMacroArgument && IsDocumentedDeclarationKind(nodeKind.GetString()))
-            {
-                _argumentNamedUseSites.Add((_replayFile, offset));
-            }
-        }
-    }
-
     /// <summary>
     ///     Returns whether a clang node kind is a declaration the walk can enter, so that it and the
     ///     declarations nested in it may need a recorded origin.
@@ -1544,16 +1458,17 @@ internal sealed partial class ClangAstParser
     /// </remarks>
     /// <param name="kind">The node's <c>kind</c> value.</param>
     /// <returns><see langword="true"/> for a declaration kind other than <c>ParmVarDecl</c>.</returns>
-    private static bool IsWalkedDeclarationKind(JsonElement kind)
-    {
-        if (kind.ValueKind != JsonValueKind.String || kind.ValueEquals("ParmVarDecl"))
-        {
-            return false;
-        }
+    private static bool IsWalkedDeclarationKind(JsonElement kind) =>
+        kind.ValueKind == JsonValueKind.String && IsWalkedDeclarationKind(kind.GetString());
 
-        var name = kind.GetString();
-        return name != null && name.EndsWith("Decl", StringComparison.Ordinal);
-    }
+    /// <summary>
+    ///     Returns whether a clang node kind is a declaration the walk can enter; see
+    ///     <see cref="IsWalkedDeclarationKind(JsonElement)"/>.
+    /// </summary>
+    /// <param name="kind">The node's <c>kind</c>, or <see langword="null"/> when it is missing or not a string.</param>
+    /// <returns><see langword="true"/> for a declaration kind other than <c>ParmVarDecl</c>.</returns>
+    private static bool IsWalkedDeclarationKind(string? kind) =>
+        kind != null && kind != "ParmVarDecl" && kind.EndsWith("Decl", StringComparison.Ordinal);
 
     /// <summary>
     ///     Returns whether a clang node kind is a declaration kind that can be documented, as opposed
@@ -1849,9 +1764,8 @@ internal sealed partial class ClangAstParser
 
             var args = new List<string>(prefix);
             args.AddRange(["-Xclang", "-ast-dump=json", "-fparse-all-comments", "-fsyntax-only", "-x", "c++", tempFile]);
-            var json = RunClangForJson(fileName, args, timeoutMilliseconds, errors);
-
-            using var doc = ParseClangJson(json);
+            using var spool = RunClangForJson(fileName, args, timeoutMilliseconds, errors);
+            using var doc = ParseClangJson(spool.ReadAllBytes());
             if (!doc.RootElement.TryGetProperty(InnerProperty, out var inner))
             {
                 return docs;
@@ -3143,7 +3057,7 @@ internal sealed partial class ClangAstParser
     /// <remarks>
     ///     The base may be declared in another header than the derived class. clang's JSON names a file only
     ///     where it changes, so the offsets of the base declaration must be read against the file
-    ///     <see cref="ReplayLocations"/> recorded for it; when none is recorded (a header that is not owned),
+    ///     <see cref="ReadAstDocument"/> recorded for it; when none is recorded (a header that is not owned),
     ///     no source text is read and the fallbacks rebuilt from the JSON apply. Only
     ///     <see cref="_currentFile"/> changes; <see cref="_currentOrigin"/>, which gives the member its
     ///     location, stays the derived class's.
@@ -3349,8 +3263,47 @@ internal sealed partial class ClangAstParser
 
         _memberDeclarationsById = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         _memberAccessById = new Dictionary<string, CppAccessibility>(StringComparer.Ordinal);
-        var pending = new Stack<JsonElement>();
-        pending.Push(_root);
+
+        // Index the pruned document, noting the declarations its using-declarations name
+        var targets = new Dictionary<string, bool>(StringComparer.Ordinal);
+        IndexDeclarations([_root], targets);
+
+        // The pruned document holds no members of the classes in headers that are not owned, so a
+        // named base member that is missing, or an inherited base constructor whose access is
+        // unknown, is read back from clang's output with the class that declares it
+        var missing = targets
+            .Where(target => !_memberDeclarationsById.ContainsKey(target.Key) ||
+                             (target.Value && !_memberAccessById.ContainsKey(target.Key)))
+            .Select(target => target.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        if (missing.Count > 0 && _spool != null)
+        {
+            IndexDeclarations(ExtractDeclarations(missing), null);
+        }
+    }
+
+    /// <summary>
+    ///     Adds the declarations reachable through the <c>inner</c> arrays of the given roots to
+    ///     <see cref="_memberDeclarationsById"/> and the access of class constructors and function
+    ///     templates to <see cref="_memberAccessById"/>, keeping entries already present.
+    /// </summary>
+    /// <remarks>
+    ///     The traversal is depth-first with an explicit stack: a node comes before its children, and a
+    ///     later sibling (and later root) before an earlier one, so the copy of a base member that a
+    ///     derived class's using-declaration holds is found before the member itself. A node of the pruned
+    ///     document whose children it left out (<see cref="_stubIds"/>) is not indexed, so it is never
+    ///     taken for the full declaration; the declarations read back from clang's output are complete, so
+    ///     the filter does not apply to them.
+    /// </remarks>
+    /// <param name="roots">The roots to traverse, in document order.</param>
+    /// <param name="targets">
+    ///     Receives the target id of each using-declaration met, mapped to whether it is an inherited
+    ///     constructor (whose access is needed), or <see langword="null"/> for the declarations read back
+    ///     from clang's output.
+    /// </param>
+    private void IndexDeclarations(IReadOnlyList<JsonElement> roots, Dictionary<string, bool>? targets)
+    {
+        var pending = new Stack<JsonElement>(roots);
         while (pending.Count > 0)
         {
             var node = pending.Pop();
@@ -3360,13 +3313,25 @@ internal sealed partial class ClangAstParser
             }
 
             var kind = GetKind(node);
-            if (kind is "CXXMethodDecl" or "CXXConversionDecl" or "CXXConstructorDecl" or "FieldDecl" or "VarDecl" or
-                    "FunctionTemplateDecl" or "TypeAliasDecl" or "TypedefDecl" or CxxRecordDeclKind or "EnumDecl" &&
+            if (IsIndexedDeclarationKind(kind) &&
                 node.TryGetProperty("range", out _) &&
                 node.TryGetProperty("id", out var nodeId) &&
-                nodeId.ValueKind == JsonValueKind.String)
+                nodeId.ValueKind == JsonValueKind.String &&
+                (targets == null || !_stubIds.Contains(nodeId.GetString()!)))
             {
-                _memberDeclarationsById.TryAdd(nodeId.GetString()!, node);
+                _memberDeclarationsById!.TryAdd(nodeId.GetString()!, node);
+            }
+
+            if (targets != null &&
+                kind is "UsingShadowDecl" or "ConstructorUsingShadowDecl" &&
+                node.TryGetProperty("target", out var target) &&
+                target.ValueKind == JsonValueKind.Object &&
+                target.TryGetProperty("id", out var targetId) &&
+                targetId.ValueKind == JsonValueKind.String)
+            {
+                var id = targetId.GetString()!;
+                targets[id] = (targets.TryGetValue(id, out var isConstructor) && isConstructor) ||
+                              kind == "ConstructorUsingShadowDecl";
             }
 
             if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
@@ -5954,7 +5919,7 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Sets <see cref="_currentFile"/> and <see cref="_currentOrigin"/> to the origin
-    ///     <see cref="ReplayLocations"/> recovered for a node.
+    ///     <see cref="ReadAstDocument"/> recovered for a node.
     /// </summary>
     /// <remarks>
     ///     A node with a recorded origin is in an owned file. A declaration the walk can enter with

@@ -8,8 +8,9 @@
 ### Purpose
 
 ClangAstParser is the internal C++ parsing unit used by `CppGenerator`. It builds
-a temporary combined header, invokes `clang -ast-dump=json`, walks the returned
-`TranslationUnitDecl`, and converts owned declarations into `CppAstModel`
+a temporary combined header, invokes `clang -ast-dump=json`, streams the returned
+JSON through a temporary file into a pruned `TranslationUnitDecl` that keeps only what
+the walk reads, walks it, and converts owned declarations into `CppAstModel`
 records.
 
 ### Data Model
@@ -34,7 +35,7 @@ keyed by the path clang reports; `null` records an unreadable file. Lives for on
 when the declaration comes from a macro), and `FromMacro`.
 
 **_nodeOrigins** (private field): `Dictionary<string, NodeOrigin>` keyed by clang node
-`id`, filled once by `ReplayLocations`. Only declarations the walk can enter, in owned
+`id`, filled once by the streaming location replay of `ReadAstDocument`. Only declarations the walk can enter, in owned
 files, are stored: never comments, parameters, or declarations nested in a function
 body, initializer, type, or attribute. Its size follows the documented API, not the
 standard library or the size of inline function bodies.
@@ -53,31 +54,67 @@ by the first-declaration `id`: the namespace builder and list position of the en
 that entity, so a later declaration merges into it (`AddOrMerge`). It is global rather than per
 namespace builder, so a declaration in a reopened namespace block also merges.
 
+**AstSpool** (private inner class): the temporary file `apimark_ast_{guid}.json` in the temporary
+folder that holds clang's stdout byte for byte. It never outlives the process, even one that is
+killed: on Windows it is opened with delete-on-close, so the system deletes it when its handle
+closes; on Linux and macOS its name is removed right after it is opened, so the system frees it
+when the last descriptor closes (should that fail, it is deleted on dispose). It has no write
+buffering, so data the copy has written is visible to positioned reads at once. All reads are
+positioned (`RandomAccess`), so they never move the write position. `Parse` owns it and disposes it
+when the walk ends; the field `_spool` lets `EnsureDeclarationIndex` read it again.
+
+**Pruned document** (a `JsonDocument` local to `Parse`): the copy of clang's JSON that the walk
+reads, written by `ReadAstDocument` (see *Streaming input*). Its strings, numbers, and property names
+keep their original bytes, so every value reads back exactly as in clang's output.
+
+**_stubIds** (private field): `HashSet<string>` of the ids of the namespace-scope nodes whose `inner`
+the pruned document leaves out or reduces, so the declaration index never takes such a node for the
+full declaration.
+
+**_declarationDocuments** (private field): the small documents of base classes read back from the
+temporary file by `ExtractDeclarations`; disposed by `ReleaseDeclarationDocuments` when `Parse` ends.
+
 ### Key Methods
 
 #### Process orchestration
 
 - **Parse** (`IReadOnlyList<string> headers`, `CppGeneratorOptions options`) →
   `CppCompilationResult` — validates the header list, resolves clang, builds the
-  temporary combined header, runs the process, parses the JSON document, replays its
-  locations (`ReplayLocations`), loads use-site doc comments (`LoadUseSiteDocs`),
-  walks the AST, and returns `CppCompilationResult`.
+  temporary combined header, runs the process with stdout in a temporary file
+  (`AstSpool`), reads the pruned document while replaying its locations
+  (`ReadAstDocument`), loads use-site doc comments (`LoadUseSiteDocs`), walks the
+  pruned document, and returns `CppCompilationResult`. The temporary file, the pruned
+  document, and the documents read back by `ExtractDeclarations` are disposed in
+  `finally` blocks on every path.
 
   - *Preconditions*: `headers` must not be null or empty; each entry must be
     non-whitespace. `options` must not be null.
   - *Postconditions*: returned `Namespaces` contains only declarations from the
     supplied header files; `Errors` contains only stderr `error` or `fatal error`
-    lines.
+    lines; no temporary file remains.
 - **FindClangExecutable** — resolves clang from explicit path, environment,
   PATH, `xcrun clang`, or Windows LLVM discovery.
-- **RunProcess** — launches the clang subprocess and concurrently drains
-  stdout (JSON AST) and stderr on background tasks to prevent pipe-buffer
+- **RunProcess** — creates the temporary file first (an `InvalidOperationException` naming
+  it when that fails), launches the clang subprocess, and concurrently copies stdout byte for
+  byte into the file (`CopyToAsync`) and reads stderr into a string, so neither pipe can
   deadlock; bounds the wait by a timeout resolved in precedence order (test
   seam > `CppGeneratorOptions.ClangTimeoutMilliseconds` > `APIMARK_CLANG_TIMEOUT_MS`
   environment variable > built-in 120000ms default) and kills the process tree,
-  throwing `InvalidOperationException` when the process cannot be started, does
-  not exit within the resolved timeout, or exits non-zero with no usable JSON
-  present.
+  throwing `InvalidOperationException` when the process cannot be started or does
+  not exit within the resolved timeout. It waits on the process's exit and on a failure
+  of the copy together, so a copy that fails part-way (for example on a full disk, when
+  nothing reads clang's stdout any more and clang blocks on the full pipe) ends the wait
+  at once: the process tree is killed and an `InvalidOperationException` naming the
+  temporary file (with the write failure as its inner exception) is thrown instead of the
+  timeout message. The timeout message reports the partial stdout read back from the start
+  of the file (UTF-8, at most 2000 characters, decoding only that head, with the file's
+  size in bytes) and the partial stderr. After a normal exit, both pipes get the same
+  bounded grace period as before; a copy that fails then also becomes the
+  `InvalidOperationException` naming the temporary file. A copy still running when the
+  call gives up is observed so its later failure is not unobserved. The file is deleted
+  on every failure; on success the caller owns it. A failed read of the file later
+  (`AstSpool.Read`) is also an `InvalidOperationException` naming it. The timeout covers
+  clang only; the output is parsed after clang exits.
 - **BuildArguments** — assembles the ordered clang argument list: AST-dump and
   input-type flags, `-std=`, `-I` roots, `-isystem` paths, `-D` defines, then the
   `AdditionalCompilerArguments` verbatim and in order (so they can override earlier
@@ -87,12 +124,113 @@ namespace builder, so a declaration in a reopened namespace block also merges.
 - **CollectStderrErrors** — filters stderr to `error` and `fatal error` lines
   only.
 - **RunClangForJson** — runs clang through `RunProcess`, throws
-  `InvalidOperationException` when clang exits non-zero without JSON, appends the
-  `CollectStderrErrors` lines to the caller's error list, and returns stdout. Shared by
-  the main run and the comment-only run, so both fail the same way.
-- **ParseClangJson** — parses the single JSON object clang writes with
-  `Utf8JsonReader` and a `MaxDepth` of 2048, because the AST nests deeply inside
-  standard-library templates.
+  `InvalidOperationException` (with clang's stderr) when clang exits non-zero and the
+  file holds nothing but whitespace, appends the `CollectStderrErrors` lines to the
+  caller's error list, and returns the temporary file. Shared by the main run and the
+  comment-only run, so both fail the same way.
+- **ParseClangJson** — parses the small output of the comment-only run, read whole
+  from its temporary file, with `Utf8JsonReader` and a `MaxDepth` of 2048, because the
+  AST nests deeply inside standard-library templates.
+
+#### Streaming input
+
+clang's JSON for one translation unit can be longer than the longest .NET string
+(1,073,741,791 characters): a test file that includes GoogleTest with C++20 prints about
+1.14 billion characters. So it is never held in memory whole.
+
+- **ReadSpool** — reads the temporary file once from the start through a buffer
+  (1 MiB at first) with a resumable `Utf8JsonReader` (`JsonReaderState`, `MaxDepth`
+  2048) and passes every token of the root value to a visitor. When the buffer holds no
+  further complete token, the unread bytes move to its start, more of the file is read
+  after them, and the reader resumes from its saved state; the buffer doubles when one
+  token alone fills it, so a token is never split. Offsets are 64-bit, because the output
+  can exceed 2 GiB. Reading stops when the root value ends, so anything after it is
+  ignored. Output that ends before the root value does, or is not JSON, raises a
+  `JsonException`.
+- **ReadAstDocument** (pass 1) — runs `ReadSpool` with `AstPruner`, which replays every
+  location (see *Location attribution*) and at the same time writes the pruned document
+  (`PrunedJsonWriter`), then parses that document (`MaxDepth` 2048). The pruned document
+  mirrors what the walk reads:
+  - The root and every `NamespaceDecl` and `LinkageSpecDecl` are *containers*: all their
+    properties are written, and the objects of their `inner` array are *namespace-scope
+    nodes*. A `NamespaceDecl` whose `name` was read and is reserved loses its `inner`,
+    because `WalkNamespace` skips it.
+  - A namespace-scope node loses only its `inner` (and its id joins `_stubIds`) when, as that property is reached, its
+    `id` and `kind` were read, the kind is a declaration the walk enters (`IsWalkedDeclarationKind`), its `loc` is a
+    non-empty object whose attribution is complete (the `loc` replayed and the `id` and `kind` read, in either order, so
+    the replay could record its origin), and the replay recorded
+    no origin for its id. `UpdateCurrentFile` then treats it as not owned, and every parser of such a node checks
+    ownership before it reads anything but the node's own properties. All other properties stay, for the redeclaration
+    chains (`previousDecl`), names, and flags read before the ownership check.
+  - A `ClassTemplateDecl`, `FunctionTemplateDecl`, or `VarTemplateDecl` known not to be
+    owned keeps its `inner`, but its children are treated as namespace-scope nodes in
+    turn, because `WalkClassTemplate`, `ParseFreeFunctionTemplate`, and
+    `ParseVariableTemplate` read their children's locations and template parameters before
+    the ownership check. A template wrapper and its templated declaration share a location.
+  - Every other node, including any node whose properties come in an unexpected order
+    that leaves its attribution incomplete when `inner` is reached (such as `inner` before
+    `loc`, or before `id` or `kind`), is written whole. A node's `loc` that comes before its
+    `id` or `kind` is replayed at once, in document order, and its attribution (file, line,
+    offset, and macro flags) is kept in the node's frame; the origin is recorded once both
+    are read, so such a node is attributed like any other. So correctness never depends on
+    clang's property order; the order clang prints (`id`, `kind`, `loc`, … , `inner` last)
+    only makes the document small.
+  - Strings, numbers, and property names are copied with their original (escaped) bytes,
+    and only structure and commas are added, so the pruned document reads back the same
+    values.
+- **ExtractDeclarations** (pass 2, lazy) — `EnsureDeclarationIndex` first indexes the
+  pruned document (skipping `_stubIds`) and collects the `target.id` of every
+  `UsingShadowDecl` and `ConstructorUsingShadowDecl`. A target that is not indexed, or the
+  target of an inherited constructor whose access is not recorded, is *missing*: its class
+  is in a header that is not owned, so the pruned document does not hold it. Only then,
+  one more `ReadSpool` pass (`AstDeclarationLocator`) finds the nodes reachable through
+  `inner` arrays with a candidate kind, a wanted string `id`, and a `range` (the same
+  nodes the index takes), and the absolute byte range of each one's parent class
+  (`CXXRecordDecl`, `ClassTemplateSpecializationDecl`, or
+  `ClassTemplatePartialSpecializationDecl`), or of the node itself when its parent is not a
+  class. Each range is parsed into a small document that is indexed after the pruned
+  document, later ranges first, so a copy of a base member that a derived class's
+  using-declaration holds still wins over the base member, as before; the class gives the
+  access through `RecordMemberAccess`. These documents hold complete nodes, so `_stubIds`
+  does not filter them.
+
+**Memory and temporary storage (design property).** Memory follows the documented
+declarations rather than the size of clang's output: it is bounded by the read buffer, the
+frame stack (at most 2048 open containers), the pruned document (owned declarations in full
+plus the properties of namespace-scope declarations), `_nodeOrigins`, and any base classes
+read back. The cost is temporary disk space of about the size of clang's output in the
+temporary folder, freed when `Parse` ends. This property is measured by hand, not by a
+requirement-linked test. Measured when streaming was introduced, generating single-file output
+for a header that includes GoogleTest (the example of the issue that motivated the change), on
+Windows with the MSVC standard library and `net10.0`:
+
+- C++17 (an 807 MB dump): 5.8 GB peak working set and 11 s before; about 230 MB and 10 s to
+  17 s after (most of the time is clang's).
+- C++20 (a 1.14 GB dump): failed with an out-of-memory error at 2.9 GB before; about 235 MB
+  and 8 s to 26 s after.
+- The `ApiMark.Cpp.Tests` suite: 4.2 GB peak working set and 714 s before; 329 MB and 511 s
+  after. On Linux with the GNU standard library, its peak resident set fell from 1.9 GB to 269 MB.
+
+The generated output was byte-identical before and after for all fixture roots and the
+GoogleTest example.
+
+**Design rationale.** Copying stdout to a file, rather than reading the pipe directly in one
+pass, is required because some lookups go back in the document: the declarations of a base
+class in a header that is not owned come before the derived class that needs them, older clang
+versions do not copy them into the using-declaration, and the access of a base constructor is
+needed with every version; clang node ids are pointers, so rerunning clang cannot recover them.
+Rejected alternatives:
+
+- One `JsonDocument` per top-level node: memory is bounded only by the largest top-level node
+  (a `namespace std` block can be hundreds of MB), it builds documents for content that is not
+  owned, and it still needs the lookup.
+- Keeping only owned top-level nodes: an owned header can be included inside a namespace or
+  `extern "C"` block of a header that is not owned, and the redeclaration chains, walk state,
+  and base lookups read nodes that are not owned.
+- `-ast-dump-filter`: it selects by qualified-name substring, prints separate fragments rather
+  than one translation unit, and breaks the location de-duplication the replay depends on.
+- Parsing while copying: possible later, but not needed for correctness, and it would mix
+  the parse into the process timeout.
 
 #### Location attribution
 
@@ -105,37 +243,38 @@ walker that tracks only the `loc.file` of the nodes it visits therefore drifts: 
 a macro use, the last printed file is the macro's header, so the macro's declarations
 and the ordinary declarations that follow are treated as not owned.
 
-- **ReplayLocations** — one linear, iterative depth-first pass over the whole
-  document (an explicit stack of array and object enumerators, because nesting can
-  reach the `MaxDepth`; the document is not copied) that reproduces clang's
-  last-printed file and line. A *bare location* is an object whose first property is
-  a numeric `offset`, with `col` and `tokLen`; its `file` and `line`, when present,
-  update the state, and `includedFrom` and `presumedFile` are ignored. Empty `{}`
-  locations change nothing. Right after a node's (`id` + `kind`) non-empty `loc` is
-  consumed, the state is the node's attribution: the expansion location when there is
-  one, because it is printed last, so a macro-produced declaration belongs to the file
-  where the outermost macro is used. `ReplayNodeLocation` stores a `NodeOrigin` only
-  when that file is owned (ownership is recomputed with `IsOwned` only when the
-  replayed file changes) and the node is a declaration the walk can enter; for a
-  macro-produced declaration it also records the use site in `_useSites`. Each frame
-  carries whether it is inside a node the walk never enters: a node whose `kind` does
-  not end with `Decl` (a statement, expression, type, attribute, comment, or template
-  argument) or is `ParmVarDecl` (`IsWalkedDeclarationKind`) marks itself and its whole
-  subtree, so declarations in function bodies and initializers are replayed for their
-  locations but not stored. It also records where a macro-produced name
-  comes from: the replayed file right after the `spellingLoc` is where the name is written,
-  and `expansionLoc.isMacroArgExpansion` marks a name taken from a macro argument. A name
-  that is neither an argument nor pasted (spelled in `<scratch space>`) and is written in a
-  file that is not owned sets `NodeOrigin.FixedMacroName`; a documented declaration kind
-  named by an argument adds its use site to `_argumentNamedUseSites`.
-- **IsMacroFrameworkHelper** — true when the declaration being walked has a fixed macro
-  name and its use site is in `_argumentNamedUseSites`: the framework wrote the name and the
-  same macro use declares something the user named. This hides the
-  `YOU_CAN_ONLY_DESIGNATE_ONE_..._METHOD` guards that CppUnitTest.h's
-  `TEST_METHOD_INITIALIZE(setup)` (and the other initialize and cleanup macros) declare next
-  to `setup`, without a list of names, while argument and pasted names and macros that name
-  nothing by an argument (`Q_OBJECT`-style, a GoogleTest `TEST`) keep their declarations.
-  `ParseMethod`, `ParseField`, `ParseFreeFunction`, `BuildClass`, `BuildEnum`,
+- **Location replay** (`AstPruner.ReplayValue`, `TryReplayBareLocation`, `ReplayNodeLocation`, `RecordNodeOrigin`) —
+  runs over every token
+  of the whole document in pass 1, including the parts the pruned document leaves out, and reproduces clang's
+  last-printed file and line. Each open array or object is a frame of an explicit stack, because nesting can reach the
+  `MaxDepth`. A node's `id` and `kind` are remembered on its frame; any other value is *traversed*: a bare location
+  updates the state, and any other array or object opens a frame. A *bare location* is an object whose first property is
+  a numeric `offset` that fits an `int`, with `col` and `tokLen`; its `file` and `line`, when present, update the state,
+  and `includedFrom` and `presumedFile` are ignored. Whether an object is a bare location is decided by inspecting it
+  ahead on a copy of the reader (`ReadLocationObject`), which never changes state; an object that crosses the end of the
+  read buffer is inspected again from the temporary file (`ProbeLocation`). Empty `{}` locations change nothing. Right
+  after a node's (`id` + `kind`) non-empty `loc` is consumed, the state is the node's attribution: the expansion
+  location when there is one, because it is printed last, so a macro-produced declaration belongs to the file where the
+  outermost macro is used. `ReplayNodeLocation` returns that attribution (`NodeLocationReplay`) and `RecordNodeOrigin`
+  stores a `NodeOrigin` only when that file is owned (ownership is
+  recomputed with `IsOwned` only when the replayed file changes) and the node is a declaration the walk can enter; for a
+  macro-produced declaration it also records the use site in `_useSites`. A node's `loc` that comes before its `id` or
+  `kind` is replayed when it is read, keeping the document order, and its attribution waits on the frame until both are
+  read. Each frame carries whether it is inside a node
+  the walk never enters: a node whose `kind` does not end with `Decl` (a statement, expression, type, attribute,
+  comment, or template argument) or is `ParmVarDecl` (`IsWalkedDeclarationKind`) marks itself and its whole subtree, so
+  declarations in function bodies and initializers are replayed for their locations but not stored (and their ids and
+  kinds are not kept as strings). It also records where a macro-produced name comes from: the replayed file right after
+  the `spellingLoc` is where the name is written, and `expansionLoc.isMacroArgExpansion` marks a name taken from a macro
+  argument. A name that is neither an argument nor pasted (spelled in `<scratch space>`) and is written in a file that
+  is not owned sets `NodeOrigin.FixedMacroName`; a documented declaration kind named by an argument adds its use site to
+  `_argumentNamedUseSites`.
+- **IsMacroFrameworkHelper** — true when the declaration being walked has a fixed macro name
+  and its use site is in `_argumentNamedUseSites`: the framework wrote the name and the same macro use declares
+  something the user named. This hides the `YOU_CAN_ONLY_DESIGNATE_ONE_..._METHOD` guards that CppUnitTest.h's
+  `TEST_METHOD_INITIALIZE(setup)` (and the other initialize and cleanup macros) declare next to `setup`, without a list
+  of names, while argument and pasted names and macros that name nothing by an argument (`Q_OBJECT`-style, a GoogleTest
+  `TEST`) keep their declarations. `ParseMethod`, `ParseField`, `ParseFreeFunction`, `BuildClass`, `BuildEnum`,
   `BuildTypeAlias`, and `ParseVariable` skip such declarations.
 - **UpdateCurrentFile** — sets `_currentFile` and `_currentOrigin` from
   `_nodeOrigins` for the node being walked. A declaration the walk can enter with a
@@ -261,10 +400,12 @@ to a member function a macro declares together with a hidden helper (for example
   `ClassBodyState.PendingUsingDoc` and `PendingUsingName`; each following implicit `UsingShadowDecl` names a base
   member. Recent clang versions hold a copy of it in the shadow's `inner`; older ones (clang 18, Apple
   clang) give only its `target {id, kind, name}`, so `ResolveShadowTarget` takes the copy when its `kind` matches
-  and else resolves the id through `FindDeclarationById`. That uses an index of the dump's method, conversion,
+  and else resolves the id through `FindDeclarationById`. That uses an index of the method, conversion,
   constructor, field, variable, function template, alias, typedef, record, and enum declarations (those with a source
-  range, so not clang's reference stubs), built by `EnsureDeclarationIndex` in one iterative pass over the `inner`
-  arrays on first use. A `CXXMethodDecl`/`CXXConversionDecl` target goes through
+  range, so not clang's reference stubs), built by `EnsureDeclarationIndex` on first use in one iterative pass over the
+  `inner` arrays of the pruned document, plus the base classes that `ExtractDeclarations` reads back from the temporary
+  file when a target is in a header that is not owned (see *Streaming input*). A `CXXMethodDecl`/`CXXConversionDecl`
+  target goes through
   `ParseMethod` and a `FieldDecl`/`VarDecl` target through `ParseField`, with the current access (that
   of the using-declaration), and the member takes the using-declaration's comment, else its own. The
   origin is not refreshed from the target, so the member stays attributed to the derived class. The base may be written
@@ -554,11 +695,18 @@ to a member function a macro declares together with a hidden helper (for example
 - `ArgumentException` — thrown when `headers` is empty or contains null/whitespace
   entries.
 - `InvalidOperationException` — thrown when clang cannot be found, when clang exits
-  non-zero and produces no usable JSON, or when stdout is not valid JSON. The
-  comment-only run of `ParseUseSiteComments` fails the same way, through
-  `RunClangForJson`; its stderr error lines are appended to `Errors`.
+  non-zero and produces no usable JSON (the message carries clang's stderr), or when
+  stdout is not valid JSON, including output that ends before its root object does
+  (a `JsonException` from either streaming pass becomes `Failed to parse clang JSON
+  AST output: ...`). Also thrown, naming the temporary file, when the file for
+  clang's output cannot be created or written (for example because the temporary
+  folder is full). The comment-only run of `ParseUseSiteComments` fails the same way,
+  through `RunClangForJson`; its stderr error lines are appended to `Errors`.
 - Temporary combined-header and comment-header cleanup occurs in `finally` blocks
-  regardless of success or failure.
+  regardless of success or failure. The temporary file of clang's output is deleted on
+  close and is disposed on every path: by `RunProcess` or `RunClangForJson` when they
+  fail, and by `Parse` (with the pruned document and the documents read back by
+  `ExtractDeclarations`) when the walk ends or fails.
 - An unreadable header loses only the use-site doc comments (or concept text) read
   from it; parsing continues.
 
@@ -568,21 +716,24 @@ to a member function a macro declares together with a hidden helper (for example
 
 - *Type*: out-of-process OTS CLI tool.
 - *Role*: consumer.
-- *Contract*: launches clang as a subprocess via `RunProcess`, captures stdout
-  (JSON AST) and stderr, and maps a non-zero exit code with no usable JSON to
-  `InvalidOperationException`. Relies on clang printing a declaration's spelling and
+- *Contract*: launches clang as a subprocess via `RunProcess`, copies stdout (JSON
+  AST) into a temporary file and reads it back as a stream, captures stderr, and maps
+  a non-zero exit code with no usable JSON to `InvalidOperationException`. Relies on
+  clang printing a declaration's spelling and
   expansion locations for macro expansions and printing a location's `file` and
   `line` only when they differ from the previously printed location's. When owned
   macro-produced declarations have a doc comment above the macro use, clang runs a
   second time, on a temporary header of those comments only.
-- *Constraints*: must be discoverable at runtime.
+- *Constraints*: must be discoverable at runtime. The temporary folder needs free
+  space of about the size of clang's output while `Parse` runs.
 
 ### Dependencies
 
 - **CppGeneratorOptions** — supplies include roots, defines, standard, clang path,
   clang subprocess timeout, and additional compiler arguments.
 - **CppAstModel** — destination record model for parsed output.
-- **System.Text.Json** — used for JSON parsing and traversal.
+- **System.Text.Json** — Utf8JsonReader streams clang's output; JsonDocument holds the pruned document and is
+  traversed by the walk.
 - **PathHelpers** — `NormalizeCase` and `NormalizeCaseDirectory` resolve source files and
   public include roots to their actual on-disk casing for the ownership check.
 

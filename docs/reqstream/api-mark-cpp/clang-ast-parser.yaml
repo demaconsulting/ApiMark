@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseLargeAstOutput]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -43,6 +43,12 @@ sections:
               - ClangAstParser_Parse_FixtureHeaders_FixturesNamespaceContainsSampleClass
               - ClangAstParser_Parse_FixtureHeaders_SampleClassHasMembers
               - ClangAstParser_Parse_FixtureHeaders_ErrorsCollectionIsEmpty
+              - ClangAstParser_Parse_LargeUnownedInclude_ReturnsOnlyOwnedDeclarations
+              - ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException
+              - ClangAstParser_Parse_ClangFailsWithoutOutput_ThrowsInvalidOperationException
+              - ClangAstParser_Parse_TemporaryFileWriteFails_ThrowsInvalidOperationException
+              - ClangAstParser_ReadAstDocument_LocationBeforeIdAndKind_KeepsMembers
+              - ClangAstParser_Parse_LocationBeforeIdAndKind_ReturnsOwnedClassWithMembers
           - id: ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller
             title: >-
               ClangAstParser.Parse shall resolve an angle-bracket #include directive via a
@@ -476,3 +482,14 @@ sections:
               - ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten
               - ClangAstParser_Parse_PackExpansionUsingDeclaration_KeepsEllipsis
               - ClangAstParser_Parse_ConversionUsingDeclaration_NamedAfterOperator
+          - id: ApiMarkCpp-ClangAstParser-ParseLargeAstOutput
+            title: >-
+              ClangAstParser shall return the declarations of the supplied headers when clang's JSON AST
+              output is longer than 1,073,741,791 characters.
+            justification: |
+              Real headers produce such output: a test file that includes GoogleTest and is parsed as
+              C++20 makes clang print about 1.14 billion characters, more than the longest string .NET
+              can hold (1,073,741,791 characters). Documenting such test files must not fail, whatever
+              the size of the translation unit clang prints.
+            tests:
+              - ClangAstParser_Parse_AstOutputLongerThanMaximumStringLength_ReturnsOwnedDeclarations

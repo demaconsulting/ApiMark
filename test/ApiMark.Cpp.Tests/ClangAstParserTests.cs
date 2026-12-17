@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using ApiMark.Cpp;
 using ApiMark.Cpp.CppAst;
@@ -1186,10 +1187,10 @@ public partial class ClangAstParserTests
 
                 // Assert: the partial output genuinely produced by the hung process before it
                 // was killed was captured and reported, not merely that the labels are present.
-                // The exact character count is platform-dependent (CRLF vs LF line endings), so
-                // match the marker's presence within its labeled section rather than an exact count.
+                // The exact size is platform-dependent (CRLF vs LF line endings), so match the
+                // marker's presence within its labeled section rather than an exact size.
                 Assert.Matches(
-                    new Regex(@"Partial stdout \(\d+ chars\): " + Regex.Escape(HangStdoutMarker)),
+                    new Regex(@"Partial stdout \(\d+ bytes\): " + Regex.Escape(HangStdoutMarker)),
                     ex.Message);
                 Assert.Matches(
                     new Regex(@"Partial stderr \(\d+ chars\): " + Regex.Escape(HangStderrMarker)),
@@ -2900,5 +2901,557 @@ public partial class ClangAstParserTests
         var usingDeclaration = Assert.Single(derived.UsingDeclarations);
         Assert.Equal("using ConvertingBase<T>::operator UsingTypeBase::size_type;", usingDeclaration.Declaration);
         Assert.Equal("operator UsingTypeBase::size_type", usingDeclaration.Name);
+    }
+
+    /// <summary>
+    ///     The longest string .NET can hold (<c>0x3FFFFFDF</c> characters); clang output longer than this
+    ///     could not be read into one string before the output was streamed.
+    /// </summary>
+    private const long MaxStringLength = 0x3FFFFFDF;
+
+    /// <summary>
+    ///     Writes a stand-in for clang that ignores its arguments and runs the given script body: a
+    ///     <c>.cmd</c> file on Windows, else an executable <c>sh</c> script.
+    /// </summary>
+    /// <param name="directory">The folder to create the script in.</param>
+    /// <param name="windowsBody">The <c>cmd</c> lines, without <c>@echo off</c>.</param>
+    /// <param name="shellBody">The <c>sh</c> lines, without the <c>#!/bin/sh</c> line.</param>
+    /// <returns>The absolute path of the script.</returns>
+    private static string CreateFakeClangScript(string directory, string windowsBody, string shellBody)
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            // Process.Start runs a .cmd file through cmd.exe itself (see CreateHangingScript)
+            var scriptPath = Path.Join(directory, "fake-clang.cmd");
+            File.WriteAllText(scriptPath, "@echo off\r\n" + windowsBody.ReplaceLineEndings("\r\n"));
+            return scriptPath;
+        }
+
+        var shPath = Path.Join(directory, "fake-clang.sh");
+        File.WriteAllText(shPath, "#!/bin/sh\n" + shellBody.ReplaceLineEndings("\n"));
+        File.SetUnixFileMode(
+            shPath,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+            UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+            UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        return shPath;
+    }
+
+    /// <summary>
+    ///     Writes a stand-in for clang that prints the given files to stdout in order, the middle one
+    ///     <paramref name="repeatCount"/> times, and exits with code 0.
+    /// </summary>
+    /// <param name="directory">The folder to create the script in.</param>
+    /// <param name="headPath">The file printed first.</param>
+    /// <param name="repeatedPath">The file printed <paramref name="repeatCount"/> times.</param>
+    /// <param name="repeatCount">The number of times to print <paramref name="repeatedPath"/>.</param>
+    /// <param name="tailPath">The file printed last.</param>
+    /// <returns>The absolute path of the script.</returns>
+    private static string CreateRepeatingClangScript(
+        string directory,
+        string headPath,
+        string repeatedPath,
+        int repeatCount,
+        string tailPath)
+    {
+        // cmd's own type command writes only a few tens of MB per second, so on Windows the files are
+        // written with one Windows PowerShell call (part of Windows) through the raw stdout stream
+        var count = repeatCount.ToString(CultureInfo.InvariantCulture);
+        return CreateFakeClangScript(
+            directory,
+            $$"""
+            powershell -NoProfile -NonInteractive -Command "$o = [Console]::OpenStandardOutput(); $h = [IO.File]::ReadAllBytes('{{headPath}}'); $r = [IO.File]::ReadAllBytes('{{repeatedPath}}'); $t = [IO.File]::ReadAllBytes('{{tailPath}}'); $o.Write($h, 0, $h.Length); foreach ($i in 1..{{count}}) { $o.Write($r, 0, $r.Length) }; $o.Write($t, 0, $t.Length); $o.Flush()"
+            exit /b 0
+
+            """,
+            $"""
+            cat "{headPath}"
+            i=0
+            while [ "$i" -lt {count} ]; do cat "{repeatedPath}"; i=$((i+1)); done
+            cat "{tailPath}"
+            exit 0
+
+            """);
+    }
+
+    /// <summary>
+    ///     Validates that clang JSON output longer than the longest .NET string is parsed, and the
+    ///     declarations of the supplied header are returned, because the output is streamed rather than
+    ///     read into one string.
+    /// </summary>
+    /// <remarks>
+    ///     A stand-in for clang prints over 1.07 billion characters: a translation unit whose first
+    ///     declaration, a class in a header that is not supplied, holds millions of fields, followed by
+    ///     a class in the supplied header. The test needs about as much free space in the temporary
+    ///     folder while it runs, and deletes every file it creates.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_AstOutputLongerThanMaximumStringLength_ReturnsOwnedDeclarations()
+    {
+        // Arrange: a supplied header under the include root, and a header outside it
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkLargeAstTest_" + Guid.NewGuid().ToString("N"));
+        var includeDir = Path.Join(tempDir, "include");
+        var depsDir = Path.Join(tempDir, "deps");
+        Directory.CreateDirectory(includeDir);
+        Directory.CreateDirectory(depsDir);
+        try
+        {
+            var header = Path.Join(includeDir, "widget.h");
+            var otherHeader = Path.Join(depsDir, "other.h");
+            File.WriteAllText(header, "/// A widget.\nclass Widget {};\n");
+            File.WriteAllText(otherHeader, "struct Other {\n  int field;\n};\n");
+            var headerJson = header.Replace('\\', '/');
+            var otherJson = otherHeader.Replace('\\', '/');
+
+            // Arrange: the JSON pieces — the translation unit and the class of the other header, a
+            // chunk of about 10 MiB of its fields, and the end of that class plus the supplied header's class
+            var headPath = Path.Join(tempDir, "head.json");
+            File.WriteAllText(
+                headPath,
+                "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+                "{\"id\":\"0x2\",\"kind\":\"CXXRecordDecl\"," +
+                $"\"loc\":{{\"offset\":7,\"file\":\"{otherJson}\",\"line\":1,\"col\":8,\"tokLen\":5}}," +
+                "\"range\":{\"begin\":{\"offset\":0,\"col\":1,\"tokLen\":6},\"end\":{\"offset\":29,\"line\":3,\"col\":1,\"tokLen\":1}}," +
+                "\"name\":\"Other\",\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[");
+            const string field =
+                "{\"id\":\"0x3\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":20,\"line\":2,\"col\":7,\"tokLen\":5}," +
+                "\"range\":{\"begin\":{\"offset\":16,\"col\":3,\"tokLen\":3},\"end\":{\"offset\":20,\"col\":7,\"tokLen\":5}}," +
+                "\"name\":\"field\",\"type\":{\"qualType\":\"int\"}},";
+            var chunkPath = Path.Join(tempDir, "chunk.json");
+            var fieldsPerChunk = (10 * 1024 * 1024 / field.Length) + 1;
+            using (var chunk = new StreamWriter(chunkPath))
+            {
+                for (var i = 0; i < fieldsPerChunk; i++)
+                {
+                    chunk.Write(field);
+                }
+            }
+
+            var tailPath = Path.Join(tempDir, "tail.json");
+            File.WriteAllText(
+                tailPath,
+                "{\"id\":\"0x4\",\"kind\":\"FieldDecl\",\"loc\":{},\"name\":\"last\",\"type\":{\"qualType\":\"int\"}}]}," +
+                "{\"id\":\"0x5\",\"kind\":\"CXXRecordDecl\"," +
+                $"\"loc\":{{\"offset\":20,\"file\":\"{headerJson}\",\"line\":2,\"col\":7,\"tokLen\":6}}," +
+                "\"range\":{\"begin\":{\"offset\":14,\"col\":1,\"tokLen\":5},\"end\":{\"offset\":28,\"col\":15,\"tokLen\":1}}," +
+                "\"name\":\"Widget\",\"tagUsed\":\"class\",\"completeDefinition\":true}]}\n");
+
+            // Arrange: enough chunks that the whole output, the files the script prints, is longer than
+            // the longest string
+            var chunkLength = new FileInfo(chunkPath).Length;
+            var fixedLength = new FileInfo(headPath).Length + new FileInfo(tailPath).Length;
+            var repeatCount = (int)(((MaxStringLength - fixedLength) / chunkLength) + 1);
+            var script = CreateRepeatingClangScript(tempDir, headPath, chunkPath, repeatCount, tailPath);
+            Assert.True(
+                fixedLength + (repeatCount * chunkLength) > MaxStringLength,
+                "The stand-in for clang must print more than the longest string.");
+            var options = new CppGeneratorOptions
+            {
+                LibraryName = "Large",
+                PublicIncludeRoots = [includeDir],
+                ClangPath = script,
+            };
+
+            // Act
+            var result = ClangAstParser.Parse([header], options);
+
+            // Assert: only the supplied header's class is returned, with its location, and no errors
+            Assert.Empty(result.Errors);
+            var widget = Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes));
+            Assert.Equal("Widget", widget.Name);
+            Assert.Equal(2, widget.Location?.Line);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a large header that is not supplied, holding thousands of declarations, contributes
+    ///     nothing, while the supplied headers' declarations are returned: also those included inside its
+    ///     namespace and <c>extern "C"</c> blocks, and the constructors and members a supplied class takes from
+    ///     a base class declared in it, with the base constructors' access.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_LargeUnownedInclude_ReturnsOnlyOwnedDeclarations()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: a large dependency header outside the include root, generated here
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkLargeIncludeTest_" + Guid.NewGuid().ToString("N"));
+        var includeDir = Path.Join(tempDir, "include");
+        var depsDir = Path.Join(tempDir, "deps");
+        Directory.CreateDirectory(Path.Join(includeDir, "lib"));
+        Directory.CreateDirectory(depsDir);
+        try
+        {
+            var big = new System.Text.StringBuilder("#pragma once\nnamespace big {\n");
+            big.Append("/// A base class.\nclass Base {\npublic:\n  /// From a value.\n  explicit Base(int value) : value_(value) {}\n");
+            big.Append("  /// A helper.\n  int helper() const { return value_; }\nprotected:\n  /// From text.\n  explicit Base(const char* text) : value_(text[0]) {}\n");
+            big.Append("private:\n  int value_;\n};\n");
+            for (var i = 0; i < 3000; i++)
+            {
+                big.Append(CultureInfo.InvariantCulture, $"/// Item {i}.\nstruct Item{i} {{ int value; int twice() const {{ return value * 2 + {i}; }} }};\n");
+                big.Append(CultureInfo.InvariantCulture, $"template <typename T> T scale{i}(T v) {{ return v * {i}; }}\n");
+            }
+
+            big.Append("}\nnamespace wrap {\n#include \"../include/lib/inside.h\"\n}\n");
+            big.Append("extern \"C\" {\n#include \"../include/lib/inside_c.h\"\n}\n");
+            File.WriteAllText(Path.Join(depsDir, "big.h"), big.ToString());
+
+            // Arrange: the supplied headers — one derived from the dependency's base, and two that the
+            // dependency includes inside its namespace and extern "C" blocks
+            var derivedHeader = Path.Join(includeDir, "lib", "derived.h");
+            var insideHeader = Path.Join(includeDir, "lib", "inside.h");
+            var insideCHeader = Path.Join(includeDir, "lib", "inside_c.h");
+            File.WriteAllText(
+                derivedHeader,
+                "#pragma once\n#include \"../../deps/big.h\"\nnamespace lib {\n/// A derived class.\nclass Derived : public big::Base {\npublic:\n" +
+                "  /// Takes the base constructors.\n  using big::Base::Base;\n  /// Takes the base helper.\n  using big::Base::helper;\n};\n}\n");
+            File.WriteAllText(insideHeader, "#pragma once\n/// A class inside a dependency namespace.\nclass Inside { public: int value; };\n");
+            File.WriteAllText(insideCHeader, "#pragma once\n/// A function inside an extern block.\nint inside_function(int value);\n");
+            var options = new CppGeneratorOptions { LibraryName = "Large", PublicIncludeRoots = [includeDir] };
+
+            // Act
+            var result = ClangAstParser.Parse([derivedHeader, insideHeader, insideCHeader], options);
+
+            // Assert: no errors, and only the supplied headers' namespaces
+            Assert.Empty(result.Errors);
+            Assert.Equal(
+                new[] { "", "lib", "wrap" },
+                result.Namespaces
+                    .Where(ns => ns.Classes.Count + ns.FreeFunctions.Count > 0)
+                    .Select(ns => ns.QualifiedName)
+                    .Order(StringComparer.Ordinal));
+
+            // Assert: the declarations included inside the dependency's blocks
+            var inside = Assert.Single(result.Namespaces.Single(ns => ns.QualifiedName == "wrap").Classes);
+            Assert.Equal("Inside", inside.Name);
+            var function = Assert.Single(result.Namespaces.Single(ns => ns.QualifiedName.Length == 0).FreeFunctions);
+            Assert.Equal("inside_function", function.Name);
+
+            // Assert: the derived class takes the base helper and constructors, with the base access
+            var derived = Assert.Single(result.Namespaces.Single(ns => ns.QualifiedName == "lib").Classes);
+            Assert.Equal("Derived", derived.Name);
+            Assert.Contains(derived.Members, m => m.Name == "helper" && !m.IsConstructor);
+            var constructors = derived.Members.Where(m => m.IsConstructor).ToList();
+            Assert.Equal(2, constructors.Count);
+            Assert.All(constructors, c => Assert.Equal("Derived", c.Name));
+            Assert.Equal(CppAccessibility.Public, Assert.Single(constructors, c => c.Parameters is [{ TypeName: "int" }]).Accessibility);
+            Assert.Equal(CppAccessibility.Protected, Assert.Single(constructors, c => c.Parameters is [{ TypeName: "const char *" }]).Accessibility);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that clang JSON output that ends before its root object does is reported as an
+    ///     <see cref="InvalidOperationException"/>.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException()
+    {
+        // Arrange: a stand-in for clang that prints the start of a translation unit only
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkTruncatedAstTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var jsonPath = Path.Join(tempDir, "truncated.json");
+            File.WriteAllText(jsonPath, "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"inner\":[{\"id\":\"0x2\",\"kind\":\"CXXRecordDecl\"");
+            var options = new CppGeneratorOptions
+            {
+                LibraryName = "Truncated",
+                PublicIncludeRoots = [],
+                ClangPath = CreateFakeClangScript(tempDir, $"type \"{jsonPath}\"\nexit /b 0\n", $"cat \"{jsonPath}\"\nexit 0\n"),
+            };
+
+            // Act
+            var ex = Assert.Throws<InvalidOperationException>(() => ClangAstParser.Parse(["dummy.h"], options));
+
+            // Assert
+            Assert.Contains("Failed to parse clang JSON AST output", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that clang exiting with an error without printing JSON is reported as an
+    ///     <see cref="InvalidOperationException"/> that carries clang's error output.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ClangFailsWithoutOutput_ThrowsInvalidOperationException()
+    {
+        // Arrange: a stand-in for clang that prints an error and fails
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkFailingClangTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var options = new CppGeneratorOptions
+            {
+                LibraryName = "Failing",
+                PublicIncludeRoots = [],
+                ClangPath = CreateFakeClangScript(
+                    tempDir,
+                    "echo fake clang failure 1>&2\nexit /b 3\n",
+                    "echo fake clang failure >&2\nexit 3\n"),
+            };
+
+            // Act
+            var ex = Assert.Throws<InvalidOperationException>(() => ClangAstParser.Parse(["dummy.h"], options));
+
+            // Assert: the exit code and clang's error output are reported
+            Assert.Contains("clang exited with code 3 and produced no JSON output", ex.Message, StringComparison.Ordinal);
+            Assert.Contains("fake clang failure", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>The message of the write failure that <see cref="FullDiskStream"/> reports.</summary>
+    private const string DiskFullMessage = "There is not enough space on the disk.";
+
+    /// <summary>
+    ///     A stream that fails every write as a full disk does, standing in for the temporary file that
+    ///     clang's output is copied into.
+    /// </summary>
+    private sealed class FullDiskStream : Stream
+    {
+        /// <inheritdoc/>
+        public override bool CanRead => false;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => false;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => true;
+
+        /// <inheritdoc/>
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is ever written, so there is nothing to flush
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new IOException(DiskFullMessage);
+
+        /// <inheritdoc/>
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException(new IOException(DiskFullMessage));
+    }
+
+    /// <summary>
+    ///     Validates that a failed write of clang's output to the temporary file, as on a full disk, is
+    ///     reported as an <see cref="InvalidOperationException"/> that names the temporary file and carries
+    ///     the write failure, rather than as a timeout of clang blocked on its full stdout pipe.
+    /// </summary>
+    /// <remarks>
+    ///     A stand-in for clang prints 64 MiB, far more than a pipe holds, so it blocks once nothing reads
+    ///     its output; the parser must stop it at once. The test replaces the temporary file's stream with
+    ///     one that fails every write, through the thread-local test seam.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_TemporaryFileWriteFails_ThrowsInvalidOperationException()
+    {
+        // Arrange: a stand-in for clang that prints much more than a pipe buffer holds
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkFullDiskTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var headPath = Path.Join(tempDir, "head.json");
+            var chunkPath = Path.Join(tempDir, "chunk.json");
+            File.WriteAllText(headPath, "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[");
+            File.WriteAllText(chunkPath, new string(' ', 1024 * 1024));
+            var options = new CppGeneratorOptions
+            {
+                LibraryName = "FullDisk",
+                PublicIncludeRoots = [],
+                ClangPath = CreateFakeClangScript(
+                    tempDir,
+                    $"type \"{headPath}\"\nfor /l %%i in (1,1,64) do type \"{chunkPath}\"\nexit /b 0\n",
+                    $"cat \"{headPath}\"\ni=0\nwhile [ \"$i\" -lt 64 ]; do cat \"{chunkPath}\"; i=$((i+1)); done\nexit 0\n"),
+            };
+
+            // Arrange: every write to the temporary file fails as on a full disk
+            ClangAstParser.SpoolStreamOverrideForTests = _ => new FullDiskStream();
+            try
+            {
+                // Act
+                var ex = Assert.Throws<InvalidOperationException>(() => ClangAstParser.Parse(["dummy.h"], options));
+
+                // Assert: the temporary file and the write failure are reported
+                Assert.Contains("Failed to write clang's JSON output to the temporary file", ex.Message, StringComparison.Ordinal);
+                Assert.Contains("apimark_ast_", ex.Message, StringComparison.Ordinal);
+                Assert.Contains(DiskFullMessage, ex.Message, StringComparison.Ordinal);
+                Assert.IsType<IOException>(ex.InnerException);
+            }
+            finally
+            {
+                // Reset the override — thread-pool thread reuse would otherwise leak it into a later test
+                ClangAstParser.SpoolStreamOverrideForTests = null;
+            }
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Writes synthetic clang output whose classes print their properties in different orders.
+    /// </summary>
+    /// <remarks>
+    ///     The output holds, in order: <c>Foreign</c> in a header that is not supplied, printed in clang's
+    ///     order; <c>Stranger</c> in that header with its <c>loc</c> before its <c>id</c> and <c>kind</c>;
+    ///     <c>Widget</c> in the supplied header with its <c>loc</c> before its <c>id</c> and <c>kind</c>;
+    ///     and <c>Gadget</c>, whose location prints no file, so it is in the file of the location before it,
+    ///     the supplied header. Each struct has one <c>int</c> field named after it.
+    /// </remarks>
+    /// <param name="ownedHeader">The supplied header.</param>
+    /// <param name="otherHeader">The header that is not supplied.</param>
+    /// <returns>The JSON text.</returns>
+    private static string BuildOutOfOrderLocationAst(string ownedHeader, string otherHeader)
+    {
+        static string Record(string id, string name, string loc, bool locFirst, int offset)
+        {
+            var identity = $"\"id\":\"{id}\",\"kind\":\"CXXRecordDecl\"";
+            var location = $"\"loc\":{loc}";
+            var head = locFirst ? $"{location},{identity}" : $"{identity},{location}";
+            var range = $"\"range\":{{\"begin\":{{\"offset\":{offset - 7},\"col\":1,\"tokLen\":6}},\"end\":{{\"offset\":{offset + 30},\"col\":1,\"tokLen\":1}}}}";
+            var field = $"{{\"id\":\"{id}1\",\"kind\":\"FieldDecl\"," +
+                $"\"loc\":{{\"offset\":{offset + 15},\"col\":9,\"tokLen\":5}}," +
+                $"\"range\":{{\"begin\":{{\"offset\":{offset + 11},\"col\":5,\"tokLen\":3}},\"end\":{{\"offset\":{offset + 15},\"col\":9,\"tokLen\":5}}}}," +
+                $"\"name\":\"{name}Field\",\"type\":{{\"qualType\":\"int\"}}}}";
+            return $"{{{head},{range},\"name\":\"{name}\",\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[{field}]}}";
+        }
+
+        var owned = JsonSerializer.Serialize(ownedHeader);
+        var other = JsonSerializer.Serialize(otherHeader);
+        return "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+            Record("0x10", "Foreign", $"{{\"offset\":7,\"file\":{other},\"line\":1,\"col\":8,\"tokLen\":7}}", false, 7) + "," +
+            Record("0x20", "Stranger", "{\"offset\":57,\"line\":5,\"col\":8,\"tokLen\":8}", true, 57) + "," +
+            Record("0x30", "Widget", $"{{\"offset\":7,\"file\":{owned},\"line\":1,\"col\":8,\"tokLen\":6}}", true, 7) + "," +
+            Record("0x40", "Gadget", "{\"offset\":57,\"line\":5,\"col\":8,\"tokLen\":6}", false, 57) + "]}";
+    }
+
+    /// <summary>
+    ///     Validates that pruning attributes a declaration whose <c>loc</c> comes before its <c>id</c> and
+    ///     <c>kind</c> once both are read: one in the supplied header keeps its members, one in a header
+    ///     that is not supplied loses them, and the location still moves the replayed file for the
+    ///     declarations after it.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_ReadAstDocument_LocationBeforeIdAndKind_KeepsMembers()
+    {
+        // Arrange: a supplied header and a header that is not supplied, under one public include root
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkPruneOrderTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var ownedHeader = Path.Join(tempDir, "owned.h");
+            var otherHeader = Path.Join(tempDir, "other.h");
+            File.WriteAllText(ownedHeader, string.Empty);
+            File.WriteAllText(otherHeader, string.Empty);
+            var json = BuildOutOfOrderLocationAst(ownedHeader, otherHeader);
+            var options = new CppGeneratorOptions { LibraryName = "PruneOrder", PublicIncludeRoots = [tempDir] };
+
+            // Act
+            var pruned = ClangAstParser.PruneAstForTests(json, [ownedHeader], options);
+
+            // Assert: the owned classes keep their members, including the one after the out-of-order
+            // location that placed it in the supplied header; the classes of the other header lose them
+            Assert.Contains("\"WidgetField\"", pruned, StringComparison.Ordinal);
+            Assert.Contains("\"GadgetField\"", pruned, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"ForeignField\"", pruned, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"StrangerField\"", pruned, StringComparison.Ordinal);
+            Assert.Contains("\"Foreign\"", pruned, StringComparison.Ordinal);
+            Assert.Contains("\"Stranger\"", pruned, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a class of the supplied header whose <c>loc</c> comes before its <c>id</c> and
+    ///     <c>kind</c> is returned with its members and source line, while a class of a header that is
+    ///     not supplied, printed the same way, is not.
+    /// </summary>
+    /// <remarks>
+    ///     A stand-in for clang prints the synthetic output of <see cref="BuildOutOfOrderLocationAst"/>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_LocationBeforeIdAndKind_ReturnsOwnedClassWithMembers()
+    {
+        // Arrange: a stand-in for clang that prints the synthetic output
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkParseOrderTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var ownedHeader = Path.Join(tempDir, "owned.h");
+            var otherHeader = Path.Join(tempDir, "other.h");
+            File.WriteAllText(ownedHeader, string.Empty);
+            File.WriteAllText(otherHeader, string.Empty);
+            var astPath = Path.Join(tempDir, "ast.json");
+            File.WriteAllText(astPath, BuildOutOfOrderLocationAst(ownedHeader, otherHeader));
+            var options = new CppGeneratorOptions
+            {
+                LibraryName = "ParseOrder",
+                PublicIncludeRoots = [tempDir],
+                ClangPath = CreateFakeClangScript(
+                    tempDir,
+                    $"type \"{astPath}\"\nexit /b 0\n",
+                    $"cat \"{astPath}\"\nexit 0\n"),
+            };
+
+            // Act
+            var result = ClangAstParser.Parse([ownedHeader], options);
+
+            // Assert: the out-of-order owned class is returned with its field and the line of its name;
+            // the classes of the other header are not
+            var classes = result.Namespaces.SelectMany(ns => ns.Classes).ToList();
+            var widget = Assert.Single(classes, c => c.Name == "Widget");
+            Assert.Equal("WidgetField", Assert.Single(widget.Fields).Name);
+            Assert.NotNull(widget.Location);
+            Assert.Equal(1, widget.Location.Line);
+            Assert.Contains(classes, c => c.Name == "Gadget");
+            Assert.DoesNotContain(classes, c => c.Name is "Foreign" or "Stranger");
+            Assert.Empty(result.Errors);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
     }
 }

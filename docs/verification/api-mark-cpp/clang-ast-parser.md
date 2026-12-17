@@ -26,6 +26,17 @@ spells one class name through its own `#define`, with hand-written special membe
 which print the same type spellings for them; on targets that do not support a calling convention, clang prints only
 `-Wignored-attributes` warnings.
 
+The streaming tests need no fixture files. Each creates its own folder in the temporary folder and deletes it, with
+everything in it, when it ends. Four of them replace clang with a small script (a `.cmd` file on Windows, an
+executable `sh` script elsewhere) that ignores its arguments and prints prepared JSON or an error; they run without
+clang. The large-output stand-in prints a 10 MiB chunk of fields over a hundred times, so the output is longer than the
+longest .NET string (1,073,741,791 characters); on Windows it writes through Windows PowerShell, because the `type`
+command of `cmd` is too slow. The test first checks, from the sizes of the files the script prints, that the output
+really is that long, and needs about 1.1 GB of free space in the temporary folder while it runs, for the parser's
+temporary copy of the output. The full-disk test makes every write to the temporary file fail through the thread-local
+test seam `SpoolStreamOverrideForTests`, which replaces the stream that clang's stdout is copied into. The
+large-include test generates headers with thousands of declarations and parses them with real clang.
+
 ### Acceptance Criteria
 
 - `Parse` rejects `null` headers with `ArgumentNullException`.
@@ -118,6 +129,18 @@ which print the same type spellings for them; on targets that do not support a c
 - Explicit and partial specializations of a member class template are returned as nested specializations, and explicit
   and partial variable template specializations as variables marked as specializations with their values; explicit and
   implicit instantiations of a variable template, which clang 18 does not mark, are not returned.
+
+- clang JSON output longer than the longest .NET string is parsed, and the declarations of the supplied header are
+  returned with no errors.
+- Thousands of declarations in a header that is not supplied contribute nothing, while the declarations of supplied
+  headers that it includes inside its namespace and `extern "C"` blocks are returned in the enclosing namespace, and a
+  supplied class takes the members and constructors that its using-declarations name in a base class of that header,
+  with the base constructors' access.
+- JSON output that ends before its root object does is reported as an `InvalidOperationException`.
+- clang exiting with an error code without printing JSON is reported as an `InvalidOperationException` carrying the
+  exit code and clang's error output.
+- A failed write of clang's output to the temporary file, as on a full disk, is reported as an
+  `InvalidOperationException` that names the temporary file and carries the write failure, not as a timeout.
 
 ### Test Scenarios
 
@@ -567,6 +590,51 @@ public access, and the first one's summary. Tested by
 using-declaration `using ConvertingBase<T>::operator UsingTypeBase::size_type;` named
 `operator UsingTypeBase::size_type`, not after the last `::` of the conversion type. Tested by
 `ClangAstParser_Parse_ConversionUsingDeclaration_NamedAfterOperator`.
+
+**AST output longer than the longest string**: Verifies that when a stand-in for clang prints a translation unit longer
+than 1,073,741,791 characters (a class of a header that is not supplied with millions of fields, then a class of the
+supplied header), `Parse` returns exactly the class `Widget` of the supplied header, at line 2, with no errors. Tested
+by `ClangAstParser_Parse_AstOutputLongerThanMaximumStringLength_ReturnsOwnedDeclarations`.
+
+**Large include that is not supplied**: Verifies, with real clang, that a generated dependency header with 3,000 classes
+and 3,000 function templates contributes nothing; that the class of a supplied header included inside the dependency's
+`namespace wrap` block is returned in `wrap`, and the function of one included inside its `extern "C"` block in the
+global namespace; and that the supplied class `lib::Derived` has the `helper` method and the two constructors that its
+using-declarations take from the dependency's base class, named `Derived`, the `(int)` one public and the
+`(const char *)` one protected. Tested by `ClangAstParser_Parse_LargeUnownedInclude_ReturnsOnlyOwnedDeclarations`.
+
+**Location before the node's id and kind**: Verifies, on synthetic clang output pruned without running clang, that a
+struct of the supplied header whose `loc` comes before its `id` and `kind` keeps its members in the pruned document and
+one of a header that is not supplied, printed the same way, loses them (its origin is recorded once the `id` and `kind`
+are read); that the early location still moves the replayed file, so a following struct whose location prints no file is
+placed in the supplied header and keeps its members; and that a struct of the header that is not supplied, printed in
+clang's order, loses its members but keeps its name. Tested by
+`ClangAstParser_ReadAstDocument_LocationBeforeIdAndKind_KeepsMembers`. With a stand-in for clang printing the same
+output, `Parse` returns the early-`loc` struct `Widget` with its field `WidgetField` at line 1, and `Gadget`, but
+neither struct of the header that is not supplied, with no errors. Tested by
+`ClangAstParser_Parse_LocationBeforeIdAndKind_ReturnsOwnedClassWithMembers`.
+
+**Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
+`InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).
+Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException`.
+
+**clang fails without output**: Verifies that a stand-in for clang that prints `fake clang failure` to stderr and exits
+with code 3 is reported as an `InvalidOperationException` saying that clang exited with code 3 and produced no JSON
+output, followed by that error text. Tested by
+`ClangAstParser_Parse_ClangFailsWithoutOutput_ThrowsInvalidOperationException`.
+
+**Temporary file write fails**: Verifies that when every write to the temporary file fails as on a full disk while a
+stand-in for clang prints 64 MiB (far more than a pipe holds, so it blocks once nothing reads its output), `Parse`
+throws an `InvalidOperationException` saying that clang's JSON output could not be written to the temporary file, naming
+the `apimark_ast_` file and the disk-full message, with the `IOException` as its inner exception, rather than the
+timeout error. Tested by `ClangAstParser_Parse_TemporaryFileWriteFails_ThrowsInvalidOperationException`.
+
+**Memory and run time (characterization, not a requirement)**: The bounded memory of the streaming parse is a design
+property (see *ClangAstParser Design*), so no test asserts memory or time. It is characterized by hand: generate
+single-file output for a header that includes GoogleTest (`#include <gtest/gtest.h>` and one `TEST`), with
+`--cpp-standard c++17` and `c++20`, before and after a change, while sampling the tool process's peak working set, and
+compare the output files byte for byte; also time the `ApiMark.Cpp.Tests` suite. The numbers are kept in the change's
+report.
 
 ### ClangDiscovery
 

@@ -5,7 +5,7 @@ package ApiMarkCpp_ClangAstParser {
         doc /* ClangAstParser is the internal C++ parsing unit used by CppGenerator; it invokes clang and builds the AST model from its JSON output. */
 
         metadata info : SoftwareInfo {
-            sourceFiles = ("src/ApiMark.Cpp/CppAst/ClangAstParser.cs");
+            sourceFiles = ("src/ApiMark.Cpp/CppAst/ClangAstParser.cs", "src/ApiMark.Cpp/CppAst/ClangAstParser.Streaming.cs");
             testFiles = ("test/ApiMark.Cpp.Tests/ClangAstParserTests.cs");
             designFiles = ("docs/design/api-mark-cpp/clang-ast-parser.md");
             verificationFiles = ("docs/verification/api-mark-cpp/clang-ast-parser.md");

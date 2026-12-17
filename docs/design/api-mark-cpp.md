@@ -147,8 +147,9 @@ N/A - not a safety-classified software item.
 1. The caller builds `CppGeneratorOptions` and calls `CppGenerator.Parse(context)`.
    `CppGenerator` resolves `ApiHeaderPatterns` using `WorkingDirectory` or the
    process CWD, enumerates the selected headers, and invokes `ClangAstParser`.
-2. `ClangAstParser` invokes clang on a temporary combined header, walks the JSON
-   AST, and returns `CppCompilationResult` containing only declarations whose
+2. `ClangAstParser` invokes clang on a temporary combined header, streams the JSON
+   AST from a temporary file into a pruned document, walks it, and returns
+   `CppCompilationResult` containing only declarations whose
    source files are both selected headers and under configured public include
    roots.
 3. `CppGenerator` logs system-header diagnostics, rejects public-header parse
@@ -184,6 +185,10 @@ N/A - not a safety-classified software item.
   header where the outermost macro is used, not to the header that defines the macro,
   so a macro defined in a selected header but used only in another header documents
   nothing.
+- Resource use: memory follows the documented declarations, not the size of clang's
+  JSON output, which can exceed a billion characters for a test file that includes a
+  large framework; the output is held in a temporary file instead, which needs free
+  space of about its size in the temporary folder while a parse runs.
 - Validation: constructor misuse raises `ArgumentNullException` or
   `ArgumentException`; missing default include roots raise
   `DirectoryNotFoundException`; clang discovery or AST failures raise
