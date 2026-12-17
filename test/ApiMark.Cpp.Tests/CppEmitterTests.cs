@@ -181,8 +181,8 @@ public class CppEmitterTests
 
     /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildDeclarator"/> handles a const function pointer, a
-    ///     function pointer returning a function pointer, a pointer array, and array bounds inside template
-    ///     arguments.
+    ///     function pointer returning a function pointer, a pointer array, arrays of function pointers, and array
+    ///     bounds inside template arguments.
     /// </summary>
     [Fact]
     public void CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition()
@@ -191,6 +191,8 @@ public class CppEmitterTests
         Assert.Equal("int (*const fp)(int)", CppEmitter.BuildDeclarator("int (*const)(int)", "fp"));
         Assert.Equal("void (*(*fp)(int))(double)", CppEmitter.BuildDeclarator("void (*(*)(int))(double)", "fp"));
         Assert.Equal("const char *names[3]", CppEmitter.BuildDeclarator("const char *[3]", "names"));
+        Assert.Equal("void (*handlers[4])(int)", CppEmitter.BuildDeclarator("void (*[4])(int)", "handlers"));
+        Assert.Equal("void (*const grid[2][3])(int)", CppEmitter.BuildDeclarator("void (*const[2][3])(int)", "grid"));
         Assert.Equal("std::unique_ptr<int[]> buffer", CppEmitter.BuildDeclarator("std::unique_ptr<int[]>", "buffer"));
         Assert.Equal("int count", CppEmitter.BuildDeclarator("int", "count"));
     }

@@ -145,8 +145,8 @@ the declarator group. Tested by `CppEmitter_BuildVariableDeclaration_ConstexprPo
 **Name inserted into the declarator**: Verifies `extern void (*callback)(int);`,
 `inline void (Widget::*handler)(int) const;`, `extern int (&arr)[4];`, and `extern int arr[4];` from
 function-pointer, member-pointer, array-reference, and array types, and that `BuildDeclarator` writes
-`int (*const fp)(int)`, `void (*(*fp)(int))(double)`, `const char *names[3]`, and
-`std::unique_ptr<int[]> buffer`. Tested by
+`int (*const fp)(int)`, `void (*(*fp)(int))(double)`, `const char *names[3]`, `void (*handlers[4])(int)`,
+`void (*const grid[2][3])(int)`, and `std::unique_ptr<int[]> buffer`. Tested by
 `CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator` and
 `CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition`.
 

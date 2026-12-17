@@ -204,8 +204,10 @@ to a member function a macro declares together with a hidden helper (for example
   clang 22 marks them with `TemplateInstantiationPattern` and clang 18 does not, but in both their `loc` is the name of
   the primary template, which no template argument list follows. So a node is skipped when it carries
   `TemplateInstantiationPattern`, is an explicit instantiation by its source (`IsExplicitInstantiation`), or has no
-  argument text after its name (`ReadTemplateArgumentText`). A partial specialization's own parameters come from
-  `CollectTemplateParams`. The variable is built by `BuildVariable` (shared with `ParseVariable`) and named
+  argument text after its name (`ReadTemplateArgumentText`). An instantiation of a partial specialization instead takes
+  the `loc` and range of that partial specialization, so a non-partial node whose source starts with a non-empty
+  template parameter list (`StartsWithTemplateParameters`) is skipped too. A partial specialization's own parameters
+  come from `CollectTemplateParams`. The variable is built by `BuildVariable` (shared with `ParseVariable`) and named
   `Name + arguments` with `IsSpecialization = true`.
 - **TrackRedeclaration** — records the node in `_canonicalIds` and returns the id of the first
   declaration of its entity: the first-declaration id of its `previousDecl` when that is known,
@@ -268,7 +270,10 @@ to a member function a macro declares together with a hidden helper (for example
   arrays on first use. A `CXXMethodDecl`/`CXXConversionDecl` target goes through
   `ParseMethod` and a `FieldDecl`/`VarDecl` target through `ParseField`, with the current access (that
   of the using-declaration), and the member takes the using-declaration's comment, else its own. The
-  origin is not refreshed from the target, so the member stays attributed to the derived class. Any
+  origin is not refreshed from the target, so the member stays attributed to the derived class. The base may be written
+  in another header, and clang's JSON names a file only where it changes, so every target is parsed through
+  `ReadInSourceFileOf`, which reads source text (such as template parameters) from the file the replay recorded for the
+  target, or reads none when the target is in a header that is not owned. Any
   other child clears the pending comment. A `FunctionTemplateDecl` target goes through
   `ParseMemberFunctionTemplate` without refreshing the origin. A `TypeAliasDecl`, `TypedefDecl`, `CXXRecordDecl`,
   or `EnumDecl` target becomes a `CppTypeAlias` of the class named after the target, aliasing the using-declaration's
@@ -286,9 +291,9 @@ to a member function a macro declares together with a hidden helper (for example
 - **HandleDependentUsing** — in a class template, a using-declaration of a dependent base is an
   `UnresolvedUsingValueDecl` or `UnresolvedUsingTypenameDecl`: clang cannot resolve it before instantiation. It is
   returned as a `CppUsingDeclaration` in `CppClass.UsingDeclarations` with the declaration as written, read from the
-  header through its source range plus `;` (else `using` + clang's name, with `type-parameter-0-0` spellings
-  replaced by the class's template parameter names), the last `::` segment of clang's name as `Name`, the current
-  access, and its own comment.
+  header through its source range plus `...` when it follows the range (a pack expansion) and `;` (else `using` +
+  clang's name, with `type-parameter-0-0` spellings replaced by the class's template parameter names), the last `::`
+  segment of clang's name as `Name`, the current access, and its own comment.
 - **Nested enums and typedefs** — in `ProcessClassBodyChild`, a public `EnumDecl` is built with
   `BuildEnum` (shared with `ParseEnum`) into `CppClass.Enums`, and a `TypedefDecl` goes to
   `HandleTypeAliasInClass` like a `using` alias. Both follow the nested-class rule: only public

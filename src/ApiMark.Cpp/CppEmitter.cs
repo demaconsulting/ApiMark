@@ -690,7 +690,8 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     <c>void (*)(int)</c> declares <c>void (*callback)(int)</c>, <c>int (&amp;)[4]</c> declares
     ///     <c>int (&amp;arr)[4]</c>, and <c>int[4]</c> declares <c>int arr[4]</c>. The name goes into the
     ///     first parenthesized pointer, reference, or member-pointer group (the innermost declarator of a
-    ///     nested one such as <c>void (*(*)(int))(double)</c>); otherwise before the array bounds;
+    ///     nested one such as <c>void (*(*)(int))(double)</c>), before any array bounds in it
+    ///     (<c>void (*[4])(int)</c> declares <c>void (*handlers[4])(int)</c>); otherwise before the array bounds;
     ///     otherwise after the type. Pointer and reference punctuation binds to the name without a space.
     /// </remarks>
     /// <param name="typeName">The type spelling, such as <c>const char *</c> or <c>void (*)(int)</c>.</param>
@@ -698,11 +699,12 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <returns>The declarator, such as <c>const char *name</c> or <c>void (*callback)(int)</c>.</returns>
     internal static string BuildDeclarator(string typeName, string name)
     {
-        // A parenthesized declarator group: the first ')' whose group holds only pointer operators
+        // A parenthesized declarator group: the first group that holds only pointer operators and bounds
         var groupEnd = FindDeclaratorGroupEnd(typeName);
         if (groupEnd >= 0)
         {
-            return $"{typeName[..groupEnd]}{SeparatorBefore(typeName[..groupEnd])}{name}{typeName[groupEnd..]}";
+            var prefix = typeName[..groupEnd].TrimEnd();
+            return $"{prefix}{SeparatorBefore(prefix)}{name}{typeName[groupEnd..]}";
         }
 
         // Array bounds at the top level (not inside template arguments such as unique_ptr<int[]>)
@@ -723,12 +725,13 @@ internal sealed partial class CppEmitter : IApiEmitter
         prefix.Length == 0 || prefix[^1] is '*' or '&' or '(' or '^' ? string.Empty : " ";
 
     /// <summary>
-    ///     Returns the offset of the <c>)</c> that closes the first parenthesized group of a type spelling
-    ///     whose content is a pointer, reference, or member-pointer operator (with optional cv-qualifiers),
-    ///     such as <c>(*)</c>, <c>(&amp;)</c>, <c>(*const)</c>, or <c>(Widget::*)</c>.
+    ///     Returns the offset where the name goes in the first parenthesized group of a type spelling whose
+    ///     content is a pointer, reference, or member-pointer operator (with optional cv-qualifiers),
+    ///     optionally followed by array bounds, such as <c>(*)</c>, <c>(&amp;)</c>, <c>(*const)</c>,
+    ///     <c>(Widget::*)</c>, or <c>(*[4])</c>: the start of the bounds, else the closing <c>)</c>.
     /// </summary>
     /// <param name="typeName">The type spelling.</param>
-    /// <returns>The offset of the closing parenthesis, or -1 when the type has no such group.</returns>
+    /// <returns>The offset of the name position, or -1 when the type has no such group.</returns>
     private static int FindDeclaratorGroupEnd(string typeName)
     {
         for (var close = typeName.IndexOf(')'); close >= 0; close = typeName.IndexOf(')', close + 1))
@@ -739,9 +742,11 @@ internal sealed partial class CppEmitter : IApiEmitter
                 return -1;
             }
 
-            if (DeclaratorGroupPattern().IsMatch(typeName[(open + 1)..close]))
+            var match = DeclaratorGroupPattern().Match(typeName[(open + 1)..close]);
+            if (match.Success)
             {
-                return close;
+                var bounds = match.Groups["bounds"];
+                return bounds.Length > 0 ? open + 1 + bounds.Index : close;
             }
         }
 
@@ -780,10 +785,11 @@ internal sealed partial class CppEmitter : IApiEmitter
 
     /// <summary>
     ///     Matches the content of a parenthesized declarator group: an optional class qualifier for a
-    ///     member pointer, then pointer or reference operators each optionally followed by cv-qualifiers.
+    ///     member pointer, then pointer or reference operators each optionally followed by cv-qualifiers,
+    ///     then optional array bounds (captured as <c>bounds</c>) for an array of pointers.
     /// </summary>
     /// <returns>The compiled regular expression.</returns>
-    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:[\w:<>, ]*::)?(?:[*&^]\s*(?:(?:const|volatile|restrict|__restrict)\b\s*)*)+$")]
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:[\w:<>, ]*::)?(?:[*&^]\s*(?:(?:const|volatile|restrict|__restrict)\b\s*)*)+(?<bounds>(?:\[[^\]]*\]\s*)*)$")]
     private static partial System.Text.RegularExpressions.Regex DeclaratorGroupPattern();
 
     /// <summary>

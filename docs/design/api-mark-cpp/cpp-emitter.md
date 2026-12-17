@@ -157,7 +157,8 @@ supplies non-null values).
   compact members).
 - **BuildDeclarator** — inserts a name into the abstract declarator clang prints as a type: into
   the first parenthesized pointer, reference, or member-pointer group (`void (*callback)(int)`,
-  `int (&arr)[4]`, `void (*(*fp)(int))(double)`), otherwise before top-level array bounds
+  `int (&arr)[4]`, `void (*(*fp)(int))(double)`), before any array bounds in that group (`void (*handlers[4])(int)`),
+  otherwise before top-level array bounds
   (`int arr[4]`), otherwise after the type.
 - **OrderClasses / OrderVariables** — order classes, or namespace-scope variables, by name (ordinal), with each class or
   variable template specialization right after its primary template (the name up to the first `<`), so `traits<int>`

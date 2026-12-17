@@ -393,10 +393,11 @@ do not join the items again. Tested by `CppGenerator_Generate_DetailsWithList_Em
 
 **Field declarators read as written**: Verifies that the `DeclaratorHolder` field pages end with
 `void (*callback)(int);`, `int values[4];`, `DeclaratorTarget::*method)(int);`, `DeclaratorTarget::*member;`,
-`int (*table)[3];`, and `const char *names[2];`, that the `constexpr` fields show `void (*const noop)(int)` and
-`const int sizes[2]`, and that single-file output shows the same declarations. The member-pointer assertions compare
-only the tail, because older clang versions qualify the class (`fixtures::DeclaratorTarget`). Regression test for
-fields rendered as `Type name;`. Tested by `CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator` and
+`int (*table)[3];`, `const char *names[2];`, and `void (*handlers[4])(int);`, that the `constexpr` fields show
+`void (*const noop)(int)` and `const int sizes[2]`, and that single-file output shows the same declarations. The
+member-pointer assertions compare only the tail, because older clang versions qualify the class
+(`fixtures::DeclaratorTarget`). Regression test for fields rendered as `Type name;`. Tested by
+`CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator` and
 `CppGenerator_SingleFile_FieldDeclarators_NameInsideDeclarator`.
 
 **Calling conventions left out**: Verifies that the pages of `cc_start`, `cc_name`, `cc_pointer`, `cc_callback_t`,

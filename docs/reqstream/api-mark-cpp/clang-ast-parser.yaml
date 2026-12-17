@@ -307,6 +307,7 @@ sections:
             tests:
               - ClangAstParser_Parse_UsingDeclarations_AddBaseMembersWithUsingAccess
               - ClangAstParser_Parse_UsingDeclaration_MemberFunctionTemplate_AddedToDerived
+              - ClangAstParser_Parse_UsingDeclaration_BaseTemplateInOtherHeader_ReadsParametersFromBaseHeader
           - id: ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten
             title: >-
               ClangAstParser shall return the template parameters of every class, function, alias,
@@ -472,3 +473,4 @@ sections:
               - Clang-AstDump-ExposesDeclarationSourceRanges
             tests:
               - ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten
+              - ClangAstParser_Parse_PackExpansionUsingDeclaration_KeepsEllipsis

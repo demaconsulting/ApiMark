@@ -2300,6 +2300,51 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
+    ///     Returns whether the source of a declaration starts with a non-empty template parameter list
+    ///     (<c>template &lt;typename T&gt;</c>), as a template or partial specialization does and an explicit
+    ///     specialization (<c>template &lt;&gt;</c>) does not.
+    /// </summary>
+    /// <param name="node">The declaration JSON node.</param>
+    /// <returns><see langword="true"/> when the declaration starts with template parameters.</returns>
+    private bool StartsWithTemplateParameters(JsonElement node)
+    {
+        if (!node.TryGetProperty("range", out var range) ||
+            !range.TryGetProperty("begin", out var begin) ||
+            !TryGetEndpoint(begin, out var offset, out var length, out var fromMacro) ||
+            fromMacro ||
+            ReadSourceBytes(_currentFile) is not { } source ||
+            offset + length > source.Length ||
+            SliceSource(source, offset, offset + length) != "template")
+        {
+            return false;
+        }
+
+        // Skip to the opening angle bracket, then to the first token inside it
+        var index = SkipSourceWhitespace(source, offset + length);
+        if (index >= source.Length || source[index] != (byte)'<')
+        {
+            return false;
+        }
+
+        index = SkipSourceWhitespace(source, index + 1);
+        return index < source.Length && source[index] != (byte)'>';
+    }
+
+    /// <summary>Returns the index of the first byte at or after a position that is not a space, tab, or line break.</summary>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="index">The position to start at.</param>
+    /// <returns>The index of the first non-whitespace byte, or the source length.</returns>
+    private static int SkipSourceWhitespace(byte[] source, int index)
+    {
+        while (index < source.Length && source[index] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            index++;
+        }
+
+        return index;
+    }
+
+    /// <summary>
     ///     Returns whether a declaration's name is written with a qualifier (the source text right
     ///     before the name ends in <c>::</c>).
     /// </summary>
@@ -2953,7 +2998,8 @@ internal sealed partial class ClangAstParser
         {
             case "CXXMethodDecl":
             case "CXXConversionDecl":
-                if (resolved is { } methodNode && ParseMethod(methodNode, state.Access, className) is { } method)
+                if (resolved is { } methodNode &&
+                    ReadInSourceFileOf(methodNode, () => ParseMethod(methodNode, state.Access, className)) is { } method)
                 {
                     state.Members.Add(method with { Doc = usingDoc ?? method.Doc });
                 }
@@ -2963,7 +3009,7 @@ internal sealed partial class ClangAstParser
             case "FunctionTemplateDecl":
                 // A member function template named by the using-declaration keeps the derived origin
                 if (resolved is { } templateNode &&
-                    ParseMemberFunctionTemplate(templateNode, state.Access, className, refreshOrigin: false) is { } memberTemplate)
+                    ReadInSourceFileOf(templateNode, () => ParseMemberFunctionTemplate(templateNode, state.Access, className, refreshOrigin: false)) is { } memberTemplate)
                 {
                     state.Members.Add(memberTemplate with { Doc = usingDoc ?? memberTemplate.Doc });
                 }
@@ -2972,7 +3018,7 @@ internal sealed partial class ClangAstParser
 
             case "FieldDecl":
             case "VarDecl":
-                if (resolved is { } fieldNode && ParseField(fieldNode, state.Access) is { } field)
+                if (resolved is { } fieldNode && ReadInSourceFileOf(fieldNode, () => ParseField(fieldNode, state.Access)) is { } field)
                 {
                     state.Fields.Add(field with { Doc = usingDoc ?? field.Doc });
                 }
@@ -3069,12 +3115,12 @@ internal sealed partial class ClangAstParser
         EnsureDeclarationIndex();
         var baseName = GetName(target) ?? string.Empty;
         var access = _memberAccessById!.TryGetValue(targetId.GetString()!, out var recorded) ? recorded : state.Access;
-        var constructor = GetKind(target) switch
+        var constructor = ReadInSourceFileOf(target, () => GetKind(target) switch
         {
             "CXXConstructorDecl" => ParseMethod(target, access, baseName),
             "FunctionTemplateDecl" => ParseMemberFunctionTemplate(target, access, baseName, refreshOrigin: false),
             _ => null,
-        };
+        });
         if (constructor is not { IsConstructor: true } ||
             (constructor.Parameters.Count == 1 && IsClassReferenceType(constructor.Parameters[0].TypeName, TemplateFreeName(baseName))))
         {
@@ -3082,6 +3128,41 @@ internal sealed partial class ClangAstParser
         }
 
         state.InheritedConstructors.Add(constructor with { Name = className, Accessibility = access, Doc = usingDoc ?? constructor.Doc });
+    }
+
+    /// <summary>
+    ///     Parses a base declaration that a using-declaration names with the header it is written in as the
+    ///     source that template parameters and other text are read from, keeping the location of the
+    ///     derived class's member.
+    /// </summary>
+    /// <remarks>
+    ///     The base may be declared in another header than the derived class. clang's JSON names a file only
+    ///     where it changes, so the offsets of the base declaration must be read against the file
+    ///     <see cref="ReplayLocations"/> recorded for it; when none is recorded (a header that is not owned),
+    ///     no source text is read and the fallbacks rebuilt from the JSON apply. Only
+    ///     <see cref="_currentFile"/> changes; <see cref="_currentOrigin"/>, which gives the member its
+    ///     location, stays the derived class's.
+    /// </remarks>
+    /// <typeparam name="T">The parsed result type.</typeparam>
+    /// <param name="target">The base declaration JSON node.</param>
+    /// <param name="parse">The parse to run.</param>
+    /// <returns>The result of <paramref name="parse"/>.</returns>
+    private T ReadInSourceFileOf<T>(JsonElement target, Func<T> parse)
+    {
+        var file = _currentFile;
+        _currentFile = target.TryGetProperty("id", out var id) &&
+            id.ValueKind == JsonValueKind.String &&
+            _nodeOrigins.TryGetValue(id.GetString()!, out var origin)
+                ? origin.File
+                : string.Empty;
+        try
+        {
+            return parse();
+        }
+        finally
+        {
+            _currentFile = file;
+        }
     }
 
     /// <summary>
@@ -3095,7 +3176,9 @@ internal sealed partial class ClangAstParser
     ///     same way in every clang version; when the text cannot be read (a macro or an unreadable header),
     ///     it is rebuilt as <c>using name;</c> from the reported name, with clang's canonical template
     ///     parameter spelling (<c>type-parameter-0-0</c>) replaced by the class's own parameter names.
-    ///     The access is the one in effect, and the comment its own, else the one above a macro use.
+    ///     The range ends at the name, so the <c>...</c> of a pack expansion (<c>using Ts::operator()...;</c>)
+    ///     is taken from the text after it. The access is the one in effect, and the comment its own, else
+    ///     the one above a macro use.
     /// </remarks>
     /// <param name="child">The <c>UnresolvedUsingValueDecl</c> or <c>UnresolvedUsingTypenameDecl</c> JSON node.</param>
     /// <param name="state">The accumulators and mutable state shared across the class body walk.</param>
@@ -3106,10 +3189,12 @@ internal sealed partial class ClangAstParser
             return;
         }
 
+        var terminator = IsFollowedByEllipsis(child) ? "...;" : ";";
         var declaration = ReadRangeSourceText(child) is { } text
-            ? text.TrimEnd(';').TrimEnd() + ";"
+            ? text.TrimEnd(';').TrimEnd() + terminator
             : $"using {RenameCanonicalTemplateParameters(GetName(child) ?? string.Empty, state.TemplateParams)};";
         var body = declaration.TrimEnd(';');
+        body = body.EndsWith("...", StringComparison.Ordinal) ? body[..^3] : body;
         var scope = body.LastIndexOf("::", StringComparison.Ordinal);
         var name = scope >= 0 ? body[(scope + 2)..].Trim() : GetName(child) ?? string.Empty;
         if (name.Length == 0 || IsReservedIdentifier(name))
@@ -3123,6 +3208,24 @@ internal sealed partial class ClangAstParser
             state.Access,
             GetCurrentSourceLocation(),
             ReadOwnDoc(child) ?? GetUseSiteDoc()));
+    }
+
+    /// <summary>Returns whether the source text right after a declaration's range is a pack-expansion <c>...</c>.</summary>
+    /// <param name="node">The declaration JSON node.</param>
+    /// <returns><see langword="true"/> when <c>...</c> follows the range.</returns>
+    private bool IsFollowedByEllipsis(JsonElement node)
+    {
+        if (!node.TryGetProperty("range", out var range) ||
+            !range.TryGetProperty("end", out var end) ||
+            !TryGetEndpoint(end, out var offset, out var length, out var fromMacro) ||
+            fromMacro ||
+            ReadSourceBytes(_currentFile) is not { } source)
+        {
+            return false;
+        }
+
+        var index = SkipSourceWhitespace(source, offset + length);
+        return index + 3 <= source.Length && SliceSource(source, index, index + 3) == "...";
     }
 
     /// <summary>Replaces clang's canonical spelling of outermost template parameters (<c>type-parameter-0-N</c>) with the parameter names.</summary>
@@ -3916,7 +4019,10 @@ internal sealed partial class ClangAstParser
     ///     older ones (such as clang 18 and Apple clang) do not; in every version their <c>loc</c> is the
     ///     name of the primary template, which is not followed by template arguments, so a node whose
     ///     arguments cannot be read after its name is skipped too. An explicit instantiation written with
-    ///     its arguments is recognized by its source (<see cref="IsExplicitInstantiation"/>).
+    ///     its arguments is recognized by its source (<see cref="IsExplicitInstantiation"/>). An instantiation
+    ///     of a partial specialization instead takes the <c>loc</c> and range of that partial specialization,
+    ///     so it is recognized as a non-partial node whose source starts with a non-empty template parameter
+    ///     list, which only a partial specialization has (<see cref="StartsWithTemplateParameters"/>).
     /// </remarks>
     /// <param name="node">The <c>VarTemplateSpecializationDecl</c> or <c>VarTemplatePartialSpecializationDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
@@ -3925,6 +4031,7 @@ internal sealed partial class ClangAstParser
         if (!IsOwned(_currentFile) ||
             node.TryGetProperty("TemplateInstantiationPattern", out _) ||
             IsExplicitInstantiation(node) ||
+            (GetKind(node) == "VarTemplateSpecializationDecl" && StartsWithTemplateParameters(node)) ||
             ReadTemplateArgumentText(node) is not { } arguments)
         {
             return;

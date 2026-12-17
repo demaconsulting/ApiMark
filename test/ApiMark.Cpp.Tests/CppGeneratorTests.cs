@@ -2493,7 +2493,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     /// <summary>
     ///     Validates that the field pages of a class show each field name inside its declarator: a
     ///     function pointer, an array, a member-function pointer, a data-member pointer, a pointer to an
-    ///     array, a pointer array, and a constexpr function pointer, which keeps its implied const.
+    ///     array, a pointer array, an array of function pointers, and a constexpr function pointer, which keeps its implied const.
     /// </summary>
     [Fact]
     public void CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator()
@@ -2508,6 +2508,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.EndsWith("DeclaratorTarget::*member;", GetSignature(factory, "fixtures/DeclaratorHolder/member"), StringComparison.Ordinal);
         Assert.EndsWith("\nint (*table)[3];", GetSignature(factory, "fixtures/DeclaratorHolder/table"), StringComparison.Ordinal);
         Assert.EndsWith("\nconst char *names[2];", GetSignature(factory, "fixtures/DeclaratorHolder/names"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*handlers[4])(int);", GetSignature(factory, "fixtures/DeclaratorHolder/handlers"), StringComparison.Ordinal);
         Assert.Contains("\nvoid (*const noop)(int)", GetSignature(factory, "fixtures/DeclaratorHolder/noop"), StringComparison.Ordinal);
         Assert.Contains("\nconst int sizes[2]", GetSignature(factory, "fixtures/DeclaratorHolder/sizes"), StringComparison.Ordinal);
     }

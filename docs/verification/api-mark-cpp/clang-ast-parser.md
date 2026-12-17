@@ -530,7 +530,8 @@ specialization `inner<T*>` (parameter `T`). Tested by
 **Variable template specializations**: Verifies that `MemberSpecializationFixtures.h` yields the primary `spec_size_v`,
 the explicit specialization `spec_size_v<int>` (value `4`, no parameters, its summary), and the partial specialization
 `spec_size_v<T*>` (value `8`, parameter `T`), and no other `spec_size_v` entry, although the fixture also has the
-explicit instantiation `spec_size_v<long>` and the implicit instantiation `spec_size_v<char>`. Tested by
+explicit instantiation `spec_size_v<long>` and the implicit instantiations `spec_size_v<char>` and `spec_size_v<int*>`;
+clang 18 marks neither, and the instantiation of the partial specialization takes its location and range. Tested by
 `ClangAstParser_Parse_VariableTemplateSpecializations_ReturnsExplicitAndPartialOnly`.
 
 **Using-declarations of base types**: Verifies that `UsingTypeDerived` in `UsingDeclarationFixtures.h` has the type
@@ -539,9 +540,14 @@ aliases `value_type`, `node`, `kind`, and `size_type` in declaration order, that
 takes the summary of the base `node`, and that `size_type` aliases `UsingTypeBase::size_type`. Tested by
 `ClangAstParser_Parse_TypeUsingDeclarations_ReturnedAsClassAliases`.
 
-**Inheriting constructors**: Verifies that `UsingTypeDerived` has exactly four constructors, all named
-`UsingTypeDerived`: the public `(int)` with the using-declaration's summary, the template `(T *)` with the template
-parameter `T`, the protected `(const char *)`, and its own `(int, double)` with its own summary, which hides the
+**Using-declaration of a base member template in another header**: Verifies that `UsingTypeDerived` has the member
+`convert` that `using UsingTypeBase::convert;` names, with the template parameter `typename U` as written in
+`UsingDeclarationBaseFixtures.h` (not text read from the derived class's header at the base's offsets) and the
+using-declaration's summary. Tested by
+`ClangAstParser_Parse_UsingDeclaration_BaseTemplateInOtherHeader_ReadsParametersFromBaseHeader`. **Inheriting
+constructors**: Verifies that `UsingTypeDerived` has exactly four constructors, all named `UsingTypeDerived`: the public
+`(int)` with the using-declaration's summary, the template `(T *)` with the template parameter `typename T` as written
+in the base's header, the protected `(const char *)`, and its own `(int, double)` with its own summary, which hides the
 inherited one, and that the base copy, move, and default constructors are not added. The fixture's inline function uses
 the inherited constructors, so clang 18 and clang 22 both declare them in the derived class. Tested by
 `ClangAstParser_Parse_InheritingConstructors_ListedOnDerivedWithBaseAccess`.
@@ -551,6 +557,10 @@ the inherited constructors, so clang 18 and clang 22 both declare them in the de
 `using DependentBase<T>::DependentBase;` as written, with the names `run`, `value_type`, and `DependentBase`,
 public access, and the first one's summary. Tested by
 `ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten`.
+
+**Pack-expansion using-declaration**: Verifies that `Overloaded<Ts...>` has the single using-declaration
+`using Ts::operator()...;` with its ellipsis, which clang's range leaves out, and the name `operator()`. Tested by
+`ClangAstParser_Parse_PackExpansionUsingDeclaration_KeepsEllipsis`.
 
 ### ClangDiscovery
 

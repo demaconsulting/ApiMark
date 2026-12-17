@@ -1,5 +1,6 @@
 // Fixture header that declares class fields whose types are written with declarators around the
-// name: function pointers, arrays, member pointers, and pointers to arrays, including static
+// name: function pointers, arrays, member pointers, pointers to arrays, and arrays of function
+// pointers, including static
 // constexpr ones whose type clang reports with the implied top-level const.
 
 #pragma once
@@ -35,6 +36,9 @@ struct DeclaratorHolder {
 
     /// @brief The display names.
     const char* names[2];
+
+    /// @brief The handlers, one per event.
+    void (*handlers[4])(int);
 
     /// @brief A callback that does nothing.
     static constexpr void (*noop)(int) = nullptr;

@@ -2778,9 +2778,32 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a using-declaration naming a member function template of a base declared in another header
+    ///     adds it to the derived class with its template parameters as written in the base's header.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_UsingDeclaration_BaseTemplateInOtherHeader_ReadsParametersFromBaseHeader()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "UsingTypeDerived");
+
+        // Assert
+        var convert = Assert.Single(derived.Members, m => m.Name == "convert");
+        Assert.Equal("typename U", Assert.Single(convert.TemplateParams).Declaration);
+        Assert.Equal("Converts the derived object, exposed from the base class.", convert.Doc?.Summary);
+    }
+
+    /// <summary>
     ///     Validates that an inheriting-constructor declaration adds the base constructors to the derived class, named
-    ///     after it, with the base constructor's access and template parameters and the using-declaration's comment,
-    ///     and that the base copy and move constructors and an inherited constructor the class hides are not added.
+    ///     after it, with the base constructor's access and template parameters (read as written from the base's own
+    ///     header) and the using-declaration's comment, and that the base copy and move constructors and an inherited
+    ///     constructor the class hides are not added.
     /// </summary>
     [Fact]
     public void ClangAstParser_Parse_InheritingConstructors_ListedOnDerivedWithBaseAccess()
@@ -2801,7 +2824,7 @@ public partial class ClangAstParserTests
         Assert.Equal(CppAccessibility.Public, fromValue.Accessibility);
         Assert.Equal("Inherits the constructors of the base class.", fromValue.Doc?.Summary);
         var fromPointer = Assert.Single(constructors, c => c.Parameters is [{ TypeName: "T *" }]);
-        Assert.Equal("T", Assert.Single(fromPointer.TemplateParams).Name);
+        Assert.Equal("typename T", Assert.Single(fromPointer.TemplateParams).Declaration);
         Assert.Equal(CppAccessibility.Protected, Assert.Single(constructors, c => c.Parameters is [{ TypeName: "const char *" }]).Accessibility);
 
         // Assert: the class's own constructor hides the inherited one; copy and move are not inherited
@@ -2833,5 +2856,24 @@ public partial class ClangAstParserTests
         Assert.Equal(["run", "value_type", "DependentBase"], derived.UsingDeclarations.Select(u => u.Name));
         Assert.All(derived.UsingDeclarations, u => Assert.Equal(CppAccessibility.Public, u.Accessibility));
         Assert.Equal("Runs the base, exposed from the dependent base.", derived.UsingDeclarations[0].Doc?.Summary);
+    }
+
+    /// <summary>Validates that a pack-expansion using-declaration of dependent bases is returned with its ellipsis.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_PackExpansionUsingDeclaration_KeepsEllipsis()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var overloaded = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "Overloaded");
+
+        // Assert
+        var usingDeclaration = Assert.Single(overloaded.UsingDeclarations);
+        Assert.Equal("using Ts::operator()...;", usingDeclaration.Declaration);
+        Assert.Equal("operator()", usingDeclaration.Name);
     }
 }

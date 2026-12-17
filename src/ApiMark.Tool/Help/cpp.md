@@ -165,8 +165,8 @@ the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
 ## What is documented
 
 Namespaces (with `extern "C"` blocks); defined classes, structs, and
-unions (also unnamed ones named by `typedef`); class templates and their
-explicit and partial specializations, also in a class; enums; `using` and
+unions (also `typedef`-named ones); class templates and their explicit
+and partial specializations, also in a class; enums; `using` and
 `typedef` aliases and alias templates; concepts (C++20); and functions,
 variables, and their templates and specializations. In a class:
 constructors, methods, operators, and their templates, fields (anonymous
@@ -175,14 +175,14 @@ aliases, base members and types named by `using Base::f;` (dependent
 ones as written), and inherited constructors. Union members are
 public by default. Template parameters are shown as declared;
 `constexpr` variable values only up to 64 characters. Calling
-conventions are left out; a declaration and its definition share one
-entry.
+conventions are left out; a redeclaration shares one entry.
 
 Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD`
 tests, are documented under the header that uses the macro, with the
-`///` or `/** */` comment above the macro use when they have none;
-guards such as `YOU_CAN_ONLY_...` are left out. Give clang the
-framework's include folder with `-isystem` ([[#test-framework]]).
+`///` or `/** */` comment above the macro use when they have none (not
+enum values or concepts); guards such as `YOU_CAN_ONLY_...` are left
+out. Give clang the framework's include folder with `-isystem`
+([[#test-framework]]).
 
 ## What is not documented
 

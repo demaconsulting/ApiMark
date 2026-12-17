@@ -51,4 +51,7 @@ template const int spec_size_v<long>;
 /// @brief The size class of char, which instantiates the variable template.
 inline constexpr int spec_size_char = spec_size_v<char>;
 
+/// @brief The size class of int pointers, which instantiates the partial specialization.
+inline constexpr int spec_size_int_pointer = spec_size_v<int*>;
+
 } // namespace fixtures

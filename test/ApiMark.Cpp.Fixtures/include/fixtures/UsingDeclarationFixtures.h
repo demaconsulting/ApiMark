@@ -1,55 +1,14 @@
-// Fixture header that declares using-declarations which name base types and inherit base
-// constructors, and using-declarations in a class template that name members of a dependent base.
+// Fixture header that declares using-declarations which name the types, a member template, and the
+// constructors of a base declared in UsingDeclarationBaseFixtures.h, and using-declarations in class
+// templates that name members of a dependent base, one of them a pack expansion.
 // The inline function at the end uses the inherited constructors, so clang declares them in the
 // derived class.
 
 #pragma once
 
+#include "UsingDeclarationBaseFixtures.h"
+
 namespace fixtures {
-
-/// @brief A base whose types and constructors a derived class brings in.
-struct UsingTypeBase {
-    /// @brief The value type.
-    using value_type = int;
-
-    /// @brief A node of the base.
-    struct node {
-        /// @brief The node value.
-        int n;
-    };
-
-    /// @brief The kinds of the base.
-    enum class kind {
-        /// @brief The first kind.
-        first,
-    };
-
-    /// @brief The size type.
-    typedef long size_type;
-
-    /// @brief Creates an empty base.
-    UsingTypeBase();
-
-    /// @brief Creates a base from a value.
-    /// @param value The value.
-    explicit UsingTypeBase(int value);
-
-    /// @brief Creates a base from two values.
-    /// @param a The first value.
-    /// @param b The second value.
-    UsingTypeBase(int a, double b);
-
-    /// @brief Creates a base from a pointer.
-    /// @tparam T The pointed-to type.
-    /// @param pointer The pointer.
-    template <typename T>
-    UsingTypeBase(T* pointer);
-
-protected:
-    /// @brief Creates a base from a name, for derived classes.
-    /// @param name The name.
-    UsingTypeBase(const char* name);
-};
 
 /// @brief A derived class that brings in the base types and constructors.
 struct UsingTypeDerived : UsingTypeBase {
@@ -63,6 +22,9 @@ struct UsingTypeDerived : UsingTypeBase {
 
     /// @brief The size type, exposed from the base class.
     using UsingTypeBase::size_type;
+
+    /// @brief Converts the derived object, exposed from the base class.
+    using UsingTypeBase::convert;
 
     /// @brief Inherits the constructors of the base class.
     using UsingTypeBase::UsingTypeBase;
@@ -101,6 +63,14 @@ struct DependentDerived : DependentBase<T> {
 
     /// @brief Inherits the constructors of the dependent base.
     using DependentBase<T>::DependentBase;
+};
+
+/// @brief Combines the call operators of its bases.
+/// @tparam Ts The base types.
+template <typename... Ts>
+struct Overloaded : Ts... {
+    /// @brief The call operators of every base.
+    using Ts::operator()...;
 };
 
 /// @brief Uses the inherited constructors, so clang declares them in the derived class.
