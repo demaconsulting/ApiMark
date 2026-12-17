@@ -120,12 +120,20 @@ The primary constructor of a positional `record` or `record struct` is described
 instance of the `Type` record." instead of repeating the type summary the compiler copies onto it;
 explicitly documented constructors keep their own text.
 
-The parameterless constructor that the compiler adds to a class or record that declares no constructor
-cannot carry a doc comment, so it is described as "Initializes a new instance of the `Type` class with
-default values." (`record` for a record). Telling it apart from a hand-written `public Type() { }`
-needs the debug symbols: a PDB file (portable or Windows) next to the assembly or a portable PDB embedded
-in it. SDK builds and the MSBuild integration have them by default. Without symbols, and for a hand-written
-constructor that has no `<summary>`, the constructor shows *No description provided.* instead.
+The parameterless constructor that the compiler adds to a class or record that declares no constructor cannot carry a
+doc comment, so it is described as "Initializes a new instance of the `Type` class with default values." (`record` for a
+record). Field and property initializers that use `switch` expressions, lambdas, collection expressions, or object
+initializers, or that are under `#line hidden`, do not affect this. Telling it apart from a hand-written
+`public Type() { }` needs the debug symbols: a PDB file (portable or Windows) next to the assembly or a portable PDB
+embedded in it. SDK builds and the MSBuild integration have them by default. Without symbols, and for a hand-written
+constructor that has no `<summary>` (including a struct's parameterless constructor), the constructor shows
+*No description provided.* instead. A parameterless primary constructor (`class Type()`) is written in source and is
+treated as hand-written. In one rare case the symbols cannot decide: a hand-written constructor can look added by the
+compiler only when it is entirely under `#line hidden` in a class or record with no visible instance field or property
+initializers, calls a base class constructor (implicitly or with `: base(...)`), and its body directly writes, or takes
+the address of, no instance field declared by its own type (taking an address includes calling a method on a
+struct-typed field or passing the field by `ref`; writes to static or inherited fields, or made through a property
+setter, a called method or a lambda, do not count).
 
 ### Signature Details
 
@@ -383,14 +391,24 @@ is also specified, and `--exclude` patterns apply identically. A type/member
 is considered "documented" when it has a non-empty `<summary>` element;
 completeness of `<param>`, `<returns>`, or `<exception>` tags is not checked.
 
-A parameterless constructor that the compiler adds to a type without a
-constructor of its own is not checked, because it has no source line to
-document (the compiler's CS1591 warning ignores it too). Detecting it needs
-the assembly's debug symbols (a PDB file next to the DLL or embedded in it);
-without symbols every parameterless constructor is checked, and an
-undocumented one is reported. A hand-written
-parameterless constructor is always checked. The same rule decides which
-constructors get the standard description in the generated Markdown.
+A parameterless constructor that the compiler adds to a class or record
+without a constructor of its own is not checked, also when its field and
+property initializers use `switch` expressions, lambdas, object
+initializers, or other complex expressions, or are under `#line hidden`,
+because it has no source line to document (the compiler's CS1591 warning
+ignores it too). Detecting it needs the assembly's debug symbols (a PDB file
+next to the DLL or embedded in it); without symbols every parameterless
+constructor is checked, and an undocumented one is reported. A hand-written
+parameterless constructor, including a struct's and a parameterless primary
+constructor, is checked, unless the symbols leave nothing to tell it apart
+by, which can happen only when it is entirely under `#line hidden` in a
+class or record with no visible instance field or property initializers,
+calls a base class constructor, and its body directly writes, or takes the
+address of, no instance field declared by its own type (taking an address
+includes calling a method on a struct-typed field or passing the field by
+`ref`; writes to static or inherited fields, or made through a property
+setter, a called method or a lambda, do not count). The same rule decides
+which constructors get the standard description in the generated Markdown.
 
 `--enforce-docs` and `--enforce-docs-severity` are also available for the
 `cpp` and `vhdl` subcommands (see the C++ and VHDL user guides), each with a

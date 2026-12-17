@@ -267,6 +267,86 @@ public class DocumentationCoverageCheckerTests
     }
 
     /// <summary>
+    ///     Validates that a class with no explicit constructor whose initializers use <c>switch</c>
+    ///     expressions (the shape reported in review of PR #145) is not flagged for its implicit
+    ///     constructor, even though every switch arm adds a sequence point inside the constructor.
+    /// </summary>
+    [Fact]
+    public void Check_ImplicitConstructorWithSwitchInitializers_IsNotFlagged()
+    {
+        // Arrange — the XML documents the type, the field, and the property, but not the constructor
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorSwitchClass">
+              <summary>A class with switch initializers.</summary>
+            </member>
+            <member name="F:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorSwitchClass.Retries">
+              <summary>The retry count.</summary>
+            </member>
+            <member name="P:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorSwitchClass.Mode">
+              <summary>Gets the processing mode.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorSwitchClass");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — type + Retries + Mode; the implicit constructor is never checked
+            Assert.Equal(3, result.CheckedCount);
+            Assert.Equal(0, result.UndocumentedCount);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an undocumented parameterless constructor of a struct is reported: C# never
+    ///     generates one, so it was written in source, even when its only sequence point covers a
+    ///     single field store.
+    /// </summary>
+    [Fact]
+    public void Check_StructParameterlessConstructorWithoutSummary_IsFlagged()
+    {
+        // Arrange — the XML documents the struct and both fields, but not the constructor
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.ExpressionBodiedConstructorStruct">
+              <summary>A struct with an explicit constructor.</summary>
+            </member>
+            <member name="F:ApiMark.DotNet.Fixtures.ExpressionBodiedConstructorStruct.Initial">
+              <summary>The initial value.</summary>
+            </member>
+            <member name="F:ApiMark.DotNet.Fixtures.ExpressionBodiedConstructorStruct.Value">
+              <summary>The value.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ExpressionBodiedConstructorStruct");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — type + Initial + Value + constructor; only the constructor is reported
+            Assert.Equal(4, result.CheckedCount);
+            var item = Assert.Single(result.UndocumentedItems);
+            Assert.Equal("Method", item.Kind);
+            Assert.Equal("ApiMark.DotNet.Fixtures.ExpressionBodiedConstructorStruct.ExpressionBodiedConstructorStruct()", item.DisplayName);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a sealed record's compiler-synthesized <c>EqualityContract</c> property
     ///     (declared <see langword="private"/> by the compiler) is not reported as undocumented
     ///     even at the <see cref="ApiVisibility.All"/> enforcement tier, where it would otherwise

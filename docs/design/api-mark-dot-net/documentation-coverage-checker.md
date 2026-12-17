@@ -45,7 +45,7 @@ remarks-rendering code path). Checking for complete `<param>`, `<returns>`,
 or `<exception>` coverage remains explicitly out of scope and is noted as a
 possible future enhancement.
 
-**Implicit default constructors**: a type with no explicit constructor of its
+**Implicit default constructors**: a class or record with no explicit constructor of its
 own gets a compiler-synthesized implicit parameterless constructor that has
 no source location an author could attach a `<summary>` to, and which CS1591
 itself does not flag. `GetVisibleMembers` excludes it from enforcement via

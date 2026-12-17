@@ -58,14 +58,24 @@ undocumented item also fails the run:
 ## What is checked
 
 For .NET, each type and member at the tier needs an XML `<summary>`. A
-constructor that the compiler adds is not checked when the DLL has debug
-symbols (a PDB beside it or embedded in it). For C++, each declaration at
-the tier needs a Doxygen summary such as `@brief` (`@param` and `@tparam`
-are not checked). VHDL has no
-visibility, so the three tiers check the same items: entities with their
-ports and generics, architectures, packages, and the declarations of a
-package; the items inside an architecture are never checked. The tier is
-independent of --visibility, which only chooses what the pages show.
+parameterless constructor that the compiler adds to a class or record is
+not checked when the DLL has debug symbols (a PDB beside it or embedded in
+it), also when field or property initializers use switch expressions,
+lambdas, or object initializers, or are under `#line hidden`. A hand-written
+one is checked, also in a struct, unless it may be mistaken for the
+compiler's, which can happen only when it is entirely under `#line hidden`
+in a class or record with no visible instance field or property
+initializers, calls a base class constructor, and its body directly writes,
+or takes the address of, no instance field declared by its own type (taking
+an address includes calling a method on a struct-typed field or passing the
+field by `ref`; writes to static or inherited fields, or made through a
+property setter, a called method or a lambda, do not count). For C++, each
+declaration at the tier needs a Doxygen summary such as `@brief` (`@param`
+and `@tparam` are not checked). VHDL has no visibility, so the three tiers
+check the same items: entities with their ports and generics,
+architectures, packages, and the declarations of a package; the items
+inside an architecture are never checked. The tier is independent of
+--visibility, which only chooses what the pages show.
 
 ## Report
 

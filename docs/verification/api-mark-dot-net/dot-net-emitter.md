@@ -42,14 +42,24 @@ service or network dependency is needed.
   member-ID format (trailing `@`) so XML doc lookups use the correct key format.
 - `IsImplicitDefaultConstructor` returns `true` for a compiler-synthesized implicit default
   constructor (with or without field/property initializers, including the public one of a
-  record, the protected one of an abstract class, and the one of a generic class) and `false`
-  for an explicit parameterless constructor (empty, expression-bodied, or otherwise) and for a
+  record, the protected one of an abstract class, and the one of a generic class), whatever
+  expressions the initializers use (`switch` expressions, lambdas, `?:`, `??`, collection
+  expressions, an object initializer that sets a field of another instance of the type,
+  initializers split across the files of a partial class, initializers under `#line hidden` next
+  to a visible one, and a class wholly under `#line hidden`), and also when an initializer writes
+  through the field's address (`ldflda` then `initobj`). It returns `false` for
+  an explicit parameterless constructor (empty, expression-bodied, with a `switch` expression body,
+  with `: base()` or `: this(...)`, in another file of a partial class, wholly under `#line hidden`
+  in a type with visible initializers, or with only its signature under `#line hidden` and a body
+  that assigns a field, with or without initializers), for a constructor wholly under `#line hidden`
+  that chains with `: this(...)`, for a parameterless primary constructor, for a struct's
+  parameterless constructor, for a constructor whose sequence points are all hidden, and for a
   constructor that takes a parameter.
 - An undocumented compiler-generated parameterless constructor is described as "Initializes a
   new instance of the `Type` class with default values." (`record` for a record) in gradual and
-  single-file output when debug symbols are loaded; an undocumented hand-written parameterless
-  constructor, and any constructor when symbols are absent, keeps the no-description
-  placeholder.
+  single-file output when debug symbols are loaded, also when the type's initializers use `switch`
+  expressions; an undocumented hand-written parameterless constructor, and any constructor when
+  symbols are absent, keeps the no-description placeholder.
 - `IsImplicitDefaultConstructor` does not throw when a constructor stores a field whose
   declaring type is unresolvable (e.g. an external assembly not supplied via
   `ReferencePaths`), and classifies such a constructor as not implicit.
@@ -284,6 +294,53 @@ compiler-synthesized implicit default constructor, since that constructor always
 body. This scenario is tested by
 `DotNetEmitter_IsImplicitDefaultConstructor_BodylessConstructor_ReturnsFalse`.
 
+**IsImplicitDefaultConstructor recognizes implicit constructors whatever the initializers use**:
+Verifies that `DotNetEmitter.IsImplicitDefaultConstructor` returns `true` for the
+compiler-synthesized constructor of `ImplicitDefaultConstructorSwitchClass` (`switch` expression
+field and multi-line `switch` property with a `when` guard and a throw arm),
+`ImplicitDefaultConstructorExpressionsClass` (one initializer per form: lambda, `?:`, `??`,
+`?? throw`, collection expressions with a spread, object and collection initializers, string
+interpolation, an `is` pattern, a lambda capturing a pattern variable, a query, an anonymous type,
+and a multi-declarator with a nested `switch`), `ImplicitDefaultConstructorPartialClass`
+(initializers in two files), the record `ImplicitDefaultConstructorSwitchRecord`, the abstract
+generic `ImplicitDefaultConstructorSwitchBase<T>`, `ImplicitDefaultConstructorHiddenInitializersClass`
+(a visible `switch` initializer between two initializers under `#line hidden`, whose stores share
+its range), `ImplicitDefaultConstructorHiddenClass` (a class wholly under `#line hidden` with a
+`switch` initializer, so the constructor stores a field but has no sequence points), and
+`ImplicitDefaultConstructorSelfInitializerClass` (an initializer whose object initializer sets a
+field of another instance of the same type). The extra sequence points of each initializer lie
+inside its span and must not be mistaken for a constructor body. This scenario is tested by
+`DotNetEmitter_IsImplicitDefaultConstructor_InitializerExpressions_ReturnsTrue`.
+
+**IsImplicitDefaultConstructor rejects hand-written constructors among complex initializers**:
+Verifies that `DotNetEmitter.IsImplicitDefaultConstructor` returns `false` for the parameterless
+constructor of `ExplicitConstructorWithSwitchInitializersClass` (empty body among `switch`, lambda,
+and `?:` initializers), `ExplicitSwitchBodiedConstructorClass` (`switch` expression body),
+`ExplicitBaseCallConstructorClass` (`: base()`), `ExplicitThisCallConstructorClass` (`: this(1)`),
+`ExplicitPartialConstructorClass` (constructor in the other file of a partial class),
+`ExplicitHiddenLineConstructorClass` (constructor under `#line hidden` after a `switch`
+initializer), `ExplicitHiddenSignatureConstructorClass` and
+`ExplicitHiddenSignatureNoInitializersClass` (only the signature under `#line hidden`, then a
+visible `=> Value = 1;` body that stores after the base call, with and without a `switch`
+initializer), `ExplicitHiddenThisCallConstructorClass` (`: this(1)` wholly under `#line hidden`
+in a type without initializers, which never calls the base constructor),
+`ParameterlessPrimaryConstructorClass` (`class Type()`), and
+`ExpressionBodiedConstructorStruct` (a struct's `=> Value = 2;`, whose only sequence point covers
+one field store). This scenario is tested by
+`DotNetEmitter_IsImplicitDefaultConstructor_HandWrittenConstructors_ReturnsFalse`.
+
+**IsImplicitDefaultConstructor counts a store through the field address**: Verifies that
+`DotNetEmitter.IsImplicitDefaultConstructor` returns `true` for `ImplicitDefaultConstructorClass`'s
+constructor after its `Port` initializer is rewritten in place to `ldflda` then `initobj`, the shape
+a Debug build emits for `= default` on a generic or struct-typed field. This scenario is tested by
+`DotNetEmitter_IsImplicitDefaultConstructor_InitializerStoringThroughFieldAddress_ReturnsTrue`.
+
+**IsImplicitDefaultConstructor rejects a constructor with only hidden sequence points**: Verifies
+that `DotNetEmitter.IsImplicitDefaultConstructor` returns `false` for `ExplicitEmptyConstructorClass`'s
+constructor after every sequence point is marked hidden, because only a constructor with no
+sequence points at all can be the implicit one when none is visible. This scenario is tested by
+`DotNetEmitter_IsImplicitDefaultConstructor_OnlyHiddenSequencePoints_ReturnsFalse`.
+
 **BuildFieldSignature appends a quoted string constant value**: Verifies that a `const
 string` field's signature line appends `= "value"` with the value double-quoted. This
 scenario is tested by `DotNetEmitter_BuildFieldSignature_ConstStringField_AppendsQuotedValue`.
@@ -491,11 +548,14 @@ constructors keep their text. Tested by
 `DotNetEmitterSingleFile_Emit_RecordPrimaryConstructor_UsesStandardSummary`.
 
 **Implicit default constructor summary**: Arrange `ImplicitDefaultConstructorClass`,
-`ImplicitDefaultConstructorRecord`, `ImplicitDefaultConstructorGeneric<T>`, and the abstract
-`ImplicitDefaultConstructorBase` (emitted at `PublicAndProtected` so its protected constructor is listed), none of
+`ImplicitDefaultConstructorRecord`, `ImplicitDefaultConstructorGeneric<T>`, the abstract
+`ImplicitDefaultConstructorBase`, and the `switch`-initializer types `ImplicitDefaultConstructorSwitchClass`,
+`ImplicitDefaultConstructorSwitchRecord`, and the abstract generic `ImplicitDefaultConstructorSwitchBase<T>`
+(emitted at `PublicAndProtected` so the protected constructors are listed), none of
 which declares a constructor. Expected: the overview row and the constructor page read "Initializes a new instance of
-the `ImplicitDefaultConstructorClass` class with default values." (`ImplicitDefaultConstructorGeneric<T>` for the
-generic class, `record` for the record), and single-file output carries the same sentence. Tested by
+the `ImplicitDefaultConstructorClass` class with default values." (with each type's display name, such as
+`ImplicitDefaultConstructorGeneric<T>` for a generic class, and `record` for a record), and single-file output carries
+the same sentence. Tested by
 `DotNetEmitterGradualDisclosure_Emit_ImplicitDefaultConstructor_UsesStandardSummary` and
 `DotNetEmitterSingleFile_Emit_ImplicitDefaultConstructor_UsesStandardSummary`.
 

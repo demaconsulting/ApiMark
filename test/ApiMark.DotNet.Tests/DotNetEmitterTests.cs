@@ -1222,6 +1222,157 @@ public class DotNetEmitterTests
         Assert.False(DotNetEmitter.IsImplicitDefaultConstructor(constructor));
     }
 
+    /// <summary>
+    ///     Reads the fixture assembly with its debug symbols, as <c>DotNetGenerator</c> does, so the
+    ///     sequence-point detection in <see cref="DotNetEmitter.IsImplicitDefaultConstructor"/> has
+    ///     data to work with.
+    /// </summary>
+    /// <returns>A freshly read fixture assembly; the caller disposes it.</returns>
+    private static AssemblyDefinition ReadFixtureWithSymbols() =>
+        AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll(), new ReaderParameters
+        {
+            ReadSymbols = true,
+            SymbolReaderProvider = new DefaultSymbolReaderProvider(false),
+        });
+
+    /// <summary>Returns the instance parameterless constructor of a fixture type.</summary>
+    /// <param name="assembly">The fixture assembly.</param>
+    /// <param name="typeName">The metadata name of a top-level fixture type, e.g. <c>Foo`1</c>.</param>
+    /// <returns>The single instance parameterless constructor of the type.</returns>
+    private static MethodDefinition GetParameterlessConstructor(AssemblyDefinition assembly, string typeName) =>
+        assembly.MainModule.Types
+            .Single(t => t.Name == typeName)
+            .Methods.Single(m => m.IsConstructor && !m.IsStatic && !m.HasParameters);
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsImplicitDefaultConstructor"/> recognizes the
+    ///     compiler-synthesized constructor whatever expressions the type's field and property
+    ///     initializers use: <c>switch</c> expressions (whose arms emit nested sequence points),
+    ///     lambdas, <c>?:</c>, <c>??</c>, collection expressions, a partial class whose initializers
+    ///     live in two files, a record, an abstract generic class, initializers under
+    ///     <c>#line hidden</c> next to a visible one, a class wholly under <c>#line hidden</c>, and
+    ///     an initializer whose object initializer sets a field of another instance of the type.
+    /// </summary>
+    /// <param name="typeName">The metadata name of the fixture type.</param>
+    [Theory]
+    [InlineData("ImplicitDefaultConstructorSwitchClass")]
+    [InlineData("ImplicitDefaultConstructorExpressionsClass")]
+    [InlineData("ImplicitDefaultConstructorPartialClass")]
+    [InlineData("ImplicitDefaultConstructorSwitchRecord")]
+    [InlineData("ImplicitDefaultConstructorSwitchBase`1")]
+    [InlineData("ImplicitDefaultConstructorHiddenInitializersClass")]
+    [InlineData("ImplicitDefaultConstructorHiddenClass")]
+    [InlineData("ImplicitDefaultConstructorSelfInitializerClass")]
+    public void DotNetEmitter_IsImplicitDefaultConstructor_InitializerExpressions_ReturnsTrue(string typeName)
+    {
+        // Arrange
+        using var assembly = ReadFixtureWithSymbols();
+        var constructor = GetParameterlessConstructor(assembly, typeName);
+
+        // Act
+        var result = DotNetEmitter.IsImplicitDefaultConstructor(constructor);
+
+        // Assert
+        Assert.True(result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsImplicitDefaultConstructor"/> never accepts a
+    ///     parameterless constructor written in source, even when the type's initializers use
+    ///     <c>switch</c> expressions or lambdas: an empty body, a <c>switch</c> expression body,
+    ///     <c>: base()</c>, <c>: this(...)</c>, a partial class with the constructor in another file,
+    ///     a constructor wholly under <c>#line hidden</c> after a visible initializer, a constructor
+    ///     whose signature alone is under <c>#line hidden</c> and whose body stores a field (with
+    ///     and without initializers), a hidden <c>: this(...)</c> constructor in a type without
+    ///     initializers, a parameterless primary constructor, and a struct's expression-bodied
+    ///     constructor that assigns one field.
+    /// </summary>
+    /// <param name="typeName">The metadata name of the fixture type.</param>
+    [Theory]
+    [InlineData("ExplicitConstructorWithSwitchInitializersClass")]
+    [InlineData("ExplicitSwitchBodiedConstructorClass")]
+    [InlineData("ExplicitBaseCallConstructorClass")]
+    [InlineData("ExplicitThisCallConstructorClass")]
+    [InlineData("ExplicitPartialConstructorClass")]
+    [InlineData("ExplicitHiddenLineConstructorClass")]
+    [InlineData("ExplicitHiddenSignatureConstructorClass")]
+    [InlineData("ExplicitHiddenSignatureNoInitializersClass")]
+    [InlineData("ExplicitHiddenThisCallConstructorClass")]
+    [InlineData("ParameterlessPrimaryConstructorClass")]
+    [InlineData("ExpressionBodiedConstructorStruct")]
+    public void DotNetEmitter_IsImplicitDefaultConstructor_HandWrittenConstructors_ReturnsFalse(string typeName)
+    {
+        // Arrange
+        using var assembly = ReadFixtureWithSymbols();
+        var constructor = GetParameterlessConstructor(assembly, typeName);
+
+        // Act
+        var result = DotNetEmitter.IsImplicitDefaultConstructor(constructor);
+
+        // Assert
+        Assert.False(result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsImplicitDefaultConstructor"/> counts an
+    ///     initializer that writes through the field's address (<c>ldflda</c> then <c>initobj</c>,
+    ///     the shape a Debug build emits for <c>= default</c> on a generic or struct-typed field) as
+    ///     the initializer's store. The IL is rewritten in place so the test is deterministic in
+    ///     every build configuration.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsImplicitDefaultConstructor_InitializerStoringThroughFieldAddress_ReturnsTrue()
+    {
+        // Arrange: turn `ldc.i4 8080; stfld <Port>k__BackingField` into
+        // `ldflda <Port>k__BackingField; initobj int`, keeping offsets and sequence points
+        using var assembly = ReadFixtureWithSymbols();
+        var constructor = GetParameterlessConstructor(assembly, "ImplicitDefaultConstructorClass");
+        var store = constructor.Body.Instructions.Single(i =>
+            i.OpCode.Code == Code.Stfld && i.Operand is FieldReference { Name: "<Port>k__BackingField" });
+        var load = store.Previous;
+        load.OpCode = OpCodes.Ldflda;
+        load.Operand = store.Operand;
+        store.OpCode = OpCodes.Initobj;
+        store.Operand = assembly.MainModule.TypeSystem.Int32;
+
+        // Act
+        var result = DotNetEmitter.IsImplicitDefaultConstructor(constructor);
+
+        // Assert
+        Assert.True(result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsImplicitDefaultConstructor"/> rejects a
+    ///     constructor whose sequence points are all hidden: with no visible point there is nothing
+    ///     to map to initializers, and only a constructor with no sequence points at all may be the
+    ///     implicit one.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsImplicitDefaultConstructor_OnlyHiddenSequencePoints_ReturnsFalse()
+    {
+        // Arrange: mark every sequence point of an explicit empty constructor as hidden
+        const int HiddenLine = 0xfeefee;
+        using var assembly = ReadFixtureWithSymbols();
+        var constructor = GetParameterlessConstructor(assembly, "ExplicitEmptyConstructorClass");
+        var points = constructor.DebugInformation.SequencePoints;
+        foreach (var point in points)
+        {
+            point.StartLine = HiddenLine;
+            point.EndLine = HiddenLine;
+        }
+
+        // Sanity check: the constructor still has sequence points, and all are hidden
+        Assert.NotEmpty(points);
+        Assert.All(points, point => Assert.True(point.IsHidden));
+
+        // Act
+        var result = DotNetEmitter.IsImplicitDefaultConstructor(constructor);
+
+        // Assert
+        Assert.False(result);
+    }
+
     /// <summary>Validates that optional parameter default values are rendered in method signatures.</summary>
     /// <param name="methodName">The fixture method name.</param>
     /// <param name="expected">The expected signature.</param>

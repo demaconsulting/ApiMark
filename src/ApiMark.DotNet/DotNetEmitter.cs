@@ -1129,7 +1129,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     <c>--enforce-docs</c>, so the two can never disagree; without symbols it returns
     ///     <see langword="false"/>, and an implicit constructor keeps the placeholder because its IL
     ///     cannot be told apart from an empty hand-written constructor. A hand-written undocumented
-    ///     constructor always keeps the placeholder. Pure apart from reading the documentation index.
+    ///     constructor keeps the placeholder (see <see cref="IsImplicitDefaultConstructor"/> for the
+    ///     one <c>#line hidden</c> exception). Pure apart from reading the documentation index.
     /// </remarks>
     /// <param name="member">The member whose summary to produce.</param>
     /// <param name="xmlDocs">The XML documentation index.</param>
@@ -1172,9 +1173,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// </summary>
     /// <remarks>
     ///     The keyword follows the declared kind of the type: <c>record</c> for a record class and
-    ///     <c>class</c> otherwise (including abstract, sealed, nested, and generic classes). A struct
-    ///     or record struct never has a constructor in metadata unless one is written in source, so
-    ///     the struct keywords are only a defensive fallback. The type name comes from
+    ///     <c>class</c> otherwise (including abstract, sealed, nested, and generic classes).
+    ///     <see cref="IsImplicitDefaultConstructor"/> never accepts a struct or record struct
+    ///     constructor, so no struct keyword is needed. The type name comes from
     ///     <see cref="BuildTypeDisplayName"/> (for example <c>Cache&lt;T&gt;</c>), inside a code span
     ///     so its angle brackets need no escaping.
     /// </remarks>
@@ -1182,13 +1183,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <returns>The one-sentence description.</returns>
     private static string BuildImplicitConstructorSummary(TypeDefinition type)
     {
-        var keyword = (type.IsValueType, IsRecordType(type)) switch
-        {
-            (true, true) => "record struct",
-            (true, false) => "struct",
-            (false, true) => "record",
-            _ => "class",
-        };
+        var keyword = IsRecordType(type) ? "record" : "class";
         return $"Initializes a new instance of the `{BuildTypeDisplayName(type)}` {keyword} with default values.";
     }
 
@@ -2893,54 +2888,95 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     <c>CompilerGeneratedAttribute</c>, and its IL body can be identical to an explicit, empty
     ///     parameterless constructor, so neither
     ///     <see cref="IsCompilerGenerated(ICustomAttributeProvider)"/> nor a plain IL-shape check can
-    ///     distinguish the two. The available signal is debug-symbol sequence points, with one
-    ///     complication: field and auto-property initializers (e.g. <c>public string Host { get; }
-    ///     = "x";</c>) run inside every constructor — implicit or explicit — and each contributes its
-    ///     own sequence point mapped to the initializer's source location, not the constructor's.
-    ///     Each initializer's sequence point covers exactly one instance-field store (<c>stfld</c>
-    ///     targeting a field of the declaring type): the implicit constructor (which has no body of
-    ///     its own) consists entirely of such one-store ranges, in every case tested — top-level,
-    ///     generic, and nested types, with or without initializers — while any explicit constructor
-    ///     always has at least one sequence-point range that does not fit this pattern: a
-    ///     conventional <c>{ }</c> body contributes ranges with zero stores (its opening/closing
-    ///     braces), and a single source statement that stores more than one field in one expression
-    ///     (e.g. a tuple-deconstruction assignment such as <c>(A, B) = (1, 2);</c>) contributes a
-    ///     range with more than one store. Comparing aggregate sequence-point and store counts (as
-    ///     an earlier version of this method did) cannot distinguish that second case, since the
-    ///     counts can coincidentally match; requiring every individual range to contain exactly one
-    ///     store avoids that false negative. This requires debug information (a portable, embedded,
-    ///     or Windows PDB) to have been loaded for the module (see <c>DotNetGenerator</c>'s use of
-    ///     <c>ReaderParameters.ReadSymbols</c>); when no symbols are available,
-    ///     <see cref="ModuleDefinition.HasSymbols"/> is <see langword="false"/> and this method
-    ///     conservatively returns <see langword="false"/> rather than guessing, since every method in
-    ///     an unsymbolized module reports zero sequence points. A compiler-synthesized implicit
-    ///     default constructor always emits an IL body (at minimum, a call to the base class
-    ///     constructor), so a bodyless method — e.g. a metadata-only/reference-assembly stub, or an
-    ///     <c>extern</c>/P/Invoke-declared constructor — is never classified as implicit regardless
-    ///     of its (necessarily empty) sequence-point data. Even an explicit expression-bodied
-    ///     constructor whose entire body is a single field assignment (e.g. <c>public Foo() => Bar =
-    ///     1;</c>) is correctly classified as explicit: the assignment itself contributes a sequence
-    ///     point whose range has zero stores, distinct from the range covering the <c>stfld</c>.
+    ///     distinguish the two. The available signal is debug-symbol sequence points. Field and
+    ///     auto-property initializers (e.g. <c>public string Host { get; } = "x";</c>) run inside
+    ///     every constructor, implicit or explicit, and each contributes one sequence point spanning
+    ///     the whole initializer, at the initializer's source location. Whatever the initializer
+    ///     expression is (a <c>switch</c> expression, a lambda, <c>?:</c>, <c>??</c>, a collection
+    ///     expression), every extra point it emits lies inside that span in the same document, and
+    ///     lambda bodies move to separate methods. So the outermost visible points of an implicit
+    ///     constructor are its visible initializers, and the IL between one outermost point and the
+    ///     next contains at least one store to a field of the declaring type (<c>stfld</c>, or
+    ///     <c>ldflda</c> for the <c>initobj</c> a Debug build emits for <c>= default</c>): its own
+    ///     store, plus the store of any initializer under <c>#line hidden</c> next to it, and any
+    ///     store an object initializer makes to another instance of the same type. A
+    ///     hand-written class constructor with a visible signature adds an outermost point of its
+    ///     own for its signature and base or <c>this</c> call, and its body's braces or expression
+    ///     add more after that call. The call's range stores no field of the type unless an
+    ///     argument's object initializer sets one on another instance (the arguments cannot
+    ///     reference <c>this</c>), and even then the body's points follow that store. The method
+    ///     therefore partitions the IL at the outermost visible points (the first range starting
+    ///     at offset 0) and accepts the constructor only when every range holds at least one store
+    ///     and no sequence point follows the last store.
+    ///     That last condition rejects a constructor wholly under <c>#line hidden</c> in a type
+    ///     with visible initializers, whose hidden base-call and brace points follow the last
+    ///     store; hidden points between initializers (such as the closure allocation for a pattern
+    ///     variable that a lambda captures) are allowed. A constructor with no visible point is
+    ///     accepted only when it has no sequence points at all, which is the case for the implicit
+    ///     constructor of a type whose instance initializers are all under <c>#line hidden</c>.
+    ///     <para>
+    ///     Before any of the sequence-point checks, the IL must call a constructor of the base
+    ///     class, and every own-field store must come before that call: C# runs field initializers
+    ///     before the base call and a constructor body after it, and the implicit constructor has
+    ///     no body. This rejects a constructor that chains with <c>: this(...)</c> (it never calls
+    ///     the base constructor) and a hand-written body that stores a field even when
+    ///     <c>#line hidden</c> hides the signature and base call, where the hidden base-call point
+    ///     would otherwise join the previous initializer's range. It is also why a range may hold
+    ///     several stores: a hand-written statement that stores several fields runs after the base
+    ///     call.
+    ///     </para>
+    ///     <para>
+    ///     A struct or record struct is always rejected: C# never synthesizes its parameterless
+    ///     constructor, and a struct constructor makes no base call, so a hand-written
+    ///     <c>public S() => X = 1;</c> would otherwise look like one initializer. This requires debug
+    ///     information (a portable, embedded, or Windows PDB) to have been loaded for the module
+    ///     (see <c>DotNetGenerator</c>'s use of <c>ReaderParameters.ReadSymbols</c>); when no symbols
+    ///     are available, <see cref="ModuleDefinition.HasSymbols"/> is <see langword="false"/> and
+    ///     this method conservatively returns <see langword="false"/>, since every method in an
+    ///     unsymbolized module reports zero sequence points. A bodyless method (a reference-assembly
+    ///     stub or an <c>extern</c> constructor) is never classified as implicit, because the
+    ///     compiler-synthesized constructor always has an IL body.
+    ///     </para>
+    ///     <para>
+    ///     Known limitation: a hand-written constructor is accepted only when it is entirely under
+    ///     <c>#line hidden</c> in a class or record with no visible instance field or property
+    ///     initializers, calls a base class constructor (implicitly or with <c>: base(...)</c>),
+    ///     and its body directly writes, or takes the address of, no instance field declared by
+    ///     its own type (taking an address includes calling a method on a struct-typed field or
+    ///     passing the field by <c>ref</c>; writes to static or inherited fields, or made through a
+    ///     property setter, a called method or a lambda, do not count). In IL terms, no
+    ///     <c>stfld</c> or <c>ldflda</c> of an instance field of the declaring type follows the
+    ///     base call; a static field store is not counted, and the separate methods of lambdas and
+    ///     called methods are not scanned. Such a constructor has no sequence points, exactly like
+    ///     an implicit constructor. A parameterless primary constructor (<c>class Foo()</c>) is
+    ///     written in source and is classified as hand-written.
+    ///     </para>
     ///     <para>
     ///     Consumed by <c>DocumentationCoverageChecker</c> (to exempt the constructor from
     ///     <c>--enforce-docs</c>) and by <see cref="GetMemberSummary"/> (to describe it with a
     ///     standard sentence instead of the no-description placeholder); sharing one predicate keeps
-    ///     the two decisions identical. Known limitation, in the safe direction: a field initializer
-    ///     that contains a <c>switch</c> expression contributes sequence-point ranges without a store,
-    ///     so its implicit constructor is reported as hand-written (checked, and shown with the
-    ///     placeholder). A struct or record struct has no parameterless constructor in metadata
-    ///     unless one is written in source, which always has sequence points of its own.
+    ///     the two decisions identical. Pure apart from resolving field declaring types; never
+    ///     throws for an unresolvable external field.
     ///     </para>
     /// </remarks>
     /// <param name="method">The constructor method definition to inspect.</param>
     /// <returns>
-    ///     <c>true</c> when <paramref name="method"/> is an instance, parameterless constructor
-    ///     believed to be the compiler-synthesized implicit default constructor.
+    ///     <c>true</c> when <paramref name="method"/> is an instance, parameterless constructor of a
+    ///     class or record believed to be the compiler-synthesized implicit default constructor.
     /// </returns>
     internal static bool IsImplicitDefaultConstructor(MethodDefinition method)
     {
         if (method.Name != ConstructorMethodName || method.IsStatic || method.HasParameters)
         {
+            return false;
+        }
+
+        if (method.DeclaringType.IsValueType)
+        {
+            // C# never synthesizes a parameterless constructor for a struct or record struct
+            // (one in metadata was always written in source), and a struct constructor makes no
+            // base call, so it lacks the zero-store base-call sequence point that rejects a
+            // hand-written class constructor below
             return false;
         }
 
@@ -2958,47 +2994,198 @@ internal sealed class DotNetEmitter : IApiEmitter
             return false;
         }
 
-        var sequencePoints = method.DebugInformation?.SequencePoints
+        // Collect every sequence point in IL order, and the offsets of the instructions that
+        // initialize a field of the declaring type
+        var allPoints = method.DebugInformation?.SequencePoints
             .OrderBy(point => point.Offset)
             .ToList() ?? [];
+        var visiblePoints = allPoints.Where(point => !point.IsHidden).ToList();
+        var initializationOffsets = GetFieldInitializationOffsets(method);
 
-        var fieldStoreOffsets = method.Body.Instructions
-            .Where(instruction =>
-                instruction.OpCode.Code == Code.Stfld &&
-                instruction.Operand is FieldReference field &&
-                IsFieldOfDeclaringType(field, method.DeclaringType))
-            .Select(instruction => instruction.Offset)
-            .ToList();
-
-        if (sequencePoints.Count == 0)
+        // The implicit constructor runs every field initializer and then calls the base class
+        // constructor, and nothing else. A constructor that never calls the base constructor
+        // (one chaining with `: this(...)`) is hand-written, and so is one that stores an own
+        // field after that call, which only a hand-written body can do. This holds whatever
+        // `#line` directives hide
+        var baseCallOffset = GetBaseConstructorCallOffset(method);
+        if (baseCallOffset is not int callOffset ||
+            initializationOffsets.Exists(offset => offset > callOffset))
         {
-            return fieldStoreOffsets.Count == 0;
+            return false;
         }
 
-        // An implicit default constructor's only sequence points are the field/property
-        // initializers folded into it by the compiler, and each one maps to exactly one
-        // field store. A hand-written constructor always has at least one sequence-point
-        // range that stores zero fields (its signature, braces, or a non-assignment
-        // statement) or more than one field (e.g. a tuple-deconstruction assignment such
-        // as `(A, B) = (1, 2);`, where a single sequence point covers multiple `stfld`
-        // instructions). Requiring a strict one-store-per-sequence-point mapping across
-        // every range distinguishes the two reliably, rather than comparing aggregate
-        // counts which both cases can satisfy coincidentally.
-        for (var index = 0; index < sequencePoints.Count; index++)
+        // With no visible point there is nothing to map to initializers. A constructor with no
+        // sequence points at all is the implicit one of a type whose initializers (if any) are
+        // all under `#line hidden`; the base-call rule above has already rejected one that
+        // stores an own field after the base call
+        if (visiblePoints.Count == 0)
         {
-            var rangeStart = sequencePoints[index].Offset;
-            var rangeEnd = index + 1 < sequencePoints.Count
-                ? sequencePoints[index + 1].Offset
+            return allPoints.Count == 0;
+        }
+
+        // Every extra point an initializer emits (switch arms, the switch itself, join
+        // duplicates) lies inside the initializer's own span, so the outermost visible points
+        // are the initializers of an implicit constructor; a hand-written class constructor with
+        // a visible signature adds an outermost point for its base or this call, followed by
+        // the points of its body
+        var outermostPoints = visiblePoints
+            .Where(point => !visiblePoints.Exists(other => !ReferenceEquals(point, other) && IsNestedIn(point, other)))
+            .ToList();
+
+        // Partition the IL at the outermost points (the first range starting at offset 0, so
+        // leading hidden code belongs to the first initializer) and require each range to hold
+        // at least one own-field store. A range can hold several: the store of an initializer
+        // under `#line hidden` joins the neighboring visible initializer's range, and an object
+        // initializer can set a field of another instance of the type. Several stores cannot
+        // be a hand-written body, because the base-call rule above puts every store before the
+        // base call
+        for (var index = 0; index < outermostPoints.Count; index++)
+        {
+            var rangeStart = index == 0 ? 0 : outermostPoints[index].Offset;
+            var rangeEnd = index + 1 < outermostPoints.Count
+                ? outermostPoints[index + 1].Offset
                 : int.MaxValue;
 
-            var storesInRange = fieldStoreOffsets.Count(offset => offset >= rangeStart && offset < rangeEnd);
-            if (storesInRange != 1)
+            if (!HasInitializationInRange(rangeStart, rangeEnd, initializationOffsets))
             {
                 return false;
             }
         }
 
-        return true;
+        // No sequence point may follow the last initializer: a hand-written constructor under
+        // `#line hidden` leaves only hidden base-call and brace points there. Hidden points
+        // between initializers are allowed, because one initializer's setup (such as allocating
+        // the closure for a pattern variable a lambda captures) can come before the next
+        // initializer's own point. Every range above holds a store, so the list is not empty
+        var lastInitializationOffset = initializationOffsets[^1];
+        return !allPoints.Exists(point => point.Offset > lastInitializationOffset);
+    }
+
+    /// <summary>
+    ///     Returns the IL offsets of the instructions in <paramref name="method"/> that initialize a
+    ///     field declared by the method's own type: a <c>stfld</c>, or a <c>ldflda</c> (the address
+    ///     load that precedes the <c>initobj</c> of a <c>= default</c> initializer).
+    /// </summary>
+    /// <remarks>
+    ///     Exists for <see cref="IsImplicitDefaultConstructor"/>, which must find the store of every
+    ///     field or property initializer. A Debug build compiles <c>= default</c> on a generic or
+    ///     struct-typed field to <c>ldarg.0; ldflda F; initobj T</c>, with no <c>stfld</c>, so
+    ///     counting only <c>stfld</c> would miss it. An initializer cannot reference <c>this</c>, so in
+    ///     an implicit constructor a <c>ldflda</c> of an own field only appears as such a write. A
+    ///     <c>ldflda</c> in a hand-written body (for example, to call a method on a struct-typed
+    ///     field) is counted too, so the caller's base-call rule rejects that body. Only instance
+    ///     fields are seen, because a static field is written with a different opcode. Fields of a
+    ///     generic type are referenced through the generic instance, so they are compared by
+    ///     resolved definition (see <see cref="IsFieldOfDeclaringType"/>). Pure; never throws.
+    /// </remarks>
+    /// <param name="method">The constructor to scan. Must have an IL body.</param>
+    /// <returns>The offsets in IL order; empty when the method initializes no own field.</returns>
+    private static List<int> GetFieldInitializationOffsets(MethodDefinition method) =>
+        method.Body.Instructions
+            .Where(instruction =>
+                (instruction.OpCode.Code == Code.Stfld || instruction.OpCode.Code == Code.Ldflda) &&
+                instruction.Operand is FieldReference field &&
+                IsFieldOfDeclaringType(field, method.DeclaringType))
+            .Select(instruction => instruction.Offset)
+            .ToList();
+
+    /// <summary>
+    ///     Returns the IL offset of the first <c>call</c> in <paramref name="method"/> to a
+    ///     constructor of the declaring type's base class, or <see langword="null"/> when there is
+    ///     none.
+    /// </summary>
+    /// <remarks>
+    ///     Exists for <see cref="IsImplicitDefaultConstructor"/>, which requires every own-field
+    ///     store to come before this call. In a class constructor, a <c>call</c> (rather than an
+    ///     object creation) of a base class constructor only appears as the base-constructor call on
+    ///     <c>this</c>, because the base of a class is never a value type. A <c>: this(...)</c>
+    ///     call targets the declaring type itself, so it does not match. The callee's declaring
+    ///     type is compared by the full name of its generic type definition (a generic base such as
+    ///     <c>Base&lt;T&gt;</c> is referenced through a generic instance on both sides). The names
+    ///     are compared instead of resolving the references, so an external base type that was not
+    ///     supplied through <c>ReferencePaths</c> cannot make this method throw. Pure; never throws.
+    /// </remarks>
+    /// <param name="method">The constructor to scan. Must have an IL body.</param>
+    /// <returns>The offset of the base-constructor call; <see langword="null"/> when there is none.</returns>
+    private static int? GetBaseConstructorCallOffset(MethodDefinition method)
+    {
+        // System.Object, interfaces, and the <Module> type have no base type, so no constructor
+        // of theirs is the implicit one of a class
+        if (method.DeclaringType.BaseType is not { } baseType)
+        {
+            return null;
+        }
+
+        var baseTypeName = baseType.GetElementType().FullName;
+        return method.Body.Instructions
+            .FirstOrDefault(instruction =>
+                instruction.OpCode.Code == Code.Call &&
+                instruction.Operand is MethodReference { Name: ConstructorMethodName } callee &&
+                string.Equals(callee.DeclaringType?.GetElementType().FullName, baseTypeName, StringComparison.Ordinal))
+            ?.Offset;
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when the IL range from <paramref name="rangeStart"/>
+    ///     (inclusive) to <paramref name="rangeEnd"/> (exclusive) holds at least one own-field
+    ///     initialization.
+    /// </summary>
+    /// <remarks>
+    ///     Exists for <see cref="IsImplicitDefaultConstructor"/>: each range there starts at an
+    ///     outermost sequence point, and the range of a field or property initializer holds its
+    ///     store. A range with no store is a hand-written constructor's base call, body, or brace.
+    ///     A range can hold more than one store: the store of an initializer under
+    ///     <c>#line hidden</c> joins the range of the neighboring visible initializer, and an
+    ///     object initializer can set a field of another instance of the same type. A hand-written
+    ///     statement that stores several fields (for example <c>(A, B) = (1, 2);</c>) runs after
+    ///     the base call and is rejected by the caller's base-call rule. Pure.
+    /// </remarks>
+    /// <param name="rangeStart">The first IL offset of the range.</param>
+    /// <param name="rangeEnd">The IL offset just past the range; <see cref="int.MaxValue"/> for the last range.</param>
+    /// <param name="initializationOffsets">The offsets from <see cref="GetFieldInitializationOffsets"/>.</param>
+    /// <returns><see langword="true"/> when the range holds at least one store.</returns>
+    private static bool HasInitializationInRange(int rangeStart, int rangeEnd, List<int> initializationOffsets) =>
+        initializationOffsets.Exists(offset => offset >= rangeStart && offset < rangeEnd);
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when the source span of <paramref name="inner"/> lies
+    ///     inside the source span of <paramref name="outer"/> in the same document.
+    /// </summary>
+    /// <remarks>
+    ///     Exists for <see cref="IsImplicitDefaultConstructor"/>, to drop the extra points that a
+    ///     field initializer emits inside its own span (for example one per <c>switch</c> arm).
+    ///     Documents are compared by URL, because the parts of a partial class live in different
+    ///     files whose spans must never be compared with each other. Spans are compared by line,
+    ///     then column, at both ends. When two points have the same span (a Debug build repeats a
+    ///     <c>switch</c> expression's point at its join), the one at the later IL offset counts as
+    ///     nested, so exactly one of them stays outermost. Both points must be visible (not
+    ///     hidden). Pure.
+    /// </remarks>
+    /// <param name="inner">The candidate nested point.</param>
+    /// <param name="outer">The candidate enclosing point.</param>
+    /// <returns><see langword="true"/> when <paramref name="inner"/> is nested in <paramref name="outer"/>.</returns>
+    private static bool IsNestedIn(SequencePoint inner, SequencePoint outer)
+    {
+        // Spans in different documents never nest
+        if (!string.Equals(inner.Document?.Url, outer.Document?.Url, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // The outer span must start at or before, and end at or after, the inner span
+        var startsWithin = outer.StartLine < inner.StartLine ||
+            (outer.StartLine == inner.StartLine && outer.StartColumn <= inner.StartColumn);
+        var endsWithin = outer.EndLine > inner.EndLine ||
+            (outer.EndLine == inner.EndLine && outer.EndColumn >= inner.EndColumn);
+        if (!startsWithin || !endsWithin)
+        {
+            return false;
+        }
+
+        // Identical spans: the later point is the nested duplicate
+        var sameSpan = outer.StartLine == inner.StartLine && outer.StartColumn == inner.StartColumn &&
+            outer.EndLine == inner.EndLine && outer.EndColumn == inner.EndColumn;
+        return !sameSpan || outer.Offset < inner.Offset;
     }
 
     /// <summary>
@@ -3016,7 +3203,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     as "not a field of <paramref name="declaringType"/>" rather than allowed to propagate and
     ///     abort documentation-coverage checking.
     /// </remarks>
-    /// <param name="field">The field reference targeted by a <c>stfld</c> instruction.</param>
+    /// <param name="field">The field reference targeted by a <c>stfld</c> or <c>ldflda</c> instruction.</param>
     /// <param name="declaringType">The constructor's declaring type.</param>
     /// <returns>
     ///     <c>true</c> when <paramref name="field"/> is declared by <paramref name="declaringType"/>.

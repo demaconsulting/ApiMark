@@ -311,7 +311,8 @@ public class DotNetEmitterInheritanceDocsTests
     /// <summary>
     ///     Validates that a compiler-generated parameterless constructor of a class, record, generic
     ///     class, or abstract class (whose generated constructor is protected) is described with the
-    ///     standard sentence in the overview row and on its member page.
+    ///     standard sentence in the overview row and on its member page, also when the type's
+    ///     initializers use <c>switch</c> expressions.
     /// </summary>
     /// <param name="page">The type page name.</param>
     /// <param name="expected">The expected constructor summary.</param>
@@ -320,6 +321,9 @@ public class DotNetEmitterInheritanceDocsTests
     [InlineData("ImplicitDefaultConstructorRecord", "Initializes a new instance of the `ImplicitDefaultConstructorRecord` record with default values.")]
     [InlineData("ImplicitDefaultConstructorGeneric{1}", "Initializes a new instance of the `ImplicitDefaultConstructorGeneric<T>` class with default values.")]
     [InlineData("ImplicitDefaultConstructorBase", "Initializes a new instance of the `ImplicitDefaultConstructorBase` class with default values.")]
+    [InlineData("ImplicitDefaultConstructorSwitchClass", "Initializes a new instance of the `ImplicitDefaultConstructorSwitchClass` class with default values.")]
+    [InlineData("ImplicitDefaultConstructorSwitchRecord", "Initializes a new instance of the `ImplicitDefaultConstructorSwitchRecord` record with default values.")]
+    [InlineData("ImplicitDefaultConstructorSwitchBase{1}", "Initializes a new instance of the `ImplicitDefaultConstructorSwitchBase<T>` class with default values.")]
     public void DotNetEmitterGradualDisclosure_Emit_ImplicitDefaultConstructor_UsesStandardSummary(string page, string expected)
     {
         // Arrange

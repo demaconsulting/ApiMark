@@ -63,7 +63,10 @@ is needed.
   non-generic delegates; only the delegate type itself is checked (`CheckedCount` is 1 with no
   XML docs, and a documented delegate reports zero violations).
 - With debug symbols loaded, a compiler-generated parameterless constructor is neither checked
-  nor reported, while an undocumented hand-written parameterless constructor is reported.
+  nor reported, also when its type's initializers use `switch` expressions, while an undocumented
+  hand-written parameterless constructor, including a struct's, is reported. The hand-written
+  cases that the detection rejects, including the `#line hidden` and `: this(...)` cases, are
+  verified at the predicate in the DotNetEmitter verification, which this check shares.
 - Without debug symbols, a compiler-generated parameterless constructor is checked and reported
   when undocumented.
 
@@ -97,6 +100,21 @@ documents `ExplicitEmptyConstructorClass` but not its explicit empty
 constructor, whose IL matches a compiler-generated one. Expected:
 `CheckedCount` is 2 and the constructor is the single reported `Method`.
 Tested by `Check_ExplicitParameterlessConstructorWithoutSummary_IsFlagged`.
+
+**Implicit default constructor with switch initializers is not checked**:
+Arrange the fixture assembly loaded with its debug symbols and an XML doc that
+documents `ImplicitDefaultConstructorSwitchClass`, its `switch`-initialized
+field `Retries`, and its `switch`-initialized property `Mode`, but not its
+compiler-generated constructor. Expected: `CheckedCount` is 3 and nothing is
+reported. Tested by `Check_ImplicitConstructorWithSwitchInitializers_IsNotFlagged`.
+
+**Undocumented struct parameterless constructor is reported**: Arrange the
+fixture assembly loaded with its debug symbols and an XML doc that documents
+`ExpressionBodiedConstructorStruct` and its fields `Initial` and `Value` but
+not its expression-bodied constructor, whose only sequence point covers one
+field store. Expected: `CheckedCount` is 4 and the constructor is the single
+reported `Method`. Tested by
+`Check_StructParameterlessConstructorWithoutSummary_IsFlagged`.
 
 **Implicit default constructor without symbols is reported**: Arrange the
 fixture assembly loaded without debug symbols and the same XML doc as the

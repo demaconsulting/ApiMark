@@ -178,31 +178,87 @@ These helpers are grouped by concern:
   implicit parameterless constructor from `--enforce-docs`) and by `GetMemberSummary`
   (to describe that constructor with a standard sentence instead of the no-description
   placeholder; see below), so the Markdown and the coverage check always agree. Its algorithm:
-  an instance, parameterless constructor is classified as implicit only when the module has
-  loaded debug symbols and every one of its sequence-point ranges (the IL span from one
-  sequence point up to the next, or the end of the method body) contains exactly one `stfld`
-  instruction against an instance field of its own declaring type — each field/property
-  initializer folded into the implicit constructor contributes exactly one such range. Any
-  explicit constructor fails this check: a conventional `{ }` body contributes ranges with
-  zero stores (its braces/statements), and a single source statement that stores more than
-  one field (e.g. a tuple-deconstruction assignment) contributes a range with more than one
-  store — both of which a simpler aggregate-count comparison could miss. Without loaded
-  symbols (`ModuleDefinition.HasSymbols` is `false`) it conservatively returns `false`
-  rather than guessing: in a Release build the implicit constructor and a hand-written
-  `public Foo() { }` compile to byte-identical IL (`ldarg.0; call base .ctor; ret`), so no
-  IL-only rule can tell them apart. Portable, embedded, and Windows PDBs all provide the
-  sequence points. Known limitation, in the safe direction: a field initializer containing a
-  `switch` expression adds a sequence-point range without a store, so that implicit
-  constructor is classified as hand-written. Structs and record structs have no
-  parameterless constructor in metadata unless one is written in source (which always has
-  sequence points), static classes have no instance constructor, and a type with a primary
-  constructor has no parameterless one, so none of them can be classified as implicit. A
-  record's compiler-generated copy constructor carries `CompilerGeneratedAttribute` and is
-  filtered out before this check. A qualifying `stfld` is one whose field belongs to the
+  an instance, parameterless constructor is classified as implicit only when its type is not a
+  value type, the module has loaded debug symbols, and its sequence points map onto field and
+  property initializers. Each visible initializer folded into a constructor contributes one
+  sequence point spanning the whole initializer; every extra point the initializer emits (one
+  per `switch` arm, the `switch` expression itself, a duplicate at the `switch` join in Debug
+  builds) lies inside that span in the same document, hidden points appear at branch joins,
+  and lambda, query, and anonymous-type bodies compile to separate methods. The method keeps
+  the *outermost* visible points (those whose span no other visible point's span contains;
+  spans are compared by document URL, then line and column at both ends, and of two identical
+  spans the one at the later IL offset counts as nested). It then partitions the IL at those
+  points, the first range starting at offset 0, and requires every range to contain at least
+  one store to an instance field of its own declaring type, and no sequence point (hidden or
+  not) after the last of those stores. A store is a `stfld`, or a `ldflda` (a Debug build
+  compiles `= default` on a generic or struct-typed field to `ldflda` then `initobj`). A range
+  can hold more than one store: an initializer under `#line hidden` has no visible point, so
+  its store joins the range of the neighboring visible initializer, and an object initializer
+  can set a field of another instance of the same type (`Next = new Node { Value = 1 }`).
+  Every hand-written class constructor with a visible signature fails this check: its
+  signature and base or `this` call carry an outermost sequence point, and its body's
+  braces or expression carry more after that call. The call's range stores no field of the
+  type unless an argument's object initializer sets one on another instance
+  (`: base(new Foo { V = 1 }.V)`), since the arguments cannot reference `this`; even then
+  the body's points follow that store, so a store-free range or the
+  no-point-after-the-last-store condition rejects the constructor (a `: this(...)` call is
+  also rejected by the base-call rule below). The no-point-after-the-last-store condition
+  rejects a hand-written constructor wholly under `#line hidden` in a type with visible
+  initializers, whose hidden base-call and brace points follow the last store. Hidden points
+  between initializers are allowed, because one initializer's setup (such as allocating the
+  closure for a pattern variable that a lambda captures) can come after the previous
+  initializer's store and before the next initializer's own point. A constructor with no
+  visible sequence point is implicit only when it has no sequence points at all: the
+  implicit constructor of a type whose instance initializers are all under `#line hidden`
+  (or that has none) stores its fields without any point. Before any of the sequence-point
+  checks, the constructor's IL must contain a `call` to a constructor of its base class, and
+  every own-field store must come before that call: C# runs field initializers before the
+  base call and a constructor body after it, and the implicit constructor has no body. The
+  private helper `GetBaseConstructorCallOffset` finds the first such `call`, comparing the
+  callee's declaring type with the declaring type's `BaseType` by the full name of the generic
+  type definition (`GetElementType()`, so a generic base such as `Base<T>` matches through its
+  generic instance) without resolving either reference, so an external base type that was
+  not supplied cannot make it throw. A `call` (rather than an object creation) of a base
+  class constructor can only be the base call on `this`, because the base of a class is
+  never a value type. This rule rejects a constructor that chains with `: this(...)` (it
+  calls its own type's constructor, never the base one) and a hand-written body that stores
+  a field even when `#line hidden` hides the signature and base call (for example
+  `#line hidden` before `public Foo()` and `#line default` before `=> X = 1;`), where the
+  hidden base-call point would otherwise join the previous initializer's range or the body's
+  store would look like one initializer. It also rejects a single statement that stores more
+  than one field (e.g. a tuple-deconstruction assignment), which is why a range may hold
+  several stores. A struct or record struct is rejected before any of this: C# never
+  synthesizes its parameterless constructor (one in metadata was always written in source),
+  and a struct constructor makes no base call, so a hand-written `public S() => X = 1;` would
+  otherwise look like one initializer. Without loaded symbols (`ModuleDefinition.HasSymbols`
+  is `false`) the method conservatively returns `false` rather than guessing: in a Release
+  build the implicit constructor and a hand-written `public Foo() { }` compile to
+  byte-identical IL (`ldarg.0; call base .ctor; ret`), so no IL-only rule can tell them apart.
+  Portable, embedded, and Windows PDBs all provide the sequence points. Static classes have no
+  instance constructor, and a type with a primary constructor that takes parameters has no
+  parameterless one. A parameterless primary constructor (`class Foo()`) is written in source
+  and is classified as hand-written by its own sequence point. A record's compiler-generated
+  copy constructor carries `CompilerGeneratedAttribute` and is filtered out before this check.
+  One inherent limitation remains: a hand-written parameterless constructor can be classified
+  as implicit only when it is entirely under `#line hidden` in a class or record with no
+  visible instance field or property initializers, calls a base class constructor (implicitly
+  or with `: base(...)`), and its body directly writes, or takes the address of, no instance
+  field declared by its own type (taking an address includes calling a method on a
+  struct-typed field or passing the field by `ref`; writes to static or inherited fields, or
+  made through a property setter, a called method or a lambda, do not count). In IL terms, no
+  `stfld` or `ldflda` of an instance field of the declaring type follows the base call;
+  a static field store is not counted, and the separate methods of lambdas and called methods
+  are not scanned. Such a constructor has no sequence points, and any own-field store it
+  makes comes before the base call (from a hidden initializer or a base-call argument),
+  exactly like the implicit constructor. The private helpers are
+  `GetFieldInitializationOffsets` (the store offsets), `GetBaseConstructorCallOffset` (the
+  base-call offset), `IsNestedIn` (span containment), and `HasInitializationInRange` (the
+  at-least-one-store-per-range check). A qualifying store is one whose field belongs to the
   constructor's own declaring type, as determined by the private helper
   `IsFieldOfDeclaringType(FieldReference, TypeDefinition)`: it compares `field.DeclaringType`
   to the constructor's declaring type by reference first, then falls back to resolving
-  `field.DeclaringType` and comparing the resolved definition — mirroring how
+  `field.DeclaringType` and comparing the resolved definition (fields of a generic type are
+  referenced through the generic instance, so they match only after resolution) — mirroring how
   `DotNetGenerator`'s base-type inheritance walk treats type resolution. That resolution
   is wrapped in a try/catch for `Mono.Cecil.AssemblyResolutionException`, because a field
   inherited from a base type in an assembly that isn't supplied via `ReferencePaths` (e.g.
