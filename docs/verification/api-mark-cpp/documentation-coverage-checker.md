@@ -56,8 +56,8 @@ enforcement.
   tier value, falls back to `CppGeneratorOptions.EnforceDocsVisibility` when
   the method parameter is `null` or an empty string, and throws
   `InvalidOperationException` when no tier is configured by either source.
-- An undocumented member function template is reported as a `Function`; a documented template whose template
-  parameter has no `@tparam` text is not reported.
+- An undocumented member function template is reported as a `Function`; documented templates whose parameters have
+  no `@param` text and whose template parameters have no `@tparam` text are not reported.
 - An undocumented unnamed record named by `typedef` is reported as a `Class` under the typedef name, with its fields.
 
 ### Test Scenarios
@@ -183,9 +183,11 @@ its value as `EnumValue: fixtures::UndocumentedKindsClass::UndocumentedNestedEnu
 `Function: fixtures::UndocumentedKindsClass::UndocumentedTemplate(T)`. Tested by
 `Check_UndocumentedMemberFunctionTemplate_ReportsFunctionKind`.
 
-**Missing `@tparam` is not reported**: Verifies that `MemberTemplateFixtures.h`, whose `make` documents `T` but not
-`N` with `@tparam`, reports no undocumented item at the `All` tier, because `@tparam` completeness is not checked,
-the same as `@param`. Tested by `Check_TemplateWithoutTparamDescription_ReportsNoViolation`.
+**Missing `@tparam` is treated like missing `@param`**: Verifies that `MemberTemplateFixtures.h`, whose
+`convert_value` function template has a brief but neither `@param` nor `@tparam` text and whose `make` documents `T`
+but not `N` with `@tparam`, reports no undocumented item at the `All` tier while still checking its declarations,
+because a summary alone makes a declaration documented for template parameters exactly as for function parameters.
+Tested by `Check_DocumentedTemplateWithoutParamOrTparam_ReportsNoViolation`.
 
 **Undocumented typedef-named record is reported as a Class**: Verifies that the undocumented
 `typedef struct { int x; } undocumented_record_t;` of `UndocumentedKindsFixture.h` is reported as

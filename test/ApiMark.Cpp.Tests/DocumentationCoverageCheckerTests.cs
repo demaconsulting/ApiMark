@@ -421,20 +421,23 @@ public class DocumentationCoverageCheckerTests
     }
 
     /// <summary>
-    ///     Validates that a documented member function template whose template parameter has no <c>@tparam</c>
-    ///     is not reported, because <c>@tparam</c> completeness is not checked, the same as <c>@param</c>.
+    ///     Validates that documented templates whose function parameters lack <c>@param</c> text and whose template
+    ///     parameters lack <c>@tparam</c> text are not reported: a missing <c>@tparam</c> is treated exactly like a
+    ///     missing <c>@param</c>, and a summary alone makes a declaration documented.
     /// </summary>
     [Fact]
-    public void Check_TemplateWithoutTparamDescription_ReportsNoViolation()
+    public void Check_DocumentedTemplateWithoutParamOrTparam_ReportsNoViolation()
     {
-        // Arrange — MemberTemplateFixtures.h documents every declaration, but make's N has no @tparam
+        // Arrange — MemberTemplateFixtures.h gives every declaration a summary, but convert_value has no @param
+        // or @tparam text, and make's N has no @tparam text
         var generator = new CppGenerator(BuildOptions("MemberTemplateFixtures.h"));
         generator.Parse(new InMemoryContext());
 
         // Act
         var result = generator.CheckDocumentationCoverage("All");
 
-        // Assert
+        // Assert — the templates are checked, yet none is reported
+        Assert.True(result.CheckedCount > 0, "Expected the documented templates to be checked");
         Assert.Empty(result.UndocumentedItems);
     }
 

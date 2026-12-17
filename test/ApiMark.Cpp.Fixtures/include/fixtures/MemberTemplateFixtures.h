@@ -1,7 +1,8 @@
 // Fixture header that declares member function templates, a constructor template, a protected
-// member template, and a using-declaration that names a base member template. The inline function
-// at the end instantiates the templates, so clang lists instantiations after each templated member
-// (older clang versions do not mark them as instantiations).
+// member template, a using-declaration that names a base member template, and a function template
+// documented by its brief alone, with neither its parameter nor its template parameters described.
+// The inline function at the end instantiates the templates, so clang lists instantiations after each
+// templated member (older clang versions do not mark them as instantiations).
 
 #pragma once
 
@@ -43,6 +44,10 @@ public:
     /// @brief Converts the value, exposed from the base class.
     using TemplateMemberWidget::as;
 };
+
+/// @brief Converts a value to another type.
+template <typename T, typename U>
+T convert_value(U value);
 
 /// @brief Uses the member function templates, so clang instantiates them.
 inline void use_template_member_widget()

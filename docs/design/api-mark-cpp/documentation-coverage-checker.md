@@ -21,9 +21,11 @@ IDocumentationCoverageCapable design document under the ApiMarkCore subsystem). 
 `ns::name`; a `UsingDeclaration` is `ns::Class::name`).
 
 **"Documented" bar (v1)**: A declaration is considered documented when its `CppDocComment.Summary` is a non-null,
-non-whitespace string. Checking for complete `@param`/`@tparam`/`@return` coverage is out of scope and noted as a
-possible future enhancement, exactly as for .NET. **Design decision**: a missing `@tparam` is treated like a missing
-`@param`: it is not reported, and the Template Parameters table shows the no-description placeholder for it. Member
+non-whitespace string. **Design decision**: template parameters are held to the same bar as function parameters, as
+issue #133 requires (a missing `@tparam` is reported where a missing `@param` would be). Neither the C++ nor the .NET
+checker reports a missing `@param` (or `<param>`), so a missing `@tparam` is not reported either, and the Template
+Parameters table shows the no-description placeholder for it. Checking `@param`/`@tparam`/`@return` completeness is a
+possible future enhancement that would cover function and template parameters together. Member
 function templates and constructor templates are `CppClass.Members` like any other member, so they are checked and
 reported as `Function` items. Using-declarations of base types and inherited constructors become `CppClass.TypeAliases`
 and constructors, so they are checked as `TypeAlias` and `Function` items and are documented when the using-declaration

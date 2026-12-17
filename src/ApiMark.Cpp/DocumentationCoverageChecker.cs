@@ -32,11 +32,12 @@ namespace ApiMark.Cpp;
 ///       </item>
 ///     </list>
 ///     The v1 bar for "documented" mirrors .NET: a declaration is considered documented when its
-///     <see cref="CppDocComment.Summary"/> is a non-null, non-whitespace string. Checking for
-///     complete <c>@param</c>/<c>@tparam</c>/<c>@return</c> coverage is out of scope and noted as a
-///     future enhancement, exactly as for .NET; a missing <c>@tparam</c> is therefore treated like a
-///     missing <c>@param</c> and never reported. Member function templates and constructor templates
-///     are counted as <c>Function</c> items like any other member.
+///     <see cref="CppDocComment.Summary"/> is a non-null, non-whitespace string. Template parameters are held to the
+///     same bar as function parameters: neither a missing <c>@param</c> nor a missing <c>@tparam</c> description is
+///     reported, just as .NET never reports a missing <c>&lt;param&gt;</c>. Checking for complete
+///     <c>@param</c>/<c>@tparam</c>/<c>@return</c> coverage together is noted as a future enhancement, exactly as for
+///     .NET. Member function templates and constructor templates are counted as <c>Function</c> items like any other
+///     member.
 /// </remarks>
 internal static class DocumentationCoverageChecker
 {
