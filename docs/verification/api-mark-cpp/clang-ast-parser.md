@@ -604,11 +604,15 @@ using-declarations take from the dependency's base class, named `Derived`, the `
 `(const char *)` one protected. Tested by `ClangAstParser_Parse_LargeUnownedInclude_ReturnsOnlyOwnedDeclarations`.
 
 **Location before the node's id and kind**: Verifies, on synthetic clang output pruned without running clang, that a
-class of the supplied header whose `loc` comes before its `id` and `kind` (so its origin cannot be recorded) keeps its
-members in the pruned document; that its location still moves the replayed file, so a following class whose location
-prints no file is placed in the supplied header and keeps its members; and that a class of a header that is not
-supplied, printed in clang's order, loses its members but keeps its name. Tested by
-`ClangAstParser_ReadAstDocument_LocationBeforeIdAndKind_KeepsMembers`.
+struct of the supplied header whose `loc` comes before its `id` and `kind` keeps its members in the pruned document and
+one of a header that is not supplied, printed the same way, loses them (its origin is recorded once the `id` and `kind`
+are read); that the early location still moves the replayed file, so a following struct whose location prints no file is
+placed in the supplied header and keeps its members; and that a struct of the header that is not supplied, printed in
+clang's order, loses its members but keeps its name. Tested by
+`ClangAstParser_ReadAstDocument_LocationBeforeIdAndKind_KeepsMembers`. With a stand-in for clang printing the same
+output, `Parse` returns the early-`loc` struct `Widget` with its field `WidgetField` at line 1, and `Gadget`, but
+neither struct of the header that is not supplied, with no errors. Tested by
+`ClangAstParser_Parse_LocationBeforeIdAndKind_ReturnsOwnedClassWithMembers`.
 
 **Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
 `InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).

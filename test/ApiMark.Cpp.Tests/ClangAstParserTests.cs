@@ -3328,17 +3328,48 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
-    ///     Validates that pruning keeps the members of a declaration whose <c>loc</c> comes before its
-    ///     <c>id</c> and <c>kind</c>, whose origin the replay therefore cannot record, while that
-    ///     location still moves the replayed file for the declarations after it.
+    ///     Writes synthetic clang output whose classes print their properties in different orders.
     /// </summary>
     /// <remarks>
-    ///     The synthetic output holds, in order: a class in a header that is not supplied, printed in
-    ///     clang's order (its members are left out); a class in the supplied header whose <c>loc</c>
-    ///     comes first (its members must be kept); and a class whose location prints no file, so it is
-    ///     in the file of the location before it, the supplied header (its members are kept only when
-    ///     the out-of-order location moved the replayed file).
+    ///     The output holds, in order: <c>Foreign</c> in a header that is not supplied, printed in clang's
+    ///     order; <c>Stranger</c> in that header with its <c>loc</c> before its <c>id</c> and <c>kind</c>;
+    ///     <c>Widget</c> in the supplied header with its <c>loc</c> before its <c>id</c> and <c>kind</c>;
+    ///     and <c>Gadget</c>, whose location prints no file, so it is in the file of the location before it,
+    ///     the supplied header. Each struct has one <c>int</c> field named after it.
     /// </remarks>
+    /// <param name="ownedHeader">The supplied header.</param>
+    /// <param name="otherHeader">The header that is not supplied.</param>
+    /// <returns>The JSON text.</returns>
+    private static string BuildOutOfOrderLocationAst(string ownedHeader, string otherHeader)
+    {
+        static string Record(string id, string name, string loc, bool locFirst, int offset)
+        {
+            var identity = $"\"id\":\"{id}\",\"kind\":\"CXXRecordDecl\"";
+            var location = $"\"loc\":{loc}";
+            var head = locFirst ? $"{location},{identity}" : $"{identity},{location}";
+            var range = $"\"range\":{{\"begin\":{{\"offset\":{offset - 7},\"col\":1,\"tokLen\":6}},\"end\":{{\"offset\":{offset + 30},\"col\":1,\"tokLen\":1}}}}";
+            var field = $"{{\"id\":\"{id}1\",\"kind\":\"FieldDecl\"," +
+                $"\"loc\":{{\"offset\":{offset + 15},\"col\":9,\"tokLen\":5}}," +
+                $"\"range\":{{\"begin\":{{\"offset\":{offset + 11},\"col\":5,\"tokLen\":3}},\"end\":{{\"offset\":{offset + 15},\"col\":9,\"tokLen\":5}}}}," +
+                $"\"name\":\"{name}Field\",\"type\":{{\"qualType\":\"int\"}}}}";
+            return $"{{{head},{range},\"name\":\"{name}\",\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[{field}]}}";
+        }
+
+        var owned = JsonSerializer.Serialize(ownedHeader);
+        var other = JsonSerializer.Serialize(otherHeader);
+        return "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+            Record("0x10", "Foreign", $"{{\"offset\":7,\"file\":{other},\"line\":1,\"col\":8,\"tokLen\":7}}", false, 7) + "," +
+            Record("0x20", "Stranger", "{\"offset\":57,\"line\":5,\"col\":8,\"tokLen\":8}", true, 57) + "," +
+            Record("0x30", "Widget", $"{{\"offset\":7,\"file\":{owned},\"line\":1,\"col\":8,\"tokLen\":6}}", true, 7) + "," +
+            Record("0x40", "Gadget", "{\"offset\":57,\"line\":5,\"col\":8,\"tokLen\":6}", false, 57) + "]}";
+    }
+
+    /// <summary>
+    ///     Validates that pruning attributes a declaration whose <c>loc</c> comes before its <c>id</c> and
+    ///     <c>kind</c> once both are read: one in the supplied header keeps its members, one in a header
+    ///     that is not supplied loses them, and the location still moves the replayed file for the
+    ///     declarations after it.
+    /// </summary>
     [Fact]
     public void ClangAstParser_ReadAstDocument_LocationBeforeIdAndKind_KeepsMembers()
     {
@@ -3351,32 +3382,72 @@ public partial class ClangAstParserTests
             var otherHeader = Path.Join(tempDir, "other.h");
             File.WriteAllText(ownedHeader, string.Empty);
             File.WriteAllText(otherHeader, string.Empty);
-            var owned = JsonSerializer.Serialize(ownedHeader);
-            var other = JsonSerializer.Serialize(otherHeader);
-            var json =
-                "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"inner\":[" +
-                "{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\"," +
-                $"\"loc\":{{\"offset\":6,\"file\":{other},\"line\":1,\"col\":7,\"tokLen\":7}}," +
-                "\"name\":\"Foreign\",\"tagUsed\":\"class\",\"inner\":[" +
-                "{\"id\":\"0x11\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":20,\"line\":2,\"col\":9,\"tokLen\":12},\"name\":\"foreignField\"}]}," +
-                $"{{\"loc\":{{\"offset\":6,\"file\":{owned},\"line\":1,\"col\":7,\"tokLen\":6}}," +
-                "\"id\":\"0x20\",\"kind\":\"CXXRecordDecl\",\"name\":\"Widget\",\"tagUsed\":\"class\",\"inner\":[" +
-                "{\"id\":\"0x21\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":20,\"line\":2,\"col\":9,\"tokLen\":11},\"name\":\"widgetField\"}]}," +
-                "{\"id\":\"0x30\",\"kind\":\"CXXRecordDecl\"," +
-                "\"loc\":{\"offset\":40,\"line\":4,\"col\":7,\"tokLen\":6}," +
-                "\"name\":\"Gadget\",\"tagUsed\":\"class\",\"inner\":[" +
-                "{\"id\":\"0x31\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":54,\"line\":5,\"col\":9,\"tokLen\":11},\"name\":\"gadgetField\"}]}]}";
+            var json = BuildOutOfOrderLocationAst(ownedHeader, otherHeader);
             var options = new CppGeneratorOptions { LibraryName = "PruneOrder", PublicIncludeRoots = [tempDir] };
 
             // Act
             var pruned = ClangAstParser.PruneAstForTests(json, [ownedHeader], options);
 
-            // Assert: the class out of order keeps its members, as does the class after it, which the
-            // out-of-order location placed in the supplied header; the class in the other header loses them
-            Assert.Contains("\"widgetField\"", pruned, StringComparison.Ordinal);
-            Assert.Contains("\"gadgetField\"", pruned, StringComparison.Ordinal);
-            Assert.DoesNotContain("\"foreignField\"", pruned, StringComparison.Ordinal);
+            // Assert: the owned classes keep their members, including the one after the out-of-order
+            // location that placed it in the supplied header; the classes of the other header lose them
+            Assert.Contains("\"WidgetField\"", pruned, StringComparison.Ordinal);
+            Assert.Contains("\"GadgetField\"", pruned, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"ForeignField\"", pruned, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"StrangerField\"", pruned, StringComparison.Ordinal);
             Assert.Contains("\"Foreign\"", pruned, StringComparison.Ordinal);
+            Assert.Contains("\"Stranger\"", pruned, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a class of the supplied header whose <c>loc</c> comes before its <c>id</c> and
+    ///     <c>kind</c> is returned with its members and source line, while a class of a header that is
+    ///     not supplied, printed the same way, is not.
+    /// </summary>
+    /// <remarks>
+    ///     A stand-in for clang prints the synthetic output of <see cref="BuildOutOfOrderLocationAst"/>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_LocationBeforeIdAndKind_ReturnsOwnedClassWithMembers()
+    {
+        // Arrange: a stand-in for clang that prints the synthetic output
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkParseOrderTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var ownedHeader = Path.Join(tempDir, "owned.h");
+            var otherHeader = Path.Join(tempDir, "other.h");
+            File.WriteAllText(ownedHeader, string.Empty);
+            File.WriteAllText(otherHeader, string.Empty);
+            var astPath = Path.Join(tempDir, "ast.json");
+            File.WriteAllText(astPath, BuildOutOfOrderLocationAst(ownedHeader, otherHeader));
+            var options = new CppGeneratorOptions
+            {
+                LibraryName = "ParseOrder",
+                PublicIncludeRoots = [tempDir],
+                ClangPath = CreateFakeClangScript(
+                    tempDir,
+                    $"type \"{astPath}\"\nexit /b 0\n",
+                    $"cat \"{astPath}\"\nexit 0\n"),
+            };
+
+            // Act
+            var result = ClangAstParser.Parse([ownedHeader], options);
+
+            // Assert: the out-of-order owned class is returned with its field and the line of its name;
+            // the classes of the other header are not
+            var classes = result.Namespaces.SelectMany(ns => ns.Classes).ToList();
+            var widget = Assert.Single(classes, c => c.Name == "Widget");
+            Assert.Equal("WidgetField", Assert.Single(widget.Fields).Name);
+            Assert.NotNull(widget.Location);
+            Assert.Equal(1, widget.Location.Line);
+            Assert.Contains(classes, c => c.Name == "Gadget");
+            Assert.DoesNotContain(classes, c => c.Name is "Foreign" or "Stranger");
+            Assert.Empty(result.Errors);
         }
         finally
         {

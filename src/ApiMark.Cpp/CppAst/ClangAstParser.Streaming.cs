@@ -86,7 +86,7 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     The <c>spellingLoc</c> and <c>expansionLoc</c> parts of the node location being replayed,
-    ///     reused by <see cref="ReplayNodeLocation(ref Utf8JsonReader, long, string?, string?, bool)"/>.
+    ///     reused by <see cref="ReplayNodeLocation(ref Utf8JsonReader, long)"/>.
     /// </summary>
     private readonly List<LocationPart> _locationParts = [];
 
@@ -474,6 +474,12 @@ internal sealed partial class ClangAstParser
         /// <summary>The value is the node's own <c>loc</c>, after its <c>id</c> and <c>kind</c>.</summary>
         NodeLocation,
 
+        /// <summary>
+        ///     The value is the node's own <c>loc</c>, before its <c>id</c> or <c>kind</c>: replayed now,
+        ///     its origin recorded once both are read.
+        /// </summary>
+        EarlyNodeLocation,
+
         /// <summary>Any other value: a bare location is replayed, any other array or object is traversed.</summary>
         Value,
     }
@@ -562,11 +568,20 @@ internal sealed partial class ClangAstParser
         public bool LocIsNonEmpty;
 
         /// <summary>
-        ///     Whether this node's own <c>loc</c> object was replayed after its <c>id</c> and <c>kind</c>,
-        ///     so the replay could record its origin; a <c>loc</c> that comes earlier only moves the
-        ///     replayed file and line.
+        ///     Whether this node's own <c>loc</c> object was replayed and its <c>id</c> and <c>kind</c>
+        ///     are read, so the replay could record its origin; until then a missing origin says nothing
+        ///     about ownership.
         /// </summary>
         public bool LocationAttributed;
+
+        /// <summary>Whether this node's own <c>loc</c> object was replayed before its <c>id</c> and <c>kind</c> were both read.</summary>
+        public bool HasEarlyLocation;
+
+        /// <summary>
+        ///     The attribution of a <c>loc</c> replayed before the <c>id</c> and <c>kind</c>, recorded once
+        ///     both are read; <see langword="null"/> when that location held none.
+        /// </summary>
+        public NodeLocationReplay? EarlyLocation;
 
         /// <summary>The <c>name</c> string of this namespace-scope node, when one was read.</summary>
         public string? Name;
@@ -583,17 +598,19 @@ internal sealed partial class ClangAstParser
     ///     name is reserved loses its <c>inner</c>, because the walk skips it. A namespace-scope node
     ///     loses only its <c>inner</c> when, as that property is reached, its <c>id</c> and <c>kind</c>
     ///     were read, the kind is a declaration the walk enters, its <c>loc</c> is a non-empty object
-    ///     replayed after the <c>id</c> and <c>kind</c>, and the replay recorded no origin for its id: a
+    ///     whose attribution is complete (the location replayed and the <c>id</c> and <c>kind</c> read, in
+    ///     either order), and the replay recorded no origin for its id: a
     ///     case in which <see cref="UpdateCurrentFile"/> treats it as not owned, so every parser checks
     ///     ownership first and reads nothing else of it. All its other properties stay, for the
     ///     redeclaration chains (<c>previousDecl</c>), names, and flags the walk reads before the
     ///     ownership check. A class, function, or variable template in a file that is not owned keeps its
     ///     <c>inner</c>, but each of its children is treated as a namespace-scope node, because the walk
     ///     reads the children's locations and template parameters. Every other node, including any node
-    ///     whose properties come in an unexpected order (such as a <c>loc</c> before the <c>id</c> or
-    ///     <c>kind</c>, whose origin cannot be recorded), is written whole, so correctness never depends
-    ///     on clang's property order. A location read out of order still moves the replayed file and
-    ///     line in document order. Strings and numbers are written with their original bytes, so the
+    ///     whose properties come in an unexpected order that leaves its attribution incomplete when its
+    ///     <c>inner</c> is reached, is written whole, so correctness never depends on clang's property
+    ///     order. A node's <c>loc</c> that comes before its <c>id</c> or <c>kind</c> moves the replayed
+    ///     file and line at once, in document order; its attribution is kept and the origin recorded once
+    ///     both are read. Strings and numbers are written with their original bytes, so the
     ///     pruned document reads back exactly the same values.
     /// </remarks>
     /// <param name="parser">The parser whose replay state is filled.</param>
@@ -655,11 +672,15 @@ internal sealed partial class ClangAstParser
             {
                 frame.PendingReplay = ReplayProperty.Kind;
             }
+            else if (reader.ValueTextEquals("loc"u8))
+            {
+                frame.PendingReplay = frame.HasNodeId && frame.HasNodeKind
+                    ? ReplayProperty.NodeLocation
+                    : ReplayProperty.EarlyNodeLocation;
+            }
             else
             {
-                frame.PendingReplay = frame.HasNodeId && frame.HasNodeKind && reader.ValueTextEquals("loc"u8)
-                    ? ReplayProperty.NodeLocation
-                    : ReplayProperty.Value;
+                frame.PendingReplay = ReplayProperty.Value;
             }
 
             // Only the properties of the root and of namespace-scope nodes can be pruned
@@ -734,13 +755,13 @@ internal sealed partial class ClangAstParser
 
         /// <summary>
         ///     Returns whether <see cref="UpdateCurrentFile"/> will treat a namespace-scope node as being in
-        ///     a file that is not owned: a declaration the walk enters, with a non-empty location replayed
-        ///     after its <c>id</c> and <c>kind</c>, and no recorded origin for its id.
+        ///     a file that is not owned: a declaration the walk enters, with a non-empty location whose
+        ///     attribution is complete, and no recorded origin for its id.
         /// </summary>
         /// <remarks>
-        ///     A location that comes before the node's <c>id</c> or <c>kind</c> moves the replayed file and
-        ///     line but cannot be recorded, so the missing origin says nothing about ownership; such a node
-        ///     is not known to be outside the owned files and is written whole.
+        ///     Until the node's own location is replayed and its <c>id</c> and <c>kind</c> are read, in
+        ///     either order, its origin cannot have been recorded, so a missing origin says nothing about
+        ///     ownership; such a node is not known to be outside the owned files and is written whole.
         /// </remarks>
         /// <param name="frame">The node's frame.</param>
         /// <returns><see langword="true"/> when the node is known not to be owned.</returns>
@@ -838,7 +859,8 @@ internal sealed partial class ClangAstParser
 
         /// <summary>
         ///     Replays one value, as <c>ReplayLocations</c> did over the whole document: a node's
-        ///     <c>id</c> and <c>kind</c> are remembered, its <c>loc</c> is replayed and recorded, a bare
+        ///     <c>id</c> and <c>kind</c> are remembered, its <c>loc</c> is replayed and recorded (once the
+        ///     <c>id</c> and <c>kind</c> are read, when it comes before them), a bare
         ///     location anywhere else updates the replayed file and line, and any other array or object is
         ///     traversed.
         /// </summary>
@@ -862,6 +884,7 @@ internal sealed partial class ClangAstParser
                         node.NodeId = reader.TokenType == JsonTokenType.String && !node.InSkippedSubtree
                             ? reader.GetString()
                             : null;
+                        RecordEarlyLocation(ref node);
                         return true;
                     }
 
@@ -874,6 +897,7 @@ internal sealed partial class ClangAstParser
                             ? parser._kindNames.Get(ref reader)
                             : null;
                         node.IsSkippedSubtree = node.InSkippedSubtree || !IsWalkedDeclarationKind(node.NodeKind);
+                        RecordEarlyLocation(ref node);
                         return true;
                     }
 
@@ -882,8 +906,32 @@ internal sealed partial class ClangAstParser
                         ref var node = ref _frames[parentIndex];
                         if (reader.TokenType == JsonTokenType.StartObject)
                         {
-                            parser.ReplayNodeLocation(ref reader, bufferOffset, node.NodeId, node.NodeKind, node.IsSkippedSubtree);
+                            if (parser.ReplayNodeLocation(ref reader, bufferOffset) is { } location)
+                            {
+                                parser.RecordNodeOrigin(location, node.NodeId, node.NodeKind, node.IsSkippedSubtree);
+                            }
+
                             node.LocationAttributed = true;
+                        }
+
+                        return true;
+                    }
+
+                case ReplayProperty.EarlyNodeLocation:
+                    {
+                        // The location moves the replayed state now, in document order; the origin waits
+                        // for the id and kind (a non-object is handled like any other value)
+                        if (reader.TokenType != JsonTokenType.StartObject)
+                        {
+                            return false;
+                        }
+
+                        ref var node = ref _frames[parentIndex];
+                        var location = parser.ReplayNodeLocation(ref reader, bufferOffset);
+                        if (!node.HasEarlyLocation)
+                        {
+                            node.HasEarlyLocation = true;
+                            node.EarlyLocation = location;
                         }
 
                         return true;
@@ -892,6 +940,26 @@ internal sealed partial class ClangAstParser
                 default:
                     return reader.TokenType == JsonTokenType.StartObject && parser.TryReplayBareLocation(ref reader, bufferOffset);
             }
+        }
+
+        /// <summary>
+        ///     Records the origin of a node whose own <c>loc</c> came before its <c>id</c> and <c>kind</c>,
+        ///     once both are read, from the attribution saved when the location was replayed.
+        /// </summary>
+        /// <param name="node">The node's frame.</param>
+        private void RecordEarlyLocation(ref PruneFrame node)
+        {
+            if (!node.HasEarlyLocation || !node.HasNodeId || !node.HasNodeKind || node.LocationAttributed)
+            {
+                return;
+            }
+
+            if (node.EarlyLocation is { } location)
+            {
+                parser.RecordNodeOrigin(location, node.NodeId, node.NodeKind, node.IsSkippedSubtree);
+            }
+
+            node.LocationAttributed = true;
         }
 
         /// <summary>Closes the innermost array or object.</summary>
@@ -1370,28 +1438,40 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Replays a node's own <c>loc</c> object and, when the node is a declaration the walk can enter
-    ///     in an owned file, records its <see cref="NodeOrigin"/> (and, for a declaration produced by a
-    ///     macro, its macro use site).
+    ///     The replayed attribution of a node's own <c>loc</c> object: the state right after the whole
+    ///     location, kept so the node's origin can be recorded once its <c>id</c> and <c>kind</c> are known.
+    /// </summary>
+    /// <param name="File">The replayed file after the location.</param>
+    /// <param name="Line">The replayed line after the location.</param>
+    /// <param name="FileOwned">Whether <paramref name="File"/> is owned.</param>
+    /// <param name="Offset">The byte offset of the attributed location, or -1 when it has none.</param>
+    /// <param name="FromMacro">Whether the location has an expansion location (the node comes from a macro).</param>
+    /// <param name="FromMacroArgument">Whether the expansion location is a macro argument expansion.</param>
+    /// <param name="FixedMacroName">Whether the name is fixed by the body of a macro of a header that is not owned.</param>
+    private readonly record struct NodeLocationReplay(
+        string File,
+        int Line,
+        bool FileOwned,
+        int Offset,
+        bool FromMacro,
+        bool FromMacroArgument,
+        bool FixedMacroName);
+
+    /// <summary>
+    ///     Replays a node's own <c>loc</c> object and returns its attribution, for
+    ///     <see cref="RecordNodeOrigin"/>.
     /// </summary>
     /// <remarks>
     ///     A macro location prints its spelling location and then its expansion location, so right after
     ///     the whole <c>loc</c> is replayed the state is the declaration's attribution: the outermost macro
     ///     use. The replayed file right after the spelling location is where the name is written. The
-    ///     location is always replayed, because every printed location moves clang's de-duplication state;
-    ///     only the recording is skipped for nodes the walk never looks up, so the stored origins follow the
-    ///     documented declarations rather than function bodies. An empty location (<c>{}</c>) prints
-    ///     nothing and moves nothing.
+    ///     location is always replayed, because every printed location moves clang's de-duplication state.
+    ///     An empty location (<c>{}</c>) prints nothing and moves nothing.
     /// </remarks>
     /// <param name="reader">The reader, on the start of the <c>loc</c> object; not moved.</param>
     /// <param name="bufferOffset">The absolute file offset of the reader's first byte.</param>
-    /// <param name="nodeId">The node's <c>id</c>, or <see langword="null"/> when it is not a string (or not kept).</param>
-    /// <param name="nodeKind">The node's <c>kind</c>, or <see langword="null"/> when it is not a string (or not kept).</param>
-    /// <param name="isSkipped">
-    ///     Whether the node is not a walked declaration kind or is nested inside a node the walk never
-    ///     enters (a statement, expression, type, attribute, comment, or parameter).
-    /// </param>
-    private void ReplayNodeLocation(ref Utf8JsonReader reader, long bufferOffset, string? nodeId, string? nodeKind, bool isSkipped)
+    /// <returns>The attribution, or <see langword="null"/> when the object holds no location.</returns>
+    private NodeLocationReplay? ReplayNodeLocation(ref Utf8JsonReader reader, long bufferOffset)
     {
         var fromMacro = false;
         var fromMacroArgument = false;
@@ -1432,28 +1512,51 @@ internal sealed partial class ClangAstParser
 
             if (!hasLocation)
             {
-                return;
+                return null;
             }
-        }
-
-        // Only declarations the walk can enter, in owned files, are recorded: comments, parameters,
-        // and declarations inside function bodies or initializers are never looked up
-        if (isSkipped || !_replayFileOwned || nodeId == null || nodeKind == null)
-        {
-            return;
         }
 
         // A name from the body of an undocumented header's macro is fixed by the framework, not chosen
         // by the macro user; pasted names (spelled in the scratch space) and macro arguments are chosen
         var fixedMacroName = fromMacro && !fromMacroArgument && !spellingOwned &&
             !string.Equals(spellingFile, ScratchSpaceFile, StringComparison.Ordinal);
-        _nodeOrigins.TryAdd(nodeId, new NodeOrigin(_replayFile, _replayLine, offset, fromMacro, fixedMacroName));
-        if (fromMacro && offset >= 0)
+        return new NodeLocationReplay(_replayFile, _replayLine, _replayFileOwned, offset, fromMacro, fromMacroArgument, fixedMacroName);
+    }
+
+    /// <summary>
+    ///     Records the <see cref="NodeOrigin"/> of a node whose own location was replayed (and, for a
+    ///     declaration produced by a macro, its macro use site) when the node is a declaration the walk
+    ///     can enter in an owned file.
+    /// </summary>
+    /// <remarks>
+    ///     The recording is skipped for nodes the walk never looks up, so the stored origins follow the
+    ///     documented declarations rather than function bodies.
+    /// </remarks>
+    /// <param name="location">The replayed attribution of the node's <c>loc</c>.</param>
+    /// <param name="nodeId">The node's <c>id</c>, or <see langword="null"/> when it is not a string (or not kept).</param>
+    /// <param name="nodeKind">The node's <c>kind</c>, or <see langword="null"/> when it is not a string (or not kept).</param>
+    /// <param name="isSkipped">
+    ///     Whether the node is not a walked declaration kind or is nested inside a node the walk never
+    ///     enters (a statement, expression, type, attribute, comment, or parameter).
+    /// </param>
+    private void RecordNodeOrigin(in NodeLocationReplay location, string? nodeId, string? nodeKind, bool isSkipped)
+    {
+        // Only declarations the walk can enter, in owned files, are recorded: comments, parameters,
+        // and declarations inside function bodies or initializers are never looked up
+        if (isSkipped || !location.FileOwned || nodeId == null || nodeKind == null)
         {
-            _useSites.Add((_replayFile, offset));
-            if (fromMacroArgument && IsDocumentedDeclarationKind(nodeKind))
+            return;
+        }
+
+        _nodeOrigins.TryAdd(
+            nodeId,
+            new NodeOrigin(location.File, location.Line, location.Offset, location.FromMacro, location.FixedMacroName));
+        if (location.FromMacro && location.Offset >= 0)
+        {
+            _useSites.Add((location.File, location.Offset));
+            if (location.FromMacroArgument && IsDocumentedDeclarationKind(nodeKind))
             {
-                _argumentNamedUseSites.Add((_replayFile, offset));
+                _argumentNamedUseSites.Add((location.File, location.Offset));
             }
         }
     }

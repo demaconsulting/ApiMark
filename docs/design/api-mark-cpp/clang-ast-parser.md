@@ -157,7 +157,8 @@ clang's JSON for one translation unit can be longer than the longest .NET string
     because `WalkNamespace` skips it.
   - A namespace-scope node loses only its `inner` (and its id joins `_stubIds`) when, as that property is reached, its
     `id` and `kind` were read, the kind is a declaration the walk enters (`IsWalkedDeclarationKind`), its `loc` is a
-    non-empty object replayed after its `id` and `kind` (so the replay could record its origin), and the replay recorded
+    non-empty object whose attribution is complete (the `loc` replayed and the `id` and `kind` read, in either order, so
+    the replay could record its origin), and the replay recorded
     no origin for its id. `UpdateCurrentFile` then treats it as not owned, and every parser of such a node checks
     ownership before it reads anything but the node's own properties. All other properties stay, for the redeclaration
     chains (`previousDecl`), names, and flags read before the ownership check.
@@ -167,9 +168,11 @@ clang's JSON for one translation unit can be longer than the longest .NET string
     `ParseVariableTemplate` read their children's locations and template parameters before
     the ownership check. A template wrapper and its templated declaration share a location.
   - Every other node, including any node whose properties come in an unexpected order
-    (such as `inner` before `loc`, or `loc` before `id` or `kind`, whose origin cannot be
-    recorded), is written whole. A location read out of order still moves the replayed file
-    and line in document order. So correctness never depends on
+    that leaves its attribution incomplete when `inner` is reached (such as `inner` before
+    `loc`, or before `id` or `kind`), is written whole. A node's `loc` that comes before its
+    `id` or `kind` is replayed at once, in document order, and its attribution (file, line,
+    offset, and macro flags) is kept in the node's frame; the origin is recorded once both
+    are read, so such a node is attributed like any other. So correctness never depends on
     clang's property order; the order clang prints (`id`, `kind`, `loc`, … , `inner` last)
     only makes the document small.
   - Strings, numbers, and property names are copied with their original (escaped) bytes,
@@ -240,7 +243,8 @@ walker that tracks only the `loc.file` of the nodes it visits therefore drifts: 
 a macro use, the last printed file is the macro's header, so the macro's declarations
 and the ordinary declarations that follow are treated as not owned.
 
-- **Location replay** (`AstPruner.ReplayValue`, `TryReplayBareLocation`, `ReplayNodeLocation`) — runs over every token
+- **Location replay** (`AstPruner.ReplayValue`, `TryReplayBareLocation`, `ReplayNodeLocation`, `RecordNodeOrigin`) —
+  runs over every token
   of the whole document in pass 1, including the parts the pruned document leaves out, and reproduces clang's
   last-printed file and line. Each open array or object is a frame of an explicit stack, because nesting can reach the
   `MaxDepth`. A node's `id` and `kind` are remembered on its frame; any other value is *traversed*: a bare location
@@ -251,9 +255,12 @@ and the ordinary declarations that follow are treated as not owned.
   read buffer is inspected again from the temporary file (`ProbeLocation`). Empty `{}` locations change nothing. Right
   after a node's (`id` + `kind`) non-empty `loc` is consumed, the state is the node's attribution: the expansion
   location when there is one, because it is printed last, so a macro-produced declaration belongs to the file where the
-  outermost macro is used. `ReplayNodeLocation` stores a `NodeOrigin` only when that file is owned (ownership is
+  outermost macro is used. `ReplayNodeLocation` returns that attribution (`NodeLocationReplay`) and `RecordNodeOrigin`
+  stores a `NodeOrigin` only when that file is owned (ownership is
   recomputed with `IsOwned` only when the replayed file changes) and the node is a declaration the walk can enter; for a
-  macro-produced declaration it also records the use site in `_useSites`. Each frame carries whether it is inside a node
+  macro-produced declaration it also records the use site in `_useSites`. A node's `loc` that comes before its `id` or
+  `kind` is replayed when it is read, keeping the document order, and its attribution waits on the frame until both are
+  read. Each frame carries whether it is inside a node
   the walk never enters: a node whose `kind` does not end with `Decl` (a statement, expression, type, attribute,
   comment, or template argument) or is `ParmVarDecl` (`IsWalkedDeclarationKind`) marks itself and its whole subtree, so
   declarations in function bodies and initializers are replayed for their locations but not stored (and their ids and
