@@ -101,8 +101,8 @@ page list, in the output folder: `.apimark-manifest` for a project without `ApiM
 it does not write again, and the folders this leaves empty, but never a page that another page list in the folder
 names. Files that ApiMark did not write, such as your own notes, are never deleted, even when they are Markdown files.
 Besides the listed pages, ApiMark only removes old temporary copies of page lists
-(`.apimark-manifest.<32 hex digits>.tmp` or `.apimark-manifest-<name>.<32 hex digits>.tmp`) that an interrupted build
-left in the root of the folder.
+(`.apimark-manifest.<hex>.tmp` or `.apimark-manifest-<name>.<hex>.tmp`, where `<hex>` is 32 lower-case hex digits)
+that an interrupted build left in the root of the folder.
 
 - **First build after an upgrade**: there is no list yet, so no page is deleted. When the folder holds Markdown files
   that the build did not write, the build log shows one `Warning:` line (a normal message, so `TreatWarningsAsErrors`
@@ -138,9 +138,10 @@ the `.nupkg`.
 The feature works with both `dotnet pack` and `dotnet pack --no-build` — the docs are
 included if they already exist on disk at pack time.
 
-The page lists (every `.apimark-manifest*` file in the root of the folder) are not packed. Because each build deletes
-the pages of removed or renamed items (see *Stale Pages*), the package holds only the current pages and any files you
-placed in the folder yourself.
+The page lists (`.apimark-manifest`, `.apimark-manifest-<name>`) and their temporary copies in the root of the
+folder are not packed; any other file is, even one whose name starts with `.apimark-manifest`. Because each build
+deletes the pages of removed or renamed items (see *Stale Pages*), the package holds only the current pages and any
+files you placed in the folder yourself.
 
 ## See Also
 

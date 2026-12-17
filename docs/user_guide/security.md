@@ -47,13 +47,13 @@ files) to the paths you name. In the output folder it also writes its page list,
 `.apimark-manifest`, or `.apimark-manifest-<key>` with `--manifest-key` (each MSBuild `ApiMarkOutput` item passes a
 key derived from its name). A key is 1 to 64 ASCII letters, digits, `-` or `_`, starting with a letter or digit, so a
 page list name can never leave the output folder; any other key is rejected. ApiMark writes the list to a temporary
-file `<list name>.<32 hex digits>.tmp` in the root of the output folder first, which then replaces the list. The only
-files it ever deletes there are `.md` pages that its own list, written by an earlier run with the same key, names and
-the current run did not write again, plus folders that this leaves empty, and temporary page lists of any key with
-exactly that name pattern that an interrupted run left in the root of the output folder more than ten minutes
-earlier. It reads the other page lists in the root of the output folder, never writes or deletes them, and never
-deletes a page that one of them names; when one cannot be read, it deletes no page. Before deleting, it checks every
-entry of its list: an entry that
+file `<list name>.<hex>.tmp` (`<hex>` is 32 lower-case hex digits) in the root of the output folder first, which then
+replaces the list. The only files it ever deletes there are `.md` pages that its own list, written by an earlier run
+with the same key, names and the current run did not write again, plus folders that this leaves empty, and temporary
+page lists of any key with exactly that name pattern that an interrupted run left in the root of the output folder more
+than ten minutes earlier. It reads the other page lists in the root of the output folder, never writes or deletes them,
+and never deletes a page that one of them names; when one cannot be read, it deletes no page. Before deleting, it checks
+every entry of its list: an entry that
 is not a relative `.md` path inside the output folder is ignored with a warning, and nothing is deleted through a
 symbolic link or junction inside the output folder, so an edited list cannot make ApiMark delete files outside the
 output folder or files that are not pages. The output folder itself is the one you chose and is used as it is, even

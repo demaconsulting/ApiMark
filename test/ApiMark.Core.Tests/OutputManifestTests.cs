@@ -713,6 +713,37 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies that an old temporary page list whose unique part has upper-case hex digits, a name
+    ///     ApiMark never writes, is kept, while an old one with lower-case hex digits is deleted.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_TemporaryListWithUpperCaseHex_IsKept()
+    {
+        // Arrange: old temporary lists with upper-case, mixed-case, and lower-case hex digits
+        WritePages("api.md");
+        var longAgo = DateTime.UtcNow.AddHours(-1);
+        var upperCase = Path.Join(
+            _outputDirectory,
+            $"{OutputManifest.FileName}.{Guid.NewGuid().ToString("N").ToUpperInvariant()}.tmp");
+        var mixedCase = Path.Join(_outputDirectory, $"{OutputManifest.FileName}-docs.0123456789ABCDEF0123456789abcdef.tmp");
+        var lowerCase = Path.Join(_outputDirectory, $"{OutputManifest.FileName}.{Guid.NewGuid():N}.tmp");
+        foreach (var file in new[] { upperCase, mixedCase, lowerCase })
+        {
+            File.WriteAllText(file, "api.md\n");
+            File.SetLastWriteTimeUtc(file, longAgo);
+        }
+
+        // Act: a normal run
+        OutputManifest.Update(_outputDirectory, ["api.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: only the name ApiMark writes is deleted
+        Assert.True(File.Exists(upperCase));
+        Assert.True(File.Exists(mixedCase));
+        Assert.False(File.Exists(lowerCase));
+        Assert.Equal(["api.md"], ReadEntries());
+    }
+
+    /// <summary>
     ///     Verifies that a key outside the safe grammar is rejected before anything on disk changes, so a
     ///     key can never name a file outside the output folder.
     /// </summary>
@@ -785,24 +816,32 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies that page lists and temporary page lists are recognized in any case, and that pages,
-    ///     other names, and paths in subfolders are not.
+    ///     Verifies that only the exact page list and temporary page list names ApiMark writes are
+    ///     recognized (exact-case prefix, lower-case key, lower-case hex digits), and that pages, other
+    ///     case variants, user files with a similar name, and paths in subfolders are not.
     /// </summary>
     /// <param name="fileName">The file name to check.</param>
     /// <param name="expected">Whether it is a page list or temporary page list.</param>
     [Theory]
     [InlineData(".apimark-manifest", true)]
     [InlineData(".apimark-manifest-docs", true)]
-    [InlineData(".apimark-manifest-Docs", true)]
     [InlineData(".apimark-manifest.0123456789abcdef0123456789abcdef.tmp", true)]
     [InlineData(".apimark-manifest-docs.0123456789abcdef0123456789abcdef.tmp", true)]
+    [InlineData(".apimark-manifest-Docs", false)]
+    [InlineData(".APIMARK-MANIFEST", false)]
+    [InlineData(".apimark-manifest.0123456789ABCDEF0123456789ABCDEF.tmp", false)]
+    [InlineData(".apimark-manifest.0123456789abcdef0123456789abcdef.TMP", false)]
+    [InlineData(".apimark-manifest.0123456789abcdef0123456789abcde.tmp", false)]
+    [InlineData(".apimark-manifest.0123456789abcdef0123456789g12345.tmp", false)]
+    [InlineData(".apimark-manifest.notes.md", false)]
+    [InlineData(".apimark-manifest-notes.md", false)]
     [InlineData("api.md", false)]
     [InlineData(".apimark-manifest-", false)]
     [InlineData(".apimark-manifest.bak", false)]
     [InlineData(".apimark-manifest-a.b", false)]
     [InlineData("sub/.apimark-manifest", false)]
     [InlineData(".apimark-manifest-docs.notes.tmp", false)]
-    public void OutputManifest_IsPageListFile_RecognizesPageListsAndTemporaryLists(string fileName, bool expected)
+    public void OutputManifest_IsPageListFile_RecognizesExactPageListNames(string fileName, bool expected)
     {
         // Act / Assert: only page list names are recognized
         Assert.Equal(expected, OutputManifest.IsPageListFile(fileName));
@@ -886,9 +925,8 @@ public sealed class OutputManifestTests : IDisposable
     /// <param name="relativePaths">Page paths relative to <paramref name="folder"/>, with '/' separators.</param>
     private static void WritePagesIn(string folder, params string[] relativePaths)
     {
-        foreach (var relative in relativePaths)
+        foreach (var path in relativePaths.Select(relative => Path.Join(folder, relative)))
         {
-            var path = Path.Join(folder, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, "# page\n");
         }

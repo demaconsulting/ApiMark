@@ -131,9 +131,16 @@ writes, still exists, and the folder holds exactly the page lists `.apimark-mani
 `.apimark-manifest-public`. A no-op rebuild keeps exactly the same pages. After a user file is added and
 `SampleClass` is renamed to `RenamedClass`, a rebuild leaves no entry named `SampleClass` (each item deleted its
 own stale pages, the second one also those the first handed over), a `RenamedClass` page for
-`ProtectedSentinelValue` exists, and the user file is unchanged. `dotnet pack --no-build` packs no
-`api/.apimark-manifest*` entry and exactly the Markdown pages on disk. This scenario is tested by
+`ProtectedSentinelValue` exists, and the user file is unchanged. `dotnet pack --no-build` packs no page list
+and exactly the Markdown pages on disk. This scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsShareFolder_KeepEachOthersPagesAndRemoveOwnStalePages`.
+
+**Only ApiMark's page lists are left out of the package**: Builds the copied `SampleLib` project with
+`ApiMarkPackDocs=true`, then adds the user files `.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`,
+and `.apimark-manifest.bak` and a temporary page list `.apimark-manifest.<guid>.tmp` to the root of the output
+folder. `dotnet pack --no-build` packs `api/api.md` and the three user files, but neither the page list
+`api/.apimark-manifest` nor the temporary page list. This scenario is tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksUserFilesNamedLikePageLists`.
 
 **C++ library name is forwarded to the tool**: Verifies that the `ApiMarkLibraryName` property
 is passed to the spawned tool as the `--library-name` argument for C++ builds. This scenario is

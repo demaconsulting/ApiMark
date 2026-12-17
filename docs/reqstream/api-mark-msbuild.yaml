@@ -68,11 +68,13 @@ sections:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksDocs_WhenApiMarkPackDocsTrue
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_DoesNotPackDocs_ByDefault
       - id: ApiMarkMsbuild-PackCurrentPagesOnly
-        title: ApiMarkMsbuild shall, when ApiMarkPackDocs is true, pack the current pages without the pages of removed API items and without ApiMark's page list, also for projects with several target frameworks.
+        title: ApiMarkMsbuild shall, when ApiMarkPackDocs is true, pack the current pages without the pages of removed API items and without ApiMark's page lists and their temporary copies, while still packing every other file in the folder, also for projects with several target frameworks.
         tags: [system]
         justification: |
           A package that ships pages of types that no longer exist misleads its consumers and
-          their AI agents. The page list is bookkeeping for the output folder, not documentation.
+          their AI agents. The page list is bookkeeping for the output folder, not documentation;
+          only the exact names ApiMark writes are left out, so a user's file whose name merely
+          starts like a page list is still packed.
           Projects with several target frameworks build more than once per build, and no build
           of one framework may remove the pages that another wrote; a rebuild without changes
           must keep every current page.
@@ -80,6 +82,7 @@ sections:
           - ApiMarkTool-RemoveStalePages
         tests:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_MultiTarget_RemovedTypePagesDeletedAndNotPacked
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksUserFilesNamedLikePageLists
       - id: ApiMarkMsbuild-OutputItemsShareFolder
         title: ApiMarkMsbuild shall, when several ApiMarkOutput items write to one folder, keep every item's pages across rebuilds, delete each item's stale pages, and not pack any page list.
         tags: [system]

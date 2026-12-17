@@ -433,8 +433,10 @@ the name only, editing an item's metadata keeps its list.
 `OutputDir` metadata, otherwise `ApiMarkOutputDir`; a relative folder is resolved against
 `GetBaseDirectory`, the directory the tool process starts in, so `api` and
 `$(MSBuildProjectDirectory)\api` are the same folder, exactly as the tool will write them. The
-folder is compared as a full path (`Path.GetFullPath(Path.Combine(base, folder))`, or the trimmed
-value when that fails) without a trailing separator, ignoring case. An item without a folder
+folder is compared as a full path (`Path.GetFullPath` of a rooted folder as it is, or of a relative
+one joined under the base with a separator, exactly as `Path.Combine(base, folder)` would; `Path.Join`
+is not available on netstandard2.0; or the trimmed value when that fails) without a trailing
+separator, ignoring case. An item without a folder
 writes no pages and is skipped. The page list is `.apimark-manifest-<key>`, or `.apimark-manifest`
 for an item without a key. For the first pair that matches, it logs the error `ApiMark: the
 ApiMarkOutput items '<a>' and '<b>' write to the same folder '<dir>' and would share the page list

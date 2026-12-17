@@ -130,11 +130,18 @@
           Condition="Exists('$(ApiMarkOutputDir)')
                      and ('$(TargetFramework)' == '' or '$(TargetFramework)' == '$(_ApiMarkPackDocsTargetFramework)')">
     <ItemGroup>
+      <_ApiMarkDocsFile Include="$(ApiMarkOutputDir)\**\*" />
       <!-- ApiMark's page lists (.apimark-manifest, .apimark-manifest-<key>) and their temporary
-           copies are bookkeeping for the output folder, not pages -->
-      <TfmSpecificPackageFile Include="$(ApiMarkOutputDir)\**\*"
-                              Exclude="$(ApiMarkOutputDir)\.apimark-manifest*"
-                              PackagePath="api/%(RecursiveDir)%(Filename)%(Extension)" />
+           copies are bookkeeping for the output folder, not pages. Only the exact names ApiMark
+           writes in the root of the folder are left out (the same grammar as
+           OutputManifest.IsPageListFile); any other file is packed, even one whose name starts
+           with .apimark-manifest -->
+      <_ApiMarkDocsFile Remove="@(_ApiMarkDocsFile)"
+                        Condition="'%(_ApiMarkDocsFile.RecursiveDir)' == ''
+                                   and $([System.Text.RegularExpressions.Regex]::IsMatch('%(_ApiMarkDocsFile.Filename)%(_ApiMarkDocsFile.Extension)', '^\.apimark-manifest(-[a-z0-9][a-z0-9_-]{0,63})?(\.[0-9a-f]{32}\.tmp)?\z'))" />
+      <TfmSpecificPackageFile Include="@(_ApiMarkDocsFile)"
+                              PackagePath="api/%(_ApiMarkDocsFile.RecursiveDir)%(_ApiMarkDocsFile.Filename)%(_ApiMarkDocsFile.Extension)" />
+      <_ApiMarkDocsFile Remove="@(_ApiMarkDocsFile)" />
     </ItemGroup>
   </Target>
 </Project>

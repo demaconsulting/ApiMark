@@ -72,6 +72,7 @@ sections:
               - OutputManifest_Update_LeftoverTemporaryList_IsDeleted
               - OutputManifest_Update_FreshTemporaryList_IsKept
               - OutputManifest_Update_LeftoverKeyedTemporaryList_IsDeleted
+              - OutputManifest_Update_TemporaryListWithUpperCaseHex_IsKept
           - id: ApiMarkCore-OutputManifest-KeepModeKeepsOwnership
             title: OutputManifest shall, when asked to keep stale pages, delete no page and list both the earlier and the new pages, so that a later run can still delete the stale ones.
             justification: |
@@ -93,7 +94,7 @@ sections:
               - OutputManifest_Update_InvalidKey_ThrowsArgumentException
               - OutputManifest_IsValidKey_ReturnsExpected
               - OutputManifest_GetFileName_ReturnsPlainOrKeyedName
-              - OutputManifest_IsPageListFile_RecognizesPageListsAndTemporaryLists
+              - OutputManifest_IsPageListFile_RecognizesExactPageListNames
           - id: ApiMarkCore-OutputManifest-KeepPagesOfOtherPageLists
             title: OutputManifest shall delete only the stale pages of the run's own page list, shall never delete a page that another page list in the output folder names, shall drop such a page from its own list and report it in one note, and shall not count the pages of other page lists as unlisted files on a first run.
             justification: |

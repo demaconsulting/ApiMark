@@ -64,7 +64,8 @@ Set them in a `PropertyGroup` of the project (snippet: [[#properties]]):
   options (more in [[doc-coverage]]).
 - DisableApiMark: true turns generation off.
 - ApiMarkPackDocs: true adds the pages to the NuGet package as api/,
-  without the page lists .apimark-manifest*.
+  without the page lists (.apimark-manifest, .apimark-manifest-NAME)
+  and their temporary copies.
 
 ## .NET projects
 

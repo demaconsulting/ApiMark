@@ -58,6 +58,12 @@ public static class OutputManifest
     /// <summary>Number of hexadecimal digits of the unique part of a temporary page list name.</summary>
     private const int TemporaryIdLength = 32;
 
+    /// <summary>
+    ///     The digits of the unique part of a temporary page list name: lower-case hexadecimal only, as
+    ///     <c>Guid.ToString("N")</c> writes them.
+    /// </summary>
+    private const string LowerCaseHexDigits = "0123456789abcdef";
+
     /// <summary>Extension of every page ApiMark writes; only files with it are ever deleted.</summary>
     private const string PageExtension = ".md";
 
@@ -142,11 +148,11 @@ public static class OutputManifest
     ///     page list, rather than a page or a user's file.
     /// </summary>
     /// <remarks>
-    ///     Lenient, so that anything that may be ApiMark's bookkeeping is recognized: the
-    ///     <c>.apimark-manifest</c> prefix and the key may be in any case. Recognized names are
-    ///     <c>.apimark-manifest</c>, <c>.apimark-manifest-&lt;key&gt;</c>, and either of them followed by
-    ///     <c>.&lt;32 hex digits&gt;.tmp</c>. A name that holds a folder separator is never a page list.
-    ///     Stateless and thread-safe.
+    ///     Exact, so that only the names ApiMark writes are recognized and a user's file with a similar
+    ///     name is not: <c>.apimark-manifest</c>, <c>.apimark-manifest-&lt;key&gt;</c> with a valid
+    ///     lower-case key, and either of them followed by <c>.&lt;32 lower-case hex digits&gt;.tmp</c>,
+    ///     all in exactly that case. The pack exclusion of the MSBuild package uses the same grammar.
+    ///     A name that holds a folder separator is never a page list. Stateless and thread-safe.
     /// </remarks>
     /// <param name="fileName">The file name (or relative path with <c>/</c> separators) to check; must not be null.</param>
     /// <returns><see langword="true"/> for a page list or temporary page list name; otherwise <see langword="false"/>.</returns>
@@ -154,7 +160,7 @@ public static class OutputManifest
     public static bool IsPageListFile(string fileName)
     {
         ArgumentNullException.ThrowIfNull(fileName);
-        return IsPageListName(fileName, strict: false) || IsTemporaryPageListName(fileName, strict: false);
+        return IsPageListName(fileName, strict: true) || IsTemporaryPageListName(fileName);
     }
 
     /// <summary>
@@ -380,6 +386,8 @@ public static class OutputManifest
         string[] names;
         try
         {
+            // Lenient on case on purpose: a list in another case may still own pages, and treating it
+            // as another output's list can only keep pages, never delete them
             names = Directory.EnumerateFiles(root, FileName + "*", options)
                 .Select(path => Path.GetFileName(path))
                 .Where(name => IsPageListName(name, strict: false) &&
@@ -423,7 +431,8 @@ public static class OutputManifest
     /// <param name="name">The file name to check.</param>
     /// <param name="strict">
     ///     <see langword="true"/> to accept only names ApiMark writes (exact-case prefix, lower-case key);
-    ///     <see langword="false"/> to accept any case.
+    ///     <see langword="false"/> to accept any case, used only to find the page lists of other outputs
+    ///     so that their pages are kept (the safe direction).
     /// </param>
     /// <returns>
     ///     <see langword="true"/> for <c>.apimark-manifest</c> or <c>.apimark-manifest-&lt;key&gt;</c>
@@ -449,23 +458,22 @@ public static class OutputManifest
     }
 
     /// <summary>
-    ///     Determines whether a file name is a temporary page list name:
-    ///     <c>&lt;page list name&gt;.&lt;32 hex digits&gt;.tmp</c>.
+    ///     Determines whether a file name is exactly a temporary page list name ApiMark writes:
+    ///     <c>&lt;page list name&gt;.&lt;32 lower-case hex digits&gt;.tmp</c>.
     /// </summary>
     /// <param name="name">The file name to check.</param>
-    /// <param name="strict">
-    ///     <see langword="true"/> to accept only names ApiMark writes (exact case); <see langword="false"/>
-    ///     to accept any case.
-    /// </param>
     /// <returns><see langword="true"/> for a temporary page list name; otherwise <see langword="false"/>.</returns>
     /// <remarks>
+    ///     Exact case only, because a matching file may be deleted: the prefix and the <c>.tmp</c>
+    ///     extension must match exactly, the key must be lower case, and the unique part must be the
+    ///     32 lower-case hex digits <c>Guid.ToString("N")</c> writes (<c>Guid.TryParseExact</c> is not
+    ///     used, because it also accepts upper case).
     ///     A key never holds a <c>.</c>, so the unique part is always after the last <c>.</c> of the
     ///     name without its extension, and a temporary name can never be a page list name.
     /// </remarks>
-    private static bool IsTemporaryPageListName(string name, bool strict)
+    private static bool IsTemporaryPageListName(string name)
     {
-        var comparison = strict ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        if (!name.EndsWith(TemporaryExtension, comparison))
+        if (!name.EndsWith(TemporaryExtension, StringComparison.Ordinal))
         {
             return false;
         }
@@ -474,8 +482,8 @@ public static class OutputManifest
         var dot = stem.LastIndexOf('.');
         return dot > 0 &&
                stem.Length - dot - 1 == TemporaryIdLength &&
-               Guid.TryParseExact(stem.AsSpan(dot + 1), "N", out _) &&
-               IsPageListName(stem[..dot], strict);
+               stem.AsSpan(dot + 1).IndexOfAnyExcept(LowerCaseHexDigits) < 0 &&
+               IsPageListName(stem[..dot], strict: true);
     }
 
     /// <summary>
@@ -820,8 +828,8 @@ public static class OutputManifest
     /// <param name="manifestName">Name of the page list to write (see <see cref="GetFileName"/>).</param>
     /// <param name="entries">The entries to list; duplicates are removed and the list is sorted.</param>
     /// <remarks>
-    ///     The temporary name is <c>&lt;page list name&gt;.&lt;32 hex digits&gt;.tmp</c>; a key never holds a
-    ///     <c>.</c>, so a temporary name can never be the name of any page list.
+    ///     The temporary name is <c>&lt;page list name&gt;.&lt;32 lower-case hex digits&gt;.tmp</c>; a key never
+    ///     holds a <c>.</c>, so a temporary name can never be the name of any page list.
     /// </remarks>
     /// <exception cref="IOException">Thrown when the list cannot be written or replaced.</exception>
     /// <exception cref="UnauthorizedAccessException">Thrown when the list may not be written.</exception>
@@ -857,8 +865,9 @@ public static class OutputManifest
     /// <remarks>
     ///     Best effort and never throws: only files in the root itself whose name is exactly a name
     ///     <see cref="WriteManifest"/> uses (<c>.apimark-manifest.&lt;32 hex digits&gt;.tmp</c> or
-    ///     <c>.apimark-manifest-&lt;key&gt;.&lt;32 hex digits&gt;.tmp</c> with a lower-case key) and that were
-    ///     last written more than <see cref="LeftoverTemporaryFileAge"/> ago are deleted, so the in-flight
+    ///     <c>.apimark-manifest-&lt;key&gt;.&lt;32 hex digits&gt;.tmp</c> with a lower-case key and lower-case
+    ///     hex digits) and that were last written more than <see cref="LeftoverTemporaryFileAge"/> ago are
+    ///     deleted, so the in-flight
     ///     temporary file of another run on the same folder is never touched; a file that cannot be
     ///     deleted is left for a later run. Sweeping the temporary files of every output also clears the
     ///     leftovers of an output that was removed or renamed.
@@ -876,7 +885,7 @@ public static class OutputManifest
             var options = new EnumerationOptions { MatchType = MatchType.Simple, IgnoreInaccessible = true, AttributesToSkip = 0 };
             // The pattern also matches names a user may have chosen, so only exact names count
             var leftovers = Directory.EnumerateFiles(root, FileName + "*" + TemporaryExtension, options)
-                .Where(path => IsTemporaryPageListName(Path.GetFileName(path), strict: true) &&
+                .Where(path => IsTemporaryPageListName(Path.GetFileName(path)) &&
                                File.GetLastWriteTimeUtc(path) < cutoff);
             foreach (var path in leftovers)
             {

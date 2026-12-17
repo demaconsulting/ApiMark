@@ -142,16 +142,24 @@ open without sharing, list `a` stops writing `old.md`; `old.md` stays, one warni
 deleted; a fresh `.apimark-manifest-a.<guid>.tmp`, `.apimark-manifest-a.notes.tmp`, and
 `.apimark-manifest-A.<guid>.tmp` (a name ApiMark never writes) are kept.
 
+**OutputManifest_Update_TemporaryListWithUpperCaseHex_IsKept**: an hour-old `.apimark-manifest.<GUID>.tmp`
+with upper-case hex digits and an hour-old `.apimark-manifest-docs.<hex>.tmp` with mixed-case hex digits (names
+ApiMark never writes) are kept, while an hour-old `.apimark-manifest.<guid>.tmp` with lower-case hex digits is
+deleted.
+
 **OutputManifest_Update_InvalidKey_ThrowsArgumentException**: an empty, white-space, dotted, path-like,
 back-slash, dash-first, non-ASCII, or 65-character key throws `ArgumentException` for `key`, and no file in
 the folder changes.
 
 **OutputManifest_IsValidKey_ReturnsExpected**: `a`, `A1`, `docs_api-2`, and 64 letters are valid; null,
-empty, white space, `a.b`, `../x`, `a/b`, `a`, `-a`, `_a`, `é`, and 65 letters are not.
+empty, white space, `a.b`, `../x`, `a/b`, `a\b`, `-a`, `_a`, `é`, and 65 letters are not.
 
 **OutputManifest_GetFileName_ReturnsPlainOrKeyedName**: no key gives `.apimark-manifest`, `Docs` gives
 `.apimark-manifest-docs`, and an invalid key throws.
 
-**OutputManifest_IsPageListFile_RecognizesPageListsAndTemporaryLists**: plain and keyed lists in any case and
-their temporary names are recognized; `api.md`, `.apimark-manifest-`, `.apimark-manifest.bak`,
-`.apimark-manifest-a.b`, `sub/.apimark-manifest`, and `.apimark-manifest-docs.notes.tmp` are not.
+**OutputManifest_IsPageListFile_RecognizesExactPageListNames**: `.apimark-manifest`, `.apimark-manifest-docs`,
+and their temporary names with 32 lower-case hex digits are recognized; `.apimark-manifest-Docs`,
+`.APIMARK-MANIFEST`, a temporary name with upper-case hex digits, a `.TMP` extension, 31 hex digits, or a
+non-hex digit, `.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`, `api.md`, `.apimark-manifest-`,
+`.apimark-manifest.bak`, `.apimark-manifest-a.b`, `sub/.apimark-manifest`, and
+`.apimark-manifest-docs.notes.tmp` are not.

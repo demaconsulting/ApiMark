@@ -928,8 +928,13 @@ public class ApiMarkTask : Task
         string full;
         try
         {
-            // Path.Combine keeps a rooted folder as it is and puts a relative one under the base
-            full = Path.GetFullPath(Path.Combine(baseDirectory, folder!.Trim()));
+            // A rooted folder is kept as it is and a relative one is put under the base, as
+            // Path.Combine does; Path.Join is not available on netstandard2.0
+            var relativeOrRooted = folder!.Trim();
+            var combined = Path.IsPathRooted(relativeOrRooted)
+                ? relativeOrRooted
+                : JoinUnder(baseDirectory, relativeOrRooted);
+            full = Path.GetFullPath(combined);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -940,6 +945,29 @@ public class ApiMarkTask : Task
         // Keep the separator of a root such as C:\ or /, which is part of its name
         var trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return trimmed.Length == 0 || trimmed.EndsWith(":", StringComparison.Ordinal) ? full : trimmed;
+    }
+
+    /// <summary>
+    ///     Joins a relative path under a base directory, adding a separator only when the base does not
+    ///     already end with one (the two-argument rule of <see cref="Path.Combine(string, string)"/>).
+    /// </summary>
+    /// <param name="baseDirectory">The directory to join under.</param>
+    /// <param name="relativePath">The relative path to append; must not be rooted.</param>
+    /// <returns>The joined path.</returns>
+    private static string JoinUnder(string baseDirectory, string relativePath)
+    {
+        if (baseDirectory.Length == 0)
+        {
+            return relativePath;
+        }
+
+        var last = baseDirectory[baseDirectory.Length - 1];
+        var hasSeparator = last == Path.DirectorySeparatorChar ||
+                           last == Path.AltDirectorySeparatorChar ||
+                           last == Path.VolumeSeparatorChar;
+        return hasSeparator
+            ? baseDirectory + relativePath
+            : baseDirectory + Path.DirectorySeparatorChar + relativePath;
     }
 
     /// <summary>

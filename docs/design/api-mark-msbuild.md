@@ -180,12 +180,16 @@ N/A - not a safety-classified software item.
 
 **NuGet packaging flow (when `ApiMarkPackDocs` is `true`)**: The `.targets` file
 hooks `_ApiMarkIncludeDocsInPackage` into `TargetsForTfmSpecificContentInPackage`.
-During `dotnet pack`, this target collects all files under `ApiMarkOutputDir` as
+During `dotnet pack`, this target collects all files under `ApiMarkOutputDir` in an intermediate
+`_ApiMarkDocsFile` item, removes the page lists, and adds the rest as
 `TfmSpecificPackageFile` items with `PackagePath="api/..."`, causing them to be
-bundled in the NuGet package. The page lists (`.apimark-manifest`, `.apimark-manifest-<key>`) and
-any temporary page list (`.apimark-manifest[-<key>].*.tmp`) are excluded
-(`Exclude="$(ApiMarkOutputDir)\.apimark-manifest*"`),
-so the package holds the pages and the user's own files only. Because the tool has already
+bundled in the NuGet package. Only the exact names ApiMark writes in the root of the folder are removed:
+the page lists (`.apimark-manifest`, `.apimark-manifest-<key>` with a lower-case key) and their temporary
+copies (`.<32 lower-case hex digits>.tmp` appended). A batched `Remove` matches each root file name against
+the regular expression `^\.apimark-manifest(-[a-z0-9][a-z0-9_-]{0,63})?(\.[0-9a-f]{32}\.tmp)?\z`, the same
+grammar as `OutputManifest.IsPageListFile`, so any other file, even one whose name starts with
+`.apimark-manifest` (such as `.apimark-manifest.notes.md`), is packed. The package therefore holds the pages
+and the user's own files only. Because the tool has already
 deleted the stale pages, the package holds no pages of removed API items.
 
 ## Design Constraints

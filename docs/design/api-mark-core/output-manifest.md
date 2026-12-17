@@ -74,9 +74,13 @@ A valid entry satisfies these invariants (checked by `IsSafeEntry`):
 `.apimark-manifest-` followed by the key in lower case. Throws `ArgumentException` (parameter `key`) for a
 key that is not valid.
 
-**OutputManifest.IsPageListFile(string fileName)**: returns `true` for a page list or temporary page list
-name, leniently: the `.apimark-manifest` prefix and the key may be in any case. A name with a folder
-separator is never a page list. Used by `Validation` to leave every list out of its file comparison.
+**OutputManifest.IsPageListFile(string fileName)**: returns `true` for exactly the page list and temporary
+page list names ApiMark writes: `.apimark-manifest` or `.apimark-manifest-<key>` with a valid lower-case key,
+optionally followed by `.<32 lower-case hex digits>.tmp`, all in exactly that case. A user's file with a
+similar name, another case, or upper-case hex digits is not a page list, and a name with a folder separator
+is never one. Used by `Validation` to leave every list out of its file comparison; the pack exclusion of the
+MSBuild package uses the same grammar. Leftover temporary lists are deleted only when their name has this
+exact form, so a file with upper-case hex digits, which ApiMark never writes, is kept.
 
 **OutputManifest.Update(string outputDirectory, IReadOnlyCollection<string> writtenFiles, bool
 removeStale, IContext context)**: the same as the overload below with no key (the plain list). It is kept

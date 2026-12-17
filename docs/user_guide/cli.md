@@ -21,7 +21,7 @@ Usage: apimark [OPTIONS] [LANGUAGE [LANGUAGE-OPTIONS]]
 | `--no-title` | Leave out the top heading of single-file output and move the other headings up one level |
 | `--compact-members` | Write the members of single-file output as anchored bold entries instead of headings |
 | `--keep-stale-pages` | Keep the pages an earlier run wrote that this run does not write (default: delete them) |
-| `--manifest-key` | Key of this run's page list, so runs that share an `--output` folder keep each other's pages |
+| `--manifest-key <key>` | Key of this run's page list, so runs sharing an `--output` folder keep each other's pages |
 | `--log <file>` | Write all output to log file; a missing folder is created |
 
 The `--depth` value sets the level of the **first** heading of single-file output and of the self-validation
@@ -51,8 +51,8 @@ Each run writes a list of the files it wrote, its page list, in the root of the 
 the pages that list names but this run does not write again, with the folders that leaves empty. So the pages of
 removed or renamed items disappear, and switching between `--format gradual` and `--format single-file` removes the
 pages of the other format. Files that ApiMark did not write are never deleted; besides the listed pages, it only
-removes old temporary copies of page lists (`.apimark-manifest.<32 hex digits>.tmp` or
-`.apimark-manifest-<key>.<32 hex digits>.tmp`) that an interrupted run left in the root of the folder. The first run
+removes old temporary copies of page lists (`.apimark-manifest.<hex>.tmp` or `.apimark-manifest-<key>.<hex>.tmp`, where
+`<hex>` is 32 lower-case hex digits) that an interrupted run left in the root of the folder. The first run
 of a list in a folder deletes no pages and prints one `Warning:` line when the folder holds Markdown files that it did
 not write and that no other page list names; delete stale pages from an earlier version by hand once. A run that fails
 while writing pages deletes no pages. Pages behind a symbolic link or junction inside the output folder, pages that

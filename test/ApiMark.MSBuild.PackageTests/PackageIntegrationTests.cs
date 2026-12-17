@@ -401,6 +401,75 @@ public class PackageIntegrationTests
     }
 
     /// <summary>
+    ///     Validates that <c>dotnet pack</c> leaves out only ApiMark's own page list and temporary page
+    ///     list in the root of the output folder, and still packs a user's files whose names merely
+    ///     start like a page list.
+    /// </summary>
+    /// <remarks>
+    ///     The user files are in the root of the folder, because NuGet itself never packs a file whose
+    ///     name starts with a dot in a subfolder (warning NU5119).
+    /// </remarks>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksUserFilesNamedLikePageLists()
+    {
+        // Arrange: skip when the package is absent
+        var packagesDir = SkipIfPackageAbsent();
+
+        RunInIsolation(packagesDir, "DotNet/SampleLib", "SampleLib.csproj", workDir =>
+        {
+            var outputDir = Path.Join(workDir, "api");
+            var packOutputDir = Path.Join(workDir, "pkg");
+            Directory.CreateDirectory(packOutputDir);
+            var properties =
+                $"-p:ApiMarkOutputDir=\"{outputDir}\" -p:ApiMarkPackDocs=true --disable-build-servers";
+
+            // Arrange: a build writes the pages and the page list
+            var build = RunProcess(
+                "dotnet",
+                $"build SampleLib.csproj --configuration Release {properties}",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+            Assert.True(
+                build.ExitCode == 0,
+                $"dotnet build failed (exit {build.ExitCode}).\nstdout:\n{build.Output}\nstderr:\n{build.Error}");
+            Assert.True(File.Exists(Path.Join(outputDir, ".apimark-manifest")));
+
+            // Arrange: user files with names like a page list, and a temporary page list of a run in progress
+            string[] userFiles = [".apimark-manifest.notes.md", ".apimark-manifest-notes.md", ".apimark-manifest.bak"];
+            foreach (var userFile in userFiles)
+            {
+                File.WriteAllText(Path.Join(outputDir, userFile), "user notes");
+            }
+
+            var temporaryList = $".apimark-manifest.{Guid.NewGuid():N}.tmp";
+            File.WriteAllText(Path.Join(outputDir, temporaryList), "api.md\n");
+
+            // Act: pack the result without building again
+            var pack = RunProcess(
+                "dotnet",
+                $"pack SampleLib.csproj --configuration Release --no-build {properties} " +
+                $"--output \"{packOutputDir}\"",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: the pack succeeded
+            Assert.True(
+                pack.ExitCode == 0,
+                $"dotnet pack failed (exit {pack.ExitCode}).\nstdout:\n{pack.Output}\nstderr:\n{pack.Error}");
+
+            // Assert: the pages and the user files are packed; the page list and the temporary list are not
+            var nupkg = Directory.GetFiles(packOutputDir, "*.nupkg").FirstOrDefault();
+            Assert.NotNull(nupkg);
+            using var zip = ZipFile.OpenRead(nupkg);
+            var packedEntries = zip.Entries.Select(e => e.FullName).ToList();
+            Assert.Contains("api/api.md", packedEntries);
+            Assert.All(userFiles, userFile => Assert.Contains($"api/{userFile}", packedEntries));
+            Assert.DoesNotContain("api/.apimark-manifest", packedEntries);
+            Assert.DoesNotContain($"api/{temporaryList}", packedEntries);
+        });
+    }
+
+    /// <summary>
     ///     Lists the Markdown pages under <paramref name="outputDir"/>.
     /// </summary>
     /// <param name="outputDir">The ApiMark output directory of a completed build.</param>
