@@ -351,6 +351,15 @@ generated link equals the GitHub slug of a heading on the linked page. Tested by
 `DotNetEmitterGradualDisclosure_Emit_OverloadCref_LinksToOverloadHeadingAnchor` and
 `DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings`.
 
+**Cref link text for by-reference and nullable parameters**: Arrange the `CrefSignatureClass` fixture, whose summary
+references the `TryExport(out ExportedFile?, out string?, CancellationToken)` overload and the `Run` method. Act by
+emitting gradual disclosure. Expected: the `TryExport` overload page has the heading
+`TryExport(out ExportedFile?, out string?, CancellationToken)`; the type page links the label
+`` `CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)` `` to
+`CrefSignatureClass/TryExport.md` with the slug of that heading as the anchor, and links
+`` `CrefSignatureClass.Run(ExportedFile, InParameterEvent?, int?, CancellationToken)` `` to `CrefSignatureClass/Run.md`.
+Tested by `DotNetEmitterGradualDisclosure_Emit_CrefToByRefAndNullableParameters_LinkTextMatchesHeading`.
+
 **Inline code for references**: Arrange `InlineCodeDocs.Format<T>` whose summary, typeparam, param, returns,
 exception, remarks, and example text use `paramref`, `typeparamref`, and `langword`. Act by emitting gradual
 disclosure. Expected: each reference appears as a code span, such as ``Formats `value` of type `T`, or `null`.``.

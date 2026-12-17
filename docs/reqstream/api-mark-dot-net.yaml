@@ -185,6 +185,8 @@ sections:
           - ApiMarkDotNet-XmlDocReader-LinkifyResolvedCrefReferences
           - ApiMarkDotNet-XmlDocReader-InlineReferenceCodeSpans
           - ApiMarkDotNet-XmlDocReader-OverloadCrefSignature
+          - ApiMarkDotNet-XmlDocReader-CrefParameterSignatureFromMetadata
+          - ApiMarkDotNet-XmlDocReader-UnresolvedCrefParameterFallback
           - ApiMarkDotNet-XmlDocReader-RenderEmphasis
           - ApiMarkDotNet-XmlDocReader-CodeBlockLanguage
           - ApiMarkDotNet-ExternalXmlDocResolver-LocateAndCacheReferencedAssemblyDocs

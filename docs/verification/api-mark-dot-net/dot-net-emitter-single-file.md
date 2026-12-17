@@ -54,6 +54,8 @@ service or network dependency is needed.
 - Each fenced example block carries its own language.
 - A `<see cref>` to a visible in-assembly type renders as plain code-span text with no link, even though the same cref
   would resolve to a real link in gradual-disclosure mode.
+- A `<see cref>` to an in-assembly method with `out` and nullable parameters renders with the same label as in
+  gradual-disclosure mode (the declaring type followed by the method's heading), without a link.
 
 ### Test Scenarios
 
@@ -206,6 +208,12 @@ so the same `null`-`CrefLinkContext` invariant holds for namespace-level
 documentation as it does for type/member documentation. This scenario is
 tested by
 `CrefLinking_SingleFileMode_NamespaceDocRemarksSeeCref_RemainsCodeSpanOnly`.
+
+**Single-file cref labels match gradual disclosure**: Arrange the `CrefSignatureClass` fixture, whose summary
+references `TryExport(out ExportedFile?, out string?, CancellationToken)`. Act by emitting single-file output.
+Expected: the type section's summary contains
+`` `CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)` `` and no Markdown link. Tested by
+`DotNetEmitterSingleFile_Emit_CrefToByRefMethod_RendersKeywordsWithoutLink`.
 
 **Defaults and init accessors**: Arrange `DefaultValueClass` and the init-only fixture
 properties. Act by emitting single-file output. Expected: parameter rows show the C#-source

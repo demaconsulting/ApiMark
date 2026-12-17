@@ -2338,6 +2338,12 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     Builds the full display name for a method overload, including the simplified parameter
     ///     type list in parentheses (e.g. <c>Process(int, string)</c> or <c>TryGet(string, out int)</c>).
     /// </summary>
+    /// <remarks>
+    ///     This is the overload heading. <c>XmlDocReader</c> also uses it, after the declaring
+    ///     type's display name, for the label of a <c>&lt;see cref&gt;</c> that resolves to a method
+    ///     of the documented assembly, so a cross-reference label can never spell an operator name
+    ///     or a parameter differently from the heading it points at.
+    /// </remarks>
     /// <param name="method">The method definition to build a display name for.</param>
     /// <returns>A human-readable method name including parenthesized parameter types.</returns>
     internal static string BuildMethodDisplayName(MethodDefinition method)
@@ -2348,10 +2354,29 @@ internal sealed class DotNetEmitter : IApiEmitter
             baseName = $"{baseName}<{string.Join(", ", method.GenericParameters.Select(p => p.Name))}>";
         }
 
-        var parameters = string.Join(", ", method.Parameters.Select(p =>
-            FormatParameter(p, method, method.DeclaringType.Namespace, includeName: false, includeDefault: false)));
-        return $"{baseName}({parameters})";
+        return $"{baseName}({BuildParameterTypeList(method)})";
     }
+
+    /// <summary>
+    ///     Builds the comma-separated parameter type list of a method exactly as its overload heading
+    ///     shows it (for example <c>out SampleClass?, in Event, params int[], int?</c>), without the
+    ///     surrounding parentheses.
+    /// </summary>
+    /// <remarks>
+    ///     Used by <see cref="BuildMethodDisplayName"/>, the overload heading that <c>XmlDocReader</c>
+    ///     also uses for the label of a <c>&lt;see cref&gt;</c> that resolves to a method of the
+    ///     documented assembly, so a cross-reference label can never spell a parameter differently
+    ///     from the heading it points at. Each parameter goes through <see cref="FormatParameter"/> without
+    ///     its name or default value: reference-kind keyword (<c>out</c>, <c>ref</c>, <c>in</c>,
+    ///     <c>ref readonly</c>), <c>params</c>, and nullable value and reference annotations. An
+    ///     extension method's receiver carries no <c>this</c>, matching the heading. Pure and
+    ///     thread-safe; the result contains raw angle brackets.
+    /// </remarks>
+    /// <param name="method">The method whose parameters to format. Must not be <see langword="null"/>.</param>
+    /// <returns>The parameter types separated by <c>", "</c>; empty for a parameterless method.</returns>
+    internal static string BuildParameterTypeList(MethodDefinition method) =>
+        string.Join(", ", method.Parameters.Select(p =>
+            FormatParameter(p, method, method.DeclaringType.Namespace, includeName: false, includeDefault: false)));
 
     /// <summary>
     ///     Builds the overview-row label for a method: the accessibility marker for non-public members

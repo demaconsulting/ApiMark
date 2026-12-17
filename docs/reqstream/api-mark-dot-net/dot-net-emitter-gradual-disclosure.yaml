@@ -338,6 +338,7 @@ sections:
             tests:
               - DotNetEmitterGradualDisclosure_Emit_OverloadCref_LinksToOverloadHeadingAnchor
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
+              - DotNetEmitterGradualDisclosure_Emit_CrefToByRefAndNullableParameters_LinkTextMatchesHeading
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
             title: DotNetEmitterGradualDisclosure shall render parameter, type-parameter, and language keyword references as inline code in every prose location of a member page.
             justification: |

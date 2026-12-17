@@ -61,8 +61,10 @@ boundary between parse and emit.
   including assembly path, XML doc path, visibility, and obsolete filter.
 - *CrefTargets* (`CrefTargetResolver`): Visibility-agnostic index resolving a
   raw `<see cref>`/`<seealso cref>` value to the type or member it names when
-  that symbol is declared in this assembly. Built eagerly in the constructor
-  (needs only `Assembly`).
+  that symbol is declared in this assembly. Supplied through
+  `DotNetAstModelArgs.CrefTargets` (needs only `Assembly`, so it exists before the
+  model); `DotNetGenerator.Parse` passes the same instance to `XmlDocs`, so the
+  assembly is indexed only once.
 - *MemberPageIndex* (`IReadOnlyDictionary<string, string>`): Global index
   mapping a member's XML-doc cref ID to its gradual-disclosure page path
   (`"{folder}/{fileNameNoExt}"`), covering every member that will actually be
@@ -188,7 +190,8 @@ responsibility of `DotNetGenerator.Parse` before constructing the model.
 - **XmlDocReader** — held by reference for per-member documentation lookups.
 - **TypeLinkResolver** — held by reference for type-to-link resolution.
 - **CrefTargetResolver** — held by reference (`CrefTargets`) for cref-target
-  resolution; constructed eagerly by the model constructor itself.
+  resolution; supplied by `DotNetGenerator.Parse` through `DotNetAstModelArgs`
+  and shared with `XmlDocs`.
 
 ### Callers
 

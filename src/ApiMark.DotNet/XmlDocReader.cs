@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using System.Xml.XPath;
+using Mono.Cecil;
 
 namespace ApiMark.DotNet;
 
@@ -38,6 +39,21 @@ namespace ApiMark.DotNet;
 ///     directly through <see cref="ResolveMemberElement"/> rather than through
 ///     <c>_inheritanceChain</c>.
 ///     </para>
+///     <para>
+///     A <c>&lt;see cref&gt;</c> to a method is labeled <c>Type.Name(parameter types)</c>; the
+///     parenthesized list is omitted for a parameterless method. When the reader knows the
+///     documented assembly (internal constructor taking a <see cref="CrefTargetResolver"/>) and the
+///     cref names one of its methods, the part after <c>Type.</c> is the method's own heading
+///     (<see cref="DotNetEmitter.BuildMethodDisplayName"/>): operator names such as
+///     <c>operator +</c> and <c>implicit operator double</c>, explicit interface names, real
+///     type-parameter names, and the same <c>out</c>/<c>ref</c>/<c>in</c>/<c>ref readonly</c>,
+///     <c>params</c>, and nullable spelling of each parameter. Any other method cref is labeled from
+///     its identifier alone: a by-reference parameter shows as <c>ref T</c>,
+///     <c>System.Nullable{T}</c> as <c>T?</c>, generic names as <c>T</c> or <c>T1..Tn</c>, and an
+///     operator by its C# name, with a conversion operator's target type taken from the
+///     identifier's <c>~</c> return suffix. Property (including indexer), field, and event crefs
+///     are labeled <c>Type.Name</c> without parameters, matching their headings.
+///     </para>
 /// </remarks>
 public sealed partial class XmlDocReader
 {
@@ -63,6 +79,15 @@ public sealed partial class XmlDocReader
     ///     IDs simply produce <c>null</c>, matching prior behavior exactly.
     /// </summary>
     private readonly Func<string, XElement?>? _externalMemberLookup;
+
+    /// <summary>
+    ///     Display-only <c>cref</c> context used when a caller supplies no
+    ///     <see cref="CrefLinkContext"/> of its own, or <see langword="null"/> when the reader was
+    ///     built without a <see cref="CrefTargetResolver"/>. It resolves <c>cref</c> targets for
+    ///     label text only and can never produce a link (its resolver has links disabled and it
+    ///     reports nothing as emitted).
+    /// </summary>
+    private readonly CrefLinkContext? _displayContext;
 
     /// <summary>Initializes a new instance of <see cref="XmlDocReader"/> from the given path.</summary>
     /// <remarks>
@@ -127,6 +152,38 @@ public sealed partial class XmlDocReader
         string xmlDocPath,
         IReadOnlyDictionary<string, IReadOnlyList<string>>? inheritanceChain,
         Func<string, XElement?>? externalMemberLookup)
+        : this(xmlDocPath, inheritanceChain, externalMemberLookup, crefTargets: null)
+    {
+    }
+
+    /// <summary>
+    ///     Initializes a new instance of <see cref="XmlDocReader"/> that also resolves the
+    ///     <c>cref</c> targets of the documented assembly for display, so the label of a
+    ///     <c>&lt;see cref&gt;</c> to one of its methods reads like that method's own heading
+    ///     (operator name and parameter list).
+    /// </summary>
+    /// <remarks>
+    ///     Internal so that <see cref="CrefTargetResolver"/> stays out of the public API. The
+    ///     resolver backs a display-only <see cref="CrefLinkContext"/> (links disabled, nothing
+    ///     counted as emitted) that every reader method uses when its caller supplies no context
+    ///     of its own: the single-file emitter and the public accessors therefore show the same
+    ///     label text as gradual-disclosure output, but never a link. A caller-supplied context
+    ///     always takes precedence. See the 3-parameter overload for duplicate-member handling.
+    /// </remarks>
+    /// <param name="xmlDocPath">Path to the XML documentation file.</param>
+    /// <param name="inheritanceChain">See the 3-parameter overload.</param>
+    /// <param name="externalMemberLookup">See the 3-parameter overload.</param>
+    /// <param name="crefTargets">
+    ///     The <c>cref</c>-target index over the documented assembly, or <see langword="null"/>
+    ///     to format every <c>cref</c> from its identifier text alone (the behavior of the public
+    ///     constructors).
+    /// </param>
+    /// <exception cref="FileNotFoundException">Thrown when <paramref name="xmlDocPath"/> does not exist.</exception>
+    internal XmlDocReader(
+        string xmlDocPath,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? inheritanceChain,
+        Func<string, XElement?>? externalMemberLookup,
+        CrefTargetResolver? crefTargets)
     {
         // Verify the file exists before attempting to parse — a missing doc file
         // is a configuration error that callers should handle explicitly
@@ -146,6 +203,19 @@ public sealed partial class XmlDocReader
             .ToDictionary(g => g.Key, g => g.First());
         _inheritanceChain = inheritanceChain;
         _externalMemberLookup = externalMemberLookup;
+
+        // A display-only context: the resolver has links disabled and nothing counts as
+        // emitted, so TryLinkifyCref always returns the plain code span, while FormatCref can
+        // still read the resolved method's heading name and parameter list for the label
+        _displayContext = crefTargets == null
+            ? null
+            : new CrefLinkContext(
+                crefTargets,
+                new TypeLinkResolver([], generateLinks: false),
+                new Dictionary<string, string>(StringComparer.Ordinal),
+                _ => false,
+                _ => false,
+                string.Empty);
     }
 
     /// <summary>Returns the trimmed summary text for <paramref name="memberId"/>, or <c>null</c> if absent.</summary>
@@ -175,8 +245,10 @@ public sealed partial class XmlDocReader
     ///     Optional context enabling <c>&lt;see cref&gt;</c>/<c>&lt;seealso cref&gt;</c> references
     ///     within the summary to render as real relative Markdown links instead of their default
     ///     code-span-only fallback. See <see cref="CrefLinkContext"/>. <see langword="null"/>
-    ///     preserves the exact current fallback rendering unconditionally — this is how
-    ///     single-file emitter output remains completely unaffected by this feature.
+    ///     never produces a link — this is how single-file emitter output stays link-free — but,
+    ///     when the reader was built with a <see cref="CrefTargetResolver"/>, still uses it to
+    ///     label a <c>cref</c> to a method of the documented assembly with that method's real
+    ///     parameter list.
     /// </param>
     /// <returns>Single-line trimmed summary text, or <c>null</c>.</returns>
     internal string? GetSummary(string memberId, CrefLinkContext? linkContext)
@@ -188,7 +260,7 @@ public sealed partial class XmlDocReader
         }
 
         // Use single-line normalization — summaries must fit on one line by convention
-        return GetSingleLineDocumentationText(member.Element("summary"), linkContext);
+        return GetSingleLineDocumentationText(member.Element("summary"), linkContext ?? _displayContext);
     }
 
     /// <summary>The summary text rendered for a member whose <c>&lt;inheritdoc /&gt;</c> could not be resolved.</summary>
@@ -264,7 +336,7 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        return GetDocumentationText(member.Element("summary"), linkContext);
+        return GetDocumentationText(member.Element("summary"), linkContext ?? _displayContext);
     }
 
     /// <summary>Returns the trimmed remarks text for <paramref name="memberId"/>, or <c>null</c> if absent.</summary>
@@ -291,7 +363,7 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        return GetDocumentationText(member.Element("remarks"), linkContext);
+        return GetDocumentationText(member.Element("remarks"), linkContext ?? _displayContext);
     }
 
     /// <summary>Returns all <c>cref</c> attribute values from <c>&lt;exception&gt;</c> elements for <paramref name="memberId"/>.</summary>
@@ -341,8 +413,8 @@ public sealed partial class XmlDocReader
             .Select<XElement, (string Type, string? Description)>(e =>
             {
                 var cref = e.Attribute("cref")?.Value;
-                var type = string.IsNullOrWhiteSpace(cref) ? string.Empty : FormatCref(cref).Text;
-                var description = GetSingleLineDocumentationText(e);
+                var type = string.IsNullOrWhiteSpace(cref) ? string.Empty : FormatCref(cref, _displayContext?.Targets).Text;
+                var description = GetSingleLineDocumentationText(e, _displayContext);
                 return (type, description);
             })
             .Where(e => e.Type.Length > 0)
@@ -380,7 +452,7 @@ public sealed partial class XmlDocReader
         return member.Elements("param")
             .Select<XElement, (string Name, string? Description)>(p => (
                 p.Attribute("name")?.Value ?? string.Empty,
-                GetSingleLineDocumentationText(p, linkContext)))
+                GetSingleLineDocumentationText(p, linkContext ?? _displayContext)))
             .Where(p => p.Name.Length > 0)
             .ToList();
     }
@@ -407,7 +479,7 @@ public sealed partial class XmlDocReader
         return member.Elements("typeparam")
             .Select<XElement, (string Name, string? Description)>(p => (
                 p.Attribute("name")?.Value ?? string.Empty,
-                GetSingleLineDocumentationText(p, linkContext)))
+                GetSingleLineDocumentationText(p, linkContext ?? _displayContext)))
             .Where(p => p.Name.Length > 0)
             .ToList();
     }
@@ -436,7 +508,7 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        return GetDocumentationText(member.Element("returns"), linkContext);
+        return GetDocumentationText(member.Element("returns"), linkContext ?? _displayContext);
     }
 
     /// <summary>Returns the trimmed example text for <paramref name="memberId"/>, or <c>null</c> if absent.</summary>
@@ -542,7 +614,7 @@ public sealed partial class XmlDocReader
         // An <example> without any <code> child is prose (for example a sentence describing usage),
         // so it flows through the same mixed pipeline and is rendered as a paragraph rather than
         // being mislabeled as a csharp code fence
-        return BuildMixedExampleParts(el, linkContext);
+        return BuildMixedExampleParts(el, linkContext ?? _displayContext);
     }
 
     /// <summary>Reads and sanitizes the <c>lang</c> attribute of a <c>&lt;code&gt;</c> element.</summary>
@@ -1625,6 +1697,12 @@ public sealed partial class XmlDocReader
     ///     <c>ShouldWrapInCodeSpan</c> result is always <see langword="false"/>) is never linked,
     ///     matching this existing precedent.
     ///     </para>
+    ///     <para>
+    ///     The label of a method cref comes from the method itself when
+    ///     <paramref name="linkContext"/>'s targets resolve it (see <see cref="FormatMemberReference"/>),
+    ///     whether or not a link is produced; a display-only context (see <see cref="_displayContext"/>)
+    ///     therefore improves the label without ever adding a link.
+    ///     </para>
     /// </remarks>
     /// <param name="element">The inline reference element to render.</param>
     /// <param name="linkContext">
@@ -1659,7 +1737,7 @@ public sealed partial class XmlDocReader
             // A constructor cref is never linked, matching the no-label branch's precedent below
             // (ShouldWrapInCodeSpan is false for constructors) — only FormatCref's classification
             // is needed here, not its formatted text, since the explicit label is always used.
-            var (_, shouldLink) = FormatCref(explicitCref);
+            var (_, shouldLink) = FormatCref(explicitCref, targets: null);
             return shouldLink
                 ? TryLinkifyCref(explicitCref, explicitText, linkContext)
                 : explicitText;
@@ -1672,8 +1750,9 @@ public sealed partial class XmlDocReader
             // wrapped in backticks, where escaped angle brackets would show literal backslashes
             // — see FormatCref's forCodeSpan parameter. Only the constructor-cref result ignores
             // this request and returns the escaped, prose-safe form internally, since it is the
-            // only case never wrapped.
-            var (text, shouldWrapInCodeSpan) = FormatCref(cref, forCodeSpan: true);
+            // only case never wrapped. The context's targets (also present on a display-only
+            // context) let a method cref read like the heading of the method it names.
+            var (text, shouldWrapInCodeSpan) = FormatCref(cref, linkContext?.Targets, forCodeSpan: true);
             if (!shouldWrapInCodeSpan || text.Length == 0)
             {
                 return text;
@@ -1747,6 +1826,12 @@ public sealed partial class XmlDocReader
     ///     by stripping the type-kind prefix and simplifying the qualified member name.
     /// </summary>
     /// <param name="cref">Raw cref string, e.g. <c>T:System.ArgumentNullException</c> or <c>M:Foo.Bar.Go(System.Int32)</c>.</param>
+    /// <param name="targets">
+    ///     Optional <c>cref</c>-target index over the documented assembly. When it resolves a
+    ///     method cref, the label is built from the method's metadata (see
+    ///     <see cref="FormatMemberReference"/>); when <see langword="null"/> or unresolved, the
+    ///     label is built from the identifier text alone.
+    /// </param>
     /// <param name="forCodeSpan">
     ///     When <see langword="true"/>, requests the unescaped, code-span-safe rendering of any
     ///     generic angle-bracket notation (e.g. <c>List&lt;T&gt;</c> rather than the prose-escaped
@@ -1763,7 +1848,7 @@ public sealed partial class XmlDocReader
     ///     member reference, so an inline reference always reads as code regardless of whether it
     ///     targets a type or one of its members.
     /// </returns>
-    private static (string Text, bool ShouldWrapInCodeSpan) FormatCref(string cref, bool forCodeSpan = false)
+    private static (string Text, bool ShouldWrapInCodeSpan) FormatCref(string cref, CrefTargetResolver? targets, bool forCodeSpan = false)
     {
         var separatorIndex = cref.IndexOf(':');
         var kind = separatorIndex > 0 ? cref[0] : '\0';
@@ -1773,10 +1858,30 @@ public sealed partial class XmlDocReader
         var parameters = parameterIndex >= 0 ? target[parameterIndex..] : string.Empty;
         var memberTarget = parameterIndex >= 0 ? target[..parameterIndex] : target;
 
+        // A conversion operator's identifier appends its return type after the parameter list
+        // (M:T.op_Implicit(T)~System.Double). It is not a parameter, so it is split off here; it
+        // names the operator instead (implicit operator double), which is what keeps two
+        // conversions from the same source type apart
+        var returnType = string.Empty;
+        var returnSuffix = parameters.IndexOf('~');
+        if (returnSuffix >= 0)
+        {
+            returnType = parameters[(returnSuffix + 1)..];
+            parameters = parameters[..returnSuffix];
+        }
+
+        // Any method cref of the documented assembly is labeled from its metadata: the identifier
+        // cannot express by-reference kinds, nullability, type-parameter names, or operator names.
+        // Constructors (instance and static) keep their identifier-based label
+        var resolvedMethod = kind == 'M' && targets != null && targets.TryResolveMember(cref, out var member) &&
+                             member is MethodDefinition { IsConstructor: false } method
+            ? method
+            : null;
+
         return kind switch
         {
             'T' => (FormatTypeName(memberTarget, forCodeSpan), true),
-            'M' or 'P' or 'F' or 'E' => FormatMemberReference(kind, memberTarget, parameters, forCodeSpan),
+            'M' or 'P' or 'F' or 'E' => FormatMemberReference(kind, memberTarget, parameters, returnType, resolvedMethod, forCodeSpan),
             _ => (target, false),
         };
     }
@@ -1786,9 +1891,36 @@ public sealed partial class XmlDocReader
     ///     concise display string by splitting on the last dot separator and simplifying the
     ///     type and member names. Constructors (<c>#ctor</c>) are collapsed to the type name only.
     /// </summary>
+    /// <remarks>
+    ///     When <paramref name="resolvedMethod"/> is supplied, the label is built from metadata: the
+    ///     declaring type's display name with its real type-parameter names
+    ///     (<see cref="DotNetEmitter.BuildTypeDisplayName"/>), a dot, and the method's own overload
+    ///     heading (<see cref="DotNetEmitter.BuildMethodDisplayName"/>) — so an operator reads as
+    ///     <c>implicit operator double(OperatorsStruct)</c> or <c>operator +(…)</c>, an explicit
+    ///     interface implementation by its heading name, and each parameter with
+    ///     <c>out</c>/<c>ref</c>/<c>in</c>/<c>ref readonly</c>, <c>params</c>, <c>int?</c>, and
+    ///     <c>string?</c>. For a parameterless method the heading's empty <c>()</c> is left out,
+    ///     matching the identifier-based label (Roslyn writes no parentheses for such a method).
+    ///     Otherwise the label is built from the identifier text alone (see
+    ///     <see cref="FormatCrefParameterType"/> for the parameter rules and
+    ///     <see cref="FormatCrefOperatorName"/> for operators), and generic names fall back to the
+    ///     placeholders <c>T</c> or <c>T1..Tn</c>. Property (including indexer), field, and event
+    ///     references never list parameters, matching their headings.
+    /// </remarks>
     /// <param name="kind">The member kind character from the cref prefix: <c>M</c>, <c>P</c>, <c>F</c>, or <c>E</c>.</param>
     /// <param name="target">Fully-qualified member path without the kind prefix or parameter list.</param>
-    /// <param name="parameters">The raw parameter list substring (e.g. <c>(System.Int32)</c>), or empty.</param>
+    /// <param name="parameters">
+    ///     The raw parameter list substring (e.g. <c>(System.Int32)</c>) without any conversion
+    ///     operator return suffix, or empty.
+    /// </param>
+    /// <param name="returnType">
+    ///     The raw return type after a conversion operator identifier's <c>~</c> (e.g.
+    ///     <c>System.Double</c>), or empty when the identifier has no return suffix.
+    /// </param>
+    /// <param name="resolvedMethod">
+    ///     The method of the documented assembly that the cref names, or <see langword="null"/>
+    ///     when the cref is not a method cref, names a constructor, or could not be resolved.
+    /// </param>
     /// <param name="forCodeSpan">
     ///     See <see cref="FormatCref"/>. Applied only to the member-reference result (the result
     ///     returned with <see langword="true"/>) — the constructor branch below always returns
@@ -1804,6 +1936,8 @@ public sealed partial class XmlDocReader
         char kind,
         string target,
         string parameters,
+        string returnType,
+        MethodDefinition? resolvedMethod,
         bool forCodeSpan = false)
     {
         var lastDot = target.LastIndexOf('.');
@@ -1821,12 +1955,25 @@ public sealed partial class XmlDocReader
             return (FormatTypeName(typeName, forCodeSpan: false), false);
         }
 
+        // A resolved method reads exactly like its own heading, so the reader sees the same
+        // operator name and parameter spelling in the reference as on the page it points at.
+        // A parameterless method keeps the bare name the identifier-based label has always had
+        if (resolvedMethod != null)
+        {
+            var heading = DotNetEmitter.BuildMethodDisplayName(resolvedMethod);
+            var name = resolvedMethod.HasParameters ? heading : heading[..^"()".Length];
+            var label = $"{DotNetEmitter.BuildTypeDisplayName(resolvedMethod.DeclaringType)}.{name}";
+            return (forCodeSpan ? label : DotNetEmitter.EscapeMarkdownHeading(label), true);
+        }
+
         // The declaring type name is always included for M/P/F/E member references — a bare
         // member name (e.g. "Go" instead of "Bar.Go") is ambiguous to a reader who does not
         // already know which type declares the referenced member.
         var formattedTypeName = FormatTypeName(typeName, forCodeSpan);
+        var typeArity = GetTypeArity(typeName);
         var methodArity = GetMethodArity(memberName);
-        var formattedMemberName = StripArity(memberName);
+        var formattedMemberName = (kind == 'M' ? FormatCrefOperatorName(memberName, returnType, typeArity, forCodeSpan) : null)
+                                  ?? StripArity(memberName);
         if (methodArity > 0)
         {
             formattedMemberName += FormatGenericArguments(Enumerable.Range(0, methodArity).Select(i => GetTypeParameterPlaceholder(i, methodArity)), forCodeSpan);
@@ -1837,11 +1984,54 @@ public sealed partial class XmlDocReader
         // Keep the parameter types so a reader (and the link target) can tell overloads apart
         if (kind == 'M' && parameters.Length > 0)
         {
-            var typeArity = GetTypeArity(typeName);
             return ($"{memberDisplay}({FormatCrefParameters(parameters, typeArity, methodArity, forCodeSpan)})", true);
         }
 
         return (memberDisplay, true);
+    }
+
+    /// <summary>
+    ///     Returns the C# name of an operator method cref that could not be resolved, spelled as the
+    ///     operator's heading spells it (<c>operator +</c>, <c>implicit operator double</c>), or
+    ///     <see langword="null"/> when <paramref name="memberName"/> is not an operator.
+    /// </summary>
+    /// <remarks>
+    ///     Only names <see cref="DotNetEmitter.GetOperatorSymbol"/> maps are treated as operators, so
+    ///     an ordinary method that merely starts with <c>op_</c> keeps its name. A conversion
+    ///     operator (<c>op_Implicit</c>/<c>op_Explicit</c>) is named by the target type the
+    ///     identifier's <c>~</c> suffix carries, formatted like a parameter type, so two conversions
+    ///     from the same source type stay distinguishable; without that suffix it keeps its IL name.
+    /// </remarks>
+    /// <param name="memberName">The raw member name from the cref (for example <c>op_Addition</c>).</param>
+    /// <param name="returnType">The raw <c>~</c> return type of the identifier, or empty.</param>
+    /// <param name="typeArity">The generic arity of the declaring type (names <c>`N</c> references).</param>
+    /// <param name="forCodeSpan">See <see cref="FormatCref"/>.</param>
+    /// <returns>The operator's C# name, or <see langword="null"/> for any other method.</returns>
+    private static string? FormatCrefOperatorName(string memberName, string returnType, int typeArity, bool forCodeSpan)
+    {
+        // Conversion operators are named by their target type, like their headings
+        var conversionKeyword = memberName switch
+        {
+            "op_Implicit" => "implicit",
+            "op_Explicit" => "explicit",
+            _ => null,
+        };
+        if (conversionKeyword != null)
+        {
+            return returnType.Length > 0
+                ? $"{conversionKeyword} operator {FormatCrefParameterType(returnType, typeArity, methodArity: 0, forCodeSpan)}"
+                : null;
+        }
+
+        // Every other operator is named by its C# symbol, escaped like a heading in prose
+        var symbol = DotNetEmitter.GetOperatorSymbol(memberName);
+        if (symbol == memberName)
+        {
+            return null;
+        }
+
+        var name = $"operator {symbol}";
+        return forCodeSpan ? name : DotNetEmitter.EscapeMarkdownHeading(name);
     }
 
     /// <summary>Returns the generic arity encoded in a method name such as <c>Go``2</c>, or zero.</summary>
@@ -1963,15 +2153,31 @@ public sealed partial class XmlDocReader
     private static partial Regex ArrayRankPrefixRegex();
 
     /// <summary>Formats one parameter type of a method cref as a C# short type name.</summary>
+    /// <remarks>
+    ///     Used only when the cref cannot be resolved against the documented assembly (an external
+    ///     or framework member, or a reader built without a <see cref="CrefTargetResolver"/>), so the
+    ///     identifier text is all there is. A by-reference parameter (trailing <c>@</c>) renders as
+    ///     <c>ref T</c>: the identifier cannot tell <c>out</c>, <c>in</c>, <c>ref readonly</c> and
+    ///     <c>ref</c> apart, and <c>ref</c> is the general by-reference spelling, so the reader is
+    ///     never shown what looks like a by-value parameter. <c>System.Nullable{X}</c> renders as
+    ///     <c>X?</c> at any nesting depth, matching the member signatures.
+    /// </remarks>
     /// <param name="type">The raw type text (for example <c>System.Func{``0}</c> or <c>System.Int32[]</c>).</param>
     /// <param name="typeArity">The generic arity of the declaring type.</param>
     /// <param name="methodArity">The generic arity of the method.</param>
     /// <param name="forCodeSpan">See <see cref="FormatCref"/>.</param>
-    /// <returns>The short type name.</returns>
+    /// <returns>The short type name, prefixed with <c>ref </c> for a by-reference parameter.</returns>
     private static string FormatCrefParameterType(string type, int typeArity, int methodArity, bool forCodeSpan)
     {
-        // By-reference parameters carry a trailing '@'; the modifier keyword is not recoverable, so drop it
-        type = type.TrimEnd('@');
+        // By-reference parameters carry a trailing '@'; the exact keyword is not recoverable from
+        // the identifier, so show the general by-reference keyword rather than drop it
+        var byRef = type.EndsWith('@');
+        if (byRef)
+        {
+            type = type[..^1];
+        }
+
+        var refPrefix = byRef ? "ref " : string.Empty;
 
         // Array ranks: "[]" and "[0:,0:]" become "[]" and "[,]"
         var bracket = IndexOfTopLevelBracket(type);
@@ -1995,8 +2201,12 @@ public sealed partial class XmlDocReader
         var open = type.IndexOf('{');
         if (open >= 0 && type.EndsWith('}'))
         {
-            var arguments = SplitTopLevel(type[(open + 1)..^1]).Select(a => FormatCrefParameterType(a.Trim(), typeArity, methodArity, forCodeSpan));
-            name = FormatTypeName(type[..open], forCodeSpan) + FormatGenericArguments(arguments, forCodeSpan);
+            var arguments = SplitTopLevel(type[(open + 1)..^1]).Select(a => FormatCrefParameterType(a.Trim(), typeArity, methodArity, forCodeSpan)).ToList();
+
+            // Nullable value types read as "X?", the spelling the member signatures use
+            name = type[..open] == "System.Nullable" && arguments.Count == 1
+                ? $"{arguments[0]}?"
+                : FormatTypeName(type[..open], forCodeSpan) + FormatGenericArguments(arguments, forCodeSpan);
         }
         else if (type.StartsWith("``", StringComparison.Ordinal) && int.TryParse(type[2..], out var methodIndex))
         {
@@ -2011,7 +2221,7 @@ public sealed partial class XmlDocReader
             name = FormatTypeName(type, forCodeSpan);
         }
 
-        return name + pointer + suffix;
+        return refPrefix + name + pointer + suffix;
     }
 
     /// <summary>

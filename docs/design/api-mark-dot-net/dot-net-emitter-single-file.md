@@ -70,7 +70,12 @@ into that writer at heading levels `HeadingDepth` (assembly title),
   `<see cref>`/`<seealso cref>` reference always renders as code-span-only
   text in single-file output, never as a Markdown link, since relative
   anchors/links are just as meaningless inside a single flat document as the
-  relative file links the `generateLinks: false` resolver already avoids.
+  relative file links the `generateLinks: false` resolver already avoids. The
+  reader's own display-only context still labels a cref to a method of the
+  documented assembly with the declaring type followed by that method's heading
+  (for example `` `Pdf.TryExport(out File?, out string?, CancellationToken)` ``
+  or `` `Money.implicit operator double(Money)` ``), so the label matches
+  gradual-disclosure output.
 
 **WriteNamespaceDescription** (private static): Renders a namespace's
 `NamespaceDoc`-sourced documentation (summary, remarks, structured example

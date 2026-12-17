@@ -11,12 +11,19 @@ namespace ApiMark.DotNet;
 ///     default code-span-only fallback rendering.
 /// </summary>
 /// <remarks>
-///     Every public <see cref="XmlDocReader"/> method accepts this as an optional, trailing,
-///     nullable parameter (<see langword="null"/> by default). When <see langword="null"/>, or
+///     Every internal rendering overload of <see cref="XmlDocReader"/> accepts this as an optional,
+///     nullable parameter. When <see langword="null"/>, or
 ///     when a given <c>cref</c> cannot be resolved to an intra-assembly symbol that will actually
-///     be emitted, rendering falls back unchanged to today's code-span-or-plain-text behavior —
+///     be emitted, no link is produced and the reference renders as a code span or plain text —
 ///     this is how the single-file emitter (<c>DotNetEmitterSingleFile</c>) opts out of linking
 ///     entirely, simply by never constructing or passing one.
+///     <para>
+///     A reader built with a <see cref="CrefTargetResolver"/> substitutes its own display-only
+///     context when the caller passes none: its <see cref="Resolver"/> has links disabled and its
+///     <see cref="IsTypeEmitted"/>/<see cref="IsMemberEmitted"/> always return
+///     <see langword="false"/>, so it resolves <c>cref</c> targets for label text (a referenced method
+///     reads like its own heading) but can never produce a link.
+///     </para>
 ///     <para>
 ///     Deliberately carries only primitives, delegates, and types that are already
 ///     <c>ApiMark.DotNet</c>-internal peers of <see cref="XmlDocReader"/> (<see cref="TypeLinkResolver"/>,

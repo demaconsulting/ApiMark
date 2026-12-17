@@ -209,7 +209,16 @@ These helpers are grouped by concern:
   `BuildPropertyId`, `BuildMethodId`, `GetSanitizedMemberFileName`, `BuildMethodDisplayName`,
   `BuildMethodFileName`, `GetMethodGroupDisplayName`, `GetMethodGroupName`: produce
   the XML-doc member IDs, display names, and sanitized file-name segments used by
-  both emitters.
+  both emitters. `BuildParameterTypeList` produces the comma-separated parameter
+  types of a method exactly as its overload heading shows them (`FormatParameter`
+  without names or defaults: `out`/`ref`/`in`/`ref readonly`, `params`, `int?`,
+  `string?`); `BuildMethodDisplayName` (the overload heading) wraps it in
+  parentheses after `GetMethodGroupName` (operator names such as
+  `implicit operator double`) and the type parameters. `XmlDocReader` labels a
+  `<see cref>` to a method of the documented assembly with the declaring type's
+  display name followed by `BuildMethodDisplayName` (dropping the empty `()` of a
+  parameterless method), so a cross-reference label and the heading it points at
+  can never spell an operator name or a parameter differently.
 - *Signature builders* — `BuildTypeSignature`, `BuildDelegateSignature`,
   `BuildMemberSignature`, `BuildMethodSignature`, `BuildPropertySignature`,
   `BuildPropertyAccessors`, `BuildFieldSignature`, `BuildEventSignature`,

@@ -192,7 +192,7 @@ memory and returns a `DotNetEmitter` ready to emit.
   and example — without rendering any text — and bundles them into a
   `NamespaceDescription`. Rendering is deferred to emission time (via
   `NamespaceDescription.GetSummary`/`GetRemarks`/`GetExampleParts`) because
-  `Parse` runs before the cref-link index (`CrefTargets`/`MemberPageIndex`)
+  `Parse` runs before the member page index (`MemberPageIndex`)
   exists, so no `CrefLinkContext` scoped to the eventual output folder is yet
   available for resolving `<see cref>`/`<seealso cref>` references. The result is
   stored in the `NamespaceDescriptions`
@@ -242,9 +242,12 @@ memory and returns a `DotNetEmitter` ready to emit.
   constructed `XmlDocReader` into private fields (`_assembly`, `_xmlDocs`) so
   that a later `CheckDocumentationCoverage(string? enforceTier)` call can reuse
   them without re-parsing the assembly or XML doc file.
-- *Cref-linking indices*: After constructing `model` (and therefore
-  `model.CrefTargets`, built eagerly by `DotNetAstModel`'s own constructor,
-  which needs only the assembly) `Parse` constructs the `DotNetEmitter`, then
+- *Cref-linking indices*: `Parse` builds one `CrefTargetResolver` over the
+  assembly before the `XmlDocReader`, passes it to the reader's internal
+  constructor (so cref labels to methods of the assembly read like their
+  headings in every output format) and to `DotNetAstModelArgs` (exposed
+  as `model.CrefTargets` for gradual-disclosure linking), so the assembly is
+  indexed only once. After constructing `model`, `Parse` constructs the `DotNetEmitter`, then
   calls the private `BuildCrefLinkIndices(emitter, byNamespace,
   rootNamespaces)` helper and passes its result to
   `model.SetMemberPageIndex(memberPageIndex, emittedTypeIds)`. This ordering
@@ -447,7 +450,10 @@ exceptions are not expected to surface through the CLI in normal operation.
 - **XmlDocReader** — DotNetGenerator constructs an XmlDocReader from XmlDocPath during
   Parse to parse and index the XML documentation file for indexed per-member lookups,
   optionally supplying an `ExternalXmlDocResolver`-backed external member lookup
-  delegate when `ReferencePaths` is non-empty.
+  delegate when `ReferencePaths` is non-empty, and always supplying the shared
+  `CrefTargetResolver` through its internal constructor.
+- **CrefTargetResolver** — constructed once during `Parse` and shared by the
+  XmlDocReader and DotNetAstModel. See CrefTargetResolver Design for details.
 - **ExternalXmlDocResolver** — constructed during `Parse` when `ReferencePaths` is
   non-empty; locates and lazily parses each reference assembly's own XML
   documentation file to resolve `<inheritdoc />` targets defined outside the

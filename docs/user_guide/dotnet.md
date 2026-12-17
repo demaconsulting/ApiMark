@@ -155,9 +155,16 @@ distinct return type (including `void`); the row shows the summary only when eve
 they differ, or any overload has none, it shows `Overloaded; see the member page.` instead of one overload's summary.
 Cross-reference links to an overload include the signature in the link text (`UndoHistory.Transact(string, Action)`) and
 end with an anchor to that overload's heading on the shared page. `<paramref>`, `<typeparamref>`, and `<see langword>`
-render as code spans. In cref link text a single type parameter is shown as `T` and several as `T1`..`Tn`, because the
-real names are not in the cref. A text-only `<example>` is shown as prose. Namespace pages start with a breadcrumb back
-to `api.md`, and `api.md` has a Start here link and a Key Types column.
+render as code spans. A cref to a method of the documented assembly is labeled with its type and then exactly that
+method's heading: operator names, `out`, `ref`, `in`, `ref readonly`, `params`, `int?`, `string?`, and the real
+type-parameter names, for example `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)`
+or `Money.implicit operator double(Money)`. A parameterless method has no empty `()` (`Factory.Create<TResult>`). A
+cref that cannot be resolved (a framework or other external method) is labeled from the cref text alone: a
+by-reference parameter shows as `ref T` because the exact keyword is not in the cref, `Nullable<T>` shows as `T?`, an
+operator by its C# name (`implicit operator double`), and a single type parameter is shown as `T` and several as
+`T1`..`Tn`. Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A
+text-only `<example>` is shown as prose. Namespace pages start with a breadcrumb
+back to `api.md`, and `api.md` has a Start here link and a Key Types column.
 
 ### Legal File Names
 
@@ -316,7 +323,8 @@ the default), where each type and member has its own page to link to. In
 single-file output (`--format single-file`), every `<see cref>`/`<seealso
 cref>` reference always renders as code-span-only text, since relative links
 are meaningless inside a single flat document — the same reason parameter
-type cells are also rendered as plain text in that mode.
+type cells are also rendered as plain text in that mode. The text of the
+reference is the same in both formats.
 
 ## Documentation Coverage Enforcement
 

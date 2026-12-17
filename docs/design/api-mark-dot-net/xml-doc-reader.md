@@ -36,6 +36,16 @@ Enables `<inheritdoc />` resolution to reach base types/members defined in
 externally referenced assemblies (e.g. NuGet package dependencies). When
 `null` (the default), behavior is identical to before this fallback existed.
 
+**_displayContext** (private `CrefLinkContext?`): Display-only cross-reference
+context built by the internal constructor when a `CrefTargetResolver` is
+supplied; `null` otherwise. Its `TypeLinkResolver` has links disabled, its
+`IsTypeEmitted`/`IsMemberEmitted` delegates always return `false`, its member
+page index is empty, and its folder is the root, so it can never produce a
+link. Every rendering method uses it when its caller passes no
+`CrefLinkContext` of its own, so the label of a method cref is built from the
+documented assembly's metadata in every output format — see "Cross-reference
+linking (CrefLinkContext)" below.
+
 **Duplicate-key policy**: When duplicate member names appear in the XML doc
 file, the first occurrence is used and subsequent duplicates are silently
 discarded. This is a defensive policy for malformed but real-world XML doc
@@ -63,6 +73,11 @@ member index.
 - *Preconditions*: `xmlDocPath` must exist on disk.
 - *Postconditions*: `_members` is populated; all lookups are O(1).
 - *Exceptions*: Throws `FileNotFoundException` when `xmlDocPath` does not exist.
+- *Internal overload*: A fourth, `internal` overload adds
+  `CrefTargetResolver? crefTargets`; the public overloads delegate to it with
+  `null`, so `CrefTargetResolver` stays out of the public API. When it is
+  supplied, the constructor builds `_displayContext` from it. Only
+  `DotNetGenerator.Parse` uses this overload.
 
 **GetSummary**: Returns trimmed single-line summary text for `memberId`, or
 `null` if absent. Summary text is normalized to a single line because summaries
@@ -435,7 +450,11 @@ tuple.
 - *Parameters*: `char kind` — the single-character cref kind prefix (`M`, `P`,
   `F`, or `E`); `string target` — the qualified type-and-member portion of the
   cref value; `string parameters` — the method parameter list text (methods
-  only; empty for properties/fields/events).
+  only; empty for properties/fields/events), without a conversion-operator
+  return suffix; `string returnType` — the conversion-operator return type
+  after the identifier's `~`, or empty; `MethodDefinition? resolvedMethod` —
+  the non-constructor method of the documented assembly the cref names, or
+  `null`.
 - *Algorithm*: Splits `target` into a declaring type name and a member name,
   formats each individually, and always renders `{formattedTypeName}.{formattedMemberName}`
   for every one of M/P/F/E — the declaring type name is never omitted. Method
@@ -456,13 +475,52 @@ tuple.
 - *Overload signature in the label*: A method cref that carries a parameter list
   keeps the C# parameter types in the label, so overloads are distinguishable
   (`Bar.Go(string, Action)`, `Bar.Go<T>(string, Func<T>)`, `Bar.Go(int[])`).
-  Helpers `GetMethodArity`, `GetTypeArity`, `FormatGenericArguments`,
-  `FormatCrefParameters`, `SplitTopLevel`, and `FormatCrefParameterType` convert
-  the documentation-ID parameter list (aliases, arrays, pointers, generic
-  arguments, and method type-parameter indices such as ``` ``0 ```). The real
-  type-parameter names are not in the cref, so a single type parameter is shown
-  as `T` and several as `T1`..`Tn`. This is a documented limitation. A cref
+- *Resolved method label*: `FormatCref` takes an optional `CrefTargetResolver`
+  (the `Targets` of the caller's or the display-only context). When it resolves
+  a method cref (with or without a parameter list) to a `MethodDefinition` that
+  is not a constructor, that method is passed to `FormatMemberReference`, which
+  builds the label as `{Type}.{Heading}`: `DotNetEmitter.BuildTypeDisplayName`
+  of the declaring type (real type-parameter names), a dot, and
+  `DotNetEmitter.BuildMethodDisplayName` — the method's own overload heading.
+  The heading gives the operator name (`implicit operator double`,
+  `operator +`), the explicit interface implementation's name as its heading
+  shows it, the method's own type-parameter names, and the parameter list from
+  `DotNetEmitter.BuildParameterTypeList`, so the label shows `out`, `ref`,
+  `in`, and `ref readonly` (including the `modreq(InAttribute)` form of virtual
+  and interface members), `params`, `int?`, and nullable reference annotations
+  such as `string?`, and an extension method's receiver has no `this`. For a
+  parameterless method the heading's empty `()` is left out
+  (`CrefSignatureClass.Create<TResult>`), matching the identifier-based label,
+  since Roslyn writes no parentheses for such a method. Two conversion operators
+  from the same source type therefore get different labels
+  (`OperatorsStruct.implicit operator double(OperatorsStruct)` and
+  `OperatorsStruct.implicit operator Wrapped(OperatorsStruct)`). Angle brackets
+  are escaped when the result is not placed in a code span. Constructor crefs
+  (instance and static) do not use the resolved path.
+- *Unresolved fallback*: For any other method cref (external or framework
+  members, or a reader without a resolver), helpers `GetMethodArity`,
+  `GetTypeArity`, `FormatGenericArguments`, `FormatCrefParameters`,
+  `SplitTopLevel`, and `FormatCrefParameterType` convert the documentation-ID
+  parameter list (aliases, arrays, pointers, generic arguments, and method
+  type-parameter indices such as ``` ``0 ```). A by-reference parameter
+  (trailing `@`) renders as `ref T` (`ref int[]`, `ref byte*`): the identifier
+  cannot tell `out`, `in`, `ref readonly`, and `ref` apart, and `ref` is the
+  general by-reference spelling. `System.Nullable{X}` renders as `X?` at any
+  nesting depth (`List<double?>`, `long?[]`). The `~Return` suffix that a
+  conversion operator identifier carries (`op_Implicit(T)~System.Double`) is
+  split off by `FormatCref` before parsing, so it is never shown as a
+  parameter; `FormatCrefOperatorName` instead uses it to name the operator as
+  its heading does (`Lib.implicit operator double(Lib)`), which keeps two
+  conversions from the same source type apart. Other operator names that
+  `DotNetEmitter.GetOperatorSymbol` maps read as `operator +`; a method whose
+  name only starts with `op_` keeps its name. The real type-parameter names are
+  not in the cref, so a single type parameter is shown as `T` and several as
+  `T1`..`Tn`. This is a documented limitation of unresolved crefs only. A cref
   without a parameter list renders without parentheses.
+- *Properties, indexers, fields, and events*: always labeled `Type.Name` with no
+  parameter list, resolved or not, matching their headings; an indexer cref
+  (`P:Type.Item(System.Int32@)`) is therefore `Type.Item` and never shows the
+  `ref` fallback.
 - *Scope note*: This fix intentionally stops at rendering the declaring type
   name as plain text. It does NOT attempt to turn the reference into a link to
   the member's own page — `XmlDocReader` has no access to `TypeLinkResolver` or
@@ -586,6 +644,17 @@ path). It deliberately carries only primitives, delegates, and
 so `XmlDocReader` does not take on a hard dependency on the emitter/model
 layer merely to support cref linking.
 
+**Display-only context**: When a caller passes no `CrefLinkContext`, every
+rendering method substitutes `_displayContext` (when the reader was built with
+a `CrefTargetResolver`). Tracing `TryLinkifyCref` with it: the emitted checks
+always fail, a cref of the documented assembly returns the code span through
+`DeclaresCrefType`, and `TypeLinkResolver.TryLinkifyExternalCref` returns
+`null` because links are disabled. The only effect is therefore the resolved
+method label described under `FormatMemberReference`; this is how single-file
+output gets the same label text as gradual-disclosure output without ever
+containing a link. `GetExceptionDetails` uses it for its descriptions and
+exception type text too, which stay link-free as before.
+
 **TryLinkifyCref** (private static): Attempts to resolve a `cref` string
 against `linkContext` and, on success, returns the already code-span-wrapped
 display text wrapped in a real Markdown link, with the code span as the
@@ -596,9 +665,8 @@ link's label; otherwise returns the code-span text unchanged.
   text (produced by `FormatAsInlineCodeSpan` from `FormatCref`'s result) to
   use as the link label when linking; `CrefLinkContext? linkContext`.
 - *Algorithm*: Returns `codeSpanText` unchanged immediately when `linkContext`
-  is `null` (this is how single-file mode opts out of linking entirely —
-  `DotNetEmitterSingleFile` never constructs or passes a `CrefLinkContext`,
-  so every call site there always resolves this branch). Otherwise tries
+  is `null` (a reader built without a `CrefTargetResolver` whose caller passes
+  no context). Otherwise tries
   `linkContext.Targets.TryResolveType` first; if it succeeds AND
   `linkContext.IsTypeEmitted(type)` is `true`, returns
   `linkContext.Resolver.LinkifyResolvedType(type, codeSpanText,
@@ -680,14 +748,26 @@ degrades to `null`/empty identically to a purely local miss.
   possible — see "Cross-reference linking (CrefLinkContext)" above. Both
   dependencies are optional at the type level: `XmlDocReader` compiles and
   behaves identically when every caller omits `linkContext` (passing
-  `null`), so these are not hard dependencies.
+  `null`) and no resolver is given to the constructor, so these are not hard
+  dependencies. The resolver also feeds the resolved method label through the
+  display-only context.
+- **DotNetEmitter** (static display helpers only) — `BuildTypeDisplayName`,
+  `BuildMethodDisplayName`, and `EscapeMarkdownHeading` build the resolved
+  method label, so a cref label and the heading it points at share one
+  formatter; `GetOperatorSymbol` names an unresolved operator cref. These are pure static functions, the same pattern
+  `CrefTargetResolver` already follows with `BuildMemberId`; no emitter or
+  model instance is referenced.
+- **Mono.Cecil** — the `MethodDefinition` a resolved cref names is read for its
+  declaring type, type parameters, and parameters.
 
 ### Callers
 
-- **DotNetGenerator.Parse** — constructs an `XmlDocReader` from the configured
-  `XmlDocPath`, the inheritance chain built from Mono.Cecil metadata, and (when
-  `DotNetGeneratorOptions.ReferencePaths` is non-empty) an `ExternalXmlDocResolver`
-  instance's `TryGetMember` method as the external member lookup delegate.
+- **DotNetGenerator.Parse** — constructs an `XmlDocReader` through the internal
+  overload from the configured `XmlDocPath`, the inheritance chain built from
+  Mono.Cecil metadata, (when `DotNetGeneratorOptions.ReferencePaths` is
+  non-empty) an `ExternalXmlDocResolver` instance's `TryGetMember` method as the
+  external member lookup delegate, and the `CrefTargetResolver` it shares with
+  `DotNetAstModel`.
 - **DotNetEmitterGradualDisclosure** — calls all getter methods when writing
   member detail pages, passing a `CrefLinkContext` built from the ambient
   `DotNetAstModel`'s `CrefTargets`/`MemberPageIndex`/`Resolver` and the
@@ -696,7 +776,8 @@ degrades to `null`/empty identically to a purely local miss.
 - **DotNetEmitterSingleFile** — calls getter methods when writing member
   sections in the single-file output, never passing a `CrefLinkContext` (all
   calls omit the parameter, defaulting it to `null`), so single-file output
-  remains code-span-only exactly as before this feature existed.
+  never contains a cref link; the reader's display-only context still gives a
+  method cref the same label as in gradual-disclosure output.
 
 ### External Interfaces
 

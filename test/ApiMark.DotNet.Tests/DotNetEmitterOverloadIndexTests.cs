@@ -295,6 +295,53 @@ public partial class DotNetEmitterOverloadIndexTests
     /// <returns>The single-line text.</returns>
     private static string Flatten(ParagraphOperation paragraph) => paragraph.Text.Replace('\n', ' ');
 
+    /// <summary>
+    ///     Validates a cref to a method with <c>out</c>, nullable, and default parameters keeps the
+    ///     method's heading spelling in the link text and links to that overload's heading anchor.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_CrefToByRefAndNullableParameters_LinkTextMatchesHeading()
+    {
+        // Arrange
+        const string key = "ApiMark.DotNet.Fixtures/CrefSignatureClass";
+        const string heading = "TryExport(out ExportedFile?, out string?, CancellationToken)";
+
+        // Act
+        var factory = EmitGradual();
+
+        // Assert: the overload page has the heading the link text repeats
+        Assert.Contains(heading, factory.Writers[key + "/TryExport"].Operations.OfType<HeadingOperation>().Select(h => h.Text));
+        var paragraphs = factory.Writers[key].Operations.OfType<ParagraphOperation>().Select(Flatten).ToList();
+        Assert.Contains(
+            paragraphs,
+            p => p.Contains(
+                $"[`CrefSignatureClass.{heading}`](CrefSignatureClass/TryExport.md#{Slug(heading)})",
+                StringComparison.Ordinal));
+        Assert.Contains(
+            paragraphs,
+            p => p.Contains(
+                "[`CrefSignatureClass.Run(ExportedFile, InParameterEvent?, int?, CancellationToken)`](CrefSignatureClass/Run.md)",
+                StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates single-file output labels a cref to a method with <c>out</c> and nullable
+    ///     parameters exactly as gradual-disclosure output does, without a link.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_CrefToByRefMethod_RendersKeywordsWithoutLink()
+    {
+        // Arrange / Act
+        var ops = EmitSingle();
+        var paragraphs = Section(ops, "CrefSignatureClass").OfType<ParagraphOperation>().Select(Flatten).ToList();
+
+        // Assert
+        var paragraph = Assert.Single(
+            paragraphs,
+            p => p.Contains("`CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)`", StringComparison.Ordinal));
+        Assert.DoesNotContain("](", paragraph, StringComparison.Ordinal);
+    }
+
     /// <summary>Validates every anchor in a generated link equals the slug of a real heading on the linked page.</summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings()

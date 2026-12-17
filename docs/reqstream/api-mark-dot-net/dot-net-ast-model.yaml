@@ -23,10 +23,11 @@ sections:
               - DotNetAstModel_NamespaceDescriptions_AfterParse_IsNotNull
               - DotNetAstModel_Collections_ExposeReadOnlyInterfaces
           - id: ApiMarkDotNet-DotNetAstModel-HoldCrefTargets
-            title: DotNetAstModel shall expose a `CrefTargetResolver` (`CrefTargets`) built during construction from the assembly, independent of visibility.
+            title: DotNetAstModel shall expose a `CrefTargetResolver` (`CrefTargets`) over the assembly, independent of visibility, available from construction.
             justification: |
               Cross-reference linking must know whether a symbol with a given XML-doc ID exists in
-              this assembly. It needs only the assembly, so it is built eagerly.
+              this assembly. It needs only the assembly, so it is available from construction, and
+              sharing one index with the documentation reader avoids indexing the assembly twice.
             tests:
               - DotNetAstModel_CrefTargets_AfterParse_ResolvesKnownFixtureType
           - id: ApiMarkDotNet-DotNetAstModel-HoldMemberPageIndex

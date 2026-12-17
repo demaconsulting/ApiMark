@@ -4058,6 +4058,337 @@ public class XmlDocReaderTests
 
     #endregion
 
+    #region Cref method labels
+
+    /// <summary>Returns the single method of a fixture type with the given name and parameter count.</summary>
+    /// <param name="assembly">The fixture assembly.</param>
+    /// <param name="typeName">The metadata name of the declaring type (nested types included).</param>
+    /// <param name="methodName">The metadata name of the method.</param>
+    /// <param name="parameterCount">The parameter count, or -1 when the name is unique.</param>
+    /// <returns>The method.</returns>
+    private static MethodDefinition FixtureMethod(AssemblyDefinition assembly, string typeName, string methodName, int parameterCount = -1) =>
+        assembly.MainModule.GetTypes()
+            .Single(t => t.Name == typeName)
+            .Methods.Single(m => m.Name == methodName && (parameterCount < 0 || m.Parameters.Count == parameterCount));
+
+    /// <summary>Renders the summary "See {cref}." of a synthetic XML doc file through a reader built without cref targets.</summary>
+    /// <param name="cref">The cref identifier to reference.</param>
+    /// <param name="context">The cref link context, or <see langword="null"/>.</param>
+    /// <returns>The rendered single-line summary.</returns>
+    private static string? RenderCrefSummary(string cref, CrefLinkContext? context)
+    {
+        var path = WriteXmlDoc($"""
+            <member name="T:Foo.Bar">
+              <summary>See <see cref="{cref}"/>.</summary>
+            </member>
+            """);
+        try
+        {
+            return new XmlDocReader(path).GetSummary("T:Foo.Bar", context);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a cref to a method of the documented assembly shows the <c>out</c>,
+    ///     <c>ref</c>, <c>in</c>, and <c>ref readonly</c> keywords of its parameters, including the
+    ///     <c>in</c>/<c>ref readonly</c> parameters of virtual and interface methods, and reads exactly
+    ///     like the method's own heading.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedMethodCref_RendersReferenceKindKeywords()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var tryExport = FixtureMethod(assembly, "CrefSignatureClass", "TryExport", 3);
+
+            // Act
+            var tryExportSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(tryExport), context);
+            var swap = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Swap")), context);
+            var measure = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Measure")), context);
+            var peek = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Peek")), context);
+            var observe = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "InParameterDevice", "Observe")), context);
+            var handle = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "IInParameterHandler", "Handle")), context);
+
+            // Assert: the keywords are shown, and the label is the declaring type plus the heading
+            Assert.Equal("See `CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)`.", tryExportSummary);
+            Assert.Equal($"See `CrefSignatureClass.{DotNetEmitter.BuildMethodDisplayName(tryExport)}`.", tryExportSummary);
+            Assert.Equal("See `CrefSignatureClass.Swap(ref int)`.", swap);
+            Assert.Equal("See `CrefSignatureClass.Measure(in InParameterEvent)`.", measure);
+            Assert.Equal("See `CrefSignatureClass.Peek(ref readonly InParameterEvent)`.", peek);
+            Assert.Equal("See `InParameterDevice.Observe(ref readonly InParameterEvent)`.", observe);
+            Assert.Equal("See `IInParameterHandler.Handle(in InParameterEvent)`.", handle);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a cref to a method of the documented assembly shows a nullable value type
+    ///     parameter as <c>T?</c> rather than <c>Nullable&lt;T&gt;</c>, and a nullable reference type
+    ///     parameter with its <c>?</c> annotation.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedMethodCref_RendersNullableValueAndReferenceTypes()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var run = FixtureMethod(assembly, "CrefSignatureClass", "Run");
+            var tryExport = FixtureMethod(assembly, "CrefSignatureClass", "TryExport", 2);
+
+            // Act
+            var runSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(run), context);
+            var tryExportSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(tryExport), context);
+
+            // Assert
+            Assert.Equal("See `CrefSignatureClass.Run(ExportedFile, InParameterEvent?, int?, CancellationToken)`.", runSummary);
+            Assert.Equal("See `CrefSignatureClass.TryExport(string, out string?)`.", tryExportSummary);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a cref to a generic method, or to a method of a nested generic type, of the
+    ///     documented assembly uses the declared type-parameter names rather than <c>T</c> placeholders.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedGenericMethodCref_UsesDeclaredTypeParameterNames()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            // Act
+            var map = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Map")), context);
+            var tryTake = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "Buffer`1", "TryTake")), context);
+
+            // Assert
+            Assert.Equal("See `CrefSignatureClass.Map<TSource>(TSource[], out TSource?)`.", map);
+            Assert.Equal("See `Buffer<TItem>.TryTake(out TItem?)`.", tryTake);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a cref to a method of the documented assembly shows a <c>params</c> array
+    ///     and a by-reference array parameter as its heading does.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedParamsMethodCref_RendersParamsKeyword()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            // Act
+            var sum = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Sum")), context);
+            var fill = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Fill")), context);
+
+            // Assert
+            Assert.Equal("See `CrefSignatureClass.Sum(params int[])`.", sum);
+            Assert.Equal("See `CrefSignatureClass.Fill(ref int[])`.", fill);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a cref to an operator of the documented assembly is labeled with the
+    ///     operator's heading (<c>implicit operator double(…)</c>, <c>operator +(…)</c>), so two
+    ///     conversion operators from the same source type get different labels.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedOperatorCref_RendersHeadingName()
+    {
+        // Arrange: two implicit conversions from OperatorsStruct, to double and to Wrapped
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var conversions = assembly.MainModule.Types.Single(t => t.Name == "OperatorsStruct").Methods
+                .Where(m => m.Name == "op_Implicit")
+                .ToList();
+            var toDouble = conversions.Single(m => m.ReturnType.FullName == "System.Double");
+            var toWrapped = conversions.Single(m => m.ReturnType.Name == "Wrapped");
+            var addition = FixtureMethod(assembly, "OperatorsStruct", "op_Addition");
+
+            // Act
+            var toDoubleSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(toDouble), context);
+            var toWrappedSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(toWrapped), context);
+            var additionSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(addition), context);
+
+            // Assert: each label is the declaring type plus the operator's own heading
+            Assert.Equal("See `OperatorsStruct.implicit operator double(OperatorsStruct)`.", toDoubleSummary);
+            Assert.Equal($"See `OperatorsStruct.{DotNetEmitter.BuildMethodDisplayName(toWrapped)}`.", toWrappedSummary);
+            Assert.NotEqual(toDoubleSummary, toWrappedSummary);
+            Assert.Equal("See `OperatorsStruct.operator +(OperatorsStruct, OperatorsStruct)`.", additionSummary);
+            Assert.Equal($"See `OperatorsStruct.{DotNetEmitter.BuildMethodDisplayName(addition)}`.", additionSummary);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a cref to an explicit interface implementation of the documented assembly
+    ///     is labeled with the implementation's own heading rather than the <c>#</c>-separated
+    ///     identifier name.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedExplicitInterfaceCref_RendersHeadingName()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var wrap = assembly.MainModule.Types.Single(t => t.Name == "GenericOverrideClass").Methods
+                .Single(m => m.Name.EndsWith(".Wrap", StringComparison.Ordinal));
+
+            // Act
+            var summary = RenderCrefSummary(DotNetEmitter.BuildMemberId(wrap), context);
+
+            // Assert
+            Assert.Equal($"See `GenericOverrideClass.{DotNetEmitter.BuildMethodDisplayName(wrap)}`.", summary);
+            Assert.DoesNotContain("#", summary, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a cref to a parameterless method of the documented assembly (whose
+    ///     identifier has no parameter list) is resolved too: it uses the declared type-parameter
+    ///     names and keeps the bare name without empty parentheses.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedParameterlessMethodCref_UsesDeclaredTypeParameterNames()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var create = FixtureMethod(assembly, "CrefSignatureClass", "Create");
+            var clear = FixtureMethod(assembly, "Buffer`1", "Clear");
+
+            // Act
+            var createSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(create), context);
+            var clearSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(clear), context);
+            var createUnresolved = RenderCrefSummary(DotNetEmitter.BuildMemberId(create), null);
+
+            // Assert: the identifier has no parameter list; the resolved label has the real names
+            Assert.Equal("M:ApiMark.DotNet.Fixtures.CrefSignatureClass.Create``1", DotNetEmitter.BuildMemberId(create));
+            Assert.Equal("See `CrefSignatureClass.Create<TResult>`.", createSummary);
+            Assert.Equal("See `Buffer<TItem>.Clear`.", clearSummary);
+            Assert.Equal("See `CrefSignatureClass.Create<T>`.", createUnresolved);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a cref to an indexer is labeled <c>Type.Item</c> without its parameter
+    ///     list, matching the indexer's heading, whether or not it resolves; a by-reference indexer
+    ///     parameter therefore never shows the <c>ref</c> fallback.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_IndexerCref_RendersNameWithoutParameters()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            // Act
+            var resolved = RenderCrefSummary("P:ApiMark.DotNet.Fixtures.CrefLinkingClass.Item(System.Int32)", context);
+            var unresolved = RenderCrefSummary("P:Ext.Lib.Item(System.Int32@)", null);
+
+            // Assert
+            Assert.Equal("See `CrefLinkingClass.Item`.", resolved);
+            Assert.Equal("See `Lib.Item`.", unresolved);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a by-reference parameter of a cref that cannot be resolved (an external
+    ///     member) is shown with the general <c>ref</c> keyword rather than silently dropped.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedByRefCref_RendersRefKeyword()
+    {
+        // Arrange / Act
+        var tryParse = RenderCrefSummary("M:Ext.Lib.TryParse(System.String,System.Int32@)", null);
+        var fill = RenderCrefSummary("M:Ext.Lib.Fill(System.Int32[]@,System.Byte*@)", null);
+
+        // Assert
+        Assert.Equal("See `Lib.TryParse(string, ref int)`.", tryParse);
+        Assert.Equal("See `Lib.Fill(ref int[], ref byte*)`.", fill);
+    }
+
+    /// <summary>
+    ///     Validates that a <c>System.Nullable{X}</c> parameter of a cref that cannot be resolved is
+    ///     shown as <c>X?</c> at any nesting depth, including array elements and by-reference
+    ///     parameters.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedNullableCref_RendersQuestionMark()
+    {
+        // Arrange / Act
+        var summary = RenderCrefSummary(
+            "M:Ext.Lib.Run(System.Nullable{System.Int32},System.Collections.Generic.List{System.Nullable{System.Double}},System.Nullable{System.Int64}[],System.Nullable{``0}@)",
+            null);
+
+        // Assert
+        Assert.Equal("See `Lib.Run(int?, List<double?>, long?[], ref T?)`.", summary);
+    }
+
+    /// <summary>
+    ///     Validates that an operator cref that cannot be resolved is named by its C# operator name,
+    ///     with a conversion operator's target type taken from the identifier's <c>~</c> return
+    ///     suffix rather than shown as a parameter, so two conversions from the same source type
+    ///     get different labels; an ordinary method whose name merely starts with <c>op_</c> keeps it.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedOperatorCref_RendersCSharpOperatorName()
+    {
+        // Arrange / Act
+        var toDouble = RenderCrefSummary("M:Ext.Lib.op_Implicit(Ext.Lib)~System.Double", null);
+        var toNullable = RenderCrefSummary("M:Ext.Lib.op_Explicit(Ext.Lib)~System.Nullable{System.Int32}", null);
+        var addition = RenderCrefSummary("M:Ext.Lib.op_Addition(Ext.Lib,Ext.Lib)", null);
+        var ordinary = RenderCrefSummary("M:Ext.Lib.op_Custom(System.Int32)", null);
+
+        // Assert
+        Assert.Equal("See `Lib.implicit operator double(Lib)`.", toDouble);
+        Assert.Equal("See `Lib.explicit operator int?(Lib)`.", toNullable);
+        Assert.Equal("See `Lib.operator +(Lib, Lib)`.", addition);
+        Assert.Equal("See `Lib.op_Custom(int)`.", ordinary);
+    }
+
+    /// <summary>
+    ///     Validates that a reader built with the documented assembly's cref targets labels a method
+    ///     cref from its metadata even through the public accessor (no link context), and never
+    ///     produces a link — the single-file output path.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ReaderWithCrefTargets_NoContext_RendersResolvedLabelWithoutLink()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var tryExport = FixtureMethod(assembly, "CrefSignatureClass", "TryExport", 3);
+        var path = WriteXmlDoc($"""
+            <member name="T:Foo.Bar">
+              <summary>See <see cref="{DotNetEmitter.BuildMemberId(tryExport)}"/> and <see cref="T:ApiMark.DotNet.Fixtures.ExportedFile"/>.</summary>
+            </member>
+            """);
+        try
+        {
+            var reader = new XmlDocReader(path, null, null, new CrefTargetResolver(assembly));
+
+            // Act
+            var summary = reader.GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("See `CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)` and `ExportedFile`.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    #endregion
+
     #region Inline parameter, type-parameter, and keyword references
 
     /// <summary>

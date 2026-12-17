@@ -19,8 +19,12 @@ external-fallback variants.
 ### Test Environment
 
 Tests require write access to the temporary file system path returned by
-`Path.GetTempFileName()`. No external service, network dependency, or fixture
-assembly is needed.
+`Path.GetTempFileName()`. No external service or network dependency is needed. The
+cross-reference linking and cref label tests also read the compiled
+`ApiMark.DotNet.Fixtures` assembly (through `FixturePaths`) to build a real
+`CrefTargetResolver`; `CrefSignatureClass`, `InParameterDevice`, `IInParameterHandler`,
+and `OperatorsStruct` provide the by-reference, nullable, `params`, generic, and operator
+methods those tests reference.
 
 ### Acceptance Criteria
 
@@ -114,7 +118,16 @@ assembly is needed.
 - A multi-line `<code>` element reached through `<example>` mixed-prose accumulation (nested inside a `<para>`, not a
   direct `<example>` child) renders as an inline span, not a fenced block.
 - Every public `XmlDocReader` method called without a `linkContext` argument (or with `linkContext: null`) renders a
-  resolvable cref exactly as it did before cross-reference linking existed — code-span-only, never linked.
+  resolvable cref code-span-only, never linked.
+- A cref to a method of the documented assembly is labeled with the declaring type, a dot, and the method's own
+  heading (operator and explicit interface names, real type-parameter names, and `out`/`ref`/`in`/`ref readonly`,
+  `params`, `T?` and nullable reference parameter types; a parameterless method has no empty `()`), both with a link
+  context and, for a reader built with the assembly's cref targets, without one (and then without a link). Two
+  conversion operators from the same source type get different labels.
+- A cref that cannot be resolved shows a by-reference parameter as `ref T`, `System.Nullable{T}` as `T?` at any
+  nesting depth, and an operator by its C# name, a conversion operator's target type coming from its return suffix
+  rather than being shown as a parameter.
+- A property (including indexer) cref is labeled `Type.Name` without a parameter list, resolved or not.
 - A `<see cref>` to an intra-assembly type that will be emitted, rendered with a non-null `linkContext` resolving that
   type and reporting it as emitted, produces a code span nested inside a Markdown link.
 - A `<see cref>` to an intra-assembly member that will be emitted, rendered with a non-null `linkContext` resolving that
@@ -791,6 +804,52 @@ summary spanning two source lines stays one line. Tested by
 ``Go``1(System.String,System.Func{``0})``, `Go(System.Int32[])`, and a parameterless `Go`. Act with `GetSummary`.
 Expected: ``Bar.Go(string, Action)``, ``Bar.Go<T>(string, Func<T>)``, ``Bar.Go(int[])``, and ``Bar.Stop`` as code spans.
 Tested by `XmlDocReader_GetSummary_SeeCrefToOverload_KeepsSignatureInCodeSpan`.
+
+**Resolved method cref labels**: Build a `CrefLinkContext` over the fixture assembly and reference, by their
+compiler-format IDs, `CrefSignatureClass.TryExport` (both overloads), `Run`, `Swap`, `Measure`, `Peek`, `Fill`, `Sum`,
+`Map<TSource>`, `Buffer<TItem>.TryTake`, `InParameterDevice.Observe`, `IInParameterHandler.Handle`, the
+parameterless `Create<TResult>` and `Buffer<TItem>.Clear`, the explicit implementation
+`GenericOverrideClass.IGenericOverrideSource.Wrap<T>`, and the `OperatorsStruct` addition operator and implicit
+conversions to `double` and to `Wrapped`. Act with `GetSummary`. Expected code spans such as
+``CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)`` (equal to the declaring type plus
+the method's heading), ``CrefSignatureClass.Run(ExportedFile, InParameterEvent?, int?, CancellationToken)``,
+``CrefSignatureClass.Swap(ref int)``, ``CrefSignatureClass.Measure(in InParameterEvent)``,
+``CrefSignatureClass.Peek(ref readonly InParameterEvent)``,
+``InParameterDevice.Observe(ref readonly InParameterEvent)``, ``IInParameterHandler.Handle(in InParameterEvent)``,
+``CrefSignatureClass.Sum(params int[])``, ``CrefSignatureClass.Fill(ref int[])``,
+``CrefSignatureClass.Map<TSource>(TSource[], out TSource?)``, ``Buffer<TItem>.TryTake(out TItem?)``,
+``CrefSignatureClass.Create<TResult>`` and ``Buffer<TItem>.Clear`` (no empty `()`), the explicit implementation's
+heading after ``GenericOverrideClass.`` (no `#`), ``OperatorsStruct.operator +(OperatorsStruct, OperatorsStruct)``,
+and ``OperatorsStruct.implicit operator double(OperatorsStruct)``, which differs from the `Wrapped` conversion's
+label; every operator label equals the declaring type plus the operator's heading. Tested by
+`XmlDocReader_GetSummary_ResolvedMethodCref_RendersReferenceKindKeywords`,
+`XmlDocReader_GetSummary_ResolvedMethodCref_RendersNullableValueAndReferenceTypes`,
+`XmlDocReader_GetSummary_ResolvedGenericMethodCref_UsesDeclaredTypeParameterNames`,
+`XmlDocReader_GetSummary_ResolvedParamsMethodCref_RendersParamsKeyword`,
+`XmlDocReader_GetSummary_ResolvedOperatorCref_RendersHeadingName`,
+`XmlDocReader_GetSummary_ResolvedExplicitInterfaceCref_RendersHeadingName`, and
+`XmlDocReader_GetSummary_ResolvedParameterlessMethodCref_UsesDeclaredTypeParameterNames`.
+
+**Indexer cref labels**: Reference the fixture indexer `CrefLinkingClass.Item(System.Int32)` through a fixture
+`CrefLinkContext` and an external by-reference indexer `Ext.Lib.Item(System.Int32@)` without one. Expected:
+``CrefLinkingClass.Item`` and ``Lib.Item``, with no parameter list and no `ref`. Tested by
+`XmlDocReader_GetSummary_IndexerCref_RendersNameWithoutParameters`.
+
+**Resolved label without a link context**: Construct a reader with the fixture assembly's `CrefTargetResolver` and
+call the public `GetSummary(string)` on a summary referencing `TryExport` and the `ExportedFile` type. Expected: the
+resolved `TryExport` label and `` `ExportedFile` `` as plain code spans, with no Markdown link. Tested by
+`XmlDocReader_GetSummary_ReaderWithCrefTargets_NoContext_RendersResolvedLabelWithoutLink`.
+
+**Unresolved cref parameter fallback**: Reference external method IDs with `System.Int32@`, `System.Int32[]@`,
+`System.Byte*@`, `System.Nullable{System.Int32}`, `List{Nullable{Double}}`, `Nullable{Int64}[]`, a by-reference
+`Nullable` of a method type parameter, conversion operator IDs ending in `~System.Double` and
+`~System.Nullable{System.Int32}`, an `op_Addition`, and an ordinary `op_Custom` method, through a reader without cref
+targets. Expected: ``Lib.TryParse(string, ref int)``, ``Lib.Fill(ref int[], ref byte*)``,
+``Lib.Run(int?, List<double?>, long?[], ref T?)``, ``Lib.implicit operator double(Lib)``,
+``Lib.explicit operator int?(Lib)``, ``Lib.operator +(Lib, Lib)``, and ``Lib.op_Custom(int)``. Tested by
+`XmlDocReader_GetSummary_UnresolvedByRefCref_RendersRefKeyword`,
+`XmlDocReader_GetSummary_UnresolvedNullableCref_RendersQuestionMark`, and
+`XmlDocReader_GetSummary_UnresolvedOperatorCref_RendersCSharpOperatorName`.
 
 **Emphasis elements**: Arrange a summary using `b`, `strong`, `i`, `em`, nested same-family emphasis, and
 an empty `b`. Expected: Markdown `**`/`*` markers, no doubled markers, none for empty content. Tested by
