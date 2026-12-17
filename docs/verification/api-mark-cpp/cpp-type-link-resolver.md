@@ -31,6 +31,11 @@ the standard xUnit.net test runner. No clang installation is needed.
   the external-types set.
 - A non-std, non-library type whose stripped name carries a non-empty namespace is added
   to the caller's external-types set, and the original string is returned unchanged.
+- A type written with a declarator group (function pointer, member pointer into a namespaced class, array reference,
+  or function pointer returning a template specialization) is returned unchanged and is not added to the
+  external-types set, even when its base type is a known type.
+- A type whose only parentheses are inside its template arguments (a function type argument or a parenthesized
+  comparison) is still linked by its base type.
 - Null input returns null; whitespace-only input returns unchanged — neither causes an
   exception or external-type tracking.
 - When a type name appears in a template argument position sharing a prefix with the
@@ -44,6 +49,16 @@ the standard xUnit.net test runner. No clang installation is needed.
 - `Linkify` throws `ArgumentNullException` when `externalTypes` is null.
 
 ### Test Scenarios
+
+**Declarator types left unlinked**: Verifies that, with `acme::Box` a known type, `void (acme::Target::*)(int)`,
+`void (*)(int)`, `int (&)[3]`, `acme::Box<int> (*)(int)`, `Box<(3 > 2)> (*)(int)`, and `other::Bag<int> (*)(int)` are
+returned unchanged and that no external type is tracked. Regression test for the garbled External Types row of a
+function returning a member pointer (issue #139), and for a declarator type whose base type has template arguments
+being linked by that base type. Tested by `CppTypeLinkResolver_Linkify_DeclaratorType_ReturnsUnchangedWithoutTracking`.
+
+**Parentheses inside template arguments**: Verifies that `acme::Box<void (int)>` and `const acme::Box<(3 > 2)> &`
+link `Box` and keep the rest as written, that `std::function<void (int)>` is returned unchanged, and that no external
+type is tracked. Tested by `CppTypeLinkResolver_Linkify_ParenthesesInTemplateArguments_LinksBaseType`.
 
 **Illegal page keys are linked with sanitized paths**: Verifies that `Linkify` sanitizes each
 segment of the target page key and uses the current folder as already sanitized (never sanitizing

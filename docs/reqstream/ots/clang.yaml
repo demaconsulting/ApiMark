@@ -67,22 +67,27 @@ sections:
               - CppGenerator_Generate_ValidHeaders_CreatesTypePageForSampleClass
               - CppGenerator_Generate_ValidHeaders_CreatesEnumPage
               - CppGenerator_Generate_TemplateClass_CreatesTypePage
+              - ClangAstParser_Parse_VirtualSpecifiers_Returned
+              - ClangAstParser_Parse_ConversionFunction_ReturnedAsConversionMember
           - id: Clang-AstDump-ExposesDeclarationSourceRanges
             title: >-
               Clang shall report, for each declaration in the JSON AST, the byte offsets and token
-              lengths of its name and of the first and last tokens of its source range, using the
-              macro expansion location when a token comes from a macro.
+              lengths of its name and of the first and last tokens of its source range, and of each
+              default-argument expression, using the macro expansion location when a token comes from a macro.
             justification: |
-              Clang exposes the constraint expression of a C++20 concept only as an expression tree,
-              so ClangAstParser recovers the template header and constraint as written from the
-              header text, and a using-declaration of a dependent base as written. That needs exact byte
-              offsets for the declaration's name and range.
+              Clang exposes the constraint expression of a C++20 concept, and a default argument, only as an
+              expression tree, so ClangAstParser recovers the template header and constraint, and each default
+              argument, as written from the header text, and a using-declaration of a dependent base as written.
+              That needs exact byte offsets for the declaration's name and range and for the expression.
             tests:
               - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
               - ClangAstParser_Parse_ConceptFixture_RecordsConstraintAsWritten
               - ClangAstParser_Parse_ConceptFixture_KeepsMacroInvocationInConstraint
               - ClangAstParser_Parse_TemplateParameters_RecordedAsWritten
               - ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten
+              - ClangAstParser_Parse_DefaultArguments_ReturnedAsWritten
+              - ClangAstParser_Parse_MacroDefaultArguments_ReturnedAsWritten
+              - ClangAstParser_Parse_MacroSuppliedDefaultArgument_FallsBackToValue
           - id: Clang-AcceptsTargetSelection
             title: Clang shall parse headers for the target named by a --target argument, including that target's builtins.
             justification: |
@@ -117,6 +122,18 @@ sections:
               - ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention
               - ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention
               - ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention
+          - id: Clang-AstDump-SpellsFunctionTypesAsDeclarators
+            title: >-
+              Clang shall spell the type of a function in the JSON AST as an abstract declarator with the
+              parameter list and the qualifiers after it at the position of the name (void (*(int) const)(int)),
+              and a function declared with a trailing return type as auto (parameters) qualifiers -> type.
+            justification: |
+              ClangAstParser splits that spelling into the return type, the qualifiers, and the trailing return,
+              because the JSON AST has no separate return-type, qualifier, or trailing-return fields.
+            tests:
+              - ClangAstParser_Parse_DeclaratorReturnTypes_ReturnTypeIsAbstractDeclarator
+              - ClangAstParser_Parse_TrailingReturnTypes_FlaggedWithDeclaredReturnType
+              - ClangAstParser_Parse_FunctionQualifiers_ReturnedAfterParameterList
           - id: Clang-AstDump-ExposesDeclarationReferences
             title: >-
               Clang shall identify in the JSON AST, by node id, the previous declaration of each

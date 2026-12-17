@@ -24,7 +24,10 @@ special members, as the Microsoft C++ unit test framework and GoogleTest do. The
 spells one class name through its own `#define`, with hand-written special members.
 `CallingConventionFixtures.h` and the macro fixture parse without errors with clang 18 (Ubuntu) and clang 22 (Windows),
 which print the same type spellings for them; on targets that do not support a calling convention, clang prints only
-`-Wignored-attributes` warnings.
+`-Wignored-attributes` warnings. `DefaultParamFixtures.h`, `VariadicFunction.h`, and `FunctionDeclaratorFixtures.h`
+also give the same function type spellings, default-argument ranges, and specifier properties with both versions,
+except that clang 18 qualifies the class of a returned member pointer with its namespace, so those tests compare only
+the unqualified tail.
 
 The streaming tests need no fixture files. Each creates its own folder in the temporary folder and deletes it, with
 everything in it, when it ends. Four of them replace clang with a small script (a `.cmd` file on Windows, an
@@ -115,6 +118,17 @@ large-include test generates headers with thousands of declarations and parses t
 - A function, method, parameter, field, variable, or typedef declared with a calling convention (`__cdecl`,
   `__stdcall`, `__fastcall`, `__vectorcall`, `__thiscall`, or `__attribute__((cdecl))`) is returned with its
   return type and its types without the convention.
+- Each default argument is returned as written on one line (commas, parentheses, braces, string and raw string
+  literals, lambdas, `sizeof`, literal suffixes, block comments, `//` inside string literals, and macro names and
+  arguments kept), the literal value when its `=` comes from a macro, as written when it is exactly 64 characters
+  long, and `/* ... */` when it is longer than 64 characters or, not being a simple literal, holds a line comment or
+  spans a preprocessor conditional.
+- The return type of a function returning a function pointer, member-function pointer, array reference, or pointer
+  to a function returning a function pointer is an abstract declarator; a trailing-return declaration is flagged
+  with the trailing type as its return type; the cv-qualifiers, ref-qualifier, and exception specification after the
+  parameter list are returned as the qualifiers.
+- `virtual`, pure, `override`, and `final` are returned as declared, and a conversion function declared in a class is
+  returned as a conversion member.
 - A namespace-scope function, function template, variable, enum, or typedef declared more than once (declaration then
   definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace, or a module-cleanup macro
   that declares a prototype and a definition) is returned once, with the definition's parameter names and doc comment,
@@ -500,6 +514,75 @@ method `Make` of `CallingConventionWidget` return `int`. Tested by
 **Calling conventions omitted from function-pointer types**: Verifies that the parameter of `cc_register`, the
 variable `cc_handler`, the typedef `cc_callback_t`, and the field `on_change` all have the type `void (*)(int)`.
 Tested by `ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention`.
+
+**Default arguments as written**: Verifies that the defaults of `defaults_as_written` in `DefaultParamFixtures.h` are
+returned as `std::map<int, int>{}`, `")"`, `R"(a)b)"`, `default_area(2, 3)`, `[](int x) { return x; }`,
+`sizeof(int) * 4`, and `2 + 3` (written over two lines), and that `scale`, `crc32`, and `count_capped` keep `1.5f`,
+`0U`, and `-1`. Regression test for defaults rebuilt from literals only, which dropped these (issue #139). Tested by
+`ClangAstParser_Parse_DefaultArguments_ReturnedAsWritten`.
+
+**Macro default arguments as written**: Verifies that `defaults_from_macros` returns the defaults
+`FIXTURE_DEFAULT_LEVEL` and `FIXTURE_SCALE(2)`, not their expansions. Tested by
+`ClangAstParser_Parse_MacroDefaultArguments_ReturnedAsWritten`.
+
+**Macro-supplied equals sign falls back to the value**: Verifies that `default_from_macro_equals`, whose `= 5` comes
+from `FIXTURE_DEFAULT_ARG(5)`, returns the default `5`. Tested by
+`ClangAstParser_Parse_MacroSuppliedDefaultArgument_FallsBackToValue`.
+
+**Long default argument as placeholder**: Verifies that the 73-character string default of `long_default` is returned
+as `/* ... */`. Tested by `ClangAstParser_Parse_LongDefaultArgument_ReturnedAsPlaceholder`.
+
+**Default argument length boundary**: Verifies that `boundary_defaults` returns its 64-character string default as
+written and its 65-character string default as `/* ... */`. Boundary test for the 64-character limit. Tested by
+`ClangAstParser_Parse_BoundaryLengthDefaultArguments_KeptUpToLimit`.
+
+**Default argument across a preprocessor conditional**: Verifies that `default_across_directive`, whose default
+`1 +` continues inside an `#ifdef` / `#else` / `#endif` block, returns `/* ... */` rather than a joined line that
+mixes both branches and loses `#endif`. Regression test for an invalid one-line default. Tested by
+`ClangAstParser_Parse_DefaultArgumentAcrossDirective_ReturnedAsPlaceholder`.
+
+**Multi-line defaults with slashes**: Verifies that `defaults_with_slashes` returns `"http://x" "y"` for two adjacent
+string literals written over two lines, the first holding `//`, and `1 + /* see http://x */ 2` for a sum with a block
+comment holding `//`, both as written, and `/* ... */` for a sum with a line comment. Regression test for a `//`
+inside a literal being taken as a line comment, which showed the concatenated value `"http://xy"`. Tested by
+`ClangAstParser_Parse_MultiLineDefaultsWithSlashes_ReturnedAsWrittenUnlessLineComment`.
+
+**Variadic functions and parameter packs**: Verifies that `Format`, the `VariadicLogger` constructor (with its default
+`0`), and the `const` method `Log` are variadic, and that `FormatArgs` and `ForEachCallback` are not and keep the pack
+types `Args &&...` and `Ts (*)(int)...`. Tested by `ClangAstParser_Parse_VariadicAndPackParameters_ReturnedAsDeclared`.
+
+**Declarator return types**: Verifies that in `FunctionDeclaratorFixtures.h` `declarator_handler`, `declarator_row`,
+`declarator_factory`, `handler`, `row`, and `operator()` return `void (*)(int)`, `int (&)[3]`,
+`void (*(*)(double))(char)`, `void (*)(int)`, `int (&)[3]`, and `void (*)(int)`, that `declarator_method`'s return type
+ends with `DeclaratorReturnTarget::*)(int)` (clang 18 qualifies the class), and that `flush`, declared
+`noexcept(sizeof(int) == 4)`, returns `void`. Regression test for return types such as `void (*(int))` (issue #139).
+Tested by `ClangAstParser_Parse_DeclaratorReturnTypes_ReturnTypeIsAbstractDeclarator`.
+
+**Member pointer into a parenthesized template argument**: Verifies that `declarator_box_method`, which returns a
+member-function pointer into `DeclaratorReturnBox<(1 > 2)>`, has a return type starting with `void (` and ending with
+`DeclaratorReturnBox<(1 > 2)>::*)(int)`, no parameters, and no qualifiers. Regression test for the parenthesis inside
+the class's template argument being taken as the parameter list, which gave the heading
+`void declarator_box_method() (int)`. Tested by
+`ClangAstParser_Parse_MemberPointerIntoParenthesizedTemplate_ReturnTypeIsAbstractDeclarator`.
+
+**Trailing return types**: Verifies that `declarator_trailing` and the `const` method `trailing_handler` are flagged as
+trailing-return declarations with the return type `void (*)(int)`, and that `declarator_handler` is not. Tested by
+`ClangAstParser_Parse_TrailingReturnTypes_FlaggedWithDeclaredReturnType`.
+
+**Qualifiers after the parameter list**: Verifies the qualifiers `const noexcept` (`handler`), `&&` (`row`),
+`noexcept(sizeof(int) == 4)` (`flush`), `const` (`value`), and none (`deleted_handler`). Tested by
+`ClangAstParser_Parse_FunctionQualifiers_ReturnedAfterParameterList`.
+
+**Virtual specifiers**: Verifies that the pure `virtual_handler` is virtual and pure, `value` virtual and not pure,
+`static_handler` static, `deleted_handler` deleted, and that in `DeclaratorReturnDerived` `virtual_handler` is an
+override (not virtual, not final) and `value` final (not override). Regression test for `virtual`, which was read from
+an `isVirtual` key clang never writes. Tested by `ClangAstParser_Parse_VirtualSpecifiers_Returned`.
+
+**Conversion functions**: Verifies that `operator bool` of `DeclaratorReturnWidget` is returned as one conversion
+member with the return type `bool` and the qualifiers `const noexcept`, and that `operator()` is not a conversion.
+Regression test for non-template conversion functions, which were not returned. Tested by
+`ClangAstParser_Parse_ConversionFunction_ReturnedAsConversionMember`.
+
 **Redeclared function returned once**: Verifies that `redeclared_sum`, declared as `int redeclared_sum(int, int = 2);`
 without a comment and then defined with documented parameters `a` and `b`, is returned once with the parameter names
 `a` and `b`, the default `2`, and the summary `Adds two values.`. Tested by

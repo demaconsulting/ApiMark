@@ -39,7 +39,14 @@ private `_knownTypes` field.
 
 - **Linkify** — returns the original string unchanged for null/whitespace input,
   primitives, and `std::` types; also returns the original value unchanged when
-  qualifier stripping yields an empty string (degenerate input); resolves exact
+  qualifier stripping yields an empty string (degenerate input), and, without tracking an external type, when the
+  type holds a `(` outside template arguments (`HasDeclaratorGroup`, checked on the whole spelling before stripping,
+  because stripping cuts at the first `<`): a type written with a declarator group, such as a function pointer
+  (`void (*)(int)`, `acme::Box<int> (*)(int)`), a member pointer (`void (acme::Target::*)(int)`), or an array
+  reference (`int (&)[3]`), has no single base name, and splitting it at the last `::` gave a garbled External Types
+  entry. A `(` inside template arguments (`std::function<void (int)>`, `Box<(3 > 2)>`) does not count, and inside
+  such a parenthesized argument `<` and `>` are comparisons, so those types are still linked by their base name;
+  resolves exact
   qualified matches first; falls back to an unambiguous short-name match; when no
   known type matches and the stripped name has a non-empty non-`std` namespace,
   records a `CppExternalTypeInfo` entry.
@@ -56,6 +63,8 @@ private `_knownTypes` field.
   `knownTypes` values stay raw page keys.
 - **FindPageKey** — performs exact qualified lookup first, then a short-name scan
   that returns null when the short name is ambiguous.
+- **HasDeclaratorGroup** — returns whether a type spelling holds a `(` outside template arguments, counting the open
+  `<` brackets and the parentheses open inside them, and ignoring `<` and `>` inside those parentheses.
 - **StripQualifiers** — repeatedly removes leading and trailing `const`,
   `volatile`, reference, pointer, and template-argument syntax until the base name
   stabilizes.

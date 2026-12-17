@@ -82,6 +82,7 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-RenderFieldConstantValue
               - ApiMarkCpp-CppEmitterSingleFile-RenderFieldDeclarator
               - ApiMarkCpp-CppEmitterSingleFile-RenderParameterDeclarator
+              - ApiMarkCpp-CppEmitterSingleFile-RenderFunctionSignatures
               - ApiMarkCpp-CppEmitterSingleFile-ShowMemberTemplateHeader
             tests: [CppEmitterSingleFile_Emit_NonDefaultHeadingDepth_OffsetsHeadings]
           - id: ApiMarkCpp-CppEmitterSingleFile-RenderFieldDeclarator
@@ -107,6 +108,22 @@ sections:
             tests:
               - CppEmitterSingleFile_Emit_FunctionPointerParameter_NameInsideDeclarator
               - CppEmitterSingleFile_Emit_CompactMembers_DeclaratorParameters_NameInsideDeclarator
+          - id: ApiMarkCpp-CppEmitterSingleFile-RenderFunctionSignatures
+            title: >-
+              CppEmitterSingleFile shall show the signature of a free function in its section, with its
+              namespace-qualified name, and of a method in its member section and compact member entry, with the
+              same default arguments, C-style variadic ellipsis, qualifiers, and return declarators as the
+              gradual-disclosure pages, and in each heading and compact entry the parameter types ending with ...
+              for a C-style variadic function.
+            justification: |
+              Free-function sections used their own signature builder, which dropped default arguments and the
+              variadic ellipsis and wrote a function-pointer return type before the name, so the single-file
+              reference misstated how a function is called.
+            tests:
+              - CppEmitterSingleFile_Emit_FreeFunctionDefaultsAndVariadic_ShownInSignature
+              - CppEmitterSingleFile_Emit_FunctionPointerReturn_NameInsideReturnDeclarator
+              - CppEmitterSingleFile_Emit_CompactMembers_QualifiedMethod_ShowsQualifiersAndDeclaratorReturn
+              - CppEmitterSingleFile_Emit_VariadicFunction_HeadingListsEllipsis
           - id: ApiMarkCpp-CppEmitterSingleFile-ShowMemberTemplateHeader
             title: >-
               CppEmitterSingleFile shall show the template header of a member function template in its

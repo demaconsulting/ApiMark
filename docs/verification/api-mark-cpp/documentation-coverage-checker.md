@@ -44,7 +44,7 @@ enforcement.
 - Undocumented overloaded constructors, methods, and free functions are each
   reported with a distinct `DisplayName` that includes a parenthesized
   parameter-type signature, so overloads of the same name never collapse
-  into a single, ambiguous violation.
+  into a single, ambiguous violation; a C-style variadic function's signature ends with `...`.
 - The `PublicAndProtected` enforcement tier scans more declarations than the
   `Public` tier, independent of the emission `Visibility` tier.
 - `[[deprecated]]` declarations are skipped when `IncludeDeprecated` is
@@ -106,6 +106,11 @@ the same name are each reported with a distinct `DisplayName` that includes
 their respective parameter-type signature, so neither collapses into the
 other. This scenario is tested by
 `Check_OverloadedUndocumentedFreeFunction_ReportsDistinctParameterSignature`.
+
+**Undocumented variadic function reports the ellipsis**: Verifies, with synthetic declarations and no clang, that an
+undocumented variadic free function and method are reported as `probe::log(const char *, ...)` and
+`probe::Logger::Log(...)`. This scenario is tested by
+`DocumentationCoverageChecker_Check_UndocumentedVariadicFunction_DisplayNameEndsWithEllipsis`.
 
 **PublicAndProtected tier surfaces protected members not seen at Public**:
 Verifies that the enforcement visibility tier is evaluated independently of

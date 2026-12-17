@@ -110,8 +110,11 @@ public record CppEnumValue(string Name, CppDocComment? Doc);
 ///     e.g. <c>"const std::string &amp;"</c>.
 /// </param>
 /// <param name="DefaultValue">
-///     The default argument value as a display string (e.g. <c>"0"</c>, <c>"nullptr"</c>),
-///     or <see langword="null"/> when no default is declared.
+///     The default argument as written in the header, on one line (e.g. <c>"0U"</c>, <c>"nullptr"</c>,
+///     <c>"std::map&lt;int, int&gt;{}"</c>, <c>"FIXTURE_SCALE(2)"</c>); a literal rendering of the value when the
+///     text cannot be read from the header (for example when the <c>=</c> itself comes from a macro);
+///     <c>"/* ... */"</c> when the default is longer than 64 characters or cannot be represented; or
+///     <see langword="null"/> when no default is declared. A parameter with a default is never shown as required.
 /// </param>
 public record CppParameter(string Name, string TypeName, string? DefaultValue = null);
 
@@ -154,12 +157,19 @@ public record CppField(
 /// </remarks>
 /// <param name="Name">The function or method name.</param>
 /// <param name="ReturnTypeName">
-///     The return type display name. For constructors this is always <c>"void"</c>.
+///     The return type as an abstract declarator, the way clang spells a type: <c>"int"</c>,
+///     <c>"const char *"</c>, <c>"void (*)(int)"</c> for a function returning a function pointer, or
+///     <c>"int (&amp;)[3]"</c> for one returning a reference to an array. For a declaration with a trailing
+///     return type (see <see cref="HasTrailingReturn"/>) it is the declared trailing type, not <c>auto</c>.
+///     For constructors this is always <c>"void"</c>; for a conversion function it is the conversion type.
 /// </param>
 /// <param name="Parameters">Ordered list of declared parameters (excludes the implicit variadic <c>...</c>).</param>
 /// <param name="Accessibility">The access level; always <see cref="CppAccessibility.Public"/> for free functions.</param>
 /// <param name="IsStatic"><see langword="true"/> when the method has the <c>static</c> storage class.</param>
-/// <param name="IsVirtual"><see langword="true"/> when the method is declared <c>virtual</c>.</param>
+/// <param name="IsVirtual">
+///     <see langword="true"/> when the method is declared with the <c>virtual</c> keyword (an override that does
+///     not repeat the keyword is <see langword="false"/>; see <see cref="IsOverride"/>).
+/// </param>
 /// <param name="IsConstructor"><see langword="true"/> when the declaration is a constructor.</param>
 /// <param name="IsVariadic"><see langword="true"/> when the function is variadic (ends with <c>...</c>).</param>
 /// <param name="IsDeprecated">
@@ -189,6 +199,43 @@ public record CppFunction(
     ///     function template, or a constructor or conversion template; empty otherwise.
     /// </summary>
     public IReadOnlyList<CppTemplateParam> TemplateParams { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the cv-qualifiers, ref-qualifier, and exception specification written after the parameter
+    ///     list, as clang spells them, such as <c>"const"</c>, <c>"const noexcept"</c>, <c>"&amp;&amp;"</c>,
+    ///     <c>"const &amp;"</c>, <c>"noexcept(sizeof(int) == 4)"</c>, or <c>"throw()"</c>; empty when there are none.
+    /// </summary>
+    /// <remarks>
+    ///     They are part of the function type, so a signature shows them right after the parameter list (inside
+    ///     the declarator of a function that returns a function pointer). Calling conventions and other
+    ///     <c>__attribute__((...))</c> spellings are never included, because a caller never writes them.
+    /// </remarks>
+    public string Qualifiers { get; init; } = string.Empty;
+
+    /// <summary>
+    ///     Gets a value indicating whether the function is declared with a trailing return type
+    ///     (<c>auto f(int) -&gt; R</c>); <see cref="ReturnTypeName"/> then holds <c>R</c>.
+    /// </summary>
+    /// <remarks>
+    ///     A signature shows such a declaration in the trailing form, as written, because the trailing type may
+    ///     name the parameters (<c>-&gt; decltype(x + 1)</c>) and cannot always move to the front.
+    /// </remarks>
+    public bool HasTrailingReturn { get; init; }
+
+    /// <summary>Gets a value indicating whether the member function is declared with the <c>override</c> specifier.</summary>
+    public bool IsOverride { get; init; }
+
+    /// <summary>Gets a value indicating whether the member function is declared with the <c>final</c> specifier.</summary>
+    public bool IsFinal { get; init; }
+
+    /// <summary>Gets a value indicating whether the member function is a pure virtual function (declared <c>= 0</c>).</summary>
+    public bool IsPure { get; init; }
+
+    /// <summary>
+    ///     Gets a value indicating whether the member is a conversion function (<c>operator bool() const</c>), which
+    ///     a signature writes without a return type because the conversion type is part of its name.
+    /// </summary>
+    public bool IsConversion { get; init; }
 }
 
 /// <summary>Represents a C++ class or struct declaration.</summary>

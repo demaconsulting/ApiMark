@@ -26,8 +26,8 @@ records.
 while walking the JSON AST.
 
 **_sourceCache** (private field): `Dictionary<string, byte[]?>` of header bytes
-read while recovering concept source text or the doc comment above a macro use,
-keyed by the path clang reports; `null` records an unreadable file. Lives for one
+read while recovering concept, template-parameter, and default-argument source text or the doc comment above a
+macro use, keyed by the path clang reports; `null` records an unreadable file. Lives for one
 `Parse` call.
 
 **NodeOrigin** (private record struct): the attribution of one declaration — `File`
@@ -458,7 +458,8 @@ to a member function a macro declares together with a hidden helper (for example
   - **MergeFunction** — parameters are merged position by position when the counts match (the first
     non-empty name and the first default argument win, so `int f(int, int = 2);` then
     `int f(int a, int b) {}` gives `int f(int a, int b = 2)`); the first doc comment found wins; the
-    function is deprecated when any declaration is.
+    function is deprecated when any declaration is. The qualifiers and trailing-return flag are part of the
+    first declaration's signature and stay.
   - **MergeVariable** — the first literal value and doc comment found win; deprecation is OR-ed. When the first
     declaration is `extern` and the later one is not, the later one is the definition and supplies the type, storage
     class, and `inline`/`constexpr` flags, so the entry does not claim that a variable the header defines is defined
@@ -529,9 +530,15 @@ to a member function a macro declares together with a hidden helper (for example
   number is a digit separator. A
   concept name produced by a macro, an endpoint in another file, out-of-range
   offsets, or a missing `=` yield `null` for the affected part.
-- **ParseMethod** — builds `CppFunction` records for constructors and methods,
-  including `IsDeleted` and default parameters. Destructors and implicit members are
-  skipped, and so are special members a macro generates
+- **ParseMethod** — builds `CppFunction` records for constructors, methods, and conversion functions
+  (`CXXConversionDecl`, which the class-member walk dispatches beside `CXXMethodDecl`; `IsConversion` is set so the
+  signature omits the return type), including `IsDeleted` and default parameters. The return type, the qualifiers,
+  and a trailing return come from `SplitFunctionType` (a constructor keeps `void` as its return type but keeps its
+  qualifiers, such as `noexcept`). `IsVirtual` is read from the `virtual` property and `IsPure` from `pure` (clang
+  18 and 22 write `virtual` only where the keyword is written, never an `isVirtual` key), and `IsOverride` and
+  `IsFinal` from `OverrideAttr` and `FinalAttr` children through `ProcessFunctionBodyChild`, which collects the
+  parameters, doc comment, deprecation, and these specifiers into a per-declaration `FunctionBodyState`.
+  Destructors and implicit members are skipped, and so are special members a macro generates
   (`IsMacroGeneratedSpecialMember`).
 - **IsMacroGeneratedSpecialMember** — true when the member comes from a macro
   (`_currentOrigin.FromMacro`), is deleted (`explicitlyDeleted`), defaulted
@@ -590,8 +597,33 @@ to a member function a macro declares together with a hidden helper (for example
   `'A'`); anything else renders as the bare decimal code point as text (to avoid
   misrepresenting non-ASCII code points). Returns `null` when the `value` property
   is absent or not a JSON number.
-- **ParseParameter / ExtractDefaultValue** — extract parameter shapes and simple
-  default-argument display strings.
+- **ParseParameter / ReadDefaultArgumentText** — `ParseParameter` builds a `CppParameter` from a `ParmVarDecl`
+  (name and `type.qualType`). A parameter with `init` has a default argument, its first `inner` child, which is
+  shown as written in the header: `ReadDefaultArgumentText` slices the header bytes between the expression's
+  `range.begin` and `range.end` (`TryGetEndpoint`, so a macro token is located by its expansion location and an
+  endpoint in another file is rejected), extending an end inside a macro through its argument list
+  (`ExtendThroughMacroArguments`, so `FIXTURE_SCALE(2)` stays whole and `FIXTURE_DEFAULT_LEVEL` stays the macro
+  name). The range is exact for commas (`std::map<int, int>{}`, `area(2, 3)`), parentheses, braces, string literals
+  containing `)`, raw strings, lambdas, `sizeof(int) * 4`, and literal suffixes (`0U`, `1.5f`), in clang 18 and 22
+  alike. The slice is accepted only when the last non-whitespace byte before it is a lone `=`
+  (`IsPrecededByAssignment`); this rejects a default whose `=` comes from a macro (`int v FIXTURE_DEFAULT_ARG(5)`),
+  a declaration a macro produces, a comment between `=` and the expression, and any location that does not point at
+  this default. A multi-line default is put on one line (`LineBreakRunRegex` turns each line break and its
+  indentation into one space; other spacing, including inside string literals, stays), unless
+  `CanJoinDefaultArgumentLines` finds something whose meaning would change on one line: a line comment, a
+  preprocessor directive line (`1 +` / `#ifdef A` / `2` / `#else` / `3` / `#endif` would otherwise mix both branches
+  and lose `#endif`), a string, character, or raw string literal that spans lines, or a backslash line continuation.
+  The scan steps over string, character, and raw string literals (`SkipQuotedLiteral`, `SkipRawStringLiteral`, with
+  `IsDigitSeparator` telling `1'000` from a character literal) and block comments whole, so a `//` inside
+  `"http://x"` or `/* see http://x */` is not a line comment, and a block comment, valid C++ on one line, is kept.
+  When the text cannot be read,
+  `ExtractDefaultValue` renders the literal clang reports (integer, floating, bool, string, `nullptr`, a named
+  constant, or a sign over one of them); when that fails too, or the result is longer than
+  `MaxDefaultArgumentLength` (64) characters, the default is `ElidedDefaultArgument` (`/* ... */`). **Design
+  decision**: the 64-character limit mirrors `MaxVariableLiteralLength` and never cuts an expression, but an
+  over-long default is marked rather than omitted, because omitting it would make the parameter look required;
+  `/* ... */` is used rather than `...`, which already means a C-style variadic or pack expansion in a parameter
+  list.
 - **ParseAccessSpec** — converts clang access specifiers to `CppAccessibility`.
 
 #### Comment and text handling
@@ -633,12 +665,28 @@ to a member function a macro declares together with a hidden helper (for example
 
 #### Type and location helpers
 
-- **ExtractReturnType** — scans the function `qualType` string from right to left
-  to find the outermost parameter-list opening parenthesis, allowing template
-  return types such as `std::pair<int, int> (int)` to be reduced to
-  `std::pair<int, int>`. The spelling it receives has no calling-convention attribute
-  (see `GetQualType`), whose parentheses would otherwise be taken for the parameter list
-  (`int () __attribute__((cdecl))` gave `int () __attribute__`).
+- **SplitFunctionType** — splits a function `qualType` into the return type, the qualifiers after the parameter
+  list, and whether the declaration used a trailing return type (`FunctionTypeParts`). clang spells a function type
+  as an abstract declarator with the parameter list and qualifiers at the position of the name: `int (int) const`,
+  `void (*(int))(int)` (returns a function pointer), `int (&() &&)[3]` (returns an array reference),
+  `void (C::*())(int)` (returns a member-function pointer), `void (*(*(int))(double))(char)`, and
+  `auto (int) const -> void (*)(int)` exactly when the declaration used a trailing return type (there is no other
+  JSON flag for it, in clang 18 and 22 alike). `FindParameterListOpen` scans left to right, skipping template
+  arguments whole (`SkipTemplateArguments`, which steps over parenthesized expressions so `(N > 2)` does not close
+  them): a `(` right after an identifier character belongs to a type specifier (`decltype(`, `typeof(`, `_Atomic(`,
+  `__attribute__((`) and is skipped to its match; a `(` followed by pointer, reference, or member-pointer operators
+  and another `(` opens a declarator group (`FindDeclaratorGroupNestedOpen`, which scans an optional member-pointer
+  class qualifier with its template arguments stepped over by `SkipTemplateArguments`, so the class
+  `Box<(1 > 2)>` of `void (Box<(1 > 2)>::*())(int)` is recognized, then the operators with their cv-qualifiers),
+  and the scan descends into it; any other
+  `(` opens the function's parameter list. The qualifiers run from its matching `)` to the close of the enclosing
+  group, to a top-level `->`, or to the end, with `__attribute__((...))` spellings removed (`RemoveAttributeSpellings`)
+  and whitespace collapsed: `const`, `const noexcept`, `&&`, `noexcept(sizeof(int) == 4)`, `throw()`. The return
+  type is the text before the parameter list joined with the text after the qualifiers (`void (*` and `)(int)` give
+  `void (*)(int)`), or the text after `->`. When no parameter list is found, the whole spelling is the return type
+  with no qualifiers, so an unexpected spelling is shown rather than lost. The spelling it receives has no
+  calling-convention attribute (see `GetQualType`). The previous right-to-left scan for the last parenthesized
+  group broke every declarator-form return, every trailing return, and every `noexcept(expression)` or `throw()`.
 - **GetQualType / RemoveCallingConventions** — every type the parser records (return,
   parameter, field, variable, alias, base, and template-argument fallback types) is read
   through `GetQualType`, which removes each calling-convention type attribute clang appends

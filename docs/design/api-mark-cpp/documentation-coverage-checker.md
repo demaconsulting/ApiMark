@@ -85,7 +85,8 @@ comma-separated parameter-type signature (e.g. `(int, const std::string&)`)
 for a `CppFunction`, appended to the reported `DisplayName` of every
 undocumented free function, method, or constructor so that distinct
 overloads of the same name are reported as separate, unambiguous entries
-rather than colliding on an identical `DisplayName`.
+rather than colliding on an identical `DisplayName`. A C-style variadic function ends the list with `...`
+(`(const char *, ...)`), as its headings do, so it differs from a non-variadic overload.
 
 **IsVisibleMember** (private): Re-derives a local three-way visibility switch
 (`Public`, `PublicAndProtected`, `All`) over `CppAccessibility`, independent of

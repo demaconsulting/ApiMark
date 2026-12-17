@@ -234,6 +234,68 @@ public class CppTypeLinkResolverTests
         Assert.Equal("acme", externalTypes.First().Namespace);
     }
 
+    /// <summary>
+    ///     Validates that a type written with a declarator group (a function pointer, a member-function pointer into a
+    ///     namespaced class, an array reference, or a pointer to a function returning a template specialization) is
+    ///     returned as written and never linked or tracked as an external type, so no link or External Types row is
+    ///     split out of its spelling, even when its base type is a known type with template arguments.
+    /// </summary>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_DeclaratorType_ReturnsUnchangedWithoutTracking()
+    {
+        // Arrange: Box is a known type, so a base type stripped from a declarator would be linked
+        var knownTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "acme::Box", "acme/Box" },
+        };
+        var resolver = new CppTypeLinkResolver(knownTypes);
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var memberPointer = resolver.Linkify("void (acme::Target::*)(int)", string.Empty, externalTypes);
+        var functionPointer = resolver.Linkify("void (*)(int)", string.Empty, externalTypes);
+        var arrayReference = resolver.Linkify("int (&)[3]", string.Empty, externalTypes);
+        var templateFunctionPointer = resolver.Linkify("acme::Box<int> (*)(int)", string.Empty, externalTypes);
+        var comparisonFunctionPointer = resolver.Linkify("Box<(3 > 2)> (*)(int)", string.Empty, externalTypes);
+        var externalTemplateFunctionPointer = resolver.Linkify("other::Bag<int> (*)(int)", string.Empty, externalTypes);
+
+        // Assert
+        Assert.Equal("void (acme::Target::*)(int)", memberPointer);
+        Assert.Equal("void (*)(int)", functionPointer);
+        Assert.Equal("int (&)[3]", arrayReference);
+        Assert.Equal("acme::Box<int> (*)(int)", templateFunctionPointer);
+        Assert.Equal("Box<(3 > 2)> (*)(int)", comparisonFunctionPointer);
+        Assert.Equal("other::Bag<int> (*)(int)", externalTemplateFunctionPointer);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>
+    ///     Validates that a parenthesis inside template arguments, as in a function type argument or a parenthesized
+    ///     comparison, does not make a type a declarator type, so the base type is still linked.
+    /// </summary>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_ParenthesesInTemplateArguments_LinksBaseType()
+    {
+        // Arrange
+        var knownTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "acme::Box", "acme/Box" },
+        };
+        var resolver = new CppTypeLinkResolver(knownTypes);
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var functionArgument = resolver.Linkify("acme::Box<void (int)>", "acme", externalTypes);
+        var comparisonArgument = resolver.Linkify("const acme::Box<(3 > 2)> &", "acme", externalTypes);
+        var stdFunction = resolver.Linkify("std::function<void (int)>", "acme", externalTypes);
+
+        // Assert
+        Assert.Equal("acme::[Box](Box.md)<void (int)>", functionArgument);
+        Assert.Equal("const acme::[Box](Box.md)<(3 > 2)> &", comparisonArgument);
+        Assert.Equal("std::function<void (int)>", stdFunction);
+        Assert.Empty(externalTypes);
+    }
+
     /// <summary>Validates that leading qualifiers are removed repeatedly before lookup so qualified types still resolve.</summary>
     [Fact]
     public void CppTypeLinkResolver_Linkify_QualifiedType_StripsQualifiersBeforeLookup()

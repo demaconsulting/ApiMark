@@ -65,4 +65,5 @@ sections:
             tests:
               - CppField_Construction_SetsCoreProperties
               - CppFunction_Construction_SetsCoreProperties
+              - CppFunction_DeclaratorDetails_DefaultToUndeclared
               - CppClass_Construction_SetsCoreProperties

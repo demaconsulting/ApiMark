@@ -84,6 +84,11 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   pointers to arrays show the parameter name inside the declarator on their pages and in single-file output.
 - Functions, methods, and function-pointer types declared with a calling convention are shown with their return type
   and without the convention.
+- Default arguments are shown as written (macros kept, a too-long default as `/* ... */`) and the C-style variadic
+  ellipsis and parameter packs as declared, in both formats; functions returning function pointers, member-function
+  pointers, or array references show the name inside the return declarator, a trailing-return function in the
+  trailing form, and member signatures their qualifiers and specifiers as declared; a conversion function is
+  documented on the operators page without a return type.
 - A function declared and then defined (also by a module-cleanup macro) is listed once and gets one page.
 - Member function templates and constructor templates are listed on the type page and get pages (and single-file
   sections) with their template header and Template Parameters table; a base member template named by a
@@ -418,11 +423,54 @@ compared around their qualifier, because older clang versions qualify them. Regr
 **Calling conventions left out**: Verifies that the pages of `cc_start`, `cc_name`, `cc_pointer`, `cc_callback_t`,
 `cc_handler`, `CallingConventionWidget::Get`, and `CallingConventionWidget::on_change` end with `int cc_start()`,
 `const char * cc_name(int id)`, `int * cc_pointer()`, `using cc_callback_t = void (*)(int)`,
-`extern void (*cc_handler)(int);`, `int Get()`, and `void (*on_change)(int);`, that no signature or table cell of
+`extern void (*cc_handler)(int);`, `int Get() const`, and `void (*on_change)(int);`, that no signature or table cell of
 those pages contains `__attribute__`, and that single-file output shows `long fixtures::cc_fast(int a, int b)`.
 Regression test for return types rendered as `int () __attribute__`. Tested by
 `CppGenerator_Generate_CallingConventionFunctions_ShowSignatureWithoutConvention` and
 `CppGenerator_SingleFile_CallingConventionFunction_ShowsReturnType`.
+
+**Default arguments shown as written**: Verifies that the `defaults_as_written` page shows the defaults
+`std::map<int, int>{}`, `")"`, `R"(a)b)"`, `default_area(2, 3)`, `[](int x) { return x; }`, `sizeof(int) * 4`, and
+`2 + 3`, that `defaults_from_macros` shows `FIXTURE_DEFAULT_LEVEL` and `FIXTURE_SCALE(2)`, `default_from_macro_equals`
+shows `5`, `long_default` shows `/* ... */`, and the `VariadicLogger` constructor ends with
+`VariadicLogger(int level = 0, ...)`. Regression test for dropped defaults (issue #139). Tested by
+`CppGenerator_Generate_DefaultArguments_ShownAsWritten`.
+
+**Single-file defaults and variadic functions**: Verifies that single-file output shows
+`uint32_t fixtures::crc32(const uint8_t *data, uint32_t length, uint32_t seed = 0U)`, `factor = 1.5f`, the macro
+defaults, `int fixtures::Format(const char *format, ...)` under the heading `Format(const char *, ...)`, the `const`
+variadic method `Log`, and the packs `Args &&... args` and `Ts (*...callbacks)(int)`. Regression test for single-file
+free functions without defaults or `...` (issue #139). Tested by
+`CppGenerator_SingleFile_DefaultArgumentsAndVariadic_ShownInSignature`.
+
+**Function declarator returns**: Verifies that the pages of `declarator_handler`, `declarator_method`,
+`declarator_row`, `declarator_factory`, `declarator_trailing`, and the `operator()` of `DeclaratorReturnWidget` end with
+`void (*declarator_handler(int id))(int)`, `DeclaratorReturnTarget::*declarator_method())(int)`,
+`int (&declarator_row())[3]`, `void (*(*declarator_factory(int kind))(double))(char)`,
+`auto declarator_trailing(int id) -> void (*)(int)`, and `void (*operator()(int id))(int)`, that the namespace page
+shows the return types `void (*)(int)` and `int (&)[3]`, and that no External Types row is split out of a
+member-pointer return. Regression test for `void (*)(int) get_handler(int id)` (issue #139). Tested by
+`CppGenerator_Generate_FunctionDeclaratorReturns_NameInsideReturnDeclarator`.
+
+**Single-file function declarator returns**: Verifies that single-file output shows
+`void (*fixtures::declarator_handler(int id))(int)`, `int (&fixtures::declarator_row())[3]`,
+`void (*(*fixtures::declarator_factory(int kind))(double))(char)`,
+`auto fixtures::declarator_trailing(int id) -> void (*)(int)`, and a `declarator_method` signature ending with
+`DeclaratorReturnTarget::*fixtures::declarator_method())(int)`. Tested by
+`CppGenerator_SingleFile_FunctionDeclaratorReturns_NameInsideReturnDeclarator`.
+
+**Qualifiers and specifiers shown as declared**: Verifies that the member pages of `DeclaratorReturnWidget` and
+`DeclaratorReturnDerived` end with `void (*handler(int id) const noexcept)(int)`,
+`virtual void (*virtual_handler(int id) const)(int) = 0`, `virtual int value() const`,
+`void (*deleted_handler(int id))(int) = delete`, `auto trailing_handler(int id) const -> void (*)(int)`,
+`int (&row() &&)[3]`, `static void (*static_handler(int id = 4))(int)`, `void flush() noexcept(sizeof(int) == 4)`,
+`void (*virtual_handler(int id) const)(int) override`, and `int value() const final`. Tested by
+`CppGenerator_Generate_FunctionQualifiersAndSpecifiers_ShownAsDeclared`.
+
+**Conversion functions documented with operators**: Verifies that the `DeclaratorReturnWidget` operators page has the
+heading `operator bool()` and the signature `operator bool() const noexcept`, and that the type page's member tables
+do not list it. Regression test for non-template conversion functions, which were not documented. Tested by
+`CppGenerator_Generate_ConversionFunctions_DocumentedWithOperators`.
 
 **Function declared twice documented once**: Verifies that `ModuleCleanup`, which the macro fixture's module-cleanup
 macro declares twice, has one row in the `fixtures` namespace tables and one page whose signature ends with
@@ -436,8 +484,8 @@ its page and in single-file output. Regression test for the merged entry claimin
 Tested by `CppGenerator_Generate_ExternThenInlineVariable_ShowsDefinition`.
 
 **Member function templates documented**: Verifies that the `TemplateMemberWidget` page lists
-`[as()](TemplateMemberWidget/as.md)`, that the `as` page ends with `template <typename T>` and `T as()` and lists `T`
-with `The target type.`, that the constructor page ends with `template <typename U>` and
+`[as()](TemplateMemberWidget/as.md)`, that the `as` page ends with `template <typename T>` and `T as() const` and lists
+`T` with `The target type.`, that the constructor page ends with `template <typename U>` and
 `TemplateMemberWidget(U value)`, that `fixtures/TemplateMemberDerived/as` is written, and that the protected
 `protected_as` has no page at the Public tier; and that single-file output shows `template <typename T, int N = 2>`
 before `static T make(T seed)` with a `Template Parameter` table listing `T` with its `@tparam` text and `N` with the

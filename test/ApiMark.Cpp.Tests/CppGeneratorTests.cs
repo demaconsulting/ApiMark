@@ -1686,7 +1686,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
     /// <summary>
     ///     Validates that a floating-point default argument (e.g. <c>float factor = 1.5f</c>)
-    ///     is rendered in the function signature without the type suffix.
+    ///     is rendered in the function signature as written, with its type suffix.
     /// </summary>
     [Fact]
     public void CppGenerator_Generate_FloatDefaultParameter_SignatureContainsValue()
@@ -1699,7 +1699,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         var signatures = writer.Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
         Assert.Contains(
             signatures,
-            s => s.Contains("factor = 1.5", StringComparison.Ordinal));
+            s => s.Contains("factor = 1.5f", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -2589,7 +2589,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.EndsWith("\nint * cc_pointer()", GetSignature(factory, "fixtures/cc_pointer"), StringComparison.Ordinal);
         Assert.EndsWith("\nusing cc_callback_t = void (*)(int)", GetSignature(factory, "fixtures/cc_callback_t"), StringComparison.Ordinal);
         Assert.EndsWith("\nextern void (*cc_handler)(int);", GetSignature(factory, "fixtures/cc_handler"), StringComparison.Ordinal);
-        Assert.EndsWith("\nint Get()", GetSignature(factory, "fixtures/CallingConventionWidget/Get"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint Get() const", GetSignature(factory, "fixtures/CallingConventionWidget/Get"), StringComparison.Ordinal);
         Assert.EndsWith("\nvoid (*on_change)(int);", GetSignature(factory, "fixtures/CallingConventionWidget/on_change"), StringComparison.Ordinal);
 
         // Assert: no page of the fixture shows a calling-convention attribute
@@ -2611,6 +2611,151 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         // Assert
         Assert.Contains("long fixtures::cc_fast(int a, int b)", signatures);
         Assert.DoesNotContain(signatures, s => s.Contains("cc_", StringComparison.Ordinal) && s.Contains("__attribute__", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a function page shows default arguments holding commas, parentheses, braces, string
+    ///     literals, a lambda, and macros as written, a too-long default as <c>/* ... */</c>, and a constructor
+    ///     default and C-style variadic ellipsis.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DefaultArguments_ShownAsWritten()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.EndsWith(
+            "\nvoid defaults_as_written(std::map<int, int> table = std::map<int, int>{}, const char *close = \")\", " +
+            "const char *raw = R\"(a)b)\", int area = default_area(2, 3), int (*fn)(int) = [](int x) { return x; }, " +
+            "int bytes = sizeof(int) * 4, int spread = 2 + 3)",
+            GetSignature(factory, "fixtures/defaults_as_written"),
+            StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\nvoid defaults_from_macros(int level = FIXTURE_DEFAULT_LEVEL, int scaled = FIXTURE_SCALE(2))",
+            GetSignature(factory, "fixtures/defaults_from_macros"),
+            StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid default_from_macro_equals(int value = 5)", GetSignature(factory, "fixtures/default_from_macro_equals"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid long_default(const char *text = /* ... */)", GetSignature(factory, "fixtures/long_default"), StringComparison.Ordinal);
+        Assert.EndsWith("\nVariadicLogger(int level = 0, ...)", GetSignature(factory, "fixtures/VariadicLogger/VariadicLogger"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that single-file free-function sections show default arguments as written and the C-style
+    ///     variadic ellipsis, with headings that end their parameter-type lists with <c>...</c>, and that parameter
+    ///     packs keep their declarators.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_SingleFile_DefaultArgumentsAndVariadic_ShownInSignature()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+
+        // Assert: defaults and the variadic ellipsis
+        Assert.Contains("uint32_t fixtures::crc32(const uint8_t *data, uint32_t length, uint32_t seed = 0U)", signatures);
+        Assert.Contains("float fixtures::scale(float value, float factor = 1.5f)", signatures);
+        Assert.Contains("void fixtures::defaults_from_macros(int level = FIXTURE_DEFAULT_LEVEL, int scaled = FIXTURE_SCALE(2))", signatures);
+        Assert.Contains("int fixtures::Format(const char *format, ...)", signatures);
+        Assert.Contains("// fixtures::VariadicLogger::Log\nvoid Log(const char *format, ...) const", signatures);
+        Assert.Contains("Format(const char *, ...)", headings);
+
+        // Assert: parameter packs
+        Assert.Contains("template <typename... Args>\nint fixtures::FormatArgs(const char *format, Args &&... args)", signatures);
+        Assert.Contains("template <typename... Ts>\nvoid fixtures::ForEachCallback(Ts (*...callbacks)(int))", signatures);
+    }
+
+    /// <summary>
+    ///     Validates that the pages of functions returning a function pointer, member-function pointer, array
+    ///     reference, or pointer to a function returning a function pointer show the name and parameters inside the
+    ///     return declarator, a trailing-return function in the trailing form, and the namespace page the return
+    ///     types without a garbled External Types entry.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_FunctionDeclaratorReturns_NameInsideReturnDeclarator()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: older clang versions qualify class names, so only the pieces around them are compared
+        Assert.EndsWith("\nvoid (*declarator_handler(int id))(int)", GetSignature(factory, "fixtures/declarator_handler"), StringComparison.Ordinal);
+        var method = GetSignature(factory, "fixtures/declarator_method");
+        Assert.Contains("\nvoid (", method, StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorReturnTarget::*declarator_method())(int)", method, StringComparison.Ordinal);
+        Assert.EndsWith("\nint (&declarator_row())[3]", GetSignature(factory, "fixtures/declarator_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*(*declarator_factory(int kind))(double))(char)", GetSignature(factory, "fixtures/declarator_factory"), StringComparison.Ordinal);
+        Assert.EndsWith("\nauto declarator_trailing(int id) -> void (*)(int)", GetSignature(factory, "fixtures/declarator_trailing"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*operator()(int id))(int)", factory.Writers["fixtures/DeclaratorReturnWidget/operators"].Operations.OfType<SignatureOperation>()
+            .Single(s => s.Code.Contains("operator()", StringComparison.Ordinal)).Code, StringComparison.Ordinal);
+
+        // Assert: the namespace page shows the return types, and the member-pointer return no longer splits
+        // into a garbled External Types row ("*)(int)" in the Type cell)
+        var rows = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        Assert.Contains(rows, r => r[0].Contains("[declarator_handler]", StringComparison.Ordinal) && r[1] == "void (*)(int)");
+        Assert.Contains(rows, r => r[0].Contains("[declarator_row]", StringComparison.Ordinal) && r[1] == "int (&)[3]");
+        Assert.DoesNotContain(rows, r => r[0] == "*)(int)");
+    }
+
+    /// <summary>
+    ///     Validates that single-file free-function sections of functions returning function pointers, member-function
+    ///     pointers, and array references show the qualified name and parameters inside the return declarator.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_SingleFile_FunctionDeclaratorReturns_NameInsideReturnDeclarator()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert: older clang versions qualify class names, so only the pieces around them are compared
+        Assert.Contains("void (*fixtures::declarator_handler(int id))(int)", signatures);
+        Assert.Contains("int (&fixtures::declarator_row())[3]", signatures);
+        Assert.Contains("void (*(*fixtures::declarator_factory(int kind))(double))(char)", signatures);
+        Assert.Contains("auto fixtures::declarator_trailing(int id) -> void (*)(int)", signatures);
+        Assert.Contains(signatures, s => s.StartsWith("void (", StringComparison.Ordinal) &&
+                                         s.EndsWith("DeclaratorReturnTarget::*fixtures::declarator_method())(int)", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that member pages show cv, ref, and exception-specification qualifiers after the parameter list,
+    ///     <c>static</c> and <c>virtual</c> first, and <c>override</c>, <c>final</c>, <c>= 0</c>, and <c>= delete</c>
+    ///     after the declarator, as the members are declared.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_FunctionQualifiersAndSpecifiers_ShownAsDeclared()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.EndsWith("\nvoid (*handler(int id) const noexcept)(int)", GetSignature(factory, "fixtures/DeclaratorReturnWidget/handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvirtual void (*virtual_handler(int id) const)(int) = 0", GetSignature(factory, "fixtures/DeclaratorReturnWidget/virtual_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvirtual int value() const", GetSignature(factory, "fixtures/DeclaratorReturnWidget/value"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*deleted_handler(int id))(int) = delete", GetSignature(factory, "fixtures/DeclaratorReturnWidget/deleted_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nauto trailing_handler(int id) const -> void (*)(int)", GetSignature(factory, "fixtures/DeclaratorReturnWidget/trailing_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint (&row() &&)[3]", GetSignature(factory, "fixtures/DeclaratorReturnWidget/row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nstatic void (*static_handler(int id = 4))(int)", GetSignature(factory, "fixtures/DeclaratorReturnWidget/static_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid flush() noexcept(sizeof(int) == 4)", GetSignature(factory, "fixtures/DeclaratorReturnWidget/flush"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*virtual_handler(int id) const)(int) override", GetSignature(factory, "fixtures/DeclaratorReturnDerived/virtual_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint value() const final", GetSignature(factory, "fixtures/DeclaratorReturnDerived/value"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a conversion function declared in a class is documented on the class's operators page with
+    ///     a signature written without a return type, and is not listed as a method.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ConversionFunctions_DocumentedWithOperators()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        var operators = factory.Writers["fixtures/DeclaratorReturnWidget/operators"].Operations;
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == "operator bool()");
+        Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code == "// fixtures::DeclaratorReturnWidget::operator bool\noperator bool() const noexcept");
+        var methodCells = factory.Writers["fixtures/DeclaratorReturnWidget"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]);
+        Assert.DoesNotContain(methodCells, cell => cell.Contains("operator bool", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -2674,7 +2819,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         // Assert: the type page lists the template and the template's page shows its header and parameters
         var cells = factory.Writers["fixtures/TemplateMemberWidget"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
         Assert.Contains("[as()](TemplateMemberWidget/as.md)", cells);
-        Assert.EndsWith("\ntemplate <typename T>\nT as()", GetSignature(factory, "fixtures/TemplateMemberWidget/as"), StringComparison.Ordinal);
+        Assert.EndsWith("\ntemplate <typename T>\nT as() const", GetSignature(factory, "fixtures/TemplateMemberWidget/as"), StringComparison.Ordinal);
         Assert.Contains(
             factory.Writers["fixtures/TemplateMemberWidget/as"].Operations.OfType<TableOperation>(),
             t => t.Rows.Any(r => r[0] == "T" && r[1] == "The target type."));

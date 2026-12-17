@@ -23,6 +23,7 @@ sections:
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyStdType
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyExternalTypeTracking
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyLegalPaths
+              - ApiMarkCpp-CppTypeLinkResolver-LeaveDeclaratorTypesUnlinked
             tests: [CppTypeLinkResolver_Linkify_ExactQualifiedMatch_EmitsLink]
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyExactQualifiedMatch
             title: >-
@@ -70,6 +71,20 @@ sections:
               External type tracking lets page writers emit a concise External Types
               section without cluttering each individual table cell.
             tests: [CppTypeLinkResolver_Linkify_ExternalType_AddsToExternalTypesSet]
+          - id: ApiMarkCpp-CppTypeLinkResolver-LeaveDeclaratorTypesUnlinked
+            title: >-
+              CppTypeLinkResolver.Linkify shall leave a type written with a declarator group (a function
+              pointer, member pointer, or array reference, such as void (acme::Target::*)(int) or
+              acme::Box<int> (*)(int)) unchanged and shall not track it as an external type, while a type whose only
+              parentheses are inside its template arguments (such as std::function<void (int)> or Box<(3 > 2)>) is
+              still linked by its base name.
+            justification: |
+              Such a type has no single base name to strip down to; splitting its spelling at the last ::
+              produced a garbled External Types entry for functions returning member pointers, and a base type
+              with template arguments was linked as if it were the whole type.
+            tests:
+              - CppTypeLinkResolver_Linkify_DeclaratorType_ReturnsUnchangedWithoutTracking
+              - CppTypeLinkResolver_Linkify_ParenthesesInTemplateArguments_LinksBaseType
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyLegalPaths
             title: >-
               CppTypeLinkResolver.Linkify shall sanitize every segment of the target page

@@ -202,6 +202,45 @@ public class CppAstModelTests
         Assert.Null(fn.Doc);
     }
 
+    /// <summary>
+    ///     Validates that the declarator details of a <see cref="CppFunction"/> (qualifiers, trailing return,
+    ///     override and final specifiers, pure specifier, and conversion flag) default to undeclared, so
+    ///     existing callers that construct a function positionally keep their meaning, and that each can be set.
+    /// </summary>
+    [Fact]
+    public void CppFunction_DeclaratorDetails_DefaultToUndeclared()
+    {
+        // Arrange / Act
+        var fn = new CppFunction(
+            "get", "void (*)(int)", [], CppAccessibility.Public,
+            false, false, false, false, false, false, null, null);
+        var declared = fn with
+        {
+            Qualifiers = "const noexcept",
+            HasTrailingReturn = true,
+            IsOverride = true,
+            IsFinal = true,
+            IsPure = true,
+            IsConversion = true,
+        };
+
+        // Assert: the defaults
+        Assert.Equal(string.Empty, fn.Qualifiers);
+        Assert.False(fn.HasTrailingReturn);
+        Assert.False(fn.IsOverride);
+        Assert.False(fn.IsFinal);
+        Assert.False(fn.IsPure);
+        Assert.False(fn.IsConversion);
+
+        // Assert: the set values
+        Assert.Equal("const noexcept", declared.Qualifiers);
+        Assert.True(declared.HasTrailingReturn);
+        Assert.True(declared.IsOverride);
+        Assert.True(declared.IsFinal);
+        Assert.True(declared.IsPure);
+        Assert.True(declared.IsConversion);
+    }
+
     /// <summary>Validates that <see cref="CppClass"/> stores core properties correctly.</summary>
     [Fact]
     public void CppClass_Construction_SetsCoreProperties()

@@ -671,6 +671,104 @@ public class CppEmitterSingleFileTests
     }
 
     /// <summary>
+    ///     Emits into single-file output a variadic free function <c>log</c> with a default argument, a free
+    ///     function <c>get_handler</c> returning a function pointer, and a class <c>Widget</c> whose const noexcept
+    ///     method <c>get</c> returns a function pointer and whose const method <c>Log</c> is variadic.
+    /// </summary>
+    /// <param name="config">The emission configuration.</param>
+    /// <returns>The operations of <c>api.md</c>.</returns>
+    private static IReadOnlyList<MarkdownOperation> EmitSignatureShapes(EmitConfig config)
+    {
+        var doc = new CppDocComment("A function.", null, [], null);
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.FreeFunctions.Add(new CppFunction(
+            "log",
+            "void",
+            [new CppParameter("fmt", "const char *"), new CppParameter("level", "int", "0")],
+            CppAccessibility.Public, false, false, false, true, false, false, null, doc));
+        ns.FreeFunctions.Add(new CppFunction(
+            "get_handler",
+            "void (*)(int)",
+            [new CppParameter("id", "int")],
+            CppAccessibility.Public, false, false, false, false, false, false, null, doc));
+        var get = new CppFunction("get", "void (*)(int)", [new CppParameter("id", "int")], CppAccessibility.Public, false, false, false, false, false, false, null, doc)
+        {
+            Qualifiers = "const noexcept",
+        };
+        var log = new CppFunction("Log", "void", [new CppParameter("format", "const char *")], CppAccessibility.Public, false, false, false, true, false, false, null, doc)
+        {
+            Qualifiers = "const",
+        };
+        ns.Classes.Add(new CppClass("Widget", [], [], [get, log], [], [], [], false, false, null, new CppDocComment("A widget.", null, [], null)));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var factory = new InMemoryMarkdownWriterFactory();
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+        return factory.GetWriter("", "api").Operations;
+    }
+
+    /// <summary>
+    ///     Validates that a free function's section shows its default arguments and the C-style variadic
+    ///     ellipsis in the signature, as every other signature does.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_FreeFunctionDefaultsAndVariadic_ShownInSignature()
+    {
+        // Arrange / Act
+        var operations = EmitSignatureShapes(new EmitConfig { Format = OutputFormat.SingleFile });
+
+        // Assert
+        Assert.Contains(operations.OfType<SignatureOperation>(), s => s.Code == "void testlib::log(const char *fmt, int level = 0, ...)");
+    }
+
+    /// <summary>
+    ///     Validates that a free function returning a function pointer shows its qualified name and parameters
+    ///     inside the return type's declarator, and the Returns paragraph of a method the return type.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_FunctionPointerReturn_NameInsideReturnDeclarator()
+    {
+        // Arrange / Act
+        var operations = EmitSignatureShapes(new EmitConfig { Format = OutputFormat.SingleFile });
+
+        // Assert
+        Assert.Contains(operations.OfType<SignatureOperation>(), s => s.Code == "void (*testlib::get_handler(int id))(int)");
+        Assert.Contains(operations.OfType<ParagraphOperation>(), p => p.Text == "**Returns:** void (*)(int)");
+    }
+
+    /// <summary>
+    ///     Validates that with compact members a method's entry shows its qualifiers after the parameter list
+    ///     inside the function-pointer return declarator, and a variadic method its ellipsis and qualifier.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembers_QualifiedMethod_ShowsQualifiersAndDeclaratorReturn()
+    {
+        // Arrange / Act
+        var operations = EmitSignatureShapes(new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true });
+
+        // Assert
+        var signatures = operations.OfType<SignatureOperation>().ToList();
+        Assert.Contains(signatures, s => s.Code == "// testlib::Widget::get\nvoid (*get(int id) const noexcept)(int)");
+        Assert.Contains(signatures, s => s.Code == "// testlib::Widget::Log\nvoid Log(const char *format, ...) const");
+    }
+
+    /// <summary>
+    ///     Validates that the headings of a variadic free function and method end their parameter-type lists
+    ///     with <c>...</c>, so they differ from a non-variadic overload.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_VariadicFunction_HeadingListsEllipsis()
+    {
+        // Arrange / Act
+        var headings = EmitSignatureShapes(new EmitConfig { Format = OutputFormat.SingleFile }).OfType<HeadingOperation>().ToList();
+
+        // Assert
+        Assert.Contains(headings, h => h.Text == "log(const char *, int, ...)");
+        Assert.Contains(headings, h => h.Text == "Log(const char *, ...)");
+    }
+
+    /// <summary>
     ///     Validates that a member function template's section shows its template header before the signature
     ///     and a Template Parameter table with the <c>@tparam</c> description.
     /// </summary>

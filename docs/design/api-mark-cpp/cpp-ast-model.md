@@ -42,6 +42,12 @@ The members of the larger model types are:
 - `CppDocComment`: also `TemplateParams` (init property, default empty) for `@tparam` entries.
 - `CppFunction`: also `TemplateParams` (init property, default empty) for a function template: a free function
   template, a member function template, or a constructor or conversion template.
+- `CppFunction`: also the declarator details, init properties defaulting to undeclared so existing positional
+  callers keep their meaning: `Qualifiers` (default empty; the cv-qualifiers, ref-qualifier, and exception
+  specification after the parameter list as clang spells them, such as `const noexcept`, `&&`, or
+  `noexcept(sizeof(int) == 4)`, never a calling convention or other `__attribute__`), `HasTrailingReturn` (declared
+  `auto f(...) -> R`; `ReturnTypeName` then holds `R`), `IsOverride`, `IsFinal`, `IsPure` (`= 0`), and `IsConversion`
+  (a conversion function, written without a return type).
 - `CppClass`: also `Enums` (init property, default empty) for public nested enums, and `IsSpecialization` (init
   property) for an explicit or partial class template specialization, whose `Name` then holds the template
   arguments as written (`traits<int>`, `traits<T *>`).
@@ -59,6 +65,17 @@ The members of the larger model types are:
 `CppFunction.IsDeleted` records whether the declaration was explicitly written with
 `= delete`; emitters use the flag to append the `= delete` suffix so deleted
 operations remain visible in generated documentation.
+
+`CppFunction.ReturnTypeName` is the return type as an abstract declarator, the way clang spells a type
+(`int`, `void (*)(int)` for a function returning a function pointer, `int (&)[3]` for one returning an array
+reference); emitters put the function's name, parameters, and qualifiers inside its declarator group.
+`CppFunction.IsVirtual` is `true` only where the `virtual` keyword is written; an override that omits it has
+`IsOverride` instead.
+
+`CppParameter.DefaultValue` is the default argument as written in the header, on one line (`0U`,
+`std::map<int, int>{}`, `FIXTURE_SCALE(2)`); the literal value clang reports when the text cannot be read; `/* ... */`
+when the default is longer than 64 characters or cannot be represented; or `null` when there is no default, so a
+parameter with a default never reads as required.
 
 `CppField.Value` is a nullable `string?` populated only when `ClangAstParser`
 determines the field is `constexpr` and literal-initialized with a single simple

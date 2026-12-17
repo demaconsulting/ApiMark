@@ -31,8 +31,15 @@ Tests run with the standard xUnit.net test runner.
 - `CppVariable.IsSpecialization` is `false` unless supplied.
 - `CppTemplateParam` stores its declaration and pack flag; `CppDocComment.TemplateParams` and
   `CppFunction.TemplateParams` are empty unless supplied.
+- `CppFunction.Qualifiers` is empty and `HasTrailingReturn`, `IsOverride`, `IsFinal`, `IsPure`, and `IsConversion`
+  are `false` unless supplied, and each stores a supplied value.
 
 ### Test Scenarios
+
+**CppFunction declarator details default to undeclared**: Verifies that a positionally constructed `CppFunction` has
+empty `Qualifiers` and `false` `HasTrailingReturn`, `IsOverride`, `IsFinal`, `IsPure`, and `IsConversion`, so existing
+callers keep their meaning, and that a copy with each set reports the set values. Tested by
+`CppFunction_DeclaratorDetails_DefaultToUndeclared`.
 
 **CppConcept stores its declaration parts**: Verifies that constructing `CppConcept` stores the
 name, template parameters, template header, constraint expression, and deprecated flag. Tested by

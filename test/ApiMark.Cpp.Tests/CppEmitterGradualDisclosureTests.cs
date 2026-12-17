@@ -707,6 +707,102 @@ public partial class CppEmitterGradualDisclosureTests
     }
 
     /// <summary>
+    ///     Emits a free function <c>get_handler</c> returning a function pointer, two overloads of <c>log</c> (one
+    ///     variadic), and a class <c>Widget</c> with a const conversion function, a variadic constructor, and two
+    ///     overloads of <c>Log</c> (one variadic), and returns the factory.
+    /// </summary>
+    /// <returns>The factory holding the emitted pages.</returns>
+    private static InMemoryMarkdownWriterFactory EmitSignatureShapes()
+    {
+        var doc = new CppDocComment("A function.", null, [], null);
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.FreeFunctions.Add(new CppFunction(
+            "get_handler", "void (*)(int)", [new CppParameter("id", "int")], CppAccessibility.Public, false, false, false, false, false, false, null, doc));
+        ns.FreeFunctions.Add(new CppFunction(
+            "log", "void", [new CppParameter("fmt", "const char *")], CppAccessibility.Public, false, false, false, false, false, false, null, doc));
+        ns.FreeFunctions.Add(new CppFunction(
+            "log", "void", [new CppParameter("fmt", "const char *")], CppAccessibility.Public, false, false, false, true, false, false, null, doc));
+        CppFunction[] members =
+        [
+            new("Widget", "void", [new CppParameter("level", "int", "0")], CppAccessibility.Public, false, false, true, true, false, false, null, doc),
+            new("Log", "void", [new CppParameter("format", "const char *")], CppAccessibility.Public, false, false, false, false, false, false, null, doc),
+            new("Log", "void", [new CppParameter("format", "const char *")], CppAccessibility.Public, false, false, false, true, false, false, null, doc),
+            new("operator bool", "bool", [], CppAccessibility.Public, false, false, false, false, false, false, null, doc)
+            {
+                Qualifiers = "const noexcept",
+                IsConversion = true,
+            },
+        ];
+        ns.Classes.Add(new CppClass("Widget", [], [], members, [], [], [], false, false, null, new CppDocComment("A widget.", null, [], null)));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+        return factory;
+    }
+
+    /// <summary>
+    ///     Validates that the page of a free function returning a function pointer shows the name and parameters
+    ///     inside the return declarator, and that its Returns section and the namespace Functions table show the
+    ///     return type as an abstract declarator without an External Types entry.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_FunctionPointerReturn_NameInsideReturnDeclarator()
+    {
+        // Arrange / Act
+        var factory = EmitSignatureShapes();
+
+        // Assert: the signature and Returns section of the function page
+        var page = factory.GetWriter("testlib", "get_handler").Operations;
+        Assert.Equal("// testlib::get_handler\nvoid (*get_handler(int id))(int)", Assert.Single(page.OfType<SignatureOperation>()).Code);
+        Assert.Contains(page.OfType<ParagraphOperation>(), p => p.Text == "void (*)(int)");
+
+        // Assert: the Returns cell of the namespace page, and no External Types section
+        var nsPage = factory.GetWriter(string.Empty, "testlib").Operations;
+        Assert.Contains(nsPage.OfType<TableOperation>(), t => t.Rows.Any(r => r[0].Contains("get_handler", StringComparison.Ordinal) && r[1] == "void (*)(int)"));
+        Assert.DoesNotContain(nsPage.OfType<HeadingOperation>(), h => h.Text == "External Types");
+    }
+
+    /// <summary>
+    ///     Validates that the overload headings of a variadic free function, and the link texts of a variadic
+    ///     constructor and method, end their parameter-type lists with <c>...</c>.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_VariadicOverloads_LinkTextListsEllipsis()
+    {
+        // Arrange / Act
+        var factory = EmitSignatureShapes();
+
+        // Assert: free-function overload headings and signatures
+        var logPage = factory.GetWriter("testlib", "log").Operations;
+        Assert.Contains(logPage.OfType<HeadingOperation>(), h => h.Text == "log(const char *)");
+        Assert.Contains(logPage.OfType<HeadingOperation>(), h => h.Text == "log(const char *, ...)");
+        Assert.Contains(logPage.OfType<SignatureOperation>(), s => s.Code.EndsWith("void log(const char *fmt, ...)", StringComparison.Ordinal));
+
+        // Assert: constructor and method link texts on the type page
+        var rows = factory.GetWriter("testlib", "Widget").Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(rows, r => r.StartsWith("[Widget(int, ...)]", StringComparison.Ordinal));
+        Assert.Contains(rows, r => r.StartsWith("[Log(const char *, ...)]", StringComparison.Ordinal));
+        Assert.Contains(rows, r => r.StartsWith("[Log(const char *)]", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a conversion function is written on the class operators page, with a heading listing its
+    ///     (empty) parameter types and a signature without a return type.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_ConversionFunction_OnOperatorsPageWithoutReturnType()
+    {
+        // Arrange / Act
+        var operations = EmitSignatureShapes().GetWriter("testlib/Widget", "operators").Operations;
+
+        // Assert
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "operator bool()");
+        Assert.Contains(operations.OfType<SignatureOperation>(), s => s.Code == "// testlib::Widget::operator bool\noperator bool() const noexcept");
+    }
+
+    /// <summary>
     ///     Validates that a member function template's page shows its template header before the signature
     ///     and a Template Parameters table with the <c>@tparam</c> description.
     /// </summary>

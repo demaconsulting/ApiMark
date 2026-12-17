@@ -380,11 +380,12 @@ internal sealed class CppEmitterSingleFile
         CppFunction fn)
     {
         // Show parameter types in the heading so overloads are distinguishable
-        var paramTypes = string.Join(", ", fn.Parameters.Select(p => CppEmitter.SimplifyTypeName(p.TypeName)));
-        writer.WriteHeading(depth + 2, $"{fn.Name}({paramTypes})");
+        writer.WriteHeading(depth + 2, $"{fn.Name}({CppEmitter.BuildParameterTypeList(fn)})");
 
-        // Signature as fenced code block
-        writer.WriteSignature("cpp", BuildFunctionSignature(fn, nsDisplay));
+        // Signature as fenced code block, declaring the namespace-qualified name (valid C++ outside the
+        // namespace) with the shared builder so defaults, "...", and declarators match every other page
+        var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? fn.Name : $"{nsDisplay}::{fn.Name}";
+        writer.WriteSignature("cpp", CppEmitter.BuildFunctionDeclaration(fn, qualifiedName));
 
         var summary = CppEmitter.GetSummary(fn.Doc);
         writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
@@ -666,25 +667,6 @@ internal sealed class CppEmitterSingleFile
     }
 
     /// <summary>
-    ///     Returns a one-line function signature string suitable for a fenced code block.
-    /// </summary>
-    /// <param name="fn">The function for which to build a signature.</param>
-    /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
-    /// <returns>A one-line C++ function signature string.</returns>
-    private static string BuildFunctionSignature(CppFunction fn, string nsDisplay)
-    {
-        var paramList = string.Join(", ", fn.Parameters.Select(CppEmitter.BuildParameterDeclarator));
-        var qualifiedName = string.IsNullOrEmpty(nsDisplay)
-            ? fn.Name
-            : $"{nsDisplay}::{fn.Name}";
-        var signature = $"{CppEmitter.SimplifyTypeName(fn.ReturnTypeName)} {qualifiedName}({paramList})";
-
-        // A function template shows its template header on the line before the signature
-        var templateHeader = CppEmitter.BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
-        return templateHeader.Length > 0 ? $"{templateHeader}\n{signature}" : signature;
-    }
-
-    /// <summary>
     ///     Returns the display name and one-line summary for a class member.
     /// </summary>
     /// <param name="member">The member object; either <see cref="CppFunction"/> or <see cref="CppField"/>.</param>
@@ -695,7 +677,7 @@ internal sealed class CppEmitterSingleFile
         switch (member)
         {
             case CppFunction fn:
-                var paramTypes = string.Join(", ", fn.Parameters.Select(p => CppEmitter.SimplifyTypeName(p.TypeName)));
+                var paramTypes = CppEmitter.BuildParameterTypeList(fn);
                 var baseName = string.Equals(fn.Name, className, StringComparison.Ordinal)
                     ? className  // constructor display: same as class name
                     : fn.Name;

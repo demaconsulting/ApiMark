@@ -111,20 +111,47 @@ supplies non-null values).
 
 #### Signature builders
 
-- **BuildMethodSignature** — builds method, constructor, and variadic signatures,
-  including default values and `= delete` when `CppFunction.IsDeleted` is true. Each parameter is written by
-  `BuildParameterDeclarator`.
+- **BuildMethodSignature** — the one signature builder of both output formats (every function, member, operator, and
+  conversion page and section, combined member pages, and compact members), so a function reads the same
+  everywhere. It takes an optional declared name (the single-file free-function sections pass the
+  namespace-qualified name). Each part goes where the C++ declarator grammar puts it:
+
+  | Part | Position | Example |
+  | --- | --- | --- |
+  | `static` or `virtual` | first (never on a constructor) | `static void (*shared(int x = 4))(int)` |
+  | Parameters and defaults, then `...` | after the name | `log(const char *fmt, int level = 0, ...)` |
+  | `Qualifiers` | after the parameter list | `int value() const` |
+  | Declarator-group return type | wraps the name and parameters | `int (&row() &&)[3]` |
+  | Trailing return | `auto` first, `-> R` last | `auto get(int id) const -> void (*)(int)` |
+  | Constructor or conversion | no return type | `operator bool() const noexcept` |
+  | `override`, `final`, `= 0`, `= delete` | after the declarator | `void (*pick(int id) const)(int) override` |
+
+  Parameters are written with `BuildParameterDeclarator` and each default as written; `static` wins over `virtual`.
+
+  A return type with a declarator group is one where `FindDeclaratorGroupEnd` finds a pointer, reference, or
+  member-pointer group outside template arguments (`void (*)(int)`, `void (Target::*)(int)`, `int (&)[3]`,
+  `void (*(*)(double))(char)`, whose innermost group takes the name); `std::function<void (int)>` keeps the name
+  after the type. Any other return type precedes the name with one space, as before (`const char * name()`).
+  **Design decision**: a trailing-return declaration is shown in the trailing form because clang spells
+  `auto (...) -> R` exactly when the source used a trailing return type, and the trailing type may name the
+  parameters (`-> decltype(x + 1)`), so it cannot always move to the front.
 - **BuildParameterDeclarator** — renders a parameter as `BuildDeclarator` of the simplified type and the name, so a
   parameter reads the same as a field (`void (*cb)(int)`, `int (&values)[4]`, `void (Widget::*handler)(int)`,
   `const char *name`), and a function pointer inside template arguments stays in the type
   (`box<void (*)(int)> callbacks`); an unnamed parameter is its type alone. clang reports an array parameter
-  with the pointer type it is adjusted to, so `int values[4]` reads `int *values`. Shared by `BuildMethodSignature`
-  and the single-file free-function signature; headings and the Type column of Parameters tables show the type
-  alone, which is valid as written.
+  with the pointer type it is adjusted to, so `int values[4]` reads `int *values`. A parameter pack keeps clang's
+  spelling (`Args &&... args`), except that a pack whose element type has a declarator group (clang's
+  `Ts (*)(int)...`) takes the ellipsis before the name inside the group, where C++ requires it
+  (`Ts (*...callbacks)(int)`). Used by `BuildMethodSignature`; headings and the Type column of Parameters tables
+  show the type alone, which is valid as written.
+- **BuildParameterTypeList** — the simplified parameter types separated by `, `, ending with `...` for a C-style
+  variadic function (`const char *, int, ...`). Shared by every heading, overload link text, and compact-member
+  entry of both formats (and `WriteCombinedMemberPage` headings), so a variadic overload is distinguishable.
 - **BuildFunctionDeclaration** — the template header of a function template (`BuildTemplateHeader`) on its own
-  line, then `BuildMethodSignature`; just the signature for a function that is not a template. Shared by the
-  free-function pages and the class member pages and sections of both formats, so member function templates and
-  constructor templates show their header the same way free function templates do.
+  line, then `BuildMethodSignature` with the optional declared name; just the signature for a function that is not
+  a template. Shared by the free-function pages and sections and the class member pages and sections of both
+  formats, so member function templates and constructor templates show their header the same way free function
+  templates do.
 - **BuildClassDeclaration** — renders `class Name`, optional `final`, and direct
   inheritance (`: public Base1, public Base2`).
 - **BuildTemplateParamDisplay** — renders `<T, U, Ts...>` (named parameters, `...` after a pack) for
@@ -168,7 +195,11 @@ supplies non-null values).
   `int (&arr)[4]`, `void (*(*fp)(int))(double)`), before any array bounds in that group (`void (*handlers[4])(int)`),
   otherwise before top-level array bounds
   (`int arr[4]`), otherwise after the type. A group or bounds inside template arguments belong to the argument type
-  and are skipped, so `std::vector<void (*)(int)>` declares `std::vector<void (*)(int)> callbacks`.
+  and are skipped, so `std::vector<void (*)(int)>` declares `std::vector<void (*)(int)> callbacks`. The group search
+  (`FindDeclaratorGroupEnd`) runs on a copy of the type with the same offsets in which each parenthesized text inside
+  template arguments is masked (`MaskTemplateArgumentParentheses`), so a comparison argument neither hides nor fakes a
+  group: `void (Box<(1 > 2)>::*)(int)` declares `void (Box<(1 > 2)>::*mp)(int)`, and a function returning that type
+  is shown as `void (Box<(1 > 2)>::*probe::mp())(int)`.
 - **OrderClasses / OrderVariables** — order classes, or namespace-scope variables, by name (ordinal), with each class or
   variable template specialization right after its primary template (the name up to the first `<`), so `traits<int>`
   precedes `traits2`; both use the private generic `OrderByPrimaryTemplate`. `OrderClasses` also orders nested classes,

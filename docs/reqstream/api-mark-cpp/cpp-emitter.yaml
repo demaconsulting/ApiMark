@@ -22,6 +22,8 @@ sections:
               - ApiMarkCpp-CppEmitter-BuildClassDeclaration
               - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
               - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+              - ApiMarkCpp-CppEmitter-BuildParameterTypeLists
               - ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
               - ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
@@ -104,6 +106,7 @@ sections:
               - CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition
               - CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator
               - CppEmitter_BuildDeclarator_DeclaratorsInsideTemplateArguments_NameAfterType
+              - CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition
               - CppEmitter_BuildVariableDeclaration_DeclaratorsInsideTemplateArguments_NameAfterType
               - CppEmitter_BuildFunctionDeclaration_MemberTemplate_WritesHeaderLine
               - CppEmitter_BuildVariableDeclaration_Specialization_WritesEmptyTemplateHeader
@@ -115,14 +118,47 @@ sections:
             title: >-
               CppEmitter shall render each named parameter of a function signature with its name inside the
               declarator of a function-pointer, member-function-pointer, array-reference, or array-pointer type,
-              after the type when such a declarator is only inside template arguments, and an unnamed parameter
-              as its type alone.
+              after the type when such a declarator is only inside template arguments, an unnamed parameter
+              as its type alone, and a parameter pack of such a type with the ellipsis before the name inside
+              the declarator.
             justification: |
               A signature such as void on_change(void (*)(int) cb) is not valid C++ and does not read as the
               header was written. Building each parameter the same way as a field or variable keeps every
-              declaration shown by both output formats consistent.
+              declaration shown by both output formats consistent. C++ requires the ellipsis of a pack of
+              function pointers inside the declarator (Ts (*...callbacks)(int)).
             tests:
               - CppEmitter_BuildMethodSignature_DeclaratorParameters_NameInsideDeclarator
+              - CppEmitter_BuildParameterDeclarator_PackWithDeclarator_EllipsisBeforeName
+          - id: ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            title: >-
+              CppEmitter shall render the signature of a function, method, constructor, operator, or conversion
+              function with each default argument, the C-style variadic ellipsis, and the qualifiers after the
+              parameter list; with the name, parameters, and qualifiers inside the return type's declarator when the
+              return type is a pointer or reference to a function or array or a member pointer (also into a class
+              whose template arguments hold a parenthesized expression, such as Box<(1 > 2)>); in the trailing
+              form when declared with a trailing return type; without a return type for a constructor or
+              conversion function; with static or virtual first and override, final, = 0, and = delete last; and
+              with a given declared name such as a namespace-qualified one.
+            justification: |
+              Every page, section, and compact member of both output formats shows a function signature, so one
+              builder keeps them identical. A signature such as void (*)(int) get_handler(int id) is not valid C++,
+              and one without its defaults, variadic ellipsis, or qualifiers misstates how the function is called.
+            tests:
+              - CppEmitter_BuildMethodSignature_DeclaratorReturnTypes_NameInsideReturnDeclarator
+              - CppEmitter_BuildMethodSignature_QualifiersAndSpecifiers_WrittenInGrammarPositions
+              - CppEmitter_BuildMethodSignature_TrailingReturn_WrittenInTrailingForm
+              - CppEmitter_BuildMethodSignature_ConversionFunction_OmitsReturnType
+              - CppEmitter_BuildFunctionDeclaration_DeclaredName_UsedInsideDeclarator
+              - CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition
+          - id: ApiMarkCpp-CppEmitter-BuildParameterTypeLists
+            title: >-
+              CppEmitter shall render the parameter-type list shown after a function name in headings and overload
+              link texts with the simplified parameter types, ending with ... for a C-style variadic function.
+            justification: |
+              Headings and link texts tell overloads apart by their parameter types; without the ellipsis a
+              variadic overload reads the same as a non-variadic one.
+            tests:
+              - CppEmitter_BuildParameterTypeList_Variadic_EndsWithEllipsis
           - id: ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
             title: >-
               CppEmitter shall write a Template Parameters table listing each named template parameter

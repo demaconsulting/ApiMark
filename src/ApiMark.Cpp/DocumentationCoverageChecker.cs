@@ -344,11 +344,18 @@ internal static class DocumentationCoverageChecker
     ///     unambiguous, distinguishable entries rather than collapsing to one identical
     ///     <see cref="UndocumentedApiItem.DisplayName"/>.
     /// </summary>
+    /// <remarks>
+    ///     The types are reported as clang spells them; a C-style variadic function ends the list with
+    ///     <c>...</c>, as its headings do, so <c>log(const char *)</c> and <c>log(const char *, ...)</c> differ.
+    /// </remarks>
     /// <param name="fn">The function, method, or constructor to format a signature for.</param>
     /// <returns>
-    ///     A string of the form <c>"(int, const std::string&amp;)"</c>, or <c>"()"</c> when
-    ///     <paramref name="fn"/> declares no parameters.
+    ///     A string of the form <c>"(int, const std::string&amp;)"</c> or <c>"(const char *, ...)"</c>, or
+    ///     <c>"()"</c> when <paramref name="fn"/> declares no parameters.
     /// </returns>
-    private static string FormatParameterSignature(CppFunction fn) =>
-        $"({string.Join(", ", fn.Parameters.Select(p => p.TypeName))})";
+    private static string FormatParameterSignature(CppFunction fn)
+    {
+        var types = fn.Parameters.Select(p => p.TypeName);
+        return $"({string.Join(", ", fn.IsVariadic ? types.Append("...") : types)})";
+    }
 }

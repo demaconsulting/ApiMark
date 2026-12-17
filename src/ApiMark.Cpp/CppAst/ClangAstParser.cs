@@ -30,10 +30,10 @@ namespace ApiMark.Cpp.CppAst;
 ///     memory follows the documented declarations rather than the size of the output.
 ///     Declarations whose names are reserved for the C++ implementation, and deleted, defaulted,
 ///     or implicit special members produced by a macro, are omitted.
-///     The parser reads header files itself only to recover the text of C++20 concepts, whose
-///     template header and constraint expression clang does not spell out in the JSON AST, and
-///     the doc comment written directly above a macro use, which clang does not attach to a
-///     member a macro produces.
+///     The parser reads header files itself only to recover text that clang does not spell out in
+///     the JSON AST: the template header and constraint expression of C++20 concepts, template
+///     parameters and default arguments as written, and the doc comment written directly above a
+///     macro use, which clang does not attach to a member a macro produces.
 /// </remarks>
 internal sealed partial class ClangAstParser
 {
@@ -178,8 +178,9 @@ internal sealed partial class ClangAstParser
         new(StringComparer.Ordinal);
 
     /// <summary>
-    ///     Caches the raw bytes of each header file read while recovering concept source text or
-    ///     the doc comment above a macro use, keyed by the file path exactly as clang reports it.
+    ///     Caches the raw bytes of each header file read while recovering concept, template-parameter, and
+    ///     default-argument source text or the doc comment above a macro use, keyed by the file path exactly as
+    ///     clang reports it.
     ///     A <see langword="null"/> value records a file that could not be read, so the read is not
     ///     retried for every declaration in that file.
     /// </summary>
@@ -2679,9 +2680,10 @@ internal sealed partial class ClangAstParser
             case "CXXConstructorDecl":
             case "CXXDestructorDecl":
             case "CXXMethodDecl":
+            case "CXXConversionDecl":
                 {
                     // ParseMethod returns null for destructors, implicit members, and special
-                    // members a macro generates
+                    // members a macro generates; a conversion function is documented with the operators
                     var method = ParseMethod(child, state.Access, className);
                     if (method != null)
                     {
@@ -3605,42 +3607,44 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var qualType = GetQualType(node);
-        var returnTypeName = ExtractReturnType(qualType);
+        var functionType = SplitFunctionType(GetQualType(node));
 
         var isVariadic = node.TryGetProperty("variadic", out var v) && v.GetBoolean();
-        var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
         var isDeleted = node.TryGetProperty("explicitlyDeleted", out var del) && del.GetBoolean();
         var location = GetCurrentSourceLocation();
-        var parameters = new List<CppParameter>();
-        CppDocComment? doc = null;
+        var body = new FunctionBodyState
+        {
+            IsDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean(),
+        };
 
         if (node.TryGetProperty(InnerProperty, out var inner))
         {
             foreach (var child in inner.EnumerateArray())
             {
-                ProcessFunctionBodyChild(child, parameters, ref isDeprecated, ref doc);
+                ProcessFunctionBodyChild(child, body);
             }
         }
 
         // A function a macro produces takes the comment above the macro use when clang attaches none
-        doc ??= GetUseSiteDoc();
+        var doc = body.Doc ?? GetUseSiteDoc();
 
         var fn = new CppFunction(
             name,
-            returnTypeName,
-            parameters,
+            functionType.ReturnType,
+            body.Parameters,
             CppAccessibility.Public,
             false,
             false,
             false,
             isVariadic,
-            isDeprecated,
+            body.IsDeprecated,
             isDeleted,
             location,
             doc)
         {
             TemplateParams = templateParams,
+            Qualifiers = functionType.Qualifiers,
+            HasTrailingReturn = functionType.HasTrailingReturn,
         };
 
         AddOrMerge(nsQualName, canonicalId, fn, b => b.FreeFunctions, MergeFunction);
@@ -3674,31 +3678,61 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Processes a single child node from the <c>inner</c> array of a free function or
-    ///     method declaration, dispatching parameters, the doc comment, and the deprecated
-    ///     attribute to the appropriate accumulator.
+    ///     Collects what the children of a function, method, or constructor declaration contribute while
+    ///     <see cref="ProcessFunctionBodyChild"/> walks them: the parameters, the doc comment, and the
+    ///     attributes that clang reports as child nodes.
     /// </summary>
+    /// <remarks>
+    ///     One instance is created per declaration and discarded after the walk; not shared between threads.
+    /// </remarks>
+    private sealed class FunctionBodyState
+    {
+        /// <summary>Gets the parameters, in declaration order.</summary>
+        public List<CppParameter> Parameters { get; } = [];
+
+        /// <summary>Gets or sets whether the declaration is deprecated (initialized from the node, set by a <c>DeprecatedAttr</c> child).</summary>
+        public bool IsDeprecated { get; set; }
+
+        /// <summary>Gets or sets the doc comment from a <c>FullComment</c> child, or <see langword="null"/> when there is none.</summary>
+        public CppDocComment? Doc { get; set; }
+
+        /// <summary>Gets or sets whether an <c>OverrideAttr</c> child marks the member <c>override</c>.</summary>
+        public bool IsOverride { get; set; }
+
+        /// <summary>Gets or sets whether a <c>FinalAttr</c> child marks the member <c>final</c>.</summary>
+        public bool IsFinal { get; set; }
+    }
+
+    /// <summary>
+    ///     Processes a single child node from the <c>inner</c> array of a free function or
+    ///     method declaration, dispatching parameters, the doc comment, the deprecated attribute,
+    ///     and the <c>override</c> and <c>final</c> specifiers to the accumulator.
+    /// </summary>
+    /// <remarks>
+    ///     clang reports <c>override</c> and <c>final</c> on a member function only as <c>OverrideAttr</c> and
+    ///     <c>FinalAttr</c> children, not as properties of the declaration node.
+    /// </remarks>
     /// <param name="child">The function-body child JSON node to process.</param>
-    /// <param name="parameters">Accumulator list that receives parsed parameters.</param>
-    /// <param name="isDeprecated">Whether the function is deprecated, set in place by a <c>DeprecatedAttr</c> child.</param>
-    /// <param name="doc">The function documentation comment, set in place by a <c>FullComment</c> child.</param>
-    private static void ProcessFunctionBodyChild(
-        JsonElement child,
-        List<CppParameter> parameters,
-        ref bool isDeprecated,
-        ref CppDocComment? doc)
+    /// <param name="state">The accumulator for the declaration being parsed.</param>
+    private void ProcessFunctionBodyChild(JsonElement child, FunctionBodyState state)
     {
         var childKind = GetKind(child);
         switch (childKind)
         {
             case "ParmVarDecl":
-                parameters.Add(ParseParameter(child));
+                state.Parameters.Add(ParseParameter(child));
                 break;
             case FullCommentKind:
-                doc = ParseFullComment(child);
+                state.Doc = ParseFullComment(child);
                 break;
             case DeprecatedAttrKind:
-                isDeprecated = true;
+                state.IsDeprecated = true;
+                break;
+            case "OverrideAttr":
+                state.IsOverride = true;
+                break;
+            case "FinalAttr":
+                state.IsFinal = true;
                 break;
         }
     }
@@ -4621,14 +4655,17 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Parses a <c>CXXMethodDecl</c>, <c>CXXConstructorDecl</c>, or
+    ///     Parses a <c>CXXMethodDecl</c>, <c>CXXConversionDecl</c>, <c>CXXConstructorDecl</c>, or
     ///     <c>CXXDestructorDecl</c> node into a <see cref="CppFunction"/>.
     /// </summary>
     /// <remarks>
     ///     Returns <see langword="null"/> for destructors (not documented), for
     ///     compiler-synthesized implicit members, for members whose names are reserved for the
     ///     implementation, and for special members a macro generates (see
-    ///     <see cref="IsMacroGeneratedSpecialMember"/>).
+    ///     <see cref="IsMacroGeneratedSpecialMember"/>). The return type, the qualifiers after the parameter
+    ///     list, and a trailing return come from <see cref="SplitFunctionType"/>; <c>virtual</c> and <c>= 0</c>
+    ///     from the node's <c>virtual</c> and <c>pure</c> properties (as written, in clang 18 and 22 alike), and
+    ///     <c>override</c> and <c>final</c> from attribute children.
     /// </remarks>
     /// <param name="node">The method JSON node.</param>
     /// <param name="accessibility">The current access level at the point of declaration.</param>
@@ -4660,55 +4697,59 @@ internal sealed partial class ClangAstParser
         }
 
         var isConstructor = kind == "CXXConstructorDecl";
+        var isConversion = kind == "CXXConversionDecl";
 
-        // Constructors have no meaningful return type — represent as void
-        string returnTypeName;
-        if (isConstructor)
-        {
-            returnTypeName = "void";
-        }
-        else
-        {
-            // Method type.qualType is "ReturnType (ArgType1, ArgType2)"
-            var qualType = GetQualType(node);
-            returnTypeName = ExtractReturnType(qualType);
-        }
+        // The method type.qualType is "ReturnType (ArgType1, ArgType2) qualifiers", possibly with the name
+        // position inside a declarator group; a constructor has no meaningful return type, so it is "void"
+        var functionType = SplitFunctionType(GetQualType(node));
+        var returnTypeName = isConstructor ? "void" : functionType.ReturnType;
 
+        // "virtual" is true only where the keyword is written; "pure" marks "= 0"
         var isStatic = node.TryGetProperty("storageClass", out var sc) && sc.GetString() == "static";
-        var isVirtual = node.TryGetProperty("isVirtual", out var iv) && iv.GetBoolean();
+        var isVirtual = GetBoolProperty(node, "virtual");
+        var isPure = GetBoolProperty(node, "pure");
         var isVariadic = node.TryGetProperty("variadic", out var varNode) && varNode.GetBoolean();
-        var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
         var isDeleted = node.TryGetProperty("explicitlyDeleted", out var del) && del.GetBoolean();
 
         // Source location: where the member is written, or where the macro producing it is used
         var location = GetCurrentSourceLocation();
-        var parameters = new List<CppParameter>();
-        CppDocComment? doc = null;
+        var body = new FunctionBodyState
+        {
+            IsDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean(),
+        };
 
         if (node.TryGetProperty(InnerProperty, out var inner))
         {
             foreach (var child in inner.EnumerateArray())
             {
-                ProcessFunctionBodyChild(child, parameters, ref isDeprecated, ref doc);
+                ProcessFunctionBodyChild(child, body);
             }
         }
 
         // A member a macro produces takes the comment above the macro use when clang attaches none
-        doc ??= GetUseSiteDoc();
+        var doc = body.Doc ?? GetUseSiteDoc();
 
         return new CppFunction(
             name,
             returnTypeName,
-            parameters,
+            body.Parameters,
             accessibility,
             isStatic,
             isVirtual,
             isConstructor,
             isVariadic,
-            isDeprecated,
+            body.IsDeprecated,
             isDeleted,
             location,
-            doc);
+            doc)
+        {
+            Qualifiers = functionType.Qualifiers,
+            HasTrailingReturn = !isConstructor && functionType.HasTrailingReturn,
+            IsOverride = body.IsOverride,
+            IsFinal = body.IsFinal,
+            IsPure = isPure,
+            IsConversion = isConversion,
+        };
     }
 
     /// <summary>
@@ -5051,27 +5092,234 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
+    ///     The longest default argument, in characters, shown as written in a signature. It mirrors
+    ///     <see cref="MaxVariableLiteralLength"/>, and a longer default is never cut, because a cut expression
+    ///     is not valid C++; but unlike a variable's value it is replaced by <see cref="ElidedDefaultArgument"/>
+    ///     rather than omitted, because omitting it would make the parameter look required.
+    /// </summary>
+    private const int MaxDefaultArgumentLength = 64;
+
+    /// <summary>
+    ///     The text shown for a default argument that is too long or cannot be represented. A comment is used
+    ///     rather than <c>...</c>, which in a parameter list already means a C-style variadic or a pack expansion.
+    /// </summary>
+    private const string ElidedDefaultArgument = "/* ... */";
+
+    /// <summary>
     ///     Parses a <c>ParmVarDecl</c> node into a <see cref="CppParameter"/>.
     /// </summary>
+    /// <remarks>
+    ///     A default argument is shown as written in the header (see <see cref="ReadDefaultArgumentText"/>), so
+    ///     <c>std::map&lt;int, int&gt;{}</c>, <c>sizeof(int) * 4</c>, a lambda, or a macro such as
+    ///     <c>FIXTURE_SCALE(2)</c> reads the same as in the source. When the text cannot be read, the literal
+    ///     value clang reports is used (see <see cref="ExtractDefaultValue"/>); when that is unavailable too, or the
+    ///     default is longer than <see cref="MaxDefaultArgumentLength"/> characters, <see cref="ElidedDefaultArgument"/>.
+    /// </remarks>
     /// <param name="node">The <c>ParmVarDecl</c> JSON node.</param>
     /// <returns>A <see cref="CppParameter"/> with the parameter name, type, and optional default value.</returns>
-    private static CppParameter ParseParameter(JsonElement node)
+    private CppParameter ParseParameter(JsonElement node)
     {
         var name = GetName(node) ?? string.Empty;
         var typeName = GetQualType(node);
 
-        // When "init" is present the parameter has a default argument; extract a display string
-        // from the first child expression node
+        // When "init" is present the parameter has a default argument: its expression is the first child
         string? defaultValue = null;
         if (node.TryGetProperty("init", out _) &&
             node.TryGetProperty(InnerProperty, out var innerEl) &&
             innerEl.GetArrayLength() > 0)
         {
-            defaultValue = ExtractDefaultValue(innerEl[0]);
+            var expression = innerEl[0];
+            defaultValue = ReadDefaultArgumentText(expression) ?? ExtractDefaultValue(expression) ?? ElidedDefaultArgument;
+            if (defaultValue.Length > MaxDefaultArgumentLength)
+            {
+                defaultValue = ElidedDefaultArgument;
+            }
         }
 
         return new CppParameter(name, typeName, defaultValue);
     }
+
+    /// <summary>
+    ///     Reads a default-argument expression as written in the header, on one line.
+    /// </summary>
+    /// <remarks>
+    ///     The text is sliced from the header between the endpoints of the expression's <c>range</c> (see
+    ///     <see cref="TryGetEndpoint"/>), which covers commas, parentheses, braces, and string literals exactly,
+    ///     in clang 18 and 22 alike. An endpoint inside a macro expansion is the macro name where it is used, so
+    ///     an object-like macro (<c>FIXTURE_DEFAULT_LEVEL</c>) is kept as written, and a function-like macro at the
+    ///     end is extended through its arguments (<c>FIXTURE_SCALE(2)</c>; see <see cref="ExtendThroughMacroArguments"/>).
+    ///     The slice is accepted only when the last character before it, ignoring whitespace, is a lone <c>=</c>:
+    ///     that rejects a default whose <c>=</c> itself comes from a macro (<c>int v FIXTURE_DEFAULT_ARG(5)</c>), a
+    ///     declaration a macro produces, a comment between <c>=</c> and the expression, and any other location
+    ///     that does not point at the default in this header. Line breaks and the indentation around them become one
+    ///     space; other spacing, including inside string literals, stays as written. A multi-line default is rejected
+    ///     when joining its lines would change its meaning: when it keeps a line comment, a preprocessor directive
+    ///     line, a literal that spans lines, or a line continuation (see <see cref="CanJoinDefaultArgumentLines"/>);
+    ///     a <c>//</c> inside a string literal or a block comment is not a line comment. Never throws.
+    /// </remarks>
+    /// <param name="expression">The default-argument expression node (the first child of the <c>ParmVarDecl</c>).</param>
+    /// <returns>The default as written, or <see langword="null"/> when it cannot be read this way.</returns>
+    private string? ReadDefaultArgumentText(JsonElement expression)
+    {
+        // Both endpoints must be in the current header, which must be readable
+        if (!expression.TryGetProperty("range", out var range) ||
+            !range.TryGetProperty("begin", out var begin) ||
+            !range.TryGetProperty("end", out var end) ||
+            !TryGetEndpoint(begin, out var beginOffset, out _, out _) ||
+            !TryGetEndpoint(end, out var endOffset, out var endLength, out var endFromMacro) ||
+            ReadSourceBytes(_currentFile) is not { } source ||
+            beginOffset > source.Length)
+        {
+            return null;
+        }
+
+        // A function-like macro at the end is reported by its name only: take in its argument list
+        var endExclusive = endOffset + endLength;
+        if (endFromMacro)
+        {
+            endExclusive = ExtendThroughMacroArguments(source, endExclusive);
+        }
+
+        // The default must directly follow a lone "=" written in this header
+        if (!IsPrecededByAssignment(source, beginOffset))
+        {
+            return null;
+        }
+
+        var text = SliceSource(source, beginOffset, endExclusive)?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return null;
+        }
+
+        // Put a multi-line default on one line, unless joining its lines would change its meaning
+        if (text.Contains('\n', StringComparison.Ordinal))
+        {
+            if (!CanJoinDefaultArgumentLines(source, beginOffset, endExclusive))
+            {
+                return null;
+            }
+
+            text = LineBreakRunRegex().Replace(text, " ");
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    ///     Returns whether a default argument written over several lines keeps its meaning when its lines are joined
+    ///     with one space, so <see cref="ReadDefaultArgumentText"/> may show it as written on one line.
+    /// </summary>
+    /// <remarks>
+    ///     Joining is unsafe when the text holds a line comment (it would comment out the rest), a preprocessor
+    ///     directive line such as <c>#ifdef</c> (the slice would mix the branches and lose <c>#endif</c>), a string,
+    ///     character, or raw string literal that spans lines (its contents would change), or a backslash that
+    ///     continues a line. The text is scanned token-aware: a <c>//</c>, <c>#</c>, or quote inside a string or
+    ///     character literal or a block comment does not count, so <c>"http://x"</c> and <c>/* see http://x */</c> are
+    ///     kept; a block comment is valid C++ on one line, so it is kept too. A <c>'</c> inside a number is a digit
+    ///     separator, not a character literal. Pure and never throws.
+    /// </remarks>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="start">The offset of the first byte of the default.</param>
+    /// <param name="endExclusive">The offset just after the last byte of the default.</param>
+    /// <returns><see langword="true"/> when the lines can be joined.</returns>
+    private static bool CanJoinDefaultArgumentLines(byte[] source, int start, int endExclusive)
+    {
+        var atLineStart = false;
+        var index = start;
+        while (index < endExclusive)
+        {
+            var current = source[index];
+            var next = index + 1 < endExclusive ? source[index + 1] : (byte)0;
+
+            // Track line starts across whitespace: a "#" first on a line opens a preprocessor directive
+            if (current == (byte)'\n')
+            {
+                atLineStart = true;
+                index++;
+                continue;
+            }
+
+            if (current is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\f' or (byte)'\v')
+            {
+                index++;
+                continue;
+            }
+
+            if (atLineStart && current == (byte)'#')
+            {
+                return false;
+            }
+
+            atLineStart = false;
+
+            // A line comment or a line continuation cannot be put on one line
+            if ((current == (byte)'/' && next == (byte)'/') ||
+                (current == (byte)'\\' && next is (byte)'\n' or (byte)'\r'))
+            {
+                return false;
+            }
+
+            // A block comment is valid C++ on one line: step over it whole, so nothing inside it counts
+            if (current == (byte)'/' && next == (byte)'*')
+            {
+                index = SkipPast(source, index + 2, "*/"u8);
+                continue;
+            }
+
+            // A literal is stepped over whole, so nothing inside it counts, but it must not span lines
+            var literalEnd = -1;
+            if (current == (byte)'"' && index > 0 && source[index - 1] == (byte)'R')
+            {
+                literalEnd = SkipRawStringLiteral(source, index);
+            }
+            else if (current == (byte)'"' || (current == (byte)'\'' && !IsDigitSeparator(source, index)))
+            {
+                literalEnd = SkipQuotedLiteral(source, index);
+            }
+
+            if (literalEnd < 0)
+            {
+                index++;
+            }
+            else if (source.AsSpan(index, Math.Min(literalEnd, endExclusive) - index).Contains((byte)'\n'))
+            {
+                return false;
+            }
+            else
+            {
+                index = literalEnd;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Returns whether the last non-whitespace byte before an offset of a header is a lone <c>=</c> (not part of
+    ///     <c>==</c>, <c>&lt;=</c>, <c>+=</c>, or another operator), the token that introduces a default argument.
+    /// </summary>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="offset">The offset of the first byte of the default-argument expression.</param>
+    /// <returns><see langword="true"/> when a lone <c>=</c> precedes the offset.</returns>
+    private static bool IsPrecededByAssignment(byte[] source, int offset)
+    {
+        var index = offset - 1;
+        while (index >= 0 && source[index] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            index--;
+        }
+
+        return index >= 0 &&
+            source[index] == (byte)'=' &&
+            (index == 0 || source[index - 1] is not ((byte)'=' or (byte)'!' or (byte)'<' or (byte)'>' or
+                (byte)'+' or (byte)'-' or (byte)'*' or (byte)'/' or (byte)'%' or (byte)'&' or (byte)'|' or (byte)'^'));
+    }
+
+    /// <summary>Matches a whitespace run that holds a line break, which a one-line default argument replaces with one space.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"[ \t]*\r?\n\s*")]
+    private static partial Regex LineBreakRunRegex();
 
     /// <summary>
     ///     Recursively extracts a display string for a default-argument expression node.
@@ -5867,50 +6115,352 @@ internal sealed partial class ClangAstParser
     // =========================================================================
 
     /// <summary>
-    ///     Extracts the return type from a clang function <c>type.qualType</c> string of the
-    ///     form <c>"ReturnType (ArgType1, ArgType2)"</c>.
+    ///     The parts of a function type spelling that a signature writes separately: the return type, the
+    ///     qualifiers after the parameter list, and whether the return type was declared trailing.
+    /// </summary>
+    /// <param name="ReturnType">
+    ///     The return type as an abstract declarator, such as <c>int</c>, <c>void (*)(int)</c>, or <c>int (&amp;)[3]</c>;
+    ///     for a trailing-return declaration the trailing type.
+    /// </param>
+    /// <param name="Qualifiers">
+    ///     The cv-qualifiers, ref-qualifier, and exception specification after the parameter list, such as
+    ///     <c>const noexcept</c>; empty when there are none.
+    /// </param>
+    /// <param name="HasTrailingReturn">Whether the spelling has the trailing-return form <c>auto (...) -&gt; R</c>.</param>
+    private sealed record FunctionTypeParts(string ReturnType, string Qualifiers, bool HasTrailingReturn);
+
+    /// <summary>
+    ///     Splits a clang function <c>type.qualType</c> into the return type, the qualifiers written after the
+    ///     parameter list, and whether the declaration used a trailing return type.
     /// </summary>
     /// <remarks>
-    ///     Scans the string from the right to find the outermost opening parenthesis that
-    ///     matches the trailing closing parenthesis. Everything to the left of that
-    ///     parenthesis (trimmed) is the return type. This correctly handles templates in the
-    ///     return type such as <c>"std::pair&lt;int,int&gt; (int)"</c>. The spelling must not end
-    ///     in a calling-convention attribute (<c>int () __attribute__((cdecl))</c>), whose last
-    ///     parenthesis is not the parameter list; <see cref="GetQualType"/> removes those attributes.
+    ///     clang spells a function type as an abstract declarator with the parameter list and its qualifiers at the
+    ///     position of the name: <c>int (int) const</c>, <c>void (*(int))(int)</c> for a function returning a
+    ///     function pointer, <c>int (&amp;() &amp;&amp;)[3]</c> for one returning an array reference,
+    ///     <c>void (*(*(int))(double))(char)</c> for nested declarators, and <c>auto (int) const -&gt; void (*)(int)</c>
+    ///     exactly when the declaration used a trailing return type (the JSON AST has no other flag for it, in clang
+    ///     18 and 22 alike). The spelling is scanned left to right outside template arguments:
+    ///     <list type="number">
+    ///       <item>
+    ///         A <c>(</c> directly after an identifier character belongs to a type specifier (<c>decltype(</c>,
+    ///         <c>typeof(</c>, <c>_Atomic(</c>, <c>__attribute__((</c>) and is skipped whole.
+    ///       </item>
+    ///       <item>
+    ///         A <c>(</c> followed by pointer, reference, or member-pointer operators and another <c>(</c> opens a
+    ///         declarator group; the scan descends into it.
+    ///       </item>
+    ///       <item>Any other <c>(</c> opens the function's own parameter list.</item>
+    ///     </list>
+    ///     The qualifiers run from the end of the parameter list to the end of the enclosing group, to a
+    ///     top-level <c>-&gt;</c>, or to the end of the spelling, without <c>__attribute__((...))</c> spellings.
+    ///     The return type is the text before the parameter list joined with the text after the qualifiers
+    ///     (<c>void (*</c> and <c>)(int)</c> give <c>void (*)(int)</c>), or the text after <c>-&gt;</c>.
+    ///     Pure and thread-safe; never throws.
     /// </remarks>
-    /// <param name="qualType">The <c>type.qualType</c> value from a function AST node.</param>
+    /// <param name="qualType">The <c>type.qualType</c> of a function node, without calling conventions (see <see cref="GetQualType"/>).</param>
     /// <returns>
-    ///     The extracted return type string, or the full <paramref name="qualType"/> as a
-    ///     fallback when the expected format is not found.
+    ///     The parts; when no parameter list is found, the whole spelling as the return type with no qualifiers,
+    ///     so an unexpected spelling is shown rather than lost.
     /// </returns>
-    private static string ExtractReturnType(string qualType)
+    private static FunctionTypeParts SplitFunctionType(string qualType)
     {
-        if (string.IsNullOrEmpty(qualType))
+        var parametersOpen = FindParameterListOpen(qualType);
+        var parametersClose = parametersOpen >= 0 ? FindMatchingParenthesis(qualType, parametersOpen) : -1;
+        if (parametersClose < 0)
         {
-            return qualType;
+            return new FunctionTypeParts(qualType, string.Empty, false);
         }
 
-        // Scan from the right, tracking parenthesis depth to find the outermost '('
+        // The qualifiers end at the close of the enclosing declarator group, at "->", or at the end
         var depth = 0;
-        for (var i = qualType.Length - 1; i >= 0; i--)
+        var qualifiersEnd = qualType.Length;
+        var isTrailing = false;
+        for (var i = parametersClose + 1; i < qualType.Length; i++)
         {
-            if (qualType[i] == ')')
+            var c = qualType[i];
+            if (c == '(')
             {
                 depth++;
             }
-            else if (qualType[i] == '(')
+            else if (c == ')')
+            {
+                if (depth == 0)
+                {
+                    qualifiersEnd = i;
+                    break;
+                }
+
+                depth--;
+            }
+            else if (depth == 0 && c == '-' && i + 1 < qualType.Length && qualType[i + 1] == '>')
+            {
+                qualifiersEnd = i;
+                isTrailing = true;
+                break;
+            }
+        }
+
+        var qualifiers = WhitespaceRunRegex()
+            .Replace(RemoveAttributeSpellings(qualType[(parametersClose + 1)..qualifiersEnd]), " ")
+            .Trim();
+
+        // A trailing return type is the declared type after "->"; otherwise the return type is the
+        // abstract declarator left when the parameter list and qualifiers are cut out
+        var returnType = isTrailing
+            ? qualType[(qualifiersEnd + 2)..].Trim()
+            : (qualType[..parametersOpen].TrimEnd() + qualType[qualifiersEnd..]).Trim();
+        return new FunctionTypeParts(returnType, qualifiers, isTrailing);
+    }
+
+    /// <summary>
+    ///     Returns the offset of the <c>(</c> that opens the parameter list of a function type spelling: the first
+    ///     parenthesis outside template arguments that neither belongs to a type specifier nor opens a declarator group.
+    /// </summary>
+    /// <param name="qualType">The function type spelling.</param>
+    /// <returns>The offset, or -1 when the spelling has no parameter list.</returns>
+    private static int FindParameterListOpen(string qualType)
+    {
+        var i = 0;
+        while (i < qualType.Length)
+        {
+            switch (qualType[i])
+            {
+                case '<':
+                    // Template arguments are part of a type: skip them whole
+                    i = SkipTemplateArguments(qualType, i);
+                    break;
+
+                case '(' when i > 0 && (char.IsAsciiLetterOrDigit(qualType[i - 1]) || qualType[i - 1] == '_'):
+                    {
+                        // decltype(...), typeof(...), _Atomic(...), or __attribute__((...)) is a type specifier
+                        var close = FindMatchingParenthesis(qualType, i);
+                        if (close < 0)
+                        {
+                            return -1;
+                        }
+
+                        i = close + 1;
+                        break;
+                    }
+
+                case '(':
+                    {
+                        // A declarator group holds pointer operators and then the next nested "(": descend
+                        var nestedOpen = FindDeclaratorGroupNestedOpen(qualType, i + 1);
+                        if (nestedOpen < 0)
+                        {
+                            return i;
+                        }
+
+                        i = nestedOpen;
+                        break;
+                    }
+
+                default:
+                    i++;
+                    break;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    ///     Returns the offset just after the <c>&gt;</c> that closes the template-argument list opened at an offset,
+    ///     stepping over parenthesized expressions whole so a <c>&gt;</c> inside <c>(N &gt; 2)</c> does not count.
+    /// </summary>
+    /// <param name="text">The type spelling.</param>
+    /// <param name="open">The offset of the opening <c>&lt;</c>.</param>
+    /// <returns>The offset after the closing <c>&gt;</c>, or the length of the text when it is not closed.</returns>
+    private static int SkipTemplateArguments(string text, int open)
+    {
+        var depth = 0;
+        var i = open;
+        while (i < text.Length)
+        {
+            var c = text[i];
+            if (c == '(')
+            {
+                // A parenthesized expression may hold a comparison: step over it whole
+                var close = FindMatchingParenthesis(text, i);
+                if (close < 0)
+                {
+                    return text.Length;
+                }
+
+                i = close + 1;
+                continue;
+            }
+
+            if (c == '<')
+            {
+                depth++;
+            }
+            else if (c == '>')
             {
                 depth--;
                 if (depth == 0)
                 {
-                    // Everything before the opening parenthesis (with trailing space trimmed)
-                    return qualType[..i].TrimEnd();
+                    return i + 1;
                 }
+            }
+
+            i++;
+        }
+
+        return text.Length;
+    }
+
+    /// <summary>Returns the offset of the <c>)</c> that matches the <c>(</c> at an offset, counting nested parentheses.</summary>
+    /// <param name="text">The type spelling.</param>
+    /// <param name="open">The offset of the opening <c>(</c>.</param>
+    /// <returns>The offset of the matching <c>)</c>, or -1 when it is not closed.</returns>
+    private static int FindMatchingParenthesis(string text, int open)
+    {
+        var depth = 0;
+        for (var i = open; i < text.Length; i++)
+        {
+            if (text[i] == '(')
+            {
+                depth++;
+            }
+            else if (text[i] == ')' && --depth == 0)
+            {
+                return i;
             }
         }
 
-        // Fallback: return the whole string if the expected format was not found
-        return qualType;
+        return -1;
+    }
+
+    /// <summary>
+    ///     Removes every <c>__attribute__((...))</c> spelling from the qualifier text of a function type, such as an
+    ///     attribute clang prints after the exception specification, because a caller never writes it.
+    /// </summary>
+    /// <param name="text">The qualifier text.</param>
+    /// <returns>The text without attribute spellings.</returns>
+    private static string RemoveAttributeSpellings(string text)
+    {
+        const string attribute = "__attribute__";
+        var start = text.IndexOf(attribute, StringComparison.Ordinal);
+        while (start >= 0)
+        {
+            var open = text.IndexOf('(', start + attribute.Length);
+            var close = open >= 0 ? FindMatchingParenthesis(text, open) : -1;
+            if (close < 0)
+            {
+                break;
+            }
+
+            text = text[..start] + text[(close + 1)..];
+            start = text.IndexOf(attribute, StringComparison.Ordinal);
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    ///     The cv-qualifiers that may follow a pointer or reference operator inside a declarator group of a function
+    ///     type, as in <c>void (*const f())(int)</c>.
+    /// </summary>
+    private static readonly string[] DeclaratorGroupQualifiers = ["const", "volatile", "restrict", "__restrict"];
+
+    /// <summary>
+    ///     Returns the offset of the nested <c>(</c> when the text just after a <c>(</c> of a function type spelling
+    ///     is the content of a declarator group that wraps a nested declarator: an optional class qualifier for a
+    ///     member pointer, then one or more pointer or reference operators each with optional cv-qualifiers, then the
+    ///     nested <c>(</c>.
+    /// </summary>
+    /// <remarks>
+    ///     <see cref="FindParameterListOpen"/> uses it to tell a declarator group, which it descends into, from the
+    ///     parameter list it looks for. The class qualifier is scanned with its template arguments stepped over whole
+    ///     (see <see cref="SkipTemplateArguments"/>), so a member pointer into <c>Box&lt;(1 &gt; 2)&gt;</c>, whose
+    ///     argument holds parentheses and a <c>&gt;</c>, is still recognized. Pure and never throws.
+    /// </remarks>
+    /// <param name="qualType">The function type spelling.</param>
+    /// <param name="start">The offset just after the <c>(</c> that may open a declarator group.</param>
+    /// <returns>The offset of the nested <c>(</c>, or -1 when the text is not a declarator group.</returns>
+    private static int FindDeclaratorGroupNestedOpen(string qualType, int start)
+    {
+        var i = SkipSpaces(qualType, start);
+
+        // An optional member-pointer class qualifier: names, template arguments, and "::", ending in "::"
+        var qualifierEnd = i;
+        while (qualifierEnd < qualType.Length)
+        {
+            var c = qualType[qualifierEnd];
+            if (c == '<')
+            {
+                qualifierEnd = SkipTemplateArguments(qualType, qualifierEnd);
+            }
+            else if (char.IsLetterOrDigit(c) || c is '_' or ':' or ' ')
+            {
+                qualifierEnd++;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (qualifierEnd - i >= 2 && qualType[qualifierEnd - 2] == ':' && qualType[qualifierEnd - 1] == ':')
+        {
+            i = qualifierEnd;
+        }
+
+        // One or more pointer or reference operators, each with optional cv-qualifiers
+        var operatorCount = 0;
+        while (i < qualType.Length && qualType[i] is '*' or '&' or '^')
+        {
+            i += qualType[i] == '&' && i + 1 < qualType.Length && qualType[i + 1] == '&' ? 2 : 1;
+            operatorCount++;
+            i = SkipSpaces(qualType, i);
+
+            for (var qualifier = MatchDeclaratorGroupQualifier(qualType, i);
+                 qualifier != null;
+                 qualifier = MatchDeclaratorGroupQualifier(qualType, i))
+            {
+                i = SkipSpaces(qualType, i + qualifier.Length);
+            }
+        }
+
+        // The group wraps a nested declarator only when the operators lead straight to the next "("
+        return operatorCount > 0 && i < qualType.Length && qualType[i] == '(' ? i : -1;
+    }
+
+    /// <summary>Returns the cv-qualifier of <see cref="DeclaratorGroupQualifiers"/> written as a whole word at an offset.</summary>
+    /// <param name="text">The function type spelling.</param>
+    /// <param name="offset">The offset the qualifier must start at.</param>
+    /// <returns>The qualifier, or <see langword="null"/> when none is written there.</returns>
+    private static string? MatchDeclaratorGroupQualifier(string text, int offset) =>
+        Array.Find(DeclaratorGroupQualifiers, word => IsWordAt(text, offset, word));
+
+    /// <summary>Returns the offset of the first non-whitespace character at or after an offset.</summary>
+    /// <param name="text">The text to scan.</param>
+    /// <param name="start">The offset to start at.</param>
+    /// <returns>The offset of the first non-whitespace character, or the length of the text when there is none.</returns>
+    private static int SkipSpaces(string text, int start)
+    {
+        var i = start;
+        while (i < text.Length && char.IsWhiteSpace(text[i]))
+        {
+            i++;
+        }
+
+        return i;
+    }
+
+    /// <summary>Returns whether a whole word (not a prefix of a longer identifier) appears at an offset.</summary>
+    /// <param name="text">The text to scan.</param>
+    /// <param name="offset">The offset the word must start at.</param>
+    /// <param name="word">The word to look for.</param>
+    /// <returns><see langword="true"/> when the word appears at the offset and is not followed by an identifier character.</returns>
+    private static bool IsWordAt(string text, int offset, string word)
+    {
+        var end = offset + word.Length;
+        return end <= text.Length &&
+            text.AsSpan(offset, word.Length).SequenceEqual(word) &&
+            (end == text.Length || !(char.IsLetterOrDigit(text[end]) || text[end] == '_'));
     }
 
     // =========================================================================
@@ -6027,8 +6577,8 @@ internal sealed partial class ClangAstParser
     ///     <c>int () __attribute__((cdecl))</c> or <c>void (*)(int) __attribute__((stdcall))</c>, whatever
     ///     the header wrote (<c>__cdecl</c>, <c>__stdcall</c>, a macro such as <c>WINAPI</c>, or the
     ///     attribute). The convention is an ABI detail the compiler takes from the header; a caller never
-    ///     writes it, and the attribute would break the return type that <see cref="ExtractReturnType"/>
-    ///     reads from the end of the spelling. So every type the parser records (return, parameter,
+    ///     writes it, and the attribute would otherwise be mistaken for part of the return type or the
+    ///     qualifiers that <see cref="SplitFunctionType"/> reads. So every type the parser records (return, parameter,
     ///     field, variable, alias, and base types) is convention-free (see <see cref="RemoveCallingConventions"/>).
     /// </remarks>
     /// <param name="node">The JSON element to inspect.</param>

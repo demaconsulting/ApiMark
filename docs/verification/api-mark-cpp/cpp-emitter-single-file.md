@@ -26,8 +26,30 @@ Tests run with the standard xUnit.net test runner.
 - A free function or method signature puts each parameter name inside its function-pointer, array-reference, or
   member-function-pointer declarator, also with compact members.
 - A member function template's section shows its template header before the signature and a Template Parameter table.
+- A free-function section shows its default arguments and the C-style variadic ellipsis, a function-pointer return
+  type with the qualified name and parameters inside the declarator, and a method's qualifiers inside its return
+  declarator, also with compact members; headings of variadic functions end their parameter types with `...`.
 
 ### Test Scenarios
+
+**Free-function defaults and variadic ellipsis**: Verifies that the section of a variadic free function with a
+default shows `void testlib::log(const char *fmt, int level = 0, ...)`. Regression test for single-file free functions
+without defaults or `...` (issue #139). Tested by
+`CppEmitterSingleFile_Emit_FreeFunctionDefaultsAndVariadic_ShownInSignature`.
+
+**Function-pointer return**: Verifies that the section of a free function returning `void (*)(int)` shows
+`void (*testlib::get_handler(int id))(int)`, and that a method's Returns paragraph shows `void (*)(int)`. Regression
+test for `void (*)(int) testlib::get_handler(int id)` (issue #139). Tested by
+`CppEmitterSingleFile_Emit_FunctionPointerReturn_NameInsideReturnDeclarator`.
+
+**Compact qualified methods**: Verifies that with `EmitConfig.CompactMembers` the entry of a `const noexcept` method
+returning `void (*)(int)` shows `void (*get(int id) const noexcept)(int)` and a variadic `const` method
+`void Log(const char *format, ...) const`. Tested by
+`CppEmitterSingleFile_Emit_CompactMembers_QualifiedMethod_ShowsQualifiersAndDeclaratorReturn`.
+
+**Variadic headings**: Verifies that the headings of a variadic free function and method are
+`log(const char *, int, ...)` and `Log(const char *, ...)`. Tested by
+`CppEmitterSingleFile_Emit_VariadicFunction_HeadingListsEllipsis`.
 
 **Function-pointer field declarator**: Verifies that the member section of a field typed `void (*)(int)` shows
 `void (*callback)(int);`. Regression test for fields rendered as `Type name;`. Tested by

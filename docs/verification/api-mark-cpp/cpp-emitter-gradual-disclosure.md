@@ -35,9 +35,27 @@ Tests run with the standard xUnit.net test runner.
   member-function-pointer declarator, while the Parameters table shows the type alone.
 - A member function template's page shows its template header before the signature and a Template Parameters table.
 - A type page's Nested Classes table lists each specialization of a member class template right after its primary.
+- A function returning a function pointer shows its name and parameters inside the return declarator, and its
+  Returns section and namespace Functions row show `void (*)(int)` without an External Types section; overload
+  headings and constructor and method link texts of variadic functions end their parameter types with `...`; a
+  conversion function is written on the class operators page without a return type.
 - **Test Scenarios additions (see below)**: legal-name emission is verified without clang.
 
 ### Test Scenarios
+
+**Function-pointer return**: Verifies that the page of a free function returning `void (*)(int)` shows
+`void (*get_handler(int id))(int)` and the Returns text `void (*)(int)`, and that the namespace page's Functions row
+shows `void (*)(int)` with no External Types section. Regression test for issue #139. Tested by
+`CppEmitterGradualDisclosure_Emit_FunctionPointerReturn_NameInsideReturnDeclarator`.
+
+**Variadic overload link texts**: Verifies that the overload headings of `log` are `log(const char *)` and
+`log(const char *, ...)`, the variadic signature ends with `void log(const char *fmt, ...)`, and the type page links
+read `Widget(int, ...)`, `Log(const char *, ...)`, and `Log(const char *)`. Tested by
+`CppEmitterGradualDisclosure_Emit_VariadicOverloads_LinkTextListsEllipsis`.
+
+**Conversion function on the operators page**: Verifies that a conversion function is written on the class operators
+page under the heading `operator bool()` with the signature `operator bool() const noexcept`. Tested by
+`CppEmitterGradualDisclosure_Emit_ConversionFunction_OnOperatorsPageWithoutReturnType`.
 
 **Concept page and namespace listing**: Verifies, with a synthetic model and no clang, that a
 namespace-level concept gets a page whose signature block holds the qualified name, the template

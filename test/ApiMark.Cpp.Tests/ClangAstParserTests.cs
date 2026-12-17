@@ -2470,6 +2470,369 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that default arguments holding commas, parentheses, braces, string literals with a parenthesis,
+    ///     a raw string, a lambda, <c>sizeof</c>, and a line break are returned as written, on one line, and that a
+    ///     literal keeps its suffix.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DefaultArguments_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var functions = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions;
+
+        // Assert
+        var defaults = functions.Single(f => f.Name == "defaults_as_written").Parameters.Select(p => p.DefaultValue).ToList();
+        Assert.Equal(
+            [
+                "std::map<int, int>{}",
+                "\")\"",
+                "R\"(a)b)\"",
+                "default_area(2, 3)",
+                "[](int x) { return x; }",
+                "sizeof(int) * 4",
+                "2 + 3",
+            ],
+            defaults);
+        Assert.Equal("1.5f", functions.Single(f => f.Name == "scale").Parameters[1].DefaultValue);
+        Assert.Equal("0U", functions.Single(f => f.Name == "crc32").Parameters[2].DefaultValue);
+        Assert.Equal("-1", functions.Single(f => f.Name == "count_capped").Parameters[1].DefaultValue);
+    }
+
+    /// <summary>
+    ///     Validates that default arguments written with an object-like and a function-like macro are returned as
+    ///     written, with the macro names and arguments rather than their expansions.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroDefaultArguments_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "defaults_from_macros");
+
+        // Assert
+        Assert.Equal(["FIXTURE_DEFAULT_LEVEL", "FIXTURE_SCALE(2)"], function.Parameters.Select(p => p.DefaultValue));
+    }
+
+    /// <summary>
+    ///     Validates that a default argument whose <c>=</c> comes from a macro, so it cannot be read as written, is
+    ///     returned as the literal value clang reports rather than dropped.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroSuppliedDefaultArgument_FallsBackToValue()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "default_from_macro_equals");
+
+        // Assert
+        Assert.Equal("5", Assert.Single(function.Parameters).DefaultValue);
+    }
+
+    /// <summary>
+    ///     Validates that a default argument longer than 64 characters is returned as the <c>/* ... */</c> placeholder,
+    ///     so the parameter still reads as optional without a cut expression.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_LongDefaultArgument_ReturnedAsPlaceholder()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "long_default");
+
+        // Assert
+        Assert.Equal("/* ... */", Assert.Single(function.Parameters).DefaultValue);
+    }
+
+    /// <summary>
+    ///     Validates the 64-character limit at its boundary: a default of exactly 64 characters is returned as written,
+    ///     and one of 65 characters is returned as the <c>/* ... */</c> placeholder.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_BoundaryLengthDefaultArguments_KeptUpToLimit()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string kept = "\"a default string literal that is exactly sixty-four characters\"";
+
+        // Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "boundary_defaults");
+
+        // Assert
+        Assert.Equal(64, kept.Length);
+        Assert.Equal([kept, "/* ... */"], function.Parameters.Select(p => p.DefaultValue));
+    }
+
+    /// <summary>
+    ///     Validates that a default argument whose expression spans a preprocessor conditional is not joined into one
+    ///     line that mixes the branches, but returned as the <c>/* ... */</c> placeholder, because it is not a literal.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DefaultArgumentAcrossDirective_ReturnedAsPlaceholder()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "default_across_directive");
+
+        // Assert
+        Assert.Equal("/* ... */", Assert.Single(function.Parameters).DefaultValue);
+    }
+
+    /// <summary>
+    ///     Validates that a multi-line default argument holding <c>//</c> inside a string literal or a block comment is
+    ///     returned as written on one line, and that one holding a line comment is returned as the <c>/* ... */</c>
+    ///     placeholder.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MultiLineDefaultsWithSlashes_ReturnedAsWrittenUnlessLineComment()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "defaults_with_slashes");
+
+        // Assert
+        Assert.Equal(
+            ["\"http://x\" \"y\"", "1 + /* see http://x */ 2", "/* ... */"],
+            function.Parameters.Select(p => p.DefaultValue));
+    }
+
+    /// <summary>
+    ///     Validates that C-style variadic functions and constructors are flagged variadic with their declared
+    ///     parameters and defaults, and that parameter packs keep their pack types.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_VariadicAndPackParameters_ReturnedAsDeclared()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariadicFunction.h");
+
+        // Assert: C-style variadic functions, constructor, and const method
+        var format = fixturesNs.FreeFunctions.Single(f => f.Name == "Format");
+        Assert.True(format.IsVariadic);
+        Assert.Equal("const char *", Assert.Single(format.Parameters).TypeName);
+        var logger = fixturesNs.Classes.Single(c => c.Name == "VariadicLogger");
+        var constructor = logger.Members.Single(m => m.IsConstructor);
+        Assert.True(constructor.IsVariadic);
+        Assert.Equal("0", Assert.Single(constructor.Parameters).DefaultValue);
+        var log = logger.Members.Single(m => m.Name == "Log");
+        Assert.True(log.IsVariadic);
+        Assert.Equal("const", log.Qualifiers);
+
+        // Assert: parameter packs are not C-style variadic and keep their pack types
+        var formatArgs = fixturesNs.FreeFunctions.Single(f => f.Name == "FormatArgs");
+        Assert.False(formatArgs.IsVariadic);
+        Assert.Equal("Args &&...", formatArgs.Parameters[1].TypeName);
+        Assert.Equal("Ts (*)(int)...", Assert.Single(fixturesNs.FreeFunctions.Single(f => f.Name == "ForEachCallback").Parameters).TypeName);
+    }
+
+    /// <summary>
+    ///     Validates that the return type of a function returning a function pointer, member-function pointer, array
+    ///     reference, or pointer to a function returning a function pointer is returned as an abstract declarator.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DeclaratorReturnTypes_ReturnTypeIsAbstractDeclarator()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("FunctionDeclaratorFixtures.h");
+        var functions = fixturesNs.FreeFunctions;
+        var widget = fixturesNs.Classes.Single(c => c.Name == "DeclaratorReturnWidget");
+
+        // Assert: clang 18 qualifies the member-pointer class with its namespace, so only the tail is compared
+        Assert.Equal("void (*)(int)", functions.Single(f => f.Name == "declarator_handler").ReturnTypeName);
+        Assert.EndsWith("DeclaratorReturnTarget::*)(int)", functions.Single(f => f.Name == "declarator_method").ReturnTypeName, StringComparison.Ordinal);
+        Assert.Equal("int (&)[3]", functions.Single(f => f.Name == "declarator_row").ReturnTypeName);
+        Assert.Equal("void (*(*)(double))(char)", functions.Single(f => f.Name == "declarator_factory").ReturnTypeName);
+        Assert.Equal("void (*)(int)", widget.Members.Single(m => m.Name == "handler").ReturnTypeName);
+        Assert.Equal("int (&)[3]", widget.Members.Single(m => m.Name == "row").ReturnTypeName);
+        Assert.Equal("void (*)(int)", widget.Members.Single(m => m.Name == "operator()").ReturnTypeName);
+        Assert.Equal("void", widget.Members.Single(m => m.Name == "flush").ReturnTypeName);
+    }
+
+    /// <summary>
+    ///     Validates that the return type of a function returning a member-function pointer into a class template
+    ///     specialization whose argument is a parenthesized comparison is returned as an abstract declarator, with no
+    ///     qualifiers, rather than split at the parenthesis inside the template argument.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MemberPointerIntoParenthesizedTemplate_ReturnTypeIsAbstractDeclarator()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("FunctionDeclaratorFixtures.h").FreeFunctions.Single(f => f.Name == "declarator_box_method");
+
+        // Assert: only the tail is compared, in case a clang version qualifies the class with its namespace
+        Assert.StartsWith("void (", function.ReturnTypeName, StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorReturnBox<(1 > 2)>::*)(int)", function.ReturnTypeName, StringComparison.Ordinal);
+        Assert.Empty(function.Parameters);
+        Assert.Equal(string.Empty, function.Qualifiers);
+    }
+
+    /// <summary>
+    ///     Validates that a free function and a method declared with a trailing return type are flagged so, with the
+    ///     trailing type as the return type, and that other functions are not.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TrailingReturnTypes_FlaggedWithDeclaredReturnType()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("FunctionDeclaratorFixtures.h");
+        var trailing = fixturesNs.FreeFunctions.Single(f => f.Name == "declarator_trailing");
+        var widget = fixturesNs.Classes.Single(c => c.Name == "DeclaratorReturnWidget");
+        var trailingMethod = widget.Members.Single(m => m.Name == "trailing_handler");
+
+        // Assert
+        Assert.True(trailing.HasTrailingReturn);
+        Assert.Equal("void (*)(int)", trailing.ReturnTypeName);
+        Assert.True(trailingMethod.HasTrailingReturn);
+        Assert.Equal("void (*)(int)", trailingMethod.ReturnTypeName);
+        Assert.Equal("const", trailingMethod.Qualifiers);
+        Assert.False(fixturesNs.FreeFunctions.Single(f => f.Name == "declarator_handler").HasTrailingReturn);
+    }
+
+    /// <summary>
+    ///     Validates that the cv-qualifiers, ref-qualifier, and exception specification written after a parameter list
+    ///     are returned as the function's qualifiers, including inside a return declarator.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_FunctionQualifiers_ReturnedAfterParameterList()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var widget = ParseFixtureHeader("FunctionDeclaratorFixtures.h").Classes.Single(c => c.Name == "DeclaratorReturnWidget");
+
+        // Assert
+        Assert.Equal("const noexcept", widget.Members.Single(m => m.Name == "handler").Qualifiers);
+        Assert.Equal("&&", widget.Members.Single(m => m.Name == "row").Qualifiers);
+        Assert.Equal("noexcept(sizeof(int) == 4)", widget.Members.Single(m => m.Name == "flush").Qualifiers);
+        Assert.Equal("const", widget.Members.Single(m => m.Name == "value").Qualifiers);
+        Assert.Equal(string.Empty, widget.Members.Single(m => m.Name == "deleted_handler").Qualifiers);
+    }
+
+    /// <summary>
+    ///     Validates that <c>virtual</c>, pure (<c>= 0</c>), <c>override</c>, <c>final</c>, <c>static</c>, and
+    ///     <c>= delete</c> are returned as declared.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_VirtualSpecifiers_Returned()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("FunctionDeclaratorFixtures.h").Classes;
+        var widget = classes.Single(c => c.Name == "DeclaratorReturnWidget");
+        var derived = classes.Single(c => c.Name == "DeclaratorReturnDerived");
+
+        // Assert: the base declares virtual and pure virtual members
+        var pure = widget.Members.Single(m => m.Name == "virtual_handler");
+        Assert.True(pure.IsVirtual);
+        Assert.True(pure.IsPure);
+        Assert.True(widget.Members.Single(m => m.Name == "value").IsVirtual);
+        Assert.False(widget.Members.Single(m => m.Name == "value").IsPure);
+        Assert.True(widget.Members.Single(m => m.Name == "static_handler").IsStatic);
+        Assert.True(widget.Members.Single(m => m.Name == "deleted_handler").IsDeleted);
+
+        // Assert: the derived class overrides without repeating virtual
+        var overrides = derived.Members.Single(m => m.Name == "virtual_handler");
+        Assert.True(overrides.IsOverride);
+        Assert.False(overrides.IsVirtual);
+        Assert.False(overrides.IsFinal);
+        var final = derived.Members.Single(m => m.Name == "value");
+        Assert.True(final.IsFinal);
+        Assert.False(final.IsOverride);
+    }
+
+    /// <summary>
+    ///     Validates that a conversion function declared in a class is returned as a member flagged as a conversion,
+    ///     with its conversion type as the return type and its qualifiers.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConversionFunction_ReturnedAsConversionMember()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var widget = ParseFixtureHeader("FunctionDeclaratorFixtures.h").Classes.Single(c => c.Name == "DeclaratorReturnWidget");
+
+        // Assert
+        var conversion = Assert.Single(widget.Members, m => m.Name == "operator bool");
+        Assert.True(conversion.IsConversion);
+        Assert.Equal("bool", conversion.ReturnTypeName);
+        Assert.Equal("const noexcept", conversion.Qualifiers);
+        Assert.False(widget.Members.Single(m => m.Name == "operator()").IsConversion);
+    }
+
+    /// <summary>
     ///     Validates that a function declared without parameter names or a comment and then defined with
     ///     them is returned once, with the definition's parameter names and doc comment and the
     ///     declaration's default argument.
