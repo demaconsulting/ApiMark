@@ -107,7 +107,7 @@ which print the same type spellings for them; on targets that do not support a c
 - A namespace-scope function, function template, variable, enum, or typedef declared more than once (declaration then
   definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace, or a module-cleanup macro
   that declares a prototype and a definition) is returned once, with the definition's parameter names and doc comment,
-  the declaration's default argument, and the enum's values.
+  the declaration's default argument, the enum's values, and an `extern` variable's definition qualifiers.
 - A member function template, a static member template, a constructor template, and a protected member template are
   returned once each with their template parameters as written, their access, the templated signature, and their
   `@tparam` docs, and the instantiations clang adds after them are not returned; a using-declaration naming a base
@@ -484,7 +484,8 @@ without a comment and then defined with documented parameters `a` and `b`, is re
 
 **Redeclared variable, enum, and typedef returned once**: Verifies that the `extern` variable `redeclared_counter` and
 its definition, the opaque enum `RedeclaredMode` and its definition (with the values `First` and `Second`), and the
-repeated `typedef` `redeclared_handle_t` are each returned once with their summaries. Tested by
+repeated `typedef` `redeclared_handle_t` are each returned once with their summaries, and that the variable has the
+qualifiers of its `inline` definition (no storage class, `IsInline` set). Tested by
 `ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce`.
 
 **Redeclared function template returned once**: Verifies that `redeclared_identity`, declared and then defined, is
@@ -561,6 +562,11 @@ public access, and the first one's summary. Tested by
 **Pack-expansion using-declaration**: Verifies that `Overloaded<Ts...>` has the single using-declaration
 `using Ts::operator()...;` with its ellipsis, which clang's range leaves out, and the name `operator()`. Tested by
 `ClangAstParser_Parse_PackExpansionUsingDeclaration_KeepsEllipsis`.
+
+**Conversion using-declaration named after the operator**: Verifies that `ConvertingDerived<T>` has the single
+using-declaration `using ConvertingBase<T>::operator UsingTypeBase::size_type;` named
+`operator UsingTypeBase::size_type`, not after the last `::` of the conversion type. Tested by
+`ClangAstParser_Parse_ConversionUsingDeclaration_NamedAfterOperator`.
 
 ### ClangDiscovery
 

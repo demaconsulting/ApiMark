@@ -19,6 +19,7 @@ sections:
               - Check_PublicAndProtectedTier_SurfacesProtectedMembersNotSeenAtPublic
               - Check_UndocumentedConcept_ReportsConceptKind
               - Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind
+              - Check_TemplateWithoutTparamDescription_ReportsNoViolation
           - id: ApiMarkCpp-DocumentationCoverageChecker-DetectMissingSummaryByKind
             title: DocumentationCoverageChecker shall classify each undocumented item it finds by kind (class, function, field, enum, enum value, type alias, concept, variable, or using-declaration) and report its qualified display name.
             justification: |

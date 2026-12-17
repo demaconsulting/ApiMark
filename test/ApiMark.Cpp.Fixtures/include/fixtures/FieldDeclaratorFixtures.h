@@ -1,11 +1,16 @@
 // Fixture header that declares class fields whose types are written with declarators around the
 // name: function pointers, arrays, member pointers, pointers to arrays, and arrays of function
-// pointers, including static
-// constexpr ones whose type clang reports with the implied top-level const.
+// pointers, including static constexpr ones whose type clang reports with the implied top-level const,
+// and fields and a variable whose template arguments hold function or array pointers.
 
 #pragma once
 
 namespace fixtures {
+
+/// @brief Holds values of the given types.
+/// @tparam Ts The held types.
+template <typename... Ts>
+struct DeclaratorBox {};
 
 /// @brief The class the member-pointer fields of DeclaratorHolder point into.
 struct DeclaratorTarget {
@@ -45,6 +50,18 @@ struct DeclaratorHolder {
 
     /// @brief The default sizes.
     static constexpr int sizes[2] = {1, 2};
+
+    /// @brief The callbacks to run.
+    DeclaratorBox<void (*)(int)> callbacks;
+
+    /// @brief The handle and the function that releases it.
+    DeclaratorBox<int, int (*)(char*)> cleanup;
+
+    /// @brief The rows of three values.
+    DeclaratorBox<int (*)[3]> rows;
 };
+
+/// @brief The callbacks registered for the whole program.
+extern DeclaratorBox<void (*)(int)> g_declarator_callbacks;
 
 } // namespace fixtures

@@ -2464,6 +2464,11 @@ internal sealed partial class ClangAstParser
     [GeneratedRegex(@"type-parameter-0-(\d+)")]
     private static partial Regex CanonicalTemplateParameterRegex();
 
+    /// <summary>Matches the scope operator before an operator name, such as <c>::operator</c> in <c>Base&lt;T&gt;::operator std::string</c>.</summary>
+    /// <returns>The regular expression.</returns>
+    [GeneratedRegex(@"::\s*operator\b")]
+    private static partial Regex OperatorNameScopeRegex();
+
     // =========================================================================
     // Declaration parsers
     // =========================================================================
@@ -3177,7 +3182,9 @@ internal sealed partial class ClangAstParser
     ///     it is rebuilt as <c>using name;</c> from the reported name, with clang's canonical template
     ///     parameter spelling (<c>type-parameter-0-0</c>) replaced by the class's own parameter names.
     ///     The range ends at the name, so the <c>...</c> of a pack expansion (<c>using Ts::operator()...;</c>)
-    ///     is taken from the text after it. The access is the one in effect, and the comment its own, else
+    ///     is taken from the text after it. The name is the text after the last <c>::</c>, or from
+    ///     <c>operator</c> on for an operator name, so <c>using Base&lt;T&gt;::operator std::string;</c> is
+    ///     named <c>operator std::string</c>. The access is the one in effect, and the comment its own, else
     ///     the one above a macro use.
     /// </remarks>
     /// <param name="child">The <c>UnresolvedUsingValueDecl</c> or <c>UnresolvedUsingTypenameDecl</c> JSON node.</param>
@@ -3195,7 +3202,10 @@ internal sealed partial class ClangAstParser
             : $"using {RenameCanonicalTemplateParameters(GetName(child) ?? string.Empty, state.TemplateParams)};";
         var body = declaration.TrimEnd(';');
         body = body.EndsWith("...", StringComparison.Ordinal) ? body[..^3] : body;
-        var scope = body.LastIndexOf("::", StringComparison.Ordinal);
+        // The name follows the last scope operator, except that an operator name (a conversion such as
+        // operator std::string) can hold scope operators of its own
+        var operatorScope = OperatorNameScopeRegex().Match(body);
+        var scope = operatorScope.Success ? operatorScope.Index : body.LastIndexOf("::", StringComparison.Ordinal);
         var name = scope >= 0 ? body[(scope + 2)..].Trim() : GetName(child) ?? string.Empty;
         if (name.Length == 0 || IsReservedIdentifier(name))
         {
@@ -3287,10 +3297,7 @@ internal sealed partial class ClangAstParser
         }
 
         var templateParams = CollectTemplateParams(inner);
-        var templateDoc = inner.EnumerateArray()
-            .Where(child => GetKind(child) == FullCommentKind)
-            .Select(ParseFullComment)
-            .FirstOrDefault(d => d != null);
+        var templateDoc = ReadOwnDoc(node);
         if (refreshOrigin)
         {
             UpdateCurrentFile(templated);
@@ -3409,6 +3416,7 @@ internal sealed partial class ClangAstParser
             }
         }
     }
+
     /// <summary>
     ///     Adds the members of an anonymous union or struct to the fields of the enclosing class.
     /// </summary>
@@ -6242,19 +6250,30 @@ internal sealed partial class ClangAstParser
 
     /// <summary>Merges a later declaration of a variable into the entry of its first documented declaration.</summary>
     /// <remarks>
-    ///     The first declaration's signature and location stay; the first literal value and doc comment
-    ///     found win, and the variable is deprecated when any declaration is.
+    ///     The first declaration's location stays; the first literal value and doc comment found win, and
+    ///     the variable is deprecated when any declaration is. When the first declaration is <c>extern</c>
+    ///     and the later one is a definition (not <c>extern</c>), the definition supplies the type,
+    ///     storage class, and <c>inline</c>/<c>constexpr</c> qualifiers, so <c>extern int count;</c>
+    ///     followed by <c>inline int count = 0;</c> shows <c>inline int count;</c> rather than claiming
+    ///     the variable is defined elsewhere. Otherwise the first declaration's signature stays.
     /// </remarks>
     /// <param name="first">The recorded entry.</param>
     /// <param name="later">The later declaration.</param>
     /// <returns>The merged entry.</returns>
-    private static CppVariable MergeVariable(CppVariable first, CppVariable later) =>
-        first with
+    private static CppVariable MergeVariable(CppVariable first, CppVariable later)
+    {
+        var signature = first.StorageClass == "extern" && later.StorageClass != "extern" ? later : first;
+        return first with
         {
+            TypeName = signature.TypeName,
+            StorageClass = signature.StorageClass,
+            IsInline = signature.IsInline,
+            IsConstexpr = signature.IsConstexpr,
             Value = first.Value ?? later.Value,
             IsDeprecated = first.IsDeprecated || later.IsDeprecated,
             Doc = first.Doc ?? later.Doc,
         };
+    }
 
     /// <summary>Merges a later declaration of an enum into the entry of its first documented declaration.</summary>
     /// <remarks>

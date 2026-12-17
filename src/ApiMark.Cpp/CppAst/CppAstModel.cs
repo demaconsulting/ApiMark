@@ -261,7 +261,10 @@ public record CppClass(
 ///     declaration names until the template is instantiated. Such a declaration is therefore documented as
 ///     written instead of as the member it brings in.
 /// </remarks>
-/// <param name="Name">The name the declaration brings in: the last <c>::</c> segment, such as <c>f</c> or <c>Base</c>.</param>
+/// <param name="Name">
+///     The name the declaration brings in: the text after the last <c>::</c>, such as <c>f</c> or <c>Base</c>, or from
+///     <c>operator</c> on for an operator name, such as <c>operator std::string</c>.
+/// </param>
 /// <param name="Declaration">
 ///     The declaration as written in the header with whitespace runs collapsed, ending in <c>;</c>
 ///     (for example <c>using Base&lt;T&gt;::f;</c>).

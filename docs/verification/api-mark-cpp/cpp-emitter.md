@@ -155,6 +155,18 @@ function-pointer, member-pointer, array-reference, and array types, and that `Bu
 `void (*const noop)(int) = nullptr;`, and `const int MaxCount = 42;` from hand-built fields. Regression test for
 fields rendered as `Type name;`. Tested by `CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator`.
 
+**Declarators inside template arguments left in the type**: Verifies that `BuildDeclarator` writes
+`std::vector<void (*)(int)> callbacks`, `std::unique_ptr<FILE, int (*)(FILE *)> file`,
+`std::map<int, void (*)()> handlers`, `box<int (*)[4]> rows`, and `box<box<void (&)(int)>> nested`, that a
+declarator group after the template arguments still takes the name (`box<void (*)(int)> (*make)(int)`,
+`void (*accept)(box<void (*)(int)>)`), that `BuildFieldDeclaration` writes `box<void (*)(int)> callbacks;`,
+`box<int, int (*)(char *)> cleanup;`, and `box<int (*)[3]> rows;`, and that `BuildVariableDeclaration` writes
+`extern box<void (*)(int)> g_callbacks;` and drops the implied `const` of a `constexpr` such variable from the front
+of the type. Regression test for the name being placed inside a function pointer of a template argument. Tested by
+`CppEmitter_BuildDeclarator_DeclaratorsInsideTemplateArguments_NameAfterType`,
+`CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator`, and
+`CppEmitter_BuildVariableDeclaration_DeclaratorsInsideTemplateArguments_NameAfterType`.
+
 **Specializations ordered after their primary**: Verifies that `OrderClasses` orders `alpha`, `traits`,
 `traits<T *>`, `traits<int>`, `traits2`. Tested by `CppEmitter_OrderClasses_Specializations_FollowTheirPrimary`.
 

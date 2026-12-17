@@ -180,7 +180,8 @@ constructs.
   it is an ABI detail the compiler takes from the header, and callers never write it. A function, variable, enum, or
   `typedef` declared more than once (for example a prototype and then its definition, or an opaque enum and then its
   definition) is documented once, with the first doc comment and the parameter names of whichever declaration has
-  them
+  them; a variable declared `extern` and then defined in the header shows the qualifiers of its definition (for
+  example `inline int counter;`)
 - **Type aliases** — `using` declarations, `typedef` declarations (shown in the equivalent `using` form, for
   example `using callback_t = void (*)(int)`), and alias templates (with their template header)
 - **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint

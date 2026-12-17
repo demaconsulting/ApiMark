@@ -376,7 +376,8 @@ sections:
               or typedef that is declared more than once (for example a prototype and its definition,
               including in a reopened namespace or in the expansion of one macro) as one declaration,
               with the first doc comment, the parameter names and default arguments of whichever
-              declaration gives them, and the values of an enum from its definition.
+              declaration gives them, the values of an enum from its definition, and the type, storage
+              class, and qualifiers of a variable from its definition when it was first declared extern.
             justification: |
               A prototype followed by its definition declares one entity. Returning both made the
               generator document it twice, as with the Microsoft C++ unit test framework's
@@ -474,3 +475,4 @@ sections:
             tests:
               - ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten
               - ClangAstParser_Parse_PackExpansionUsingDeclaration_KeepsEllipsis
+              - ClangAstParser_Parse_ConversionUsingDeclaration_NamedAfterOperator

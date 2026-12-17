@@ -1,6 +1,7 @@
 // Fixture header that declares using-declarations which name the types, a member template, and the
 // constructors of a base declared in UsingDeclarationBaseFixtures.h, and using-declarations in class
-// templates that name members of a dependent base, one of them a pack expansion.
+// templates that name members of a dependent base, one of them a pack expansion and one a conversion
+// operator whose type is qualified.
 // The inline function at the end uses the inherited constructors, so clang declares them in the
 // derived class.
 
@@ -63,6 +64,23 @@ struct DependentDerived : DependentBase<T> {
 
     /// @brief Inherits the constructors of the dependent base.
     using DependentBase<T>::DependentBase;
+};
+
+/// @brief A base class template that converts to a size.
+/// @tparam T The value type.
+template <typename T>
+struct ConvertingBase {
+    /// @brief Converts the base to its size.
+    /// @return The size.
+    operator UsingTypeBase::size_type() const;
+};
+
+/// @brief A class template that brings in the conversion of a dependent base.
+/// @tparam T The value type.
+template <typename T>
+struct ConvertingDerived : ConvertingBase<T> {
+    /// @brief Converts to a size, exposed from the dependent base.
+    using ConvertingBase<T>::operator UsingTypeBase::size_type;
 };
 
 /// @brief Combines the call operators of its bases.

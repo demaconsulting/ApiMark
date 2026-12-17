@@ -2495,7 +2495,8 @@ public partial class ClangAstParserTests
 
     /// <summary>
     ///     Validates that an <c>extern</c> variable and its definition, an opaque enum and its definition,
-    ///     and a repeated <c>typedef</c> are each returned once, the enum with its values.
+    ///     and a repeated <c>typedef</c> are each returned once, the enum with its values and the variable
+    ///     with the qualifiers of its definition.
     /// </summary>
     [Fact]
     public void ClangAstParser_Parse_RedeclaredVariableEnumAndTypedef_ReturnedOnce()
@@ -2512,6 +2513,8 @@ public partial class ClangAstParserTests
         // Assert
         var counter = Assert.Single(fixturesNs.Variables, v => v.Name == "redeclared_counter");
         Assert.Equal("Counts the calls.", counter.Doc?.Summary);
+        Assert.Null(counter.StorageClass);
+        Assert.True(counter.IsInline);
         var mode = Assert.Single(fixturesNs.Enums, e => e.Name == "RedeclaredMode");
         Assert.Equal(["First", "Second"], mode.Values.Select(v => v.Name));
         Assert.Equal("The modes of a redeclared enum.", mode.Doc?.Summary);
@@ -2875,5 +2878,27 @@ public partial class ClangAstParserTests
         var usingDeclaration = Assert.Single(overloaded.UsingDeclarations);
         Assert.Equal("using Ts::operator()...;", usingDeclaration.Declaration);
         Assert.Equal("operator()", usingDeclaration.Name);
+    }
+
+    /// <summary>
+    ///     Validates that a using-declaration of a dependent base's conversion operator whose type is qualified is named
+    ///     after the whole operator, not after the last <c>::</c> of its type.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConversionUsingDeclaration_NamedAfterOperator()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var derived = ParseFixtureHeader("UsingDeclarationFixtures.h").Classes.Single(c => c.Name == "ConvertingDerived");
+
+        // Assert
+        var usingDeclaration = Assert.Single(derived.UsingDeclarations);
+        Assert.Equal("using ConvertingBase<T>::operator UsingTypeBase::size_type;", usingDeclaration.Declaration);
+        Assert.Equal("operator UsingTypeBase::size_type", usingDeclaration.Name);
     }
 }

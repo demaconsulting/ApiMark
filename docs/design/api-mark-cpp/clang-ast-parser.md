@@ -215,22 +215,19 @@ to a member function a macro declares together with a hidden helper (for example
   redeclaration in all supported versions, so declarations are matched by entity, never by name
   (overloads stay separate).
 - **ParseClassSpecialization** — handles top-level `ClassTemplateSpecializationDecl` and
-  `ClassTemplatePartialSpecializationDecl` nodes. Implicit instantiations appear only inside the
-  `ClassTemplateDecl`, so every top-level node is written in the source; it is skipped when it is not
-  a complete definition, is implicit, is an explicit instantiation such as `template struct X<long>;`
-  (`IsExplicitInstantiation`: the node carries `TemplateInstantiationPattern`, which older clang
-  versions such as clang 18 and Apple clang omit, or its source does not begin with `template`
-  followed by `<`), or its name is qualified
-  (`IsQualifiedDeclaratorName`: the source before the name ends in `::`, as in
-  `template <> struct std::hash<W>` written outside `std`, which clang lists in the lexical scope).
-  A partial specialization's own parameters come from `CollectTemplateParams`. The class is built by
+  `ClassTemplatePartialSpecializationDecl` nodes. Implicit instantiations appear only inside the `ClassTemplateDecl`, so
+  every top-level node is written in the source; it is skipped when it is not a complete definition, is implicit, is an
+  explicit instantiation such as `template struct X<long>;` (`IsExplicitInstantiation`: the node carries
+  `TemplateInstantiationPattern`, which older clang versions such as clang 18 and Apple clang omit, or its source does
+  not begin with `template` followed by `<`), or its name is qualified (`IsQualifiedDeclaratorName`: the source before
+  the name ends in `::`, as in `template <> struct std::hash<W>` written outside `std`, which clang lists in the lexical
+  scope). A partial specialization's own parameters come from `CollectTemplateParams`. The class is built by
   `BuildClass` and named `Name + arguments` with `IsSpecialization = true`. The arguments come from
-  `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`,
-  counting nested `<>` and skipping `(...)`, whitespace runs collapsed. When the text cannot be read,
-  `BuildTemplateArgumentFallback` joins the `TemplateArgument` `qualType`s, naming
-  `type-parameter-0-N` after the Nth parameter, or uses `<...>`. The checks and naming are in`BuildClassSpecialization`,
-  shared with the class-body walk, so a public explicit or partial specialization of a member class template is a nested
-  class of the enclosing class.
+  `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`, counting nested
+  `<>` and skipping `(...)`, whitespace runs collapsed. When the text cannot be read, `BuildTemplateArgumentFallback`
+  joins the `TemplateArgument` `qualType`s, naming `type-parameter-0-N` after the Nth parameter, or uses `<...>`. The
+  checks and naming are in `BuildClassSpecialization`, shared with the class-body walk, so a public explicit or partial
+  specialization of a member class template is a nested class of the enclosing class.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace
   with a reserved name is skipped with its contents.
 - **WalkClassTemplate** — collects template parameters before delegating the
@@ -292,8 +289,10 @@ to a member function a macro declares together with a hidden helper (for example
   `UnresolvedUsingValueDecl` or `UnresolvedUsingTypenameDecl`: clang cannot resolve it before instantiation. It is
   returned as a `CppUsingDeclaration` in `CppClass.UsingDeclarations` with the declaration as written, read from the
   header through its source range plus `...` when it follows the range (a pack expansion) and `;` (else `using` +
-  clang's name, with `type-parameter-0-0` spellings replaced by the class's template parameter names), the last `::`
-  segment of clang's name as `Name`, the current access, and its own comment.
+  clang's name, with `type-parameter-0-0` spellings replaced by the class's template parameter names), the text after
+  the last `::` of that declaration as `Name` (from `operator` on for an operator name, so a conversion such as
+  `operator std::string` keeps its own `::`; clang's name when the declaration has no `::`), the current access, and its
+  own comment.
 - **Nested enums and typedefs** — in `ProcessClassBodyChild`, a public `EnumDecl` is built with
   `BuildEnum` (shared with `ParseEnum`) into `CppClass.Enums`, and a `TypedefDecl` goes to
   `HandleTypeAliasInClass` like a `using` alias. Both follow the nested-class rule: only public
@@ -319,7 +318,10 @@ to a member function a macro declares together with a hidden helper (for example
     non-empty name and the first default argument win, so `int f(int, int = 2);` then
     `int f(int a, int b) {}` gives `int f(int a, int b = 2)`); the first doc comment found wins; the
     function is deprecated when any declaration is.
-  - **MergeVariable** — the first literal value and doc comment found win; deprecation is OR-ed.
+  - **MergeVariable** — the first literal value and doc comment found win; deprecation is OR-ed. When the first
+    declaration is `extern` and the later one is not, the later one is the definition and supplies the type, storage
+    class, and `inline`/`constexpr` flags, so the entry does not claim that a variable the header defines is defined
+    elsewhere.
   - **MergeEnum** — the values come from the declaration that has them (an opaque declaration has
     none); the first doc comment wins; deprecation is OR-ed.
   - **MergeTypeAlias** — the first doc comment wins; deprecation is OR-ed.

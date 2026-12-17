@@ -2493,7 +2493,9 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     /// <summary>
     ///     Validates that the field pages of a class show each field name inside its declarator: a
     ///     function pointer, an array, a member-function pointer, a data-member pointer, a pointer to an
-    ///     array, a pointer array, an array of function pointers, and a constexpr function pointer, which keeps its implied const.
+    ///     array, a pointer array, an array of function pointers, a constexpr function pointer, which keeps its implied const,
+    ///     and template arguments that hold a function pointer or an array pointer, which stay inside the type; a
+    ///     namespace variable of such a type also shows its name after the type.
     /// </summary>
     [Fact]
     public void CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator()
@@ -2511,6 +2513,10 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.EndsWith("\nvoid (*handlers[4])(int);", GetSignature(factory, "fixtures/DeclaratorHolder/handlers"), StringComparison.Ordinal);
         Assert.Contains("\nvoid (*const noop)(int)", GetSignature(factory, "fixtures/DeclaratorHolder/noop"), StringComparison.Ordinal);
         Assert.Contains("\nconst int sizes[2]", GetSignature(factory, "fixtures/DeclaratorHolder/sizes"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorBox<void (*)(int)> callbacks;", GetSignature(factory, "fixtures/DeclaratorHolder/callbacks"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorBox<int, int (*)(char *)> cleanup;", GetSignature(factory, "fixtures/DeclaratorHolder/cleanup"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorBox<int (*)[3]> rows;", GetSignature(factory, "fixtures/DeclaratorHolder/rows"), StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorBox<void (*)(int)> g_declarator_callbacks;", GetSignature(factory, "fixtures/g_declarator_callbacks"), StringComparison.Ordinal);
     }
 
     /// <summary>Validates that single-file output shows class fields with their names inside their declarators.</summary>
@@ -2525,6 +2531,8 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.Contains("// fixtures::DeclaratorHolder::values\nint values[4];", signatures);
         Assert.Contains(signatures, s => s.StartsWith("// fixtures::DeclaratorHolder::method\nvoid (", StringComparison.Ordinal) &&
                                          s.EndsWith("DeclaratorTarget::*method)(int);", StringComparison.Ordinal));
+        Assert.Contains(signatures, s => s.StartsWith("// fixtures::DeclaratorHolder::callbacks\n", StringComparison.Ordinal) &&
+                                         s.EndsWith("DeclaratorBox<void (*)(int)> callbacks;", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -2596,6 +2604,21 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
         // Assert
         Assert.Single(headings, h => h.Text == "redeclared_sum(int, int)");
+    }
+
+    /// <summary>
+    ///     Validates that a variable declared <c>extern</c> and then defined <c>inline</c> in the header is shown
+    ///     with the definition's qualifiers, not as defined elsewhere, in both output formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ExternThenInlineVariable_ShowsDefinition()
+    {
+        // Arrange
+        var singleFileSignatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code);
+
+        // Assert
+        Assert.EndsWith("\ninline int redeclared_counter;", GetSignature(_fixture.PublicFactory, "fixtures/redeclared_counter"), StringComparison.Ordinal);
+        Assert.Contains(singleFileSignatures, s => s.EndsWith("\ninline int redeclared_counter;", StringComparison.Ordinal));
     }
 
     /// <summary>

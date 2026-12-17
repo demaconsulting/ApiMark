@@ -394,7 +394,10 @@ do not join the items again. Tested by `CppGenerator_Generate_DetailsWithList_Em
 **Field declarators read as written**: Verifies that the `DeclaratorHolder` field pages end with
 `void (*callback)(int);`, `int values[4];`, `DeclaratorTarget::*method)(int);`, `DeclaratorTarget::*member;`,
 `int (*table)[3];`, `const char *names[2];`, and `void (*handlers[4])(int);`, that the `constexpr` fields show
-`void (*const noop)(int)` and `const int sizes[2]`, and that single-file output shows the same declarations. The
+`void (*const noop)(int)` and `const int sizes[2]`, that the fields whose `DeclaratorBox` template arguments hold a
+function or array pointer end with `DeclaratorBox<void (*)(int)> callbacks;`,
+`DeclaratorBox<int, int (*)(char *)> cleanup;`, and `DeclaratorBox<int (*)[3]> rows;` (and the variable with
+`DeclaratorBox<void (*)(int)> g_declarator_callbacks;`), and that single-file output shows the same declarations. The
 member-pointer assertions compare only the tail, because older clang versions qualify the class
 (`fixtures::DeclaratorTarget`). Regression test for fields rendered as `Type name;`. Tested by
 `CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator` and
@@ -414,6 +417,11 @@ macro declares twice, has one row in the `fixtures` namespace tables and one pag
 `void ModuleCleanup()` and which has no per-overload H2 section, and that single-file output has one
 `redeclared_sum(int, int)` heading. Regression test for `TEST_MODULE_*` functions listed twice. Tested by
 `CppGenerator_Generate_MacroModuleCleanup_DocumentedOnce` and `CppGenerator_SingleFile_RedeclaredFunction_AppearsOnce`.
+
+**Extern variable shown as defined**: Verifies that `redeclared_counter`, declared `extern int redeclared_counter;` and
+then defined `inline int redeclared_counter = 3;`, shows a signature ending with `inline int redeclared_counter;` on
+its page and in single-file output. Regression test for the merged entry claiming the variable is defined elsewhere.
+Tested by `CppGenerator_Generate_ExternThenInlineVariable_ShowsDefinition`.
 
 **Member function templates documented**: Verifies that the `TemplateMemberWidget` page lists
 `[as()](TemplateMemberWidget/as.md)`, that the `as` page ends with `template <typename T>` and `T as()` and lists `T`

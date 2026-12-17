@@ -102,6 +102,8 @@ sections:
               - CppEmitter_BuildVariableDeclaration_ParenthesizedAndArrayTypes_InsertsNameIntoDeclarator
               - CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition
               - CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator
+              - CppEmitter_BuildDeclarator_DeclaratorsInsideTemplateArguments_NameAfterType
+              - CppEmitter_BuildVariableDeclaration_DeclaratorsInsideTemplateArguments_NameAfterType
               - CppEmitter_BuildFunctionDeclaration_MemberTemplate_WritesHeaderLine
               - CppEmitter_BuildVariableDeclaration_Specialization_WritesEmptyTemplateHeader
               - CppEmitter_BuildTemplateHeader_ParametersAndSpecialization_WritesHeader

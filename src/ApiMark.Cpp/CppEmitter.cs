@@ -689,8 +689,9 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     clang prints a type as an abstract declarator, so the name position is not always the end:
     ///     <c>void (*)(int)</c> declares <c>void (*callback)(int)</c>, <c>int (&amp;)[4]</c> declares
     ///     <c>int (&amp;arr)[4]</c>, and <c>int[4]</c> declares <c>int arr[4]</c>. The name goes into the
-    ///     first parenthesized pointer, reference, or member-pointer group (the innermost declarator of a
-    ///     nested one such as <c>void (*(*)(int))(double)</c>), before any array bounds in it
+    ///     first parenthesized pointer, reference, or member-pointer group outside template arguments
+    ///     (<c>box&lt;void (*)(int)&gt;</c> declares <c>box&lt;void (*)(int)&gt; name</c>), and of a
+    ///     nested one such as <c>void (*(*)(int))(double)</c> the innermost, before any array bounds in it
     ///     (<c>void (*[4])(int)</c> declares <c>void (*handlers[4])(int)</c>); otherwise before the array bounds;
     ///     otherwise after the type. Pointer and reference punctuation binds to the name without a space.
     /// </remarks>
@@ -730,6 +731,10 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     optionally followed by array bounds, such as <c>(*)</c>, <c>(&amp;)</c>, <c>(*const)</c>,
     ///     <c>(Widget::*)</c>, or <c>(*[4])</c>: the start of the bounds, else the closing <c>)</c>.
     /// </summary>
+    /// <remarks>
+    ///     A group inside template arguments belongs to the argument type, not to the declarator, so it is
+    ///     skipped: <c>box&lt;void (*)(int)&gt;</c> declares <c>box&lt;void (*)(int)&gt; name</c>.
+    /// </remarks>
     /// <param name="typeName">The type spelling.</param>
     /// <returns>The offset of the name position, or -1 when the type has no such group.</returns>
     private static int FindDeclaratorGroupEnd(string typeName)
@@ -742,6 +747,12 @@ internal sealed partial class CppEmitter : IApiEmitter
                 return -1;
             }
 
+            // A group nested inside template arguments is part of an argument type
+            if (AngleDepthAt(typeName, open) > 0)
+            {
+                continue;
+            }
+
             var match = DeclaratorGroupPattern().Match(typeName[(open + 1)..close]);
             if (match.Success)
             {
@@ -752,6 +763,22 @@ internal sealed partial class CppEmitter : IApiEmitter
 
         return -1;
     }
+
+    /// <summary>Returns the number of template-argument lists that are open at an offset of a type spelling.</summary>
+    /// <remarks>
+    ///     Angle brackets inside a closed group, such as the parameter list of <c>void (*)(box&lt;int&gt;)</c>,
+    ///     are balanced and cancel out.
+    /// </remarks>
+    /// <param name="text">The type spelling.</param>
+    /// <param name="offset">The offset to measure the depth at.</param>
+    /// <returns>The number of unclosed <c>&lt;</c> before <paramref name="offset"/>.</returns>
+    private static int AngleDepthAt(string text, int offset) =>
+        text.Take(offset).Sum(c => c switch
+        {
+            '<' => 1,
+            '>' => -1,
+            _ => 0,
+        });
 
     /// <summary>Returns the offset of the first <paramref name="target"/> outside angle brackets and parentheses.</summary>
     /// <param name="text">The text to search.</param>

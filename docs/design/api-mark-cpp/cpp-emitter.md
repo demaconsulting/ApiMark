@@ -159,7 +159,8 @@ supplies non-null values).
   the first parenthesized pointer, reference, or member-pointer group (`void (*callback)(int)`,
   `int (&arr)[4]`, `void (*(*fp)(int))(double)`), before any array bounds in that group (`void (*handlers[4])(int)`),
   otherwise before top-level array bounds
-  (`int arr[4]`), otherwise after the type.
+  (`int arr[4]`), otherwise after the type. A group or bounds inside template arguments belong to the argument type
+  and are skipped, so `std::vector<void (*)(int)>` declares `std::vector<void (*)(int)> callbacks`.
 - **OrderClasses / OrderVariables** — order classes, or namespace-scope variables, by name (ordinal), with each class or
   variable template specialization right after its primary template (the name up to the first `<`), so `traits<int>`
   precedes `traits2`; both use the private generic `OrderByPrimaryTemplate`. `OrderClasses` also orders nested classes,

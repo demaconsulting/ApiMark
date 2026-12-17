@@ -158,6 +158,23 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> writes the name after a type whose
+    ///     template arguments hold a function pointer, and drops the implied <c>const</c> of such a
+    ///     <c>constexpr</c> variable from the front of the type.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_DeclaratorsInsideTemplateArguments_NameAfterType()
+    {
+        // Arrange
+        var callbacks = new CppVariable("g_callbacks", "box<void (*)(int)>", [], false, false, "extern", null, false, null, null);
+        var empty = new CppVariable("empty", "const box<void (*)(int)>", [], true, true, null, "{}", false, null, null);
+
+        // Act / Assert
+        Assert.Equal("extern box<void (*)(int)> g_callbacks;", CppEmitter.BuildVariableDeclaration(callbacks));
+        Assert.Equal("inline constexpr box<void (*)(int)> empty = {};", CppEmitter.BuildVariableDeclaration(empty));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> drops the top-level
     ///     <c>const</c> that clang writes inside the declarator group of a <c>constexpr</c> function,
     ///     member-function, or array pointer, so the declaration reads as written, while a
@@ -198,9 +215,28 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildDeclarator"/> leaves a function-pointer or array-pointer
+    ///     type inside template arguments alone and puts the name after the whole type, or into the
+    ///     declarator group that follows the template arguments.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildDeclarator_DeclaratorsInsideTemplateArguments_NameAfterType()
+    {
+        // Act / Assert
+        Assert.Equal("std::vector<void (*)(int)> callbacks", CppEmitter.BuildDeclarator("std::vector<void (*)(int)>", "callbacks"));
+        Assert.Equal("std::unique_ptr<FILE, int (*)(FILE *)> file", CppEmitter.BuildDeclarator("std::unique_ptr<FILE, int (*)(FILE *)>", "file"));
+        Assert.Equal("std::map<int, void (*)()> handlers", CppEmitter.BuildDeclarator("std::map<int, void (*)()>", "handlers"));
+        Assert.Equal("box<int (*)[4]> rows", CppEmitter.BuildDeclarator("box<int (*)[4]>", "rows"));
+        Assert.Equal("box<box<void (&)(int)>> nested", CppEmitter.BuildDeclarator("box<box<void (&)(int)>>", "nested"));
+        Assert.Equal("box<void (*)(int)> (*make)(int)", CppEmitter.BuildDeclarator("box<void (*)(int)> (*)(int)", "make"));
+        Assert.Equal("void (*accept)(box<void (*)(int)>)", CppEmitter.BuildDeclarator("void (*)(box<void (*)(int)>)", "accept"));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildFieldDeclaration"/> puts the field name inside the
     ///     declarator of a function-pointer, array, member-pointer, and pointer-to-array type, keeps the
-    ///     <c>const</c> of a constexpr pointer field, and appends a literal value.
+    ///     <c>const</c> of a constexpr pointer field, appends a literal value, and writes the name after a
+    ///     type whose template arguments hold a function pointer or an array pointer.
     /// </summary>
     [Fact]
     public void CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator()
@@ -217,6 +253,9 @@ public class CppEmitterTests
         Assert.Equal("int (*table)[3];", CppEmitter.BuildFieldDeclaration(Field("table", "int (*)[3]")));
         Assert.Equal("void (*const noop)(int) = nullptr;", CppEmitter.BuildFieldDeclaration(Field("noop", "void (*const)(int)", "nullptr")));
         Assert.Equal("const int MaxCount = 42;", CppEmitter.BuildFieldDeclaration(Field("MaxCount", "const int", "42")));
+        Assert.Equal("box<void (*)(int)> callbacks;", CppEmitter.BuildFieldDeclaration(Field("callbacks", "box<void (*)(int)>")));
+        Assert.Equal("box<int, int (*)(char *)> cleanup;", CppEmitter.BuildFieldDeclaration(Field("cleanup", "box<int, int (*)(char *)>")));
+        Assert.Equal("box<int (*)[3]> rows;", CppEmitter.BuildFieldDeclaration(Field("rows", "box<int (*)[3]>")));
     }
 
     /// <summary>

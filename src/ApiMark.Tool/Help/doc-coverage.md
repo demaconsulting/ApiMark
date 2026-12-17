@@ -59,11 +59,11 @@ undocumented item also fails the run:
 
 For .NET, each type and member at the tier needs an XML `<summary>`. For
 C++, each declaration at the tier needs a Doxygen summary such as
-`@brief` (`@param` and `@tparam` are not checked). VHDL has no visibility, so the three tiers check the same items:
-entities with their ports and generics, architectures, packages, and the
-declarations of a package; the items inside an architecture are never
-checked. The tier is independent of --visibility, which
-only chooses what the pages show.
+`@brief` (`@param` and `@tparam` are not checked). VHDL has no
+visibility, so the three tiers check the same items: entities with their
+ports and generics, architectures, packages, and the declarations of a
+package; the items inside an architecture are never checked. The tier is
+independent of --visibility, which only chooses what the pages show.
 
 ## Report
 

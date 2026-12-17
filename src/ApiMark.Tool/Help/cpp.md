@@ -118,8 +118,7 @@ examples:
 ---
 `{{tool}} cpp` runs clang to read C++ headers with Doxygen comments, such as
 `///` or `/** */` with @brief, @param, @tparam, @return, and @throws (full file:
-[[#header]]). Install LLVM clang first; the commands that generate pages
-need it.
+[[#header]]). Install LLVM clang first to generate pages.
 
 ```shell
 {{tool}} cpp --includes include --output api
@@ -134,7 +133,7 @@ include folder is documented, and each folder must exist (example:
 - --includes DIR: An include folder for clang -I. Required.
 - --api-headers GLOB: The headers to document; `!` excludes.
 - --output DIR: The folder for the pages. Required.
-- --library-name NAME: The top heading; default: the output folder name.
+- --library-name NAME: The top heading; default: the output folder.
 - --library-description TEXT: The text at the top of api.md.
 - --defines A,B: Preprocessor definitions, such as `MYLIB_API=,NDEBUG`.
 - --cpp-standard STD: The language standard; default c++17.
@@ -149,8 +148,8 @@ include folder is documented, and each folder must exist (example:
 --includes and --api-headers may be repeated. --api-headers globs are
 relative to the current folder; a `!` pattern removes files from those that
 the other patterns select (example: [[#api-headers]]). A glob ending in a
-bare `*` selects only header files. Quote globs so that the shell does not
-expand them.
+bare `*` selects only header files. Quote globs so the shell does not expand
+them.
 
 ## Arguments for clang
 
@@ -186,9 +185,10 @@ out. Give clang the framework's include folder with `-isystem`
 
 ## What is not documented
 
-Member variable templates, macros, destructors, and friends are
-skipped silently, even if documented, as are reserved names (`__name`,
-`_Name`) and the special members a macro generates.
+Member variable templates, macros, destructors, friends, `using` of
+member class or alias templates, reserved names (`__name`, `_Name`), and
+the special members a macro generates are skipped silently, even if
+documented.
 
 ## Finding clang
 
