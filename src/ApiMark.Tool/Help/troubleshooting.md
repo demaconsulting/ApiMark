@@ -67,6 +67,10 @@ a wrong `help` argument; --silent hides some of them (more in
   folder (search order in [[cpp]]).
 - clang did not finish in time: Raise --clang-timeout-ms (more in
   [[cpp]]).
+- `Failed to write clang's JSON output to the temporary file`: The
+  temporary folder is full. clang's output is kept there while it is read,
+  about 1 GB for a test file that includes GoogleTest with C++20. Free some
+  space, or point TEMP or TMPDIR at a larger folder.
 - `clang reported errors in public headers`: Add the missing --includes or
   --defines, pass target flags with --clang-arg (such as
   `--target=arm-none-eabi` for ARM builtins), or fix the header.

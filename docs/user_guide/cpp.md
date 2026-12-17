@@ -37,6 +37,16 @@ build indefinitely. ApiMark resolves the timeout using the following priority or
 Large C++ projects with a slow clang invocation can raise the default via `--clang-timeout-ms`,
 `ApiMarkClangTimeoutMs`, or the `APIMARK_CLANG_TIMEOUT_MS` environment variable.
 
+### Temporary Space for Clang Output
+
+ApiMark writes clang's output to a file in the temporary folder (`TEMP` on Windows, `TMPDIR` on
+Linux and macOS) and reads it from there, so memory use stays small however much clang prints.
+The file is deleted when parsing ends. Most headers need a few hundred megabytes at most, but a
+header that includes a large framework can need more: a test file that includes GoogleTest needs
+about 1 GB with `--cpp-standard c++20`. When the temporary folder runs out of space, the tool
+reports an error that names the file; free some space, or point `TEMP` or `TMPDIR` at a folder
+with more.
+
 ## CLI Options
 
 ```text

@@ -31,6 +31,10 @@ users to control the exact compiler version used for parsing.
   every location printed so far in document order (in `"loc"`, `"range"`, nested nodes,
   attributes, and comments). `ClangAstParser` replays this rule over the whole document to
   recover the file of every declaration.
+- **Property order** — clang prints a node's `"id"`, `"kind"`, and `"loc"` first, and its
+  `"inner"` last, after `"name"` and `"previousDecl"`. `ClangAstParser` relies on this order only
+  to keep its pruned copy of the document small: a node whose properties come in another order
+  is kept whole, so parsing stays correct without it.
 - **Macro spelling and expansion locations** — a declaration produced by a macro expansion has a
   `"loc"` with a `"spellingLoc"` (where its tokens are written, possibly the macro's header or
   `<scratch space>` for pasted tokens) followed by an `"expansionLoc"` (where the outermost macro is
@@ -121,15 +125,24 @@ integration follows these steps:
    -fsyntax-only -x c++` followed by include path flags (`-I`, `-isystem`), preprocessor defines (`-D`),
    any additional compiler arguments from `--clang-arg` or `ApiMarkClangArgs` (verbatim, in order), and the
    combined header file.
-4. Clang is launched via `Process.Start`; stdout is read and deserialized as a `JsonDocument`.
-5. `ClangAstParser` walks the JSON AST, collecting only nodes that satisfy both
+4. Clang is launched via `Process.Start`; stdout is copied byte for byte into a temporary file
+   while stderr is read, and the file is then read once as a stream with `Utf8JsonReader`, so
+   output larger than the longest .NET string (such as a test file that includes GoogleTest
+   with C++20) can be parsed. While streaming, the parser replays clang's location
+   de-duplication and keeps a pruned `JsonDocument` with only the namespaces, the properties of
+   namespace-scope declarations, and the children of owned declarations; it reads base classes
+   in headers that are not owned back from the file only when a using-declaration needs them.
+   The file needs free space of about the size of the output in the temporary folder and is
+   deleted when parsing ends.
+5. `ClangAstParser` walks the pruned JSON AST, collecting only nodes that satisfy both
    ownership conditions: (a) the node's `"loc.file"` falls under a configured
    public include root, and (b) the file path is present in `_selectedHeaders` —
    the set of header files resolved by `GlobFileCollector` from the
    `ApiHeaderPatterns` glob list. This two-condition filter ensures that headers
    transitively included from dependency libraries are excluded even when they
    reside under a public include root. Because clang prints `"file"` only when it changes,
-   the parser first replays clang's location de-duplication over the whole document to
-   recover each declaration's file (the macro use site for macro-produced declarations).
+   the parser replays clang's location de-duplication over the whole document while
+   streaming it (step 4) to recover each declaration's file (the macro use site for
+   macro-produced declarations).
 6. The collected declarations are assembled into a `CppCompilationResult` and returned to
    `CppGenerator` for output generation.
