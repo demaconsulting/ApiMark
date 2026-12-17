@@ -1240,7 +1240,9 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
 
         var paramList = string.Join(",", methodRef.Parameters.Select(p => DotNetEmitter.ToXmlDocTypeName(p.ParameterType)));
 
-        if (methodRef.Name is "op_Implicit" or "op_Explicit")
+        // Conversion operators carry the ~TargetType suffix; the shared test keeps this ID in step
+        // with DotNetEmitter.BuildMemberId, including the checked explicit conversion
+        if (DotNetEmitter.IsConversionOperatorName(methodRef.Name))
         {
             return $"M:{typeName}.{methodName}{genericArity}({paramList})~{DotNetEmitter.ToXmlDocTypeName(methodRef.ReturnType)}";
         }

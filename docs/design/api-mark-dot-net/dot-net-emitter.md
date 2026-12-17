@@ -229,15 +229,24 @@ These helpers are grouped by concern:
   `<see cref>` to a method of the documented assembly with the declaring type's
   display name followed by `BuildMethodDisplayName` (dropping the empty `()` of a
   parameterless method), so a cross-reference label and the heading it points at
-  can never spell an operator name or a parameter differently.
+  can never spell an operator name or a parameter differently. `BuildMethodId` appends
+  the `~TargetType` suffix the compiler writes for every conversion operator, including
+  the checked explicit conversion `op_CheckedExplicit`, as decided by
+  `IsConversionOperatorName`, so the documentation of a checked conversion is found.
 - *Signature builders* — `BuildTypeSignature`, `BuildDelegateSignature`,
   `BuildMemberSignature`, `BuildMethodSignature`, `BuildPropertySignature`,
   `BuildPropertyAccessors`, `BuildFieldSignature`, `BuildEventSignature`,
   `BuildOperatorSignature`: produce the human-readable C# declaration strings
   written into code-fence blocks. Conversion operators produce signatures of the form
-  `public static implicit operator TargetType(SourceType)` or
-  `public static explicit operator TargetType(SourceType)`, with the return type
-  appearing after the `operator` keyword rather than before the method name.
+  `public static implicit operator TargetType(SourceType)`,
+  `public static explicit operator TargetType(SourceType)`, or, for a C# 11 checked
+  conversion, `public static explicit operator checked TargetType(SourceType)`, with the
+  return type appearing after the `operator` keyword rather than before the method name.
+  Other static operators produce `public static ReturnType operator symbol(...)`. The C# 14
+  compound-assignment operators and instance increment and decrement operators are instance
+  methods, so `BuildOperatorSignature` writes no `static` for them and instead the method's
+  inheritance modifiers from `GetInheritanceModifiers`
+  (`public void operator checked +=(int value)`, `public virtual void operator +=(int value)`).
   `BuildFieldSignature` appends `" = " + FormatConstantValue(field.Constant)` to the
   signature when `field.HasConstant` is `true`; this also covers enum member fields,
   because Mono.Cecil stores enum member constants using the enum's underlying
@@ -266,10 +275,23 @@ These helpers are grouped by concern:
   byte is ever embedded in generated documentation text, and otherwise
   returns the character unchanged.
 - *Accessibility helpers* — `GetAccessibilityKeyword(MethodDefinition)`,
-  `GetAccessibilityKeyword(FieldDefinition)`, `GetAccessibilityKeyword(EventDefinition)`,
-  `GetOperatorCSharpName`, `GetOperatorSymbol`: map Mono.Cecil access flags to C#
-  keywords; property accessibility is determined directly from get/set accessor
-  visibility rather than a dedicated overload.
+  `GetAccessibilityKeyword(FieldDefinition)`, `GetAccessibilityKeyword(EventDefinition)`:
+  map Mono.Cecil access flags to C# keywords; property accessibility is determined
+  directly from get/set accessor visibility rather than a dedicated overload.
+- *Operator name helpers* — `GetOperatorCSharpName`, `GetOperatorSymbol`,
+  `GetConversionOperatorKeywords`, `IsConversionOperatorName`: the single source of C#
+  operator naming for headings, display names, signatures, member IDs, and the labels of
+  crefs that cannot be resolved. `GetOperatorSymbol` maps every C# operator metadata name to
+  its C# syntax: the classic operators, the C# 11 checked operators with the `checked`
+  keyword (`op_CheckedAddition` reads `checked +`) and unsigned right shift (`>>>`), and the
+  C# 14 compound-assignment, increment, and decrement operators (`+=`, `>>>=`, `checked ++`).
+  Names with no C# syntax (the Visual Basic-only `op_Concatenate`, `op_Exponent`, and
+  similar) are returned unchanged, so callers can tell them apart from C# operators.
+  `GetConversionOperatorKeywords` names the conversion operators (`implicit operator`,
+  `explicit operator`, and `explicit operator checked` for `op_CheckedExplicit`), and
+  `IsConversionOperatorName` is the test both member-ID builders use for the `~TargetType`
+  suffix. A checked operator's heading therefore always differs from its unchecked
+  counterpart's, and so does its heading anchor.
 - *Nullable/annotation helpers* — `GetMemberTypeRef` extracts a member's primary type
   reference; `CreateNullability`, `CreateMemberTypeNullability`, and `ResolveNullableContext`
   build `NullabilityCursor` instances from Mono.Cecil custom attribute data (see the Key Methods

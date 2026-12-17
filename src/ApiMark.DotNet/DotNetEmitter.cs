@@ -965,6 +965,11 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>Builds the XML doc member identifier for a method, including parameter type list when present.</summary>
+    /// <remarks>
+    ///     A conversion operator (<c>op_Implicit</c>, <c>op_Explicit</c>, or the checked
+    ///     <c>op_CheckedExplicit</c>; see <see cref="IsConversionOperatorName"/>) also carries a
+    ///     <c>~TargetType</c> suffix, as the compiler writes it, so its documentation is found.
+    /// </remarks>
     /// <param name="method">The method definition.</param>
     /// <returns>The XML doc member identifier string.</returns>
     internal static string BuildMethodId(MethodDefinition method)
@@ -995,10 +1000,10 @@ internal sealed class DotNetEmitter : IApiEmitter
         // T Identity(T value)) resolves to its XML doc positional notation (``0).
         var paramList = string.Join(",", method.Parameters.Select(p => ToXmlDocTypeName(p.ParameterType)));
 
-        // Conversion operators carry a ~ReturnType suffix in the XML doc member ID
-        // (e.g. M:Type.op_Implicit(SourceType)~TargetType) that distinguishes overloads
-        // with the same source type but different target types
-        if (method.Name is "op_Implicit" or "op_Explicit")
+        // Conversion operators (including the checked explicit conversion) carry a ~ReturnType
+        // suffix in the XML doc member ID (e.g. M:Type.op_Implicit(SourceType)~TargetType) that
+        // distinguishes overloads with the same source type but different target types
+        if (IsConversionOperatorName(method.Name))
         {
             // Normalize nested-type separators: Cecil uses '/' in FullName (e.g. OuterClass/Inner)
             // but XML doc IDs always use '.' (e.g. OuterClass.Inner)
@@ -2514,39 +2519,85 @@ internal sealed class DotNetEmitter : IApiEmitter
 
     /// <summary>
     ///     Returns the C# source-level name for an operator method, suitable for use as a heading
-    ///     and display name in documentation (e.g. <c>operator +</c> or <c>implicit operator double</c>).
+    ///     and display name in documentation (e.g. <c>operator +</c>, <c>operator checked +</c>, or
+    ///     <c>implicit operator double</c>).
     /// </summary>
     /// <param name="method">The operator method. Must satisfy <see cref="IsOperator"/>.</param>
     /// <returns>
-    ///     For conversion operators, returns <c>implicit operator {ReturnType}</c> or
-    ///     <c>explicit operator {ReturnType}</c>. For all others, returns <c>operator {symbol}</c>.
+    ///     For conversion operators, returns <c>implicit operator {ReturnType}</c>,
+    ///     <c>explicit operator {ReturnType}</c>, or <c>explicit operator checked {ReturnType}</c>
+    ///     (see <see cref="GetConversionOperatorKeywords"/>). For all others, returns
+    ///     <c>operator {symbol}</c> (see <see cref="GetOperatorSymbol"/>).
     /// </returns>
     internal static string GetOperatorCSharpName(MethodDefinition method)
     {
-        var conversionKeyword = method.Name switch
-        {
-            "op_Implicit" => "implicit",
-            "op_Explicit" => "explicit",
-            _ => null,
-        };
-
-        if (conversionKeyword != null)
+        // Conversion operators are named by their target type, like their declarations
+        var conversionKeywords = GetConversionOperatorKeywords(method.Name);
+        if (conversionKeywords != null)
         {
             var returnType = TypeNameSimplifier.Simplify(method.ReturnType, method.DeclaringType.Namespace);
-            return $"{conversionKeyword} operator {returnType}";
+            return $"{conversionKeywords} {returnType}";
         }
 
         return $"operator {GetOperatorSymbol(method.Name)}";
     }
 
     /// <summary>
+    ///     Returns the C# keywords that introduce a conversion operator's declaration
+    ///     (<c>implicit operator</c>, <c>explicit operator</c>, or <c>explicit operator checked</c>),
+    ///     or <see langword="null"/> when <paramref name="ilName"/> does not name a conversion operator.
+    /// </summary>
+    /// <remarks>
+    ///     The single source of conversion-operator naming shared by headings
+    ///     (<see cref="GetOperatorCSharpName"/>), signatures (<see cref="BuildOperatorSignature"/>),
+    ///     and the identifier-based labels of crefs that cannot be resolved, so a checked conversion
+    ///     (C# 11 <c>op_CheckedExplicit</c>) reads the same everywhere and never collides with its
+    ///     unchecked counterpart. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="ilName">The IL method name (for example <c>op_Explicit</c>). Must not be null.</param>
+    /// <returns>The conversion keywords, or <see langword="null"/> for every other name.</returns>
+    internal static string? GetConversionOperatorKeywords(string ilName) => ilName switch
+    {
+        "op_Implicit" => "implicit operator",
+        "op_Explicit" => "explicit operator",
+        "op_CheckedExplicit" => "explicit operator checked",
+        _ => null,
+    };
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="name"/> is the IL name of a conversion
+    ///     operator (<c>op_Implicit</c>, <c>op_Explicit</c>, or <c>op_CheckedExplicit</c>).
+    /// </summary>
+    /// <remarks>
+    ///     Conversion operators are the only methods whose XML doc member ID carries a
+    ///     <c>~TargetType</c> suffix; both ID builders (<see cref="BuildMethodId"/>, which
+    ///     <see cref="BuildMemberId"/> delegates to for methods, and
+    ///     <c>DotNetGenerator.BuildMethodIdFromReference</c>) use this test so their IDs always agree.
+    ///     Pure and thread-safe.
+    /// </remarks>
+    /// <param name="name">The IL method name. Must not be null.</param>
+    /// <returns><see langword="true"/> for a conversion operator name; otherwise <see langword="false"/>.</returns>
+    internal static bool IsConversionOperatorName(string name) => GetConversionOperatorKeywords(name) != null;
+
+    /// <summary>
     ///     Maps an IL operator method name (e.g. <c>op_Addition</c>) to its C# source-level
     ///     symbol (e.g. <c>+</c>). Returns the IL name unchanged when no mapping is defined.
     /// </summary>
+    /// <remarks>
+    ///     Covers every C# operator name: the classic operators, the C# 11 checked operators
+    ///     (rendered with the <c>checked</c> keyword, e.g. <c>checked +</c>) and unsigned right shift
+    ///     (<c>&gt;&gt;&gt;</c>), and the C# 14 instance compound-assignment, increment, and decrement
+    ///     operators (e.g. <c>+=</c>, <c>checked ++</c>). Conversion operators are named by
+    ///     <see cref="GetConversionOperatorKeywords"/> instead. Names with no C# syntax (the
+    ///     Visual Basic-only <c>op_Concatenate</c>, <c>op_Exponent</c>, <c>op_IntegerDivision</c>,
+    ///     <c>op_Like</c>, and similar) are deliberately left unmapped, so callers can tell them apart
+    ///     from C# operators. Pure and thread-safe.
+    /// </remarks>
     /// <param name="ilName">The IL operator method name.</param>
     /// <returns>The C# symbol string, or <paramref name="ilName"/> when unmapped.</returns>
     internal static string GetOperatorSymbol(string ilName) => ilName switch
     {
+        // Classic static operators
         "op_Addition" => "+",
         "op_Subtraction" => "-",
         "op_Multiply" => "*",
@@ -2571,15 +2622,55 @@ internal sealed class DotNetEmitter : IApiEmitter
         "op_LogicalNot" => "!",
         "op_True" => "true",
         "op_False" => "false",
+
+        // C# 11 unsigned right shift and checked static operators
+        "op_UnsignedRightShift" => ">>>",
+        "op_CheckedAddition" => "checked +",
+        "op_CheckedSubtraction" => "checked -",
+        "op_CheckedMultiply" => "checked *",
+        "op_CheckedDivision" => "checked /",
+        "op_CheckedUnaryNegation" => "checked -",
+        "op_CheckedIncrement" => "checked ++",
+        "op_CheckedDecrement" => "checked --",
+
+        // C# 14 instance compound-assignment, increment, and decrement operators
+        "op_AdditionAssignment" => "+=",
+        "op_SubtractionAssignment" => "-=",
+        "op_MultiplicationAssignment" => "*=",
+        "op_DivisionAssignment" => "/=",
+        "op_ModulusAssignment" => "%=",
+        "op_BitwiseAndAssignment" => "&=",
+        "op_BitwiseOrAssignment" => "|=",
+        "op_ExclusiveOrAssignment" => "^=",
+        "op_LeftShiftAssignment" => "<<=",
+        "op_RightShiftAssignment" => ">>=",
+        "op_UnsignedRightShiftAssignment" => ">>>=",
+        "op_IncrementAssignment" => "++",
+        "op_DecrementAssignment" => "--",
+        "op_CheckedAdditionAssignment" => "checked +=",
+        "op_CheckedSubtractionAssignment" => "checked -=",
+        "op_CheckedMultiplicationAssignment" => "checked *=",
+        "op_CheckedDivisionAssignment" => "checked /=",
+        "op_CheckedIncrementAssignment" => "checked ++",
+        "op_CheckedDecrementAssignment" => "checked --",
+
         _ => ilName,
     };
 
     /// <summary>Builds a C# operator declaration signature for an operator method.</summary>
+    /// <remarks>
+    ///     Static operators render the <c>static</c> modifier. The C# 14 instance operators
+    ///     (compound assignment such as <c>+=</c>, and instance <c>++</c>/<c>--</c>) are instance
+    ///     methods, so they render no <c>static</c> but the method's inheritance modifiers
+    ///     (<see cref="GetInheritanceModifiers"/>), exactly as the declaration spells them.
+    /// </remarks>
     /// <param name="method">The operator method. Must satisfy <see cref="IsOperator"/>.</param>
     /// <param name="contextNamespace">Used to simplify type names in parameters and return type.</param>
     /// <returns>
-    ///     For conversion operators: <c>public static implicit operator T(U v)</c>.
-    ///     For all others: <c>public static T operator +(T left, T right)</c>.
+    ///     For conversion operators: <c>public static implicit operator T(U v)</c> (or
+    ///     <c>explicit operator</c>, <c>explicit operator checked</c>).
+    ///     For static operators: <c>public static T operator +(T left, T right)</c>.
+    ///     For instance operators: <c>public void operator +=(T value)</c>.
     /// </returns>
     internal static string BuildOperatorSignature(MethodDefinition method, string contextNamespace)
     {
@@ -2591,12 +2682,16 @@ internal sealed class DotNetEmitter : IApiEmitter
         var parameters = string.Join(", ", method.Parameters.Select(p =>
             FormatParameter(p, method, contextNamespace, includeName: true, includeDefault: true)));
 
-        return method.Name switch
+        // Conversion operators put the target type where the operator symbol would go
+        var conversionKeywords = GetConversionOperatorKeywords(method.Name);
+        if (conversionKeywords != null)
         {
-            "op_Implicit" => $"{accessibility} static implicit operator {returnType}({parameters})",
-            "op_Explicit" => $"{accessibility} static explicit operator {returnType}({parameters})",
-            _ => $"{accessibility} static {returnType} operator {GetOperatorSymbol(method.Name)}({parameters})",
-        };
+            return $"{accessibility} static {conversionKeywords} {returnType}({parameters})";
+        }
+
+        // Instance operators (C# 14) carry inheritance modifiers instead of static
+        var modifiers = method.IsStatic ? " static" : GetInheritanceModifiers(method);
+        return $"{accessibility}{modifiers} {returnType} operator {GetOperatorSymbol(method.Name)}({parameters})";
     }
 
     // =========================================================================

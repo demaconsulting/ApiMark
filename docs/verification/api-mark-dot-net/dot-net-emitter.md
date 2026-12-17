@@ -63,6 +63,11 @@ service or network dependency is needed.
 - `BuildMethodSignature` renders parameter default values (including `[DateTimeConstant]`,
   `[DefaultParameterValue]`, decimals, enums as `Type.Member` or `(Type)n`, nullable enums, and
   `default`), and operator signatures render them the same way; display and file names never do.
+- Every C# operator metadata name maps to its C# syntax: checked operators carry the `checked`
+  keyword (`operator checked +`, `explicit operator checked byte`), `op_UnsignedRightShift` reads
+  `>>>`, and the C# 14 compound-assignment and instance increment and decrement operators read
+  `+=`, `checked ++`, and so on with instance signatures (no `static`); names with no C# syntax are
+  returned unchanged. A checked explicit conversion's member ID carries its `~TargetType` suffix.
 - NaN and infinite `double`/`float` constants render as named members, and a malformed
   `[DecimalConstant]` never throws.
 - `BuildTypeSignature` renders `record`, `record struct`, `readonly`/`ref` struct modifiers, and
@@ -349,6 +354,39 @@ Tested by
 `OperatorsStruct` with its second parameter patched to be optional with a null constant. Act by
 calling `BuildMethodSignature`. Expected: the parameter renders `right = default`. Tested by
 `DotNetEmitter_BuildOperatorSignature_ParameterWithDefault_RendersDefault`.
+
+**Every C# operator name maps to its C# syntax**: Act by calling `GetOperatorSymbol` with the
+classic, C# 11 checked and unsigned-shift, and C# 14 compound-assignment, increment, and decrement
+operator names, and with `op_Concatenate`, `op_Exponent`, and `op_Custom`. Expected: `checked +`,
+`>>>`, `+=`, `>>>=`, `checked ++` and so on for every C# name, and the unchanged name for the
+others. Tested by `DotNetEmitter_GetOperatorSymbol_CSharpOperatorName_ReturnsCSharpSymbol` and
+`DotNetEmitter_GetOperatorSymbol_NonCSharpOperatorName_ReturnsName`.
+
+**C# 14 instance operators are named and declared as instance members**: Arrange synthetic
+public, special-name, instance `void` methods named after each compound-assignment, increment, and
+decrement operator (the fixture project cannot compile them), with an `int value` operand where the
+operator takes one, and with no inheritance modifier or with the method attributes of `virtual`,
+`abstract`, `abstract override`, `override`, and `sealed override`. Act by calling `GetMethodGroupName`,
+`BuildMethodDisplayName`, and `BuildMethodSignature`. Expected: `operator +=` and
+`operator +=(int)`, `operator checked ++` and `operator checked ++()`, and so on; the signatures
+`public void operator checked +=(int value)`, `public void operator ++()`, and
+`public virtual void operator +=(int value)` (likewise `abstract`, `abstract override`, `override`,
+`sealed override`), never with `static`. Tested by
+`DotNetEmitter_GetMethodGroupName_CompoundAssignmentOperator_ReturnsCSharpOperatorName` and
+`DotNetEmitter_BuildMethodSignature_CompoundAssignmentOperator_RendersInstanceDeclaration`.
+
+**Checked operator signatures use the checked keyword**: Arrange the operators of
+`CheckedOperatorsStruct`. Act by calling `BuildMethodSignature`. Expected: for example
+`public static CheckedOperatorsStruct operator checked +(CheckedOperatorsStruct left, CheckedOperatorsStruct right)`,
+`public static explicit operator checked byte(CheckedOperatorsStruct value)`, and
+`public static CheckedOperatorsStruct operator >>>(CheckedOperatorsStruct value, int count)`,
+while the unchecked conversion stays `public static explicit operator byte(CheckedOperatorsStruct value)`.
+Tested by `DotNetEmitter_BuildMethodSignature_CheckedOperators_RenderCheckedKeyword`.
+
+**Checked conversion member ID carries its target type**: Arrange the `op_CheckedExplicit` method
+of `CheckedOperatorsStruct` and the fixture XML documentation. Act by calling `BuildMemberId`.
+Expected: the ID ends in `~System.Byte` and finds the authored summary. Tested by
+`DotNetEmitter_BuildMemberId_CheckedExplicitConversion_AppendsReturnType`.
 
 **Display names omit defaults**: Arrange `DefaultValueClass.ToJson`. Act by calling
 `BuildMethodDisplayName` and `BuildMethodFileName`. Expected: `ToJson(bool)` and `ToJson`. Tested

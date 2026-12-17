@@ -360,6 +360,16 @@ emitting gradual disclosure. Expected: the `TryExport` overload page has the hea
 `` `CrefSignatureClass.Run(ExportedFile, InParameterEvent?, int?, CancellationToken)` `` to `CrefSignatureClass/Run.md`.
 Tested by `DotNetEmitterGradualDisclosure_Emit_CrefToByRefAndNullableParameters_LinkTextMatchesHeading`.
 
+**Checked operator cref anchors**: Arrange the `CheckedOperatorsStruct` fixture, whose remarks reference its checked
+addition operator and checked explicit conversion. Act by emitting gradual disclosure. Expected: the type page links
+`` `CheckedOperatorsStruct.operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)` `` and
+`` `CheckedOperatorsStruct.explicit operator checked byte(CheckedOperatorsStruct)` `` to
+`CheckedOperatorsStruct/operators.md`, each with the GitHub slug of the checked operator's heading as the anchor; both
+anchors are slugs of real headings on the operators page and differ from the anchors of the unchecked counterparts.
+The fixture has no two operators that differ only in their symbol, because such operators share an anchor (a known
+limitation, see the design).
+Tested by `DotNetEmitterGradualDisclosure_Emit_CheckedOperatorCref_LinksToCheckedOperatorAnchor`.
+
 **Inline code for references**: Arrange `InlineCodeDocs.Format<T>` whose summary, typeparam, param, returns,
 exception, remarks, and example text use `paramref`, `typeparamref`, and `langword`. Act by emitting gradual
 disclosure. Expected: each reference appears as a code span, such as ``Formats `value` of type `T`, or `null`.``.

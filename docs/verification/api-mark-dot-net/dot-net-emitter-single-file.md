@@ -215,6 +215,13 @@ Expected: the type section's summary contains
 `` `CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)` `` and no Markdown link. Tested by
 `DotNetEmitterSingleFile_Emit_CrefToByRefMethod_RendersKeywordsWithoutLink`.
 
+**Single-file checked operator headings**: Arrange the `CheckedOperatorsStruct` fixture, whose remarks reference
+its checked addition operator and checked explicit conversion. Act by emitting single-file output. Expected: the type
+section has the member headings `operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)` and
+`explicit operator checked byte(CheckedOperatorsStruct)`, no heading contains a metadata name such as `op_Checked`,
+and the remarks show both labels as code spans without a Markdown link. Tested by
+`DotNetEmitterSingleFile_Emit_CheckedOperators_UseCheckedOperatorHeadings`.
+
 **Defaults and init accessors**: Arrange `DefaultValueClass` and the init-only fixture
 properties. Act by emitting single-file output. Expected: parameter rows show the C#-source
 default for each supported constant kind, and init-only properties render `init`. Tested by

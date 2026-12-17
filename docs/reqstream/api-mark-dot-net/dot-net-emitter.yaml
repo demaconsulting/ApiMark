@@ -64,6 +64,8 @@ sections:
             tests:
               - DotNetGenerator_Generate_TypeWithConversionOperators_OperatorsPageContainsSummaries
               - DotNetGenerator_Generate_ConversionOperatorReturningNestedType_OperatorsPageContainsSummary
+              - DotNetGenerator_Generate_TypeWithCheckedConversion_OperatorsPageContainsSummary
+              - DotNetEmitter_BuildMemberId_CheckedExplicitConversion_AppendsReturnType
           - id: ApiMarkDotNet-DotNetEmitter-EmitConversionOperatorsWithConversionSyntax
             title: DotNetEmitter shall use conversion syntax headings for conversion operators on the operators page.
             justification: |
@@ -73,6 +75,31 @@ sections:
               a glance.
             tests:
               - DotNetGenerator_Generate_TypeWithConversionOperators_OperatorsPageUsesConversionSyntax
+          - id: ApiMarkDotNet-DotNetEmitter-NameCheckedOperators
+            title: DotNetEmitter shall name a checked operator with the checked keyword (operator checked +) and a checked explicit conversion as explicit operator checked TargetType in headings, display names, and signatures, so each reads differently from its unchecked counterpart.
+            justification: |
+              C# 11 lets a type declare a checked variant next to each arithmetic operator and
+              explicit conversion. Readers must see which variant they are reading, in the same
+              syntax they would write, and a checked operator must never share a heading, label,
+              or anchor with its unchecked counterpart. A checked explicit conversion also needs
+              its target type to tell two conversions from the same source type apart.
+            tests:
+              - DotNetEmitter_GetOperatorSymbol_CSharpOperatorName_ReturnsCSharpSymbol
+              - DotNetEmitter_BuildMethodSignature_CheckedOperators_RenderCheckedKeyword
+              - DotNetGenerator_Generate_TypeWithCheckedOperators_OperatorsPageUsesCheckedSyntax
+          - id: ApiMarkDotNet-DotNetEmitter-NameUnsignedShiftAndCompoundAssignmentOperators
+            title: DotNetEmitter shall name the unsigned right shift operator and the compound-assignment and instance increment and decrement operators by their C# operator syntax, and show the compound-assignment and instance increment and decrement operators as instance members without the static modifier.
+            justification: |
+              The unsigned right shift operator (C# 11) and the user-defined compound-assignment
+              and instance increment and decrement operators (C# 14) are part of a type's public
+              API surface. Readers expect them in C# syntax (operator >>>, operator +=), and a
+              signature must state that the C# 14 operators are instance members that modify the
+              instance in place, as declared.
+            tests:
+              - DotNetEmitter_GetOperatorSymbol_CSharpOperatorName_ReturnsCSharpSymbol
+              - DotNetEmitter_GetMethodGroupName_CompoundAssignmentOperator_ReturnsCSharpOperatorName
+              - DotNetEmitter_BuildMethodSignature_CompoundAssignmentOperator_RendersInstanceDeclaration
+              - DotNetEmitter_BuildMethodSignature_CheckedOperators_RenderCheckedKeyword
           - id: ApiMarkDotNet-DotNetEmitter-RenderClassModifiersInTypeSignature
             title: DotNetEmitter shall include the abstract, sealed, or static modifier in the type signature for classes that declare that modifier.
             justification: |

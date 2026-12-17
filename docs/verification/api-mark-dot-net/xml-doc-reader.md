@@ -23,8 +23,8 @@ Tests require write access to the temporary file system path returned by
 cross-reference linking and cref label tests also read the compiled
 `ApiMark.DotNet.Fixtures` assembly (through `FixturePaths`) to build a real
 `CrefTargetResolver`; `CrefSignatureClass`, `InParameterDevice`, `IInParameterHandler`,
-and `OperatorsStruct` provide the by-reference, nullable, `params`, generic, and operator
-methods those tests reference.
+`OperatorsStruct`, and `CheckedOperatorsStruct` provide the by-reference, nullable, `params`, generic, operator, and
+checked operator methods those tests reference.
 
 ### Acceptance Criteria
 
@@ -123,9 +123,11 @@ methods those tests reference.
   heading (operator and explicit interface names, real type-parameter names, and `out`/`ref`/`in`/`ref readonly`,
   `params`, `T?` and nullable reference parameter types; a parameterless method has no empty `()`), both with a link
   context and, for a reader built with the assembly's cref targets, without one (and then without a link). Two
-  conversion operators from the same source type get different labels.
+  conversion operators from the same source type get different labels, and so do a checked operator and its unchecked
+  counterpart (`operator checked +`, `explicit operator checked byte`).
 - A cref that cannot be resolved shows a by-reference parameter as `ref T`, `System.Nullable{T}` as `T?` at any
-  nesting depth, and an operator by its C# name, a conversion operator's target type coming from its return suffix
+  nesting depth, and an operator by its C# name (including the `checked` keyword, `>>>`, and the C# 14
+  compound-assignment operators), a conversion operator's target type coming from its return suffix
   rather than being shown as a parameter.
 - A property (including indexer) cref is labeled `Type.Name` without a parameter list, resolved or not.
 - A `<see cref>` to an intra-assembly type that will be emitted, rendered with a non-null `linkContext` resolving that
@@ -850,6 +852,19 @@ targets. Expected: ``Lib.TryParse(string, ref int)``, ``Lib.Fill(ref int[], ref 
 `XmlDocReader_GetSummary_UnresolvedByRefCref_RendersRefKeyword`,
 `XmlDocReader_GetSummary_UnresolvedNullableCref_RendersQuestionMark`, and
 `XmlDocReader_GetSummary_UnresolvedOperatorCref_RendersCSharpOperatorName`.
+
+**Checked operator cref labels**: Build a `CrefLinkContext` over the fixture assembly and reference the
+`CheckedOperatorsStruct` checked addition, addition, checked explicit conversion, and unsigned right shift operators by
+their compiler-format IDs; separately reference external `op_CheckedAddition`, `op_CheckedExplicit` with
+`~System.Byte`, `op_UnsignedRightShift`, `op_AdditionAssignment`, and parameterless `op_CheckedIncrementAssignment` IDs
+through a reader without cref targets. Act with `GetSummary`. Expected:
+``CheckedOperatorsStruct.operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)`` (different from the
+addition's label), ``CheckedOperatorsStruct.explicit operator checked byte(CheckedOperatorsStruct)``, and
+``CheckedOperatorsStruct.operator >>>(CheckedOperatorsStruct, int)``, each equal to the declaring type plus the
+operator's heading; and ``Lib.operator checked +(Lib, Lib)``, ``Lib.explicit operator checked byte(Lib)``,
+``Lib.operator >>>(Lib, int)``, ``Lib.operator +=(int)``, and ``Lib.operator checked ++``. Tested by
+`XmlDocReader_GetSummary_ResolvedCheckedOperatorCref_RendersHeadingName` and
+`XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName`.
 
 **Emphasis elements**: Arrange a summary using `b`, `strong`, `i`, `em`, nested same-family emphasis, and
 an empty `b`. Expected: Markdown `**`/`*` markers, no doubled markers, none for empty content. Tested by

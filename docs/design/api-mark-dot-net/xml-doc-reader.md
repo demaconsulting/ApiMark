@@ -475,28 +475,21 @@ tuple.
 - *Overload signature in the label*: A method cref that carries a parameter list
   keeps the C# parameter types in the label, so overloads are distinguishable
   (`Bar.Go(string, Action)`, `Bar.Go<T>(string, Func<T>)`, `Bar.Go(int[])`).
-- *Resolved method label*: `FormatCref` takes an optional `CrefTargetResolver`
-  (the `Targets` of the caller's or the display-only context). When it resolves
-  a method cref (with or without a parameter list) to a `MethodDefinition` that
-  is not a constructor, that method is passed to `FormatMemberReference`, which
-  builds the label as `{Type}.{Heading}`: `DotNetEmitter.BuildTypeDisplayName`
-  of the declaring type (real type-parameter names), a dot, and
-  `DotNetEmitter.BuildMethodDisplayName` — the method's own overload heading.
-  The heading gives the operator name (`implicit operator double`,
-  `operator +`), the explicit interface implementation's name as its heading
-  shows it, the method's own type-parameter names, and the parameter list from
-  `DotNetEmitter.BuildParameterTypeList`, so the label shows `out`, `ref`,
-  `in`, and `ref readonly` (including the `modreq(InAttribute)` form of virtual
-  and interface members), `params`, `int?`, and nullable reference annotations
-  such as `string?`, and an extension method's receiver has no `this`. For a
-  parameterless method the heading's empty `()` is left out
-  (`CrefSignatureClass.Create<TResult>`), matching the identifier-based label,
-  since Roslyn writes no parentheses for such a method. Two conversion operators
-  from the same source type therefore get different labels
+- *Resolved method label*: `FormatCref` takes an optional `CrefTargetResolver` (the `Targets` of the caller's or the
+  display-only context). When it resolves a method cref (with or without a parameter list) to a `MethodDefinition` that
+  is not a constructor, that method is passed to `FormatMemberReference`, which builds the label as `{Type}.{Heading}`:
+  `DotNetEmitter.BuildTypeDisplayName` of the declaring type (real type-parameter names), a dot, and
+  `DotNetEmitter.BuildMethodDisplayName` — the method's own overload heading. The heading gives the operator name
+  (`implicit operator double`, `operator +`, `operator checked +`, `explicit operator checked byte`), the explicit
+  interface implementation's name as its heading shows it, the method's own type-parameter names, and the parameter list
+  from `DotNetEmitter.BuildParameterTypeList`, so the label shows `out`, `ref`, `in`, and `ref readonly` (including the
+  `modreq(InAttribute)` form of virtual and interface members), `params`, `int?`, and nullable reference annotations
+  such as `string?`, and an extension method's receiver has no `this`. For a parameterless method the heading's empty
+  `()` is left out (`CrefSignatureClass.Create<TResult>`), matching the identifier-based label, since Roslyn writes no
+  parentheses for such a method. Two conversion operators from the same source type therefore get different labels
   (`OperatorsStruct.implicit operator double(OperatorsStruct)` and
-  `OperatorsStruct.implicit operator Wrapped(OperatorsStruct)`). Angle brackets
-  are escaped when the result is not placed in a code span. Constructor crefs
-  (instance and static) do not use the resolved path.
+  `OperatorsStruct.implicit operator Wrapped(OperatorsStruct)`). Angle brackets are escaped when the result is not
+  placed in a code span. Constructor crefs (instance and static) do not use the resolved path.
 - *Unresolved fallback*: For any other method cref (external or framework
   members, or a reader without a resolver), helpers `GetMethodArity`,
   `GetTypeArity`, `FormatGenericArguments`, `FormatCrefParameters`,
@@ -510,10 +503,13 @@ tuple.
   conversion operator identifier carries (`op_Implicit(T)~System.Double`) is
   split off by `FormatCref` before parsing, so it is never shown as a
   parameter; `FormatCrefOperatorName` instead uses it to name the operator as
-  its heading does (`Lib.implicit operator double(Lib)`), which keeps two
-  conversions from the same source type apart. Other operator names that
-  `DotNetEmitter.GetOperatorSymbol` maps read as `operator +`; a method whose
-  name only starts with `op_` keeps its name. The real type-parameter names are
+  its heading does (`Lib.implicit operator double(Lib)`,
+  `Lib.explicit operator checked byte(Lib)`), which keeps two conversions from
+  the same source type apart; the conversion keywords come from the shared
+  `DotNetEmitter.GetConversionOperatorKeywords`. Other operator names that
+  `DotNetEmitter.GetOperatorSymbol` maps read as their headings do
+  (`operator +`, `operator checked +`, `operator >>>`, `operator +=`); a method
+  whose name only starts with `op_` keeps its name. The real type-parameter names are
   not in the cref, so a single type parameter is shown as `T` and several as
   `T1`..`Tn`. This is a documented limitation of unresolved crefs only. A cref
   without a parameter list renders without parentheses.
@@ -751,12 +747,11 @@ degrades to `null`/empty identically to a purely local miss.
   `null`) and no resolver is given to the constructor, so these are not hard
   dependencies. The resolver also feeds the resolved method label through the
   display-only context.
-- **DotNetEmitter** (static display helpers only) — `BuildTypeDisplayName`,
-  `BuildMethodDisplayName`, and `EscapeMarkdownHeading` build the resolved
-  method label, so a cref label and the heading it points at share one
-  formatter; `GetOperatorSymbol` names an unresolved operator cref. These are pure static functions, the same pattern
-  `CrefTargetResolver` already follows with `BuildMemberId`; no emitter or
-  model instance is referenced.
+- **DotNetEmitter** (static display helpers only) — `BuildTypeDisplayName`, `BuildMethodDisplayName`, and
+  `EscapeMarkdownHeading` build the resolved method label, so a cref label and the heading it points at share one
+  formatter; `GetOperatorSymbol` and `GetConversionOperatorKeywords` name an unresolved operator cref. These are pure
+  static functions, the same pattern `CrefTargetResolver` already follows with `BuildMemberId`; no emitter or model
+  instance is referenced.
 - **Mono.Cecil** — the `MethodDefinition` a resolved cref names is read for its
   declaring type, type parameters, and parameters.
 

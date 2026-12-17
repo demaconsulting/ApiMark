@@ -2100,6 +2100,89 @@ public partial class DotNetGeneratorTests
     }
 
     /// <summary>
+    ///     Validates that the <c>operators.md</c> page names C# 11 checked operators with the
+    ///     <c>checked</c> keyword (<c>operator checked +</c>, <c>explicit operator checked byte</c>)
+    ///     and the unsigned right shift operator as <c>operator &gt;&gt;&gt;</c>, never by their
+    ///     metadata names, and that every checked heading has an anchor of its own that differs from
+    ///     its unchecked counterpart's.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_TypeWithCheckedOperators_OperatorsPageUsesCheckedSyntax()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the exact set of operator headings, in C# syntax
+        Assert.True(factory.Writers.TryGetValue(
+            "ApiMark.DotNet.Fixtures/CheckedOperatorsStruct/operators", out var writer));
+        var h2Headings = writer!.Operations
+            .OfType<HeadingOperation>()
+            .Where(h => h.Level == 2)
+            .Select(h => h.Text)
+            .ToList();
+        string[] expected =
+        [
+            "operator +(CheckedOperatorsStruct, CheckedOperatorsStruct)",
+            "operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)",
+            "operator -(CheckedOperatorsStruct, CheckedOperatorsStruct)",
+            "operator checked -(CheckedOperatorsStruct, CheckedOperatorsStruct)",
+            "operator -(CheckedOperatorsStruct)",
+            "operator checked -(CheckedOperatorsStruct)",
+            "operator ++(CheckedOperatorsStruct)",
+            "operator checked ++(CheckedOperatorsStruct)",
+            "operator --(CheckedOperatorsStruct)",
+            "operator checked --(CheckedOperatorsStruct)",
+            "explicit operator byte(CheckedOperatorsStruct)",
+            "explicit operator checked byte(CheckedOperatorsStruct)",
+            "operator \\>\\>\\>(CheckedOperatorsStruct, int)",
+        ];
+        Assert.Equal(expected.Order(StringComparer.Ordinal), h2Headings.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(h2Headings, h => h.Contains("op_", StringComparison.Ordinal));
+
+        // Assert: every heading has its own anchor, so a checked operator and its unchecked
+        // counterpart are linked separately
+        var anchors = h2Headings.Select(DotNetEmitterGradualDisclosure.BuildHeadingAnchor).ToList();
+        Assert.Equal(anchors.Count, anchors.Distinct(StringComparer.Ordinal).Count());
+        Assert.NotEqual(
+            DotNetEmitterGradualDisclosure.BuildHeadingAnchor("operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)"),
+            DotNetEmitterGradualDisclosure.BuildHeadingAnchor("operator +(CheckedOperatorsStruct, CheckedOperatorsStruct)"));
+    }
+
+    /// <summary>
+    ///     Validates that the XML documentation summary of a checked explicit conversion is found
+    ///     through its <c>~TargetType</c> member ID suffix and appears on the <c>operators.md</c> page.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_TypeWithCheckedConversion_OperatorsPageContainsSummary()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the checked conversion's section carries its own summary
+        Assert.True(factory.Writers.TryGetValue(
+            "ApiMark.DotNet.Fixtures/CheckedOperatorsStruct/operators", out var writer));
+        var operations = writer!.Operations.ToList();
+        var start = operations.FindIndex(op =>
+            op is HeadingOperation { Level: 2 } h && h.Text == "explicit operator checked byte(CheckedOperatorsStruct)");
+        Assert.True(start >= 0, "Expected the checked explicit conversion heading");
+        var paragraphs = operations.Skip(start + 1)
+            .TakeWhile(op => op is not HeadingOperation { Level: <= 2 })
+            .OfType<ParagraphOperation>()
+            .Select(p => p.Text)
+            .ToList();
+        Assert.Contains("Narrows an instance to a byte with overflow checking.", paragraphs);
+        Assert.DoesNotContain(paragraphs, p => p.Contains("No description provided", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     ///     Validates that a public nested class inside an outer type receives a dedicated page
     ///     at <c>{NamespacePath}/{OuterTypeName}/{NestedTypeName}</c> in the writer factory.
     /// </summary>
@@ -3048,6 +3131,28 @@ public partial class DotNetGeneratorTests
         // for the explicit override to resolve against the interface method's documentation
         Assert.Equal(ifaceMethodId, targetIdFromOverrideReference);
         Assert.Contains("``1", targetIdFromOverrideReference);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetGenerator.BuildMethodIdFromReference"/> gives a checked
+    ///     explicit conversion the same <c>~TargetType</c> suffix as
+    ///     <see cref="DotNetEmitter.BuildMemberId"/>, so an inheritdoc or explicit-override chain
+    ///     through it finds its documentation.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_BuildMethodIdFromReference_CheckedExplicitConversion_MatchesMemberId()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = assembly.MainModule.Types.Single(t => t.Name == "CheckedOperatorsStruct").Methods
+            .Single(m => m.Name == "op_CheckedExplicit");
+
+        // Act
+        var referenceId = DotNetGenerator.BuildMethodIdFromReference(method);
+
+        // Assert
+        Assert.Equal(DotNetEmitter.BuildMemberId(method), referenceId);
+        Assert.EndsWith("~System.Byte", referenceId, StringComparison.Ordinal);
     }
 
     /// <summary>

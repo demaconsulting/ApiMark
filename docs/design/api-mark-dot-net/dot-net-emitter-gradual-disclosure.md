@@ -457,6 +457,12 @@ N/A — this is an internal class with no external interfaces exposed beyond its
   (GitHub slug: lowercase, keep letters, digits, `-` and `_`, spaces become `-`, drop the rest).
   `TypeLinkResolver.LinkifyResolvedMember` splits the fragment off, relativizes the page part, and
   re-appends it. Overload crefs therefore link to the exact overload heading.
+- *Known limitation*: the slug drops operator symbols, so operators on one operators page that differ
+  only in their symbol share an anchor (`operator +(V, V)` and `operator *(V, V)` both give
+  `operator-v-v`; `operator +=(int)` and `operator *=(int)` both give `operator-int`). The index does not
+  number repeated slugs, so a cref to the later operator links to the first one's section. The `checked`
+  keyword and a conversion's target type survive the slug, so a checked operator or checked conversion
+  never shares an anchor with its unchecked counterpart.
 - Example blocks and the Type Parameters table belong to the overload that documents them, so they
   appear only under that overload's heading.
 - Generic type pages carry a `## Type Parameters` table (from `<typeparam>`, placeholder when

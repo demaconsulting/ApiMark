@@ -372,7 +372,10 @@ lookups.
     count and type name) and `BuildMethodIdFromReference` (reconstructs the XML-doc ID,
     including the method's own `` ``N `` generic-arity suffix, mirroring
     `DotNetEmitter.BuildMethodId`, so a generic method's explicit-override target ID
-    matches its own XML-doc ID exactly).
+    matches its own XML-doc ID exactly). Both builders decide whether to append the
+    conversion operator's `~TargetType` suffix with the shared
+    `DotNetEmitter.IsConversionOperatorName` test, so the checked explicit conversion
+    (`op_CheckedExplicit`) gets the suffix in both, like `op_Implicit` and `op_Explicit`.
   - Property accessor→property mapping uses `MapAccessorReferenceToPropertyId` (includes
     an indexer's own index parameter type list, excluding the setter's trailing `value`
     parameter); event accessor→event mapping uses `MapAccessorReferenceToEventId`.

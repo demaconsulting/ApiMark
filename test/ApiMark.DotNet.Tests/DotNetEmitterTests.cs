@@ -1424,6 +1424,280 @@ public class DotNetEmitterTests
             signature);
     }
 
+    /// <summary>
+    ///     Validates that every C# operator name maps to its C# operator syntax, including the
+    ///     C# 11 checked operators (with the <c>checked</c> keyword) and unsigned right shift, and
+    ///     the C# 14 compound-assignment, increment, and decrement operators.
+    /// </summary>
+    /// <param name="ilName">The operator method's metadata name.</param>
+    /// <param name="expected">The expected C# operator syntax.</param>
+    [Theory]
+    [InlineData("op_Addition", "+")]
+    [InlineData("op_UnaryNegation", "-")]
+    [InlineData("op_Increment", "++")]
+    [InlineData("op_RightShift", ">>")]
+    [InlineData("op_UnsignedRightShift", ">>>")]
+    [InlineData("op_CheckedAddition", "checked +")]
+    [InlineData("op_CheckedSubtraction", "checked -")]
+    [InlineData("op_CheckedMultiply", "checked *")]
+    [InlineData("op_CheckedDivision", "checked /")]
+    [InlineData("op_CheckedUnaryNegation", "checked -")]
+    [InlineData("op_CheckedIncrement", "checked ++")]
+    [InlineData("op_CheckedDecrement", "checked --")]
+    [InlineData("op_AdditionAssignment", "+=")]
+    [InlineData("op_SubtractionAssignment", "-=")]
+    [InlineData("op_MultiplicationAssignment", "*=")]
+    [InlineData("op_DivisionAssignment", "/=")]
+    [InlineData("op_ModulusAssignment", "%=")]
+    [InlineData("op_BitwiseAndAssignment", "&=")]
+    [InlineData("op_BitwiseOrAssignment", "|=")]
+    [InlineData("op_ExclusiveOrAssignment", "^=")]
+    [InlineData("op_LeftShiftAssignment", "<<=")]
+    [InlineData("op_RightShiftAssignment", ">>=")]
+    [InlineData("op_UnsignedRightShiftAssignment", ">>>=")]
+    [InlineData("op_IncrementAssignment", "++")]
+    [InlineData("op_DecrementAssignment", "--")]
+    [InlineData("op_CheckedAdditionAssignment", "checked +=")]
+    [InlineData("op_CheckedSubtractionAssignment", "checked -=")]
+    [InlineData("op_CheckedMultiplicationAssignment", "checked *=")]
+    [InlineData("op_CheckedDivisionAssignment", "checked /=")]
+    [InlineData("op_CheckedIncrementAssignment", "checked ++")]
+    [InlineData("op_CheckedDecrementAssignment", "checked --")]
+    public void DotNetEmitter_GetOperatorSymbol_CSharpOperatorName_ReturnsCSharpSymbol(string ilName, string expected)
+    {
+        // Act
+        var symbol = DotNetEmitter.GetOperatorSymbol(ilName);
+
+        // Assert
+        Assert.Equal(expected, symbol);
+    }
+
+    /// <summary>
+    ///     Validates that an operator name with no C# syntax (a Visual Basic-only operator or an
+    ///     ordinary name) is returned unchanged, so callers can tell it apart from a C# operator.
+    /// </summary>
+    /// <param name="ilName">The method's metadata name.</param>
+    [Theory]
+    [InlineData("op_Concatenate")]
+    [InlineData("op_Exponent")]
+    [InlineData("op_Custom")]
+    public void DotNetEmitter_GetOperatorSymbol_NonCSharpOperatorName_ReturnsName(string ilName)
+    {
+        // Act
+        var symbol = DotNetEmitter.GetOperatorSymbol(ilName);
+
+        // Assert
+        Assert.Equal(ilName, symbol);
+    }
+
+    /// <summary>
+    ///     Adds a synthetic C# 14 instance operator (compound assignment, or instance increment or
+    ///     decrement) to the public <c>CompoundOperatorsClass</c> of the fixture module, creating that
+    ///     class on first use.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture project cannot declare these operators (it targets C# 12 and
+    ///     <c>netstandard2.0</c>), so the method is built in memory exactly as the compiler emits it:
+    ///     a public, special-name, instance method returning <c>void</c>.
+    /// </remarks>
+    /// <param name="module">The fixture module to add the class to.</param>
+    /// <param name="name">The operator's metadata name.</param>
+    /// <param name="withValue">Whether the operator takes an <c>int value</c> operand (compound assignment).</param>
+    /// <param name="extraAttributes">Additional method attributes (for example <c>Virtual | NewSlot</c>).</param>
+    /// <returns>The added operator method.</returns>
+    private static MethodDefinition AddInstanceOperator(
+        ModuleDefinition module,
+        string name,
+        bool withValue,
+        MethodAttributes extraAttributes = 0)
+    {
+        // One synthetic class holds every operator a test adds
+        var type = module.Types.SingleOrDefault(t => t.Name == "CompoundOperatorsClass");
+        if (type == null)
+        {
+            type = new TypeDefinition(
+                "ApiMark.DotNet.Fixtures",
+                "CompoundOperatorsClass",
+                TypeAttributes.Public | TypeAttributes.Class,
+                module.TypeSystem.Object);
+            module.Types.Add(type);
+        }
+
+        // The operator as the compiler emits it: public, special-name, instance, returning void
+        var method = new MethodDefinition(
+            name,
+            MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.SpecialName | extraAttributes,
+            module.TypeSystem.Void);
+        if (withValue)
+        {
+            method.Parameters.Add(new ParameterDefinition("value", ParameterAttributes.None, module.TypeSystem.Int32));
+        }
+
+        type.Methods.Add(method);
+        return method;
+    }
+
+    /// <summary>
+    ///     Validates that a C# 14 instance compound-assignment, increment, or decrement operator is
+    ///     named by its C# operator syntax in its heading and display name rather than by its
+    ///     metadata name.
+    /// </summary>
+    /// <param name="ilName">The operator's metadata name.</param>
+    /// <param name="withValue">Whether the operator takes an operand.</param>
+    /// <param name="expectedGroupName">The expected heading name.</param>
+    /// <param name="expectedDisplayName">The expected overload display name.</param>
+    [Theory]
+    [InlineData("op_AdditionAssignment", true, "operator +=", "operator +=(int)")]
+    [InlineData("op_SubtractionAssignment", true, "operator -=", "operator -=(int)")]
+    [InlineData("op_MultiplicationAssignment", true, "operator *=", "operator *=(int)")]
+    [InlineData("op_DivisionAssignment", true, "operator /=", "operator /=(int)")]
+    [InlineData("op_ModulusAssignment", true, "operator %=", "operator %=(int)")]
+    [InlineData("op_BitwiseAndAssignment", true, "operator &=", "operator &=(int)")]
+    [InlineData("op_BitwiseOrAssignment", true, "operator |=", "operator |=(int)")]
+    [InlineData("op_ExclusiveOrAssignment", true, "operator ^=", "operator ^=(int)")]
+    [InlineData("op_LeftShiftAssignment", true, "operator <<=", "operator <<=(int)")]
+    [InlineData("op_RightShiftAssignment", true, "operator >>=", "operator >>=(int)")]
+    [InlineData("op_UnsignedRightShiftAssignment", true, "operator >>>=", "operator >>>=(int)")]
+    [InlineData("op_IncrementAssignment", false, "operator ++", "operator ++()")]
+    [InlineData("op_DecrementAssignment", false, "operator --", "operator --()")]
+    [InlineData("op_CheckedAdditionAssignment", true, "operator checked +=", "operator checked +=(int)")]
+    [InlineData("op_CheckedSubtractionAssignment", true, "operator checked -=", "operator checked -=(int)")]
+    [InlineData("op_CheckedMultiplicationAssignment", true, "operator checked *=", "operator checked *=(int)")]
+    [InlineData("op_CheckedDivisionAssignment", true, "operator checked /=", "operator checked /=(int)")]
+    [InlineData("op_CheckedIncrementAssignment", false, "operator checked ++", "operator checked ++()")]
+    [InlineData("op_CheckedDecrementAssignment", false, "operator checked --", "operator checked --()")]
+    public void DotNetEmitter_GetMethodGroupName_CompoundAssignmentOperator_ReturnsCSharpOperatorName(
+        string ilName,
+        bool withValue,
+        string expectedGroupName,
+        string expectedDisplayName)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = AddInstanceOperator(assembly.MainModule, ilName, withValue);
+
+        // Act
+        var groupName = DotNetEmitter.GetMethodGroupName(method);
+        var displayName = DotNetEmitter.BuildMethodDisplayName(method);
+
+        // Assert
+        Assert.Equal(expectedGroupName, groupName);
+        Assert.Equal(expectedDisplayName, displayName);
+    }
+
+    /// <summary>
+    ///     Validates that a C# 14 instance compound-assignment or increment operator signature is an
+    ///     instance declaration: no <c>static</c> modifier, the method's own inheritance modifier
+    ///     (none, <c>virtual</c>, <c>abstract</c>, <c>abstract override</c>, <c>override</c>, or
+    ///     <c>sealed override</c>), and the C# operator syntax.
+    /// </summary>
+    /// <param name="ilName">The operator's metadata name.</param>
+    /// <param name="withValue">Whether the operator takes an <c>int value</c> operand.</param>
+    /// <param name="extraAttributes">The method attributes that encode the inheritance modifier.</param>
+    /// <param name="expected">The expected signature.</param>
+    [Theory]
+    [InlineData("op_CheckedAdditionAssignment", true, (MethodAttributes)0, "public void operator checked +=(int value)")]
+    [InlineData("op_IncrementAssignment", false, (MethodAttributes)0, "public void operator ++()")]
+    [InlineData(
+        "op_AdditionAssignment",
+        true,
+        MethodAttributes.Virtual | MethodAttributes.NewSlot,
+        "public virtual void operator +=(int value)")]
+    [InlineData(
+        "op_AdditionAssignment",
+        true,
+        MethodAttributes.Virtual | MethodAttributes.Abstract | MethodAttributes.NewSlot,
+        "public abstract void operator +=(int value)")]
+    [InlineData(
+        "op_AdditionAssignment",
+        true,
+        MethodAttributes.Virtual | MethodAttributes.Abstract,
+        "public abstract override void operator +=(int value)")]
+    [InlineData(
+        "op_AdditionAssignment",
+        true,
+        MethodAttributes.Virtual,
+        "public override void operator +=(int value)")]
+    [InlineData(
+        "op_AdditionAssignment",
+        true,
+        MethodAttributes.Virtual | MethodAttributes.Final,
+        "public sealed override void operator +=(int value)")]
+    [InlineData(
+        "op_CheckedIncrementAssignment",
+        false,
+        MethodAttributes.Virtual,
+        "public override void operator checked ++()")]
+    public void DotNetEmitter_BuildMethodSignature_CompoundAssignmentOperator_RendersInstanceDeclaration(
+        string ilName,
+        bool withValue,
+        MethodAttributes extraAttributes,
+        string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = AddInstanceOperator(assembly.MainModule, ilName, withValue, extraAttributes);
+
+        // Act
+        var signature = DotNetEmitter.BuildMethodSignature(method, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that the signatures of checked operators, a checked explicit conversion, and the
+    ///     unsigned right shift operator use their C# declaration syntax.
+    /// </summary>
+    /// <param name="ilName">The operator's metadata name.</param>
+    /// <param name="parameterCount">The operator's parameter count (tells unary and binary apart).</param>
+    /// <param name="expected">The expected signature.</param>
+    [Theory]
+    [InlineData("op_CheckedAddition", 2, "public static CheckedOperatorsStruct operator checked +(CheckedOperatorsStruct left, CheckedOperatorsStruct right)")]
+    [InlineData("op_CheckedSubtraction", 2, "public static CheckedOperatorsStruct operator checked -(CheckedOperatorsStruct left, CheckedOperatorsStruct right)")]
+    [InlineData("op_CheckedUnaryNegation", 1, "public static CheckedOperatorsStruct operator checked -(CheckedOperatorsStruct value)")]
+    [InlineData("op_CheckedIncrement", 1, "public static CheckedOperatorsStruct operator checked ++(CheckedOperatorsStruct value)")]
+    [InlineData("op_CheckedDecrement", 1, "public static CheckedOperatorsStruct operator checked --(CheckedOperatorsStruct value)")]
+    [InlineData("op_CheckedExplicit", 1, "public static explicit operator checked byte(CheckedOperatorsStruct value)")]
+    [InlineData("op_Explicit", 1, "public static explicit operator byte(CheckedOperatorsStruct value)")]
+    [InlineData("op_UnsignedRightShift", 2, "public static CheckedOperatorsStruct operator >>>(CheckedOperatorsStruct value, int count)")]
+    public void DotNetEmitter_BuildMethodSignature_CheckedOperators_RenderCheckedKeyword(string ilName, int parameterCount, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = assembly.MainModule.Types.Single(t => t.Name == "CheckedOperatorsStruct").Methods
+            .Single(m => m.Name == ilName && m.Parameters.Count == parameterCount);
+
+        // Act
+        var signature = DotNetEmitter.BuildMethodSignature(method, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that a checked explicit conversion's member ID carries the <c>~TargetType</c>
+    ///     suffix the compiler writes, so its XML documentation is found.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMemberId_CheckedExplicitConversion_AppendsReturnType()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = assembly.MainModule.Types.Single(t => t.Name == "CheckedOperatorsStruct").Methods
+            .Single(m => m.Name == "op_CheckedExplicit");
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+
+        // Act
+        var id = DotNetEmitter.BuildMemberId(method);
+
+        // Assert: the ID matches the compiler-written ID, which carries the authored summary
+        Assert.Equal(
+            "M:ApiMark.DotNet.Fixtures.CheckedOperatorsStruct.op_CheckedExplicit(ApiMark.DotNet.Fixtures.CheckedOperatorsStruct)~System.Byte",
+            id);
+        Assert.Equal("Narrows an instance to a byte with overflow checking.", xmlDocs.GetSummary(id));
+    }
+
     /// <summary>Validates the <c>notnull</c> constraint is rendered alongside other generic constraints.</summary>
     /// <param name="methodName">The fixture method name.</param>
     /// <param name="expected">The expected signature.</param>

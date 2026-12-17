@@ -95,7 +95,14 @@ visible types is controlled by `--visibility`:
 
 Methods, properties, fields, events, and constructors are documented on the type page.
 Operator overloads are grouped together on a dedicated `operators.md` page within the
-type folder. `const` fields and enum members render their compile-time value in the
+type folder. Operators are named in C# syntax: `operator +`, `operator >>>`, `implicit operator double`,
+and C# 11 checked operators with the `checked` keyword (`operator checked +`,
+`explicit operator checked byte`), so a checked operator and its unchecked counterpart get separate
+headings and anchors. Anchors drop the operator symbol, so operators that differ only in their symbol
+(`operator +(V, V)` and `operator *(V, V)`) share an anchor and a link to the later one opens the first one's
+section. The C# 14 compound-assignment and instance increment and decrement operators
+(`operator +=`, `operator checked ++`) are shown as instance members, without `static`, in their signatures.
+`const` fields and enum members render their compile-time value in the
 signature (e.g. `public const string DefaultName = "default"`, `Active = 0`).
 
 A type that derives from other types also gets an **Inherited Members** section (gradual disclosure and
@@ -164,14 +171,14 @@ Cross-reference links to an overload include the signature in the link text (`Un
 end with an anchor to that overload's heading on the shared page. `<paramref>`, `<typeparamref>`, and `<see langword>`
 render as code spans. A cref to a method of the documented assembly is labeled with its type and then exactly that
 method's heading: operator names, `out`, `ref`, `in`, `ref readonly`, `params`, `int?`, `string?`, and the real
-type-parameter names, for example `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)`
-or `Money.implicit operator double(Money)`. A parameterless method has no empty `()` (`Factory.Create<TResult>`). A
-cref that cannot be resolved (a framework or other external method) is labeled from the cref text alone: a
-by-reference parameter shows as `ref T` because the exact keyword is not in the cref, `Nullable<T>` shows as `T?`, an
-operator by its C# name (`implicit operator double`), and a single type parameter is shown as `T` and several as
+type-parameter names, for example `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` or
+`Money.implicit operator double(Money)`. A parameterless method has no empty `()` (`Factory.Create<TResult>`). A cref
+that cannot be resolved (a framework or other external method) is labeled from the cref text alone: a by-reference
+parameter shows as `ref T` because the exact keyword is not in the cref, `Nullable<T>` shows as `T?`, an operator by its
+C# name (`implicit operator double`, `operator checked +`), and a single type parameter is shown as `T` and several as
 `T1`..`Tn`. Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A
-text-only `<example>` is shown as prose. Namespace pages start with a breadcrumb
-back to `api.md`, and `api.md` has a Start here link and a Key Types column.
+text-only `<example>` is shown as prose. Namespace pages start with a breadcrumb back to `api.md`, and `api.md` has a
+Start here link and a Key Types column.
 
 ### Legal File Names
 

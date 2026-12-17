@@ -77,6 +77,13 @@ implicit parameterless constructor, which is hand-documented in this test's
 XML fixture so it does not itself appear as a violation). This scenario is
 tested by `Check_FullyDocumentedScope_ReportsZeroViolations`.
 
+**Documented checked operators report zero violations**: Arrange the fixture assembly scoped to
+`CheckedOperatorsStruct` and its compiled XML documentation, whose checked explicit conversion is
+documented under an ID ending in `~System.Byte`. Act by calling `Check` at the `Public` tier.
+Expected: 16 items checked (the type, its property, its constructor, and its 13 operators) and no
+undocumented item. This scenario is tested by
+`Check_DocumentedCheckedOperators_ReportsZeroViolations`.
+
 **Implicit default constructor with symbols is not checked**: Arrange the
 fixture assembly loaded with its debug symbols and an XML doc that documents
 `ImplicitDefaultConstructorClass` and its two properties but not its

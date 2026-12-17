@@ -190,6 +190,17 @@ using the `~ReturnType` suffix in the XML doc member ID, and that their headings
 `DotNetGenerator_Generate_TypeWithConversionOperators_OperatorsPageContainsSummaries` and
 `DotNetGenerator_Generate_TypeWithConversionOperators_OperatorsPageUsesConversionSyntax`.
 
+**Checked operators use the checked keyword on the operators page**: Verifies that the
+`operators.md` page of `CheckedOperatorsStruct` has exactly one H2 heading per operator in C# syntax,
+including `operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)`,
+`operator checked -(CheckedOperatorsStruct)`, `explicit operator checked byte(CheckedOperatorsStruct)`,
+and the unsigned right shift `operator \>\>\>(CheckedOperatorsStruct, int)`, that no heading contains a
+metadata name such as `op_CheckedAddition`, that every heading has a distinct anchor, and that the
+checked explicit conversion's section shows its authored summary rather than *No description
+provided.* This scenario is tested by
+`DotNetGenerator_Generate_TypeWithCheckedOperators_OperatorsPageUsesCheckedSyntax` and
+`DotNetGenerator_Generate_TypeWithCheckedConversion_OperatorsPageContainsSummary`.
+
 **Nested type page is generated under the outer type folder**: Verifies that a public nested
 class declared inside an outer class receives a dedicated page at
 `{NamespacePath}/{OuterTypeName}/{NestedTypeName}.md` and that its XML summary appears on that
@@ -390,6 +401,12 @@ own `MethodDefinition` — including the `` ``N`` generic-arity suffix — so an
 explicit override of a generic interface method correctly inherits its
 documentation. This scenario is tested by
 `DotNetGenerator_BuildMethodIdFromReference_ExplicitGenericInterfaceOverride_MatchesInterfaceMethodId`.
+
+**Checked conversion reference ID matches its member ID**: Verifies that
+`DotNetGenerator.BuildMethodIdFromReference` gives the checked explicit conversion of
+`CheckedOperatorsStruct` the same `~System.Byte` suffix as `DotNetEmitter.BuildMemberId`, so an
+inheritance chain through a checked conversion finds its documentation. This scenario is tested by
+`DotNetGenerator_BuildMethodIdFromReference_CheckedExplicitConversion_MatchesMemberId`.
 
 **Default Visibility is PublicAndProtected**: Arrange options with no `Visibility`
 set. Act: `Parse` and `Emit`. Expected: the options report `PublicAndProtected` with

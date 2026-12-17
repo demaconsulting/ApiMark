@@ -4227,6 +4227,45 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that a cref to a checked operator, a checked explicit conversion, or the unsigned
+    ///     right shift operator of the documented assembly is labeled with that operator's heading
+    ///     (<c>operator checked +(…)</c>, <c>explicit operator checked byte(…)</c>,
+    ///     <c>operator &gt;&gt;&gt;(…)</c>), so a checked operator and its unchecked counterpart get
+    ///     different labels.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedCheckedOperatorCref_RendersHeadingName()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var operators = assembly.MainModule.Types.Single(t => t.Name == "CheckedOperatorsStruct").Methods;
+            var checkedAddition = operators.Single(m => m.Name == "op_CheckedAddition");
+            var addition = operators.Single(m => m.Name == "op_Addition");
+            var checkedExplicit = operators.Single(m => m.Name == "op_CheckedExplicit");
+            var shift = operators.Single(m => m.Name == "op_UnsignedRightShift");
+
+            // Act
+            var checkedAdditionSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(checkedAddition), context);
+            var additionSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(addition), context);
+            var checkedExplicitSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(checkedExplicit), context);
+            var shiftSummary = RenderCrefSummary(DotNetEmitter.BuildMemberId(shift), context);
+
+            // Assert: each label is the declaring type plus the operator's own heading
+            Assert.Equal(
+                "See `CheckedOperatorsStruct.operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)`.",
+                checkedAdditionSummary);
+            Assert.Equal($"See `CheckedOperatorsStruct.{DotNetEmitter.BuildMethodDisplayName(checkedAddition)}`.", checkedAdditionSummary);
+            Assert.NotEqual(additionSummary, checkedAdditionSummary);
+            Assert.Equal("See `CheckedOperatorsStruct.explicit operator checked byte(CheckedOperatorsStruct)`.", checkedExplicitSummary);
+            Assert.Equal($"See `CheckedOperatorsStruct.{DotNetEmitter.BuildMethodDisplayName(checkedExplicit)}`.", checkedExplicitSummary);
+            Assert.Equal("See `CheckedOperatorsStruct.operator >>>(CheckedOperatorsStruct, int)`.", shiftSummary);
+            Assert.Equal($"See `CheckedOperatorsStruct.{DotNetEmitter.BuildMethodDisplayName(shift)}`.", shiftSummary);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a cref to an explicit interface implementation of the documented assembly
     ///     is labeled with the implementation's own heading rather than the <c>#</c>-separated
     ///     identifier name.
@@ -4353,6 +4392,30 @@ public class XmlDocReaderTests
         Assert.Equal("See `Lib.explicit operator int?(Lib)`.", toNullable);
         Assert.Equal("See `Lib.operator +(Lib, Lib)`.", addition);
         Assert.Equal("See `Lib.op_Custom(int)`.", ordinary);
+    }
+
+    /// <summary>
+    ///     Validates that a checked operator, checked explicit conversion, unsigned right shift, or
+    ///     C# 14 compound-assignment or increment operator cref that cannot be resolved is named by
+    ///     its C# operator syntax, with a checked conversion's target type taken from the
+    ///     identifier's <c>~</c> return suffix.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName()
+    {
+        // Arrange / Act
+        var checkedAddition = RenderCrefSummary("M:Ext.Lib.op_CheckedAddition(Ext.Lib,Ext.Lib)", null);
+        var checkedExplicit = RenderCrefSummary("M:Ext.Lib.op_CheckedExplicit(Ext.Lib)~System.Byte", null);
+        var shift = RenderCrefSummary("M:Ext.Lib.op_UnsignedRightShift(Ext.Lib,System.Int32)", null);
+        var additionAssignment = RenderCrefSummary("M:Ext.Lib.op_AdditionAssignment(System.Int32)", null);
+        var checkedIncrement = RenderCrefSummary("M:Ext.Lib.op_CheckedIncrementAssignment", null);
+
+        // Assert
+        Assert.Equal("See `Lib.operator checked +(Lib, Lib)`.", checkedAddition);
+        Assert.Equal("See `Lib.explicit operator checked byte(Lib)`.", checkedExplicit);
+        Assert.Equal("See `Lib.operator >>>(Lib, int)`.", shift);
+        Assert.Equal("See `Lib.operator +=(int)`.", additionAssignment);
+        Assert.Equal("See `Lib.operator checked ++`.", checkedIncrement);
     }
 
     /// <summary>

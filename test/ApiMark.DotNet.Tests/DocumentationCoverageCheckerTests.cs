@@ -1072,4 +1072,24 @@ public class DocumentationCoverageCheckerTests
         Assert.Equal(2, result.CheckedCount);
         Assert.Empty(result.UndocumentedItems);
     }
+
+    /// <summary>
+    ///     Validates that documented checked operators, including a checked explicit conversion whose
+    ///     XML documentation ID carries a <c>~TargetType</c> suffix, are all counted as documented.
+    /// </summary>
+    [Fact]
+    public void Check_DocumentedCheckedOperators_ReportsZeroViolations()
+    {
+        // Arrange — scope the scan to the checked-operators fixture and its real XML documentation
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.CheckedOperatorsStruct");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: true, excludePatterns);
+
+        // Assert — the type, Value, the constructor, and all 13 operators are checked and documented
+        Assert.Equal(16, result.CheckedCount);
+        Assert.Empty(result.UndocumentedItems);
+    }
 }

@@ -1896,7 +1896,8 @@ public sealed partial class XmlDocReader
     ///     declaring type's display name with its real type-parameter names
     ///     (<see cref="DotNetEmitter.BuildTypeDisplayName"/>), a dot, and the method's own overload
     ///     heading (<see cref="DotNetEmitter.BuildMethodDisplayName"/>) — so an operator reads as
-    ///     <c>implicit operator double(OperatorsStruct)</c> or <c>operator +(…)</c>, an explicit
+    ///     <c>implicit operator double(OperatorsStruct)</c>, <c>operator +(…)</c>, or
+    ///     <c>operator checked +(…)</c>, an explicit
     ///     interface implementation by its heading name, and each parameter with
     ///     <c>out</c>/<c>ref</c>/<c>in</c>/<c>ref readonly</c>, <c>params</c>, <c>int?</c>, and
     ///     <c>string?</c>. For a parameterless method the heading's empty <c>()</c> is left out,
@@ -1992,15 +1993,18 @@ public sealed partial class XmlDocReader
 
     /// <summary>
     ///     Returns the C# name of an operator method cref that could not be resolved, spelled as the
-    ///     operator's heading spells it (<c>operator +</c>, <c>implicit operator double</c>), or
+    ///     operator's heading spells it (<c>operator +</c>, <c>operator checked +</c>,
+    ///     <c>implicit operator double</c>, <c>explicit operator checked byte</c>), or
     ///     <see langword="null"/> when <paramref name="memberName"/> is not an operator.
     /// </summary>
     /// <remarks>
-    ///     Only names <see cref="DotNetEmitter.GetOperatorSymbol"/> maps are treated as operators, so
+    ///     Only names <see cref="DotNetEmitter.GetOperatorSymbol"/> or
+    ///     <see cref="DotNetEmitter.GetConversionOperatorKeywords"/> map are treated as operators, so
     ///     an ordinary method that merely starts with <c>op_</c> keeps its name. A conversion
-    ///     operator (<c>op_Implicit</c>/<c>op_Explicit</c>) is named by the target type the
-    ///     identifier's <c>~</c> suffix carries, formatted like a parameter type, so two conversions
-    ///     from the same source type stay distinguishable; without that suffix it keeps its IL name.
+    ///     operator (<c>op_Implicit</c>/<c>op_Explicit</c>/<c>op_CheckedExplicit</c>) is named by the
+    ///     target type the identifier's <c>~</c> suffix carries, formatted like a parameter type, so
+    ///     two conversions from the same source type stay distinguishable; without that suffix it
+    ///     keeps its IL name.
     /// </remarks>
     /// <param name="memberName">The raw member name from the cref (for example <c>op_Addition</c>).</param>
     /// <param name="returnType">The raw <c>~</c> return type of the identifier, or empty.</param>
@@ -2010,16 +2014,11 @@ public sealed partial class XmlDocReader
     private static string? FormatCrefOperatorName(string memberName, string returnType, int typeArity, bool forCodeSpan)
     {
         // Conversion operators are named by their target type, like their headings
-        var conversionKeyword = memberName switch
-        {
-            "op_Implicit" => "implicit",
-            "op_Explicit" => "explicit",
-            _ => null,
-        };
-        if (conversionKeyword != null)
+        var conversionKeywords = DotNetEmitter.GetConversionOperatorKeywords(memberName);
+        if (conversionKeywords != null)
         {
             return returnType.Length > 0
-                ? $"{conversionKeyword} operator {FormatCrefParameterType(returnType, typeArity, methodArity: 0, forCodeSpan)}"
+                ? $"{conversionKeywords} {FormatCrefParameterType(returnType, typeArity, methodArity: 0, forCodeSpan)}"
                 : null;
         }
 

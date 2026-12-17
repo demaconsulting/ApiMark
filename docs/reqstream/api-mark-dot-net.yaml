@@ -47,6 +47,8 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-EmitOperatorsPageWithSymbolHeadings
           - ApiMarkDotNet-DotNetEmitter-EmitConversionOperators
           - ApiMarkDotNet-DotNetEmitter-EmitConversionOperatorsWithConversionSyntax
+          - ApiMarkDotNet-DotNetEmitter-NameCheckedOperators
+          - ApiMarkDotNet-DotNetEmitter-NameUnsignedShiftAndCompoundAssignmentOperators
           - ApiMarkDotNet-DotNetEmitter-RenderClassModifiersInTypeSignature
           - ApiMarkDotNet-DotNetEmitter-RenderInitOnlyPropertyAccessor
           - ApiMarkDotNet-DotNetEmitter-RenderConstantFieldValue
@@ -109,6 +111,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-OverloadIndexAggregation
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-OverloadPageSections
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-OverloadCrefAnchors
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-CheckedOperatorCrefAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LegalFileNames
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexUsesConfiguredTitle
