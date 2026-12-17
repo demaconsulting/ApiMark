@@ -101,14 +101,20 @@ temporary file by `ExtractDeclarations`; disposed by `ReleaseDeclarationDocument
   seam > `CppGeneratorOptions.ClangTimeoutMilliseconds` > `APIMARK_CLANG_TIMEOUT_MS`
   environment variable > built-in 120000ms default) and kills the process tree,
   throwing `InvalidOperationException` when the process cannot be started or does
-  not exit within the resolved timeout. The timeout message reports the partial stdout
-  read back from the start of the file (UTF-8, at most 2000 characters, with its full
-  character count) and the partial stderr. After a normal exit, both pipes get the same
-  bounded grace period as before; a failed copy (for example a full disk) becomes an
+  not exit within the resolved timeout. It waits on the process's exit and on a failure
+  of the copy together, so a copy that fails part-way (for example on a full disk, when
+  nothing reads clang's stdout any more and clang blocks on the full pipe) ends the wait
+  at once: the process tree is killed and an `InvalidOperationException` naming the
+  temporary file (with the write failure as its inner exception) is thrown instead of the
+  timeout message. The timeout message reports the partial stdout read back from the start
+  of the file (UTF-8, at most 2000 characters, decoding only that head, with the file's
+  size in bytes) and the partial stderr. After a normal exit, both pipes get the same
+  bounded grace period as before; a copy that fails then also becomes the
   `InvalidOperationException` naming the temporary file. A copy still running when the
   call gives up is observed so its later failure is not unobserved. The file is deleted
-  on every failure; on success the caller owns it. The timeout covers clang only; the
-  output is parsed after clang exits.
+  on every failure; on success the caller owns it. A failed read of the file later
+  (`AstSpool.Read`) is also an `InvalidOperationException` naming it. The timeout covers
+  clang only; the output is parsed after clang exits.
 - **BuildArguments** — assembles the ordered clang argument list: AST-dump and
   input-type flags, `-std=`, `-I` roots, `-isystem` paths, `-D` defines, then the
   `AdditionalCompilerArguments` verbatim and in order (so they can override earlier
@@ -181,7 +187,8 @@ clang's JSON for one translation unit can be longer than the longest .NET string
   class. Each range is parsed into a small document that is indexed after the pruned
   document, later ranges first, so a copy of a base member that a derived class's
   using-declaration holds still wins over the base member, as before; the class gives the
-  access through `RecordMemberAccess`.
+  access through `RecordMemberAccess`. These documents hold complete nodes, so `_stubIds`
+  does not filter them.
 
 **Memory and temporary storage (design property).** Memory follows the documented
 declarations rather than the size of clang's output: it is bounded by the read buffer, the
@@ -253,7 +260,8 @@ and the ordinary declarations that follow are treated as not owned.
   the `spellingLoc` is where the name is written, and `expansionLoc.isMacroArgExpansion` marks a name taken from a macro
   argument. A name that is neither an argument nor pasted (spelled in `<scratch space>`) and is written in a file that
   is not owned sets `NodeOrigin.FixedMacroName`; a documented declaration kind named by an argument adds its use site to
-  `_argumentNamedUseSites`.- **IsMacroFrameworkHelper** — true when the declaration being walked has a fixed macro name
+  `_argumentNamedUseSites`.
+- **IsMacroFrameworkHelper** — true when the declaration being walked has a fixed macro name
   and its use site is in `_argumentNamedUseSites`: the framework wrote the name and the same macro use declares
   something the user named. This hides the `YOU_CAN_ONLY_DESIGNATE_ONE_..._METHOD` guards that CppUnitTest.h's
   `TEST_METHOD_INITIALIZE(setup)` (and the other initialize and cleanup macros) declare next to `setup`, without a list
@@ -716,7 +724,7 @@ to a member function a macro declares together with a hidden helper (for example
 - **CppGeneratorOptions** — supplies include roots, defines, standard, clang path,
   clang subprocess timeout, and additional compiler arguments.
 - **CppAstModel** — destination record model for parsed output.
-- **System.Text.Json** — Utf8JsonReader streams clang's output; JsonDocument holds the pruned document and is\n
+- **System.Text.Json** — Utf8JsonReader streams clang's output; JsonDocument holds the pruned document and is
   traversed by the walk.
 - **PathHelpers** — `NormalizeCase` and `NormalizeCaseDirectory` resolve source files and
   public include roots to their actual on-disk casing for the ownership check.

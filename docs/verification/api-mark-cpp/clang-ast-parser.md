@@ -27,13 +27,15 @@ which print the same type spellings for them; on targets that do not support a c
 `-Wignored-attributes` warnings.
 
 The streaming tests need no fixture files. Each creates its own folder in the temporary folder and deletes it, with
-everything in it, when it ends. Three of them replace clang with a small script (a `.cmd` file on Windows, an
+everything in it, when it ends. Four of them replace clang with a small script (a `.cmd` file on Windows, an
 executable `sh` script elsewhere) that ignores its arguments and prints prepared JSON or an error; they run without
 clang. The large-output stand-in prints a 10 MiB chunk of fields over a hundred times, so the output is longer than the
 longest .NET string (1,073,741,791 characters); on Windows it writes through Windows PowerShell, because the `type`
-command of `cmd` is too slow. The test first counts what the script prints, to confirm the output really is that long,
-and needs about 1.1 GB of free space in the temporary folder while it runs, for the parser's temporary copy of the
-output. The large-include test generates headers with thousands of declarations and parses them with real clang.
+command of `cmd` is too slow. The test first checks, from the sizes of the files the script prints, that the output
+really is that long, and needs about 1.1 GB of free space in the temporary folder while it runs, for the parser's
+temporary copy of the output. The full-disk test makes every write to the temporary file fail through the thread-local
+test seam `SpoolStreamOverrideForTests`, which replaces the stream that clang's stdout is copied into. The
+large-include test generates headers with thousands of declarations and parses them with real clang.
 
 ### Acceptance Criteria
 
@@ -137,6 +139,8 @@ output. The large-include test generates headers with thousands of declarations 
 - JSON output that ends before its root object does is reported as an `InvalidOperationException`.
 - clang exiting with an error code without printing JSON is reported as an `InvalidOperationException` carrying the
   exit code and clang's error output.
+- A failed write of clang's output to the temporary file, as on a full disk, is reported as an
+  `InvalidOperationException` that names the temporary file and carries the write failure, not as a timeout.
 
 ### Test Scenarios
 
@@ -607,6 +611,12 @@ Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationExcept
 with code 3 is reported as an `InvalidOperationException` saying that clang exited with code 3 and produced no JSON
 output, followed by that error text. Tested by
 `ClangAstParser_Parse_ClangFailsWithoutOutput_ThrowsInvalidOperationException`.
+
+**Temporary file write fails**: Verifies that when every write to the temporary file fails as on a full disk while a
+stand-in for clang prints 64 MiB (far more than a pipe holds, so it blocks once nothing reads its output), `Parse`
+throws an `InvalidOperationException` saying that clang's JSON output could not be written to the temporary file, naming
+the `apimark_ast_` file and the disk-full message, with the `IOException` as its inner exception, rather than the
+timeout error. Tested by `ClangAstParser_Parse_TemporaryFileWriteFails_ThrowsInvalidOperationException`.
 
 **Memory and run time (characterization, not a requirement)**: The bounded memory of the streaming parse is a design
 property (see *ClangAstParser Design*), so no test asserts memory or time. It is characterized by hand: generate

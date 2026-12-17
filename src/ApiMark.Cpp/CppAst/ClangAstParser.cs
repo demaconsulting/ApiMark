@@ -28,9 +28,8 @@ namespace ApiMark.Cpp.CppAst;
 ///     it (<see cref="ReadAstDocument"/>), before the walk. clang's output goes to a temporary file
 ///     and is read as a stream into a pruned document that keeps only what the walk reads, so
 ///     memory follows the documented declarations rather than the size of the output.
-///     Declarations whose names are reserved for
-///     the C++ implementation, and deleted, defaulted, or implicit special members produced by a
-///     macro, are omitted.
+///     Declarations whose names are reserved for the C++ implementation, and deleted, defaulted,
+///     or implicit special members produced by a macro, are omitted.
 ///     The parser reads header files itself only to recover the text of C++20 concepts, whose
 ///     template header and constraint expression clang does not spell out in the JSON AST, and
 ///     the doc comment written directly above a macro use, which clang does not attach to a
@@ -277,7 +276,7 @@ internal sealed partial class ClangAstParser
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the clang executable cannot be located, when clang exits non-zero and
     ///     produces no usable JSON, when the JSON output cannot be parsed (including output that
-    ///     ends early), or when the temporary file for clang's output cannot be created or written.
+    ///     ends early), or when the temporary file for clang's output cannot be created, written, or read.
     /// </exception>
     public static CppCompilationResult Parse(
         IReadOnlyList<string> headers,
@@ -884,9 +883,11 @@ internal sealed partial class ClangAstParser
     ///     transitively, the whole CI job) indefinitely. The process (and any children it spawned) is
     ///     killed on timeout. The resulting exception carries the OS, PID, elapsed time, full command
     ///     line, and any partial stdout/stderr the process had already produced, so a hang can be
-    ///     diagnosed from CI output alone without needing to reproduce it locally. The timeout covers
-    ///     clang only; the output is parsed after it exits. The temporary file is deleted on every
-    ///     failure; on success the caller owns it.
+    ///     diagnosed from CI output alone without needing to reproduce it locally. When the copy into the
+    ///     temporary file fails (for example on a full disk), the process is killed at once rather than
+    ///     left blocked on its full stdout pipe until the timeout. The timeout covers clang only; the
+    ///     output is parsed after it exits. The temporary file is deleted on every failure; on success
+    ///     the caller owns it.
     /// </remarks>
     /// <param name="fileName">Executable to launch.</param>
     /// <param name="arguments">Arguments to pass to the executable.</param>
@@ -938,10 +939,11 @@ internal sealed partial class ClangAstParser
             // Drain stdout and stderr concurrently — reading them sequentially can deadlock
             // when one pipe's buffer fills while the other is not being drained. stdout is copied
             // as raw bytes, so its size is limited only by the free space of the temporary folder
-            var stdoutTask = process.StandardOutput.BaseStream.CopyToAsync(spool.Stream, SpoolCopyBufferBytes);
+            var spoolDestination = SpoolStreamOverrideForTests?.Invoke(spool.Stream) ?? spool.Stream;
+            var stdoutTask = process.StandardOutput.BaseStream.CopyToAsync(spoolDestination, SpoolCopyBufferBytes);
             var stderrTask = process.StandardError.ReadToEndAsync();
 
-            if (!process.WaitForExit(timeoutMilliseconds))
+            if (!WaitForExitOrSpoolFault(process, stdoutTask, timeoutMilliseconds))
             {
                 TryKillProcess(process);
 
@@ -949,7 +951,7 @@ internal sealed partial class ClangAstParser
                 // so partial output (e.g. a diagnostic clang had already printed) can be reported.
                 // This wait is bounded independently of timeoutMilliseconds so a pipe that
                 // never closes cannot extend the hang.
-                var partialStdout = TryGetPartialSpoolOutput(stdoutTask, spool, out var partialStdoutChars);
+                var partialStdout = TryGetPartialSpoolOutput(stdoutTask, spool, out var partialStdoutBytes);
                 var partialStderr = TryGetPartialOutput(stderrTask);
 
                 // A copy still running (a child holding the pipe) fails once the file is closed;
@@ -962,8 +964,19 @@ internal sealed partial class ClangAstParser
                     $"  PID: {processId}\n" +
                     $"  Elapsed: {stopwatch.Elapsed}\n" +
                     $"  Command: {commandLine}\n" +
-                    $"  Partial stdout ({partialStdoutChars} chars): {Truncate(partialStdout)}\n" +
+                    $"  Partial stdout ({partialStdoutBytes} bytes): {Truncate(partialStdout)}\n" +
                     $"  Partial stderr ({partialStderr.Length} chars): {Truncate(partialStderr)}");
+            }
+
+            // A failed copy into the temporary file (usually a full disk) leaves nothing reading
+            // stdout, so a process still writing would block until the timeout: stop it now and
+            // report the write failure instead
+            if (stdoutTask.IsFaulted)
+            {
+                TryKillProcess(process);
+                process.WaitForExit(PartialOutputGraceMilliseconds);
+                ObserveFault(stderrTask);
+                throw CreateSpoolWriteException(spool, stdoutTask.Exception);
             }
 
             // The process itself exited within the timeout, but a grandchild it spawned (e.g. a
@@ -981,6 +994,47 @@ internal sealed partial class ClangAstParser
             throw;
         }
     }
+
+    /// <summary>
+    ///     Waits, at most <paramref name="timeoutMilliseconds"/>, until a process exits or the copy of its
+    ///     stdout into the temporary file fails.
+    /// </summary>
+    /// <remarks>
+    ///     A process blocks once its stdout pipe is full and nothing reads it, so a copy that fails part-way
+    ///     (for example on a full disk) must end the wait at once rather than when the timeout expires. A
+    ///     copy that ends normally first (the process closed its stdout but still runs) leaves the rest of
+    ///     the timeout to the process.
+    /// </remarks>
+    /// <param name="process">The running process.</param>
+    /// <param name="copyTask">The task copying the process's stdout into the temporary file.</param>
+    /// <param name="timeoutMilliseconds">The maximum time to wait, in milliseconds; positive.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the process exited or <paramref name="copyTask"/> faulted;
+    ///     <see langword="false"/> when the timeout expired first.
+    /// </returns>
+    private static bool WaitForExitOrSpoolFault(Process process, Task copyTask, int timeoutMilliseconds)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var exitTask = process.WaitForExitAsync();
+        var completed = Task.WaitAny([exitTask, copyTask], timeoutMilliseconds);
+        if (completed != 1 || copyTask.IsFaulted)
+        {
+            return completed != -1;
+        }
+
+        var remainingMilliseconds = Math.Max(0, timeoutMilliseconds - stopwatch.ElapsedMilliseconds);
+        return exitTask.Wait(TimeSpan.FromMilliseconds(remainingMilliseconds));
+    }
+
+    /// <summary>
+    ///     Test-only replacement for the stream that clang's stdout is copied into, scoped to the calling
+    ///     thread like <see cref="TimeoutOverrideMillisecondsForTests"/>: given the temporary file's stream,
+    ///     it returns the stream to write to instead, so a test can make the write fail as on a full disk.
+    ///     Tests must reset this to <see langword="null"/> in a <c>finally</c> block.
+    /// </summary>
+    [ThreadStatic]
+    internal static Func<Stream, Stream>? SpoolStreamOverrideForTests;
+
     /// <summary>
     ///     Built-in fallback timeout (milliseconds) used when neither
     ///     <see cref="CppGeneratorOptions.ClangTimeoutMilliseconds"/> nor the
@@ -1102,11 +1156,7 @@ internal sealed partial class ClangAstParser
         }
         catch (AggregateException ex)
         {
-            var cause = ex.InnerException ?? ex;
-            throw new InvalidOperationException(
-                $"Failed to write clang's JSON output to the temporary file '{spool.FilePath}': {cause.Message} " +
-                "Make sure the temporary folder (TEMP or TMPDIR) has free space about the size of the output.",
-                cause);
+            throw CreateSpoolWriteException(spool, ex);
         }
 
         if (!completed)
@@ -1114,6 +1164,22 @@ internal sealed partial class ClangAstParser
             ObserveFault(copyTask);
             throw CreateOutputNotCompleteException("stdout", processId, commandLine, elapsed);
         }
+    }
+
+    /// <summary>
+    ///     Creates the error for a failed copy of clang's stdout into the temporary file, which is almost
+    ///     always a write to a full temporary folder.
+    /// </summary>
+    /// <param name="spool">The temporary file, named in the message.</param>
+    /// <param name="failure">The copy's failure; the exception it wraps becomes the inner exception.</param>
+    /// <returns>The exception to throw.</returns>
+    private static InvalidOperationException CreateSpoolWriteException(AstSpool spool, AggregateException? failure)
+    {
+        Exception? cause = failure?.InnerException ?? failure;
+        return new InvalidOperationException(
+            $"Failed to write clang's JSON output to the temporary file '{spool.FilePath}': {cause?.Message} " +
+            "Make sure the temporary folder (TEMP or TMPDIR) has free space about the size of the output.",
+            cause);
     }
 
     /// <summary>
@@ -1144,9 +1210,9 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="copyTask">The task copying stdout into <paramref name="spool"/>.</param>
     /// <param name="spool">The temporary file.</param>
-    /// <param name="charCount">Receives the number of characters copied so far, decoded as UTF-8.</param>
+    /// <param name="byteCount">Receives the number of bytes copied so far.</param>
     /// <returns>The beginning of the text, or an empty string when the file cannot be read.</returns>
-    private static string TryGetPartialSpoolOutput(Task copyTask, AstSpool spool, out long charCount)
+    private static string TryGetPartialSpoolOutput(Task copyTask, AstSpool spool, out long byteCount)
     {
         try
         {
@@ -1157,13 +1223,15 @@ internal sealed partial class ClangAstParser
             // The copy itself faulted (e.g. pipe torn down mid-read) — report what reached the file
         }
 
+        // Only the head is decoded, so a large partial output does not prolong this failure path
         try
         {
-            return spool.ReadTextHead(PartialOutputMaxChars, out charCount);
+            byteCount = spool.Length;
+            return spool.ReadTextHead(PartialOutputMaxChars);
         }
-        catch (IOException)
+        catch (InvalidOperationException)
         {
-            charCount = 0;
+            byteCount = 0;
             return string.Empty;
         }
     }
@@ -1294,6 +1362,7 @@ internal sealed partial class ClangAstParser
         reader.Read(); // Advance to the first token (StartObject of TranslationUnitDecl)
         return JsonDocument.ParseValue(ref reader);
     }
+
     /// <summary>The maximum JSON nesting depth accepted from clang.</summary>
     private const int MaxJsonDepth = 2048;
 
@@ -3221,14 +3290,16 @@ internal sealed partial class ClangAstParser
     /// <remarks>
     ///     The traversal is depth-first with an explicit stack: a node comes before its children, and a
     ///     later sibling (and later root) before an earlier one, so the copy of a base member that a
-    ///     derived class's using-declaration holds is found before the member itself. A node whose
-    ///     children the pruned document left out (<see cref="_stubIds"/>) is not indexed, so it is never
-    ///     taken for the full declaration.
+    ///     derived class's using-declaration holds is found before the member itself. A node of the pruned
+    ///     document whose children it left out (<see cref="_stubIds"/>) is not indexed, so it is never
+    ///     taken for the full declaration; the declarations read back from clang's output are complete, so
+    ///     the filter does not apply to them.
     /// </remarks>
     /// <param name="roots">The roots to traverse, in document order.</param>
     /// <param name="targets">
     ///     Receives the target id of each using-declaration met, mapped to whether it is an inherited
-    ///     constructor (whose access is needed), or <see langword="null"/>.
+    ///     constructor (whose access is needed), or <see langword="null"/> for the declarations read back
+    ///     from clang's output.
     /// </param>
     private void IndexDeclarations(IReadOnlyList<JsonElement> roots, Dictionary<string, bool>? targets)
     {
@@ -3246,7 +3317,7 @@ internal sealed partial class ClangAstParser
                 node.TryGetProperty("range", out _) &&
                 node.TryGetProperty("id", out var nodeId) &&
                 nodeId.ValueKind == JsonValueKind.String &&
-                !_stubIds.Contains(nodeId.GetString()!))
+                (targets == null || !_stubIds.Contains(nodeId.GetString()!)))
             {
                 _memberDeclarationsById!.TryAdd(nodeId.GetString()!, node);
             }
@@ -3279,6 +3350,7 @@ internal sealed partial class ClangAstParser
             }
         }
     }
+
     /// <summary>
     ///     Records in <see cref="_memberAccessById"/> the access of each constructor and function template
     ///     declared directly in a class body.

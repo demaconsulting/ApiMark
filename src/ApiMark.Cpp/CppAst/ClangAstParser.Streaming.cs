@@ -169,7 +169,21 @@ internal sealed partial class ClangAstParser
         private SafeFileHandle Handle { get; }
 
         /// <summary>Gets the current length of the file in bytes.</summary>
-        public long Length => RandomAccess.GetLength(Handle);
+        /// <exception cref="InvalidOperationException">Thrown when the length cannot be read, naming the file.</exception>
+        public long Length
+        {
+            get
+            {
+                try
+                {
+                    return RandomAccess.GetLength(Handle);
+                }
+                catch (IOException ex)
+                {
+                    throw CreateReadException(ex);
+                }
+            }
+        }
 
         /// <summary>
         ///     Reads bytes at an absolute file offset without moving the stream position.
@@ -177,8 +191,27 @@ internal sealed partial class ClangAstParser
         /// <param name="buffer">Receives the bytes.</param>
         /// <param name="fileOffset">The absolute offset to read from; must not be negative.</param>
         /// <returns>The number of bytes read; zero at the end of the file.</returns>
-        /// <exception cref="IOException">Thrown when the read fails.</exception>
-        public int Read(Span<byte> buffer, long fileOffset) => RandomAccess.Read(Handle, buffer, fileOffset);
+        /// <exception cref="InvalidOperationException">Thrown when the read fails, naming the file.</exception>
+        public int Read(Span<byte> buffer, long fileOffset)
+        {
+            try
+            {
+                return RandomAccess.Read(Handle, buffer, fileOffset);
+            }
+            catch (IOException ex)
+            {
+                throw CreateReadException(ex);
+            }
+        }
+
+        /// <summary>
+        ///     Creates the error for a failed read of the file, so it is reported like the other failures
+        ///     of the parse rather than as a bare I/O error.
+        /// </summary>
+        /// <param name="cause">The I/O failure, kept as the inner exception.</param>
+        /// <returns>The exception to throw.</returns>
+        private InvalidOperationException CreateReadException(IOException cause) =>
+            new($"Failed to read clang's JSON output from the temporary file '{FilePath}': {cause.Message}", cause);
 
         /// <summary>
         ///     Reads exactly <paramref name="buffer"/>.Length bytes at an absolute file offset.
@@ -247,30 +280,25 @@ internal sealed partial class ClangAstParser
         }
 
         /// <summary>
-        ///     Decodes the beginning of the file as UTF-8 for a diagnostic message and counts the
-        ///     characters of the whole file.
+        ///     Decodes the beginning of the file as UTF-8 for a diagnostic message, reading no more of the
+        ///     file than that needs.
         /// </summary>
         /// <param name="maxChars">The number of leading characters wanted.</param>
-        /// <param name="charCount">Receives the number of characters in the whole file.</param>
         /// <returns>At least the first <paramref name="maxChars"/> characters, when the file has that many.</returns>
-        public string ReadTextHead(int maxChars, out long charCount)
+        /// <exception cref="InvalidOperationException">Thrown when the file cannot be read, naming the file.</exception>
+        public string ReadTextHead(int maxChars)
         {
             var decoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false).GetDecoder();
             var bytes = new byte[64 * 1024];
             var chars = new char[bytes.Length + 1];
             var head = new StringBuilder();
-            charCount = 0;
             long offset = 0;
             int read;
-            while ((read = Read(bytes, offset)) > 0)
+            while (head.Length <= maxChars && (read = Read(bytes, offset)) > 0)
             {
                 offset += read;
                 var decoded = decoder.GetChars(bytes, 0, read, chars, 0, flush: false);
-                charCount += decoded;
-                if (head.Length <= maxChars)
-                {
-                    head.Append(chars, 0, decoded);
-                }
+                head.Append(chars, 0, decoded);
             }
 
             return head.ToString();
@@ -322,6 +350,7 @@ internal sealed partial class ClangAstParser
     /// <param name="spool">The temporary file of clang's output.</param>
     /// <param name="visitor">Receives the tokens.</param>
     /// <exception cref="JsonException">Thrown when the output is not valid JSON or ends before its root value does.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the temporary file cannot be read.</exception>
     private static void ReadSpool(AstSpool spool, IAstTokenVisitor visitor)
     {
         var length = spool.Length;
@@ -395,6 +424,7 @@ internal sealed partial class ClangAstParser
     /// <param name="spool">The temporary file of clang's output; owned by the caller.</param>
     /// <returns>The pruned document; the caller disposes it.</returns>
     /// <exception cref="JsonException">Thrown when the output is not valid JSON or is cut short.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the temporary file cannot be read.</exception>
     private JsonDocument ReadAstDocument(AstSpool spool)
     {
         _spool = spool;
@@ -739,6 +769,7 @@ internal sealed partial class ClangAstParser
                 {
                     replay = parent.ReplayIgnored ? ReplayProperty.Ignored : ReplayProperty.Value;
                 }
+
                 replayIgnored = ReplayValue(ref reader, bufferOffset, _count - 1, replay);
             }
 
@@ -1492,6 +1523,7 @@ internal sealed partial class ClangAstParser
     /// <param name="ids">The ids of the declarations wanted.</param>
     /// <returns>The roots of the extracted documents, in document order.</returns>
     /// <exception cref="JsonException">Thrown when the output is not valid JSON.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the temporary file cannot be read.</exception>
     private List<JsonElement> ExtractDeclarations(IReadOnlySet<string> ids)
     {
         var locator = new AstDeclarationLocator(this, ids);

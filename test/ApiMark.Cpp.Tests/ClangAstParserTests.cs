@@ -1186,10 +1186,10 @@ public partial class ClangAstParserTests
 
                 // Assert: the partial output genuinely produced by the hung process before it
                 // was killed was captured and reported, not merely that the labels are present.
-                // The exact character count is platform-dependent (CRLF vs LF line endings), so
-                // match the marker's presence within its labeled section rather than an exact count.
+                // The exact size is platform-dependent (CRLF vs LF line endings), so match the
+                // marker's presence within its labeled section rather than an exact size.
                 Assert.Matches(
-                    new Regex(@"Partial stdout \(\d+ chars\): " + Regex.Escape(HangStdoutMarker)),
+                    new Regex(@"Partial stdout \(\d+ bytes\): " + Regex.Escape(HangStdoutMarker)),
                     ex.Message);
                 Assert.Matches(
                     new Regex(@"Partial stderr \(\d+ chars\): " + Regex.Escape(HangStderrMarker)),
@@ -2974,32 +2974,6 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
-    ///     Runs a script and counts the bytes it prints to stdout, so a test can confirm that a stand-in
-    ///     for clang really prints as much as the test needs.
-    /// </summary>
-    /// <param name="scriptPath">The script to run.</param>
-    /// <returns>The number of bytes printed to stdout.</returns>
-    private static long CountOutputBytes(string scriptPath)
-    {
-        var psi = new ProcessStartInfo(scriptPath)
-        {
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-        };
-        using var process = Process.Start(psi)!;
-        var buffer = new byte[1024 * 1024];
-        long total = 0;
-        int read;
-        while ((read = process.StandardOutput.BaseStream.Read(buffer)) > 0)
-        {
-            total += read;
-        }
-
-        process.WaitForExit();
-        return total;
-    }
-
-    /// <summary>
     ///     Validates that clang JSON output longer than the longest .NET string is parsed, and the
     ///     declarations of the supplied header are returned, because the output is streamed rather than
     ///     read into one string.
@@ -3061,12 +3035,15 @@ public partial class ClangAstParserTests
                 "\"range\":{\"begin\":{\"offset\":14,\"col\":1,\"tokLen\":5},\"end\":{\"offset\":28,\"col\":15,\"tokLen\":1}}," +
                 "\"name\":\"Widget\",\"tagUsed\":\"class\",\"completeDefinition\":true}]}\n");
 
-            // Arrange: enough chunks that the whole output is longer than the longest string
+            // Arrange: enough chunks that the whole output, the files the script prints, is longer than
+            // the longest string
             var chunkLength = new FileInfo(chunkPath).Length;
             var fixedLength = new FileInfo(headPath).Length + new FileInfo(tailPath).Length;
             var repeatCount = (int)(((MaxStringLength - fixedLength) / chunkLength) + 1);
             var script = CreateRepeatingClangScript(tempDir, headPath, chunkPath, repeatCount, tailPath);
-            Assert.True(CountOutputBytes(script) > MaxStringLength, "The stand-in for clang must print more than the longest string.");
+            Assert.True(
+                fixedLength + (repeatCount * chunkLength) > MaxStringLength,
+                "The stand-in for clang must print more than the longest string.");
             var options = new CppGeneratorOptions
             {
                 LibraryName = "Large",
@@ -3234,6 +3211,114 @@ public partial class ClangAstParserTests
             // Assert: the exit code and clang's error output are reported
             Assert.Contains("clang exited with code 3 and produced no JSON output", ex.Message, StringComparison.Ordinal);
             Assert.Contains("fake clang failure", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>The message of the write failure that <see cref="FullDiskStream"/> reports.</summary>
+    private const string DiskFullMessage = "There is not enough space on the disk.";
+
+    /// <summary>
+    ///     A stream that fails every write as a full disk does, standing in for the temporary file that
+    ///     clang's output is copied into.
+    /// </summary>
+    private sealed class FullDiskStream : Stream
+    {
+        /// <inheritdoc/>
+        public override bool CanRead => false;
+
+        /// <inheritdoc/>
+        public override bool CanSeek => false;
+
+        /// <inheritdoc/>
+        public override bool CanWrite => true;
+
+        /// <inheritdoc/>
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc/>
+        public override void Flush()
+        {
+            // Nothing is ever written, so there is nothing to flush
+        }
+
+        /// <inheritdoc/>
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public override void Write(byte[] buffer, int offset, int count) => throw new IOException(DiskFullMessage);
+
+        /// <inheritdoc/>
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException(new IOException(DiskFullMessage));
+    }
+
+    /// <summary>
+    ///     Validates that a failed write of clang's output to the temporary file, as on a full disk, is
+    ///     reported as an <see cref="InvalidOperationException"/> that names the temporary file and carries
+    ///     the write failure, rather than as a timeout of clang blocked on its full stdout pipe.
+    /// </summary>
+    /// <remarks>
+    ///     A stand-in for clang prints 64 MiB, far more than a pipe holds, so it blocks once nothing reads
+    ///     its output; the parser must stop it at once. The test replaces the temporary file's stream with
+    ///     one that fails every write, through the thread-local test seam.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_TemporaryFileWriteFails_ThrowsInvalidOperationException()
+    {
+        // Arrange: a stand-in for clang that prints much more than a pipe buffer holds
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkFullDiskTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var headPath = Path.Join(tempDir, "head.json");
+            var chunkPath = Path.Join(tempDir, "chunk.json");
+            File.WriteAllText(headPath, "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[");
+            File.WriteAllText(chunkPath, new string(' ', 1024 * 1024));
+            var options = new CppGeneratorOptions
+            {
+                LibraryName = "FullDisk",
+                PublicIncludeRoots = [],
+                ClangPath = CreateFakeClangScript(
+                    tempDir,
+                    $"type \"{headPath}\"\nfor /l %%i in (1,1,64) do type \"{chunkPath}\"\nexit /b 0\n",
+                    $"cat \"{headPath}\"\ni=0\nwhile [ \"$i\" -lt 64 ]; do cat \"{chunkPath}\"; i=$((i+1)); done\nexit 0\n"),
+            };
+
+            // Arrange: every write to the temporary file fails as on a full disk
+            ClangAstParser.SpoolStreamOverrideForTests = _ => new FullDiskStream();
+            try
+            {
+                // Act
+                var ex = Assert.Throws<InvalidOperationException>(() => ClangAstParser.Parse(["dummy.h"], options));
+
+                // Assert: the temporary file and the write failure are reported
+                Assert.Contains("Failed to write clang's JSON output to the temporary file", ex.Message, StringComparison.Ordinal);
+                Assert.Contains("apimark_ast_", ex.Message, StringComparison.Ordinal);
+                Assert.Contains(DiskFullMessage, ex.Message, StringComparison.Ordinal);
+                Assert.IsType<IOException>(ex.InnerException);
+            }
+            finally
+            {
+                // Reset the override — thread-pool thread reuse would otherwise leak it into a later test
+                ClangAstParser.SpoolStreamOverrideForTests = null;
+            }
         }
         finally
         {
