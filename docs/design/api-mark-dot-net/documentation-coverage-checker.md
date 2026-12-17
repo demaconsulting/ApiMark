@@ -49,11 +49,18 @@ possible future enhancement.
 own gets a compiler-synthesized implicit parameterless constructor that has
 no source location an author could attach a `<summary>` to, and which CS1591
 itself does not flag. `GetVisibleMembers` excludes it from enforcement via
-`DotNetEmitter.IsImplicitDefaultConstructor`, which relies on portable-PDB
-debug symbols being loaded for the assembly (see `DotNetGenerator`'s
+`DotNetEmitter.IsImplicitDefaultConstructor`, which relies on debug symbols
+(portable, embedded, or Windows PDB) being loaded for the assembly (see `DotNetGenerator`'s
 `ReaderParameters.ReadSymbols` usage); if no symbols are available for a
 given assembly, every constructor — implicit or explicit — is enforced as
-before, since the detection conservatively declines to guess without symbols.
+before, since the detection conservatively declines to guess without symbols
+(the IL of an implicit constructor and of an empty hand-written one is
+identical). The same predicate makes `DotNetEmitter.GetMemberSummary` describe
+the constructor with "Initializes a new instance of the `Type` class with
+default values." in the generated Markdown, so a constructor shows that
+sentence exactly when this check exempts it (unless it somehow has a summary of
+its own, which then wins), and an undocumented constructor that is reported here
+shows the no-description placeholder there.
 
 **Delegate types**: the members of a delegate type (constructor, `Invoke`,
 `BeginInvoke`, `EndInvoke`) are compiler-synthesized and cannot carry a

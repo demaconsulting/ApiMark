@@ -41,9 +41,15 @@ service or network dependency is needed.
 - `ToXmlDocTypeName` converts Cecil byref type names (trailing `&`, used for `ref`/`out`/`in` parameters) to XML doc
   member-ID format (trailing `@`) so XML doc lookups use the correct key format.
 - `IsImplicitDefaultConstructor` returns `true` for a compiler-synthesized implicit default
-  constructor (with or without field/property initializers) and `false` for an explicit
-  parameterless constructor (empty, expression-bodied, or otherwise) and for a constructor
-  that takes a parameter.
+  constructor (with or without field/property initializers, including the public one of a
+  record, the protected one of an abstract class, and the one of a generic class) and `false`
+  for an explicit parameterless constructor (empty, expression-bodied, or otherwise) and for a
+  constructor that takes a parameter.
+- An undocumented compiler-generated parameterless constructor is described as "Initializes a
+  new instance of the `Type` class with default values." (`record` for a record) in gradual and
+  single-file output when debug symbols are loaded; an undocumented hand-written parameterless
+  constructor, and any constructor when symbols are absent, keeps the no-description
+  placeholder.
 - `IsImplicitDefaultConstructor` does not throw when a constructor stores a field whose
   declaring type is unresolvable (e.g. an external assembly not supplied via
   `ReferencePaths`), and classifies such a constructor as not implicit.
@@ -244,7 +250,9 @@ by `DotNetEmitter_GetVisibleMembers_AllVisibility_ExcludesFieldLikeEventBackingF
 **IsImplicitDefaultConstructor distinguishes implicit from explicit constructors**: Verifies that
 `DotNetEmitter.IsImplicitDefaultConstructor` returns `true` for a compiler-synthesized implicit
 default constructor — both with no field/property initializers and with multiple initializers,
-whose sequence points would otherwise be mistaken for the constructor's own body — and returns
+whose sequence points would otherwise be mistaken for the constructor's own body, the public
+constructor of a record without a constructor, the protected constructor of an abstract class,
+and the constructor of a generic class — and returns
 `false` for an explicit constructor that takes a parameter, an explicit empty parameterless
 constructor, an explicit expression-bodied parameterless constructor whose entire body is a
 single field assignment, an explicit expression-bodied parameterless constructor whose
@@ -443,6 +451,22 @@ constructors keep their text. Tested by
 `DotNetEmitterGradualDisclosure_Emit_RecordPrimaryConstructor_UsesStandardSummary`,
 `DotNetEmitterGradualDisclosure_Emit_RecordExplicitConstructor_PreservesSummary`, and
 `DotNetEmitterSingleFile_Emit_RecordPrimaryConstructor_UsesStandardSummary`.
+
+**Implicit default constructor summary**: Arrange `ImplicitDefaultConstructorClass`,
+`ImplicitDefaultConstructorRecord`, `ImplicitDefaultConstructorGeneric<T>`, and the abstract
+`ImplicitDefaultConstructorBase` (emitted at `PublicAndProtected` so its protected constructor is listed), none of
+which declares a constructor. Expected: the overview row and the constructor page read "Initializes a new instance of
+the `ImplicitDefaultConstructorClass` class with default values." (`ImplicitDefaultConstructorGeneric<T>` for the
+generic class, `record` for the record), and single-file output carries the same sentence. Tested by
+`DotNetEmitterGradualDisclosure_Emit_ImplicitDefaultConstructor_UsesStandardSummary` and
+`DotNetEmitterSingleFile_Emit_ImplicitDefaultConstructor_UsesStandardSummary`.
+
+**Placeholder kept for hand-written constructors and without symbols**: Arrange the fixture XML with the
+documentation of `ExplicitEmptyConstructorClass`'s explicit empty constructor removed, and separately a copy of the
+fixture DLL and XML without its PDB. Expected: the explicit constructor's row shows the no-description placeholder and
+not the standard sentence, and without the PDB `ImplicitDefaultConstructorClass`'s constructor row shows the
+placeholder. Tested by `DotNetEmitterGradualDisclosure_Emit_UndocumentedExplicitConstructor_KeepsPlaceholder` and
+`DotNetEmitterGradualDisclosure_Emit_ImplicitDefaultConstructorWithoutSymbols_KeepsPlaceholder`.
 
 **Inherited members at each tier**: Arrange `InheritedTierDerived` (base with public, protected,
 protected internal, private protected, internal, and private members), the abstract chain

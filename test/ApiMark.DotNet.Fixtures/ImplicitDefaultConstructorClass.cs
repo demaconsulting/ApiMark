@@ -7,7 +7,8 @@ namespace ApiMark.DotNet.Fixtures;
 ///     A class with no explicit constructor of its own, relying on the C# compiler's implicit
 ///     parameterless constructor — mirroring a typical options/settings class with multiple
 ///     property initializers, used to verify <c>--enforce-docs</c> does not flag the implicit
-///     constructor as undocumented.
+///     constructor as undocumented and that the generated Markdown describes it with the
+///     standard sentence.
 /// </summary>
 public sealed class ImplicitDefaultConstructorClass
 {
@@ -16,6 +17,35 @@ public sealed class ImplicitDefaultConstructorClass
 
     /// <summary>Gets or sets the port.</summary>
     public int Port { get; set; } = 8080;
+}
+
+/// <summary>
+///     A record with no constructor of its own and an <c>init</c> property with an initializer — the
+///     options-record shape whose compiler-generated public parameterless constructor must be
+///     described as a record constructor.
+/// </summary>
+public record ImplicitDefaultConstructorRecord
+{
+    /// <summary>Gets the name.</summary>
+    public string Name { get; init; } = "default";
+}
+
+/// <summary>
+///     An abstract class with no constructor of its own, so the compiler generates a
+///     <see langword="protected"/> parameterless constructor.
+/// </summary>
+public abstract class ImplicitDefaultConstructorBase
+{
+    /// <summary>Gets or sets the count.</summary>
+    public int Count { get; set; } = 1;
+}
+
+/// <summary>A generic class with no constructor of its own and no initializers.</summary>
+/// <typeparam name="T">The value type.</typeparam>
+public class ImplicitDefaultConstructorGeneric<T>
+{
+    /// <summary>Gets or sets the value.</summary>
+    public T? Value { get; set; }
 }
 
 /// <summary>

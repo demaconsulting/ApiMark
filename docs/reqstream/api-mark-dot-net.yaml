@@ -69,6 +69,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-InheritedMembers
           - ApiMarkDotNet-DotNetEmitter-InheritDocPlaceholder
           - ApiMarkDotNet-DotNetEmitter-RecordPrimaryConstructorSummary
+          - ApiMarkDotNet-DotNetEmitter-ImplicitConstructorSummary
           - ApiMarkDotNet-DotNetEmitter-InheritedMembersHonorTier
           - ApiMarkDotNet-DotNetEmitter-ExternalInheritDocEndToEnd
           - ApiMarkDotNet-DotNetEmitter-NewModifierAllMemberKinds
@@ -241,6 +242,7 @@ sections:
           - ApiMarkDotNet-DocumentationCoverageChecker-ExemptDelegateMembers
           - ApiMarkDotNet-DocumentationCoverageChecker-AcceptRemarksForGeneratedCodeMembers
           - ApiMarkDotNet-DocumentationCoverageChecker-InheritDocCountsAsDocumented
+          - ApiMarkDotNet-DocumentationCoverageChecker-ExemptImplicitDefaultConstructor
         tests:
           - DotNetGenerator_CheckDocumentationCoverage_AfterParse_ReturnsViolationsAndAllowsSubsequentEmit
           - ApiMark_DotNetEnforceDocs

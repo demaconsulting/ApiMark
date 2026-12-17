@@ -174,9 +174,10 @@ These helpers are grouped by concern:
   generated members; besides its use by `IsToolGeneratedEntryPoint` it is consumed by
   `DocumentationCoverageChecker` to accept a `<remarks>` as documentation for such
   members. `IsImplicitDefaultConstructor` is
-  consumed only by `DocumentationCoverageChecker` (to exempt the compiler-synthesized
-  implicit parameterless constructor from `--enforce-docs`), not by either sub-emitter —
-  the generated Markdown still lists the constructor like any other member. Its algorithm:
+  consumed by `DocumentationCoverageChecker` (to exempt the compiler-synthesized
+  implicit parameterless constructor from `--enforce-docs`) and by `GetMemberSummary`
+  (to describe that constructor with a standard sentence instead of the no-description
+  placeholder; see below), so the Markdown and the coverage check always agree. Its algorithm:
   an instance, parameterless constructor is classified as implicit only when the module has
   loaded debug symbols and every one of its sequence-point ranges (the IL span from one
   sequence point up to the next, or the end of the method body) contains exactly one `stfld`
@@ -187,7 +188,17 @@ These helpers are grouped by concern:
   one field (e.g. a tuple-deconstruction assignment) contributes a range with more than one
   store — both of which a simpler aggregate-count comparison could miss. Without loaded
   symbols (`ModuleDefinition.HasSymbols` is `false`) it conservatively returns `false`
-  rather than guessing. A qualifying `stfld` is one whose field belongs to the
+  rather than guessing: in a Release build the implicit constructor and a hand-written
+  `public Foo() { }` compile to byte-identical IL (`ldarg.0; call base .ctor; ret`), so no
+  IL-only rule can tell them apart. Portable, embedded, and Windows PDBs all provide the
+  sequence points. Known limitation, in the safe direction: a field initializer containing a
+  `switch` expression adds a sequence-point range without a store, so that implicit
+  constructor is classified as hand-written. Structs and record structs have no
+  parameterless constructor in metadata unless one is written in source (which always has
+  sequence points), static classes have no instance constructor, and a type with a primary
+  constructor has no parameterless one, so none of them can be classified as implicit. A
+  record's compiler-generated copy constructor carries `CompilerGeneratedAttribute` and is
+  filtered out before this check. A qualifying `stfld` is one whose field belongs to the
   constructor's own declaring type, as determined by the private helper
   `IsFieldOfDeclaringType(FieldReference, TypeDefinition)`: it compares `field.DeclaringType`
   to the constructor's declaring type by reference first, then falls back to resolving
@@ -467,7 +478,14 @@ documentation coverage, and the declaring type's link never adds to the External
 `IsRecordPrimaryConstructor` identifies a record's parameterized, non-copy constructor whose parameters all
 match properties; `GetMemberSummary` replaces its summary, when identical to the type summary, with
 "Initializes a new instance of the `{Type}` record." (`record struct` for structs). Other constructor
-summaries are kept. `GetEffectiveSummary`/`GetEffectiveSummaryMarkdown` of `XmlDocReader` supply the text
+summaries are kept. When a member has no summary of its own and `IsImplicitDefaultConstructor` is `true`,
+`GetMemberSummary` returns "Initializes a new instance of the `{Type}` class with default values." (`record`
+for a record class), built by the private `BuildImplicitConstructorSummary` from `BuildTypeDisplayName` (so a
+generic type reads `Cache<T>`). Abstract classes, whose generated constructor is `protected`, use the same
+sentence. Every overview row, member page, and single-file section takes constructor summaries from
+`GetMemberSummary`, so both emitters show the sentence. Without symbols, and for an undocumented hand-written
+constructor, the summary stays empty and the emitters show the no-description placeholder.
+`GetEffectiveSummary`/`GetEffectiveSummaryMarkdown` of `XmlDocReader` supply the text
 "Inherits documentation from base member." for a member with an unresolved bare `<inheritdoc/>`.
 
 ### Error Handling

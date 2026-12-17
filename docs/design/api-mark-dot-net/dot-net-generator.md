@@ -161,10 +161,12 @@ memory and returns a `DotNetEmitter` ready to emit.
   with `ReadSymbols = true` and a `DefaultSymbolReaderProvider(false)` (the
   `false` argument disables throwing when no PDB is found, so assemblies
   shipped without debug symbols still parse normally — just without the
-  sequence-point data). Loading portable-PDB debug symbols here, at the single
+  sequence-point data). Loading debug symbols (portable, embedded, or Windows PDB) here, at the single
   shared parse step, is what allows `DotNetEmitter.IsImplicitDefaultConstructor`
   to distinguish compiler-synthesized implicit default constructors from
-  explicit ones later, during `DocumentationCoverageChecker.Check`. A PDB that
+  explicit ones later, both during `DocumentationCoverageChecker.Check` and when
+  `DotNetEmitter.GetMemberSummary` gives such a constructor its standard
+  description. A PDB that
   is present but does not correspond to the assembly (e.g. a stale PDB left
   over from an incremental build) makes Mono.Cecil throw
   `SymbolsNotMatchingException` rather than degrade gracefully like a missing

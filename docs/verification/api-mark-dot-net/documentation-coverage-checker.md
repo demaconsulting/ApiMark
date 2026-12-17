@@ -62,6 +62,10 @@ is needed.
 - A delegate type's synthesized members are never reported, at any tier and for generic and
   non-generic delegates; only the delegate type itself is checked (`CheckedCount` is 1 with no
   XML docs, and a documented delegate reports zero violations).
+- With debug symbols loaded, a compiler-generated parameterless constructor is neither checked
+  nor reported, while an undocumented hand-written parameterless constructor is reported.
+- Without debug symbols, a compiler-generated parameterless constructor is checked and reported
+  when undocumented.
 
 ### Test Scenarios
 
@@ -72,6 +76,27 @@ equal to the number of items scanned (including the compiler-generated
 implicit parameterless constructor, which is hand-documented in this test's
 XML fixture so it does not itself appear as a violation). This scenario is
 tested by `Check_FullyDocumentedScope_ReportsZeroViolations`.
+
+**Implicit default constructor with symbols is not checked**: Arrange the
+fixture assembly loaded with its debug symbols and an XML doc that documents
+`ImplicitDefaultConstructorClass` and its two properties but not its
+compiler-generated constructor. Expected: `CheckedCount` is 3 and nothing is
+reported. Tested by
+`Check_ImplicitConstructorWithPropertyInitializers_IsNotFlagged`.
+
+**Undocumented hand-written parameterless constructor is reported**: Arrange
+the fixture assembly loaded with its debug symbols and an XML doc that
+documents `ExplicitEmptyConstructorClass` but not its explicit empty
+constructor, whose IL matches a compiler-generated one. Expected:
+`CheckedCount` is 2 and the constructor is the single reported `Method`.
+Tested by `Check_ExplicitParameterlessConstructorWithoutSummary_IsFlagged`.
+
+**Implicit default constructor without symbols is reported**: Arrange the
+fixture assembly loaded without debug symbols and the same XML doc as the
+first implicit-constructor scenario. Expected: `CheckedCount` is 4 and the
+compiler-generated constructor is the single reported item, because without
+symbols it cannot be told apart from a hand-written one. Tested by
+`Check_ImplicitConstructorWithoutSymbols_IsFlagged`.
 
 **Real fixture XML doc reports the expected undocumented method**: Verifies
 that scanning the real, compiler-generated XML documentation for

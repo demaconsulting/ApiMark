@@ -261,6 +261,23 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_RecordPrimaryConstructor_UsesStandardSummary
               - DotNetEmitterGradualDisclosure_Emit_RecordExplicitConstructor_PreservesSummary
               - DotNetEmitterSingleFile_Emit_RecordPrimaryConstructor_UsesStandardSummary
+          - id: ApiMarkDotNet-DotNetEmitter-ImplicitConstructorSummary
+            title: DotNetEmitter shall describe a compiler-generated parameterless constructor of a class or record that has no summary of its own as "Initializes a new instance of the `Type` class with default values." (record for a record) when the assembly's debug symbols identify it, and shall keep the no-description placeholder for an undocumented hand-written constructor and when debug symbols are absent.
+            justification: |
+              C# offers no way to attach documentation to the constructor the compiler adds
+              to a type that declares none, so options records and state classes would
+              otherwise show "No description provided." for every such constructor (issue
+              #142), suggesting to AI consumers that the documentation is incomplete. Keeping
+              the constructor listed preserves discoverability. A hand-written empty
+              constructor compiles to the same IL, so only the debug symbols can tell the two
+              apart; without them the tool does not guess, and a hand-written constructor
+              keeps the placeholder because its author should document it.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_ImplicitDefaultConstructor_UsesStandardSummary
+              - DotNetEmitterSingleFile_Emit_ImplicitDefaultConstructor_UsesStandardSummary
+              - DotNetEmitterGradualDisclosure_Emit_UndocumentedExplicitConstructor_KeepsPlaceholder
+              - DotNetEmitterGradualDisclosure_Emit_ImplicitDefaultConstructorWithoutSymbols_KeepsPlaceholder
+              - DotNetEmitter_IsImplicitDefaultConstructor_DistinguishesImplicitFromExplicit
           - id: ApiMarkDotNet-DotNetEmitter-InheritedMembersHonorTier
             title: DotNetEmitter shall list inherited members per declaring base type at the configured visibility tier (public; public and protected; every non-private member), skipping overridden or hidden members, resolve external bases through reference assemblies, and link each "Inherited from" heading only to a page that exists, including nested bases.
             justification: |

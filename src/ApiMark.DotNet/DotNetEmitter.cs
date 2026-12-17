@@ -1110,9 +1110,22 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <summary>
     ///     Returns the summary to show for <paramref name="member"/>, replacing the type summary
     ///     that the C# compiler copies onto a record's primary constructor with a constructor-specific
-    ///     sentence, and otherwise delegating to <see cref="XmlDocReader"/> (including the
+    ///     sentence, describing an undocumented compiler-generated parameterless constructor with a
+    ///     standard sentence, and otherwise delegating to <see cref="XmlDocReader"/> (including the
     ///     unresolved-<c>&lt;inheritdoc /&gt;</c> placeholder).
     /// </summary>
+    /// <remarks>
+    ///     C# offers no place to attach a <c>&lt;summary&gt;</c> to the parameterless constructor the
+    ///     compiler adds to a class or record that declares none, so without help it would always show
+    ///     the no-description placeholder. When the member has no summary of its own and
+    ///     <see cref="IsImplicitDefaultConstructor"/> identifies it from the debug symbols, the result is
+    ///     "Initializes a new instance of the <c>Type</c> class with default values." (<c>record</c>
+    ///     for a record). That predicate is the same one that exempts the constructor from
+    ///     <c>--enforce-docs</c>, so the two can never disagree; without symbols it returns
+    ///     <see langword="false"/>, and an implicit constructor keeps the placeholder because its IL
+    ///     cannot be told apart from an empty hand-written constructor. A hand-written undocumented
+    ///     constructor always keeps the placeholder. Pure apart from reading the documentation index.
+    /// </remarks>
     /// <param name="member">The member whose summary to produce.</param>
     /// <param name="xmlDocs">The XML documentation index.</param>
     /// <param name="linkContext">Optional cref link context.</param>
@@ -1134,9 +1147,44 @@ internal sealed class DotNetEmitter : IApiEmitter
             }
         }
 
-        return multiLine
+        var summary = multiLine
             ? xmlDocs.GetEffectiveSummaryMarkdown(memberId, linkContext)
             : xmlDocs.GetEffectiveSummary(memberId, linkContext);
+
+        // A compiler-generated parameterless constructor has no source to document; describe it
+        // rather than show the placeholder (documented summaries always win)
+        if (string.IsNullOrEmpty(summary) && member is MethodDefinition ctor && IsImplicitDefaultConstructor(ctor))
+        {
+            return BuildImplicitConstructorSummary(ctor.DeclaringType);
+        }
+
+        return summary;
+    }
+
+    /// <summary>
+    ///     Builds the standard description of a compiler-generated parameterless constructor, for
+    ///     example "Initializes a new instance of the <c>Options</c> class with default values.".
+    /// </summary>
+    /// <remarks>
+    ///     The keyword follows the declared kind of the type: <c>record</c> for a record class and
+    ///     <c>class</c> otherwise (including abstract, sealed, nested, and generic classes). A struct
+    ///     or record struct never has a constructor in metadata unless one is written in source, so
+    ///     the struct keywords are only a defensive fallback. The type name comes from
+    ///     <see cref="BuildTypeDisplayName"/> (for example <c>Cache&lt;T&gt;</c>), inside a code span
+    ///     so its angle brackets need no escaping.
+    /// </remarks>
+    /// <param name="type">The type that declares the constructor. Must not be <see langword="null"/>.</param>
+    /// <returns>The one-sentence description.</returns>
+    private static string BuildImplicitConstructorSummary(TypeDefinition type)
+    {
+        var keyword = (type.IsValueType, IsRecordType(type)) switch
+        {
+            (true, true) => "record struct",
+            (true, false) => "struct",
+            (false, true) => "record",
+            _ => "class",
+        };
+        return $"Initializes a new instance of the `{BuildTypeDisplayName(type)}` {keyword} with default values.";
     }
 
     /// <summary>Determines whether an interface reference is <c>IEquatable&lt;T&gt;</c> over the declaring type itself.</summary>
@@ -2765,8 +2813,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     range with more than one store. Comparing aggregate sequence-point and store counts (as
     ///     an earlier version of this method did) cannot distinguish that second case, since the
     ///     counts can coincidentally match; requiring every individual range to contain exactly one
-    ///     store avoids that false negative. This requires portable-PDB debug information to have
-    ///     been loaded for the module (see <c>DotNetGenerator</c>'s use of
+    ///     store avoids that false negative. This requires debug information (a portable, embedded,
+    ///     or Windows PDB) to have been loaded for the module (see <c>DotNetGenerator</c>'s use of
     ///     <c>ReaderParameters.ReadSymbols</c>); when no symbols are available,
     ///     <see cref="ModuleDefinition.HasSymbols"/> is <see langword="false"/> and this method
     ///     conservatively returns <see langword="false"/> rather than guessing, since every method in
@@ -2778,6 +2826,16 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     constructor whose entire body is a single field assignment (e.g. <c>public Foo() => Bar =
     ///     1;</c>) is correctly classified as explicit: the assignment itself contributes a sequence
     ///     point whose range has zero stores, distinct from the range covering the <c>stfld</c>.
+    ///     <para>
+    ///     Consumed by <c>DocumentationCoverageChecker</c> (to exempt the constructor from
+    ///     <c>--enforce-docs</c>) and by <see cref="GetMemberSummary"/> (to describe it with a
+    ///     standard sentence instead of the no-description placeholder); sharing one predicate keeps
+    ///     the two decisions identical. Known limitation, in the safe direction: a field initializer
+    ///     that contains a <c>switch</c> expression contributes sequence-point ranges without a store,
+    ///     so its implicit constructor is reported as hand-written (checked, and shown with the
+    ///     placeholder). A struct or record struct has no parameterless constructor in metadata
+    ///     unless one is written in source, which always has sequence points of its own.
+    ///     </para>
     /// </remarks>
     /// <param name="method">The constructor method definition to inspect.</param>
     /// <returns>

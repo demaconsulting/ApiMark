@@ -111,3 +111,18 @@ sections:
               --enforce-docs for a correctly documented API.
             tests:
               - Check_UnresolvedInheritDoc_CountsAsDocumented
+          - id: ApiMarkDotNet-DocumentationCoverageChecker-ExemptImplicitDefaultConstructor
+            title: DocumentationCoverageChecker shall not check a compiler-generated parameterless constructor identified by the assembly's debug symbols, shall report an undocumented hand-written parameterless constructor, and, when debug symbols are absent, shall check every parameterless constructor like any other member.
+            justification: |
+              C# offers no place to document the constructor the compiler adds to a class or
+              record that declares none, and the compiler's own CS1591 warning does not flag
+              it, so reporting it would make --enforce-docs unfixable. A hand-written empty
+              constructor compiles to the same IL and must still be documented, so only the
+              debug symbols can tell the two apart; without them the check cannot prove a
+              constructor was generated and reports it, the safe direction for a quality
+              gate. The same rule decides which constructors the generated Markdown
+              describes with the standard sentence, so the two never disagree.
+            tests:
+              - Check_ImplicitConstructorWithPropertyInitializers_IsNotFlagged
+              - Check_ExplicitParameterlessConstructorWithoutSummary_IsFlagged
+              - Check_ImplicitConstructorWithoutSymbols_IsFlagged

@@ -99,7 +99,9 @@ argument is read as a language.
 ## Pages without descriptions or without types
 
 For .NET, check that the XML file belongs to the same build as the
-assembly. A reference without types means that --visibility or --exclude
-left nothing to document. For C++, some kinds of declarations, such as
-macro definitions and friend declarations are never documented (list in
-[[cpp]]).
+assembly, and keep its debug symbols (a PDB beside the DLL or embedded in
+it) so that the constructors that the compiler adds get a description. A
+reference without types means
+that --visibility or --exclude left nothing to document. For C++, some
+kinds of declarations, such as macro definitions and friend declarations
+are never documented (list in [[cpp]]).

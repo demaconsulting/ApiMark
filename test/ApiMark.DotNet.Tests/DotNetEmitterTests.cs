@@ -1116,10 +1116,23 @@ public class DotNetEmitterTests
         var explicitExternalProtectedFieldStore = assembly.MainModule.Types
             .Single(t => t.Name == "ExternalProtectedFieldConstructorClass")
             .Methods.Single(m => m.IsConstructor);
+        var implicitRecord = assembly.MainModule.Types
+            .Single(t => t.Name == "ImplicitDefaultConstructorRecord")
+            .Methods.Single(m => m.IsConstructor && !m.IsStatic && !m.HasParameters);
+        var implicitAbstractProtected = assembly.MainModule.Types
+            .Single(t => t.Name == "ImplicitDefaultConstructorBase")
+            .Methods.Single(m => m.IsConstructor);
+        var implicitGeneric = assembly.MainModule.Types
+            .Single(t => t.Name == "ImplicitDefaultConstructorGeneric`1")
+            .Methods.Single(m => m.IsConstructor);
 
         // Act / Assert
         Assert.True(DotNetEmitter.IsImplicitDefaultConstructor(implicitNoInitializers));
         Assert.True(DotNetEmitter.IsImplicitDefaultConstructor(implicitWithInitializers));
+        Assert.True(DotNetEmitter.IsImplicitDefaultConstructor(implicitRecord));
+        Assert.True(DotNetEmitter.IsImplicitDefaultConstructor(implicitAbstractProtected));
+        Assert.True(implicitAbstractProtected.IsFamily);
+        Assert.True(DotNetEmitter.IsImplicitDefaultConstructor(implicitGeneric));
         Assert.False(DotNetEmitter.IsImplicitDefaultConstructor(explicitWithParameter));
         Assert.False(DotNetEmitter.IsImplicitDefaultConstructor(explicitEmptyParameterless));
         Assert.False(DotNetEmitter.IsImplicitDefaultConstructor(explicitExpressionBodied));

@@ -191,6 +191,82 @@ public class DocumentationCoverageCheckerTests
     }
 
     /// <summary>
+    ///     Validates that an undocumented hand-written parameterless constructor is still reported,
+    ///     even though its IL matches a compiler-generated one: only the debug symbols tell the two
+    ///     apart, and they identify it as written in source.
+    /// </summary>
+    [Fact]
+    public void Check_ExplicitParameterlessConstructorWithoutSummary_IsFlagged()
+    {
+        // Arrange — the type is documented but its explicit empty constructor has no entry
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.ExplicitEmptyConstructorClass">
+              <summary>A class with an explicit constructor.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ExplicitEmptyConstructorClass");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — type + constructor are checked, and the constructor is reported
+            Assert.Equal(2, result.CheckedCount);
+            var item = Assert.Single(result.UndocumentedItems);
+            Assert.Equal("Method", item.Kind);
+            Assert.Equal("ApiMark.DotNet.Fixtures.ExplicitEmptyConstructorClass.ExplicitEmptyConstructorClass()", item.DisplayName);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that, without debug symbols, a compiler-generated parameterless constructor is
+    ///     checked like any other constructor and reported when undocumented: the IL alone cannot
+    ///     prove it was not written in source, and reporting is the safe direction for a quality gate.
+    /// </summary>
+    [Fact]
+    public void Check_ImplicitConstructorWithoutSymbols_IsFlagged()
+    {
+        // Arrange — load the fixture without symbols; the XML documents the type and properties only
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorClass">
+              <summary>A class with no explicit constructor.</summary>
+            </member>
+            <member name="P:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorClass.Host">
+              <summary>Gets or sets the host URL.</summary>
+            </member>
+            <member name="P:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorClass.Port">
+              <summary>Gets or sets the port.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorClass");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — type + Host + Port + constructor; only the constructor is reported
+            Assert.False(assembly.MainModule.HasSymbols);
+            Assert.Equal(4, result.CheckedCount);
+            var item = Assert.Single(result.UndocumentedItems);
+            Assert.Equal("ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorClass.ImplicitDefaultConstructorClass()", item.DisplayName);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a sealed record's compiler-synthesized <c>EqualityContract</c> property
     ///     (declared <see langword="private"/> by the compiler) is not reported as undocumented
     ///     even at the <see cref="ApiVisibility.All"/> enforcement tier, where it would otherwise

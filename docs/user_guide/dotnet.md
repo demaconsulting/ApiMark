@@ -113,6 +113,13 @@ The primary constructor of a positional `record` or `record struct` is described
 instance of the `Type` record." instead of repeating the type summary the compiler copies onto it;
 explicitly documented constructors keep their own text.
 
+The parameterless constructor that the compiler adds to a class or record that declares no constructor
+cannot carry a doc comment, so it is described as "Initializes a new instance of the `Type` class with
+default values." (`record` for a record). Telling it apart from a hand-written `public Type() { }`
+needs the debug symbols: a PDB file (portable or Windows) next to the assembly or a portable PDB embedded
+in it. SDK builds and the MSBuild integration have them by default. Without symbols, and for a hand-written
+constructor that has no `<summary>`, the constructor shows *No description provided.* instead.
+
 ### Signature Details
 
 Signatures follow C# source syntax: parameter default values (`int count = 5`), per-type
@@ -369,6 +376,15 @@ is also specified, and `--exclude` patterns apply identically. A type/member
 is considered "documented" when it has a non-empty `<summary>` element;
 completeness of `<param>`, `<returns>`, or `<exception>` tags is not checked.
 
+A parameterless constructor that the compiler adds to a type without a
+constructor of its own is not checked, because it has no source line to
+document (the compiler's CS1591 warning ignores it too). Detecting it needs
+the assembly's debug symbols (a PDB file next to the DLL or embedded in it);
+without symbols every parameterless constructor is checked, and an
+undocumented one is reported. A hand-written
+parameterless constructor is always checked. The same rule decides which
+constructors get the standard description in the generated Markdown.
+
 `--enforce-docs` and `--enforce-docs-severity` are also available for the
 `cpp` and `vhdl` subcommands (see the C++ and VHDL user guides), each with a
 scan scoped to what that language's parser understands as a documentable
@@ -400,7 +416,8 @@ Tag details:
 - `<code>`: the `lang` attribute (or `language` alias) selects the fence language using letters, digits, and `+#-_`;
   without it, or with an invalid value, the fence uses `csharp`.
 
-Missing `<summary>` tags render as *No description provided.* in the output. Missing
+Missing `<summary>` tags render as *No description provided.* in the output, except for a
+compiler-generated parameterless constructor, which gets a standard description (see *Members*). Missing
 `<param>` descriptions render as *No description provided.* in parameter tables.
 
 ## Output Structure
