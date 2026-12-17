@@ -43,7 +43,16 @@ the same trust as the build itself, and do not take them from an untrusted sourc
 user-supplied compiler arguments to clang.
 
 ApiMark reads the input files you name and writes the generated Markdown (and the optional `--log` and `--results`
-files) to the paths you name. It also writes two kinds of short-lived temporary files to the system temp folder and
+files) to the paths you name. In the output folder it also writes `.apimark-manifest`, the list of the pages it wrote.
+It writes this list to a temporary file `.apimark-manifest.<32 hex digits>.tmp` in the root of the output folder
+first, which then replaces the list. The only files it ever deletes there are `.md` pages that this list, written by
+an earlier run, names and the current run did not write again, plus folders that this leaves empty, and temporary
+page lists with exactly that name that an interrupted run left in the root of the output folder more than ten minutes
+earlier. Before deleting, it checks every entry of the list: an entry that
+is not a relative `.md` path inside the output folder is ignored with a warning, and nothing is deleted through a
+symbolic link or junction inside the output folder, so an edited list cannot make ApiMark delete files outside the
+output folder or files that are not pages. The output folder itself is the one you chose and is used as it is, even
+when it is a link. It also writes two kinds of short-lived temporary files to the system temp folder and
 deletes them afterward: for `apimark cpp`, a combined header that `#include`s the selected headers, which is the file
 clang is given; and, when the MSBuild package passes a long reference-path list, a response file. It reads the `PATH`,
 `DOTNET_HOST_PATH`, `APIMARK_CLANG_PATH`, and `APIMARK_CLANG_TIMEOUT_MS` environment variables, and it does not modify

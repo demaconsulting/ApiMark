@@ -334,6 +334,18 @@ public class ApiMarkTask : Task
     public bool ApiMarkCompactMembers { get; set; }
 
     /// <summary>
+    ///     Gets or sets a value indicating whether pages an earlier build wrote, but this build does
+    ///     not write again, are kept instead of deleted.
+    /// </summary>
+    /// <remarks>
+    ///     When <c>true</c>, the <c>--keep-stale-pages</c> flag is passed to the tool, which then
+    ///     deletes nothing but still lists every page it wrote, so a later build without the flag can
+    ///     remove the stale ones. Intended for output folders that several projects or runs share on
+    ///     purpose. Maps to <c>$(ApiMarkKeepStalePages)</c>. Defaults to <c>false</c>.
+    /// </remarks>
+    public bool ApiMarkKeepStalePages { get; set; }
+
+    /// <summary>
     ///     Gets or sets an optional list of named output configurations for multi-format generation.
     /// </summary>
     /// <remarks>
@@ -630,7 +642,7 @@ public class ApiMarkTask : Task
     ///     Appends the common output, visibility, and heading arguments to <paramref name="args"/>,
     ///     shared by both the .NET and C++ language paths: <c>--output</c>,
     ///     <c>--visibility</c>, <c>--include-obsolete</c>, <c>--format</c>, <c>--title</c>,
-    ///     <c>--no-title</c>, and <c>--compact-members</c>.
+    ///     <c>--no-title</c>, <c>--compact-members</c>, and <c>--keep-stale-pages</c>.
     /// </summary>
     /// <param name="args">The argument list being built by <see cref="BuildArguments"/>.</param>
     private void AppendCommonArguments(List<string> args)
@@ -661,6 +673,12 @@ public class ApiMarkTask : Task
         if (ApiMarkCompactMembers)
         {
             args.Add("--compact-members");
+        }
+
+        // Optional: keep the pages of removed items instead of deleting them
+        if (ApiMarkKeepStalePages)
+        {
+            args.Add("--keep-stale-pages");
         }
     }
 
@@ -899,7 +917,7 @@ public class ApiMarkTask : Task
     ///     value (for example <see cref="ApiMarkLibraryDescription"/>) that happens to equal
     ///     <c>--reference-paths</c> verbatim must never be mistaken for the flag itself.
     /// </remarks>
-    private static readonly HashSet<string> ZeroArgFlags = ["--include-obsolete", "--no-title", "--compact-members"];
+    private static readonly HashSet<string> ZeroArgFlags = ["--include-obsolete", "--no-title", "--compact-members", "--keep-stale-pages"];
 
     /// <summary>
     ///     Rewrites every <c>("--reference-paths", path)</c> option/value pair in

@@ -11,6 +11,7 @@ input-files:
   - docs/verification/api-mark-core/i-markdown-writer-factory.md
   - docs/verification/api-mark-core/i-markdown-writer.md
   - docs/verification/api-mark-core/file-markdown-writer-factory.md
+  - docs/verification/api-mark-core/output-manifest.md
   - docs/verification/api-mark-core/file-markdown-writer.md
   - docs/verification/api-mark-core/compact-heading-markdown-writer.md
   - docs/verification/api-mark-core/glob-file-collector.md

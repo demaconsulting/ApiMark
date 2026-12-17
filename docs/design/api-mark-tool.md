@@ -43,7 +43,7 @@ users or CI pipelines.
   below); otherwise `apimark [options] [language [language-options]]`. Standard options:
   `-v, --version`, `-?, -h, --help`, `--silent`, `--validate`,
   `--results <file>` (alias: `--result <file>`), `--format <format>` (values:
-  `gradual (default)`, `single-file`), `--depth <#>`, `--log <file>`.
+  `gradual (default)`, `single-file`), `--depth <#>`, `--log <file>`, `--keep-stale-pages`.
   Supported subcommands: `dotnet`, `cpp`, `vhdl`.
   Options for `dotnet`: `--assembly <path>`, `--xml-doc <path>`, `--output <dir>`,
   `--visibility <value>` (when omitted the default is per language: `PublicAndProtected` for
@@ -159,11 +159,18 @@ N/A - not a safety-classified software item.
    generator implements `IDocumentationCoverageCapable` (true for `dotnet`, `cpp`,
    and `vhdl` alike), and finally calls
    `IApiEmitter.Emit(factory, emitConfig, context)`.
-7. When the documentation-coverage check runs, violations are written
+7. After `Emit` has written every page, Program calls `OutputManifest.Update` (ApiMarkCore)
+   with the files that `FileMarkdownWriterFactory` reports as written. It writes the page list
+   `.apimark-manifest` in the output folder and, unless `--keep-stale-pages` was given, deletes the
+   pages the earlier list names that this run did not write, with the folders this leaves empty.
+   Files that ApiMark did not write are never deleted: apart from the listed pages, it deletes only
+   old temporary copies of the page list that an interrupted run left in the root of the output
+   folder. When `Emit` fails, the written pages are listed but no page is deleted.
+8. When the documentation-coverage check runs, violations are written
    to standard output; if `--enforce-docs-severity Error` was specified and at least
    one violation was found, Program reports a build failure via the same non-zero
    exit path used for other errors.
-8. On success, Program exits 0. On error, exceptions are caught, written to stderr,
+9. On success, Program exits 0. On error, exceptions are caught, written to stderr,
    and Program exits non-zero. An expected failure that escapes to `Program.Main` (an
    argument, operation, file-system, bad-data, or parser exception) is written to stderr as
    `Error: {message}` and causes exit code 1; any other exception is written as

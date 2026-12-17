@@ -232,6 +232,61 @@ public class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that rerunning the tool deletes exactly the pages of its earlier run that it does not write
+    ///     again: the pages of a removed type with their emptied folder, and the gradual pages after a
+    ///     switch to single-file output, while a file the user put in the output folder is never touched.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote()
+    {
+        // Arrange: the sample assembly and an output folder that also holds a user file
+        var rootDir = Path.Join(Path.GetTempPath(), $"integration_test_{Guid.NewGuid():N}");
+        var output = Path.Join(rootDir, "api");
+        try
+        {
+            Directory.CreateDirectory(output);
+            var (assemblyPath, xmlDocPath) = Validation.WriteSampleAssembly(rootDir);
+            var userFile = Path.Join(output, "notes.md");
+            File.WriteAllText(userFile, "# My notes\n");
+            string[] common = [_dllPath, "dotnet", "--assembly", assemblyPath, "--xml-doc", xmlDocPath, "--output", output];
+
+            // Act: gradual output with both types, then without Thermostat, then single-file output
+            var firstExit = Runner.Run(out var firstOutput, "dotnet", common);
+            var thermostatPageWritten = File.Exists(Path.Join(output, "ApiMarkSample", "Thermostat.md"));
+            var secondExit = Runner.Run(out var secondOutput, "dotnet", [.. common, "--exclude", "ApiMarkSample.Thermostat"]);
+            var thermostatPageAfterRemoval = File.Exists(Path.Join(output, "ApiMarkSample", "Thermostat.md"));
+            var thermostatFolderAfterRemoval = Directory.Exists(Path.Join(output, "ApiMarkSample", "Thermostat"));
+            var readingPageAfterRemoval = File.Exists(Path.Join(output, "ApiMarkSample", "Reading.md"));
+            var thirdExit = Runner.Run(out var thirdOutput, "dotnet", [.. common, "--format", "single-file"]);
+
+            // Assert: every run succeeds; the removed type's pages and folder go after the second run
+            Assert.True(firstExit == 0, firstOutput);
+            Assert.True(secondExit == 0, secondOutput);
+            Assert.True(thirdExit == 0, thirdOutput);
+            Assert.True(thermostatPageWritten);
+            Assert.False(thermostatPageAfterRemoval);
+            Assert.False(thermostatFolderAfterRemoval);
+            Assert.True(readingPageAfterRemoval);
+
+            // Assert: after the format switch only api.md and the user file are left as pages, and the
+            // gradual folders are gone
+            var pages = Directory.GetFiles(output, "*.md", SearchOption.AllDirectories)
+                .Select(path => Path.GetRelativePath(output, path).Replace('\\', '/'))
+                .Order(StringComparer.Ordinal);
+            Assert.Equal(["api.md", "notes.md"], pages);
+            Assert.Empty(Directory.GetDirectories(output));
+            Assert.Equal("# My notes\n", File.ReadAllText(userFile));
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, true);
+            }
+        }
+    }
+
+    /// <summary>
     ///     Test that an option of the tool given as the --log value is a missing-value error, not a file name.
     /// </summary>
     [Fact]

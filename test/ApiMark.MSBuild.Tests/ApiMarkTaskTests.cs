@@ -638,7 +638,7 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
-    ///     Validates that <c>PrepareArgumentsForProcess</c> treats the valueless heading flags as
+    ///     Validates that <c>PrepareArgumentsForProcess</c> treats the valueless flags as
     ///     taking no value: with each flag placed directly before a <c>--reference-paths</c> pair,
     ///     the flags stay on the command line and the response file holds both pairs. A flag
     ///     missing from the zero-arity set would take <c>--reference-paths</c> as its value and
@@ -648,18 +648,18 @@ public class ApiMarkTaskTests
     public void ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine()
     {
         // Arrange: a hand-ordered list with each valueless flag directly before a pair
-        string[] toolArgs = ["dotnet", "--no-title", "--reference-paths", "/r1", "--compact-members", "--reference-paths", "/r2"];
+        string[] toolArgs = ["dotnet", "--no-title", "--reference-paths", "/r1", "--compact-members", "--reference-paths", "/r2", "--keep-stale-pages", "--reference-paths", "/r3"];
 
         // Act
         var processArgs = ApiMarkTask.PrepareArgumentsForProcess(toolArgs, out var responseFilePath);
 
         try
         {
-            // Assert: both pairs moved to the response file, and the flags stayed on the command line
+            // Assert: every pair moved to the response file, and the flags stayed on the command line
             Assert.NotNull(responseFilePath);
-            string[] expectedLines = ["--reference-paths", "/r1", "--reference-paths", "/r2"];
+            string[] expectedLines = ["--reference-paths", "/r1", "--reference-paths", "/r2", "--reference-paths", "/r3"];
             Assert.Equal(expectedLines, File.ReadAllLines(responseFilePath));
-            string[] expectedArgs = ["dotnet", "--no-title", "--compact-members", $"@{responseFilePath}"];
+            string[] expectedArgs = ["dotnet", "--no-title", "--compact-members", "--keep-stale-pages", $"@{responseFilePath}"];
             Assert.Equal(expectedArgs, processArgs);
         }
         finally
@@ -703,6 +703,41 @@ public class ApiMarkTaskTests
         // Assert: the valueless flag appears exactly once when set and never otherwise
         Assert.Single(argsWith, a => a == "--compact-members");
         Assert.DoesNotContain("--compact-members", argsWithout);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> appends the <c>--keep-stale-pages</c>
+    ///     flag only when <see cref="ApiMarkTask.ApiMarkKeepStalePages"/> is <c>true</c>, which is not
+    ///     the default.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_KeepStalePages_True_ForwardsKeepStalePagesFlag()
+    {
+        // Arrange: one task with the flag and one left at the default
+        var withFlag = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+            ApiMarkKeepStalePages = true,
+        };
+        var withoutFlag = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+        };
+
+        // Act
+        var argsWith = withFlag.BuildArguments("dotnet");
+        var argsWithout = withoutFlag.BuildArguments("dotnet");
+
+        // Assert: the valueless flag appears exactly once when set and never by default
+        Assert.False(withoutFlag.ApiMarkKeepStalePages);
+        Assert.Single(argsWith, a => a == "--keep-stale-pages");
+        Assert.DoesNotContain("--keep-stale-pages", argsWithout);
     }
 
     /// <summary>

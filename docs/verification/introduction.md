@@ -28,6 +28,10 @@ Local items:
   and forwards every other write.
 - **IContext**: unit verification of the output-channel contract interface.
 - **PathHelpers**: unit verification of the safe path-combination utility.
+- **OutputManifest**: unit verification of the page list: recording written pages, deleting
+  stale pages and emptied folders, keeping unlisted files, rejecting unsafe entries and linked
+  folders, case-only renames, undeletable pages, unreadable page lists, leftover temporary lists,
+  and keep mode.
 - **SymbolNameRegistry**: unit verification of the symbol-name registry, file-name rules and link-path helper.
 - **IApiEmitter**: unit verification of the language-emitter contract interface.
 - **EmitConfig**: unit verification of the emit-configuration value object and output-format enum.

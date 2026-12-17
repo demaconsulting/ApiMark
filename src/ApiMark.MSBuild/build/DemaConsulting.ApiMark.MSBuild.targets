@@ -24,6 +24,13 @@
     <_ApiMarkPackDocsTargetFramework Condition="'$(_ApiMarkPackDocsTargetFramework)' == ''">$(TargetFramework)</_ApiMarkPackDocsTargetFramework>
   </PropertyGroup>
 
+  <!--
+    Generation runs once per build: in a single-target project, or in the inner build of the
+    first target framework only (the outer build has no TargetFramework). The tool deletes the
+    pages of its previous run that it does not write again, so running it once per build also
+    means stale pages are removed exactly once and no framework can remove another's pages.
+    The target has no Inputs/Outputs, so every build rewrites every current page.
+  -->
   <Target Name="GenerateApiMarkDocumentation"
           AfterTargets="Build"
           Condition="'$(DisableApiMark)' != 'true'
@@ -93,6 +100,7 @@
       ApiMarkTitle="$(ApiMarkTitle)"
       ApiMarkNoTitle="$(ApiMarkNoTitle)"
       ApiMarkCompactMembers="$(ApiMarkCompactMembers)"
+      ApiMarkKeepStalePages="$(ApiMarkKeepStalePages)"
       ApiMarkAssemblyPath="$(ApiMarkAssemblyPath)"
       ApiMarkXmlDocPath="$(ApiMarkXmlDocPath)"
       ApiMarkExclude="$(ApiMarkExclude)"
@@ -121,7 +129,9 @@
           Condition="Exists('$(ApiMarkOutputDir)')
                      and ('$(TargetFramework)' == '' or '$(TargetFramework)' == '$(_ApiMarkPackDocsTargetFramework)')">
     <ItemGroup>
+      <!-- ApiMark's page list (.apimark-manifest) is bookkeeping for the output folder, not a page -->
       <TfmSpecificPackageFile Include="$(ApiMarkOutputDir)\**\*"
+                              Exclude="$(ApiMarkOutputDir)\.apimark-manifest*"
                               PackagePath="api/%(RecursiveDir)%(Filename)%(Extension)" />
     </ItemGroup>
   </Target>

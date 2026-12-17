@@ -177,6 +177,16 @@ sections:
               - ApiMarkTask_CompactMembers_True_ForwardsCompactMembersFlag
               - ApiMarkMsbuild_NuGetPackage_DotNetProject_CompactMembers_WritesMembersAsAnchoredEntries
               - ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine
+          - id: ApiMarkMsbuild-ApiMarkTask-ForwardKeepStalePagesFlag
+            title: ApiMarkTask shall forward the ApiMarkKeepStalePages property to the tool as the --keep-stale-pages flag when true, without taking any other argument as its value.
+            justification: |
+              Projects that share one output folder with other projects or runs on purpose need to
+              keep the pages the build does not write. A valueless flag that took the next argument
+              as its value would corrupt the command line.
+            tests:
+              - ApiMarkTask_KeepStalePages_True_ForwardsKeepStalePagesFlag
+              - ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine
+              - ApiMarkMsbuild_NuGetPackage_DotNetProject_KeepStalePages_KeepsRemovedTypePages
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardCppLibraryName
             title: ApiMarkTask shall forward the ApiMarkLibraryName property to the tool as the --library-name argument for C++ builds.
             justification: |

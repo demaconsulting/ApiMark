@@ -147,6 +147,14 @@ sections:
                 tests:
                   - Context_Create_WithCompactMembersFlag_SetsCompactMembers
                   - Context_Create_LogFollowedByCompactMembers_ThrowsMissingValueError
+              - id: ApiMarkTool-Cli-Context-ParseKeepStalePagesFlag
+                title: Context shall parse the --keep-stale-pages flag into the KeepStalePages property, defaulting to false, and treat it as one of the tool's options so it is never taken as another option's value.
+                justification: |
+                  Users who share one output folder between several runs on purpose need to keep the
+                  pages that the current run does not write.
+                tests:
+                  - Context_Create_WithKeepStalePagesFlag_SetsKeepStalePages
+                  - Context_Create_LogFollowedByKeepStalePages_ThrowsMissingValueError
               - id: ApiMarkTool-Cli-Context-ParseResultsOption
                 title: Context shall parse the --results (alias --result) option and set ResultsFile to the specified path.
                 justification: |

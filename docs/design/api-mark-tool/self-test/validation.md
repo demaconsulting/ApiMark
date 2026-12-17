@@ -147,7 +147,9 @@ the first failure message.
   unexpected...)` — ordinal fragment checks after normalizing line endings to
   `\n`; the message names the first offending fragment.
 - `CheckFiles(directory, expected...)` — compares the complete, sorted set of
-  files under a directory with the expected relative paths.
+  files under a directory with the expected relative paths. The page list
+  (`OutputManifest.FileName`, `.apimark-manifest`) that every run writes into the
+  output folder is left out, because the checks compare pages.
 - `CheckLinksResolve(directory)` — checks that every relative `.md` link in
   every page under a directory points to an existing file and that every
   `#fragment` (on a page link or a same-page link) matches a heading anchor of

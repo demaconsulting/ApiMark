@@ -10,14 +10,21 @@
 FileMarkdownWriterFactory is the production file-system implementation of
 `IMarkdownWriterFactory`. It creates Markdown output files under a configured
 root directory, building the required directory tree on demand so that language
-generators never need to manage physical folders themselves.
+generators never need to manage physical folders themselves. Because every page
+of every emitter is created here, it also remembers which files a run created, so
+the tool can record the pages it owns and delete those of an earlier run that are
+no longer written (see *OutputManifest*).
 
 ### Data Model
 
-`FileMarkdownWriterFactory` is a `public sealed class` with one private field:
+`FileMarkdownWriterFactory` is a `public sealed class` with two private fields:
 
 - `_outputDirectory` (`string`, private readonly): the root output directory
   supplied at construction time. Validated at construction; never null or whitespace.
+- `_writtenFiles` (`HashSet<string>` with the ordinal comparer, private readonly):
+  the path of every file created so far, relative to the output root, with `/` as
+  the separator (for example `api.md` or `Ns/Type.md`). Each path appears once.
+  Exposed read-only as `WrittenFiles`.
 
 ### Key Methods
 
@@ -55,9 +62,20 @@ Creates a new `FileMarkdownWriter` targeting `{outputDirectory}/{subFolder}/{nam
      `targetDirectory` and `name + ".md"`.
   6. Construct a `StreamWriter` over the file path using `UTF8Encoding` with
      `encoderShouldEmitUTF8Identifier: false` (UTF-8 without BOM) and `append: false`.
-  7. Wrap the stream writer in a new `FileMarkdownWriter` and return it.
+  7. Add the relative path to `_writtenFiles`: the non-empty `/`-separated
+     segments of `subFolder` followed by `name + ".md"`, joined with `/`. A file is
+     recorded only after it was opened, so a file that could not be created is
+     never listed, and a file that a failed run wrote in part is.
+  8. Wrap the stream writer in a new `FileMarkdownWriter` and return it.
 - *Throws*: `ArgumentException` when `name` is null, empty, or whitespace, or when `name`
   or a `subFolder` segment is not a legal Windows and Linux name.
+
+**FileMarkdownWriterFactory.WrittenFiles**: Gets the files created so far.
+
+- *Returns*: `IReadOnlyCollection<string>`, a live read-only view of
+  `_writtenFiles`; empty for a new factory.
+- *Thread safety*: the factory is not thread-safe. Emitters write their pages
+  from one thread, so no locking is needed.
 
 ### Error Handling
 
@@ -87,4 +105,5 @@ Creates a new `FileMarkdownWriter` targeting `{outputDirectory}/{subFolder}/{nam
 - **CppGenerator** — same injection pattern as DotNetGenerator.
 - **VhdlGenerator** — same injection pattern as DotNetGenerator.
 - **Program** — constructs `FileMarkdownWriterFactory` from the configured output
-  directory and passes it to the language generator.
+  directory and passes it to the language generator. After the pages are written,
+  it passes `WrittenFiles` to `OutputManifest.Update`.

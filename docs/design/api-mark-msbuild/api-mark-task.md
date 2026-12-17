@@ -200,6 +200,13 @@ with the tool's error message.
 which writes the members of single-file output as anchored bold entries instead of
 headings. Defaults to `false`.
 
+**ApiMarkTask.ApiMarkKeepStalePages**: `bool` — MSBuild property
+`$(ApiMarkKeepStalePages)`; when true, the valueless `--keep-stale-pages` flag is passed,
+so the tool deletes none of the pages an earlier build wrote but this build does not
+write, while still listing them so a later build without the flag removes them. Like the
+other common output options it applies to every `ApiMarkOutput` item. Defaults to
+`false`.
+
 **ApiMarkTask.ApiMarkOutputs**: `ITaskItem[]` — MSBuild item group
 `@(ApiMarkOutput)`; optional. When non-empty, the task spawns one child process
 per item. Each item's `OutputDir`, `Format`, and `Visibility` metadata override
@@ -359,7 +366,8 @@ lists.
   is copied through unchanged. Each subsequent token is classified as either
   the `--reference-paths` flag (its following token is its path value, both
   extracted into the response file), a known zero-arity flag from
-  `ZeroArgFlags` (`--include-obsolete`, `--no-title`, and `--compact-members`; every valueless flag the
+  `ZeroArgFlags` (`--include-obsolete`, `--no-title`, `--compact-members`, and `--keep-stale-pages`; every
+  valueless flag the
   task emits must be listed there), or any other flag immediately followed by its value token
   (both copied through unchanged as a pair) — so a caller-supplied value that
   happens to equal `--reference-paths` verbatim (for example an unusual

@@ -10,11 +10,21 @@ namespace ApiMark.Core;
 ///     directory structure manually. Language generators should accept an injected
 ///     <see cref="IMarkdownWriterFactory"/> rather than instantiating this class
 ///     directly, enabling test doubles to be substituted without touching the disk.
+///     It also remembers every file it creates (<see cref="WrittenFiles"/>), so the tool can
+///     record which pages a run owns and remove the pages an earlier run wrote but this run did
+///     not (see <see cref="OutputManifest"/>). Not thread-safe: emitters write their pages from a
+///     single thread, so an instance must not be shared between concurrent writers.
 /// </remarks>
 public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
 {
     /// <summary>The root directory under which all output files are written.</summary>
     private readonly string _outputDirectory;
+
+    /// <summary>
+    ///     Paths of the files created so far, relative to the output root, with <c>/</c> separators.
+    ///     Ordinal, because each path is spelled exactly as the emitter asked for it.
+    /// </summary>
+    private readonly HashSet<string> _writtenFiles = new(StringComparer.Ordinal);
 
     /// <summary>
     ///     Initializes a new instance that writes files under <paramref name="outputDirectory"/>.
@@ -38,6 +48,17 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
 
         _outputDirectory = outputDirectory;
     }
+
+    /// <summary>
+    ///     Gets the paths of every file this factory has created, relative to the output root, with
+    ///     <c>/</c> as the separator (for example <c>api.md</c> or <c>Ns/Type.md</c>).
+    /// </summary>
+    /// <remarks>
+    ///     Each path appears once, however often the file was created. A file is listed as soon as it
+    ///     has been opened for writing, so a page that a failed run wrote only in part is still listed.
+    ///     The collection is a live view; it changes when <see cref="CreateMarkdown"/> is called.
+    /// </remarks>
+    public IReadOnlyCollection<string> WrittenFiles => _writtenFiles;
 
     /// <summary>
     ///     Creates a <see cref="FileMarkdownWriter"/> that writes to
@@ -101,6 +122,13 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
         // Use UTF-8 without a BOM so generated files are clean for downstream tools
         // and VCS diffs that do not tolerate the byte-order mark
         var streamWriter = new StreamWriter(filePath, append: false, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+        // Remember the file only once it exists, as a '/'-separated path relative to the root, so the
+        // page list names exactly the files this run created
+        var segments = string.IsNullOrWhiteSpace(subFolder)
+            ? Array.Empty<string>()
+            : subFolder.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        _writtenFiles.Add(string.Join('/', segments.Append(name + ".md")));
 
         return new FileMarkdownWriter(streamWriter);
     }

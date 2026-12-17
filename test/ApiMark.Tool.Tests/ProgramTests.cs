@@ -2016,5 +2016,217 @@ public class ProgramTests
         // Assert: it stays on the unexpected-error path
         Assert.False(expected);
     }
-}
 
+    /// <summary>
+    ///     Validates that rerunning the tool after a VHDL entity was removed deletes the page of that
+    ///     entity and nothing else: the pages still written and a user file in the folder stay.
+    /// </summary>
+    [Fact]
+    public void Program_Main_VhdlEntityRemoved_DeletesStalePageOnly()
+    {
+        // Arrange: a source with two entities and a user page in the output folder
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSource("alpha", "beta");
+        var firstExit = workspace.Run();
+        var userPage = workspace.OutputPath("notes.md");
+        File.WriteAllText(userPage, "# My notes\n");
+        var betaWritten = File.Exists(workspace.OutputPath("beta.md"));
+
+        // Act: remove entity beta from the source and run again
+        workspace.WriteSource("alpha");
+        var secondExit = workspace.Run();
+
+        // Assert: only the page of the removed entity is gone
+        Assert.Equal(0, firstExit);
+        Assert.Equal(0, secondExit);
+        Assert.True(betaWritten);
+        Assert.False(File.Exists(workspace.OutputPath("beta.md")));
+        Assert.True(File.Exists(workspace.OutputPath("alpha.md")));
+        Assert.True(File.Exists(workspace.OutputPath("api.md")));
+        Assert.True(File.Exists(userPage));
+    }
+
+    /// <summary>
+    ///     Validates that switching from gradual to single-file output deletes the gradual pages, so only
+    ///     <c>api.md</c> and the user's own files are left.
+    /// </summary>
+    [Fact]
+    public void Program_Main_FormatSwitchedToSingleFile_DeletesGradualPages()
+    {
+        // Arrange: gradual output of two entities and a user page
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSource("alpha", "beta");
+        var firstExit = workspace.Run();
+        File.WriteAllText(workspace.OutputPath("notes.md"), "# My notes\n");
+
+        // Act: the same source as a single file
+        var secondExit = workspace.Run("--format", "single-file");
+
+        // Assert: api.md and the user page are the only pages left
+        Assert.Equal(0, firstExit);
+        Assert.Equal(0, secondExit);
+        Assert.Equal(["api.md", "notes.md"], workspace.Pages());
+    }
+
+    /// <summary>
+    ///     Validates that <c>--keep-stale-pages</c> keeps the page of a removed entity, and that a later
+    ///     run without the option still deletes it.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithKeepStalePages_KeepsStalePages()
+    {
+        // Arrange: gradual output of two entities
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSource("alpha", "beta");
+        var firstExit = workspace.Run();
+
+        // Act: remove entity beta and run with --keep-stale-pages
+        workspace.WriteSource("alpha");
+        var keepExit = workspace.Run("--keep-stale-pages");
+        var keptAfterKeepRun = File.Exists(workspace.OutputPath("beta.md"));
+        var normalExit = workspace.Run();
+
+        // Assert: the keep run kept the page; the next normal run deleted it
+        Assert.Equal(0, firstExit);
+        Assert.Equal(0, keepExit);
+        Assert.Equal(0, normalExit);
+        Assert.True(keptAfterKeepRun);
+        Assert.False(File.Exists(workspace.OutputPath("beta.md")));
+    }
+
+    /// <summary>
+    ///     Validates that a run that fails while writing pages deletes no page of the earlier run.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WritingPagesFails_KeepsEarlierPages()
+    {
+        // Arrange: an earlier run wrote alpha and beta; the next source has alpha and delta, and a
+        // folder named delta.md blocks the page of delta, so writing the pages fails part way
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSource("alpha", "beta");
+        var firstExit = workspace.Run();
+        workspace.WriteSource("alpha", "delta");
+        Directory.CreateDirectory(workspace.OutputPath("delta.md"));
+
+        // Act: run with the blocked page
+        var secondExit = workspace.Run();
+
+        // Assert: the run fails with an error and the stale page of beta is still there
+        Assert.Equal(0, firstExit);
+        Assert.Equal(1, secondExit);
+        Assert.Contains("Error:", workspace.Error, StringComparison.Ordinal);
+        Assert.True(File.Exists(workspace.OutputPath("beta.md")));
+
+        // Act: remove the blocking folder and run again
+        Directory.Delete(workspace.OutputPath("delta.md"));
+        var thirdExit = workspace.Run();
+
+        // Assert: the successful run deletes the stale page that the failed run kept
+        Assert.Equal(0, thirdExit);
+        Assert.False(File.Exists(workspace.OutputPath("beta.md")));
+        Assert.True(File.Exists(workspace.OutputPath("delta.md")));
+    }
+
+    /// <summary>
+    ///     Validates that the <c>--help</c> usage text lists the <c>--keep-stale-pages</c> option.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithHelpFlag_ListsKeepStalePagesOption()
+    {
+        // Arrange: capture stdout to inspect the help output
+        var originalOut = Console.Out;
+        using var writer = new StringWriter();
+
+        try
+        {
+            Console.SetOut(writer);
+
+            // Act
+            var exitCode = Program.Main(["--help"]);
+
+            // Assert: the option is listed
+            Assert.Equal(0, exitCode);
+            Assert.Contains("--keep-stale-pages", writer.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+    }
+
+    /// <summary>
+    ///     A temporary VHDL source folder and output folder for running the tool in-process several times.
+    /// </summary>
+    private sealed class VhdlWorkspace : IDisposable
+    {
+        /// <summary>Root of the temporary folders.</summary>
+        private readonly string _root = Path.Join(Path.GetTempPath(), $"apimark_stale_{Guid.NewGuid():N}");
+
+        /// <summary>Initializes the workspace and creates its source folder.</summary>
+        public VhdlWorkspace()
+        {
+            Directory.CreateDirectory(Path.Join(_root, "src"));
+        }
+
+        /// <summary>Gets the standard error text of the last run.</summary>
+        public string Error { get; private set; } = string.Empty;
+
+        /// <summary>Gets the output folder.</summary>
+        private string Output => Path.Join(_root, "api");
+
+        /// <summary>Writes the VHDL source with one documented entity per name, replacing the earlier source.</summary>
+        /// <param name="entities">The entity names.</param>
+        public void WriteSource(params string[] entities)
+        {
+            var text = string.Concat(entities.Select(name =>
+                $"-- The {name} entity.\nENTITY {name} IS\n    PORT ( {name}_in : IN BIT );\nEND ENTITY {name};\n\n"));
+            File.WriteAllText(Path.Join(_root, "src", "design.vhd"), text);
+        }
+
+        /// <summary>Runs the tool on the source into the output folder.</summary>
+        /// <param name="extraArgs">Further options.</param>
+        /// <returns>The exit code.</returns>
+        public int Run(params string[] extraArgs)
+        {
+            var originalOut = Console.Out;
+            var originalError = Console.Error;
+            using var outWriter = new StringWriter();
+            using var errorWriter = new StringWriter();
+            try
+            {
+                Console.SetOut(outWriter);
+                Console.SetError(errorWriter);
+                return Program.Main(["vhdl", "--source", Path.Join(_root, "src", "*.vhd"), "--output", Output, .. extraArgs]);
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+                Console.SetError(originalError);
+                Error = errorWriter.ToString();
+            }
+        }
+
+        /// <summary>Gets the path of a file in the output folder.</summary>
+        /// <param name="relative">The file name relative to the output folder.</param>
+        /// <returns>The full path.</returns>
+        public string OutputPath(string relative) => Path.Join(Output, relative);
+
+        /// <summary>Lists the Markdown files in the output folder.</summary>
+        /// <returns>Their '/'-separated relative paths in ordinal order.</returns>
+        public string[] Pages() =>
+        [
+            .. Directory.GetFiles(Output, "*.md", SearchOption.AllDirectories)
+                .Select(path => Path.GetRelativePath(Output, path).Replace('\\', '/'))
+                .Order(StringComparer.Ordinal),
+        ];
+
+        /// <summary>Removes the temporary folders.</summary>
+        public void Dispose()
+        {
+            if (Directory.Exists(_root))
+            {
+                Directory.Delete(_root, recursive: true);
+            }
+        }
+    }
+}

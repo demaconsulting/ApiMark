@@ -53,6 +53,9 @@ needed.
   no parameter-name suffix, and no file is created.
 - The SBOM embedded in the packed tool package names a package for every third-party assembly the
   package ships.
+- Rerunning the built tool after a type was removed, and again after a switch to single-file output,
+  deletes exactly the pages of its earlier runs that it did not write again, with their emptied
+  folders, and never a file the user put in the output folder.
 
 ## Test Scenarios
 
@@ -65,6 +68,14 @@ with valid assembly, XML documentation, and output arguments produces the expect
 for a sample assembly, confirming that CLI argument parsing, generator dispatch, and file emission
 are all wired correctly. This scenario is tested by
 `Program_Main_DotNetCommand_GeneratesExpectedOutput`.
+
+**Stale pages are deleted, user files are kept**: Runs the built tool out of process three times on the
+self-validation sample assembly into an output folder that also holds a user page: gradual output with both
+types, gradual output with `--exclude ApiMarkSample.Thermostat`, and single-file output. Each run exits with
+code 0. After the second run the `Thermostat` page and its folder are gone while the `Reading` page stays;
+after the third run only `api.md` and the user page are left as pages, no folder is left, and the user page is
+unchanged. This scenario is tested by
+`ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote`.
 
 **Invalid visibility values are rejected**: Verifies that unsupported visibility arguments fail fast
 with a non-zero exit code and a clear diagnostic so users can correct the command line quickly

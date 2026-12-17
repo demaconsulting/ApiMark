@@ -10,6 +10,7 @@ package ApiMarkCore {
     public import ApiMarkCore_IDocumentationCoverageCapable::*;
     public import ApiMarkCore_IMarkdownWriterFactory::*;
     public import ApiMarkCore_IMarkdownWriter::*;
+    public import ApiMarkCore_OutputManifest::*;
     public import ApiMarkCore_PathHelpers::*;
     public import ApiMarkCore_SymbolNameRegistry::*;
     private import OtsDependencies::*;
@@ -40,6 +41,7 @@ package ApiMarkCore {
         part fileMarkdownWriter : FileMarkdownWriter;
         part compactHeadingMarkdownWriter : CompactHeadingMarkdownWriter;
         part pathHelpers : PathHelpers;
+        part outputManifest : OutputManifest;
         part symbolNameRegistry : SymbolNameRegistry;
         part globFileCollector : GlobFileCollector;
         part fileSystemGlobbing : FileSystemGlobbing;

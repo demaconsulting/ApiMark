@@ -21,6 +21,7 @@ sections:
           - ApiMarkMsbuild-ApiMarkTask-ForwardTitle
           - ApiMarkMsbuild-ApiMarkTask-ForwardNoTitleFlag
           - ApiMarkMsbuild-ApiMarkTask-ForwardCompactMembersFlag
+          - ApiMarkMsbuild-ApiMarkTask-ForwardKeepStalePagesFlag
           - ApiMarkMsbuild-ApiMarkTask-SupportDisableProperty
           - ApiMarkMsbuild-ApiMarkTask-ForwardCppLibraryName
           - ApiMarkMsbuild-ApiMarkTask-ForwardCppDefines
@@ -66,6 +67,19 @@ sections:
         tests:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksDocs_WhenApiMarkPackDocsTrue
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_DoesNotPackDocs_ByDefault
+      - id: ApiMarkMsbuild-PackCurrentPagesOnly
+        title: ApiMarkMsbuild shall, when ApiMarkPackDocs is true, pack the current pages without the pages of removed API items and without ApiMark's page list, also for projects with several target frameworks.
+        tags: [system]
+        justification: |
+          A package that ships pages of types that no longer exist misleads its consumers and
+          their AI agents. The page list is bookkeeping for the output folder, not documentation.
+          Projects with several target frameworks build more than once per build, and no build
+          of one framework may remove the pages that another wrote; a rebuild without changes
+          must keep every current page.
+        children:
+          - ApiMarkTool-RemoveStalePages
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_MultiTarget_RemovedTypePagesDeletedAndNotPacked
       - id: ApiMarkMsbuild-PackageSbomCompleteness
         title: ApiMarkMsbuild shall embed in its NuGet package an SBOM that lists a package for every third-party assembly the package ships.
         tags: [system]

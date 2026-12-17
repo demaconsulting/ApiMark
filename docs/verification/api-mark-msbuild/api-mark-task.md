@@ -40,6 +40,8 @@ MSBuild and VC++ tools installed; those tests skip gracefully when the package i
 - A non-empty `ApiMarkTitle` is forwarded as `--title`, and `ApiMarkNoTitle` and `ApiMarkCompactMembers` are
   forwarded as the valueless `--no-title` and `--compact-members` flags when true; a packaged single-file build
   shows each property changing the generated headings.
+- `ApiMarkKeepStalePages` is forwarded as the valueless `--keep-stale-pages` flag when true and not by
+  default; a packaged build with it keeps the pages of a renamed type.
 - For the `dotnet` language, `ApiMarkExclude` is split on `;` and each non-empty
   trimmed entry is forwarded as a separate `--exclude` argument.
 - For the `dotnet` language, `ApiMarkReferencePaths` is split on `;` and each
@@ -475,17 +477,28 @@ fixture. Act: build single-file output with `ApiMarkCompactMembers=true`. Expect
 written as an anchored bold entry (`<a id="..."></a>**Name**`). Tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_CompactMembers_WritesMembersAsAnchoredEntries`.
 
-**Valueless flags survive the response-file rewrite**: Arrange a hand-ordered argument list in
-which `--no-title` and `--compact-members` each stand directly before a `--reference-paths` pair.
-Act: call `PrepareArgumentsForProcess`. Expected: the response file holds both reference-path
-pairs and the returned arguments are the subcommand, `--no-title`, `--compact-members`, and the
-`@` response-file argument. A flag missing from `ZeroArgFlags` would take `--reference-paths` as its value and keep
-a pair out of the response file, so the scenario detects it. Tested by
+**Valueless flags survive the response-file rewrite**: Arrange a hand-ordered argument list in which `--no-title`,
+`--compact-members`, and `--keep-stale-pages` each stand directly before a `--reference-paths` pair. Act: call
+`PrepareArgumentsForProcess`. Expected: the response file holds all three reference-path pairs and the returned
+arguments are the subcommand, `--no-title`, `--compact-members`, `--keep-stale-pages`, and the `@` response-file
+argument. A flag missing from `ZeroArgFlags` would take `--reference-paths` as its value and keep a pair out of the
+response file, so the scenario detects it. Tested by
 `ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine`.
 
 **Compact-members flag is forwarded**: Verifies that `ApiMarkCompactMembers=true` adds
 `--compact-members` exactly once and that the default adds nothing. Tested by
 `ApiMarkTask_CompactMembers_True_ForwardsCompactMembersFlag`.
+
+**Keep-stale-pages flag is forwarded**: Verifies that `ApiMarkKeepStalePages` is `false` by default and adds
+nothing then, and that `true` adds `--keep-stale-pages` exactly once. Tested by
+`ApiMarkTask_KeepStalePages_True_ForwardsKeepStalePagesFlag`.
+
+**Packaged build forwards ApiMarkKeepStalePages**: End-to-end package integration test. Arrange the `SampleLib`
+fixture, build it, and rename `SampleClass` to `RenamedClass`. Act: build again with
+`ApiMarkKeepStalePages=true`. Expected: the build succeeds and the pages of `SampleClass` are still there next to
+those of `RenamedClass`, which happens only when the `.targets` file passed the property to the task and the task
+forwarded `--keep-stale-pages`. Tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_KeepStalePages_KeepsRemovedTypePages`.
 
 **Deferred: end-to-end Warning-severity package test**: A package-level test proving that
 default (Warning) severity findings surface as MSBuild warnings is deferred. The elevation logic is

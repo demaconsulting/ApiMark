@@ -43,7 +43,7 @@ needed (snippet: [[#package-reference]]). It needs the .NET 10 runtime or
 later. A .vcxproj project is documented as `cpp`, any other project as
 `dotnet`; set ApiMarkLanguage to choose. VHDL has no MSBuild support. A
 project with several target frameworks is documented once, for the first
-one.
+one, so pages of removed items are also deleted once per build.
 
 ## Common properties
 
@@ -56,12 +56,15 @@ Set them in a `PropertyGroup` of the project (snippet: [[#properties]]):
   --no-title.
 - ApiMarkCompactMembers: true writes the members of a single file as bold
   entries, as --compact-members.
+- ApiMarkKeepStalePages: true keeps the pages of removed items, as
+  --keep-stale-pages (more in [[output]]).
 - ApiMarkVisibility, ApiMarkIncludeObsolete, ApiMarkLibraryName, and
   ApiMarkLibraryDescription: As the matching options.
 - ApiMarkEnforceDocs and ApiMarkEnforceDocsSeverity: As the matching
   options (more in [[doc-coverage]]).
 - DisableApiMark: true turns generation off.
-- ApiMarkPackDocs: true adds the pages to the NuGet package as api/.
+- ApiMarkPackDocs: true adds the pages to the NuGet package as api/,
+  without the page list .apimark-manifest.
 
 ## .NET projects
 
@@ -84,4 +87,5 @@ ApiMarkClangArgs lists arguments for --clang-arg, separated by `;`.
 
 ApiMarkOutput items, each with OutputDir and an optional Format and
 Visibility, write more than one tree in one build and replace the three
-matching properties.
+matching properties. Give each item, and each project, its own folder: a
+run deletes the pages it wrote before and does not write again.

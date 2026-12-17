@@ -354,6 +354,39 @@ public sealed class ContextTests
     }
 
     /// <summary>
+    ///     Validates that the --keep-stale-pages flag sets KeepStalePages, which defaults to false, and
+    ///     that it is accepted after the language subcommand.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithKeepStalePagesFlag_SetsKeepStalePages()
+    {
+        // Act: parse with and without --keep-stale-pages, also after a subcommand option
+        using var withFlag = Context.Create(["--keep-stale-pages"]);
+        using var afterSubcommand = Context.Create(["vhdl", "--source", "*.vhd", "--keep-stale-pages", "--output", "api"]);
+        using var withoutFlag = Context.Create([]);
+
+        // Assert: the flag sets KeepStalePages without taking a value; absent means false
+        Assert.True(withFlag.KeepStalePages);
+        Assert.True(afterSubcommand.KeepStalePages);
+        Assert.Equal("api", afterSubcommand.Output);
+        Assert.False(withoutFlag.KeepStalePages);
+    }
+
+    /// <summary>
+    ///     Validates that --keep-stale-pages given in place of the value of another option is reported
+    ///     as a missing value instead of being taken as the value.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFollowedByKeepStalePages_ThrowsMissingValueError()
+    {
+        // Act: give --keep-stale-pages where the log file name belongs
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--log", "--keep-stale-pages"]));
+
+        // Assert: the message names the flag that was given instead of a value
+        Assert.Equal("--log requires a filename argument but got another flag '--keep-stale-pages'", exception.Message);
+    }
+
+    /// <summary>
     ///     Validates that --depth with a value outside the 1–6 range or a non-integer throws ArgumentException.
     /// </summary>
     [Theory]

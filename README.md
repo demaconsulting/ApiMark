@@ -32,6 +32,8 @@ and give the resulting Markdown to an AI agent or ship it with your package.
 - 🗂️ **Multiple Output Formats** - Gradual-disclosure (file-per-type) or single `api.md` via `--format`, with
   `--depth`, `--title`, and `--no-title` to embed the single file in a larger document and `--compact-members` to
   keep members out of its table of contents
+- 🧹 **Stale Page Removal** - pages of removed or renamed items (or of the other format) are deleted on the next run;
+  files ApiMark did not write are never touched, and `--keep-stale-pages` turns the removal off
 - 💡 **Example Code Blocks** - `<example><code>` (C#) and `@code`/`@endcode` (Doxygen) blocks rendered in output
 - 🔷 **C#/.NET Support** - Mono.Cecil + XML documentation comments, inherited-member listings, cross-assembly
   `<inheritdoc/>` and `<see cref>` links
@@ -141,6 +143,9 @@ apimark dotnet --assembly MyProject.dll --xml-doc MyProject.xml --output docs/ap
 # Keep a single-file table of contents short: members become anchored bold entries, not headings
 apimark cpp --includes include/ --output docs/api --format single-file --compact-members
 
+# Several runs share one output folder on purpose: keep the pages this run does not write
+apimark vhdl --source "src/**/*.vhd" --output docs/api --keep-stale-pages
+
 # Generate API documentation from C++ public headers (document all headers under include/)
 apimark cpp --includes include/ --output docs/api
 
@@ -186,8 +191,13 @@ Documentation is generated automatically after every build. Output goes to
   <!-- Link types from referenced assemblies that are also documented with ApiMark (C# only) -->
   <ApiMarkExternalLinks>Other.Lib=../Other.Lib/api</ApiMarkExternalLinks>
 
-  <!-- Include the generated api/ folder in the NuGet package (C# only) -->
+  <!-- Include the generated api/ folder in the NuGet package (C# only);
+       pages of removed or renamed types are deleted at build time, so they are not packed -->
   <ApiMarkPackDocs>true</ApiMarkPackDocs>
+
+  <!-- Keep pages of removed or renamed items instead of deleting them
+       (only when several projects share one output folder on purpose) -->
+  <!-- <ApiMarkKeepStalePages>true</ApiMarkKeepStalePages> -->
 
   <!-- Disable generation entirely (e.g., for test projects) -->
   <DisableApiMark>true</DisableApiMark>

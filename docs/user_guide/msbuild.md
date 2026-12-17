@@ -23,6 +23,7 @@ Set `ApiMarkLanguage` explicitly to override automatic detection.
 | `ApiMarkTitle` | _(unset)_ | Text of the top heading in both formats, passed as `--title` |
 | `ApiMarkNoTitle` | `false` | Set to `true` to leave out the single-file top heading, passed as `--no-title` |
 | `ApiMarkCompactMembers` | `false` | Set to `true` to write single-file members as bold entries (`--compact-members`) |
+| `ApiMarkKeepStalePages` | `false` | Set to `true` to keep pages of removed items (`--keep-stale-pages`) |
 | `ApiMarkLanguage` | _(inferred)_ | Override language detection: `dotnet` or `cpp` |
 | `ApiMarkPackDocs` | `false` | Include the `api/` folder in the NuGet package (C# only) |
 | `DisableApiMark` | _(unset)_ | Set to `true` to disable generation entirely |
@@ -43,6 +44,9 @@ and an optional `Format`. When `ApiMarkOutput` items are present they replace th
   <ApiMarkOutput Include="single" OutputDir="$(MSBuildProjectDirectory)\api-single" Format="single-file" />
 </ItemGroup>
 ```
+
+Give every item its own `OutputDir`: each item deletes the pages it wrote before and does not write again (see
+*Stale Pages*), so two items that share a folder would delete each other's pages.
 
 ## Default Visibility
 
@@ -76,6 +80,31 @@ a different value, set `ApiMarkLinkVersion` in your project. If neither `ApiMark
 When `PackageVersion` and `Version` are both set, differ, and `ApiMarkExternalLinks` is configured, the task
 logs a warning naming both values and the one that `{version}` uses, because the two normally agree.
 
+## Stale Pages
+
+Every build rewrites all pages, so a page for a type or member that was removed or renamed would otherwise stay in
+`ApiMarkOutputDir` and be packed with `ApiMarkPackDocs`. ApiMark therefore keeps a list of the files it wrote in
+`.apimark-manifest` in the output folder. On the next build it deletes the listed pages that it does not write again,
+and the folders this leaves empty. Files that ApiMark did not write, such as your own notes, are never deleted, even
+when they are Markdown files. Besides the listed pages, ApiMark only removes old temporary copies of its list
+(`.apimark-manifest.<32 hex digits>.tmp`) that an interrupted build left in the root of the folder.
+
+- **First build after an upgrade**: there is no list yet, so no page is deleted. When the folder holds Markdown files
+  that the build did not write, the build log shows one `Warning:` line (a normal message, so `TreatWarningsAsErrors`
+  is not affected). Delete stale pages by hand once, or empty the folder and build again.
+- **Multi-targeted projects**: the pages are generated, and stale pages removed, once per build, in the inner build of
+  the first target framework. The other target frameworks do not run ApiMark, so none of them can delete pages
+  another wrote.
+- **One folder per project and output item**: do not point several projects or `ApiMarkOutput` items at the same
+  folder, because each would delete the pages of the others. To share a folder on purpose, set
+  `ApiMarkKeepStalePages` to `true`; then no page is deleted, but every page is still listed so a later build without
+  the property removes the stale ones.
+- **Linked folders and locked files**: pages behind a symbolic link or junction inside the output folder, and pages
+  that cannot be deleted (for example read-only files on Windows), are kept with a `Warning:` line and retried on the
+  next build. When the page list itself cannot be read, no page is deleted and the list is left unchanged, with a
+  `Warning:` line, so a later build still removes the stale pages. The pages written by that build are not added to
+  the list either: if a later build no longer writes one of them, delete it by hand.
+
 ## Including Docs in the NuGet Package
 
 When `ApiMarkPackDocs` is set to `true`, the generated `api/` folder is included in the
@@ -84,6 +113,9 @@ the `.nupkg`.
 
 The feature works with both `dotnet pack` and `dotnet pack --no-build` — the docs are
 included if they already exist on disk at pack time.
+
+The page list `.apimark-manifest` is not packed. Because each build deletes the pages of removed or renamed items
+(see *Stale Pages*), the package holds only the current pages and any files you placed in the folder yourself.
 
 ## See Also
 

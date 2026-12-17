@@ -116,6 +116,23 @@ the generator, and calls `Parse` then `Emit`.
   `emitConfig` is constructed from `context.Format`, `context.HeadingDepth`,
   `context.Title`, `context.NoTitle` (as `OmitTitle`), and `context.CompactMembers`.
   All exceptions are caught and routed to `context.WriteError`.
+- After `Emit` returns, calls `OutputManifest.Update(context.Output, factory.WrittenFiles,
+  removeStale: !context.KeepStalePages, context)`. This writes the page list of the output
+  folder and, unless `--keep-stale-pages` was given, deletes the pages of the earlier run that
+  were not written again. It runs only after every page is written, so a run never deletes a
+  page before its replacement exists. A page list that cannot be written is an error (exit
+  code 1), because the next run could not clean up otherwise. Documentation-coverage failures
+  at `Error` severity do not stop `Emit`, so the cleanup still runs and the exit code stays 1.
+- When `Emit` throws, calls `TryRecordPagesAfterFailure` and rethrows, so the original
+  error is reported as before. A run that stops before the factory exists (missing options,
+  argument or generator errors) does not touch the page list.
+
+**Program.TryRecordPagesAfterFailure** (private static): Best-effort
+`OutputManifest.Update(..., removeStale: false, ...)` after a failed `Emit`. It lists the
+pages the failed run wrote (so a later successful run can delete those it does not write
+again) and deletes no page, because the earlier pages may be all the user has until the
+error is fixed. Any exception while recording, expected or not, is written as a
+`Warning:` line and not rethrown, so the emit error is always the one the user sees.
 
 **Program.GetMaxSingleFileDepth** (private static): Returns the largest `--depth` value that keeps every single-file
 heading at H6 or above: 3 (three levels below the first heading: namespace, type, member), plus 1 when `NoTitle` is set
@@ -271,6 +288,11 @@ none.
   `IApiGenerator.Parse` — see IApiEmitter Unit Design.
 - **EmitConfig** — Program constructs an `EmitConfig` from `Context.Format` and
   `Context.HeadingDepth` before calling `IApiEmitter.Emit` — see EmitConfig Unit Design.
+- **FileMarkdownWriterFactory** — Program constructs it for the output folder, passes it
+  to `Emit`, and reads its `WrittenFiles` afterward — see FileMarkdownWriterFactory Unit
+  Design.
+- **OutputManifest** — Program calls `OutputManifest.Update` after `Emit` to record the
+  written pages and delete stale pages — see OutputManifest Unit Design.
 - **IDocumentationCoverageCapable** — Program tests each constructed generator
   for this interface via `generator is IDocumentationCoverageCapable` and, when
   implemented, calls `CheckDocumentationCoverage(context.EnforceDocs)` between

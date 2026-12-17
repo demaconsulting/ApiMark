@@ -149,6 +149,156 @@ public class PackageIntegrationTests
     }
 
     /// <summary>
+    ///     Validates that a no-op rebuild of a multi-targeted project keeps every current page, that
+    ///     rebuilding after a type was renamed deletes the
+    ///     pages of the old type exactly once per build, keeps the pages of the new type and the
+    ///     user's own files, and that <c>dotnet pack --no-build</c> then packs exactly the current
+    ///     pages, without the old type's pages and without ApiMark's page list.
+    /// </summary>
+    /// <remarks>
+    ///     Only the first target framework generates the pages; the build of the second target
+    ///     framework finishes afterwards, so the new type's pages still being there proves that no
+    ///     target framework deletes the pages of another.
+    /// </remarks>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_MultiTarget_RemovedTypePagesDeletedAndNotPacked()
+    {
+        // Arrange: skip when the package is absent
+        var packagesDir = SkipIfPackageAbsent();
+
+        RunInIsolation(packagesDir, "DotNet/SampleLib", "SampleLib.MultiTarget.csproj", workDir =>
+        {
+            var outputDir = Path.Join(workDir, "api");
+            var packOutputDir = Path.Join(workDir, "pkg");
+            Directory.CreateDirectory(packOutputDir);
+            var buildArguments =
+                $"build SampleLib.MultiTarget.csproj --configuration Release " +
+                $"-p:ApiMarkOutputDir=\"{outputDir}\" --disable-build-servers";
+
+            // Arrange: a first build documents SampleClass
+            var firstBuild = RunProcess("dotnet", buildArguments, workDir, IsolatedNuGetEnv(workDir));
+            Assert.True(
+                firstBuild.ExitCode == 0,
+                $"first dotnet build failed (exit {firstBuild.ExitCode}).\nstdout:\n{firstBuild.Output}\nstderr:\n{firstBuild.Error}");
+            Assert.Contains(PageNames(outputDir), name => name.Contains("SampleClass", StringComparison.Ordinal));
+            var currentPages = PageNames(outputDir);
+
+            // Act / Assert: a no-op rebuild without any change succeeds and keeps every current page
+            var noOpBuild = RunProcess("dotnet", buildArguments, workDir, IsolatedNuGetEnv(workDir));
+            Assert.True(
+                noOpBuild.ExitCode == 0,
+                $"no-op dotnet build failed (exit {noOpBuild.ExitCode}).\nstdout:\n{noOpBuild.Output}\nstderr:\n{noOpBuild.Error}");
+            Assert.Equal(currentPages, PageNames(outputDir));
+
+            // Arrange: the user adds a file and renames the type
+            var userFile = Path.Join(outputDir, "notes.txt");
+            File.WriteAllText(userFile, "user notes");
+            var sourcePath = Path.Join(workDir, "SampleClass.cs");
+            File.WriteAllText(
+                sourcePath,
+                File.ReadAllText(sourcePath).Replace("class SampleClass", "class RenamedClass", StringComparison.Ordinal));
+
+            // Act: rebuild, then pack the result without building again
+            var secondBuild = RunProcess("dotnet", buildArguments, workDir, IsolatedNuGetEnv(workDir));
+            var pack = RunProcess(
+                "dotnet",
+                $"pack SampleLib.MultiTarget.csproj --configuration Release --no-build " +
+                $"-p:ApiMarkOutputDir=\"{outputDir}\" --disable-build-servers " +
+                $"--output \"{packOutputDir}\"",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: both runs succeeded
+            Assert.True(
+                secondBuild.ExitCode == 0,
+                $"second dotnet build failed (exit {secondBuild.ExitCode}).\nstdout:\n{secondBuild.Output}\nstderr:\n{secondBuild.Error}");
+            Assert.True(
+                pack.ExitCode == 0,
+                $"dotnet pack failed (exit {pack.ExitCode}).\nstdout:\n{pack.Output}\nstderr:\n{pack.Error}");
+
+            // Assert: on disk, nothing of the old type is left, the new type is documented, and the user file stays
+            var entries = Directory.GetFileSystemEntries(outputDir, "*", SearchOption.AllDirectories);
+            Assert.DoesNotContain(entries, path => Path.GetFileName(path).Contains("SampleClass", StringComparison.Ordinal));
+            Assert.Contains(entries, path => Path.GetFileName(path).StartsWith("RenamedClass", StringComparison.Ordinal) &&
+                                             path.EndsWith(".md", StringComparison.Ordinal));
+            Assert.Equal("user notes", File.ReadAllText(userFile));
+
+            // Assert: the package holds exactly the pages on disk, and neither the old type nor the page list
+            var nupkg = Directory.GetFiles(packOutputDir, "*.nupkg").FirstOrDefault();
+            Assert.NotNull(nupkg);
+            using var zip = ZipFile.OpenRead(nupkg);
+            var packedApiEntries = zip.Entries
+                .Select(e => e.FullName)
+                .Where(name => name.StartsWith("api/", StringComparison.Ordinal))
+                .ToList();
+            Assert.DoesNotContain(packedApiEntries, name => name.Contains("SampleClass", StringComparison.Ordinal));
+            Assert.DoesNotContain(packedApiEntries, name => name.StartsWith("api/.apimark-manifest", StringComparison.Ordinal));
+            var packedPages = packedApiEntries
+                .Where(name => name.EndsWith(".md", StringComparison.Ordinal))
+                .Select(name => name["api/".Length..])
+                .Order(StringComparer.Ordinal);
+            Assert.Equal(PageNames(outputDir), packedPages);
+        });
+    }
+
+    /// <summary>
+    ///     Validates that <c>ApiMarkKeepStalePages=true</c> reaches the tool through the package's
+    ///     <c>.targets</c> file: after a type is renamed, the rebuild keeps the old type's pages.
+    /// </summary>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_KeepStalePages_KeepsRemovedTypePages()
+    {
+        // Arrange: skip when the package is absent
+        var packagesDir = SkipIfPackageAbsent();
+
+        RunInIsolation(packagesDir, "DotNet/SampleLib", "SampleLib.csproj", workDir =>
+        {
+            var outputDir = Path.Join(workDir, "api");
+            var buildArguments =
+                $"build SampleLib.csproj --configuration Release " +
+                $"-p:ApiMarkOutputDir=\"{outputDir}\" --disable-build-servers";
+
+            // Arrange: a first build documents SampleClass; then the type is renamed
+            var firstBuild = RunProcess("dotnet", buildArguments, workDir, IsolatedNuGetEnv(workDir));
+            Assert.True(
+                firstBuild.ExitCode == 0,
+                $"first dotnet build failed (exit {firstBuild.ExitCode}).\nstdout:\n{firstBuild.Output}\nstderr:\n{firstBuild.Error}");
+            var oldPages = PageNames(outputDir).Where(name => name.Contains("SampleClass", StringComparison.Ordinal)).ToList();
+            Assert.NotEmpty(oldPages);
+            var sourcePath = Path.Join(workDir, "SampleClass.cs");
+            File.WriteAllText(
+                sourcePath,
+                File.ReadAllText(sourcePath).Replace("class SampleClass", "class RenamedClass", StringComparison.Ordinal));
+
+            // Act: rebuild with ApiMarkKeepStalePages set
+            var secondBuild = RunProcess(
+                "dotnet",
+                buildArguments + " -p:ApiMarkKeepStalePages=true",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: the old type's pages are still there next to the new type's pages
+            Assert.True(
+                secondBuild.ExitCode == 0,
+                $"second dotnet build failed (exit {secondBuild.ExitCode}).\nstdout:\n{secondBuild.Output}\nstderr:\n{secondBuild.Error}");
+            var pages = PageNames(outputDir);
+            Assert.All(oldPages, page => Assert.Contains(page, pages));
+            Assert.Contains(pages, name => name.Contains("RenamedClass", StringComparison.Ordinal));
+        });
+    }
+
+    /// <summary>
+    ///     Lists the Markdown pages under <paramref name="outputDir"/>.
+    /// </summary>
+    /// <param name="outputDir">The ApiMark output directory of a completed build.</param>
+    /// <returns>The pages as '/'-separated paths relative to the folder, in ordinal order.</returns>
+    private static List<string> PageNames(string outputDir) =>
+        Directory.GetFiles(outputDir, "*.md", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(outputDir, path).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>
     ///     Validates that the <c>api/</c> documentation folder is <em>not</em> included in the
     ///     <c>.nupkg</c> when <c>ApiMarkPackDocs</c> is not set (opt-in behavior).
     /// </summary>

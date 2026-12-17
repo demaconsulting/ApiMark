@@ -185,6 +185,17 @@ reviews:
       - docs/verification/api-mark-core/path-helpers.md
       - src/ApiMark.Core/PathHelpers.cs
       - test/ApiMark.Core.Tests/PathHelpersTests.cs
+  - id: ApiMark-Core-OutputManifest
+    title: Review that ApiMark Core OutputManifest Implementation is Correct
+    context:
+      - docs/design/api-mark-core.md
+      - docs/reqstream/api-mark-core.yaml
+    paths:
+      - docs/reqstream/api-mark-core/output-manifest.yaml
+      - docs/design/api-mark-core/output-manifest.md
+      - docs/verification/api-mark-core/output-manifest.md
+      - src/ApiMark.Core/OutputManifest.cs
+      - test/ApiMark.Core.Tests/OutputManifestTests.cs
   - id: ApiMark-Core-SymbolNameRegistry
     title: Review that ApiMark Core SymbolNameRegistry Implementation is Correct
     context:

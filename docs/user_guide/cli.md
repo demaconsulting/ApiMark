@@ -20,6 +20,7 @@ Usage: apimark [OPTIONS] [LANGUAGE [LANGUAGE-OPTIONS]]
 | `--title <text>` | Text of the top heading in both formats (default: `<library-name> API Reference`); not empty |
 | `--no-title` | Leave out the top heading of single-file output and move the other headings up one level |
 | `--compact-members` | Write the members of single-file output as anchored bold entries instead of headings |
+| `--keep-stale-pages` | Keep the pages an earlier run wrote that this run does not write (default: delete them) |
 | `--log <file>` | Write all output to log file; a missing folder is created |
 
 The `--depth` value sets the level of the **first** heading of single-file output and of the self-validation
@@ -41,6 +42,30 @@ place of a value) and a log file that cannot be opened are found before `--silen
 such as a missing required option, a generation failure, or a results file that cannot be
 written, follows `--silent` and `--log`: `--silent` hides it from the console, `--log`
 writes it to the log file, and the exit code is still `1`.
+
+### Stale Pages
+
+Each run writes a list of the files it wrote, `.apimark-manifest`, in the `--output` folder, and deletes the pages
+that the list of the earlier run names but this run does not write again, with the folders that leaves empty. So the
+pages of removed or renamed items disappear, and switching between `--format gradual` and `--format single-file`
+removes the pages of the other format. Files that ApiMark did not write are never deleted; besides the listed pages, it
+only removes old temporary copies of its list (`.apimark-manifest.<32 hex digits>.tmp`) that an interrupted run left
+in the root of the folder. The first run in a folder without a list deletes no pages and prints one `Warning:` line
+when the folder holds Markdown files it did not write; delete stale pages from an earlier version by hand once. A run
+that fails while writing pages deletes no pages. Pages behind a symbolic link or junction inside the output folder,
+pages that cannot be deleted, and all pages when the list itself cannot be read, are kept with a `Warning:` line, so a
+later run can still remove them. When the list cannot be read, it is left unchanged, so the pages that run writes are
+not added to it: if a later run no longer writes one of them, delete it by hand.
+
+Give each run its own output folder. `--keep-stale-pages` deletes no pages but still lists every page, so a later run
+without it removes the stale ones; use it when several runs share one folder on purpose.
+
+```bash
+# The first run documents the entities alpha and beta; after beta is removed from
+# the source, the second run deletes api/beta.md
+apimark vhdl --source "src/*.vhd" --output api
+apimark vhdl --source "src/*.vhd" --output api
+```
 
 ### Single-File Headings
 

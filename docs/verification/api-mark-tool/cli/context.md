@@ -346,3 +346,9 @@ it is `false` by default. `Context_Create_LogFollowedByNoTitle_ThrowsMissingValu
 `--compact-members` sets `CompactMembers`; it is `false` by default.
 `Context_Create_LogFollowedByCompactMembers_ThrowsMissingValueError` — `--log --compact-members`
 reports a missing log file name, proving `--compact-members` is a known option.
+
+**Keep-stale-pages flag**: `Context_Create_WithKeepStalePagesFlag_SetsKeepStalePages` —
+`--keep-stale-pages` sets `KeepStalePages`, also after the language subcommand and without taking
+the next argument as its value; it is `false` by default.
+`Context_Create_LogFollowedByKeepStalePages_ThrowsMissingValueError` — `--log --keep-stale-pages`
+reports a missing log file name, proving `--keep-stale-pages` is a known option.

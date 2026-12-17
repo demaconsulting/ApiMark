@@ -32,6 +32,30 @@ so that `dotnet pack` includes the generated `api/` folder in the NuGet package 
 `api/`. This feature defaults to `false` so the package size is unaffected unless the
 project explicitly opts in.
 
+### Stale Pages and Multi-Targeting
+
+ApiMark.Tool itself removes stale pages: every run writes the page list `.apimark-manifest` in the
+output folder and deletes the pages the earlier list names that it did not write again (see
+*OutputManifest*). The MSBuild layer adds no cleanup of its own. It only has to make sure that the
+tool runs once per build and that the page list is not packed:
+
+- **Once per build.** `GenerateApiMarkDocumentation` runs only when `TargetFrameworks` is empty (a
+  single-target project or a `.vcxproj`) or when `TargetFramework` equals the first framework of
+  `TargetFrameworks` (`_ApiMarkPackDocsTargetFramework`). The outer build of a multi-targeted project
+  has no `TargetFramework`, so it never runs the tool; the inner builds of the other frameworks never
+  run it either, even when they build in parallel. The tool, and with it the cleanup, therefore runs
+  once per project and `ApiMarkOutput` item per build, and no framework can delete pages that another
+  framework wrote. The pages always describe the first framework, which is also the one
+  `_ApiMarkIncludeDocsInPackage` packs.
+- **Every build rewrites every page.** The target has no `Inputs`/`Outputs`, so it runs after every
+  `Build`, including an incremental build with no changes, and rewrites every current page before any
+  stale page is deleted. A build that MSBuild skips entirely (for example the Visual Studio fast
+  up-to-date check) runs nothing and deletes nothing.
+- **`dotnet pack --no-build`** does not run the tool; it packs the pages on disk from the last build.
+- **One folder per run.** `ApiMarkOutput` items run one after the other, each with its own tool
+  process. Each item, and each project, needs its own output folder: two runs that share a folder
+  would delete each other's pages. Users who share a folder on purpose set `ApiMarkKeepStalePages`.
+
 ## External Interfaces
 
 **MSBuild task (provided)**: ApiMarkTask is consumed by MSBuild as an in-process
@@ -47,8 +71,10 @@ task.
   ApiMark.Tool and therefore the `EmitConfig.Format` used during emit),
   `ProjectExtension` (required; maps to `$(MSBuildProjectExtension)` and is used
   to infer the language when `ApiMarkLanguage` is not set), `ApiMarkPackDocs`
-  (opt-in; when `true`, causes the generated `api/` folder to be included in the
-  NuGet package via `TargetsForTfmSpecificContentInPackage`), and language-specific
+  (opt-in; when `true`, causes the generated `api/` folder, without ApiMark's page list, to be
+  included in the NuGet package via `TargetsForTfmSpecificContentInPackage`),
+  `ApiMarkKeepStalePages` (bool, default `false`; when `true`, forwarded as `--keep-stale-pages` so
+  pages of removed API items are kept instead of deleted), and language-specific
   properties:
   - .NET: `ApiMarkAssemblyPath`, `ApiMarkXmlDocPath`, `ApiMarkExclude`
     (semicolon-delimited wildcard patterns identifying namespaces/types to
@@ -146,7 +172,10 @@ N/A - not a safety-classified software item.
 hooks `_ApiMarkIncludeDocsInPackage` into `TargetsForTfmSpecificContentInPackage`.
 During `dotnet pack`, this target collects all files under `ApiMarkOutputDir` as
 `TfmSpecificPackageFile` items with `PackagePath="api/..."`, causing them to be
-bundled in the NuGet package.
+bundled in the NuGet package. The page list `.apimark-manifest` and any temporary
+`.apimark-manifest.*.tmp` file are excluded (`Exclude="$(ApiMarkOutputDir)\.apimark-manifest*"`),
+so the package holds the pages and the user's own files only. Because the tool has already
+deleted the stale pages, the package holds no pages of removed API items.
 
 ## Design Constraints
 

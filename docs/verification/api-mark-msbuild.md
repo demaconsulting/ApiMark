@@ -47,6 +47,10 @@ on non-Windows environments.
 - A non-zero exit code from the spawned tool causes Execute to return false and log an MSBuild error.
 - When `ApiMarkPackDocs` is `true`, the generated `api/` folder is included in the
   NuGet package; when `false` or unset, the `api/` folder is not packaged.
+- For a multi-targeted project, a rebuild after a type was renamed deletes the old type's pages, keeps the new
+  type's pages and the user's files, and `dotnet pack --no-build` packs exactly the pages on disk, without the old
+  type's pages and without the `.apimark-manifest` page list.
+- `ApiMarkKeepStalePages=true` keeps the pages of a renamed type.
 - The SBOM embedded in the packed package names a package for every third-party assembly the
   package ships.
 - For C++ projects, when `ApiMarkIncludePaths` is not explicitly set, the task automatically
@@ -101,6 +105,20 @@ when `ApiMarkPackDocs=true`, `dotnet pack` bundles the generated `api/` folder i
 is not set or is `false`, `dotnet pack` does not include any `api/` content in the `.nupkg`,
 confirming the opt-in default. This scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_DoesNotPackDocs_ByDefault`.
+
+**Multi-targeted rebuild packs only current pages**: Builds the multi-targeted `SampleLib` fixture, then builds
+it again without any change and checks that exactly the same pages are still there (a no-op build deletes no current
+page). It then adds a user file to the output folder, renames `SampleClass` to `RenamedClass` in the copied source,
+builds again, and packs with `--no-build`. Expected: no entry under the output folder names `SampleClass`, a
+`RenamedClass` page exists after both target frameworks built (so no framework deleted another's pages), the user
+file is unchanged, and the package has no `SampleClass` entry, no `api/.apimark-manifest` entry, and exactly the
+Markdown pages that are on disk. This scenario is tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_MultiTarget_RemovedTypePagesDeletedAndNotPacked`.
+
+**ApiMarkKeepStalePages keeps stale pages**: Builds the `SampleLib` fixture, renames `SampleClass`, and builds
+again with `ApiMarkKeepStalePages=true`; the pages of `SampleClass` are still there next to those of
+`RenamedClass`. This scenario is tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_KeepStalePages_KeepsRemovedTypePages`.
 
 **C++ library name is forwarded to the tool**: Verifies that the `ApiMarkLibraryName` property
 is passed to the spawned tool as the `--library-name` argument for C++ builds. This scenario is

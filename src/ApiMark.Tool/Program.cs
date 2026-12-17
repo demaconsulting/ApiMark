@@ -180,6 +180,11 @@ internal static class Program
     ///     Runs the main tool logic — validates required options, constructs the generator, and generates output.
     /// </summary>
     /// <param name="context">The context containing parsed options and program state.</param>
+    /// <remarks>
+    ///     After the pages are written, the page list of the output folder is updated and the pages an
+    ///     earlier run wrote but this run did not are deleted (see <see cref="OutputManifest"/>), unless
+    ///     <c>--keep-stale-pages</c> was given. A run that fails while writing pages deletes nothing.
+    /// </remarks>
     private static void RunToolLogic(Context context)
     {
         if (!ValidateRequiredOptions(context))
@@ -248,13 +253,51 @@ internal static class Program
                 OmitTitle = context.NoTitle,
                 CompactMembers = context.CompactMembers,
             };
-            emitter.Emit(factory, emitConfig, context);
+            try
+            {
+                emitter.Emit(factory, emitConfig, context);
+            }
+            catch (Exception)
+            {
+                // A failed run keeps the ownership of the pages it already wrote, but deletes
+                // nothing: the earlier pages may be all the user has until the error is fixed
+                TryRecordPagesAfterFailure(context, factory);
+                throw;
+            }
+
+            // All pages are written: list them and delete the earlier pages not written again,
+            // unless --keep-stale-pages asks to keep them
+            OutputManifest.Update(context.Output!, factory.WrittenFiles, removeStale: !context.KeepStalePages, context);
         }
         // Catch all generator construction and execution errors so failures produce
         // clean non-zero exits without an unhandled-exception stack trace
         catch (Exception ex)
         {
             context.WriteError($"Error: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    ///     Records the pages a failed run wrote in the page list without deleting any page.
+    /// </summary>
+    /// <param name="context">The context with the output folder; receives a warning when recording fails.</param>
+    /// <param name="factory">The factory that wrote the pages of the failed run.</param>
+    /// <remarks>
+    ///     Best effort: the run is already failing, so a page list that cannot be updated for any reason
+    ///     is reported as a warning and the original error is always the one the user sees. Listing the
+    ///     partly written pages lets the next successful run delete those that it does not write again.
+    /// </remarks>
+    private static void TryRecordPagesAfterFailure(Context context, FileMarkdownWriterFactory factory)
+    {
+        try
+        {
+            OutputManifest.Update(context.Output!, factory.WrittenFiles, removeStale: false, context);
+        }
+        catch (Exception ex)
+        {
+            // Catch every exception, not only the expected ones: any exception escaping here would
+            // replace the original Emit error, which is the one the user needs to see and fix
+            context.WriteLine($"Warning: could not update the ApiMark page list: {ex.Message}");
         }
     }
 
@@ -622,6 +665,8 @@ internal static class Program
         context.WriteLine("                             move the other headings up one level");
         context.WriteLine("  --compact-members          Write the members of a single file as bold");
         context.WriteLine("                             entries, not headings, for a short contents");
+        context.WriteLine("  --keep-stale-pages         Keep pages an earlier run wrote that this run");
+        context.WriteLine("                             does not write (default: delete them)");
         context.WriteLine("  --visibility VALUE         Public, PublicAndProtected, or All (default per");
         context.WriteLine("                             language)");
         context.WriteLine("  --enforce-docs TIER        Report undocumented items at TIER: Public,");

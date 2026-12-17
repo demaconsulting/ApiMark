@@ -21,6 +21,7 @@ sections:
               - ApiMarkTool-Cli-Context-ParseTitleOption
               - ApiMarkTool-Cli-Context-ParseNoTitleFlag
               - ApiMarkTool-Cli-Context-ParseCompactMembersFlag
+              - ApiMarkTool-Cli-Context-ParseKeepStalePagesFlag
               - ApiMarkTool-Cli-Context-ParseResultsOption
               - ApiMarkTool-Cli-Context-OpenLogFileOnRequest
               - ApiMarkTool-Cli-Context-TrackErrorsViaWriteError

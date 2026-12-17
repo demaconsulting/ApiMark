@@ -116,6 +116,41 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies that the factory reports every file it created once, as a <c>/</c>-separated path
+    ///     relative to the output folder, for root files, nested folders, and repeated files.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriterFactory_CreateMarkdown_RootAndSubfolderFiles_ReportsWrittenFiles()
+    {
+        // Arrange: a fresh factory has written nothing
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+        Assert.Empty(factory.WrittenFiles);
+
+        // Act: write a root page twice, a page in a nested folder, and one in a slash-padded folder
+        using (factory.CreateMarkdown("", "api"))
+        {
+        }
+
+        using (factory.CreateMarkdown("Ns/Type", "Member"))
+        {
+        }
+
+        using (factory.CreateMarkdown("/Ns/", "Type"))
+        {
+        }
+
+        using (factory.CreateMarkdown(" ", "api"))
+        {
+        }
+
+        // Assert: each file appears once with '/' separators, matching the files on disk
+        Assert.Equal(
+            ["Ns/Type.md", "Ns/Type/Member.md", "api.md"],
+            factory.WrittenFiles.Order(StringComparer.Ordinal));
+        Assert.All(factory.WrittenFiles, path => Assert.True(File.Exists(Path.Join(_tempDirectory, path))));
+    }
+
+    /// <summary>
     ///     Verifies that constructing <see cref="FileMarkdownWriterFactory"/> with a
     ///     whitespace-only output directory throws <see cref="ArgumentException"/>.
     /// </summary>

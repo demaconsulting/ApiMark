@@ -1,0 +1,81 @@
+---
+# OutputManifest unit requirements
+sections:
+  - title: ApiMarkCore Requirements
+    sections:
+      - title: OutputManifest Requirements
+        requirements:
+          - id: ApiMarkCore-OutputManifest-RecordWrittenPages
+            title: OutputManifest shall write the list of the pages a run wrote to a file named .apimark-manifest in the root of the output folder, which is not a Markdown page, replacing the list of the earlier run.
+            justification: |
+              A later run can only remove the pages of an earlier run when it knows which files
+              that run wrote. Keeping the list in the output folder makes it travel with the pages,
+              and a name that is not a Markdown page keeps it from being read as documentation.
+            tests:
+              - OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages
+          - id: ApiMarkCore-OutputManifest-DeleteStalePages
+            title: OutputManifest shall delete the pages that the earlier list names and the current run did not write, and the folders this leaves empty, but never the output folder itself or a folder that still holds other files.
+            justification: |
+              Pages of removed or renamed API items mislead readers and AI agents and get shipped
+              when the folder is packed. Empty folders left behind would clutter the output.
+            tests:
+              - OutputManifest_Update_StaleEntry_DeletesPageAndEmptyFolders
+              - OutputManifest_Update_FolderWithOtherFiles_KeepsFolder
+          - id: ApiMarkCore-OutputManifest-KeepUnlistedFiles
+            title: OutputManifest shall never delete a file that the earlier list does not name, other than its own leftover temporary lists; with no earlier list it shall delete no page and warn when the folder holds Markdown files that the current run did not write.
+            justification: |
+              Users may keep their own files in the output folder. Without an earlier list the
+              tool cannot tell its old pages from such files, so it must keep them all and tell the
+              user to remove stale pages once by hand.
+            tests:
+              - OutputManifest_Update_FileNotInManifest_LeavesFileInPlace
+              - OutputManifest_Update_NoPreviousManifest_WarnsAboutUnlistedMarkdown
+          - id: ApiMarkCore-OutputManifest-StayInsideOutputFolder
+            title: OutputManifest shall ignore, with a warning, every list entry that is not a relative path of a Markdown page inside the output folder, and shall not delete a page that is reached through a linked folder inside the output folder.
+            justification: |
+              The list is a file in a folder users can edit. A changed or damaged entry, or a
+              symbolic link or junction in the folder, must never make the tool delete a file
+              outside the output folder or a file that is not a page.
+            tests:
+              - OutputManifest_Update_UnsafeEntries_NeverDeletesOutsideOrNonPageFiles
+              - ubuntu@OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted
+          - id: ApiMarkCore-OutputManifest-KeepPageRenamedByCase
+            title: OutputManifest shall keep the page written by the current run when an earlier entry differs from it only in case and names the same file.
+            justification: |
+              On a file system that ignores case, a type renamed only in case is written to the
+              same file as before. Deleting the old spelling would delete the page just written.
+            tests:
+              - OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage
+          - id: ApiMarkCore-OutputManifest-RetryUndeletablePages
+            title: OutputManifest shall warn about a stale page that it cannot delete and keep it in the list, so that a later run deletes it.
+            justification: |
+              A read-only or locked page must not fail the build, and must not be forgotten either,
+              or it would stay in the folder for good.
+            tests:
+              - windows@OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt
+          - id: ApiMarkCore-OutputManifest-KeepUnreadableList
+            title: OutputManifest shall, when the earlier list exists but cannot be read, warn, delete no page, and leave the list unchanged.
+            justification: |
+              A list that is locked or protected for a moment still names the pages an earlier
+              run owns. Replacing it with only the current pages would make those pages unowned,
+              so no later run could ever remove them.
+            tests:
+              - windows@OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList
+          - id: ApiMarkCore-OutputManifest-RemoveLeftoverTemporaryLists
+            title: OutputManifest shall delete the temporary list files that an interrupted run left in the root of the output folder and that were last written more than ten minutes ago, and no other files.
+            justification: |
+              The list is written to a temporary file that then replaces it. A run that stops
+              between the two steps leaves the temporary file behind, which would clutter the
+              output folder for good. A younger temporary file may belong to another run that is
+              using the folder at the same moment, so it is kept for a later run to remove.
+            tests:
+              - OutputManifest_Update_LeftoverTemporaryList_IsDeleted
+              - OutputManifest_Update_FreshTemporaryList_IsKept
+          - id: ApiMarkCore-OutputManifest-KeepModeKeepsOwnership
+            title: OutputManifest shall, when asked to keep stale pages, delete no page and list both the earlier and the new pages, so that a later run can still delete the stale ones.
+            justification: |
+              Users who share one output folder between several runs on purpose need to keep the
+              other runs' pages, and a failed run must not delete pages. Keeping the earlier
+              entries in the list means the pages are still removed once they are stale.
+            tests:
+              - OutputManifest_Update_RemoveStaleFalse_KeepsPagesAndStillListsThem

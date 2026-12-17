@@ -59,6 +59,11 @@ examples:
     language: shell
     description: Keep members out of the table of contents; they become bold entries with anchors.
     content: '{{tool}} vhdl --source counter.vhd --output api --format single-file --compact-members'
+  - name: keep-stale-pages
+    kind: command
+    language: shell
+    description: Write the pages but delete none that an earlier run wrote.
+    content: '{{tool}} vhdl --source counter.vhd --output api --keep-stale-pages'
 ---
 The tool writes Markdown pages into the --output folder and creates the
 folder when it does not exist. The default format, gradual, writes a tree
@@ -69,8 +74,14 @@ of pages; --format single-file writes one api.md:
 {{tool}} vhdl --source counter.vhd --output api --format single-file
 ```
 
-It does not delete pages from an earlier run, so empty the folder first
-when items were removed or renamed.
+Each run lists the files it wrote in .apimark-manifest in the folder. The
+next run deletes the listed pages that it does not write again, and the
+folders this empties, so pages of removed or renamed items, or of the
+other format, go away. Files that {{tool}} did not write are never
+deleted. A first run without a list deletes no pages and warns when other
+Markdown files are there: delete stale pages by hand once. Use one folder
+per run; --keep-stale-pages deletes no pages (example:
+[[#keep-stale-pages]]).
 
 ## Gradual (default)
 

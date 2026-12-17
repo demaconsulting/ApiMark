@@ -29,6 +29,7 @@ argument array.
 | `Title` | `string?` | `null` | Text from `--title`; never empty or white space (see notes) |
 | `NoTitle` | `bool` | `false` | `--no-title` flag |
 | `CompactMembers` | `bool` | `false` | `--compact-members` flag |
+| `KeepStalePages` | `bool` | `false` | `--keep-stale-pages` flag |
 | `Language` | `string?` | `null` | First positional non-flag token |
 | `Assembly` | `string?` | `null` | Path from `--assembly` |
 | `XmlDoc` | `string?` | `null` | Path from `--xml-doc` |
@@ -151,12 +152,13 @@ depth limit (depth ≤ 3); those are cross-argument constraints discoverable onl
 `--depth` and `--format` are known, and are therefore enforced by the program layer in
 `Program.RunToolLogic` after all arguments have been parsed.
 
-**`--title` and `--no-title`**: `--title` takes one value; an empty or white-space value
-throws `ArgumentException` with the message `--title requires a non-empty title; use
---no-title to omit the heading`, so a user who meant "no heading" is pointed at the flag
-that does that. `--no-title` and `--compact-members` are valueless flags. All three are in
-`KnownOptions`, so none is taken as another option's value. Context does not reject the two together: that is a
-cross-argument rule enforced by `Program.RunToolLogic`, like the single-file depth limit.
+**`--title` and `--no-title`**: `--title` takes one value; an empty or white-space value throws `ArgumentException` with
+the message `--title requires a non-empty title; use --no-title to omit the heading`, so a user who meant "no heading"
+is pointed at the flag that does that. `--no-title` and `--compact-members` are valueless flags. All three are in
+`KnownOptions`, so none is taken as another option's value. `--keep-stale-pages` is a valueless global flag too, also in
+`KnownOptions`; it sets `KeepStalePages`, which `Program.RunToolLogic` uses to keep, rather than delete, the pages an
+earlier run wrote that this run does not write. Context does not reject the two together: that is a cross-argument rule
+enforced by `Program.RunToolLogic`, like the single-file depth limit.
 
 **Context.WriteLine(string message)** — Writes a line to stdout and to the
 log file.
