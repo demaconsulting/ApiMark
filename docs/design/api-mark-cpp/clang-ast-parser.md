@@ -155,20 +155,21 @@ clang's JSON for one translation unit can be longer than the longest .NET string
     properties are written, and the objects of their `inner` array are *namespace-scope
     nodes*. A `NamespaceDecl` whose `name` was read and is reserved loses its `inner`,
     because `WalkNamespace` skips it.
-  - A namespace-scope node loses only its `inner` (and its id joins `_stubIds`) when, as
-    that property is reached, its `id` and `kind` were read, the kind is a declaration the
-    walk enters (`IsWalkedDeclarationKind`), its `loc` is a non-empty object, and the replay
-    recorded no origin for its id. That is exactly when `UpdateCurrentFile` treats it as not
-    owned, and every parser of such a node checks ownership before it reads anything but
-    the node's own properties. All other properties stay, for the redeclaration chains
-    (`previousDecl`), names, and flags read before the ownership check.
+  - A namespace-scope node loses only its `inner` (and its id joins `_stubIds`) when, as that property is reached, its
+    `id` and `kind` were read, the kind is a declaration the walk enters (`IsWalkedDeclarationKind`), its `loc` is a
+    non-empty object replayed after its `id` and `kind` (so the replay could record its origin), and the replay recorded
+    no origin for its id. `UpdateCurrentFile` then treats it as not owned, and every parser of such a node checks
+    ownership before it reads anything but the node's own properties. All other properties stay, for the redeclaration
+    chains (`previousDecl`), names, and flags read before the ownership check.
   - A `ClassTemplateDecl`, `FunctionTemplateDecl`, or `VarTemplateDecl` known not to be
     owned keeps its `inner`, but its children are treated as namespace-scope nodes in
     turn, because `WalkClassTemplate`, `ParseFreeFunctionTemplate`, and
     `ParseVariableTemplate` read their children's locations and template parameters before
     the ownership check. A template wrapper and its templated declaration share a location.
   - Every other node, including any node whose properties come in an unexpected order
-    (such as `inner` before `loc`), is written whole. So correctness never depends on
+    (such as `inner` before `loc`, or `loc` before `id` or `kind`, whose origin cannot be
+    recorded), is written whole. A location read out of order still moves the replayed file
+    and line in document order. So correctness never depends on
     clang's property order; the order clang prints (`id`, `kind`, `loc`, … , `inner` last)
     only makes the document small.
   - Strings, numbers, and property names are copied with their original (escaped) bytes,

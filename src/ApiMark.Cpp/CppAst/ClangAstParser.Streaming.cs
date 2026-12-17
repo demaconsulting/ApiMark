@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using ApiMark.Core;
 using Microsoft.Win32.SafeHandles;
 
 namespace ApiMark.Cpp.CppAst;
@@ -437,6 +438,27 @@ internal sealed partial class ClangAstParser
         return JsonDocument.Parse(pruner.Output, AstDocumentOptions);
     }
 
+    /// <summary>
+    ///     Test-only: prunes the given clang JSON AST output as <see cref="Parse"/> does, without
+    ///     running clang, and returns the text of the pruned document.
+    /// </summary>
+    /// <param name="json">The clang JSON AST output.</param>
+    /// <param name="headers">The selected header paths, as given to <see cref="Parse"/>.</param>
+    /// <param name="options">The generator options; only <see cref="CppGeneratorOptions.PublicIncludeRoots"/> is used.</param>
+    /// <returns>The JSON text of the pruned document.</returns>
+    internal static string PruneAstForTests(string json, IReadOnlyList<string> headers, CppGeneratorOptions options)
+    {
+        var directoryEntryCache = new Dictionary<string, string[]>(PathHelpers.Comparer);
+        var selectedHeaders = headers
+            .Select(h => PathHelpers.NormalizeCase(Path.GetFullPath(h), directoryEntryCache))
+            .ToHashSet(PathHelpers.Comparer);
+        using var spool = new AstSpool();
+        spool.Stream.Write(Encoding.UTF8.GetBytes(json));
+        var parser = new ClangAstParser(options, selectedHeaders, directoryEntryCache);
+        using var doc = parser.ReadAstDocument(spool);
+        return doc.RootElement.GetRawText();
+    }
+
     /// <summary>How the replay treats the value of the property being read.</summary>
     private enum ReplayProperty
     {
@@ -539,6 +561,13 @@ internal sealed partial class ClangAstParser
         /// <summary>Whether this namespace-scope node's <c>loc</c> is an object with at least one property.</summary>
         public bool LocIsNonEmpty;
 
+        /// <summary>
+        ///     Whether this node's own <c>loc</c> object was replayed after its <c>id</c> and <c>kind</c>,
+        ///     so the replay could record its origin; a <c>loc</c> that comes earlier only moves the
+        ///     replayed file and line.
+        /// </summary>
+        public bool LocationAttributed;
+
         /// <summary>The <c>name</c> string of this namespace-scope node, when one was read.</summary>
         public string? Name;
     }
@@ -553,17 +582,19 @@ internal sealed partial class ClangAstParser
     ///     written and the nodes of their <c>inner</c> array are namespace-scope nodes. A namespace whose
     ///     name is reserved loses its <c>inner</c>, because the walk skips it. A namespace-scope node
     ///     loses only its <c>inner</c> when, as that property is reached, its <c>id</c> and <c>kind</c>
-    ///     were read, the kind is a declaration the walk enters, its <c>loc</c> is a non-empty object,
-    ///     and the replay recorded no origin for its id: exactly the case in which
-    ///     <see cref="UpdateCurrentFile"/> treats it as not owned, so every parser checks ownership first
-    ///     and reads nothing else of it. All its other properties stay, for the redeclaration chains
-    ///     (<c>previousDecl</c>), names, and flags the walk reads before the ownership check. A class,
-    ///     function, or variable template in a file that is not owned keeps its <c>inner</c>, but each of
-    ///     its children is treated as a namespace-scope node, because the walk reads the children's
-    ///     locations and template parameters. Every other node, including any node whose properties come
-    ///     in an unexpected order, is written whole, so correctness never depends on clang's property
-    ///     order. Strings and numbers are written with their original bytes, so the pruned document reads
-    ///     back exactly the same values.
+    ///     were read, the kind is a declaration the walk enters, its <c>loc</c> is a non-empty object
+    ///     replayed after the <c>id</c> and <c>kind</c>, and the replay recorded no origin for its id: a
+    ///     case in which <see cref="UpdateCurrentFile"/> treats it as not owned, so every parser checks
+    ///     ownership first and reads nothing else of it. All its other properties stay, for the
+    ///     redeclaration chains (<c>previousDecl</c>), names, and flags the walk reads before the
+    ///     ownership check. A class, function, or variable template in a file that is not owned keeps its
+    ///     <c>inner</c>, but each of its children is treated as a namespace-scope node, because the walk
+    ///     reads the children's locations and template parameters. Every other node, including any node
+    ///     whose properties come in an unexpected order (such as a <c>loc</c> before the <c>id</c> or
+    ///     <c>kind</c>, whose origin cannot be recorded), is written whole, so correctness never depends
+    ///     on clang's property order. A location read out of order still moves the replayed file and
+    ///     line in document order. Strings and numbers are written with their original bytes, so the
+    ///     pruned document reads back exactly the same values.
     /// </remarks>
     /// <param name="parser">The parser whose replay state is filled.</param>
     private sealed class AstPruner(ClangAstParser parser) : IAstTokenVisitor
@@ -703,15 +734,21 @@ internal sealed partial class ClangAstParser
 
         /// <summary>
         ///     Returns whether <see cref="UpdateCurrentFile"/> will treat a namespace-scope node as being in
-        ///     a file that is not owned: a declaration the walk enters, with a non-empty location, and no
-        ///     recorded origin for its id.
+        ///     a file that is not owned: a declaration the walk enters, with a non-empty location replayed
+        ///     after its <c>id</c> and <c>kind</c>, and no recorded origin for its id.
         /// </summary>
+        /// <remarks>
+        ///     A location that comes before the node's <c>id</c> or <c>kind</c> moves the replayed file and
+        ///     line but cannot be recorded, so the missing origin says nothing about ownership; such a node
+        ///     is not known to be outside the owned files and is written whole.
+        /// </remarks>
         /// <param name="frame">The node's frame.</param>
         /// <returns><see langword="true"/> when the node is known not to be owned.</returns>
         private bool IsKnownNotOwned(ref PruneFrame frame) =>
             frame.NodeId != null &&
             IsWalkedDeclarationKind(frame.NodeKind) &&
             frame.LocIsNonEmpty &&
+            frame.LocationAttributed &&
             !parser._nodeOrigins.ContainsKey(frame.NodeId);
 
         /// <summary>Replays and writes a value token, opening a frame for an array or object.</summary>
@@ -846,6 +883,7 @@ internal sealed partial class ClangAstParser
                         if (reader.TokenType == JsonTokenType.StartObject)
                         {
                             parser.ReplayNodeLocation(ref reader, bufferOffset, node.NodeId, node.NodeKind, node.IsSkippedSubtree);
+                            node.LocationAttributed = true;
                         }
 
                         return true;

@@ -47,6 +47,7 @@ sections:
               - ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException
               - ClangAstParser_Parse_ClangFailsWithoutOutput_ThrowsInvalidOperationException
               - ClangAstParser_Parse_TemporaryFileWriteFails_ThrowsInvalidOperationException
+              - ClangAstParser_ReadAstDocument_LocationBeforeIdAndKind_KeepsMembers
           - id: ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller
             title: >-
               ClangAstParser.Parse shall resolve an angle-bracket #include directive via a

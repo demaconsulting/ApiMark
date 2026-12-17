@@ -603,6 +603,13 @@ global namespace; and that the supplied class `lib::Derived` has the `helper` me
 using-declarations take from the dependency's base class, named `Derived`, the `(int)` one public and the
 `(const char *)` one protected. Tested by `ClangAstParser_Parse_LargeUnownedInclude_ReturnsOnlyOwnedDeclarations`.
 
+**Location before the node's id and kind**: Verifies, on synthetic clang output pruned without running clang, that a
+class of the supplied header whose `loc` comes before its `id` and `kind` (so its origin cannot be recorded) keeps its
+members in the pruned document; that its location still moves the replayed file, so a following class whose location
+prints no file is placed in the supplied header and keeps its members; and that a class of a header that is not
+supplied, printed in clang's order, loses its members but keeps its name. Tested by
+`ClangAstParser_ReadAstDocument_LocationBeforeIdAndKind_KeepsMembers`.
+
 **Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
 `InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).
 Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException`.

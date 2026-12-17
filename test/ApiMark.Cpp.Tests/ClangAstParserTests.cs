@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using ApiMark.Cpp;
 using ApiMark.Cpp.CppAst;
@@ -3319,6 +3320,63 @@ public partial class ClangAstParserTests
                 // Reset the override — thread-pool thread reuse would otherwise leak it into a later test
                 ClangAstParser.SpoolStreamOverrideForTests = null;
             }
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that pruning keeps the members of a declaration whose <c>loc</c> comes before its
+    ///     <c>id</c> and <c>kind</c>, whose origin the replay therefore cannot record, while that
+    ///     location still moves the replayed file for the declarations after it.
+    /// </summary>
+    /// <remarks>
+    ///     The synthetic output holds, in order: a class in a header that is not supplied, printed in
+    ///     clang's order (its members are left out); a class in the supplied header whose <c>loc</c>
+    ///     comes first (its members must be kept); and a class whose location prints no file, so it is
+    ///     in the file of the location before it, the supplied header (its members are kept only when
+    ///     the out-of-order location moved the replayed file).
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_ReadAstDocument_LocationBeforeIdAndKind_KeepsMembers()
+    {
+        // Arrange: a supplied header and a header that is not supplied, under one public include root
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkPruneOrderTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var ownedHeader = Path.Join(tempDir, "owned.h");
+            var otherHeader = Path.Join(tempDir, "other.h");
+            File.WriteAllText(ownedHeader, string.Empty);
+            File.WriteAllText(otherHeader, string.Empty);
+            var owned = JsonSerializer.Serialize(ownedHeader);
+            var other = JsonSerializer.Serialize(otherHeader);
+            var json =
+                "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"inner\":[" +
+                "{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\"," +
+                $"\"loc\":{{\"offset\":6,\"file\":{other},\"line\":1,\"col\":7,\"tokLen\":7}}," +
+                "\"name\":\"Foreign\",\"tagUsed\":\"class\",\"inner\":[" +
+                "{\"id\":\"0x11\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":20,\"line\":2,\"col\":9,\"tokLen\":12},\"name\":\"foreignField\"}]}," +
+                $"{{\"loc\":{{\"offset\":6,\"file\":{owned},\"line\":1,\"col\":7,\"tokLen\":6}}," +
+                "\"id\":\"0x20\",\"kind\":\"CXXRecordDecl\",\"name\":\"Widget\",\"tagUsed\":\"class\",\"inner\":[" +
+                "{\"id\":\"0x21\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":20,\"line\":2,\"col\":9,\"tokLen\":11},\"name\":\"widgetField\"}]}," +
+                "{\"id\":\"0x30\",\"kind\":\"CXXRecordDecl\"," +
+                "\"loc\":{\"offset\":40,\"line\":4,\"col\":7,\"tokLen\":6}," +
+                "\"name\":\"Gadget\",\"tagUsed\":\"class\",\"inner\":[" +
+                "{\"id\":\"0x31\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":54,\"line\":5,\"col\":9,\"tokLen\":11},\"name\":\"gadgetField\"}]}]}";
+            var options = new CppGeneratorOptions { LibraryName = "PruneOrder", PublicIncludeRoots = [tempDir] };
+
+            // Act
+            var pruned = ClangAstParser.PruneAstForTests(json, [ownedHeader], options);
+
+            // Assert: the class out of order keeps its members, as does the class after it, which the
+            // out-of-order location placed in the supplied header; the class in the other header loses them
+            Assert.Contains("\"widgetField\"", pruned, StringComparison.Ordinal);
+            Assert.Contains("\"gadgetField\"", pruned, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"foreignField\"", pruned, StringComparison.Ordinal);
+            Assert.Contains("\"Foreign\"", pruned, StringComparison.Ordinal);
         }
         finally
         {
