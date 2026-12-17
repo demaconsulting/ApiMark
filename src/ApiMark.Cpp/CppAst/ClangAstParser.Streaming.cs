@@ -123,7 +123,7 @@ internal sealed partial class ClangAstParser
             FilePath = Path.Join(Path.GetTempPath(), $"{SpoolFilePrefix}{Guid.NewGuid():N}.json");
             try
             {
-                // A buffer size of 0 (or 1) disables FileStream buffering (supported since .NET 6)
+                // A buffer size of 1 disables FileStream buffering; reads use RandomAccess directly
                 Stream = new FileStream(
                     FilePath,
                     new FileStreamOptions
@@ -131,7 +131,7 @@ internal sealed partial class ClangAstParser
                         Mode = FileMode.CreateNew,
                         Access = FileAccess.ReadWrite,
                         Share = FileShare.None,
-                        BufferSize = 0,
+                        BufferSize = 1,
                         Options = OperatingSystem.IsWindows() ? FileOptions.DeleteOnClose : FileOptions.None,
                     });
             }
