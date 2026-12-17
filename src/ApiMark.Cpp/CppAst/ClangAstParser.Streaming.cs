@@ -123,13 +123,17 @@ internal sealed partial class ClangAstParser
             FilePath = Path.Join(Path.GetTempPath(), $"{SpoolFilePrefix}{Guid.NewGuid():N}.json");
             try
             {
+                // A buffer size of 0 (or 1) disables FileStream buffering (supported since .NET 6)
                 Stream = new FileStream(
                     FilePath,
-                    FileMode.CreateNew,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    bufferSize: 0,
-                    OperatingSystem.IsWindows() ? FileOptions.DeleteOnClose : FileOptions.None);
+                    new FileStreamOptions
+                    {
+                        Mode = FileMode.CreateNew,
+                        Access = FileAccess.ReadWrite,
+                        Share = FileShare.None,
+                        BufferSize = 0,
+                        Options = OperatingSystem.IsWindows() ? FileOptions.DeleteOnClose : FileOptions.None,
+                    });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -1041,11 +1045,7 @@ internal sealed partial class ClangAstParser
         var isFirst = true;
         var isCandidate = false;
         var offset = -1;
-        string? file = null;
-        int? line = null;
-        var hasColumn = false;
-        var hasTokenLength = false;
-        var isMacroArgExpansion = false;
+        var fields = default(LocationFields);
         while (true)
         {
             if (!reader.Read())
@@ -1084,50 +1084,53 @@ internal sealed partial class ClangAstParser
                 }
             }
 
-            var status = ReadLocationProperty(
-                ref reader,
-                isCandidate,
-                parts,
-                ref file,
-                ref line,
-                ref hasColumn,
-                ref hasTokenLength,
-                ref isMacroArgExpansion);
+            var status = ReadLocationProperty(ref reader, isCandidate, parts, ref fields);
             if (status == ProbeStatus.Incomplete)
             {
                 return status;
             }
         }
 
-        if (!isCandidate || !hasColumn || !hasTokenLength)
+        if (!isCandidate || !fields.HasColumn || !fields.HasTokenLength)
         {
-            location = new BareLocation(-1, null, null, isMacroArgExpansion);
+            location = new BareLocation(-1, null, null, fields.IsMacroArgExpansion);
             return ProbeStatus.NotLocation;
         }
 
-        location = new BareLocation(offset, file, line, isMacroArgExpansion);
+        location = new BareLocation(offset, fields.File, fields.Line, fields.IsMacroArgExpansion);
         return ProbeStatus.Location;
+    }
+
+    /// <summary>The fields of a location object that <see cref="ReadLocationProperty"/> has read so far.</summary>
+    private struct LocationFields
+    {
+        /// <summary>The <c>file</c> read so far.</summary>
+        public string? File;
+
+        /// <summary>The <c>line</c> read so far.</summary>
+        public int? Line;
+
+        /// <summary>Whether a <c>col</c> was read.</summary>
+        public bool HasColumn;
+
+        /// <summary>Whether a <c>tokLen</c> was read.</summary>
+        public bool HasTokenLength;
+
+        /// <summary>Whether <c>isMacroArgExpansion</c> was last read as <see langword="true"/>.</summary>
+        public bool IsMacroArgExpansion;
     }
 
     /// <summary>Reads one property of a location object for <see cref="ReadLocationObject"/>.</summary>
     /// <param name="reader">A reader on the property name; advanced past its value.</param>
     /// <param name="isCandidate">Whether the object started with a valid <c>offset</c>, so its <c>file</c> and <c>line</c> are read.</param>
     /// <param name="parts">Receives <c>spellingLoc</c> and <c>expansionLoc</c> parts, or <see langword="null"/> to skip them.</param>
-    /// <param name="file">The <c>file</c> read so far.</param>
-    /// <param name="line">The <c>line</c> read so far.</param>
-    /// <param name="hasColumn">Whether a <c>col</c> was read.</param>
-    /// <param name="hasTokenLength">Whether a <c>tokLen</c> was read.</param>
-    /// <param name="isMacroArgExpansion">Whether <c>isMacroArgExpansion</c> was last read as <see langword="true"/>.</param>
+    /// <param name="fields">The fields read so far; updated with the property's value.</param>
     /// <returns><see cref="ProbeStatus.Incomplete"/> when the data ends first; otherwise <see cref="ProbeStatus.NotLocation"/>.</returns>
     private static ProbeStatus ReadLocationProperty(
         ref Utf8JsonReader reader,
         bool isCandidate,
         List<LocationPart>? parts,
-        ref string? file,
-        ref int? line,
-        ref bool hasColumn,
-        ref bool hasTokenLength,
-        ref bool isMacroArgExpansion)
+        ref LocationFields fields)
     {
         var name = LocationPropertyName.Other;
         if (reader.ValueTextEquals("file"u8))
@@ -1140,11 +1143,11 @@ internal sealed partial class ClangAstParser
         }
         else if (reader.ValueTextEquals("col"u8))
         {
-            hasColumn = true;
+            fields.HasColumn = true;
         }
         else if (reader.ValueTextEquals("tokLen"u8))
         {
-            hasTokenLength = true;
+            fields.HasTokenLength = true;
         }
         else if (reader.ValueTextEquals("isMacroArgExpansion"u8))
         {
@@ -1167,19 +1170,19 @@ internal sealed partial class ClangAstParser
         switch (name)
         {
             case LocationPropertyName.File when isCandidate:
-                file = reader.GetString();
+                fields.File = reader.GetString();
                 break;
 
             case LocationPropertyName.Line when isCandidate:
                 if (reader.TryGetInt32(out var lineValue))
                 {
-                    line = lineValue;
+                    fields.Line = lineValue;
                 }
 
                 break;
 
             case LocationPropertyName.MacroArgExpansion:
-                isMacroArgExpansion = reader.TokenType == JsonTokenType.True;
+                fields.IsMacroArgExpansion = reader.TokenType == JsonTokenType.True;
                 break;
 
             case LocationPropertyName.Spelling:
