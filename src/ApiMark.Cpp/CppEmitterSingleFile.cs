@@ -673,8 +673,7 @@ internal sealed class CppEmitterSingleFile
     /// <returns>A one-line C++ function signature string.</returns>
     private static string BuildFunctionSignature(CppFunction fn, string nsDisplay)
     {
-        var paramList = string.Join(", ", fn.Parameters.Select(p =>
-            $"{CppEmitter.SimplifyTypeName(p.TypeName)} {p.Name}"));
+        var paramList = string.Join(", ", fn.Parameters.Select(CppEmitter.BuildParameterDeclarator));
         var qualifiedName = string.IsNullOrEmpty(nsDisplay)
             ? fn.Name
             : $"{nsDisplay}::{fn.Name}";

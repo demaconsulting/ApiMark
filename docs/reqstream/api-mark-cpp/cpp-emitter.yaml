@@ -21,6 +21,7 @@ sections:
               - ApiMarkCpp-CppEmitter-FileNames
               - ApiMarkCpp-CppEmitter-BuildClassDeclaration
               - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
+              - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
               - ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
               - ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
@@ -110,6 +111,18 @@ sections:
               - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
               - CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader
               - CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten
+          - id: ApiMarkCpp-CppEmitter-BuildParameterDeclarators
+            title: >-
+              CppEmitter shall render each named parameter of a function signature with its name inside the
+              declarator of a function-pointer, member-function-pointer, array-reference, or array-pointer type,
+              after the type when such a declarator is only inside template arguments, and an unnamed parameter
+              as its type alone.
+            justification: |
+              A signature such as void on_change(void (*)(int) cb) is not valid C++ and does not read as the
+              header was written. Building each parameter the same way as a field or variable keeps every
+              declaration shown by both output formats consistent.
+            tests:
+              - CppEmitter_BuildMethodSignature_DeclaratorParameters_NameInsideDeclarator
           - id: ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
             title: >-
               CppEmitter shall write a Template Parameters table listing each named template parameter

@@ -181,7 +181,10 @@ constructs.
   `typedef` declared more than once (for example a prototype and then its definition, or an opaque enum and then its
   definition) is documented once, with the first doc comment and the parameter names of whichever declaration has
   them; a variable declared `extern` and then defined in the header shows the qualifiers of its definition (for
-  example `inline int counter;`)
+  example `inline int counter;`). A parameter is shown as declared, like a field, with its name inside a
+  function-pointer, member-function-pointer, or array-reference declarator (`void on_change(void (*cb)(int))`,
+  `int (&values)[4]`); an array parameter such as `int values[4]` is shown as the pointer the compiler adjusts it to
+  (`int *values`)
 - **Type aliases** — `using` declarations, `typedef` declarations (shown in the equivalent `using` form, for
   example `using callback_t = void (*)(int)`), and alias templates (with their template header)
 - **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint

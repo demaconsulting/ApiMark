@@ -641,6 +641,72 @@ public partial class CppEmitterGradualDisclosureTests
     }
 
     /// <summary>
+    ///     Emits a free function <c>on_change</c> with a function-pointer parameter and a class <c>Holder</c>
+    ///     whose method <c>fill</c> takes a reference to an array and a member-function pointer, and returns the
+    ///     factory.
+    /// </summary>
+    /// <returns>The factory holding the emitted pages.</returns>
+    private static InMemoryMarkdownWriterFactory EmitDeclaratorParameters()
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.FreeFunctions.Add(new CppFunction(
+            "on_change",
+            "void",
+            [new CppParameter("cb", "void (*)(int)")],
+            CppAccessibility.Public, false, false, false, false, false, false, null,
+            new CppDocComment("Registers a callback.", null, [new CppParamDoc("cb", "Called on change.")], null)));
+        var fill = new CppFunction(
+            "fill",
+            "void",
+            [new CppParameter("values", "int (&)[4]"), new CppParameter("handler", "void (testlib::Holder::*)(int)")],
+            CppAccessibility.Public, false, false, false, false, false, false, null,
+            new CppDocComment("Fills the values.", null, [], null));
+        ns.Classes.Add(new CppClass("Holder", [], [], [fill], [], [], [], false, false, null, new CppDocComment("Holds values.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+        return factory;
+    }
+
+    /// <summary>
+    ///     Validates that a free function's page shows a function-pointer parameter with its name inside the
+    ///     declarator (<c>void (*cb)(int)</c>), while the Parameters table shows the type alone.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_FunctionPointerParameter_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var writer = EmitDeclaratorParameters().GetWriter("testlib", "on_change");
+
+        // Assert
+        var signature = Assert.Single(writer.Operations.OfType<SignatureOperation>());
+        Assert.Equal("// testlib::on_change\nvoid on_change(void (*cb)(int))", signature.Code);
+        Assert.Contains(writer.Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "cb" && r[1] == "void (*)(int)"));
+    }
+
+    /// <summary>
+    ///     Validates that a method's page shows a reference-to-array and a member-function-pointer parameter with
+    ///     their names inside the declarators (<c>int (&amp;values)[4]</c>, <c>void (testlib::Holder::*handler)(int)</c>).
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_ArrayReferenceAndMemberPointerParameters_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var writer = EmitDeclaratorParameters().GetWriter("testlib/Holder", "fill");
+
+        // Assert
+        var signature = Assert.Single(writer.Operations.OfType<SignatureOperation>());
+        Assert.Equal("// testlib::Holder::fill\nvoid fill(int (&values)[4], void (testlib::Holder::*handler)(int))", signature.Code);
+    }
+
+    /// <summary>
     ///     Validates that a member function template's page shows its template header before the signature
     ///     and a Template Parameters table with the <c>@tparam</c> description.
     /// </summary>

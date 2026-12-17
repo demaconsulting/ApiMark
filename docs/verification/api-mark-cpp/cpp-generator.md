@@ -80,6 +80,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   pages.
 - Class fields typed as function pointers, member pointers, arrays, and pointers to arrays show the field name inside
   the declarator on their pages and in single-file output.
+- Function and method parameters typed as function pointers, member-function pointers, references to arrays, and
+  pointers to arrays show the parameter name inside the declarator on their pages and in single-file output.
 - Functions, methods, and function-pointer types declared with a calling convention are shown with their return type
   and without the convention.
 - A function declared and then defined (also by a module-cleanup macro) is listed once and gets one page.
@@ -402,6 +404,16 @@ member-pointer assertions compare only the tail, because older clang versions qu
 (`fixtures::DeclaratorTarget`). Regression test for fields rendered as `Type name;`. Tested by
 `CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator` and
 `CppGenerator_SingleFile_FieldDeclarators_NameInsideDeclarator`.
+
+**Parameter declarators read as written**: Verifies that the page of `on_declarator_change` shows
+`void on_declarator_change(void (*cb)(int), int (*rows)[3], int *legacy,` followed by the
+`DeclaratorBox<void (*)(int)> callbacks` parameter (the array parameter `int legacy[2]` as the pointer clang adjusts
+it to, and the function pointer inside template arguments left in the type), that its Parameters table shows the type
+`void (*)(int)` for `cb`, that the page of `DeclaratorTarget::apply` shows `void apply(int (&values)[3], void (` and
+ends with `DeclaratorTarget::*handler)(int))`, and that single-file output shows the same signatures. Class names are
+compared around their qualifier, because older clang versions qualify them. Regression test for parameters rendered as
+`Type name` (issue #137). Tested by `CppGenerator_Generate_ParameterDeclarators_NameInsideDeclarator` and
+`CppGenerator_SingleFile_ParameterDeclarators_NameInsideDeclarator`.
 
 **Calling conventions left out**: Verifies that the pages of `cc_start`, `cc_name`, `cc_pointer`, `cc_callback_t`,
 `cc_handler`, `CallingConventionWidget::Get`, and `CallingConventionWidget::on_change` end with `int cc_start()`,

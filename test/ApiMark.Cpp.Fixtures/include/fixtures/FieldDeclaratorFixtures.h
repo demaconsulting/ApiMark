@@ -1,7 +1,8 @@
 // Fixture header that declares class fields whose types are written with declarators around the
 // name: function pointers, arrays, member pointers, pointers to arrays, and arrays of function
 // pointers, including static constexpr ones whose type clang reports with the implied top-level const,
-// and fields and a variable whose template arguments hold function or array pointers.
+// and fields and a variable whose template arguments hold function or array pointers; and a method and
+// a free function whose parameters are written with such declarators.
 
 #pragma once
 
@@ -20,6 +21,11 @@ struct DeclaratorTarget {
 
     /// @brief A counter.
     int counter;
+
+    /// @brief Applies a handler to each value.
+    /// @param values The values.
+    /// @param handler The member function to call for each value.
+    void apply(int (&values)[3], void (DeclaratorTarget::*handler)(int));
 };
 
 /// @brief Holds fields whose declarators surround their names.
@@ -63,5 +69,12 @@ struct DeclaratorHolder {
 
 /// @brief The callbacks registered for the whole program.
 extern DeclaratorBox<void (*)(int)> g_declarator_callbacks;
+
+/// @brief Registers the handlers called on change.
+/// @param cb Called on change.
+/// @param rows Points to a row of three values.
+/// @param legacy The legacy values, adjusted to a pointer.
+/// @param callbacks The callbacks to run.
+void on_declarator_change(void (*cb)(int), int (*rows)[3], int legacy[2], DeclaratorBox<void (*)(int)> callbacks);
 
 } // namespace fixtures

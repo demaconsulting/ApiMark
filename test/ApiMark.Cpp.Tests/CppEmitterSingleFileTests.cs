@@ -607,6 +607,70 @@ public class CppEmitterSingleFileTests
     }
 
     /// <summary>
+    ///     Emits a free function <c>on_change</c> with a function-pointer parameter and a class <c>Holder</c>
+    ///     whose method <c>fill</c> takes a reference to an array and a member-function pointer into single-file
+    ///     output.
+    /// </summary>
+    /// <param name="config">The emission configuration.</param>
+    /// <returns>The signature blocks of <c>api.md</c>.</returns>
+    private static List<SignatureOperation> EmitDeclaratorParameters(EmitConfig config)
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()],
+        };
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.FreeFunctions.Add(new CppFunction(
+            "on_change",
+            "void",
+            [new CppParameter("cb", "void (*)(int)")],
+            CppAccessibility.Public, false, false, false, false, false, false, null,
+            new CppDocComment("Registers a callback.", null, [new CppParamDoc("cb", "Called on change.")], null)));
+        var fill = new CppFunction(
+            "fill",
+            "void",
+            [new CppParameter("values", "int (&)[4]"), new CppParameter("handler", "void (testlib::Holder::*)(int)")],
+            CppAccessibility.Public, false, false, false, false, false, false, null,
+            new CppDocComment("Fills the values.", null, [], null));
+        ns.Classes.Add(new CppClass("Holder", [], [], [fill], [], [], [], false, false, null, new CppDocComment("Holds values.", null, [], null)));
+        nsDecls["testlib"] = ns;
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+        return factory.GetWriter("", "api").Operations.OfType<SignatureOperation>().ToList();
+    }
+
+    /// <summary>
+    ///     Validates that a free function's section shows a function-pointer parameter with its name inside the
+    ///     declarator (<c>void (*cb)(int)</c>), not after the type spelling.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_FunctionPointerParameter_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var signatures = EmitDeclaratorParameters(new EmitConfig { Format = OutputFormat.SingleFile });
+
+        // Assert
+        Assert.Contains(signatures, s => s.Code == "void testlib::on_change(void (*cb)(int))");
+    }
+
+    /// <summary>
+    ///     Validates that with compact members a method's entry shows a reference-to-array and a
+    ///     member-function-pointer parameter with their names inside the declarators.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembers_DeclaratorParameters_NameInsideDeclarator()
+    {
+        // Arrange / Act
+        var signatures = EmitDeclaratorParameters(new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true });
+
+        // Assert
+        Assert.Contains(signatures, s => s.Code == "// testlib::Holder::fill\nvoid fill(int (&values)[4], void (testlib::Holder::*handler)(int))");
+    }
+
+    /// <summary>
     ///     Validates that a member function template's section shows its template header before the signature
     ///     and a Template Parameter table with the <c>@tparam</c> description.
     /// </summary>

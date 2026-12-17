@@ -395,6 +395,24 @@ sections:
             tests:
               - CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator
               - CppGenerator_SingleFile_FieldDeclarators_NameInsideDeclarator
+          - id: ApiMarkCpp-CppGenerator-RenderParameterDeclaratorsAsWritten
+            title: >-
+              CppGenerator shall show each function, method, and constructor parameter whose type is a function
+              pointer, member-function pointer, reference to an array, or pointer to an array with the parameter
+              name inside the declarator (for example void on_change(void (*cb)(int)) and int (&values)[4]), and
+              the name after the type when such a declarator is only inside template arguments, in both output
+              formats.
+            justification: |
+              A signature such as void on_change(void (*)(int) cb) is not valid C++ and does not read as the
+              header was written, so readers and AI agents could not copy or understand the call. Fields and
+              namespace-scope variables already follow the same rule.
+            children:
+              - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderParameterDeclarator
+              - ApiMarkCpp-CppEmitterSingleFile-RenderParameterDeclarator
+            tests:
+              - CppGenerator_Generate_ParameterDeclarators_NameInsideDeclarator
+              - CppGenerator_SingleFile_ParameterDeclarators_NameInsideDeclarator
           - id: ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
             title: >-
               CppGenerator shall document the explicit and partial specializations of a namespace-scope

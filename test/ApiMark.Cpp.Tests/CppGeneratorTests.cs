@@ -2536,6 +2536,44 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates that function and method pages show each parameter name inside its declarator: a function
+    ///     pointer, a pointer to an array, a reference to an array, and a member-function pointer; an array
+    ///     parameter as the pointer clang adjusts it to; and a parameter whose template arguments hold a function
+    ///     pointer with its name after the type. The Parameters table shows each type alone.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ParameterDeclarators_NameInsideDeclarator()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: older clang versions qualify class names, so only the pieces around them are compared
+        var change = GetSignature(factory, "fixtures/on_declarator_change");
+        Assert.Contains("\nvoid on_declarator_change(void (*cb)(int), int (*rows)[3], int *legacy, ", change, StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorBox<void (*)(int)> callbacks)", change, StringComparison.Ordinal);
+        var apply = GetSignature(factory, "fixtures/DeclaratorTarget/apply");
+        Assert.Contains("\nvoid apply(int (&values)[3], void (", apply, StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorTarget::*handler)(int))", apply, StringComparison.Ordinal);
+        Assert.Contains(
+            factory.Writers["fixtures/on_declarator_change"].Operations.OfType<TableOperation>(),
+            t => t.Rows.Any(r => r[0] == "cb" && r[1] == "void (*)(int)"));
+    }
+
+    /// <summary>Validates that single-file output shows function and method parameters with their names inside their declarators.</summary>
+    [Fact]
+    public void CppGenerator_SingleFile_ParameterDeclarators_NameInsideDeclarator()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert: older clang versions qualify class names, so only the pieces around them are compared
+        Assert.Contains(signatures, s => s.StartsWith("void fixtures::on_declarator_change(void (*cb)(int), int (*rows)[3], int *legacy, ", StringComparison.Ordinal) &&
+                                         s.EndsWith("DeclaratorBox<void (*)(int)> callbacks)", StringComparison.Ordinal));
+        Assert.Contains(signatures, s => s.StartsWith("// fixtures::DeclaratorTarget::apply\nvoid apply(int (&values)[3], void (", StringComparison.Ordinal) &&
+                                         s.EndsWith("DeclaratorTarget::*handler)(int))", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     ///     Validates that functions, methods, and function-pointer types declared with a calling convention
     ///     are shown with their return type and without the convention.
     /// </summary>

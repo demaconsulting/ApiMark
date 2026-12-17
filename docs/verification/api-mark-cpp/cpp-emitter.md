@@ -30,6 +30,9 @@ Tests run with the standard xUnit.net test runner.
   `BuildTypeAliasDeclaration` writes `using Name = Type` with an alias template's header on the line before.
 - `BuildFieldDeclaration` puts a field's name inside its function-pointer, member-pointer, array, or pointer-to-array
   declarator, keeps the `const` clang reports for a `constexpr` pointer field, and appends a literal value.
+- `BuildMethodSignature` puts each parameter name inside its function-pointer, member-function-pointer,
+  array-reference, or array-pointer declarator, after a type whose template arguments hold a function pointer, and
+  before a default value, and writes an unnamed parameter as its type alone.
 - `BuildFunctionDeclaration` writes a member function template's header on its own line before the signature.
 - `BuildVariableDeclaration` writes `template <>` before an explicit variable template specialization and the own
   parameters before a partial one; `OrderVariables` places each variable template specialization after its primary.
@@ -154,6 +157,13 @@ function-pointer, member-pointer, array-reference, and array types, and that `Bu
 `int values[4];`, `void (Target::*method)(int);`, `int Target::*member;`, `int (*table)[3];`,
 `void (*const noop)(int) = nullptr;`, and `const int MaxCount = 42;` from hand-built fields. Regression test for
 fields rendered as `Type name;`. Tested by `CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator`.
+
+**Parameter declarators in signatures**: Verifies that `BuildMethodSignature` writes
+`void on_change(void (*cb)(int), void (Widget::*handler)(int), int (&values)[4], int (*rows)[3], const char *name, box<void (*)(int)> callbacks, void (*)(double), int, void (*fallback)(int) = nullptr)`
+from hand-built parameters, so names sit inside their declarators, a function pointer inside template arguments stays in
+the type, unnamed parameters show their type alone, and a default value follows the declarator. Regression test for
+parameters rendered as `Type name` (issue #137). Tested by
+`CppEmitter_BuildMethodSignature_DeclaratorParameters_NameInsideDeclarator`.
 
 **Declarators inside template arguments left in the type**: Verifies that `BuildDeclarator` writes
 `std::vector<void (*)(int)> callbacks`, `std::unique_ptr<FILE, int (*)(FILE *)> file`,

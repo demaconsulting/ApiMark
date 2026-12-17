@@ -237,7 +237,8 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Parameters*: writer, method, context bundling namespace, class name, resolver, folder,
     external types, and heading level.
   - *Algorithm*: emits a qualified-name comment + signature block (`CppEmitter.BuildFunctionDeclaration`, so a
-    member function template or constructor template shows its template header first), summary, details, note,
+    member function template or constructor template shows its template header first, and each parameter name sits
+    inside its declarator, as in `void fill(int (&values)[4])`), summary, details, note,
     example, the Template Parameters table of a template (`CppEmitter.WriteTemplateParametersSection` at the
     parameters heading level), optional Parameters table, and optional Returns section.
 
@@ -257,8 +258,9 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   for a namespace-level free function.
   - *Parameters*: factory, namespace key and display name, function, resolver.
   - *Algorithm*: creates a writer at `(nsKey, sanitizedFunctionName)`, emits a qualified-name
-    comment + `#include` + signature block, summary, details, note, example, optional Parameters
-    table, and optional Returns section. Appends External Types section.
+    comment + `#include` + signature block (`CppEmitter.BuildFunctionDeclaration`, with each parameter name inside
+    its declarator, as in `void on_change(void (*cb)(int))`), summary, details, note, example, optional Parameters
+    table (the parameter type alone in the Type column), and optional Returns section. Appends External Types section.
 
 - **WriteClassOperatorsPage**: `private void WriteClassOperatorsPage(IMarkdownWriterFactory
   factory, string nsKey, string nsDisplayName, CppClass cls, IReadOnlyList<CppFunction>

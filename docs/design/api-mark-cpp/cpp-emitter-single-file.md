@@ -126,7 +126,8 @@ with columns (Parameter, Type, Description) for a function when it has at least
 one parameter.
 
 **BuildFunctionSignature** (private static): Returns a one-line C++ function
-signature string suitable for a fenced code block.
+signature string suitable for a fenced code block, with each parameter written by
+`CppEmitter.BuildParameterDeclarator` (`void on_change(void (*cb)(int))`), as in the member sections.
 
 **GetMemberDisplayAndSummary** (private static): Returns the display name and
 one-line summary for a class member; constructors use the class name as the

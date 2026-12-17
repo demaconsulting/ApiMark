@@ -112,7 +112,15 @@ supplies non-null values).
 #### Signature builders
 
 - **BuildMethodSignature** — builds method, constructor, and variadic signatures,
-  including default values and `= delete` when `CppFunction.IsDeleted` is true.
+  including default values and `= delete` when `CppFunction.IsDeleted` is true. Each parameter is written by
+  `BuildParameterDeclarator`.
+- **BuildParameterDeclarator** — renders a parameter as `BuildDeclarator` of the simplified type and the name, so a
+  parameter reads the same as a field (`void (*cb)(int)`, `int (&values)[4]`, `void (Widget::*handler)(int)`,
+  `const char *name`), and a function pointer inside template arguments stays in the type
+  (`box<void (*)(int)> callbacks`); an unnamed parameter is its type alone. clang reports an array parameter
+  with the pointer type it is adjusted to, so `int values[4]` reads `int *values`. Shared by `BuildMethodSignature`
+  and the single-file free-function signature; headings and the Type column of Parameters tables show the type
+  alone, which is valid as written.
 - **BuildFunctionDeclaration** — the template header of a function template (`BuildTemplateHeader`) on its own
   line, then `BuildMethodSignature`; just the signature for a function that is not a template. Shared by the
   free-function pages and the class member pages and sections of both formats, so member function templates and

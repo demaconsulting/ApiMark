@@ -340,12 +340,13 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// </summary>
     /// <remarks>
     ///     Constructors omit the return type. The <c>static</c> and <c>virtual</c> prefixes
-    ///     are mutually exclusive; <c>static</c> takes priority. Variadic functions append
-    ///     <c>...</c> to the parameter list.
+    ///     are mutually exclusive; <c>static</c> takes priority. Each parameter is written with
+    ///     <see cref="BuildParameterDeclarator"/>, so its name sits inside a function-pointer or array
+    ///     declarator. Variadic functions append <c>...</c> to the parameter list.
     /// </remarks>
     /// <param name="fn">The method or constructor to produce a signature for.</param>
     /// <returns>
-    ///     A C++ declaration string such as <c>static string GetGreeting(const string&amp; name)</c>
+    ///     A C++ declaration string such as <c>static string GetGreeting(const string &amp;name)</c>
     ///     or <c>Circle(double radius)</c> for constructors.
     /// </returns>
     internal static string BuildMethodSignature(CppFunction fn)
@@ -375,8 +376,8 @@ internal sealed partial class CppEmitter : IApiEmitter
         // Build the parameter list; append "..." for variadic functions
         var paramParts = fn.Parameters
             .Select(p => p.DefaultValue != null
-                ? $"{SimplifyTypeName(p.TypeName)} {p.Name} = {p.DefaultValue}"
-                : $"{SimplifyTypeName(p.TypeName)} {p.Name}")
+                ? $"{BuildParameterDeclarator(p)} = {p.DefaultValue}"
+                : BuildParameterDeclarator(p))
             .ToList();
         if (fn.IsVariadic)
         {
@@ -680,6 +681,26 @@ internal sealed partial class CppEmitter : IApiEmitter
     {
         var declarator = BuildDeclarator(SimplifyTypeName(field.TypeName), field.Name);
         return field.Value is not null ? $"{declarator} = {field.Value};" : $"{declarator};";
+    }
+
+    /// <summary>
+    ///     Builds the declarator of a function parameter for a signature, with the name placed inside its
+    ///     declarator, or the type alone for an unnamed parameter.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by every signature that names its parameters (gradual-disclosure, combined, and single-file
+    ///     member pages and the single-file free-function sections) so a parameter reads the same as a field:
+    ///     <c>void (*cb)(int)</c>, <c>int (&amp;values)[4]</c>, <c>void (Widget::*handler)(int)</c>, and
+    ///     <c>const char *name</c>, while a function pointer inside template arguments stays in the type
+    ///     (<c>box&lt;void (*)(int)&gt; callbacks</c>). Headings and the Type column of parameter tables show the
+    ///     type alone, which is already valid as written.
+    /// </remarks>
+    /// <param name="parameter">The parameter to produce a declarator for.</param>
+    /// <returns>The declarator, such as <c>int count</c> or <c>void (*cb)(int)</c>, or the type when unnamed.</returns>
+    internal static string BuildParameterDeclarator(CppParameter parameter)
+    {
+        var typeName = SimplifyTypeName(parameter.TypeName);
+        return string.IsNullOrEmpty(parameter.Name) ? typeName : BuildDeclarator(typeName, parameter.Name);
     }
 
     /// <summary>

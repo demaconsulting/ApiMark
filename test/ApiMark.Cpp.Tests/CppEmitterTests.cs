@@ -259,6 +259,50 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> puts each parameter name inside the
+    ///     declarator of a function-pointer, member-function-pointer, reference-to-array, and pointer-to-array
+    ///     type, after a pointer type without a space, after a type whose template arguments hold a function
+    ///     pointer, and before a default value, and writes an unnamed parameter as its type alone.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_DeclaratorParameters_NameInsideDeclarator()
+    {
+        // Arrange: parameters typed as clang reports them
+        var fn = new CppFunction(
+            "on_change",
+            "void",
+            [
+                new CppParameter("cb", "void (*)(int)"),
+                new CppParameter("handler", "void (Widget::*)(int)"),
+                new CppParameter("values", "int (&)[4]"),
+                new CppParameter("rows", "int (*)[3]"),
+                new CppParameter("name", "const char *"),
+                new CppParameter("callbacks", "box<void (*)(int)>"),
+                new CppParameter(string.Empty, "void (*)(double)"),
+                new CppParameter(string.Empty, "int"),
+                new CppParameter("fallback", "void (*)(int)", "nullptr"),
+            ],
+            CppAccessibility.Public,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            null,
+            null);
+
+        // Act
+        var signature = CppEmitter.BuildMethodSignature(fn);
+
+        // Assert
+        Assert.Equal(
+            "void on_change(void (*cb)(int), void (Widget::*handler)(int), int (&values)[4], int (*rows)[3], " +
+            "const char *name, box<void (*)(int)> callbacks, void (*)(double), int, void (*fallback)(int) = nullptr)",
+            signature);
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildFunctionDeclaration"/> writes a member function template's
     ///     header on its own line before the signature, and the signature alone for a non-template member.
     /// </summary>

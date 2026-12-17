@@ -81,6 +81,7 @@ sections:
             children:
               - ApiMarkCpp-CppEmitterSingleFile-RenderFieldConstantValue
               - ApiMarkCpp-CppEmitterSingleFile-RenderFieldDeclarator
+              - ApiMarkCpp-CppEmitterSingleFile-RenderParameterDeclarator
               - ApiMarkCpp-CppEmitterSingleFile-ShowMemberTemplateHeader
             tests: [CppEmitterSingleFile_Emit_NonDefaultHeadingDepth_OffsetsHeadings]
           - id: ApiMarkCpp-CppEmitterSingleFile-RenderFieldDeclarator
@@ -94,6 +95,18 @@ sections:
             tests:
               - CppEmitterSingleFile_Emit_FunctionPointerField_NameInsideDeclarator
               - CppEmitterSingleFile_Emit_CompactMembers_ArrayField_NameBeforeBounds
+          - id: ApiMarkCpp-CppEmitterSingleFile-RenderParameterDeclarator
+            title: >-
+              CppEmitterSingleFile shall show the signature of a free function in its section, and of a method
+              in its member section and compact member entry, with each parameter name inside the declarator of
+              a function-pointer, member-function-pointer, or array-reference type, mirroring the
+              gradual-disclosure rendering.
+            justification: |
+              The single-file reference must show the same valid C++ signature as the gradual-disclosure
+              pages, whichever member layout is configured.
+            tests:
+              - CppEmitterSingleFile_Emit_FunctionPointerParameter_NameInsideDeclarator
+              - CppEmitterSingleFile_Emit_CompactMembers_DeclaratorParameters_NameInsideDeclarator
           - id: ApiMarkCpp-CppEmitterSingleFile-ShowMemberTemplateHeader
             title: >-
               CppEmitterSingleFile shall show the template header of a member function template in its

@@ -31,6 +31,8 @@ Tests run with the standard xUnit.net test runner.
 - A field signature line appends `= <value>` when `CppField.Value` is populated, and omits
   it otherwise.
 - A field signature line puts the field name inside a function-pointer declarator and before array bounds.
+- A function or method signature puts each parameter name inside its function-pointer, array-reference, or
+  member-function-pointer declarator, while the Parameters table shows the type alone.
 - A member function template's page shows its template header before the signature and a Template Parameters table.
 - A type page's Nested Classes table lists each specialization of a member class template right after its primary.
 - **Test Scenarios additions (see below)**: legal-name emission is verified without clang.
@@ -144,6 +146,16 @@ contains no `=` when `CppField.Value` is `null`. Tested by
 
 **Array field declarator**: Verifies, with a synthetic model, that the page of a field typed `int[4]` shows
 `int values[4];`. Tested by `CppEmitterGradualDisclosure_Emit_ArrayField_NameBeforeBounds`.
+
+**Function-pointer parameter declarator**: Verifies, with a synthetic model, that the page of a free function taking
+a `void (*)(int)` parameter shows `void on_change(void (*cb)(int))` and that its Parameters table shows the type
+`void (*)(int)`. Regression test for parameters rendered as `Type name` (issue #137). Tested by
+`CppEmitterGradualDisclosure_Emit_FunctionPointerParameter_NameInsideDeclarator`.
+
+**Array-reference and member-pointer parameter declarators**: Verifies, with a synthetic model, that the page of a
+method taking `int (&)[4]` and `void (testlib::Holder::*)(int)` parameters shows
+`void fill(int (&values)[4], void (testlib::Holder::*handler)(int))`. Tested by
+`CppEmitterGradualDisclosure_Emit_ArrayReferenceAndMemberPointerParameters_NameInsideDeclarator`.
 
 **Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
 H1 heading of the `api.md` index page. Tested by

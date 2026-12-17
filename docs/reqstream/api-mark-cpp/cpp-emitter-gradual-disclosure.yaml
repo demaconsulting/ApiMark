@@ -92,6 +92,7 @@ sections:
             children:
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldConstantValue
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldDeclarator
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderParameterDeclarator
               - ApiMarkCpp-CppEmitterGradualDisclosure-ShowMemberTemplateHeader
             tests:
               - CppEmitterGradualDisclosure_Emit_MethodMember_CreatesMemberDetailPage
@@ -106,6 +107,17 @@ sections:
             tests:
               - CppEmitterGradualDisclosure_Emit_FunctionPointerField_NameInsideDeclarator
               - CppEmitterGradualDisclosure_Emit_ArrayField_NameBeforeBounds
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderParameterDeclarator
+            title: >-
+              CppEmitterGradualDisclosure shall show the signature of a function or method on its page with each
+              parameter name inside the declarator of a function-pointer, member-function-pointer, or
+              array-reference type, while the Parameters table shows the parameter type alone.
+            justification: |
+              The signature on a function page must be valid C++ that reads as the header was written;
+              putting the name after the type spelling (void on_change(void (*)(int) cb)) is neither.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_FunctionPointerParameter_NameInsideDeclarator
+              - CppEmitterGradualDisclosure_Emit_ArrayReferenceAndMemberPointerParameters_NameInsideDeclarator
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-ShowMemberTemplateHeader
             title: >-
               CppEmitterGradualDisclosure shall show the template header of a member function template on

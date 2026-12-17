@@ -23,6 +23,8 @@ Tests run with the standard xUnit.net test runner.
   it otherwise.
 - A field signature line puts the field name inside a function-pointer declarator and before array bounds, also with
   compact members.
+- A free function or method signature puts each parameter name inside its function-pointer, array-reference, or
+  member-function-pointer declarator, also with compact members.
 - A member function template's section shows its template header before the signature and a Template Parameter table.
 
 ### Test Scenarios
@@ -33,6 +35,15 @@ Tests run with the standard xUnit.net test runner.
 
 **Compact array field declarator**: Verifies that with `EmitConfig.CompactMembers` the entry of a field typed
 `int[4]` shows `int values[4];`. Tested by `CppEmitterSingleFile_Emit_CompactMembers_ArrayField_NameBeforeBounds`.
+
+**Function-pointer parameter declarator**: Verifies that the section of a free function taking a `void (*)(int)`
+parameter shows `void testlib::on_change(void (*cb)(int))`. Regression test for parameters rendered as `Type name`
+(issue #137). Tested by `CppEmitterSingleFile_Emit_FunctionPointerParameter_NameInsideDeclarator`.
+
+**Compact parameter declarators**: Verifies that with `EmitConfig.CompactMembers` the entry of a method taking
+`int (&)[4]` and `void (testlib::Holder::*)(int)` parameters shows
+`void fill(int (&values)[4], void (testlib::Holder::*handler)(int))`. Tested by
+`CppEmitterSingleFile_Emit_CompactMembers_DeclaratorParameters_NameInsideDeclarator`.
 
 **Emit concept section**: Verifies that a namespace-level concept is rendered as an H3 section with its
 declaration and summary. Tested by `CppEmitterSingleFile_Emit_Concept_ContainsConceptSection`.
