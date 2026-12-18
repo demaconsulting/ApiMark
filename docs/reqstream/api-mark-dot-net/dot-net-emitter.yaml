@@ -479,7 +479,7 @@ sections:
               - DotNetEmitter_BuildMemberSignature_FunctionPointerMembers_RenderCSharp
               - DotNetEmitter_GetMemberDisplayName_FunctionPointerParameters_RenderCSharp
           - id: ApiMarkDotNet-DotNetEmitter-RenderInterfaceAndBaseTypeNullability
-            title: DotNetEmitter shall show the nullable annotations of the type arguments of a type's base class and implemented interfaces as declared (Base<string?> and IEquatable<Foo?>), in the type declaration and in the name, heading, overview row, signature, and cref label of every explicit implementation of such an interface (IEquatable<Foo?>.Equals(Foo?)), and none in code compiled without nullable annotations.
+            title: DotNetEmitter shall show the nullable annotations of the type arguments of a type's base class and implemented interfaces as declared (Base<string?> and IEquatable<Foo?>), in the type declaration, in each "Inherited from" heading (also for a base of a base, as the intermediate type declares it, and for a base interface), and in the name, heading, overview row, signature, and cref label of every explicit implementation of such an interface (IEquatable<Foo?>.Equals(Foo?)), and none in code compiled without nullable annotations.
             justification: |
               IEquatable<Foo?> and IEquatable<Foo> are different contracts for a nullable-aware caller.
               The compiler keeps these annotations only on the type and on its interface implementation
@@ -492,6 +492,8 @@ sections:
               - DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds
               - DotNetEmitterGradualDisclosure_Emit_ExplicitNullableInterfaceMembers_RowsAndHeadingsShowAnnotations
               - XmlDocReader_GetSummary_ExplicitNullableInterfaceCref_ShowsAnnotation
+              - DotNetEmitterGradualDisclosure_Emit_NullableBaseArguments_InheritedHeadingsShowAnnotations
+              - DotNetEmitterSingleFile_Emit_NullableBaseArguments_InheritedHeadingShowsAnnotation
           - id: ApiMarkDotNet-DotNetEmitter-ExplicitImplementationsFollowInterfaceVisibility
             title: DotNetEmitter shall document an explicit interface implementation at a visibility tier exactly when the interface member it implements is visible at that tier, judging the interface member's own accessibility, the interface, each type the interface is nested in, and the interface's type arguments, and shall treat an interface or interface member that cannot be resolved as visible.
             justification: |

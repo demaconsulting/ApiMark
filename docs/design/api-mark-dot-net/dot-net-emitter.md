@@ -708,7 +708,8 @@ type reference to an XML documentation ID string suitable for member-key lookup 
 #### Inherited members, record constructors and inheritdoc placeholders
 
 `CollectInheritedMembers` walks a type's base chain (or base interfaces for an interface) with
-`TryResolve` and returns one group per declaring type. It skips constructors, operators, `Finalize`,
+`TryResolve` and returns one group per declaring type, each with the `Owner` that names that type (see
+Inherited Members below). It skips constructors, operators, `Finalize`,
 record-synthesized members, members invisible at the active tier, obsolete members when not requested, and
 members overridden or hidden by a more-derived type (matched by name and parameter types). Implicit roots
 (`Object`, `ValueType`, `Enum`, `MulticastDelegate`) are not listed. A base that cannot be resolved produces
@@ -817,7 +818,11 @@ top-level type the generator listed in `ByNamespace`, or a visible nested type o
 heading is a code span. Reading the generator's page list, rather than re-deriving a visibility rule, keeps out every
 top-level type without a page: compiler-generated (left out like a nested one), obsolete while obsolete APIs are not
 included, or excluded by a pattern. A base type of another assembly is left to `TypeLinkResolver`, which links it
-only into the mapped documentation of its assembly.
+only into the mapped documentation of its assembly. Each `InheritedMemberGroup` records its `Owner`, the type whose
+metadata names the base type (the class whose base class it is, updated at every step of the base-class walk, or the
+interface whose interface list holds it), and `CreateInheritedDeclaringTypeNullability` reads the type arguments'
+nullable flags from that owner with `CreateBaseTypeNullability` or `CreateInterfaceNullability`, so a heading shows
+`Base<string?>` as declared, also for a base of a base that only an intermediate class names.
 
 The `new` modifier is recovered from the compiler's hiding rule (CS0108) for fields, constants,
 properties, events, and methods: a method hides base methods with identical parameter types and any base

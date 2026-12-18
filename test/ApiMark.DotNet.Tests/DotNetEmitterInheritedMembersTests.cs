@@ -188,6 +188,29 @@ public partial class DotNetEmitterInheritedMembersTests
         { ApiVisibility.All, AllTierMembers },
     };
 
+    /// <summary>Gets the nullable base theory data: a derived type and its exact inherited-members lines.</summary>
+    /// <returns>The data rows.</returns>
+    public static TheoryData<string, string[]> NullableBaseData() => new()
+    {
+        {
+            "NullableInheritedMiddle",
+            [@"### Inherited from [NullableInheritedBase](NullableInheritedBase{1}.md)\<string?\>", "Reset | Method"]
+        },
+        {
+            "NullableInheritedLeaf",
+            [
+                "### Inherited from [NullableInheritedMiddle](NullableInheritedMiddle.md)",
+                "RunMiddle | Method",
+                @"### Inherited from [NullableInheritedBase](NullableInheritedBase{1}.md)\<string?\>",
+                "Reset | Method",
+            ]
+        },
+        {
+            "INullableNameSource",
+            [@"### Inherited from [INullableSource](INullableSource{1}.md)\<string?\>", "Read | Method"]
+        },
+    };
+
     /// <summary>Validates abstract members implemented lower in the chain are listed once, at the declaring type that still owns them.</summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_AbstractBase_ListsEachMemberOnceAndSkipsOverridden()
@@ -430,5 +453,46 @@ public partial class DotNetEmitterInheritedMembersTests
         Assert.Contains("ProtectedOp | Method", rows);
         Assert.Contains("ProtectedField | Field", rows);
         Assert.DoesNotContain("InternalOp | Method", rows);
+    }
+
+    /// <summary>
+    ///     Validates that "Inherited from" headings keep the nullable annotations of the base type's type
+    ///     arguments as declared: on a direct base class, on the base of a base (declared by the
+    ///     intermediate class), and on a base interface.
+    /// </summary>
+    /// <param name="typeName">The derived fixture type.</param>
+    /// <param name="expected">The exact expected inherited-members lines.</param>
+    [Theory]
+    [MemberData(nameof(NullableBaseData))]
+    public void DotNetEmitterGradualDisclosure_Emit_NullableBaseArguments_InheritedHeadingsShowAnnotations(string typeName, string[] expected)
+    {
+        // Arrange / Act
+        var factory = Emit(ApiVisibility.Public);
+
+        // Assert
+        Assert.Equal(expected, InheritedLines(factory, typeName));
+    }
+
+    /// <summary>
+    ///     Validates that the single-file "Inherited from" paragraph of a base of a base keeps the nullable
+    ///     annotation its intermediate class declares.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_NullableBaseArguments_InheritedHeadingShowsAnnotation()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        new DotNetGenerator(BuildOptions(ApiVisibility.Public, false, null)).Parse(new InMemoryContext())
+            .Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Act
+        var ops = factory.GetWriter(string.Empty, "api").Operations.ToList();
+        var heading = ops.FindIndex(o => o is HeadingOperation h && h.Text.StartsWith("NullableInheritedLeaf", StringComparison.Ordinal));
+        var level = ((HeadingOperation)ops[heading]).Level;
+        var paragraphs = ops.Skip(heading + 1).TakeWhile(o => !(o is HeadingOperation h && h.Level <= level)).OfType<ParagraphOperation>()
+            .Select(p => p.Text).Where(t => t.StartsWith("**Inherited from", StringComparison.Ordinal));
+
+        // Assert
+        Assert.Equal(["**Inherited from NullableInheritedMiddle**", @"**Inherited from NullableInheritedBase\<string?\>**"], paragraphs);
     }
 }

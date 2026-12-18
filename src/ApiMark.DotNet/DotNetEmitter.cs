@@ -626,12 +626,36 @@ internal sealed class DotNetEmitter : IApiEmitter
     internal sealed record InheritedMember(string Name, string Kind);
 
     /// <summary>The members one base type or base interface contributes to a derived type.</summary>
-    /// <param name="DeclaringType">The base type reference exactly as the derived type names it.</param>
+    /// <param name="DeclaringType">The base type reference exactly as <paramref name="Owner"/> names it.</param>
     /// <param name="Members">The inherited members, ordered by kind then name; empty when unresolved.</param>
     /// <param name="IsUnresolved">
     ///     <see langword="true"/> when the base type's assembly could not be resolved, so its members are unknown.
     /// </param>
-    internal sealed record InheritedMemberGroup(TypeReference DeclaringType, IReadOnlyList<InheritedMember> Members, bool IsUnresolved);
+    /// <param name="Owner">
+    ///     The type whose metadata names <paramref name="DeclaringType"/>: the class whose base class it is, or
+    ///     the interface whose interface list holds it. Its metadata carries the nullable annotations of the
+    ///     reference's type arguments (see <see cref="CreateInheritedDeclaringTypeNullability"/>).
+    /// </param>
+    internal sealed record InheritedMemberGroup(TypeReference DeclaringType, IReadOnlyList<InheritedMember> Members, bool IsUnresolved, TypeDefinition Owner);
+
+    /// <summary>
+    ///     Creates the nullable flag cursor for the base type that <paramref name="group"/> is inherited
+    ///     from, read from the metadata of the type that names it.
+    /// </summary>
+    /// <remarks>
+    ///     A base class reference carries no flags of its own: the compiler writes them on the class that
+    ///     names it (see <see cref="CreateBaseTypeNullability"/>), and those of a base interface on the
+    ///     naming interface's entry for it (see <see cref="CreateInterfaceNullability"/>). Using the owner
+    ///     recorded at each step of the walk, rather than the documented type, keeps the annotations right
+    ///     for a base of a base (<c>Base&lt;string?&gt;</c> named by an intermediate class). Reads only
+    ///     metadata; returns a new cursor on every call, since rendering consumes it.
+    /// </remarks>
+    /// <param name="group">The inherited-member group whose declaring type is rendered.</param>
+    /// <returns>A new cursor positioned at the declaring type, or <see langword="null"/> when no flags are known.</returns>
+    internal static NullabilityCursor? CreateInheritedDeclaringTypeNullability(InheritedMemberGroup group) =>
+        group.Owner.IsInterface
+            ? CreateInterfaceNullability(group.Owner, group.DeclaringType)
+            : CreateBaseTypeNullability(group.Owner);
 
     /// <summary>
     ///     Collects the members <paramref name="type"/> inherits from its base classes (or, for an
@@ -662,17 +686,20 @@ internal sealed class DotNetEmitter : IApiEmitter
             return groups;
         }
 
+        // Walk the base class chain; each base reference is named by the previous type (its owner)
+        var owner = type;
         var baseRef = type.BaseType;
         while (baseRef != null && !IsImplicitRootType(baseRef))
         {
             var baseDef = TryResolve(baseRef);
             if (baseDef == null)
             {
-                groups.Add(new InheritedMemberGroup(baseRef, Array.Empty<InheritedMember>(), IsUnresolved: true));
+                groups.Add(new InheritedMemberGroup(baseRef, Array.Empty<InheritedMember>(), IsUnresolved: true, owner));
                 break;
             }
 
-            AddInheritedGroup(baseRef, baseDef, seen, groups);
+            AddInheritedGroup(baseRef, baseDef, owner, seen, groups);
+            owner = baseDef;
             baseRef = baseDef.BaseType;
         }
 
@@ -680,7 +707,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>Recursively collects the members of every interface <paramref name="type"/> extends.</summary>
-    /// <param name="type">The interface (or derived interface) whose base interfaces to walk.</param>
+    /// <param name="type">The interface (or derived interface) whose base interfaces to walk; it names each of them.</param>
     /// <param name="seen">Signatures already declared by more-derived types.</param>
     /// <param name="visited">Full names of interfaces already processed.</param>
     /// <param name="groups">The accumulator receiving one group per base interface.</param>
@@ -696,21 +723,22 @@ internal sealed class DotNetEmitter : IApiEmitter
             var baseDef = TryResolve(implemented);
             if (baseDef == null)
             {
-                groups.Add(new InheritedMemberGroup(implemented, Array.Empty<InheritedMember>(), IsUnresolved: true));
+                groups.Add(new InheritedMemberGroup(implemented, Array.Empty<InheritedMember>(), IsUnresolved: true, type));
                 continue;
             }
 
-            AddInheritedGroup(implemented, baseDef, seen, groups);
+            AddInheritedGroup(implemented, baseDef, type, seen, groups);
             CollectInterfaceMembers(baseDef, seen, visited, groups);
         }
     }
 
     /// <summary>Adds the visible, not-hidden members of <paramref name="baseDef"/> as one group, then records all its signatures.</summary>
-    /// <param name="baseRef">The base type reference as named by the derived type.</param>
+    /// <param name="baseRef">The base type reference as named by <paramref name="owner"/>.</param>
     /// <param name="baseDef">The resolved base type definition.</param>
+    /// <param name="owner">The type that names <paramref name="baseRef"/> (see <see cref="InheritedMemberGroup.Owner"/>).</param>
     /// <param name="seen">Signatures already declared by more-derived types; updated in place.</param>
     /// <param name="groups">The accumulator receiving the group when it has members.</param>
-    private void AddInheritedGroup(TypeReference baseRef, TypeDefinition baseDef, HashSet<string> seen, List<InheritedMemberGroup> groups)
+    private void AddInheritedGroup(TypeReference baseRef, TypeDefinition baseDef, TypeDefinition owner, HashSet<string> seen, List<InheritedMemberGroup> groups)
     {
         var members = GetCandidateMembers(baseDef)
             .Where(m => !(m is MethodDefinition method && (method.IsConstructor || IsOperator(method) || method.Name == "Finalize")))
@@ -727,7 +755,7 @@ internal sealed class DotNetEmitter : IApiEmitter
         AddMemberSignatures(baseDef, seen);
         if (members.Count > 0)
         {
-            groups.Add(new InheritedMemberGroup(baseRef, members, IsUnresolved: false));
+            groups.Add(new InheritedMemberGroup(baseRef, members, IsUnresolved: false, owner));
         }
     }
 

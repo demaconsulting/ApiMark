@@ -373,7 +373,7 @@ internal sealed class DotNetEmitterSingleFile
         writer.WriteHeading(depth + 3, "Inherited Members");
         foreach (var group in groups)
         {
-            var baseName = resolver.Linkify(group.DeclaringType, namespaceFolderPath, namespaceName, sharedExternalTypes);
+            var baseName = resolver.Linkify(group.DeclaringType, namespaceFolderPath, namespaceName, sharedExternalTypes, CreateInheritedDeclaringTypeNullability(group));
             if (group.IsUnresolved)
             {
                 writer.WriteParagraph(

@@ -759,6 +759,16 @@ compiler's; and no `?` at all for `ObliviousEquatable`. Tested by
 `DotNetEmitterGradualDisclosure_Emit_ExplicitNullableInterfaceMembers_RowsAndHeadingsShowAnnotations`, and
 `XmlDocReader_GetSummary_ExplicitNullableInterfaceCref_ShowsAnnotation`.
 
+**Nullable annotations in "Inherited from" headings**: Arrange `NullableInheritedMiddle` (base
+`NullableInheritedBase<string?>`), `NullableInheritedLeaf` (derived from the middle class, so the annotated base is
+declared by the middle class, not by the leaf), and `INullableNameSource` (base interface `INullableSource<string?>`).
+Act by emitting gradual disclosure and the single file. Expected: the headings
+`Inherited from [NullableInheritedBase](NullableInheritedBase{1}.md)\<string?\>` for both classes and
+`Inherited from [INullableSource](INullableSource{1}.md)\<string?\>` for the interface, and the single-file
+paragraph `**Inherited from NullableInheritedBase\<string?\>**` for the leaf. Tested by
+`DotNetEmitterGradualDisclosure_Emit_NullableBaseArguments_InheritedHeadingsShowAnnotations` and
+`DotNetEmitterSingleFile_Emit_NullableBaseArguments_InheritedHeadingShowsAnnotation`.
+
 **Explicit implementations follow interface visibility**: Arrange `ExplicitVisibilityHost.Implementer` (explicit
 implementations of nested public, protected, protected internal, private protected, and private interfaces, and an
 explicit property), `DerivedImplementer.Worker` (a protected interface of a base class), `ContractImplementer` (an

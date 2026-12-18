@@ -890,7 +890,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         typeWriter.WriteHeading(2, "Inherited Members");
         foreach (var group in groups)
         {
-            var baseName = LinkifyInheritedDeclaringType(ctx, group.DeclaringType);
+            var baseName = LinkifyInheritedDeclaringType(ctx, group);
             if (group.IsUnresolved)
             {
                 typeWriter.WriteParagraph(
@@ -913,13 +913,18 @@ internal sealed class DotNetEmitterGradualDisclosure
     /// <remarks>
     ///     A base type without a page is written as a code span of its raw simplified name
     ///     (<c>`InternalBase&lt;int&gt;`</c>): a backslash is literal inside a code span, so the name is
-    ///     not Markdown-escaped there.
+    ///     not Markdown-escaped there. Either form keeps the nullable annotations of the type arguments
+    ///     as the naming type declares them (<c>Base&lt;string?&gt;</c>), read through
+    ///     <see cref="DotNetEmitter.CreateInheritedDeclaringTypeNullability"/>.
     /// </remarks>
     /// <param name="ctx">The type-page context.</param>
-    /// <param name="declaringType">The base type reference.</param>
+    /// <param name="group">The inherited-member group whose base type is named.</param>
     /// <returns>Markdown text naming the base type.</returns>
-    private string LinkifyInheritedDeclaringType(TypePageWriteContext ctx, TypeReference declaringType)
+    private string LinkifyInheritedDeclaringType(TypePageWriteContext ctx, InheritedMemberGroup group)
     {
+        var declaringType = group.DeclaringType;
+        var nullability = CreateInheritedDeclaringTypeNullability(group);
+
         // A base class of the documented assembly without a page (internal, generated, obsolete, or
         // excluded) must not produce a dead link; a base class of another assembly is left to the
         // resolver, which links it only into the mapped documentation of its assembly
@@ -927,11 +932,11 @@ internal sealed class DotNetEmitterGradualDisclosure
             local.Module == _model.Assembly.MainModule &&
             !_emitter.IsTypeDocumented(local))
         {
-            return $"`{TypeNameSimplifier.Simplify(declaringType, ctx.NamespaceName)}`";
+            return $"`{TypeNameSimplifier.Simplify(declaringType, ctx.NamespaceName, nullability)}`";
         }
 
         // Throw-away accumulator: base types must not appear in the page's External Types table
-        return ctx.Resolver.Linkify(declaringType, ctx.NamespaceFolderPath, ctx.NamespaceName, new SortedSet<ExternalTypeInfo>());
+        return ctx.Resolver.Linkify(declaringType, ctx.NamespaceFolderPath, ctx.NamespaceName, new SortedSet<ExternalTypeInfo>(), nullability);
     }
 
     /// <summary>

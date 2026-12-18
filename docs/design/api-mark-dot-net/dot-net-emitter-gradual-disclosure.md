@@ -524,7 +524,8 @@ N/A — this is an internal class with no external interfaces exposed beyond its
   escaped and is never escaped again. Escaping adds only backslashes, so every computed anchor is unchanged.
 - The "Inherited from" heading of a base type without a page (`LinkifyInheritedDeclaringType`) writes the raw
   simplified name in a code span (`` `InternalBase<int>` ``), not escaped text, because a backslash is literal
-  inside a code span.
+  inside a code span. Both the code span and the link keep the nullable annotations of the type arguments as their
+  owner declares them (`DotNetEmitter.CreateInheritedDeclaringTypeNullability`), as does the single-file paragraph.
 - Overload group rows list the distinct linkified return types in overload order (`void` included).
 - A Type or Returns cell of a member that returns by reference, or of a `ref` field, starts with
   `DotNetEmitter.GetMemberTypeRefKeyword` (`ref int`, `ref readonly int`, and `ref int, ref readonly int` for an

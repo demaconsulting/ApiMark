@@ -189,7 +189,8 @@ setter, a called method or a lambda, do not count).
 
 Signatures follow C# source syntax: parameter default values (`int count = 5`), per-type
 nullability (`Func<Wire, WireStyle?>?`, `Point?`, and the type arguments of base classes and interfaces, as in
-`class Foo : Base<string?>, IEquatable<Foo?>` and the explicit implementation `IEquatable<Foo?>.Equals(Foo?)`),
+`class Foo : Base<string?>, IEquatable<Foo?>`, the explicit implementation `IEquatable<Foo?>.Equals(Foo?)`, and the
+inherited-members heading `Inherited from Base<string?>`),
 `record`, `record struct`, `readonly struct`,
 `ref struct` and `readonly ref struct` type kinds, `init` accessors, and generic method type
 parameters with `where` constraints (`Map<T>(...) where T : class, new()`). Display names used for
