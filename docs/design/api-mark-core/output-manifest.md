@@ -107,16 +107,16 @@ MSBuild package uses the same grammar.
 peerDirectories)**: returns the first peer folder, as given, that is the same folder as `outputDirectory`, or `null`.
 Two outputs that use the same page list in one physical folder would each delete the other's pages, and the MSBuild task
 cannot see through links on every host, so it passes each run the folders of the other outputs with the same list
-(`--page-list-peer`) and `Context.Create` calls this method before it opens the log or anything is written. Each path (trimmed; a blank one never
-matches) is resolved with FileScope's `Scope.TryGetRealPath` through `workingDirectory`, the run's trusted scope
-(`Context.Scope`), so a relative path is resolved against the working directory captured when the run started, as the
-output folder is: links and junctions are followed, 8.3 short names expanded, existing names given in their on-disk
-case, and missing names kept as written below the nearest existing folder, so a folder about to be created is compared
-where it will be; a trailing separator is removed. The real paths are compared with `PathIdentity.Comparer` (ignoring
-case on Windows and macOS). A path whose real path cannot be determined (a refusal, an `IOException`,
-`UnauthorizedAccessException`, or `ArgumentException`) never matches, so a failure never reports a conflict that would
-hide the tool's own error for that path. Reads the file system, writes nothing; stateless and thread-safe. Throws
-`ArgumentNullException` for a null argument; the scope is not disposed here.
+(`--page-list-peer`) and `Context.Create` calls this method before it opens the log or anything is written. Each path
+(trimmed; a blank one never matches) is resolved with FileScope's `Scope.TryGetRealPath` through `workingDirectory`, the
+run's trusted scope (`Context.Scope`), so a relative path is resolved against the working directory captured when the
+run started, as the output folder is: links and junctions are followed, 8.3 short names expanded, existing names given
+in their on-disk case, and missing names kept as written below the nearest existing folder, so a folder about to be
+created is compared where it will be; a trailing separator is removed. The real paths are compared with
+`PathIdentity.Comparer` (ignoring case on Windows and macOS). A path whose real path cannot be determined (a refusal, an
+`IOException`, `UnauthorizedAccessException`, or `ArgumentException`) never matches, so a failure never reports a
+conflict that would hide the tool's own error for that path. Reads the file system, writes nothing; stateless and
+thread-safe. Throws `ArgumentNullException` for a null argument; the scope is not disposed here.
 
 **OutputManifest.Update(string outputDirectory, IReadOnlyCollection<string> writtenFiles, bool
 removeStale, IContext context)**: the same as the overload below with no key (the plain list). It is kept
