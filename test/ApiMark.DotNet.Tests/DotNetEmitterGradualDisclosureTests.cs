@@ -1338,6 +1338,34 @@ public class DotNetEmitterGradualDisclosureTests
     }
 
     /// <summary>
+    ///     Validates that an operator's explicit anchor whose base id equals the heading id of another
+    ///     operator on the page is numbered past that heading, because a renderer gives the heading its
+    ///     id regardless of explicit anchors: the anchor of <c>operator -(S)</c>, base
+    ///     <c>operator-negate-s</c>, would otherwise repeat the id of the heading
+    ///     <c>operator +(Negate, S)</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_BuildOperatorAnchors_AnchorEqualsAnotherHeadingSlug_NumberedPastHeading()
+    {
+        // Arrange: operator +(Negate, S) and operator -(S), in page order, on a synthetic type
+        using var module = ModuleDefinition.CreateModule("AnchorProbe", ModuleKind.Dll);
+        var type = new TypeDefinition("Ns", "S", TypeAttributes.Public | TypeAttributes.Class, module.TypeSystem.Object);
+        var negate = new TypeDefinition("Ns", "Negate", TypeAttributes.Public | TypeAttributes.Class, module.TypeSystem.Object);
+        module.Types.Add(type);
+        module.Types.Add(negate);
+        var plus = AddOperator(type, "op_Addition", isStatic: true, negate, type);
+        var minus = AddOperator(type, "op_UnaryNegation", isStatic: true, type);
+
+        // Act
+        var anchors = DotNetEmitterGradualDisclosure.BuildOperatorAnchors([plus, minus]);
+
+        // Assert: the heading "operator +(Negate, S)" keeps operator-negate-s, so the anchor of - is numbered
+        Assert.Equal("operator-negate-s", MarkdownText.BuildHeadingAnchor(DotNetEmitter.EscapeMarkdownHeading(DotNetEmitter.BuildMethodDisplayName(plus))));
+        Assert.Equal("operator-plus-negate-s", anchors[plus]);
+        Assert.Equal("operator-negate-s-1", anchors[minus]);
+    }
+
+    /// <summary>
     ///     Validates that overload sections whose headings share a slug are numbered as GitHub numbers
     ///     repeated heading ids, counting the page's H1 first: a parameterless overload, whose heading
     ///     slug equals the H1's, gets <c>-1</c>, and overloads whose parameter types differ only in

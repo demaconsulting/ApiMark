@@ -2886,8 +2886,8 @@ public class DotNetEmitterTests
         // Assert: the text changed, but its anchor did not
         Assert.NotEqual(raw, escaped);
         Assert.Equal(
-            DotNetEmitterGradualDisclosure.BuildHeadingAnchor(raw),
-            DotNetEmitterGradualDisclosure.BuildHeadingAnchor(escaped));
+            MarkdownText.BuildHeadingAnchor(raw),
+            MarkdownText.BuildHeadingAnchor(escaped));
     }
 
     /// <summary>Finds the member of a fixture type whose metadata name ends with <paramref name="nameSuffix"/>.</summary>

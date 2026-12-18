@@ -1,11 +1,13 @@
 ## MarkdownText
 
+<!-- cspell:ignore gett foobarint listint -->
+
 ### Verification Approach
 
-MarkdownText is verified by unit tests in `MarkdownTextTests`. The unit is a pure function of its
-input, so each test passes raw text and asserts the exact escaped result; nothing is mocked and
-no file system is used. Its use by the .NET emitters is verified by the emitter tests named in
-the ApiMarkDotNet verification documents.
+MarkdownText is verified by unit tests in `MarkdownTextTests` and `HeadingAnchorTableTests`. `MarkdownText` is a pure
+function of its input, so each test passes raw text and asserts the exact escaped result or id; a `HeadingAnchorTable`
+test registers ids on a new table and asserts the ids returned in order. Nothing is mocked and no file system is used.
+Its use by the .NET emitters is verified by the emitter tests named in the ApiMarkDotNet verification documents.
 
 ### Test Environment
 
@@ -13,7 +15,7 @@ N/A - the standard .NET test runner is sufficient; the tests use only strings.
 
 ### Acceptance Criteria
 
-- All `MarkdownTextTests` pass with zero failures.
+- All `MarkdownTextTests` and `HeadingAnchorTableTests` pass with zero failures.
 - `\`, `` ` ``, `*`, `<`, `>`, and `~` are always escaped.
 - A run of `_` with a letter or digit on both sides is unchanged; every other run is escaped in
   full, including a run at either end of the text.
@@ -21,7 +23,12 @@ N/A - the standard .NET test runner is sufficient; the tests use only strings.
   bracket without a partner is escaped, and both brackets of a pair whose `]` is followed by `(`;
   balanced brackets not followed by `(`, `|`, and `&` in any other position are unchanged, and
   empty text stays empty.
-- Null text throws `ArgumentNullException`.
+- A heading id strips surrounding spaces and tabs, is lower-case, keeps letters, digits, hyphens,
+  and underscores, turns spaces into hyphens, and drops every other character, including escape
+  backslashes.
+- Repeated ids on a page are numbered `-1`, `-2`, skipping every id already taken; an empty id is
+  never numbered.
+- Null arguments throw `ArgumentNullException`.
 
 ### Test Scenarios
 
@@ -54,3 +61,26 @@ are escaped, so the text cannot end or split a link label. Tested by
 
 **Null text is rejected**: Verifies that `EscapeInline(null)` throws `ArgumentNullException`.
 Tested by `MarkdownText_EscapeInline_Null_ThrowsArgumentNullException`.
+
+**Heading ids are GitHub's**: Verifies the ids of `Get\<T\>()` (`gett`), a heading with surrounding
+spaces and tabs (`spaced-heading`), `Foo.Bar(int, string)` (`foobarint-string`), an escaped
+`__init__ - x` (`__init__---x`), non-ASCII letters, a heading of only punctuation (empty), and empty
+text, and that null is rejected. Tested by `MarkdownText_BuildHeadingAnchor_PaddedOrPunctuatedHeading_MatchesGitHubId`
+and `MarkdownText_BuildHeadingAnchor_Null_ThrowsArgumentNullException`.
+
+**Repeated ids are numbered**: Verifies that `get` registered three times gives `get`, `get-1`, and
+`get-2`. Tested by `HeadingAnchorTable_Register_RepeatedBase_AppendsCounter`.
+
+**Taken ids are skipped**: Verifies that `a`, `a-1`, `a` gives `a`, `a-1`, `a-2`, and that `b`, `b`,
+`b-1` gives `b`, `b-1`, `b-1-1`, because `b-1` was already generated. Tested by
+`HeadingAnchorTable_Register_GeneratedIdTakenLater_SkipsIt`.
+
+**Empty ids are not recorded**: Verifies that an empty base id is returned empty twice, never `-1`.
+Tested by `HeadingAnchorTable_Register_EmptyBase_NotRecorded`.
+
+**Escaped headings take the id of their raw text**: Verifies that the escaped heading
+`\_\_Reset\_\_(List\<int\>)` takes `__reset__listint` and the raw text registered after it takes
+`__reset__listint-1`. Tested by `HeadingAnchorTable_RegisterHeading_EscapedText_DropsBackslashesKeepsUnderscores`.
+
+**Null arguments are rejected**: Verifies that `Register(null)` and `RegisterHeading(null)` throw
+`ArgumentNullException`. Tested by `HeadingAnchorTable_Register_Null_ThrowsArgumentNullException`.

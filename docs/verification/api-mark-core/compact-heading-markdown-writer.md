@@ -5,7 +5,9 @@
 CompactHeadingMarkdownWriter is verified by unit tests in `CompactHeadingMarkdownWriterTests`.
 The wrapped writer is the real `InMemoryMarkdownWriter` test double from
 `ApiMark.Core.TestHelpers`, which records every call, so the tests assert exactly what the
-decorator forwards and how deep headings are rewritten. No file system is used.
+decorator forwards and how deep headings are rewritten. No file system is used. The ids come from the
+shared `HeadingAnchorTable` (see *MarkdownText*), which is not mocked, so the numbering scenarios below also show
+that the decorator's ids did not change when it moved to the shared table.
 
 ### Test Environment
 

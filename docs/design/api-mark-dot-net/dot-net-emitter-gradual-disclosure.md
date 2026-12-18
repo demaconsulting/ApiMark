@@ -1,6 +1,6 @@
 ## DotNetEmitterGradualDisclosure
 
-<!-- cspell:ignore processint -->
+<!-- cspell:ignore processint anchorclash -->
 
 ![DotNetEmitterGradualDisclosure Structure](ApiMarkDotNetView.svg)
 
@@ -177,20 +177,34 @@ a type that defines operator overloads.
 parameter count, then parameter types, then return type. Shared by `CollectTypePageMembers` and
 `BuildMemberPageIndex`, so both number repeated operator anchors the same way.
 
-**BuildOperatorAnchors** (internal static): Maps each operator, in page order, to its anchor:
-`BuildHeadingAnchor` of the escaped `DotNetEmitter.BuildOperatorAnchorText`, which names the
-operator with its token (`operator-plus-vector-vector`, `operator-multiply-vector-vector`,
-`operator-checked-plus-s-s`, `operator-plus-assign-acc`, `operator-increment-assign`,
-`implicit-operator-double-money`; an explicit implementation's anchor starts with its interface
-name and arguments in lower case). An anchor already used on the page is numbered `-1`, `-2`, and
-so on in page order by `RegisterHeadingAnchor`, as GitHub numbers repeated heading ids (operators whose
-parameter types differ only in punctuation, such as `int` and `int[]`), so every anchor of a page is
-unique. The anchor is written before the heading, not derived from it, because a heading's own slug
-drops the operator symbol; the heading text itself is unchanged.
+**BuildOperatorAnchors** (internal static): Maps each operator, in page order, to its anchor: the
+slug of the escaped `DotNetEmitter.BuildOperatorAnchorText`, which names the operator with its token
+(`operator-plus-vector-vector`, `operator-multiply-vector-vector`, `operator-checked-plus-s-s`,
+`operator-plus-assign-acc`, `operator-increment-assign`, `implicit-operator-double-money`; an explicit
+implementation's anchor starts with its interface name and arguments in lower case). The anchor is
+written before the heading, not derived from it, because a heading's own slug drops the operator
+symbol; the heading text itself is unchanged. All ids of the page come from one `HeadingAnchorTable`
+(see *MarkdownText*), filled in two passes, because a renderer numbers only headings, never an explicit
+`<a id>`:
+
+1. Every heading of the page, in page order: the H1 (`OperatorsPageHeading`), each operator's H2
+   (`BuildMethodDisplayName`, escaped), and the External Types heading (`ExternalTypesHeading`), whose
+   id is reserved whether or not the section is written. Each heading gets exactly the id the renderer
+   gives it.
+2. Every explicit anchor, in page order. An anchor keeps its base id when it is free; otherwise it is
+   numbered `-1`, `-2`, … past every heading id and every earlier anchor.
+
+So an explicit anchor can never repeat a heading id: the anchor of `operator -(AnchorClash)` (base
+`operator-negate-anchorclash`) is `operator-negate-anchorclash-1`, because the heading
+`operator +(Negate, AnchorClash)` has the id `operator-negate-anchorclash`; and two operators whose
+anchor text coincides (parameter types that differ only in punctuation, such as `int` and `int[]`) get
+`-1`, `-2`. An anchor never equals its own heading's slug, because the operator token and, for a
+conversion, the space before the type always differ. Only anchors that collided change; every other
+anchor is unchanged.
 
 **BuildOverloadAnchors** (internal static): Maps each overload of a shared overload page, in page
 order (`GetOrderedOverloads`), to the id GitHub gives its H2 heading: `BuildHeadingAnchor` of the
-escaped `BuildMethodDisplayName`, registered with `RegisterHeadingAnchor` after the page's H1
+escaped `BuildMethodDisplayName`, registered in the page's `HeadingAnchorTable` after the page's H1
 (`GetMethodGroupName`). A heading slug drops all punctuation, so `Process(int)`, `Process(int[])`, and
 `Process(int?)` share `processint`, and `Process()` shares the H1's `process`; the renderer keeps the
 first and numbers each repeat (`processint-1`, `processint-2`, `process-1`). An overload whose slug
@@ -198,10 +212,9 @@ repeats no earlier heading keeps the plain slug, so its anchor is unchanged. Sin
 the same way: `CompactHeadingMarkdownWriter` applies the GitHub rule document-wide, and single-file
 output writes no links to its own headings.
 
-**RegisterHeadingAnchor** (private static): Returns the unique id for a base slug on one page and records
-it in the page's occurrence table: the base slug the first time, then `{base}-1`, `{base}-2`, and so on,
-skipping ids already taken. It is the rule `CompactHeadingMarkdownWriter` uses, so anchors are numbered
-alike everywhere.
+Both allocators use the shared `MarkdownText.BuildHeadingAnchor` slug and `HeadingAnchorTable`
+numbering, the rule `CompactHeadingMarkdownWriter` also uses, so anchors are numbered alike in every
+output format; the emitter has no slug or numbering function of its own.
 
 **WriteParameterTable** (private static): Writes the Parameters table (Parameter, Type, Description) of a
 method or an indexer from `DotNetEmitter.GetDocumentedParameters`: each parameter's declaration with any
@@ -485,6 +498,8 @@ this class.
   `CrefLinkContext`) — used to decide whether a cref targets a symbol
   declared in the documented assembly.
 - **XmlDocReader** — used to retrieve documentation text for each member.
+- **MarkdownText** and **HeadingAnchorTable** (ApiMarkCore) — the shared heading slug and the
+  per-page id numbering used by `BuildOverloadAnchors` and `BuildOperatorAnchors`.
 - **IMarkdownWriterFactory** — received from `DotNetEmitter.Emit`.
 
 ### Callers
@@ -512,17 +527,16 @@ N/A — this is an internal class with no external interfaces exposed beyond its
 - Overload group rows use the shared summary only when every overload has the same non-empty summary;
   otherwise (including when any overload has no summary) the
   neutral text `Overloaded; see the member page.` replaces the first overload's summary.
-- `BuildMemberPageIndex` appends `#anchor` to the page key of every member on a shared overload page;
-  the anchor is the id `BuildOverloadAnchors` computes for the overload's heading: `BuildHeadingAnchor` of the
-  escaped overload heading (GitHub slug: lowercase, keep letters, digits, `-` and `_`, spaces become `-`, drop
-  the rest), numbered `-1`, `-2` in page order when it repeats the slug of the page heading or of an earlier
-  overload heading (`Process(int)` and `Process(int[])`). An operator gets the explicit anchor
-  `BuildOperatorAnchors` assigns it on the operators page (`operators#operator-plus-vector-vector`),
-  because a heading slug would drop the operator symbol and make `operator +(V, V)` and
-  `operator *(V, V)` share `operator-v-v`. `TypeLinkResolver.LinkifyResolvedMember` splits the
-  fragment off, relativizes the page part, and re-appends it. Overload and operator crefs therefore
-  link to the exact section, and a checked operator or checked conversion never shares an anchor with
-  its unchecked counterpart.
+- `BuildMemberPageIndex` appends `#anchor` to the page key of every member on a shared overload page; the anchor is the
+  id `BuildOverloadAnchors` computes for the overload's heading: `MarkdownText.BuildHeadingAnchor` of the escaped
+  overload heading (GitHub slug: lowercase, keep letters, digits, `-` and `_`, spaces become `-`, drop the rest),
+  numbered `-1`, `-2` in page order when it repeats the slug of the page heading or of an earlier overload heading
+  (`Process(int)` and `Process(int[])`). An operator gets the explicit anchor `BuildOperatorAnchors` assigns it on the
+  operators page (`operators#operator-plus-vector-vector`), unique among every heading id and explicit anchor of the
+  page, because a heading slug would drop the operator symbol and make `operator +(V, V)` and `operator *(V, V)` share
+  `operator-v-v`. `TypeLinkResolver.LinkifyResolvedMember` splits the fragment off, relativizes the page part, and
+  re-appends it. Overload and operator crefs therefore link to the exact section, and a checked operator or checked
+  conversion never shares an anchor with its unchecked counterpart.
 - Example blocks and the Type Parameters table belong to the overload that documents them, so they
   appear only under that overload's heading.
 - Generic type pages carry a `## Type Parameters` table (from `<typeparam>`, placeholder when

@@ -1,6 +1,6 @@
 ## DotNetEmitterGradualDisclosure
 
-<!-- cspell:ignore processint resetint resetstring -->
+<!-- cspell:ignore processint resetint resetstring anchorclash -->
 
 ### Verification Approach
 
@@ -473,3 +473,15 @@ gradual disclosure. Expected: each Member cell is one link whose label, read wit
 rule, is the whole escaped display name (`Describe(string template = "\[a\](b) \&amp; \*c\*")`,
 `Open(string bracket = "\[")`, `Close(string bracket = "\]")`), followed by the member page destination. Tested by
 `DotNetEmitterGradualDisclosure_Emit_BracketDefaults_MemberRowLinkLabelIntact`.
+
+**Operator anchor that equals another heading's id**: Arrange the `AnchorClash` fixture, whose operators page holds
+the heading `operator +(Negate, AnchorClash)` (id `operator-negate-anchorclash`) and the operator
+`operator -(AnchorClash)`, whose anchor text `operator negate AnchorClash` has the same base id. Act by emitting
+gradual disclosure. Expected: the page's heading ids are `operators`, `operator-negate-anchorclash`, and
+`operator--anchorclash`; the explicit anchor before `operator -(AnchorClash)` is `operator-negate-anchorclash-1`;
+the type's remark crefs link to `operators.md#operator-negate-anchorclash-1` and
+`operators.md#operator-plus-negate-anchorclash`; and no page repeats an id. Arrange the same shapes on a
+synthetic type for the allocator alone. Expected: `operator-plus-negate-s` and `operator-negate-s-1`. Tested by
+`DotNetEmitterGradualDisclosure_Emit_OperatorCrefToClashingAnchor_LandsOnOwnSection`,
+`DotNetEmitterGradualDisclosure_BuildOperatorAnchors_AnchorEqualsAnotherHeadingSlug_NumberedPastHeading`, and
+`DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings`.

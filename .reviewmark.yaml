@@ -142,7 +142,9 @@ reviews:
       - docs/design/api-mark-core/markdown-text.md
       - docs/verification/api-mark-core/markdown-text.md
       - src/ApiMark.Core/MarkdownText.cs
+      - src/ApiMark.Core/HeadingAnchorTable.cs
       - test/ApiMark.Core.Tests/MarkdownTextTests.cs
+      - test/ApiMark.Core.Tests/HeadingAnchorTableTests.cs
   - id: ApiMark-Core-IContext
     title: Review that ApiMark Core IContext Implementation is Correct
     context:

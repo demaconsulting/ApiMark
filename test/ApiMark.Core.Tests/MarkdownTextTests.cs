@@ -1,9 +1,13 @@
+// cspell:ignore gett foobarint ünïcode
 using ApiMark.Core;
 using Xunit;
 
 namespace ApiMark.Core.Tests;
 
-/// <summary>Verifies <see cref="MarkdownText"/> escapes raw API text so it renders literally in Markdown.</summary>
+/// <summary>
+///     Verifies <see cref="MarkdownText"/> escapes raw API text so it renders literally in Markdown,
+///     and builds the heading ids GitHub gives headings.
+/// </summary>
 public class MarkdownTextTests
 {
     /// <summary>Validates that the characters that always form inline syntax are backslash-escaped.</summary>
@@ -121,5 +125,34 @@ public class MarkdownTextTests
     {
         // Arrange / Act / Assert
         Assert.Throws<ArgumentNullException>(() => MarkdownText.EscapeInline(null!));
+    }
+
+    /// <summary>
+    ///     Validates the GitHub heading id: surrounding spaces and tabs stripped, lower-cased, letters,
+    ///     digits, hyphens, and underscores kept, spaces turned into hyphens, and everything else,
+    ///     including Markdown escape backslashes, removed.
+    /// </summary>
+    /// <param name="heading">The heading text as written.</param>
+    /// <param name="expected">The expected base id.</param>
+    [Theory]
+    [InlineData(@"Get\<T\>()", "gett")]
+    [InlineData(" \tSpaced Heading\t ", "spaced-heading")]
+    [InlineData("Foo.Bar(int, string)", "foobarint-string")]
+    [InlineData(@"\_\_init\_\_ - x", "__init__---x")]
+    [InlineData("Ünïcode É1", "ünïcode-é1")]
+    [InlineData("***", "")]
+    [InlineData("", "")]
+    public void MarkdownText_BuildHeadingAnchor_PaddedOrPunctuatedHeading_MatchesGitHubId(string heading, string expected)
+    {
+        // Arrange / Act / Assert
+        Assert.Equal(expected, MarkdownText.BuildHeadingAnchor(heading));
+    }
+
+    /// <summary>Validates that a null heading is rejected.</summary>
+    [Fact]
+    public void MarkdownText_BuildHeadingAnchor_Null_ThrowsArgumentNullException()
+    {
+        // Arrange / Act / Assert
+        Assert.Throws<ArgumentNullException>(() => MarkdownText.BuildHeadingAnchor(null!));
     }
 }

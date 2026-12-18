@@ -4,7 +4,7 @@ namespace ApiMark.Core;
 
 /// <summary>
 ///     Turns raw API text (type, member, parameter, and namespace names, rendered default values)
-///     into inline Markdown that renders exactly as written.
+///     into inline Markdown that renders exactly as written, and builds the id GitHub gives a heading.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -15,7 +15,9 @@ namespace ApiMark.Core;
 ///         into emphasis, HTML tags, or strikethrough, so the reader sees a different name than the
 ///         API declares and the heading id no longer matches the anchor the emitter computed.
 ///         <see cref="EscapeInline"/> is the one place that decides which characters need a
-///         backslash, so every emitter escapes names the same way.
+///         backslash, so every emitter escapes names the same way, and
+///         <see cref="BuildHeadingAnchor"/> is the one place that computes a heading's id (numbered
+///         per page by <see cref="HeadingAnchorTable"/>).
 ///     </para>
 ///     <para>
 ///         The class is stateless; every member is pure and thread-safe.
@@ -262,4 +264,66 @@ public static class MarkdownText
 
         return i > bodyStart && i < text.Length && text[i] == ';';
     }
+
+    /// <summary>
+    ///     Builds the GitHub-style base id of a heading: the leading and trailing spaces and tabs a
+    ///     renderer strips from heading content removed, then lower-case, every character other than
+    ///     letters, digits, spaces, hyphens, and underscores removed (including the backslashes of
+    ///     Markdown escapes such as <c>\&lt;</c>), and spaces replaced by hyphens.
+    /// </summary>
+    /// <param name="heading">The heading text as written to the page (Markdown). Must not be null.</param>
+    /// <returns>
+    ///     The base id without the leading <c>#</c> and without any repeat number; empty when no
+    ///     character is kept. Number repeats with <see cref="HeadingAnchorTable"/>.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="heading"/> is null.</exception>
+    /// <remarks>
+    ///     <para>
+    ///         Every emitter that links to its own headings, or writes an anchor carrying a heading's
+    ///         id, needs the id GitHub will give that heading; one shared function keeps all of them in
+    ///         agreement. Pandoc produces the same ids with its <c>gfm_auto_identifiers</c> extension.
+    ///     </para>
+    ///     <para>
+    ///         The strip comes first because GitHub and pandoc build the id from the parsed heading
+    ///         content, which never starts or ends with a space; replacing those spaces would add a
+    ///         leading or trailing hyphen the rendered id does not have. Because every escape that
+    ///         <see cref="EscapeInline"/> adds is a backslash, which is removed here, the id of an
+    ///         escaped heading equals the id of its raw text. The id is computed from the Markdown
+    ///         text, not from the rendered text, so a heading that contains a link or inline markup
+    ///         other than backslash escapes is outside its contract. Pure and thread-safe.
+    ///     </para>
+    /// </remarks>
+    public static string BuildHeadingAnchor(string heading)
+    {
+        ArgumentNullException.ThrowIfNull(heading);
+
+        var content = TrimHeadingContent(heading);
+        var builder = new StringBuilder(content.Length);
+        foreach (var c in content.ToLowerInvariant())
+        {
+            if (c == ' ')
+            {
+                builder.Append('-');
+            }
+            else if (char.IsLetterOrDigit(c) || c is '-' or '_')
+            {
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Removes the leading and trailing spaces and tabs that a CommonMark renderer strips from
+    ///     the content of an ATX heading.
+    /// </summary>
+    /// <param name="heading">The heading text as written. Must not be null.</param>
+    /// <returns>The heading content as the renderer parses it; empty when the text is only spaces and tabs.</returns>
+    /// <remarks>
+    ///     Only spaces and tabs are removed, as CommonMark specifies; any other whitespace character
+    ///     is kept as content. Shared with <see cref="CompactHeadingMarkdownWriter"/>, which writes the
+    ///     stripped content as its entry text. Pure and thread-safe.
+    /// </remarks>
+    internal static string TrimHeadingContent(string heading) => heading.Trim(' ', '\t');
 }

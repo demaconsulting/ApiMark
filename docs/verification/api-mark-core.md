@@ -100,8 +100,10 @@ GitHub-numbered ids of the headings they replace. This scenario is tested by
 
 **API text renders literally**: Verifies that the Markdown text helper escapes the characters of raw API
 text that would form emphasis, code spans, HTML tags, or strikethrough, and escapes an underscore run only at a
-word edge. This scenario is tested by `MarkdownText_EscapeInline_EmphasisAndCodeDelimiters_AreEscaped` and
-`MarkdownText_EscapeInline_BoundaryUnderscoreRuns_AreEscaped`.
+word edge, and that repeated heading ids of a page are numbered as GitHub numbers them. This scenario is tested by
+`MarkdownText_EscapeInline_EmphasisAndCodeDelimiters_AreEscaped`,
+`MarkdownText_EscapeInline_BoundaryUnderscoreRuns_AreEscaped`, and
+`HeadingAnchorTable_Register_RepeatedBase_AppendsCounter`.
 
 **Documentation-coverage capability contract is satisfied**: Verifies that a
 language-generator implementation compiles against the

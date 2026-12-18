@@ -30,11 +30,12 @@ created when the option is off.
   completed and disposed with the decorator.
 - `_maxHeadingLevel`: `int` (0–`MaxHeadingLevelLimit`) — the deepest level still written as a
   heading. 0 compacts every heading.
-- `_occurrences`: `Dictionary<string, int>` (ordinal) — the document-wide id table. Each base
-  id maps to the number of repeats seen so far; every generated id (such as `get-1`) is also
-  registered so that a later heading whose own id equals it is numbered past it. Invariant:
-  no two ids returned for headings are equal, so no two anchors the decorator writes share an
-  id. This does not make the ids of the rendered document unique (see Error Handling).
+- `_anchors`: `HeadingAnchorTable` — the document-wide id table (see *MarkdownText*), shared with
+  the gradual-disclosure emitters' per-page anchor allocation. Every heading is registered in
+  writing order, so each generated id (such as `get-1`) is taken and a later heading whose own id
+  equals it is numbered past it. Invariant: no two ids returned for headings are equal, so no two
+  anchors the decorator writes share an id. This does not make the ids of the rendered document
+  unique (see Error Handling).
 - `_disposed`: `bool` — set by a successful `Complete` or the first `Dispose`.
 
 ### Key Methods
@@ -59,11 +60,12 @@ thread-safe.
 - *Algorithm*:
   1. Validate the arguments as every `IMarkdownWriter` does, because compacted levels never
      reach the inner writer.
-  2. Build the base id with `BuildHeadingAnchor` from the unescaped text and register it with
-     `RegisterAnchor`. Every heading is registered, passed through or not, in writing order,
-     which is the order a renderer numbers the headings of the default output.
+  2. Register the text with `_anchors.RegisterHeading`, which builds the base id with the shared
+     `MarkdownText.BuildHeadingAnchor` and numbers repeats. Every heading is registered, passed
+     through or not, in writing order, which is the order a renderer numbers the headings of the
+     default output.
   3. When `level <= _maxHeadingLevel`, forward to `_inner.WriteHeading(level, text)`.
-  4. Otherwise strip the leading and trailing spaces and tabs with `TrimHeadingContent`, as a
+  4. Otherwise strip the leading and trailing spaces and tabs with `MarkdownText.TrimHeadingContent`, as a
      renderer strips them from heading content and because `**` next to a space does not open
      or close bold text; write nothing when no text remains, because `****` alone would be a
      thematic break. Escape the stripped text with `EscapeEmphasisDelimiters` and write
@@ -74,18 +76,10 @@ thread-safe.
   reaches the entry, and the entry text renders literally: `set(const char *)` is written as
   `**set(const char \*)**`, not as broken emphasis.
 
-**BuildHeadingAnchor(heading)** (internal static): the GitHub base id — leading and trailing
-spaces and tabs stripped first (GitHub and pandoc build the id from the parsed heading content,
-which has none, so replacing them would add a leading or trailing hyphen); then lower-case;
-letters, digits, hyphens, and underscores kept; spaces turned into hyphens; every other
-character, including the backslash of Markdown escapes such as `\<`, removed. Pandoc produces
-the same ids with its `gfm_auto_identifiers` extension. Apart from the strip, which changes
-nothing for emitter headings because they never start or end with a space, the algorithm
-matches the copy in `DotNetEmitterGradualDisclosure.BuildHeadingAnchor`; the gradual emitter
-keeps its own copy so that this change does not touch it.
-
-**TrimHeadingContent(heading)** (private static): removes the leading and trailing spaces and
-tabs, the only characters CommonMark strips from ATX heading content.
+The GitHub base id and the strip of leading and trailing spaces and tabs are the shared
+`MarkdownText.BuildHeadingAnchor` and `MarkdownText.TrimHeadingContent`, and the repeat numbering
+is `HeadingAnchorTable.Register` (see *MarkdownText*), so this writer computes ids exactly as the
+gradual-disclosure emitters do.
 
 **EscapeEmphasisDelimiters(text)** (internal static): backslash-escapes every `*` and `_`
 that is not already escaped, because inside `**` delimiters they would end or nest the
@@ -93,12 +87,9 @@ emphasis (a heading has no delimiters, so the same text renders literally there)
 text once: a backslash and the character after it are copied unchanged, so text the emitters
 already escaped (`Get\<T\>`, `\*`) is not escaped twice; a trailing lone backslash is doubled
 so it cannot escape the closing delimiter. The id is built from the unescaped text, so the
-escapes do not change it.
-
-**RegisterAnchor(baseAnchor)** (private): GitHub numbering — returns `baseAnchor` the first
-time, then `{base}-1`, `{base}-2`, and so on, skipping any id already in the table, and records
-the result. An empty base id is returned as is and not recorded, because no anchor is written
-for it.
+escapes do not change it. It is deliberately not `MarkdownText.EscapeInline`: that function escapes raw
+text once, while this one works on heading text that is already Markdown and adds only the escapes
+the bold delimiters need.
 
 **WriteSignature, WriteParagraph, WriteTable, WriteCodeBlock, WriteLink** (public): forward
 to `_inner` unchanged after the disposal check.
@@ -135,6 +126,8 @@ user guide.
 ### Dependencies
 
 - **IMarkdownWriter** (ApiMarkCore) — the contract it implements and the writer it wraps.
+- **MarkdownText** and **HeadingAnchorTable** (ApiMarkCore) — the heading id, the heading-content
+  strip, and the repeat numbering.
 
 ### Callers
 

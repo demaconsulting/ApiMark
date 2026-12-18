@@ -351,16 +351,20 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_CheckedOperatorCref_LinksToCheckedOperatorAnchor
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOperatorAnchors
-            title: DotNetEmitterGradualDisclosure shall give every operator on an operators page its own anchor that names the operator (operator-plus-vector-vector, operator-multiply-vector-vector), unique on the page, and shall link a cref to an operator to that anchor.
+            title: DotNetEmitterGradualDisclosure shall give every operator on an operators page its own anchor that names the operator (operator-plus-vector-vector, operator-multiply-vector-vector), unique among every heading id and explicit anchor of the page and numbered past any heading id it would repeat, and shall link a cref to an operator to that anchor.
             justification: |
               Operators with the same operand types differ only in their symbol, which heading anchors
               drop; a link to one of them must land on its own section, and the anchor should tell
-              the reader which operator it is.
+              the reader which operator it is. GitHub numbers headings only, so an anchor equal to the
+              id of another operator's heading (operator -(V), whose anchor text reads operator negate V,
+              against the heading operator +(Negate, V)) would send the link to that other section.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_SameOperandOperatorCrefs_LinkToDistinctAnchors
               - DotNetEmitterGradualDisclosure_Emit_OperatorsPages_AnchorsUniquePerPage
               - DotNetEmitterGradualDisclosure_BuildOperatorAnchors_CompoundAssignmentPairs_AnchorsDiffer
               - DotNetEmitterGradualDisclosure_BuildOperatorAnchors_RepeatedAnchor_AppendsCounter
+              - DotNetEmitterGradualDisclosure_BuildOperatorAnchors_AnchorEqualsAnotherHeadingSlug_NumberedPastHeading
+              - DotNetEmitterGradualDisclosure_Emit_OperatorCrefToClashingAnchor_LandsOnOwnSection
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOverloadAnchors
             title: DotNetEmitterGradualDisclosure shall link a cref to an overload whose heading slug repeats an earlier heading of its overload page (the page heading, for a parameterless overload, or another overload's heading, as with Process(int) and Process(int[])) to the id GitHub gives that heading, numbered -1, -2, and so on in page order, and shall keep the plain heading slug for every overload whose slug repeats no earlier heading.

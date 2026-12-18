@@ -28,7 +28,8 @@ Local items:
   headings through, writes deeper headings as anchored bold entries with GitHub-numbered ids,
   and forwards every other write.
 - **MarkdownText**: unit verification that raw API text is escaped so it renders literally,
-  with only the characters that would form Markdown syntax escaped.
+  with only the characters that would form Markdown syntax escaped, and that heading ids are built
+  and numbered per page as GitHub builds and numbers them.
 - **IContext**: unit verification of the output-channel contract interface.
 - **PathHelpers**: unit verification of the on-disk case normalization utility.
 - **OutputManifest**: unit verification of the page list: recording written pages, deleting

@@ -105,7 +105,9 @@ instead of its symbol: `operator +(Vector, Vector)` is `operators.md#operator-pl
 `operator *(Vector, Vector)` is `operators.md#operator-multiply-vector-vector` (other words include `minus`, `divide`,
 `negate`, `unary-plus`, `equals`, `checked-plus`, and `plus-assign`; a conversion uses its heading words, as in
 `implicit-operator-double-money`). Two operators whose anchors would still be equal (parameter types that differ only
-in punctuation, such as `int` and `int[]`) get `-1`, `-2`, and so on, as GitHub numbers repeated headings.
+in punctuation, such as `int` and `int[]`), or an operator whose anchor would repeat the id of another heading on the
+page (the anchor `operator-negate-v` of `operator -(V)` against the heading `operator +(Negate, V)`), get `-1`, `-2`,
+and so on, as GitHub numbers repeated headings, so no id appears twice on the page.
 Cross-reference links to an operator use its
 anchor. The C# 14 compound-assignment and instance increment and decrement operators
 (`operator +=`, `operator checked ++`) are shown as instance members, without `static`, in their signatures.

@@ -59,6 +59,19 @@ internal sealed class DotNetEmitterGradualDisclosure
     /// <summary>Neutral index summary used when the overloads of a group document themselves differently.</summary>
     private const string OverloadedSummary = "Overloaded; see the member page.";
 
+    /// <summary>
+    ///     The H1 of a type's operators page, shared by the page writer and the anchor allocator
+    ///     (<see cref="BuildOperatorAnchors"/>) so the allocator counts exactly the heading written.
+    /// </summary>
+    private const string OperatorsPageHeading = "Operators";
+
+    /// <summary>
+    ///     The heading of the External Types section at the end of a page, shared by
+    ///     <see cref="WriteExternalTypesSection"/> and the operator anchor allocator
+    ///     (<see cref="BuildOperatorAnchors"/>), which reserves its id.
+    /// </summary>
+    private const string ExternalTypesHeading = "External Types";
+
     /// <summary>Parent emitter providing shared helper methods and the data model.</summary>
     private readonly DotNetEmitter _emitter;
 
@@ -662,27 +675,52 @@ internal sealed class DotNetEmitterGradualDisclosure
     /// <summary>
     ///     Assigns every operator on a type's operators page its own anchor: the heading slug of
     ///     <see cref="DotNetEmitter.BuildOperatorAnchorText"/>, which names the operator
-    ///     (<c>operator-plus-vector-vector</c>, <c>operator-multiply-vector-vector</c>).
+    ///     (<c>operator-plus-vector-vector</c>, <c>operator-multiply-vector-vector</c>), unique among
+    ///     every id of the page.
     /// </summary>
     /// <remarks>
-    ///     A heading's own slug drops the operator symbol, so operators that differ only in their
-    ///     symbol would share it. The token keeps them apart; operators whose anchor text still
-    ///     coincides (parameter types that differ only in punctuation, such as <c>int</c> and
-    ///     <c>int[]</c>) are numbered in page order the way GitHub numbers repeated heading slugs
-    ///     (<c>-1</c>, <c>-2</c>, …; see <see cref="RegisterHeadingAnchor"/>), as overload sections
-    ///     are (see <see cref="BuildOverloadAnchors"/>). The page writes each anchor as an
-    ///     <c>&lt;a id&gt;</c> right before the operator's heading, and the cref-link index uses the
-    ///     same map, so links and anchors always agree.
+    ///     <para>
+    ///         A heading's own slug drops the operator symbol, so operators that differ only in their
+    ///         symbol would share it; the token keeps them apart. The page writes each anchor as an
+    ///         <c>&lt;a id&gt;</c> right before the operator's heading, and the cref-link index uses the
+    ///         same map, so links and anchors always agree.
+    ///     </para>
+    ///     <para>
+    ///         The renderer numbers only the headings of the page, never an explicit anchor, so the
+    ///         page's ids are allocated in one <see cref="HeadingAnchorTable"/> in two passes: first every
+    ///         heading the page writes, in page order (the H1, each operator's H2, and the External
+    ///         Types heading, whose id is reserved whether or not the section is written), which gives
+    ///         each heading exactly the id the renderer gives it; then the explicit anchors, in page
+    ///         order. An explicit anchor keeps its base id when it is free and is otherwise numbered
+    ///         <c>-1</c>, <c>-2</c>, … past every heading id and every earlier anchor, so it can neither
+    ///         repeat the id of another heading (the anchor of <c>operator -(V)</c>, base
+    ///         <c>operator-negate-v</c>, against the heading <c>operator +(Negate, V)</c>) nor of another
+    ///         operator whose anchor text coincides (parameter types that differ only in punctuation,
+    ///         such as <c>int</c> and <c>int[]</c>). An explicit anchor never equals its own heading's
+    ///         slug, because the operator token and, for a conversion, the space before the type always
+    ///         differ.
+    ///     </para>
     /// </remarks>
     /// <param name="orderedOperators">The type's operators in page order (see <see cref="OrderOperators"/>).</param>
     /// <returns>The anchor of each operator, without the leading <c>#</c>.</returns>
     internal static IReadOnlyDictionary<MethodDefinition, string> BuildOperatorAnchors(IReadOnlyList<MethodDefinition> orderedOperators)
     {
-        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        // First pass: every heading of the page, in page order, takes the id the renderer gives it
+        var table = new HeadingAnchorTable();
+        var headings = orderedOperators
+            .Select(op => EscapeMarkdownHeading(BuildMethodDisplayName(op)))
+            .Prepend(OperatorsPageHeading)
+            .Append(ExternalTypesHeading);
+        foreach (var heading in headings)
+        {
+            table.RegisterHeading(heading);
+        }
+
+        // Second pass: each explicit anchor, in page order, is numbered past every id already taken
         var anchors = new Dictionary<MethodDefinition, string>();
         foreach (var op in orderedOperators)
         {
-            anchors[op] = RegisterHeadingAnchor(occurrences, BuildHeadingAnchor(EscapeMarkdownHeading(BuildOperatorAnchorText(op))));
+            anchors[op] = table.RegisterHeading(EscapeMarkdownHeading(BuildOperatorAnchorText(op)));
         }
 
         return anchors;
@@ -698,59 +736,29 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     <c>T[]</c>, <c>int</c> and <c>int?</c>) share one slug, and a parameterless overload
     ///     (<c>Process()</c>) shares the slug of the page's H1 (<c>Process</c>). GitHub keeps the first
     ///     occurrence and appends <c>-1</c>, <c>-2</c>, … to each repeat (<c>process-1</c>), so the same
-    ///     numbering here makes every link land on its own overload. An anchor that collides with
-    ///     no earlier heading is the plain heading slug, unchanged. The page writes no explicit anchor:
-    ///     <see cref="WriteMethodOverloadPage"/> writes the H1 and then one H2 per overload in exactly
-    ///     this order, with exactly these texts, and no other heading before the trailing External
-    ///     Types section, so these are the ids the renderer assigns. The cref-link index
-    ///     (<see cref="BuildMemberPageIndex"/>) uses this map.
+    ///     numbering here, by the page's <see cref="HeadingAnchorTable"/>, makes every link land on its
+    ///     own overload. An anchor that collides with no earlier heading is the plain heading slug,
+    ///     unchanged. The page writes no explicit anchor: <see cref="WriteMethodOverloadPage"/> writes the
+    ///     H1 and then one H2 per overload in exactly this order, with exactly these texts, and no other
+    ///     heading before the trailing External Types section, so these are the ids the renderer
+    ///     assigns. The cref-link index (<see cref="BuildMemberPageIndex"/>) uses this map.
     /// </remarks>
     /// <param name="orderedOverloads">The overload group in page order (see <see cref="GetOrderedOverloads"/>); at least one element.</param>
     /// <returns>The anchor of each overload, without the leading <c>#</c>.</returns>
     internal static IReadOnlyDictionary<MethodDefinition, string> BuildOverloadAnchors(IReadOnlyList<MethodDefinition> orderedOverloads)
     {
         // The H1 (the group name) comes first and keeps its plain slug, so it is counted first
-        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
-        RegisterHeadingAnchor(occurrences, BuildHeadingAnchor(EscapeMarkdownHeading(GetMethodGroupName(orderedOverloads[0]))));
+        var table = new HeadingAnchorTable();
+        table.RegisterHeading(EscapeMarkdownHeading(GetMethodGroupName(orderedOverloads[0])));
 
         // Each overload's H2 follows in page order
         var anchors = new Dictionary<MethodDefinition, string>();
         foreach (var overload in orderedOverloads)
         {
-            anchors[overload] = RegisterHeadingAnchor(occurrences, BuildHeadingAnchor(EscapeMarkdownHeading(BuildMethodDisplayName(overload))));
+            anchors[overload] = table.RegisterHeading(EscapeMarkdownHeading(BuildMethodDisplayName(overload)));
         }
 
         return anchors;
-    }
-
-    /// <summary>
-    ///     Returns the unique id for <paramref name="baseAnchor"/> on a page and records it, numbering
-    ///     repeats the way GitHub numbers repeated heading slugs.
-    /// </summary>
-    /// <remarks>
-    ///     The first occurrence keeps the base id; each repeat gets <c>{base}-1</c>, <c>{base}-2</c>, and
-    ///     so on, skipping any id already taken (including one a heading's own text produced). This is
-    ///     the algorithm <c>CompactHeadingMarkdownWriter</c> uses for single-file output, so anchors
-    ///     are numbered alike in every output format. Mutates only <paramref name="occurrences"/>.
-    /// </remarks>
-    /// <param name="occurrences">
-    ///     The page's anchor table: each base id mapped to the number of repeats seen so far, and each
-    ///     generated id registered so a later heading whose own text produces it is numbered past it.
-    /// </param>
-    /// <param name="baseAnchor">The heading slug (see <see cref="BuildHeadingAnchor"/>).</param>
-    /// <returns>The unique anchor, without the leading <c>#</c>.</returns>
-    private static string RegisterHeadingAnchor(Dictionary<string, int> occurrences, string baseAnchor)
-    {
-        var anchor = baseAnchor;
-        while (occurrences.ContainsKey(anchor))
-        {
-            var count = occurrences[baseAnchor] + 1;
-            occurrences[baseAnchor] = count;
-            anchor = $"{baseAnchor}-{count}";
-        }
-
-        occurrences[anchor] = 0;
-        return anchor;
     }
 
     /// <summary>
@@ -1052,7 +1060,10 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     Operator names such as <c>operator +</c>, <c>operator -</c>, and <c>operator *</c>
     ///     would produce unsafe or ambiguous file names when written individually. Grouping
     ///     them onto a single deterministic page resolves the collision and makes the operators
-    ///     section a stable navigation target for both human readers and AI agents.
+    ///     section a stable navigation target for both human readers and AI agents. The page writes the
+    ///     H1, each operator's H2, and the trailing External Types heading in exactly the order and
+    ///     with exactly the texts <see cref="BuildOperatorAnchors"/> counts, so the explicit anchor
+    ///     before each heading never repeats the id the renderer gives any heading of the page.
     /// </remarks>
     /// <param name="ctx">
     ///     The type-page context containing the factory, namespace, declaring type, resolver, and
@@ -1071,7 +1082,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         var operatorsCurrentFolder = $"{namespaceFolderPath}/{GetTypeFileName(type)}";
         var operatorsLinkContext = linkContext with { CurrentFolder = operatorsCurrentFolder };
         using var writer = factory.CreateMarkdown(operatorsCurrentFolder, "operators");
-        writer.WriteHeading(1, "Operators");
+        writer.WriteHeading(1, OperatorsPageHeading);
         WriteBreadcrumb(writer, namespaceFolderPath, type, operatorsCurrentFolder, includeType: true);
 
         var externalTypes = new SortedSet<ExternalTypeInfo>();
@@ -1249,31 +1260,6 @@ internal sealed class DotNetEmitterGradualDisclosure
         }
 
         return index;
-    }
-
-    /// <summary>
-    ///     Builds the GitHub-style anchor slug of a heading: lowercase, every character other than
-    ///     letters, digits, spaces, hyphens, and underscores removed (including the backslash
-    ///     escapes of <c>\&lt;</c>/<c>\&gt;</c>), and spaces replaced by hyphens.
-    /// </summary>
-    /// <param name="heading">The heading text as written to the page.</param>
-    /// <returns>The anchor slug without the leading <c>#</c>.</returns>
-    internal static string BuildHeadingAnchor(string heading)
-    {
-        var builder = new System.Text.StringBuilder(heading.Length);
-        foreach (var c in heading.ToLowerInvariant())
-        {
-            if (c == ' ')
-            {
-                builder.Append('-');
-            }
-            else if (char.IsLetterOrDigit(c) || c is '-' or '_')
-            {
-                builder.Append(c);
-            }
-        }
-
-        return builder.ToString();
     }
 
     // =========================================================================
@@ -1791,7 +1777,7 @@ internal sealed class DotNetEmitterGradualDisclosure
             return;
         }
 
-        writer.WriteHeading(2, "External Types");
+        writer.WriteHeading(2, ExternalTypesHeading);
         writer.WriteTable(
             ["Type", "Namespace"],
             externalTypes.Select(t => new[] { t.SimplifiedName, EscapeMarkdownHeading(t.Namespace) }));

@@ -26,3 +26,27 @@ sections:
               - MarkdownText_EscapeInline_LinkAndCharacterReferenceStarts_AreEscaped
               - MarkdownText_EscapeInline_UnpairedBrackets_AreEscaped
               - MarkdownText_EscapeInline_Null_ThrowsArgumentNullException
+          - id: ApiMarkCore-MarkdownText-BuildHeadingAnchors
+            title: MarkdownText shall compute the id GitHub gives a heading from the heading's Markdown text, by stripping leading and trailing spaces and tabs, lower-casing, keeping letters, digits, hyphens, and underscores, turning spaces into hyphens, and removing every other character, including the backslashes of Markdown escapes.
+            justification: |
+              Emitters link to their own headings and write explicit anchors that must carry a
+              heading's id; a link whose anchor differs from the id GitHub assigns lands at the top
+              of the page instead of the section. One shared function keeps every writer's ids in
+              agreement, and removing escape backslashes keeps an escaped heading's id equal to the
+              id of its raw text.
+            tests:
+              - MarkdownText_BuildHeadingAnchor_PaddedOrPunctuatedHeading_MatchesGitHubId
+              - MarkdownText_BuildHeadingAnchor_Null_ThrowsArgumentNullException
+              - HeadingAnchorTable_RegisterHeading_EscapedText_DropsBackslashesKeepsUnderscores
+          - id: ApiMarkCore-MarkdownText-NumberRepeatedAnchors
+            title: MarkdownText shall number the ids registered for one page the way GitHub numbers repeated heading ids, keeping the first occurrence of an id and giving each repeat -1, -2, and so on while skipping every id already taken on the page, and shall leave an empty id unnumbered.
+            justification: |
+              GitHub numbers repeated heading ids on a page, so a link to the second of two equal
+              headings must carry -1. An explicit anchor registered on the same page after all of its
+              headings is numbered past every heading id, so it can never repeat the id of a heading,
+              which would send a link to the wrong section.
+            tests:
+              - HeadingAnchorTable_Register_RepeatedBase_AppendsCounter
+              - HeadingAnchorTable_Register_GeneratedIdTakenLater_SkipsIt
+              - HeadingAnchorTable_Register_EmptyBase_NotRecorded
+              - HeadingAnchorTable_Register_Null_ThrowsArgumentNullException

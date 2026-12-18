@@ -18,9 +18,23 @@ gives the rendered heading.
 One shared helper, rather than one escaper per emitter, keeps the rule identical in every
 heading, link label, table cell, and paragraph, and is the one place to review it.
 
+The unit also owns the GitHub heading id: `MarkdownText.BuildHeadingAnchor` computes the slug of a
+heading, and **HeadingAnchorTable** (`src/ApiMark.Core/HeadingAnchorTable.cs`) numbers repeated ids
+on one page as GitHub does. Every writer that links to its own headings or writes explicit anchors
+next to them (`CompactHeadingMarkdownWriter`, the .NET gradual-disclosure overload and operator
+pages) uses these two, so ids are computed once, in one way, and an explicit anchor can be kept from
+repeating any heading id of its page.
+
 ### Data Model
 
 **MarkdownText** (public static class): no fields and no state.
+
+**HeadingAnchorTable** (public sealed class): one instance per page.
+
+- `_occurrences`: `Dictionary<string, int>` (ordinal) — every id taken on the page. A base id maps
+  to the number of repeats numbered from it so far; a generated id (such as `get-1`) maps to 0, so a
+  later base id equal to it is numbered past it. Invariant: every id `Register` returns is distinct
+  from every earlier one, except the empty id, which is never recorded.
 
 ### Key Methods
 
@@ -81,14 +95,43 @@ because CommonMark treats a run as one delimiter.
 sequence is escaped, whether or not its name is a known entity, which is simpler and never
 wrong: the backslash only makes the `&` literal.
 
+**BuildHeadingAnchor(heading)** (public static): the GitHub base id of a heading as written to the
+page — leading and trailing spaces and tabs stripped first (`TrimHeadingContent`; GitHub and pandoc
+build the id from the parsed heading content, which has none, so replacing them would add a leading
+or trailing hyphen); then lower-case; letters, digits, hyphens, and underscores kept; spaces turned
+into hyphens; every other character, including the backslash of every Markdown escape, removed.
+Pandoc produces the same ids with its `gfm_auto_identifiers` extension. Because `EscapeInline` adds
+only backslashes, the id of an escaped heading equals the id of its raw text. The id is computed from
+the Markdown text, so a heading containing a link or other inline markup is outside its contract; the
+emitters write none in headings whose ids they compute.
+
+**TrimHeadingContent(heading)** (internal static): removes the leading and trailing spaces and tabs,
+the only characters CommonMark strips from ATX heading content. Shared with
+`CompactHeadingMarkdownWriter`, which writes the stripped content as its entry text.
+
+**HeadingAnchorTable.Register(baseAnchor)** (public): github-slugger numbering — returns `baseAnchor`
+the first time, then `{base}-1`, `{base}-2`, and so on, skipping every id already taken, and records
+the result. An empty base id is returned unchanged and not recorded, because no anchor is written for
+it.
+
+**HeadingAnchorTable.RegisterHeading(headingText)** (public): `Register(BuildHeadingAnchor(headingText))`
+— the id GitHub gives that heading at this point of the page.
+
+*Usage rule (headings first)*: a renderer numbers only headings, never a raw `<a id>`. A page that
+writes explicit anchors registers every heading of the page first, in page order, which reproduces the
+renderer's ids exactly, and then its explicit anchors, in page order. Each explicit anchor is then
+numbered past every heading id, so it can never repeat one, and no heading id changes. A page without
+explicit anchors simply registers its headings in page order.
+
 ### Error Handling
 
-`EscapeInline` throws `ArgumentNullException` for null `text`. No other error is possible:
-every input string has an escaped form.
+`EscapeInline`, `BuildHeadingAnchor`, `Register`, and `RegisterHeading` throw
+`ArgumentNullException` for a null argument. No other error is possible: every input string has an
+escaped form and an id.
 
 ### Dependencies
 
-N/A - MarkdownText uses only the .NET base class library.
+N/A - MarkdownText and HeadingAnchorTable use only the .NET base class library.
 
 ### Callers
 
@@ -97,3 +140,7 @@ N/A - MarkdownText uses only the .NET base class library.
   into a heading, breadcrumb, link label, table cell, or paragraph.
 - **XmlDocReader** — the labels of crefs written as prose rather than as code spans (a
   constructor, an unresolved `!:` cref, the type cell of an exception table).
+- **CompactHeadingMarkdownWriter** — `HeadingAnchorTable` for its document-wide ids, and
+  `TrimHeadingContent` for its entry text.
+- **DotNetEmitterGradualDisclosure** — `HeadingAnchorTable` and `BuildHeadingAnchor` for the anchors
+  of overload sections and operators.

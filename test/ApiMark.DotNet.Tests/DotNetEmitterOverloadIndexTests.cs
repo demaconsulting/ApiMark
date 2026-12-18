@@ -1,6 +1,6 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
-// cspell:ignore resetint processint
+// cspell:ignore resetint processint anchorclash
 
 using System.Text.RegularExpressions;
 using ApiMark.Core;
@@ -576,6 +576,42 @@ public partial class DotNetEmitterOverloadIndexTests
 
         Assert.True(checkedAnchors >= 7, "Expected at least the anchors of the UndoHistory and OverloadAnchorClass fixtures");
         Assert.True(checkedSections >= 7, "Expected at least the labeled links of the UndoHistory and OverloadAnchorClass fixtures");
+    }
+
+    /// <summary>
+    ///     Validates that an operator whose explicit anchor would repeat the heading id of another
+    ///     operator on the page (<c>operator -(AnchorClash)</c> against the heading
+    ///     <c>operator +(Negate, AnchorClash)</c>) gets a numbered anchor, and that a cref to it links
+    ///     to that anchor and so lands on its own section rather than on the other operator's.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_OperatorCrefToClashingAnchor_LandsOnOwnSection()
+    {
+        // Arrange
+        const string key = "ApiMark.DotNet.Fixtures/AnchorClash";
+
+        // Act
+        var factory = EmitGradual();
+
+        // Assert: the renderer's heading ids, and the explicit anchor written before each heading
+        var operations = factory.Writers[key + "/operators"].Operations.ToList();
+        Assert.Equal(
+            new[] { "operators", "operator-negate-anchorclash", "operator--anchorclash" },
+            HeadingIds(factory.Writers[key + "/operators"]).Select(h => h.Id));
+        var minusHeading = operations.FindIndex(o => o is HeadingOperation { Text: "operator -(AnchorClash)" });
+        Assert.Equal(new ParagraphOperation("<a id=\"operator-negate-anchorclash-1\"></a>"), operations[minusHeading - 1]);
+
+        // Assert: the cref to operator - links to its own, numbered anchor
+        var remarks = factory.Writers[key].Operations.OfType<ParagraphOperation>().Select(Flatten)
+            .Single(p => p.StartsWith("Negates with", StringComparison.Ordinal));
+        Assert.Contains(
+            "[`AnchorClash.operator -(AnchorClash)`](AnchorClash/operators.md#operator-negate-anchorclash-1)",
+            remarks,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "[`AnchorClash.operator +(Negate, AnchorClash)`](AnchorClash/operators.md#operator-plus-negate-anchorclash)",
+            remarks,
+            StringComparison.Ordinal);
     }
 
     /// <summary>

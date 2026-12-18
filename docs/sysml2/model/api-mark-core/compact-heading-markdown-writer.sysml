@@ -17,4 +17,7 @@ package ApiMarkCore_CompactHeadingMarkdownWriter {
 
     // Implements the writer contract and forwards every write to the wrapped writer
     dependency CompactHeadingMarkdownWriter to ApiMarkCore_IMarkdownWriter::IMarkdownWriter;
+
+    // Computes heading ids and numbers repeats with the shared heading-anchor helpers
+    dependency CompactHeadingMarkdownWriter to ApiMarkCore_MarkdownText::MarkdownText;
 }
