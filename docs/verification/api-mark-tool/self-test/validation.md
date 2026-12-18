@@ -1,5 +1,7 @@
 ### Validation
 
+<!-- cspell:ignore settargetdouble runint baseint -->
+
 #### Verification Approach
 
 `Validation` is verified through unit tests in
@@ -59,7 +61,13 @@ configuration is required.
   cannot be located.
 - The `ApiMark_DotNetGeneration`, `ApiMark_GradualDisclosureOutput`, and
   `ApiMark_VhdlGeneration` tests produce exactly the expected files and Markdown
-  content and pass.
+  content and pass; the gradual-disclosure link check accepts the numbered anchor
+  `settargetdouble-1` of the sample's repeated `SetTarget` heading slug.
+- The page ids read by the link check are the ids GitHub assigns: repeated heading
+  slugs numbered `-1`, `-2` skipping taken ids, heading links reduced to their labels,
+  closing `#` sequences and HTML tags dropped, explicit `<a id>` and `<a name>` ids
+  included without numbering, and fenced code ignored; a page that lists an id twice
+  is reported as `Page {page} repeats anchor id '{id}'`.
 - The `ApiMark_DotNetEnforceDocs` test reports nothing for the fully documented
   sample assembly, reports exactly the method whose documentation was removed,
   fails the run only at `Error` severity, and passes.
@@ -131,3 +139,26 @@ workspace (a `ScratchDirectory` with the `apimark_validation_` prefix) holding a
 link (a junction on Windows, a symbolic link elsewhere) to a folder outside it → disposal removes
 the workspace, and the folder the link points to and the file in it are left alone. Skipped when
 `DEMA_KEEP_TEMP=1` keeps scratch folders.
+
+**`Validation_Run_DotNetGradualDisclosureWithCollidingOverloads_Passes`**: `--results *.trx` →
+`ApiMark_GradualDisclosureOutput` recorded as `Passed` and `ExitCode` remains `0`, although the sample's
+`Read` remarks link to `SetTarget.md#settargetdouble-1`, the numbered id of the `SetTarget(double[])`
+heading, whose slug repeats that of `SetTarget(double)`.
+
+**`Validation_ReadPageAnchors_RepeatedHeadings_NumbersLikeGitHub`**: headings `# A`, `## A`, `## A-1`, `## A`
+→ ids `a`, `a-1`, `a-1-1`, `a-2` (the third heading's own slug was already generated, so it is skipped).
+
+**`Validation_ReadPageAnchors_HeadingWithLink_UsesLinkText`**: an "Inherited from" heading with a link and
+escaped angle brackets, a heading with a closing `##` sequence, and a heading with a raw HTML tag and `C#` →
+ids `inherited-from-baseint`, `closing`, and `tagged-c`.
+
+**`Validation_ReadPageAnchors_ExplicitAnchor_Included`**: an `<a id="x">`, a heading `X`, an
+`<a name="operator-plus">`, and another heading `X` → ids `x`, `x`, `operator-plus`, `x-1`: the explicit ids
+are listed literally and take no part in the heading numbering.
+
+**`Validation_ReadPageAnchors_FencedHeading_Ignored`**: a heading line and an `<a id>` inside a fenced code
+block are not ids; the two headings `Title` outside it give `title` and `title-1`.
+
+**`Validation_CheckLinksResolve_NumberedAnchorAndRepeatedId_ResolvedAndReported`**: a link to `#runint-1` on a
+page with the headings `Run(int)` and `Run(int[])` resolves (`null`); a page whose `<a id="runint">` repeats the
+id of its `Run(int)` heading is reported as `Page Page.md repeats anchor id 'runint'`.

@@ -1,4 +1,4 @@
-// cspell:ignore Ldfld Newobj
+// cspell:ignore Ldfld Newobj settargetdouble
 using System.Reflection;
 using System.Reflection.Emit;
 
@@ -31,9 +31,13 @@ internal static partial class Validation
             "<summary>Sets the target temperature and the allowed deviation.</summary>" +
             "<param name=\"celsius\">The new target temperature in degrees Celsius.</param>" +
             "<param name=\"tolerance\">The allowed deviation in degrees Celsius.</param>"),
+        ("M:ApiMarkSample.Thermostat.SetTarget(System.Double[])",
+            "<summary>Sets a schedule of target temperatures.</summary>" +
+            "<param name=\"schedule\">The target temperatures in degrees Celsius, one per hour.</param>"),
         (SampleReadDocumentationId,
             "<summary>Takes a reading from the sensor.</summary><returns>The current <see cref=\"T:ApiMarkSample.Reading\"/>.</returns>" +
-            "<remarks>The target is set with <see cref=\"M:ApiMarkSample.Thermostat.SetTarget(System.Double,System.Double)\"/>.</remarks>"),
+            "<remarks>The target is set with <see cref=\"M:ApiMarkSample.Thermostat.SetTarget(System.Double,System.Double)\"/> " +
+            "or <see cref=\"M:ApiMarkSample.Thermostat.SetTarget(System.Double[])\"/>.</remarks>"),
     ];
 
     /// <summary>
@@ -46,9 +50,13 @@ internal static partial class Validation
     ///     classes in the <c>ApiMarkSample</c> namespace:
     ///     <c>Reading</c> (constructor <c>Reading(double celsius)</c> and property <c>double Celsius</c>) and
     ///     <c>Thermostat</c> (constructor <c>Thermostat(double initialTarget)</c>, the overloads
-    ///     <c>void SetTarget(double celsius)</c> and <c>void SetTarget(double celsius, double tolerance)</c>,
-    ///     and method <c>Reading Read()</c>), giving eight documentable public items, one cross-type
-    ///     reference, and one overload page whose sections are linked by heading anchor.
+    ///     <c>void SetTarget(double celsius)</c>, <c>void SetTarget(double celsius, double tolerance)</c>,
+    ///     and <c>void SetTarget(double[] schedule)</c>, and method <c>Reading Read()</c>), giving nine
+    ///     documentable public items, one cross-type reference, and one overload page whose sections
+    ///     are linked by heading anchor. The headings <c>SetTarget(double)</c> and
+    ///     <c>SetTarget(double[])</c> share the slug <c>settargetdouble</c>, so the link to the
+    ///     <c>double[]</c> overload needs the numbered anchor <c>settargetdouble-1</c>, as GitHub
+    ///     numbers repeated headings.
     /// </remarks>
     /// <param name="directory">The directory to write into.</param>
     /// <param name="documentRead">
@@ -103,6 +111,10 @@ internal static partial class Validation
         setTargetWithTolerance.DefineParameter(1, ParameterAttributes.None, "celsius");
         setTargetWithTolerance.DefineParameter(2, ParameterAttributes.None, "tolerance");
         EmitStoreArgument(setTargetWithTolerance.GetILGenerator(), null, targetField);
+        var scheduleField = thermostat.DefineField("_schedule", typeof(double[]), FieldAttributes.Private);
+        var setSchedule = thermostat.DefineMethod("SetTarget", MethodAttributes.Public | MethodAttributes.HideBySig, typeof(void), [typeof(double[])]);
+        setSchedule.DefineParameter(1, ParameterAttributes.None, "schedule");
+        EmitStoreArgument(setSchedule.GetILGenerator(), null, scheduleField);
         var read = thermostat.DefineMethod("Read", MethodAttributes.Public | MethodAttributes.HideBySig, reading, Type.EmptyTypes);
         il = read.GetILGenerator();
         il.Emit(OpCodes.Ldarg_0);
