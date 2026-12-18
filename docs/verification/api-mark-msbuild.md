@@ -138,8 +138,12 @@ and exactly the Markdown pages on disk. This scenario is tested by
 **Only ApiMark's page lists are left out of the package**: Builds the copied `SampleLib` project with
 `ApiMarkPackDocs=true`, then adds the user files `.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`,
 and `.apimark-manifest.bak` and a temporary page list `.apimark-manifest.<guid>.tmp` to the root of the output
-folder. `dotnet pack --no-build` packs `api/api.md` and the three user files, but neither the page list
-`api/.apimark-manifest` nor the temporary page list. This scenario is tested by
+folder, and user files named `owner's-notes.md`, `notes;v2.md`, `100%.md`, `$x.md`, `@x.md`, `(x).md` and
+`a b.md` to the root, to a `guides` subfolder, and to a subfolder named `o'x;y (z)`. `dotnet pack --no-build`
+succeeds and packs `api/api.md`, the three user files, and each special-character file exactly once in each of
+the three folders, at `api/<name>`, `api/guides/<name>` and `api/o'x;y (z)/<name>` (entry names compared
+unescaped), but neither the page list `api/.apimark-manifest` nor the temporary page list. This
+scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksUserFilesNamedLikePageLists`.
 
 **C++ library name is forwarded to the tool**: Verifies that the `ApiMarkLibraryName` property

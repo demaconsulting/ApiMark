@@ -83,13 +83,13 @@ Each run lists the files it wrote in a page list in the folder:
 .apimark-manifest, or .apimark-manifest-KEY with --manifest-key KEY. The
 next run with that list deletes the listed pages that it does not write
 again, and the folders this empties, so pages of removed or renamed items,
-or of the other format, go away. Files that {{tool}} did not write, and
-pages another list names, are never deleted. A first run without a list
-deletes no pages and warns when other Markdown files are there: delete
-stale pages by hand once. Runs that share a folder need different keys
-(example: [[#manifest-key]]); a page both write, such as api.md, holds the
-last run's version. --keep-stale-pages deletes no pages (example:
-[[#keep-stale-pages]]).
+or of the other format, go away. Files that {{tool}} did not write, pages
+changed since, and pages another list names, are never deleted. A first
+run without a list deletes no pages and warns when other Markdown files are
+there: delete stale pages by hand once. Runs that share a folder need
+different keys (example: [[#manifest-key]]); a page both write, such as
+api.md, holds the last run's version. --keep-stale-pages deletes no pages
+(example: [[#keep-stale-pages]]).
 
 ## Gradual (default)
 

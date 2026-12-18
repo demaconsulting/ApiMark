@@ -13,10 +13,13 @@ folder is packed (for example with `ApiMarkPackDocs`). Emptying the folder is no
 may keep their own files there.
 
 So every run lists the files it wrote in a page list in the root of the output folder:
-`.apimark-manifest`, or `.apimark-manifest-<key>` for an output with a key. The next run with the same
-list deletes only the listed files that it did not write again, plus the folders that this leaves empty,
-and old temporary copies of any page list that an interrupted run left behind. A file that ApiMark never
-listed or wrote is never deleted.
+`.apimark-manifest`, or `.apimark-manifest-<key>` for an output with a key. Each entry also records the
+content ApiMark wrote (the start of the SHA-256 of the page). The next run with the same list deletes only
+the listed files that it did not write again and whose content is still what ApiMark wrote, plus the
+folders that this leaves empty, and old temporary copies of any page list that an interrupted run left
+behind. A file that ApiMark never listed or wrote is never deleted, and neither is a listed page that was
+edited, or a file the user created at a listed path after ApiMark's page there was deleted: ownership holds
+by content, not only by name.
 
 Several outputs may share one folder, for example several `ApiMarkOutput` items of one project, or command
 line runs with different `--manifest-key` values. Each keeps its own list, and a run never deletes a page
@@ -44,21 +47,30 @@ Names in the root of the output folder:
   `.apimark-manifest-docs.0123456789abcdef0123456789abcdef.tmp`. A key holds no `.`, so a temporary name
   can never be a page list name, and the unique part is always after the last `.` before `.tmp`.
 
-The page list file has this format:
+The page list file has this format (version 2):
 
 - UTF-8 without a byte-order mark, every line ending with `\n`.
 - Two comment lines that explain the file:
-  - `# ApiMark page list v1: files ApiMark wrote to this folder. Do not edit.`
-  - `# A later run deletes listed files that it does not write again.`
-- One entry per line: the path of a file relative to the output folder, with `/` as the separator on
-  every platform (for example `api.md` or `Ns/Type/Member.md`).
-- Entries are distinct and sorted with the ordinal comparer, so the same pages always give the same
-  bytes.
+  - `# ApiMark page list v2: files ApiMark wrote to this folder, each after the start of its SHA-256. Do not edit.`
+  - `# A later run deletes listed files that it does not write again, if they are unchanged.`
+- One entry per line: `<content> <path>`. `<content>` records the page as ApiMark wrote it: the first 8
+  bytes of the SHA-256 of the file's bytes, as 16 lower-case hex digits. One space follows. `<path>` is the
+  path of the file relative to the output folder, with `/` as the separator on every platform (for example
+  `0123456789abcdef Ns/Type/Member.md`). A valid path never holds a space and never starts with `#` (the
+  legal-segment rule replaces both), so the split at the first space is unambiguous and an entry is never
+  taken for a comment.
+- An entry without a recorded content is the path alone. ApiMark writes it only for a page it wrote but
+  could not read back; it is also how a line of a list without contents (version 1) is read. Such an entry
+  is never deleted (see step 8.2.4).
+- Entries are distinct by path and sorted by path with the ordinal comparer, so the same pages always give
+  the same bytes.
 - When the list is read, blank lines and lines that start with `#` are ignored.
 
-A valid entry satisfies these invariants (checked by `IsSafeEntry`):
+A valid entry satisfies these invariants (checked by `TryParseEntry` and `IsSafeEntry`):
 
-- It is not empty and contains no back slash.
+- It is a path alone (no space), or exactly 16 lower-case hex digits, one space, and a path. Any other line
+  with a space is invalid.
+- Its path is not empty and contains no back slash.
 - Every folder segment passes `FileNameRules.IsLegalSegment`. That rule rejects empty segments (so a
   rooted `/x.md` and a doubled `//`), `.`, `..`, drive letters (`C:`), and other illegal names.
 - The file name ends in `.md` (ordinal), and both the file name and the name without `.md` pass
@@ -121,14 +133,19 @@ this output's stale pages.
        deleted and the list is not rewritten, so it keeps the ownership of the earlier pages, and a later
        run that can read it still removes them. The pages of this run are not recorded by this run; they
        are never deleted unless a later list names them.
-     - Otherwise: the distinct valid entries. Each invalid entry gives the warning
-       `Warning: ignored page list entry '<entry>' ...` and is neither deleted nor carried over.
+     - Otherwise: the distinct valid entries, each path with its recorded content or none
+       (`TryParseEntry`; the first entry of a path wins). Each invalid entry, including a line with a
+       space that is not exactly `<16 lower-case hex digits> <path>`, gives the warning
+       `Warning: ignored page list entry '<entry>' in '<path>': it is not a valid entry for a Markdown
+       page inside the output folder.` and is neither deleted nor carried over.
   5. In remove mode only, read the other page lists (`TryReadOtherPageLists`): every file in `root` (not
      in subfolders) whose name is a page list name in any case, except this output's own list, compared
      ignoring case so that on a file system that ignores case the own list is never read as another one.
-     Every non-comment line of every other list is collected, ignoring case, together with the name of the
-     first list that names it. The lines are not validated: an invalid line never equals a valid own
-     entry. When the folder cannot be listed or another list cannot be read, warn
+     The path of every non-comment line of every other list (the text after the first space, or the whole
+     line when it has none) is collected, ignoring case, together with the name of the first list that
+     names it. Protection is by path, whatever content the other list records. The lines are not
+     validated: an invalid line never equals a valid own entry. When the folder cannot be listed or
+     another list cannot be read, warn
      `Warning: could not read the ApiMark page list '<path>' of another output, so no stale pages were
      deleted: <message>` (or the matching folder message) and switch this run to keep mode: nothing is
      deleted, and this output's list still names its earlier pages that exist, so a later run can still
@@ -140,8 +157,8 @@ this output's stale pages.
      above zero, write one line: `Warning: '<root>' has no ApiMark page list from an earlier run; <N>
      Markdown file(s) that this run did not write were left in place. Delete any stale pages by hand
      once.`
-  7. Keep mode, for every earlier entry that this run did not write (ordinal): carry it over when its file
-     still exists.
+  7. Keep mode, for every earlier entry that this run did not write (ordinal): carry it over, with the
+     content it records (or none), when its file still exists. No stale page is read in keep mode.
   8. Remove mode, for every earlier entry `e` that this run did not write (ordinal), decide without
      deleting anything yet:
      1. *Other lists*: when another list names `e` (ignoring case), do not delete it and do not carry it
@@ -159,14 +176,33 @@ this output's stale pages.
            `Warning: did not delete stale page '<e>': it is inside a linked folder.` and carry `e` over
            (`Carry`). Other reparse points, such as cloud-storage placeholder folders, are not links, so
            their stale pages are still deleted. A folder whose link state cannot be read counts as a link.
-        4. Otherwise the page is pending deletion (`Delete`).
+           This check comes before the page is read, so nothing is read through a link.
+        4. *No recorded content*: when `e` records no content (a version 1 line, or a page ApiMark could
+           not read back when it wrote it), the file may not be ApiMark's. Warn `Warning: did not delete
+           stale page '<e>': its page list entry has no record of the content ApiMark wrote, so it may not
+           be ApiMark's.`, keep the file, and drop `e` (`Drop`), so the warning is shown once and the list
+           converges to entries with contents.
+        5. *Read*: compute the content of the file (`ComputeContentHash`). When that throws `IOException`
+           or `UnauthorizedAccessException` (a locked or protected page), warn `Warning: could not read
+           stale page '<e>' to check it, so it was not deleted: <message>` and carry `e` over with its
+           recorded content (`Carry`), so a later run retries.
+        6. *Changed*: when the content differs from the recorded one, the file is the user's: an edited
+           page, or a file created at the path after ApiMark's page there was deleted. Warn `Warning: did
+           not delete stale page '<e>': it changed since ApiMark wrote it, so ApiMark no longer lists it.`,
+           keep the file, and drop `e` (`Drop`).
+        7. Otherwise the page is unchanged and pending deletion (`Delete`).
   9. When one or more stale pages were kept for other lists, write one line: `Note: kept <n> stale page(s)
      in '<root>' that another ApiMark page list also names (<list names>); if no output uses such a list
      any more, delete it and those pages by hand.` It names a list left behind by a renamed or removed
      output exactly when that list starts to keep stale pages; it is true whether or not the list below is
      written, because handed-over pages are never deleted.
-  10. *Publish first*: write this output's new list with the written paths, the carried entries and the
-      pending entries (`WriteManifest`), before any page is deleted. When it throws `IOException` or
+  10. *Publish first*: record the content of every page this run wrote, read back from disk
+      (`HashWrittenPage`); a page that cannot be read (`IOException` or `UnauthorizedAccessException`)
+      gets an entry without a recorded content and the warning `Warning: could not read page '<path>' to
+      record its content, so a later run will not delete it: <message>`. Then write this output's new
+      list with the written paths and their contents, the carried entries and the pending entries (both
+      with the contents recorded when ApiMark wrote the pages, never read again), before any page is
+      deleted (`WriteManifest`). When it throws `IOException` or
       `UnauthorizedAccessException`, warn `Warning: could not write the ApiMark page list '<path>', so no
       stale pages were deleted and the list was left as it was: <message>` and return: no page is deleted,
       the earlier list is unchanged (the atomic replace either happened or not), and `WriteManifest` has
@@ -179,17 +215,22 @@ this output's stale pages.
       or cannot be removed. The output folder itself is never removed.
   12. *Publish again*: when at least one page was deleted, write the list once more with the written paths
       and the carried entries, so the deleted pages are no longer named. This is best effort and silent:
-      the list from step 10 is already consistent, and the next run drops the entries of deleted pages
-      because their files are gone (step 8.2.2).
-- *Postconditions*: this output's list names every file written by this run and every earlier page that
-  is still there and was kept; in remove mode no other earlier page of this output is left, except pages
-  that another list names. No page that another list names was deleted. When the earlier list could not be
+      the list from step 10 is already consistent. It names each deleted page with the content ApiMark
+      wrote, so the next run drops the entry when the file is gone (step 8.2.2), and keeps a file the
+      user created at that path in the meantime, because its content differs (step 8.2.6).
+- *Postconditions*: this output's list names every file written by this run, with its content, and every
+  earlier page that is still there and was kept, with the content recorded when ApiMark wrote it; in
+  remove mode no other earlier, unchanged page of this output is left, except pages that another list
+  names. No page that another list names, and no page whose content changed since ApiMark wrote it, was
+  deleted. When the earlier list could not be
   read, or the new list could not be written, the list is unchanged and nothing was deleted. When the run
   stops at any moment after step 10, the list names every page this run wrote and every earlier page still
-  on disk, so the next run deletes those that it does not write again.
+  on disk, so the next run deletes those that it does not write again and that are unchanged.
 
-**WriteManifest(string root, string manifestName, IEnumerable<string> entries)** (private): writes a list
-atomically. The text goes to the temporary page list name (`<list name>.<guid>.tmp`) in the same folder
+**WriteManifest(string root, string manifestName, IEnumerable<KeyValuePair<string, string?>> entries)**
+(private): writes a list atomically, one `<content> <path>` line per distinct path (the path alone when no
+content is recorded), sorted by path. The text goes to the temporary page list name
+(`<list name>.<guid>.tmp`) in the same folder
 first, which then replaces the list with `File.Move(..., overwrite: true)`. A reader, including another
 output's run, never sees a partial list. When the write or the move fails, the temporary file is deleted
 (best effort) and the error propagates to `Update`, which catches it (steps 10 and 12). When the process
@@ -208,14 +249,18 @@ can fail.
   - an unreadable other list, or a folder whose lists cannot be listed;
   - an invalid entry;
   - a page in a linked folder;
+  - a stale page without a recorded content, one that changed since ApiMark wrote it, or one that cannot
+    be read to check it;
+  - a written page that cannot be read to record its content;
   - a page that cannot be deleted;
   - unlisted Markdown files on the first run.
 - A list that cannot be written is a warning, not an error: the pages, which are what the user asked for,
   are complete, and the earlier list keeps owning the earlier pages, so nothing is lost. The warning is
   repeated on every run until the list can be written.
 - A second write of the list (step 12) that fails is silent: the first write already left a consistent
-  list. It then still names the deleted pages until the next run; if a file with such a name is created
-  by hand in the meantime, the next run deletes it, the same as after a run that stops at that moment.
+  list. It then still names the deleted pages, with the content ApiMark wrote, until the next run; if a
+  file with such a name is created by hand in the meantime, its content differs, so the next run keeps it
+  with a warning and drops the entry (step 8.2.6).
 - Stale pages kept because another list names them give one `Note:` line, not a warning: keeping them is
   the intended behavior.
 - In MSBuild these lines are normal messages, not MSBuild warnings, so projects that treat warnings as
@@ -233,6 +278,11 @@ can fail.
 - The key grammar keeps every list name in the root of the output folder: no separator, no `.`, no `..`.
 - Two independent checks keep every entry inside the output folder: the legal-segment rule and
   `PathHelpers.SafePathCombine`.
+- Ownership holds by content: a stale page is deleted only when its current bytes still match the content
+  recorded when ApiMark wrote it. A page the user edited, a file the user created at a listed path, and an
+  entry without a recorded content are kept with a warning. The recorded content is 64 bits of SHA-256, so
+  an accidental match is negligible; it is not a security boundary, because anyone who can write the
+  output folder can delete its files anyway.
 - A run deletes only pages its own earlier list names, and never a page that another list in the folder
   names, so outputs that share a folder never delete each other's pages. Other lists are only read, never
   written or deleted. When another list cannot be read, nothing is deleted.
@@ -279,7 +329,17 @@ can fail.
   run's temporary list. Runs that share a folder run one after the other with different keys.
 - Outputs that share a folder and write a page with the same path, such as `api.md`, overwrite each other's
   version of it; the last run wins. Both lists name the page, so it is never deleted while either output
-  still writes it.
+  still writes it. When their versions differ, a later run of one output may find the shared page changed
+  since it wrote it; once that output stops writing the page, it then keeps it with a warning instead of
+  deleting it (the safe direction).
+- A file the user re-creates at a listed path with exactly the bytes ApiMark wrote there is ApiMark's
+  content, so a later run that no longer writes the page deletes it.
+- Pages are read back once after every run to record their content; pages are small, so the cost is low.
+- The content record covers the exact bytes, line endings included. A page whose line endings were changed
+  since it was written (for example by git `core.autocrlf` in a clone that commits the output folder) no
+  longer matches, so a run that stops writing it keeps it with a warning instead of deleting it (the safe
+  direction). A page edited between the content check and the delete within one run could still be
+  deleted; the one-run-per-folder rule above excludes that.
 - Cross-list matching ignores case, so on a file system that tells case apart, a stale page that differs only in
   case from a page another list names (for example `Foo.md` against `foo.md`) is kept and handed over instead of
   deleted; the error is always toward keeping a page, never deleting one wrongly.

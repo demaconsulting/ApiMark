@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 
 namespace ApiMark.Core;
@@ -15,6 +16,13 @@ namespace ApiMark.Core;
 ///         it wrote in its page list, and the next run with the same list deletes only listed files that
 ///         it did not write again (plus old temporary copies of any page list that an interrupted run
 ///         left in the root). A file that ApiMark never listed or wrote is never deleted.
+///     </para>
+///     <para>
+///         Ownership holds by content, not only by name: each entry records the start of the SHA-256
+///         of the page as ApiMark wrote it, and a stale page is deleted only while its content still
+///         matches. A page the user edited, or a file the user created at a listed path after
+///         ApiMark's page was deleted, is kept with a warning and dropped from the list; so is an entry
+///         without a recorded content (a list written before contents were recorded).
 ///     </para>
 ///     <para>
 ///         Several outputs may share one folder when each uses its own key: a run deletes only stale
@@ -73,11 +81,27 @@ public static class OutputManifest
     /// <summary>Separator of the folder names in a page list entry, on every platform.</summary>
     private const char EntrySeparator = '/';
 
+    /// <summary>
+    ///     Number of lower-case hexadecimal digits of the recorded content of a page: the first 8 bytes
+    ///     of the SHA-256 of its bytes.
+    /// </summary>
+    /// <remarks>
+    ///     64 bits make an accidental match of different content negligible. The hash is not a security
+    ///     boundary: anyone who can write the output folder can delete its files anyway.
+    /// </remarks>
+    private const int ContentHashLength = 16;
+
+    /// <summary>
+    ///     Separator between the recorded content and the path in a page list entry. A legal entry path
+    ///     never holds a space (see <see cref="FileNameRules.IsLegalSegment"/>), so the split is unambiguous.
+    /// </summary>
+    private const char ContentHashSeparator = ' ';
+
     /// <summary>Comment lines written at the top of the page list to explain it to a reader.</summary>
     private static readonly string[] HeaderLines =
     [
-        "# ApiMark page list v1: files ApiMark wrote to this folder. Do not edit.",
-        "# A later run deletes listed files that it does not write again.",
+        "# ApiMark page list v2: files ApiMark wrote to this folder, each after the start of its SHA-256. Do not edit.",
+        "# A later run deletes listed files that it does not write again, if they are unchanged.",
     ];
 
     /// <summary>UTF-8 without a byte-order mark, so the list is clean for version control and tools.</summary>
@@ -234,6 +258,15 @@ public static class OutputManifest
     ///         so the user can delete stale pages by hand once.
     ///     </para>
     ///     <para>
+    ///         Each entry records the content of its page (the first 16 lower-case hex digits of the
+    ///         SHA-256 of the file, read back after it was written), and a stale page is deleted only
+    ///         when its current content still matches. A page that changed since (edited, or re-created
+    ///         by the user after ApiMark's page was deleted), or whose entry records no content, is kept
+    ///         on disk, dropped from the list, and named in one <c>Warning:</c> line; a page that cannot
+    ///         be read to check it stays listed so a later run retries it. Entries carried over keep the
+    ///         content recorded when ApiMark wrote the page; only pages written by this run are read.
+    ///     </para>
+    ///     <para>
     ///         Side effects: deletes files and empty folders under <paramref name="outputDirectory"/>,
     ///         deletes temporary page list files of any output that an interrupted run left in its root
     ///         (only those older than ten minutes, so another run's in-flight file is kept), reads the
@@ -249,7 +282,9 @@ public static class OutputManifest
     ///         Replaces the page list before it deletes any page, naming the pages it is about to
     ///         delete, so a run that stops at any moment leaves a list that owns every page still on
     ///         disk; once the pages are deleted, the list is written again without them (best effort:
-    ///         when that fails, the next run drops those entries because their files are gone). When
+    ///         when that fails, the published list still names the deleted pages with the content
+    ///         ApiMark wrote, so the next run drops those entries and never deletes a file the user
+    ///         created at such a path later, because its content differs). When
     ///         the list cannot be written, it deletes nothing, leaves the earlier list as it was, and
     ///         writes a warning.
     ///     </para>
@@ -321,9 +356,10 @@ public static class OutputManifest
 
         // Decide what happens to each earlier entry without deleting anything yet: vanished pages are
         // dropped, kept pages are carried over so a later run can still remove them, pages another
-        // list names are handed over to that list, and stale pages are marked for deletion
-        var carried = new List<string>();
-        var pending = new List<string>();
+        // list names are handed over to that list, and stale pages are marked for deletion. Carried
+        // and pending entries keep the content recorded when ApiMark wrote the page
+        var carried = new List<KeyValuePair<string, string?>>();
+        var pending = new List<KeyValuePair<string, string?>>();
         var keptForOthers = 0;
         var keepingLists = new SortedSet<string>(StringComparer.Ordinal);
         if (previous == null)
@@ -337,8 +373,9 @@ public static class OutputManifest
         }
         else
         {
-            foreach (var entry in previous.Where(entry => !written.Contains(entry)))
+            foreach (var earlier in previous.Where(earlier => !written.Contains(earlier.Key)))
             {
+                var entry = earlier.Key;
                 if (removeStale && otherEntries.TryGetValue(entry, out var otherList))
                 {
                     // Hand the page over: keep it on disk, drop it from this list
@@ -351,11 +388,12 @@ public static class OutputManifest
                     continue;
                 }
 
-                // Keep mode deletes nothing: every earlier page still on disk stays listed
+                // Keep mode deletes nothing and reads no stale page: every earlier page still on
+                // disk stays listed with its recorded content
                 var action = StalePageAction.Drop;
                 if (removeStale)
                 {
-                    action = ClassifyStalePage(root, entry, written, context);
+                    action = ClassifyStalePage(root, entry, earlier.Value, written, context);
                 }
                 else if (File.Exists(ToFullPath(root, entry)))
                 {
@@ -364,11 +402,11 @@ public static class OutputManifest
 
                 if (action == StalePageAction.Carry)
                 {
-                    carried.Add(entry);
+                    carried.Add(earlier);
                 }
                 else if (action == StalePageAction.Delete)
                 {
-                    pending.Add(entry);
+                    pending.Add(earlier);
                 }
             }
         }
@@ -381,13 +419,19 @@ public static class OutputManifest
                 $"({string.Join(", ", keepingLists)}); if no output uses such a list any more, delete it and those pages by hand.");
         }
 
+        // Record the content of every page written by this run, as it is on disk now
+        var writtenEntries = written
+            .Order(StringComparer.Ordinal)
+            .Select(entry => new KeyValuePair<string, string?>(entry, HashWrittenPage(root, entry, context)))
+            .ToList();
+
         // Publish the new list before deleting anything, still naming the pages about to be deleted:
         // a run that stops at any later moment leaves a list that owns every page still on disk, and
         // a list that cannot be written leaves the earlier list (and so every page) as it was
         var manifestPath = Path.Join(root, manifestName);
         try
         {
-            WriteManifest(root, manifestName, written.Concat(carried).Concat(pending));
+            WriteManifest(root, manifestName, writtenEntries.Concat(carried).Concat(pending));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -397,26 +441,26 @@ public static class OutputManifest
 
         // Delete the stale pages; a page that cannot be deleted stays listed so a later run retries it
         var deletedAny = false;
-        foreach (var entry in pending)
+        foreach (var earlier in pending)
         {
-            if (TryDeleteStalePage(root, entry, context))
+            if (TryDeleteStalePage(root, earlier.Key, context))
             {
                 deletedAny = true;
             }
             else
             {
-                carried.Add(entry);
+                carried.Add(earlier);
             }
         }
 
         // Drop the deleted pages from the list. Best effort and silent: the list written above is
-        // already consistent, and the next run drops the entries of deleted pages because their
-        // files are gone
+        // already consistent, and it names each deleted page with the content ApiMark wrote, so the
+        // next run drops the entry and keeps any file created at that path since (other content)
         if (deletedAny)
         {
             try
             {
-                WriteManifest(root, manifestName, written.Concat(carried));
+                WriteManifest(root, manifestName, writtenEntries.Concat(carried));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -433,8 +477,9 @@ public static class OutputManifest
     /// <param name="manifestName">Name of this output's own page list, which is skipped (in any case).</param>
     /// <param name="context">Receives a warning when a list cannot be read.</param>
     /// <param name="entries">
-    ///     Filled with every entry of the other lists (case ignored), mapped to the name of the first list
-    ///     that names it. Entries are not validated: an invalid entry never equals a valid own entry.
+    ///     Filled with the path of every entry of the other lists (case ignored; the recorded content is
+    ///     not needed), mapped to the name of the first list that names it. Entries are not validated:
+    ///     an invalid entry never equals a valid own entry.
     /// </param>
     /// <returns>
     ///     <see langword="false"/> when the folder cannot be listed or another list cannot be read, so the
@@ -489,9 +534,12 @@ public static class OutputManifest
                 return false;
             }
 
+            // Protection is by path, whatever content an entry records: the path is the text after
+            // the first space, or the whole line for an entry without a recorded content
             foreach (var line in lines.Where(line => line.Length > 0 && !line.StartsWith('#')))
             {
-                entries.TryAdd(line, name);
+                var separator = line.IndexOf(ContentHashSeparator);
+                entries.TryAdd(separator < 0 ? line : line[(separator + 1)..], name);
             }
         }
 
@@ -567,14 +615,21 @@ public static class OutputManifest
     /// <param name="context">Receives a warning for every ignored entry and for an unreadable list.</param>
     /// <param name="entries">
     ///     <see langword="null"/> when there is no page list or it cannot be read; otherwise the distinct
-    ///     valid entries (invalid entries are dropped with a warning).
+    ///     valid entries, each path mapped to its recorded content, or to <see langword="null"/> when
+    ///     the entry records none (the first occurrence of a path wins; invalid entries are dropped
+    ///     with a warning).
     /// </param>
     /// <returns>
     ///     <see langword="false"/> when the page list exists but cannot be read (a file-system or
     ///     permission error), so the caller must delete nothing and leave the list as it is;
     ///     otherwise <see langword="true"/>.
     /// </returns>
-    private static bool TryReadPreviousEntries(string root, string manifestName, IContext context, out HashSet<string>? entries)
+    /// <remarks>
+    ///     An entry is either <c>&lt;16 lower-case hex digits&gt; &lt;path&gt;</c> or a path alone (no
+    ///     recorded content). A valid path never holds a space, so any other line with a space is
+    ///     invalid.
+    /// </remarks>
+    private static bool TryReadPreviousEntries(string root, string manifestName, IContext context, out Dictionary<string, string?>? entries)
     {
         // No list means no earlier run in this folder (or one from before page lists existed)
         entries = null;
@@ -597,20 +652,56 @@ public static class OutputManifest
 
         // Keep only entries that are legal pages inside the folder; anything else may have been
         // edited by hand or written by someone else, so it is never deleted and never carried over
-        entries = new HashSet<string>(StringComparer.Ordinal);
+        entries = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var line in lines.Where(line => line.Length > 0 && !line.StartsWith('#')))
         {
-            if (IsSafeEntry(root, line))
+            if (TryParseEntry(line, out var path, out var hash) && IsSafeEntry(root, path))
             {
-                entries.Add(line);
+                entries.TryAdd(path, hash);
             }
             else
             {
-                context.WriteLine($"Warning: ignored page list entry '{line}' in '{manifestPath}': it is not a Markdown page inside the output folder.");
+                context.WriteLine($"Warning: ignored page list entry '{line}' in '{manifestPath}': it is not a valid entry for a Markdown page inside the output folder.");
             }
         }
 
         return true;
+    }
+
+    /// <summary>
+    ///     Splits a page list entry line into its path and its recorded content.
+    /// </summary>
+    /// <param name="line">A non-empty line that is not a comment.</param>
+    /// <param name="path">The path part of the line; not yet checked to be safe.</param>
+    /// <param name="hash">The recorded content, or <see langword="null"/> when the line has none.</param>
+    /// <returns>
+    ///     <see langword="true"/> for a line without a space (a path alone) or a line that starts with
+    ///     exactly <see cref="ContentHashLength"/> lower-case hex digits and one space followed by a
+    ///     path; otherwise <see langword="false"/>.
+    /// </returns>
+    private static bool TryParseEntry(string line, out string path, out string? hash)
+    {
+        // A path alone: an entry without a recorded content
+        if (!line.Contains(ContentHashSeparator))
+        {
+            path = line;
+            hash = null;
+            return true;
+        }
+
+        // Exactly the form WriteManifest writes; anything else is not ApiMark's
+        if (line.Length > ContentHashLength + 1 &&
+            line[ContentHashLength] == ContentHashSeparator &&
+            line.AsSpan(0, ContentHashLength).IndexOfAnyExcept(LowerCaseHexDigits) < 0)
+        {
+            path = line[(ContentHashLength + 1)..];
+            hash = line[..ContentHashLength];
+            return true;
+        }
+
+        path = line;
+        hash = null;
+        return false;
     }
 
     /// <summary>
@@ -662,14 +753,22 @@ public static class OutputManifest
     /// </summary>
     /// <param name="root">Full path of the output folder.</param>
     /// <param name="entry">A valid earlier entry that this run did not write.</param>
+    /// <param name="recordedHash">
+    ///     The content recorded for the entry when ApiMark wrote the page, or <see langword="null"/>
+    ///     when the entry records none.
+    /// </param>
     /// <param name="written">The entries written by this run.</param>
-    /// <param name="context">Receives a warning when the page is kept because it is inside a linked folder.</param>
+    /// <param name="context">Receives a warning when the page is kept on disk.</param>
     /// <returns>
-    ///     <see cref="StalePageAction.Drop"/> when the page is gone or may be the file just written;
+    ///     <see cref="StalePageAction.Drop"/> when the page is gone, may be the file just written, has
+    ///     no recorded content, or changed since ApiMark wrote it;
     ///     <see cref="StalePageAction.Carry"/> when a safety rule keeps it for a later run;
-    ///     otherwise <see cref="StalePageAction.Delete"/>.
+    ///     otherwise (the page is unchanged) <see cref="StalePageAction.Delete"/>.
     /// </returns>
-    private static StalePageAction ClassifyStalePage(string root, string entry, HashSet<string> written, IContext context)
+    /// <remarks>
+    ///     The link check comes before the page is read, so nothing is ever read through a link.
+    /// </remarks>
+    private static StalePageAction ClassifyStalePage(string root, string entry, string? recordedHash, HashSet<string> written, IContext context)
     {
         // A name that changed only in case may be the very file just written, on a file system that
         // ignores case; delete only when both spellings exist as separate entries on disk
@@ -680,7 +779,8 @@ public static class OutputManifest
         }
 
         // A page that is already gone needs nothing more
-        if (!File.Exists(ToFullPath(root, entry)))
+        var fullPath = ToFullPath(root, entry);
+        if (!File.Exists(fullPath))
         {
             return StalePageAction.Drop;
         }
@@ -692,7 +792,70 @@ public static class OutputManifest
             return StalePageAction.Carry;
         }
 
+        // Without a record of the content ApiMark wrote, the file may not be ApiMark's: keep it for good
+        if (recordedHash == null)
+        {
+            context.WriteLine($"Warning: did not delete stale page '{entry}': its page list entry has no record of the content ApiMark wrote, so it may not be ApiMark's.");
+            return StalePageAction.Drop;
+        }
+
+        // A page that cannot be read now may be readable later, so it stays listed for a retry
+        string currentHash;
+        try
+        {
+            currentHash = ComputeContentHash(fullPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            context.WriteLine($"Warning: could not read stale page '{entry}' to check it, so it was not deleted: {ex.Message}");
+            return StalePageAction.Carry;
+        }
+
+        // Changed content is the user's (an edit, or a new file at a path whose page was deleted)
+        if (!string.Equals(currentHash, recordedHash, StringComparison.Ordinal))
+        {
+            context.WriteLine($"Warning: did not delete stale page '{entry}': it changed since ApiMark wrote it, so ApiMark no longer lists it.");
+            return StalePageAction.Drop;
+        }
+
         return StalePageAction.Delete;
+    }
+
+    /// <summary>
+    ///     Records the content of one page written by this run.
+    /// </summary>
+    /// <param name="root">Full path of the output folder.</param>
+    /// <param name="entry">A valid entry written by this run.</param>
+    /// <param name="context">Receives a warning when the page cannot be read.</param>
+    /// <returns>
+    ///     The content hash of the page, or <see langword="null"/> when it cannot be read; such an entry
+    ///     records no content, so a later run never deletes the page.
+    /// </returns>
+    private static string? HashWrittenPage(string root, string entry, IContext context)
+    {
+        try
+        {
+            return ComputeContentHash(ToFullPath(root, entry));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            context.WriteLine($"Warning: could not read page '{entry}' to record its content, so a later run will not delete it: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     Computes the recorded content of a file: the first <see cref="ContentHashLength"/> lower-case
+    ///     hex digits of the SHA-256 of its bytes.
+    /// </summary>
+    /// <param name="fullPath">Full path of the file.</param>
+    /// <returns>The content hash.</returns>
+    /// <exception cref="IOException">Thrown when the file cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the file may not be read.</exception>
+    private static string ComputeContentHash(string fullPath)
+    {
+        using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return Convert.ToHexStringLower(SHA256.HashData(stream), 0, ContentHashLength / 2);
     }
 
     /// <summary>
@@ -914,18 +1077,26 @@ public static class OutputManifest
     /// </summary>
     /// <param name="root">Full path of the output folder, which must exist.</param>
     /// <param name="manifestName">Name of the page list to write (see <see cref="GetFileName"/>).</param>
-    /// <param name="entries">The entries to list; duplicates are removed and the list is sorted.</param>
+    /// <param name="entries">
+    ///     The entries to list, each path with its recorded content or <see langword="null"/>; the first
+    ///     entry of a path wins, and the list is sorted by path.
+    /// </param>
     /// <remarks>
-    ///     The temporary name is <c>&lt;page list name&gt;.&lt;32 lower-case hex digits&gt;.tmp</c>; a key never
+    ///     Each line is <c>&lt;content hash&gt; &lt;path&gt;</c>, or the path alone when no content is
+    ///     recorded. The temporary name is <c>&lt;page list name&gt;.&lt;32 lower-case hex digits&gt;.tmp</c>; a key never
     ///     holds a <c>.</c>, so a temporary name can never be the name of any page list.
     /// </remarks>
     /// <exception cref="IOException">Thrown when the list cannot be written or replaced.</exception>
     /// <exception cref="UnauthorizedAccessException">Thrown when the list may not be written.</exception>
-    private static void WriteManifest(string root, string manifestName, IEnumerable<string> entries)
+    private static void WriteManifest(string root, string manifestName, IEnumerable<KeyValuePair<string, string?>> entries)
     {
-        // Sorted and with '\n' line endings, so the same pages always give the same bytes
+        // Sorted by path and with '\n' line endings, so the same pages always give the same bytes
+        var lines = entries
+            .DistinctBy(entry => entry.Key, StringComparer.Ordinal)
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => entry.Value == null ? entry.Key : entry.Value + ContentHashSeparator + entry.Key);
         var builder = new StringBuilder();
-        foreach (var line in HeaderLines.Concat(entries.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)))
+        foreach (var line in HeaderLines.Concat(lines))
         {
             builder.Append(line).Append('\n');
         }

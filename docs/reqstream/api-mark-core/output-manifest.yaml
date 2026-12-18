@@ -6,13 +6,31 @@ sections:
       - title: OutputManifest Requirements
         requirements:
           - id: ApiMarkCore-OutputManifest-RecordWrittenPages
-            title: OutputManifest shall write the list of the pages a run wrote to a file in the root of the output folder, named .apimark-manifest without a key or .apimark-manifest-<key> with a key, which is not a Markdown page, replacing the list of the earlier run with the same key.
+            title: OutputManifest shall write the list of the pages a run wrote, with a record of each page's content, to a file in the root of the output folder, named .apimark-manifest without a key or .apimark-manifest-<key> with a key, which is not a Markdown page, replacing the list of the earlier run with the same key.
             justification: |
               A later run can only remove the pages of an earlier run when it knows which files
-              that run wrote. Keeping the list in the output folder makes it travel with the pages,
-              and a name that is not a Markdown page keeps it from being read as documentation.
+              that run wrote, and what it wrote to them. Keeping the list in the output folder makes
+              it travel with the pages, and a name that is not a Markdown page keeps it from being
+              read as documentation.
             tests:
               - OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages
+              - windows@OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord
+          - id: ApiMarkCore-OutputManifest-DeleteOnlyUnchangedPages
+            title: OutputManifest shall delete a stale page only when its current content matches the content recorded when ApiMark wrote it, and shall keep a page that changed since, was re-created at a listed path, or has no recorded content, with a warning, dropping it from the list.
+            justification: |
+              A list entry alone does not prove that the file at that path is still ApiMark's: the
+              user may have edited the page, or created a file of their own at a path whose page
+              ApiMark already deleted while its list still named it (for example after a failed
+              second write of the list). Comparing the content ApiMark wrote keeps ownership by
+              content, so such a file is never deleted. A page that cannot be read to check it stays
+              listed so a later run retries it.
+            tests:
+              - OutputManifest_Update_ListedPathRecreatedByUser_IsKeptWarnedAndDropped
+              - OutputManifest_Update_StalePageEditedByUser_IsKeptWarnedAndDropped
+              - OutputManifest_Update_StaleEntryWithoutContentRecord_IsNotDeleted
+              - OutputManifest_Update_RemoveStaleFalse_CarriesRecordedContentOfEditedPage
+              - windows@OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed
+              - windows@OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord
           - id: ApiMarkCore-OutputManifest-DeleteStalePages
             title: OutputManifest shall delete the pages that the earlier list names and the current run did not write, and the folders this leaves empty, but never the output folder itself or a folder that still holds other files.
             justification: |

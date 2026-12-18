@@ -49,7 +49,9 @@ key derived from its name). A key is 1 to 64 ASCII letters, digits, `-` or `_`, 
 page list name can never leave the output folder; any other key is rejected. ApiMark writes the list to a temporary
 file `<list name>.<hex>.tmp` (`<hex>` is 32 lower-case hex digits) in the root of the output folder first, which then
 replaces the list. The only files it ever deletes there are `.md` pages that its own list, written by an earlier run
-with the same key, names and the current run did not write again, plus folders that this leaves empty, and temporary
+with the same key, names and the current run did not write again, and whose content still matches the hash recorded
+in the list when ApiMark wrote them (a page edited or re-created since is kept with a warning), plus folders that
+this leaves empty, and temporary
 page lists of any key with exactly that name pattern that an interrupted run left in the root of the output folder more
 than ten minutes earlier. It reads the other page lists in the root of the output folder, never writes or deletes them,
 and never deletes a page that one of them names; when one cannot be read, it deletes no page. It replaces its list

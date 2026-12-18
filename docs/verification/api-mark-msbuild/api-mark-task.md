@@ -552,6 +552,12 @@ the plain folders `one` and `two`, two items named `docs` with `OutputDir` set t
 run, with no error, because the link is part of both paths and cannot make them one folder. Tested by
 `ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach`.
 
+**An invalid or overlong output folder gives no false conflict**: Two items named `docs`, one with `OutputDir` set to
+a fresh temporary folder and the other to a folder next to it whose name is 300 characters long, holds `|`, or holds a
+NUL character, both run, and no error is logged, so the tool can report its own error for the bad path instead of a
+false "symbolic link or junction" conflict. Tested by
+`ApiMarkTask_Execute_SameNameWithInvalidOrOverlongOutputDir_RunsEachWithoutConflictError`.
+
 **Deferred: end-to-end Warning-severity package test**: A package-level test proving that
 default (Warning) severity findings surface as MSBuild warnings is deferred. The elevation logic is
 fully covered by the four `LogToolOutputLine` unit tests, and the end-to-end path requires packing

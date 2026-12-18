@@ -402,12 +402,15 @@ public class PackageIntegrationTests
 
     /// <summary>
     ///     Validates that <c>dotnet pack</c> leaves out only ApiMark's own page list and temporary page
-    ///     list in the root of the output folder, and still packs a user's files whose names merely
-    ///     start like a page list.
+    ///     list in the root of the output folder, still packs a user's files whose names merely start
+    ///     like a page list, and packs user files whose names hold special characters
+    ///     (<c>' ; % $ @ ( )</c> and spaces), in the root, in a subfolder, and in a subfolder whose own
+    ///     name holds such characters, each once under its own path.
     /// </summary>
     /// <remarks>
-    ///     The user files are in the root of the folder, because NuGet itself never packs a file whose
-    ///     name starts with a dot in a subfolder (warning NU5119).
+    ///     The user files named like a page list are in the root of the folder, because NuGet itself
+    ///     never packs a file whose name starts with a dot in a subfolder (warning NU5119). NuGet may
+    ///     store a package entry name percent-encoded, so entry names are compared unescaped.
     /// </remarks>
     [Fact]
     public void ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksUserFilesNamedLikePageLists()
@@ -444,6 +447,19 @@ public class PackageIntegrationTests
             var temporaryList = $".apimark-manifest.{Guid.NewGuid():N}.tmp";
             File.WriteAllText(Path.Join(outputDir, temporaryList), "api.md\n");
 
+            // Arrange: user files whose names hold characters that MSBuild or NuGet treat specially,
+            // in the root, in a plain subfolder, and in a subfolder whose own name holds them too
+            string[] specialNames = ["owner's-notes.md", "notes;v2.md", "100%.md", "$x.md", "@x.md", "(x).md", "a b.md"];
+            const string specialFolder = "o'x;y (z)";
+            Directory.CreateDirectory(Path.Join(outputDir, "guides"));
+            Directory.CreateDirectory(Path.Join(outputDir, specialFolder));
+            foreach (var name in specialNames)
+            {
+                File.WriteAllText(Path.Join(outputDir, name), "user notes");
+                File.WriteAllText(Path.Join(outputDir, "guides", name), "user notes");
+                File.WriteAllText(Path.Join(outputDir, specialFolder, name), "user notes");
+            }
+
             // Act: pack the result without building again
             var pack = RunProcess(
                 "dotnet",
@@ -466,6 +482,17 @@ public class PackageIntegrationTests
             Assert.All(userFiles, userFile => Assert.Contains($"api/{userFile}", packedEntries));
             Assert.DoesNotContain("api/.apimark-manifest", packedEntries);
             Assert.DoesNotContain($"api/{temporaryList}", packedEntries);
+
+            // Assert: each special name is packed once in the root, once in guides/, and once in the
+            // special folder, and nowhere else (a name split at ';' would land at a second, wrong path)
+            var unescapedEntries = packedEntries.Select(Uri.UnescapeDataString).ToList();
+            var expectedSpecial = specialNames
+                .SelectMany(name => new[] { $"api/{name}", $"api/guides/{name}", $"api/{specialFolder}/{name}" })
+                .Order(StringComparer.Ordinal);
+            var packedSpecial = unescapedEntries
+                .Where(entry => specialNames.Any(name => entry.EndsWith(name, StringComparison.Ordinal)))
+                .Order(StringComparer.Ordinal);
+            Assert.Equal(expectedSpecial, packedSpecial);
         });
     }
 

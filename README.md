@@ -33,8 +33,8 @@ and give the resulting Markdown to an AI agent or ship it with your package.
   `--depth`, `--title`, and `--no-title` to embed the single file in a larger document and `--compact-members` to
   keep members out of its table of contents
 - 🧹 **Stale Page Removal** - pages of removed or renamed items (or of the other format) are deleted on the next run;
-  files ApiMark did not write are never touched, runs that share a folder with different `--manifest-key` values keep
-  each other's pages, and `--keep-stale-pages` turns the removal off
+  files ApiMark did not write, or pages edited since, are never touched, runs that share a folder with different
+  `--manifest-key` values keep each other's pages, and `--keep-stale-pages` turns the removal off
 - 💡 **Example Code Blocks** - `<example><code>` (C#) and `@code`/`@endcode` (Doxygen) blocks rendered in output
 - 🔷 **C#/.NET Support** - Mono.Cecil + XML documentation comments, inherited-member listings, cross-assembly
   `<inheritdoc/>` and `<see cref>` links

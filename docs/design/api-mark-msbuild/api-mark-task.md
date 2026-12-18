@@ -451,6 +451,8 @@ folders '<dir a>' and '<dir b>', which may be one folder through a symbolic link
 instead, and the rest of the message is the same. Two items that shared a list
 would silently delete each other's pages on every build; ignoring case in the folder comparison
 may report a false conflict on a file system that tells case apart, but never misses a real one.
+A folder whose path is invalid, too long or missing is not a link (see `MayBeLink`), so it never
+gives a conflict error; both items run, and the tool reports its own error for that path.
 
 **ApiMarkTask.MayBeSameFolder** (private static): Returns true when two normalized folders are equal
 ignoring case, or when `HasLinkBelow` finds a possible link below their common part
@@ -473,16 +475,23 @@ separator where both are separators.
 
 **ApiMarkTask.HasLinkBelow** (private static): Climbs from a folder with `Path.GetDirectoryName`
 while the path is longer than the common part, and returns true as soon as `MayBeLink` is true. A
-path that cannot be walked (`ArgumentException`, `NotSupportedException`, `PathTooLongException`) is
-not a link; the tool reports the invalid path when the item runs.
+path that cannot be walked (`ArgumentException`, `NotSupportedException`, `PathTooLongException`,
+which .NET Framework throws from `Path.GetDirectoryName` for an invalid or overlong path) is not a
+link; the tool reports the invalid path when the item runs.
 
 **ApiMarkTask.MayBeLink** (private static): Returns true when `File.GetAttributes` reports
 `FileAttributes.ReparsePoint`. netstandard2.0 has no link API (`LinkTarget` and
 `ResolveLinkTarget` came later), so any reparse point counts: on Windows the flag marks junctions
 and symbolic links, and on .NET for Linux and macOS, where `dotnet build` runs the task, it marks
-symbolic links. A path that does not exist (`FileNotFoundException`,
-`DirectoryNotFoundException`) is not a link, because the tool creates it; a path whose attributes
-cannot be read (another `IOException`, `UnauthorizedAccessException`) may be one.
+symbolic links. Only a path whose attributes may not be read (`UnauthorizedAccessException`) may be
+a link: it exists but is protected, so the check fails safe. Any other failure is not a link: an
+`IOException` (a missing path, `FileNotFoundException` or `DirectoryNotFoundException`, which the
+tool creates; an invalid, too long or unreachable path, including `PathTooLongException` and the
+plain `IOException` .NET throws for an invalid name), or an `ArgumentException` or
+`NotSupportedException` for a path the runtime rejects. The exact type differs between .NET
+Framework and .NET, so the check goes by exception type, not by error code. The tool cannot write
+to such a path either and reports its own error for it when the item runs, so a false "symbolic link
+or junction" conflict would only hide that message.
 
 **ApiMarkTask.GetBaseDirectory** (private): Returns the directory against which relative paths are
 resolved: the full path of `ProjectDirectory` when it is set and exists, otherwise the current

@@ -14,7 +14,7 @@ dependency is replaced: `PathHelpers` and `FileNameRules` are documented depende
 
 ### Test Environment
 
-The tests need a writable temporary folder. Two scenarios depend on the platform:
+The tests need a writable temporary folder. Several scenarios depend on the platform:
 
 - `OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted` creates a symbolic link to a folder. On
   Windows without the symbolic link privilege it creates a junction instead; it is skipped when neither
@@ -26,6 +26,9 @@ The tests need a writable temporary folder. Two scenarios depend on the platform
   readers, and its requirement is traced to the Windows run.
 - `OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages` holds another output's
   page list open the same way and is skipped and traced in the same way.
+- `OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord` and
+  `OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed` hold a page open the same way and are
+  skipped and traced in the same way.
 - `OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList` blocks the new page list: on
   Windows it marks the list read-only, which makes the atomic replace fail while the list stays readable;
   elsewhere it makes the output folder read-only while the stale page's subfolder stays writable. It is
@@ -39,8 +42,15 @@ apart and adds the case-sensitive assertion only there.
 
 - All `OutputManifestTests` test cases pass with zero failures (platform-dependent tests may be skipped
   as described above).
-- The first run deletes nothing, writes a sorted list of exactly the written pages in UTF-8 without a
+- The first run deletes nothing, writes a sorted list of exactly the written pages, each as
+  `<16 lower-case hex digits of its SHA-256> <path>` under the version 2 header, in UTF-8 without a
   byte-order mark and with `\n` line ends, and leaves no temporary file.
+- A stale page is deleted only while its content matches the recorded one: a page edited by the user, a
+  file the user created at a listed path whose page was already deleted (the state a failed second list
+  write leaves), and an entry without a recorded content are kept, reported once, and dropped from the
+  list; a stale page that cannot be read to check it is kept, reported, and still listed with its recorded
+  content; a written page that cannot be read back is listed without a recorded content, with a warning.
+- Keep mode carries an earlier entry byte for byte with the content recorded when ApiMark wrote it.
 - The first run warns once when unlisted Markdown files are present, and not in keep mode or later runs.
 - Stale pages and the folders they leave empty are deleted; the output folder and folders with other files
   are kept.
@@ -71,7 +81,8 @@ apart and adds the case-sensitive assertion only there.
 
 **OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages**: pages are written into a
 folder that also holds an old page and no list; the old page stays, and the list names the written pages
-in ordinal order with the documented encoding and line ends.
+in ordinal order, each after the first 16 lower-case hex digits of the SHA-256 of its content, under the
+version 2 header, with the documented encoding and line ends.
 
 **OutputManifest_Update_NoPreviousManifest_WarnsAboutUnlistedMarkdown**: a folder with two user Markdown
 files and a text file gets one warning that counts two files on the first run and none on the second; a
@@ -90,9 +101,37 @@ deleted, nor listed, nor reported.
 **OutputManifest_Update_RemoveStaleFalse_KeepsPagesAndStillListsThem**: a keep-mode run keeps a stale
 page and lists it with the new pages; the next normal run deletes it and its folder.
 
+**OutputManifest_Update_RemoveStaleFalse_CarriesRecordedContentOfEditedPage**: a listed page is edited and
+no longer written; a keep-mode run leaves its entry byte for byte as ApiMark recorded it, and the next
+normal run keeps the edited page with the user's text, gives one "changed" warning, and lists only
+`api.md`.
+
+**OutputManifest_Update_StalePageEditedByUser_IsKeptWarnedAndDropped**: the user appends text to the listed
+page `Ns/Old.md`; a run that no longer writes it keeps the page with the user's text, gives one warning
+that it changed since ApiMark wrote it, and lists only `api.md`; the next run gives no warning.
+
+**OutputManifest_Update_ListedPathRecreatedByUser_IsKeptWarnedAndDropped**: the list still names `Old.md`
+with ApiMark's content after the page was deleted (the state a failed second write of the list leaves), and
+the user creates a file of their own at that path; the next run keeps the user's file, gives one warning
+that names it, and lists only `api.md`; a later run gives no warning.
+
+**OutputManifest_Update_StaleEntryWithoutContentRecord_IsNotDeleted**: a list whose lines record no content
+(version 1 style) names a stale page; the run keeps it, gives one "no record" warning, and writes only
+`api.md` with its recorded content.
+
+**OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord**: a written page held open
+without sharing gives one warning and is listed as a path alone; a later run that no longer writes it keeps
+it with the "no record" warning and drops it.
+
+**OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed**: a stale page held open without sharing
+is not deleted, gives one warning, and the list stays byte for byte as it was; once released, the next run
+deletes it.
+
 **OutputManifest_Update_UnsafeEntries_NeverDeletesOutsideOrNonPageFiles**: a tampered list names
 `../outside.md`, `/abs.md`, `C:/x.md`, a back-slash path, `sub/../../outside.md`, `notes.txt`, `./x.md`,
-`sub//x.md`, and `.md`; every named file survives, every entry is reported, and none is listed again.
+`sub//x.md`, and `.md`, and has malformed content lines for `Old.md` (non-hex, too short, upper-case hex,
+two spaces) and with an unsafe or empty path; every named file survives, every entry is reported, and none
+is listed again.
 
 **OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage**: `Foo.md` is listed and `foo.md` is written;
 the written page exists, only one page is left, and on a case-sensitive folder it is the new spelling.
@@ -114,7 +153,8 @@ and leaves no `*.tmp` file; once the list can be written, the next run deletes t
 and lists only the written pages.
 
 **OutputManifest_Update_ListNamesStalePageLeftByStoppedRun_NextRunDeletesIt**: a list that names `api.md`
-and the stale page `Ns/Old.md`, which is still on disk (the state a run leaves when it stops after writing
+and the stale page `Ns/Old.md` with their recorded content, which is still on disk unchanged (the state a
+run leaves when it stops after writing
 its list but before deleting), makes a run that writes `api.md` delete the page and its folder, list only
 `api.md`, and write no line.
 

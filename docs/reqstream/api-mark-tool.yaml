@@ -106,6 +106,7 @@ sections:
           - ApiMarkTool-Cli-Context-ParseKeepStalePagesFlag
           - ApiMarkCore-FileMarkdownWriterFactory-ReportWrittenFiles
           - ApiMarkCore-OutputManifest-RecordWrittenPages
+          - ApiMarkCore-OutputManifest-DeleteOnlyUnchangedPages
           - ApiMarkCore-OutputManifest-DeleteStalePages
           - ApiMarkCore-OutputManifest-KeepUnlistedFiles
           - ApiMarkCore-OutputManifest-StayInsideOutputFolder

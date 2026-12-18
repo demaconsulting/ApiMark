@@ -182,8 +182,9 @@ N/A - not a safety-classified software item.
 **NuGet packaging flow (when `ApiMarkPackDocs` is `true`)**: The `.targets` file
 hooks `_ApiMarkIncludeDocsInPackage` into `TargetsForTfmSpecificContentInPackage`.
 During `dotnet pack`, this target collects all files under `ApiMarkOutputDir` in an intermediate
-`_ApiMarkDocsFile` item, removes the page lists, and adds the rest as
-`TfmSpecificPackageFile` items with `PackagePath="api/..."`, causing them to be
+`_ApiMarkDocsFile` item, with `PackagePath="api/<RecursiveDir><Filename><Extension>"` set on the wildcard
+`Include` itself, removes the page lists, and adds the rest as `TfmSpecificPackageFile` items (a plain copy
+of the items, which keeps that metadata), causing them to be
 bundled in the NuGet package. Only the exact names ApiMark writes in the root of the folder are removed:
 the page lists (`.apimark-manifest`, `.apimark-manifest-<key>` with a lower-case key) and their temporary
 copies (`.<32 lower-case hex digits>.tmp` appended). A batched `Remove` matches each root file name against
@@ -192,6 +193,15 @@ grammar as `OutputManifest.IsPageListFile`, so any other file, even one whose na
 `.apimark-manifest` (such as `.apimark-manifest.notes.md`), is packed. The package therefore holds the pages
 and the user's own files only. Because the tool has already
 deleted the stale pages, the package holds no pages of removed API items.
+
+User file and folder names with special characters (`'`, `;`, `%`, `$`, `@`, `(`, `)`, spaces) are packed under
+their own names. Items created from a wildcard keep their names escaped (`'` as `%27`, `;` as `%3B`), and batched
+metadata puts that escaped text into the `Remove` condition, so a name never changes how the condition is
+parsed, and no escaped name can match the regular expression. `PackagePath` is set where the item is created
+and never recomputed from batched metadata in a later attribute: batched metadata comes out unescaped there,
+and NuGet would split a `PackagePath` holding a `;` into two paths. A task in `ApiMark.MSBuild.dll` that
+filters the files was not chosen, because the escaped item metadata already makes the filter independent
+of the characters in a file name.
 
 ## Design Constraints
 

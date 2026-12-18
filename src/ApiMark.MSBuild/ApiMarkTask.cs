@@ -845,7 +845,9 @@ public class ApiMarkTask : Task
     ///     in such folders are also rejected (see <see cref="MayBeSameFolder"/>). Page list names are
     ///     always lower case (see <see cref="GetManifestKey"/>), so comparing them exactly is the same as
     ///     ignoring case. An item without a folder writes no pages (the tool reports the missing
-    ///     folder), so it is not compared.
+    ///     folder), so it is not compared. A folder whose path is invalid, too long or missing is not
+    ///     a link (see <see cref="MayBeLink"/>), so it never gives a false conflict that would hide the
+    ///     tool's own error for that path.
     /// </remarks>
     /// <returns><c>true</c> when every item has its own page list; otherwise <c>false</c>.</returns>
     private bool HaveDistinctPageLists()
@@ -980,7 +982,10 @@ public class ApiMarkTask : Task
     /// </summary>
     /// <param name="folder">Full path of the folder.</param>
     /// <param name="prefixLength">Length of the common part (see <see cref="CommonFolderPrefixLength"/>), which is not checked.</param>
-    /// <returns><c>true</c> as soon as one folder on the way may be a link; otherwise <c>false</c>.</returns>
+    /// <returns>
+    ///     <c>true</c> as soon as one folder on the way may be a link; otherwise <c>false</c>, also when the
+    ///     path cannot be walked because it is invalid (the tool reports it when the item runs).
+    /// </returns>
     private static bool HasLinkBelow(string folder, int prefixLength)
     {
         try
@@ -1012,13 +1017,19 @@ public class ApiMarkTask : Task
     ///     netstandard2.0 has no link API, so any reparse point counts: on Windows that flag marks
     ///     junctions and symbolic links (and also, for example, cloud-storage placeholders, which can
     ///     only give a false conflict between items that already share a list name); on .NET for Linux
-    ///     and macOS, where <c>dotnet build</c> runs the task, it marks symbolic links. A path that does
-    ///     not exist is not a link; a path whose attributes cannot be read may be one.
+    ///     and macOS, where <c>dotnet build</c> runs the task, it marks symbolic links. Only a path
+    ///     whose attributes may not be read (access denied) may be a link: it exists but is protected,
+    ///     so the check fails safe. Any other failure to read the attributes (an
+    ///     <see cref="IOException"/> such as a missing, invalid, too long or unreachable path, or an
+    ///     <see cref="ArgumentException"/> or <see cref="NotSupportedException"/> for a path the
+    ///     runtime rejects; the exact type differs between .NET Framework and .NET) means the tool
+    ///     cannot write there either and reports that error itself when the item runs, so the path is
+    ///     not a link and no false conflict hides the tool's message.
     /// </remarks>
     /// <param name="path">Full path of a folder.</param>
     /// <returns>
-    ///     <c>true</c> when the path is a reparse point or its attributes cannot be read; <c>false</c> when
-    ///     it is a plain folder or does not exist.
+    ///     <c>true</c> when the path is a reparse point or its attributes may not be read; <c>false</c>
+    ///     when it is a plain folder, or when it does not exist or cannot be inspected for another reason.
     /// </returns>
     private static bool MayBeLink(string path)
     {
@@ -1026,15 +1037,15 @@ public class ApiMarkTask : Task
         {
             return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
         }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        catch (UnauthorizedAccessException)
         {
-            // A folder that does not exist yet cannot be a link; the tool creates it
-            return false;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Fail safe: a folder that cannot be inspected may be a link
+            // Fail safe: a folder that exists but is protected may be a link
             return true;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException)
+        {
+            // Missing, invalid, too long or unreachable: not a link; the tool reports the path itself
+            return false;
         }
     }
 

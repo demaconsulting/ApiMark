@@ -1725,6 +1725,64 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items with the same name each run without a conflict
+    ///     error when one <c>OutputDir</c> is invalid or too long to inspect, so the tool can report its
+    ///     own error for that path instead of a false "symbolic link or junction" conflict.
+    /// </summary>
+    /// <param name="invalidCase">Which kind of folder name the second item uses.</param>
+    [Theory]
+    [InlineData("overlong")]
+    [InlineData("pipe")]
+    [InlineData("nul")]
+    public void ApiMarkTask_Execute_SameNameWithInvalidOrOverlongOutputDir_RunsEachWithoutConflictError(string invalidCase)
+    {
+        // Arrange: a real folder, and a folder name next to it that cannot be inspected
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkInvalidDirTests_" + Guid.NewGuid().ToString("N"));
+        var real = Path.Join(root, "real");
+        Directory.CreateDirectory(real);
+        var invalidName = invalidCase switch
+        {
+            "overlong" => new string('x', 300),
+            "pipe" => "a|b",
+            _ => "a\0b",
+        };
+
+        try
+        {
+            var buildEngine = Substitute.For<IBuildEngine>();
+            var first = Substitute.For<ITaskItem>();
+            first.ItemSpec.Returns("docs");
+            first.GetMetadata("OutputDir").Returns(real);
+
+            var second = Substitute.For<ITaskItem>();
+            second.ItemSpec.Returns("docs");
+            second.GetMetadata("OutputDir").Returns(root + Path.DirectorySeparatorChar + invalidName);
+
+            var task = new RecordingApiMarkTask
+            {
+                BuildEngine = buildEngine,
+                ProjectExtension = ".csproj",
+                ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+                ApiMarkAssemblyPath = "test.dll",
+                ApiMarkXmlDocPath = "test.xml",
+                ApiMarkOutputs = [first, second],
+            };
+
+            // Act
+            var result = task.Execute();
+
+            // Assert: both items run (the tool reports the bad path), and no conflict error is logged
+            Assert.True(result);
+            Assert.Equal(2, task.RunToolProcessCallCount);
+            buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
     ///     Regression test proving that a normal/small <see cref="ApiMarkTask.ApiMarkReferencePaths"/>
     ///     list still succeeds and results in a single <c>@</c>-prefixed response-file invocation
     ///     (the design always uses a response file whenever <c>ApiMarkReferencePaths</c> is

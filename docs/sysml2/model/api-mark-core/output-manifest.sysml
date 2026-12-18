@@ -3,9 +3,10 @@ package ApiMarkCore_OutputManifest {
 
     part def OutputManifest {
         doc /* OutputManifest keeps one output's page list (.apimark-manifest, or .apimark-manifest-<key>)
-              in an output folder and deletes the pages that output's earlier run wrote that the current run
-              did not write again, never touching files that ApiMark did not write and never deleting a
-              page that another output's page list in the folder names. */
+              in an output folder, recording the content of each page it lists, and deletes the pages that
+              output's earlier run wrote that the current run did not write again and that are unchanged
+              since it wrote them, never touching files that ApiMark did not write, pages changed since,
+              or a page that another output's page list in the folder names. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/ApiMark.Core/OutputManifest.cs");

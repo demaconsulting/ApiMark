@@ -50,7 +50,10 @@ Each run writes a list of the files it wrote, its page list, in the root of the 
 `.apimark-manifest`, or `.apimark-manifest-<key>` with `--manifest-key <key>`. The next run with the same list deletes
 the pages that list names but this run does not write again, with the folders that leaves empty. So the pages of
 removed or renamed items disappear, and switching between `--format gradual` and `--format single-file` removes the
-pages of the other format. Files that ApiMark did not write are never deleted; besides the listed pages, it only
+pages of the other format. The list records the content ApiMark wrote to each page (the start of its SHA-256), and a
+page is deleted only while its content is still what ApiMark wrote: a page you edited, or a file you created at a
+listed path, is kept with a `Warning:` line and no longer listed. Files that ApiMark did not write are never deleted;
+besides the listed pages, it only
 removes old temporary copies of page lists (`.apimark-manifest.<hex>.tmp` or `.apimark-manifest-<key>.<hex>.tmp`, where
 `<hex>` is 32 lower-case hex digits) that an interrupted run left in the root of the folder. The first run
 of a list in a folder deletes no pages and prints one `Warning:` line when the folder holds Markdown files that it did

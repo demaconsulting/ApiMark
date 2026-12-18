@@ -101,6 +101,9 @@ page list, in the output folder: `.apimark-manifest` for a project without `ApiM
 `.apimark-manifest-<name>` for each `ApiMarkOutput` item. On the next build it deletes the pages that list names but
 it does not write again, and the folders this leaves empty, but never a page that another page list in the folder
 names. Files that ApiMark did not write, such as your own notes, are never deleted, even when they are Markdown files.
+The list records the content ApiMark wrote to each page, and a page is deleted only while its content is still what
+ApiMark wrote: a page you edited, or a file you created at a listed path, is kept with a `Warning:` line and no longer
+listed.
 Besides the listed pages, ApiMark only removes old temporary copies of page lists
 (`.apimark-manifest.<hex>.tmp` or `.apimark-manifest-<name>.<hex>.tmp`, where `<hex>` is 32 lower-case hex digits)
 that an interrupted build left in the root of the folder.
@@ -142,7 +145,8 @@ The feature works with both `dotnet pack` and `dotnet pack --no-build` — the d
 included if they already exist on disk at pack time.
 
 The page lists (`.apimark-manifest`, `.apimark-manifest-<name>`) and their temporary copies in the root of the
-folder are not packed; any other file is, even one whose name starts with `.apimark-manifest`. Because each build
+folder are not packed; any other file is, under its own name, whatever characters it holds, even one whose name
+starts with `.apimark-manifest`. Because each build
 deletes the pages of removed or renamed items (see *Stale Pages*), the package holds only the current pages and any
 files you placed in the folder yourself.
 
