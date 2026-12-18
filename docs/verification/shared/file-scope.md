@@ -103,6 +103,16 @@ generator names that would leave the output folder are rejected. Tested by
 `OutputManifest_Update_InvalidWrittenFile_ThrowsArgumentException`, and
 `ApiMarkCore_WriterFactory_PagePathOutsideOutputFolder_IsRejected`.
 
+**Real Path** (`FileScope-Path-RealPath`): a folder and a link to it, a missing folder below a link and the
+same folder below its target, and on Windows a short 8.3 name and the long name, are found to be one folder;
+folders that differ only in case are one folder on Windows and macOS and two elsewhere; and the tool, given a
+link to its output folder as a page list peer, fails before writing. Tested by
+`OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer`,
+`OutputManifest_FindPeerSharingFolder_LinkAndTargetWithMissingTail_ReturnsPeer`,
+`OutputManifest_FindPeerSharingFolder_FoldersDifferingOnlyInCase_FollowsPlatformRule`,
+`OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer` (Windows), and
+`ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting`.
+
 **Scratch Workspace** (`FileScope-Scratch-Workspace`): the self-validation runs every self-test in a
 scratch folder and passes. Tested by `Validation_Run_WithValidContext_ExitsZero` and
 `Validation_Run_WritesFunctionalGenerationTestResults`.

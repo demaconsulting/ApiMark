@@ -31,6 +31,7 @@ argument array.
 | `CompactMembers` | `bool` | `false` | `--compact-members` flag |
 | `KeepStalePages` | `bool` | `false` | `--keep-stale-pages` flag |
 | `ManifestKey` | `string?` | `null` | Key from `--manifest-key`; always valid for `OutputManifest.IsValidKey` |
+| `PageListPeers` | `string[]` | `[]` | Folders from repeated `--page-list-peer`, as given, in order |
 | `Language` | `string?` | `null` | First positional non-flag token |
 | `Assembly` | `string?` | `null` | Path from `--assembly` |
 | `XmlDoc` | `string?` | `null` | Path from `--xml-doc` |
@@ -178,6 +179,11 @@ in `KnownOptions`. The value must pass `OutputManifest.IsValidKey` (ApiMarkCore)
 with the message `--manifest-key requires 1 to 64 letters, digits, '-' or '_', starting with a letter or digit, got
 '<value>'`, so a key can never name a file outside the output folder. The value is kept as given in `ManifestKey`;
 `OutputManifest` lower-cases it for the file name. Absent, `ManifestKey` is `null` and the plain page list is used.
+
+**`--page-list-peer`**: a global option that takes one value and may be repeated: the output folder of another output
+of the build that uses the same page list. It is in `KnownOptions`, so it is never taken as another option's value,
+and a missing value is an `ArgumentException` (`--page-list-peer requires a directory path argument`). The values are
+kept as given, in order, in `PageListPeers`; `Program` compares them with the output folder.
 
 **Context.WriteLine(string message)** — Writes a line to stdout and to the
 log file.

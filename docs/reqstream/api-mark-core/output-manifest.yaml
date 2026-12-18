@@ -191,3 +191,23 @@ sections:
             tests:
               - windows@OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages
               - OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns
+          - id: ApiMarkCore-OutputManifest-FindPeerSharingFolder
+            title: OutputManifest shall report the first peer folder that is the same folder as the output folder after symbolic links, junctions, short 8.3 names, and case are resolved, also for folders that do not exist yet, and shall never report a folder whose real path cannot be determined.
+            justification: |
+              Two outputs that use the same page list must never share one physical folder. Only the
+              real paths that the file system reports tell whether two configured folders are one;
+              a failure to resolve a path must never become a false conflict that hides the tool's
+              own error for that path.
+            children:
+              - FileScope-Path-RealPath
+            tests:
+              - OutputManifest_FindPeerSharingFolder_DifferentFolders_ReturnsNull
+              - OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer
+              - windows@OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer
+              - ubuntu@OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer
+              - macos@OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer
+              - OutputManifest_FindPeerSharingFolder_LinkAndTargetWithMissingTail_ReturnsPeer
+              - OutputManifest_FindPeerSharingFolder_TwoFoldersBelowOneLink_ReturnsNull
+              - OutputManifest_FindPeerSharingFolder_FoldersDifferingOnlyInCase_FollowsPlatformRule
+              - windows@OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer
+              - OutputManifest_FindPeerSharingFolder_InvalidOrOverlongPeer_ReturnsNull

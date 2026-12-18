@@ -166,6 +166,15 @@ sections:
                   - Context_Create_WithoutManifestKey_ManifestKeyIsNull
                   - Context_Create_WithInvalidManifestKey_ThrowsArgumentException
                   - Context_Create_LogFollowedByManifestKey_ThrowsMissingValueError
+              - id: ApiMarkTool-Cli-Context-ParsePageListPeerOption
+                title: Context shall parse repeated --page-list-peer options into the PageListPeers array in order, defaulting to empty, require a value for each, and treat --page-list-peer as one of the tool's options so it is never taken as another option's value.
+                justification: |
+                  The MSBuild task names the folders of the other outputs that use the same page
+                  list, one per option; the tool needs every one of them, as given, to compare them
+                  with its own output folder. A missing value is an argument error, not a folder.
+                tests:
+                  - Context_Create_PageListPeerOption_CollectsEveryFolder
+                  - Context_Create_PageListPeerWithoutValue_ReportsArgumentError
               - id: ApiMarkTool-Cli-Context-ParseResultsOption
                 title: Context shall parse the --results (alias --result) option and set ResultsFile to the specified path.
                 justification: |

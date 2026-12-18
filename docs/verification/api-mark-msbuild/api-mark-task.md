@@ -20,25 +20,11 @@ directory for generated Markdown. Package integration tests
 `DemaConsulting.ApiMark.MSBuild` `.nupkg`, a `.vcxproj` fixture project, Windows with
 MSBuild and VC++ tools installed; those tests skip gracefully when the package is absent.
 
-The link tests (`ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_LogsErrorAndRunsNothing`,
-`ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach`,
-`ApiMarkTask_Execute_SameNameBelowLinkAndBelowItsTarget_RunsEach`,
-`ApiMarkTask_Execute_SamePageListBelowLinkAndItsTargetWithMissingTail_LogsErrorAndRunsNothing`,
-`ApiMarkTask_GetPhysicalFolder_LinkWithMissingTail_ResolvesLinkAndKeepsTail` and
-`ApiMarkTask_Execute_SamePageListInFolderAndLinkThroughShortName_LogsErrorAndRunsNothing`) create a symbolic link to
-a temporary folder. On Windows without the symbolic link privilege they create a junction instead, and they are
-skipped when neither can be created. The tests that run on every platform are traced to the Windows, Ubuntu and
-macOS runs: Windows, where the task expands short 8.3 names with `Path.GetFullPath` (the GitHub runner's temporary
-folder `C:\Users\RUNNER~1\...` holds a short 8.3 name) and walks the path with `ResolveLinkTarget`, Linux, where it
-walks the path with `ResolveLinkTarget`, and macOS, whose temporary folder below `/var` is itself reached through the
-link `/var` → `/private/var`.
-`ApiMarkTask_Execute_SamePageListInFolderAndLinkThroughShortName_LogsErrorAndRunsNothing` writes both folders through
-the short 8.3 name `LONGNA~1` that Windows gives the only child `LongNameFolder` of a fresh test folder, with no
-native call; it is skipped off Windows and when the volume makes no 8.3 names (`LONGNA~1` does not exist), and it is
-traced to the Windows run. The task resolves paths with managed APIs only; under .NET Framework (Visual Studio
-`MSBuild.exe`) `ResolveLinkTarget` does not exist, so only 8.3 names are expanded there. The package tests that run
-the task on .NET Framework (`msbuild.exe` with the `.vcxproj` fixture) use no `ApiMarkOutput` items, so the resolver
-is covered by these unit tests, which run on .NET.
+The task has no file-system link logic: it only names, as configured, the folders of the other items
+whose names give the same page list (`--page-list-peer`). Whether two such folders are one folder after
+links, short 8.3 names, and case is verified in the tool, through `OutputManifest.FindPeerSharingFolder`
+(see *OutputManifest Verification*), and end to end by the package test
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsWithSamePageListInOneFolder_FailBuildAndWriteNothing`.
 
 ### Acceptance Criteria
 
@@ -64,12 +50,10 @@ is covered by these unit tests, which run on .NET.
   default; a packaged build with it keeps the pages of a renamed type.
 - Each `ApiMarkOutput` item passes `--manifest-key` with a key derived from its name only, which always follows
   the tool's key rule and lower-cases only ASCII letters (non-ASCII letters become `-`); the single-invocation path
-  passes no key; two items that would share a page list in one folder fail the build with an error before any
-  process runs, also when one names the folder relative to the project directory and the other absolute, or when a
-  symbolic link, junction, or other alias (on Windows a short 8.3 name) makes the two paths one folder, also when the
-  rest of the path does not exist yet,
-  while items of the same name in different folders run, also when one is reached through a link to the other's
-  parent; folders that differ only in case are one folder on Windows and macOS and two folders elsewhere.
+  passes no key; each item whose name gives the same page list as another item passes that item's folder, as
+  configured and trimmed, with `--page-list-peer` right after its key, an item without a folder is never passed,
+  items with different page lists and the single-invocation path pass no peer, every item still runs, and a peer
+  value that looks like an option stays paired with its option when the reference paths move to a response file.
 - For the `dotnet` language, `ApiMarkExclude` is split on `;` and each non-empty
   trimmed entry is forwarded as a separate `--exclude` argument.
 - For the `dotnet` language, `ApiMarkReferencePaths` is split on `;` and each
@@ -542,75 +526,31 @@ gradual-docs` for an item named `Gradual Docs`, and the same key for a second it
 **Single invocation passes no manifest key**: Verifies that `BuildArguments` without output items contains no
 `--manifest-key`. Tested by `ApiMarkTask_BuildArguments_WithoutOutputItems_PassesNoManifestKey`.
 
-**Output items that would share a page list are rejected**: Items `Docs` (with `OutputDir` set to the scalar
-folder plus a trailing separator) and `docs` (falling back to `ApiMarkOutputDir`) make `Execute` return false
-with one error that names both items and `.apimark-manifest-docs`, and no tool process runs. Tested by
-`ApiMarkTask_Execute_ItemsWithSamePageListInSameFolder_LogsErrorAndRunsNothing`.
+**Items with the same page list pass each other's folder as a peer**: Items `Docs` (`OutputDir=" api "`) and
+`docs` (falling back to `ApiMarkOutputDir`) and an unrelated item `Public`: the arguments of `Docs` hold
+`--page-list-peer /base/output` and those of `docs` hold `--page-list-peer api`, each once, right after the
+`--manifest-key` pair, and the scalar `ApiMarkOutputDir` is restored. Tested by
+`ApiMarkTask_BuildArgumentsForOutput_ItemsWithSamePageList_PassesEachOthersFolderAsPeer`.
 
-**Relative and absolute spellings of one folder are the same folder**: With `ProjectDirectory` set to a directory
-other than the current directory, items `Docs` (`OutputDir="api"`) and `docs` (`OutputDir` set to the project
-directory's `api` folder as an absolute path) make `Execute` return false with one error that names the absolute
-`api` folder, `.apimark-manifest-docs`, and the advice to rename an item or use different `OutputDir` values,
-and no tool process runs. Tested by
-`ApiMarkTask_Execute_RelativeAndAbsoluteOutputDirOfSameFolder_LogsErrorAndRunsNothing`.
+**Items with different page lists pass no peer**: Items `Gradual` and `Single` in one folder, and the
+single-invocation path, pass no `--page-list-peer`. Tested by
+`ApiMarkTask_BuildArgumentsForOutput_ItemsWithDifferentPageLists_PassesNoPeer`.
+
+**An item without a folder is never a peer**: Item `Docs` with a blank `OutputDir` and no `ApiMarkOutputDir` is not
+passed to `docs`, while `docs` (`OutputDir="api"`) is still a peer of `Docs`. Tested by
+`ApiMarkTask_BuildArgumentsForOutput_PeerWithoutFolder_IsNotPassed`.
+
+**Items with the same page list both run with their peers**: Items `Docs` (`api`) and `docs` (`./api/`) both run,
+the last with `--page-list-peer api`, and the task logs no error: the tool decides whether the folders are one.
+Tested by `ApiMarkTask_Execute_ItemsWithSamePageList_RunsEachItemWithItsPeers`.
 
 **Output items of the same name in different folders run**: Two items named `docs` with different `OutputDir` values
 both run, with no error. Tested by `ApiMarkTask_Execute_ItemsWithSameNameInDifferentFolders_RunsEach`.
 
-**A folder and a link to it are one folder**: In a temporary folder with a folder `real` and a symbolic link or
-junction `alias` to it, items `Docs` (`OutputDir` = `real`) and `docs` (`OutputDir` = `alias`) make `Execute`
-return false with one error that names both items, `.apimark-manifest-docs`, and "symbolic link, junction, or other
-alias", and no tool process runs. Tested by
-`ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_LogsErrorAndRunsNothing`.
-
-**Output items of the same name in different folders below a link run**: With a link `alias` to a folder that holds
-the plain folders `one` and `two`, two items named `docs` with `OutputDir` set to `alias/one` and `alias/two` both
-run, with no error, because their physical folders differ. Tested by
-`ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach`.
-
-**Different folders below a link and below its target run**: With a link `alias` to a folder `real`, two items
-named `docs` with `OutputDir` set to `alias/out1` and `real/out2` (neither exists) both run, with no error,
-because their physical folders `real/out1` and `real/out2` differ; this is the macOS case of a project below `/var`
-and one below `/private/var`. Tested by `ApiMarkTask_Execute_SameNameBelowLinkAndBelowItsTarget_RunsEach`.
-
-**One folder below a link and below its target is one folder, also before it exists**: With a link `alias` to a
-folder `real`, items `Docs` (`OutputDir` = `alias/new/out`) and `docs` (`OutputDir` = `real/new/out`), where `new`
-does not exist, make `Execute` return false with one error that names both items, `.apimark-manifest-docs`, and
-"symbolic link, junction, or other alias", and no tool process runs. Tested by
-`ApiMarkTask_Execute_SamePageListBelowLinkAndItsTargetWithMissingTail_LogsErrorAndRunsNothing`.
-
-**The physical folder follows links and keeps the missing tail**: With a link `alias` to a folder `real`,
-`GetPhysicalFolder` gives `alias/new/out` and `real/new/out` both as the physical folder of `real` followed by
-`new/out`, and gives a physical folder unchanged. Tested by
-`ApiMarkTask_GetPhysicalFolder_LinkWithMissingTail_ResolvesLinkAndKeepsTail`.
-
-**A folder and a link to it written through a short 8.3 name are one folder**: On Windows, in a fresh temporary
-folder whose only child `LongNameFolder` has the short 8.3 name `LONGNA~1` (`<short>`) and holds a folder `real` and
-a link `alias` to it, items `Docs`
-(`OutputDir` = `<short>/real`) and `docs` (`OutputDir` = `<short>/alias`) make `Execute` return false with one error
-that names both items, `.apimark-manifest-docs`, and "symbolic link, junction, or other alias", and no tool process
-runs; `GetPhysicalFolder` gives `<short>/real`, `<short>/alias` and `<long>/real` as one physical folder (the
-task's `Path.GetFullPath` already expands the short names of existing folders, so these direct calls are the ones
-that fail when a link and a plain folder resolve to different forms). Skipped when the volume makes no short 8.3
-names. Tested by
-`ApiMarkTask_Execute_SamePageListInFolderAndLinkThroughShortName_LogsErrorAndRunsNothing`.
-
-**A missing name that looks rooted stays below its folder**: `GetPhysicalFolder` of `<temp>/new/C:b`, where `new`
-does not exist, gives the physical folder of `<temp>` followed by `new/C:b`: the missing names are appended as text,
-so a name that looks rooted on Windows never discards the folder above it. Tested by
-`ApiMarkTask_GetPhysicalFolder_MissingNameThatLooksRooted_KeepsFolderAbove`.
-
-**Folders that differ only in case follow the platform rule**: Items `Docs` (`OutputDir` = `<temp>/API`) and
-`docs` (`OutputDir` = `<temp>/api`), neither existing, make `Execute` return false with one "same folder" error
-naming `.apimark-manifest-docs` and run nothing on Windows and macOS, whose file systems ignore case, and both run
-with no error elsewhere. Tested by
-`ApiMarkTask_Execute_SamePageListInFoldersDifferingOnlyInCase_FollowsPlatformCaseRule`.
-
-**An invalid or overlong output folder gives no false conflict**: Two items named `docs`, one with `OutputDir` set to
-a fresh temporary folder and the other to a folder next to it whose name is 300 characters long, holds `|`, or holds a
-NUL character, both run, and no error is logged: a path that cannot be resolved is compared as written, so the tool
-can report its own error for the bad path instead of a false conflict. Tested by
-`ApiMarkTask_Execute_SameNameWithInvalidOrOverlongOutputDir_RunsEachWithoutConflictError`.
+**A peer value stays paired with its option**: In `dotnet --page-list-peer --reference-paths --reference-paths /r1`,
+`PrepareArgumentsForProcess` moves only the real `--reference-paths /r1` pair to the response file and keeps
+`--page-list-peer --reference-paths` on the command line. Tested by
+`ApiMarkTask_PrepareArgumentsForProcess_PageListPeerBeforeReferencePaths_StaysPaired`.
 
 **Deferred: end-to-end Warning-severity package test**: A package-level test proving that
 default (Warning) severity findings surface as MSBuild warnings is deferred. The elevation logic is

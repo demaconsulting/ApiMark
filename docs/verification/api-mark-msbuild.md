@@ -135,6 +135,13 @@ own stale pages, the second one also those the first handed over), a `RenamedCla
 and exactly the Markdown pages on disk. This scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsShareFolder_KeepEachOthersPagesAndRemoveOwnStalePages`.
 
+**Output items that would share a page list fail the build and write nothing**: Adds the items `Docs`
+(`OutputDir="api"`), `docs` (`OutputDir="$(MSBuildProjectDirectory)/api"`), and `public` (`OutputDir="public-api"`)
+to the copied `SampleLib` project. `dotnet build` fails with the error that the output folder is also the folder of
+another output that uses `.apimark-manifest-docs`, the shared `api` folder holds nothing, and `public-api` holds the
+pages and the page list of item `public` (requirement `ApiMarkMsbuild-RejectItemsSharingPageList`). This scenario is
+tested by `ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsWithSamePageListInOneFolder_FailBuildAndWriteNothing`.
+
 **Only ApiMark's page lists are left out of the package**: Builds the copied `SampleLib` project with
 `ApiMarkPackDocs=true`, then adds the user files `.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`,
 `.apimark-manifest.bak`, and `.apimark-manifest.<guid>.tmp` (the name of an old temporary page list, now an

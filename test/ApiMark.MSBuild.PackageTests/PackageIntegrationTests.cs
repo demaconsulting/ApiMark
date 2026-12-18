@@ -401,6 +401,56 @@ public class PackageIntegrationTests
     }
 
     /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items whose names give the same page list (<c>Docs</c> and
+    ///     <c>docs</c>) and that name one folder in two ways (relative <c>api</c> and
+    ///     <c>$(MSBuildProjectDirectory)\api</c>) fail the build, each in its own run, before either writes a
+    ///     page or a page list, while an unrelated item still writes its pages.
+    /// </summary>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsWithSamePageListInOneFolder_FailBuildAndWriteNothing()
+    {
+        // Arrange: skip when the package is absent
+        var packagesDir = SkipIfPackageAbsent();
+
+        RunInIsolation(packagesDir, "DotNet/SampleLib", "SampleLib.csproj", workDir =>
+        {
+            // Arrange: two items with the same page list in one folder, and an unrelated item
+            var projectPath = Path.Join(workDir, "SampleLib.csproj");
+            File.WriteAllText(
+                projectPath,
+                File.ReadAllText(projectPath).Replace(
+                    "</Project>",
+                    "  <ItemGroup>\n" +
+                    "    <ApiMarkOutput Include=\"Docs\" OutputDir=\"api\" />\n" +
+                    "    <ApiMarkOutput Include=\"docs\" OutputDir=\"$(MSBuildProjectDirectory)" + Path.DirectorySeparatorChar + "api\" />\n" +
+                    "    <ApiMarkOutput Include=\"public\" OutputDir=\"public-api\" Visibility=\"Public\" />\n" +
+                    "  </ItemGroup>\n" +
+                    "</Project>",
+                    StringComparison.Ordinal));
+
+            // Act: build
+            var build = RunProcess(
+                "dotnet",
+                "build SampleLib.csproj --configuration Release --disable-build-servers",
+                workDir,
+                IsolatedNuGetEnv(workDir));
+
+            // Assert: the build fails with the conflict error, nothing is in the shared folder, and the
+            // unrelated item wrote its pages and page list
+            var output = build.Output + build.Error;
+            Assert.True(build.ExitCode != 0, $"dotnet build should fail.\nstdout:\n{build.Output}\nstderr:\n{build.Error}");
+            Assert.Contains("is also the folder", output, StringComparison.Ordinal);
+            Assert.Contains(".apimark-manifest-docs", output, StringComparison.Ordinal);
+            var sharedFolder = Path.Join(workDir, "api");
+            Assert.True(
+                !Directory.Exists(sharedFolder) || Directory.GetFileSystemEntries(sharedFolder).Length == 0,
+                $"the shared folder must stay empty, but holds: {string.Join(", ", Directory.Exists(sharedFolder) ? Directory.GetFileSystemEntries(sharedFolder) : [])}");
+            Assert.True(File.Exists(Path.Join(workDir, "public-api", ".apimark-manifest-public")));
+            Assert.NotEmpty(PageNames(Path.Join(workDir, "public-api")));
+        });
+    }
+
+    /// <summary>
     ///     Validates that <c>dotnet pack</c> leaves out only ApiMark's own page list in the root of the
     ///     output folder and the temporary file of an interrupted FileScope write, still packs a user's
     ///     files whose names merely start like a page list (also one named like the temporary page list

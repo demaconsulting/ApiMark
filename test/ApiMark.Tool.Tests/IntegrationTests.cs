@@ -338,6 +338,50 @@ public class IntegrationTests
         }
     }
 
+    /// <summary>
+    ///     Test that a run whose output folder is, through a link (a junction on Windows, a symbolic link
+    ///     elsewhere), the folder of a <c>--page-list-peer</c> fails with one error before it writes a page or
+    ///     a page list, in both directions, while a run whose peer is another folder succeeds.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting()
+    {
+        // Arrange: a VHDL source, a real output folder, and a link to it
+        using var scratch = ScratchDirectory.Create("integration_test_");
+        var kind = OperatingSystem.IsWindows() ? LinkKind.Junction : LinkKind.SymbolicLinkFolder;
+        try
+        {
+            scratch.RequireLink(kind);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        var source = scratch.PathOf("a.vhd");
+        WriteVhdlSource(source, "alpha");
+        var real = scratch.CreateFolder("api");
+        Assert.True(scratch.TryCreateLink(kind, "alias", "api", out var alias, out var reason), reason);
+        string[] common = [_dllPath, "vhdl", "--source", source, "--manifest-key", "docs"];
+
+        // Act: the real folder with the link as peer, the link with the real folder as peer, then a run
+        // whose peer is another folder
+        var throughReal = Runner.Run(out var realOutput, "dotnet", [.. common, "--output", real, "--page-list-peer", alias]);
+        var throughLink = Runner.Run(out var linkOutput, "dotnet", [.. common, "--output", alias, "--page-list-peer", real]);
+        var entriesAfterConflicts = Directory.GetFileSystemEntries(real);
+        var unrelated = Runner.Run(out var unrelatedOutput, "dotnet", [.. common, "--output", real, "--page-list-peer", scratch.PathOf("public")]);
+
+        // Assert: both conflicting runs fail with the error and write nothing; the third run writes its pages
+        Assert.Equal(1, throughReal);
+        Assert.Equal(1, throughLink);
+        Assert.Contains("is also the folder", realOutput, StringComparison.Ordinal);
+        Assert.Contains("is also the folder", linkOutput, StringComparison.Ordinal);
+        Assert.Empty(entriesAfterConflicts);
+        Assert.True(unrelated == 0, unrelatedOutput);
+        Assert.True(File.Exists(Path.Join(real, "alpha.md")));
+        Assert.True(File.Exists(Path.Join(real, ".apimark-manifest-docs")));
+    }
+
     /// <summary>Writes a VHDL source file with one documented entity per name.</summary>
     /// <param name="path">Path of the source file.</param>
     /// <param name="entities">The entity names.</param>

@@ -289,6 +289,88 @@ public static class OutputManifest
     }
 
     /// <summary>
+    ///     Finds the peer folder, if any, that is the same folder as the output folder once links,
+    ///     junctions, short names, and case are resolved.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Two outputs that use the same page list in one physical folder would each delete the
+    ///         other's pages as stale on every run. The MSBuild task cannot see through links on every
+    ///         host, so it passes each run the folders of the other outputs that use the same page list
+    ///         (<c>--page-list-peer</c>), and the tool calls this method before it writes anything.
+    ///     </para>
+    ///     <para>
+    ///         Each path is resolved against the working directory with the real path FileScope reports
+    ///         (<see cref="Scope.TryGetRealPath"/>): symbolic links and junctions are followed, 8.3 short
+    ///         names are expanded, every existing name is in its on-disk case, and the names that do not
+    ///         exist yet are kept as written below the nearest existing folder, so a folder about to be
+    ///         created is compared where it will be. The real paths are compared with
+    ///         <see cref="PathIdentity.Comparer"/> (ignoring case on Windows and macOS). A path whose real
+    ///         path cannot be determined (invalid, refused, or an operating-system error) never matches,
+    ///         so a failure never reports a conflict that would hide the tool's own error for that path.
+    ///     </para>
+    ///     <para>Reads the file system, writes nothing. Stateless and thread-safe.</para>
+    /// </remarks>
+    /// <param name="outputDirectory">The output folder of this run, absolute or relative. Must not be null.</param>
+    /// <param name="peerDirectories">
+    ///     The output folders of the other outputs that use the same page list, absolute or relative.
+    ///     Must not be null; may be empty.
+    /// </param>
+    /// <returns>
+    ///     The first entry of <paramref name="peerDirectories"/>, as given, that is the same folder as
+    ///     <paramref name="outputDirectory"/>; <see langword="null"/> when none is, or when the real path
+    ///     of <paramref name="outputDirectory"/> cannot be determined.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    ///     Thrown when <paramref name="outputDirectory"/> or <paramref name="peerDirectories"/> is null.
+    /// </exception>
+    public static string? FindPeerSharingFolder(string outputDirectory, IReadOnlyCollection<string> peerDirectories)
+    {
+        ArgumentNullException.ThrowIfNull(outputDirectory);
+        ArgumentNullException.ThrowIfNull(peerDirectories);
+
+        // Resolve the output folder first; without it there is nothing to compare
+        using var workingDirectory = Scope.Trusted();
+        var ownRealPath = TryGetRealFolderPath(workingDirectory, outputDirectory);
+        if (ownRealPath == null)
+        {
+            return null;
+        }
+
+        // The first peer that is the same physical folder is the conflict to report
+        return peerDirectories.FirstOrDefault(peer =>
+            TryGetRealFolderPath(workingDirectory, peer) is { } peerRealPath &&
+            PathIdentity.Comparer.Equals(peerRealPath, ownRealPath));
+    }
+
+    /// <summary>
+    ///     Gets the real path of a folder, which may not exist yet, without a trailing separator.
+    /// </summary>
+    /// <param name="scope">The trusted scope that resolves a relative path.</param>
+    /// <param name="folder">The folder as given; may be empty or invalid.</param>
+    /// <returns>The real path, or <see langword="null"/> when it cannot be determined.</returns>
+    private static string? TryGetRealFolderPath(Scope scope, string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return null;
+        }
+
+        try
+        {
+            return scope.TryGetRealPath(folder.Trim(), out var realPath, out _)
+                ? Path.TrimEndingDirectorySeparator(realPath)
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Never a conflict from a failure: the tool reports its own error for the path
+            _ = ex;
+            return null;
+        }
+    }
+
+    /// <summary>
     ///     Records the files written by this run in the plain page list (<see cref="FileName"/>) and, when
     ///     <paramref name="removeStale"/> is <see langword="true"/>, deletes the files the previous run
     ///     listed that this run did not write again, and the folders that leaves empty.

@@ -12,4 +12,11 @@ package ApiMarkTool_Program {
             requirementFiles = ("docs/reqstream/api-mark-tool/program.yaml");
         }
     }
+
+    // Records the pages of a run in its page list, deletes stale pages, and refuses a page list peer
+    // that is the output folder
+    dependency Program to ApiMarkCore_OutputManifest::OutputManifest;
+
+    // Resolves the output folder once through the run's trusted scope
+    dependency Program to SharedPackages::FileScope;
 }

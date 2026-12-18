@@ -117,6 +117,21 @@ sections:
           - ApiMarkCore-OutputManifest-KeepModeKeepsOwnership
         tests:
           - ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote
+      - id: ApiMarkTool-RejectPageListPeerInSameFolder
+        title: ApiMarkTool shall fail with an error, before it writes a page or a page list, when its output folder is the folder of a --page-list-peer after symbolic links, junctions, short 8.3 names, and case are resolved, and shall not report a conflict for a peer whose real path cannot be determined.
+        tags: [system]
+        justification: |
+          Two outputs that use the same page list in one folder would delete each other's pages
+          on every run. A build names the folders of the other outputs that use the same list;
+          only the tool can compare their real paths on every host. Failing before anything is
+          written keeps both outputs' pages intact. A path that cannot be resolved is the tool's
+          own error to report, so it never becomes a false conflict.
+        children:
+          - ApiMarkTool-Cli-Context-ParsePageListPeerOption
+          - ApiMarkTool-Program-RejectPageListPeerInSameFolder
+          - ApiMarkCore-OutputManifest-FindPeerSharingFolder
+        tests:
+          - ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting
       - id: ApiMarkTool-ReplaceOutputsAtomically
         title: ApiMarkTool shall replace each page, page list, and results file it writes in one step, so that a reader never sees a partly written file, and shall replace a symbolic link, junction, or hard link at the path of a page, page list, log file, or results file instead of writing through it.
         tags: [system]

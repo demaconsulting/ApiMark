@@ -45,6 +45,11 @@ Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
   `FsPath.TryResolveUnder` refuse rooted, drive-relative, root-relative, and device paths, invalid and
   reserved names, and paths whose `..` segments leave the root (`PathException`, which derives from
   `ArgumentException`).
+- **Real paths** (`FileScope-Path-RealPath`) — `Scope.TryGetRealPath` reports the real path of a path, with
+  links and junctions resolved, 8.3 short names expanded, and every existing name in its on-disk case, also
+  for a path whose last names do not exist yet (they are appended as written below the nearest existing
+  folder); `PathIdentity.Comparer` compares paths with the rule of the platform (ignoring case on Windows and
+  macOS).
 - **Scratch workspaces** (`FileScope-Scratch-Workspace`) — `ScratchDirectory.Create` creates a uniquely
   named folder under the system temporary folder (readable only by its owner on Linux and macOS), and
   disposal deletes it with `Scope.DeleteTree`, never following a link and never throwing.
@@ -97,6 +102,12 @@ on their current code) and does not claim them.
   (`PathDecision.ReducedGuarantees`) is not reported, because it would warn on every container build. A
   volume mounted inside the output folder is still refused (`PathFault.MountCrossing`), so its pages are
   kept, the safe direction.
+- **Same-folder check.** `OutputManifest.FindPeerSharingFolder` resolves the `--output` folder and every
+  `--page-list-peer` folder with `TryGetRealPath` through a trusted scope and compares them with
+  `PathIdentity.Comparer`; a path whose real path cannot be determined never matches. `Program` runs it before
+  the generator is created, so two outputs that would share a page list in one folder fail before either
+  writes anything. The MSBuild task, which targets `netstandard2.0` and cannot use FileScope, only passes the
+  configured folders; it has no file-system link logic of its own.
 - **Results file.** `Validation` writes the `--results` file with `Context.Scope.WriteAllText`, which
   creates missing folders and replaces the file atomically.
 - **Self-validation workspaces.** `Validation` runs each self-test in a `ScratchDirectory` (wrapped by its

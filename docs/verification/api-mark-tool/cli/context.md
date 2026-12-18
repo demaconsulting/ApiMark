@@ -367,3 +367,8 @@ reports a missing log file name, proving `--keep-stale-pages` is a known option.
 `Context_Create_LogFollowedByManifestKey_ThrowsMissingValueError` — `--log --manifest-key x` reports a
 missing log file name, proving `--manifest-key` is a known option, and `--manifest-key` without a value is
 a missing-value error.
+`Context_Create_PageListPeerOption_CollectsEveryFolder` — two `--page-list-peer` options, before and after
+the language subcommand (one value starting with `-`), give `PageListPeers` `api` and `-docs-` in order, the
+next option is still parsed, and without the option `PageListPeers` is empty.
+`Context_Create_PageListPeerWithoutValue_ReportsArgumentError` — `--page-list-peer` without a value, with
+`--silent` as its value, and as the value of `--log` are all missing-value errors with the usual messages.

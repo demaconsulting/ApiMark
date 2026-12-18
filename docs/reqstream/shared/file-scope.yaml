@@ -123,3 +123,16 @@ sections:
             tests:
               - Validation_Run_WithValidContext_ExitsZero
               - Validation_Run_WritesFunctionalGenerationTestResults
+          - id: FileScope-Path-RealPath
+            title: FileScope shall report the real path of a path, with symbolic links and junctions resolved, short 8.3 names expanded, and every existing name in its on-disk case, also for a path whose last names do not exist yet, and shall compare paths with the rule of the platform.
+            justification: |
+              ApiMark must tell whether two configured output folders are one folder before either
+              is written, through links and aliases, on every host; comparing real paths with the
+              platform's case rule answers that, and folders that are about to be created are
+              compared where they will be.
+            tests:
+              - OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer
+              - OutputManifest_FindPeerSharingFolder_LinkAndTargetWithMissingTail_ReturnsPeer
+              - OutputManifest_FindPeerSharingFolder_FoldersDifferingOnlyInCase_FollowsPlatformRule
+              - windows@OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer
+              - ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting

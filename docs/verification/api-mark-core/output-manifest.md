@@ -104,6 +104,8 @@ apart and adds the case-sensitive assertion only there.
 - A run that writes nothing into an output folder that cannot be checked warns once and changes nothing.
 - A stale page that another list names and that cannot be checked is dropped from the own list, kept, and
   counted in the note.
+- A peer folder is reported only when it is the output folder after links, short 8.3 names, and case (by the
+  platform's rule) are resolved, also before the folder exists; a path that cannot be resolved never matches.
 
 ### Test Scenarios
 
@@ -305,3 +307,29 @@ pages, leaves the list byte for byte, and gives one "could not check the output 
 **OutputManifest_Update_InaccessibleStalePageOfOtherList_IsCountedInNote**: list `b` names `Shared.md`;
 list `a` wrote it and then stops writing it while the probe cannot check it. The page stays, list `a` no
 longer names it, and the one `Note:` line counts `1` stale page.
+
+**OutputManifest_FindPeerSharingFolder_DifferentFolders_ReturnsNull**: an existing sibling folder and a
+folder that does not exist yet are not the output folder, and no peers give no match.
+
+**OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer**: the output folder
+written relative to the working directory, with a `.` segment and a trailing separator, is found as the peer
+of the absolute output folder, and is returned as given.
+
+**OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer**: a folder and a link to it (a junction
+on Windows, a symbolic link elsewhere) are each other's peer, in both directions.
+
+**OutputManifest_FindPeerSharingFolder_LinkAndTargetWithMissingTail_ReturnsPeer**: `alias/new/out` and
+`api/new/out`, where `alias` links to `api` and `new` does not exist, are one folder.
+
+**OutputManifest_FindPeerSharingFolder_TwoFoldersBelowOneLink_ReturnsNull**: two different folders below one
+link are not one folder.
+
+**OutputManifest_FindPeerSharingFolder_FoldersDifferingOnlyInCase_FollowsPlatformRule**: two spellings of a
+missing folder that differ only in case, and an existing folder written in another case, are one folder on
+Windows and macOS; the missing spellings are two folders elsewhere.
+
+**OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer**: on Windows, `LONGNA~1/real` and
+`LongNameFolder/real` are one folder; skipped off Windows and where the volume makes no short names.
+
+**OutputManifest_FindPeerSharingFolder_InvalidOrOverlongPeer_ReturnsNull**: a 300-character name, a name with
+`|`, a name with a NUL character, and a blank path never match, as peer or as output folder.

@@ -97,10 +97,25 @@ sections:
           lack those pages.
         children:
           - ApiMarkMsbuild-ApiMarkTask-ForwardOutputItemManifestKey
-          - ApiMarkMsbuild-ApiMarkTask-RejectSharedPageList
+          - ApiMarkMsbuild-ApiMarkTask-ForwardPageListPeers
           - ApiMarkTool-SharedOutputFolder
         tests:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsShareFolder_KeepEachOthersPagesAndRemoveOwnStalePages
+      - id: ApiMarkMsbuild-RejectItemsSharingPageList
+        title: ApiMarkMsbuild shall fail the build, before either of them writes a page or a page list, when two ApiMarkOutput items would use the same page list in one output folder, also when the two folders are written differently (relative and absolute, through a symbolic link or junction, with a short 8.3 name, or in another case where the file system ignores case), on every MSBuild host.
+        tags: [system]
+        justification: |
+          Two items that shared a page list would delete each other's pages on every build,
+          silently. Failing the build with an error that names the folders and the page list
+          lets the user fix it with a rename. The other items still run, so their errors are
+          reported in the same build. The check sees through links on every MSBuild host,
+          including the .NET Framework MSBuild of Visual Studio, because the tool, not the
+          task, compares the folders.
+        children:
+          - ApiMarkMsbuild-ApiMarkTask-ForwardPageListPeers
+          - ApiMarkTool-RejectPageListPeerInSameFolder
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsWithSamePageListInOneFolder_FailBuildAndWriteNothing
       - id: ApiMarkMsbuild-PackageSbomCompleteness
         title: ApiMarkMsbuild shall embed in its NuGet package an SBOM that lists a package for every third-party assembly the package ships.
         tags: [system]

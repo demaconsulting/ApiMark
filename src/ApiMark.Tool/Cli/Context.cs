@@ -110,6 +110,18 @@ internal sealed class Context : IContext, IDisposable
     public string? ManifestKey { get; private init; }
 
     /// <summary>
+    ///     Gets the output folders from repeated <c>--page-list-peer</c> options: the folders of the other
+    ///     outputs of one build that use the same page list as this run. Empty when none was given.
+    /// </summary>
+    /// <remarks>
+    ///     The MSBuild task passes them, as configured, for every other <c>ApiMarkOutput</c> item whose name
+    ///     gives the same page list; <c>Program</c> refuses to run when one of them is, after links, the
+    ///     output folder of this run (see <see cref="OutputManifest.FindPeerSharingFolder"/>). The values
+    ///     are kept as given, in order; a blank value is kept too and never matches.
+    /// </remarks>
+    public string[] PageListPeers { get; private init; } = [];
+
+    /// <summary>
     ///     Gets the language subcommand (<c>dotnet</c>, <c>cpp</c>, or null if not given).
     /// </summary>
     public string? Language { get; private init; }
@@ -297,6 +309,7 @@ internal sealed class Context : IContext, IDisposable
             CompactMembers = parser.CompactMembers,
             KeepStalePages = parser.KeepStalePages,
             ManifestKey = parser.ManifestKey,
+            PageListPeers = [.. parser.PageListPeers],
             Language = parser.Language,
             Assembly = parser.Assembly,
             XmlDoc = parser.XmlDoc,
@@ -453,6 +466,7 @@ internal sealed class Context : IContext, IDisposable
             "--compact-members",
             "--keep-stale-pages",
             "--manifest-key",
+            "--page-list-peer",
             "--format",
             "--assembly",
             "--xml-doc",
@@ -541,6 +555,11 @@ internal sealed class Context : IContext, IDisposable
         ///     Gets the validated page list key from <c>--manifest-key</c>, or <see langword="null"/> when absent.
         /// </summary>
         public string? ManifestKey { get; private set; }
+
+        /// <summary>
+        ///     Gets the folders from repeated <c>--page-list-peer</c> options, in order.
+        /// </summary>
+        public List<string> PageListPeers { get; } = [];
 
         /// <summary>
         ///     Gets the language subcommand (<c>dotnet</c>, <c>cpp</c>, or null if not specified).
@@ -880,6 +899,11 @@ internal sealed class Context : IContext, IDisposable
                         ManifestKey = key;
                         return index + 1;
                     }
+
+                case "--page-list-peer":
+                    // Each value is the output folder of another output that uses the same page list
+                    PageListPeers.Add(GetRequiredStringArgument(arg, args, index, "a directory path argument"));
+                    return index + 1;
 
                 case "--format":
                     {

@@ -44,7 +44,7 @@ users or CI pipelines.
   `-v, --version`, `-?, -h, --help`, `--silent`, `--validate`,
   `--results <file>` (alias: `--result <file>`), `--format <format>` (values:
   `gradual (default)`, `single-file`), `--depth <#>`, `--log <file>`, `--keep-stale-pages`,
-  `--manifest-key <key>`.
+  `--manifest-key <key>`, `--page-list-peer <dir>` (repeatable).
   Supported subcommands: `dotnet`, `cpp`, `vhdl`.
   Options for `dotnet`: `--assembly <path>`, `--xml-doc <path>`, `--output <dir>`,
   `--visibility <value>` (when omitted the default is per language: `PublicAndProtected` for
@@ -152,7 +152,10 @@ N/A - not a safety-classified software item.
    parses the command-line arguments using a single-pass parser. Program then dispatches
    to the appropriate priority path (version, help, validate, or main tool logic).
 4. Program validates that all required options for the requested language are
-   present; exits non-zero with a usage message if any are missing.
+   present; exits non-zero with a usage message if any are missing. When `--page-list-peer`
+   folders were given (the MSBuild task passes the folders of the other `ApiMarkOutput` items
+   with the same page list), Program stops with an error, before anything is written, when one of
+   them is the output folder after links, short names, and case (`OutputManifest.FindPeerSharingFolder`).
 5. Program constructs the appropriate `IApiGenerator` implementation based on the
    language subcommand (`DotNetGenerator` for `dotnet`; `CppGenerator` for `cpp`;
    `VhdlGenerator` for `vhdl`).

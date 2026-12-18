@@ -219,7 +219,9 @@ stale pages.
   has written the pages, with `FileMarkdownWriterFactory.WrittenFiles` and the `--manifest-key`
   value; `Context` and `Validation` use its key and name checks.
 - *Contract*: `const string FileName`; `const int MaxKeyLength`; `bool IsValidKey(string? key)`;
-  `string GetFileName(string? key)`; `bool IsPageListFile(string fileName)`; `void Update(string
+  `string GetFileName(string? key)`; `bool IsPageListFile(string fileName)`; `string?
+  FindPeerSharingFolder(string outputDirectory, IReadOnlyCollection<string> peerDirectories)` returns the
+  peer folder that is, after links, short names, and case, the output folder; `void Update(string
   outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext
   context)` (and the same without `key`, for the plain list) lists the written pages in the key's list
   and, when `removeStale` is `true`, deletes the pages that list named before that were not written

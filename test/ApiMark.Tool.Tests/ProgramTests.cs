@@ -2260,6 +2260,79 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     Validates that a run whose output folder is also the folder of a <c>--page-list-peer</c> (written
+    ///     with a trailing separator and a different spelling) fails with one error that names both folders
+    ///     and the page list, before it writes a page or a page list.
+    /// </summary>
+    [Fact]
+    public void Program_Main_PageListPeerIsOutputFolder_ReportsErrorAndWritesNothing()
+    {
+        // Arrange: a source, and a peer that names the output folder of the run
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSource("alpha");
+        var peer = workspace.OutputPath(".") + Path.DirectorySeparatorChar;
+
+        // Act
+        var exitCode = workspace.Run("--manifest-key", "Docs", "--page-list-peer", "elsewhere", "--page-list-peer", peer);
+
+        // Assert: exit code 1, one error naming the peer and the page list, and nothing written
+        Assert.Equal(1, exitCode);
+        Assert.Contains("is also the folder", workspace.Error, StringComparison.Ordinal);
+        Assert.Contains($"'{peer}'", workspace.Error, StringComparison.Ordinal);
+        Assert.Contains("'.apimark-manifest-docs'", workspace.Error, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(workspace.OutputPath(string.Empty)));
+    }
+
+    /// <summary>
+    ///     Validates that a run whose <c>--page-list-peer</c> folders are other folders generates its pages
+    ///     and page list as usual.
+    /// </summary>
+    [Fact]
+    public void Program_Main_PageListPeerIsOtherFolder_GeneratesPages()
+    {
+        // Arrange: a source, and a peer folder next to the output folder
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSource("alpha");
+        var peer = workspace.OutputPath(Path.Join("..", "api-public"));
+
+        // Act
+        var exitCode = workspace.Run("--manifest-key", "docs", "--page-list-peer", peer);
+
+        // Assert: the pages and the keyed list are written
+        Assert.Equal(0, exitCode);
+        Assert.True(workspace.HasFile("alpha.md"));
+        Assert.True(workspace.HasFile(".apimark-manifest-docs"));
+        Assert.Equal(string.Empty, workspace.Error);
+    }
+
+    /// <summary>
+    ///     Validates that the <c>--help</c> usage text lists the <c>--page-list-peer</c> option.
+    /// </summary>
+    [Fact]
+    public void Program_Main_WithHelpFlag_ListsPageListPeerOption()
+    {
+        // Arrange: capture stdout to inspect the help output
+        var originalOut = Console.Out;
+        using var writer = new StringWriter();
+
+        try
+        {
+            Console.SetOut(writer);
+
+            // Act
+            var exitCode = Program.Main(["--help"]);
+
+            // Assert: the option is listed
+            Assert.Equal(0, exitCode);
+            Assert.Contains("--page-list-peer DIR", writer.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+    }
+
+    /// <summary>
     ///     A temporary VHDL source folder and output folder for running the tool in-process several times.
     /// </summary>
     private sealed class VhdlWorkspace : IDisposable

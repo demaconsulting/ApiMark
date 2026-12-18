@@ -404,6 +404,41 @@ public sealed class ContextTests
     }
 
     /// <summary>
+    ///     Validates that repeated --page-list-peer options collect every folder as given, in order, also
+    ///     after the language subcommand, and that PageListPeers is empty without the option.
+    /// </summary>
+    [Fact]
+    public void Context_Create_PageListPeerOption_CollectsEveryFolder()
+    {
+        // Act: two peers around other options, and no peer
+        using var withPeers = Context.Create(["--page-list-peer", "api", "vhdl", "--source", "*.vhd", "--page-list-peer", "-docs-", "--output", "out"]);
+        using var withoutPeers = Context.Create(["vhdl", "--source", "*.vhd", "--output", "out"]);
+
+        // Assert: the folders are kept as given, in order, and the next option is still parsed
+        Assert.Equal(["api", "-docs-"], withPeers.PageListPeers);
+        Assert.Equal("out", withPeers.Output);
+        Assert.Empty(withoutPeers.PageListPeers);
+    }
+
+    /// <summary>
+    ///     Validates that --page-list-peer without a value, or with another option of the tool in place of
+    ///     the value, is a missing-value error, and that the option is never taken as another option's value.
+    /// </summary>
+    [Fact]
+    public void Context_Create_PageListPeerWithoutValue_ReportsArgumentError()
+    {
+        // Act: no value, an option as the value, and the option as another option's value
+        var missing = Assert.Throws<ArgumentException>(() => Context.Create(["--page-list-peer"]));
+        var flag = Assert.Throws<ArgumentException>(() => Context.Create(["--page-list-peer", "--silent"]));
+        var swallowed = Assert.Throws<ArgumentException>(() => Context.Create(["--log", "--page-list-peer", "api"]));
+
+        // Assert: all three are missing-value errors
+        Assert.Equal("--page-list-peer requires a directory path argument", missing.Message);
+        Assert.Equal("--page-list-peer requires a directory path argument but got another flag '--silent'", flag.Message);
+        Assert.Equal("--log requires a filename argument but got another flag '--page-list-peer'", swallowed.Message);
+    }
+
+    /// <summary>
     ///     Validates that ManifestKey is null when --manifest-key is not given, so the plain page list is used.
     /// </summary>
     [Fact]

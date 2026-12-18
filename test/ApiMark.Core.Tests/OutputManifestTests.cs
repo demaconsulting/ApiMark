@@ -1434,6 +1434,166 @@ public sealed class OutputManifestTests : IDisposable
         Assert.StartsWith("Note: kept 1 stale page(s)", note, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     Verifies that folders that are different folders are never reported as sharing one folder, and
+    ///     that no peers give no match.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_FindPeerSharingFolder_DifferentFolders_ReturnsNull()
+    {
+        // Arrange: an existing sibling folder and a folder that does not exist yet
+        var sibling = _scratch.CreateFolder("other");
+        var missing = Path.Join(_tempDirectory, "missing", "api");
+
+        // Act / Assert
+        Assert.Null(OutputManifest.FindPeerSharingFolder(_outputDirectory, [sibling, missing]));
+        Assert.Null(OutputManifest.FindPeerSharingFolder(_outputDirectory, []));
+    }
+
+    /// <summary>
+    ///     Verifies that a relative peer and an absolute output folder that name one folder, with a trailing
+    ///     separator and a <c>.</c> segment, are found to be the same folder, and that the peer is returned
+    ///     as given.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer()
+    {
+        // Arrange: the output folder relative to the working directory (absolute when on another drive)
+        var relative = Path.GetRelativePath(Environment.CurrentDirectory, _outputDirectory);
+        var peer = Path.Join(relative, ".") + Path.DirectorySeparatorChar;
+
+        // Act
+        var found = OutputManifest.FindPeerSharingFolder(_outputDirectory, ["unrelated", peer]);
+
+        // Assert
+        Assert.Equal(peer, found);
+    }
+
+    /// <summary>
+    ///     Verifies that a folder and a link to it (a junction on Windows, a symbolic link elsewhere) are the
+    ///     same folder, in both directions.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer()
+    {
+        // Arrange: a link to the output folder
+        var link = CreateFolderLink("alias", "api");
+
+        // Act / Assert: each is the other's peer
+        Assert.Equal(link, OutputManifest.FindPeerSharingFolder(_outputDirectory, [link]));
+        Assert.Equal(_outputDirectory, OutputManifest.FindPeerSharingFolder(link, [_outputDirectory]));
+    }
+
+    /// <summary>
+    ///     Verifies that a folder that does not exist yet below a link and the same folder below the link's
+    ///     target are the same folder, so two outputs about to be created are compared where they will be.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_FindPeerSharingFolder_LinkAndTargetWithMissingTail_ReturnsPeer()
+    {
+        // Arrange: a link to the output folder, and a missing folder below each name
+        CreateFolderLink("alias", "api");
+        var throughLink = Path.Join(_tempDirectory, "alias", "new", "out");
+        var throughTarget = Path.Join(_outputDirectory, "new", "out");
+
+        // Act / Assert
+        Assert.Equal(throughTarget, OutputManifest.FindPeerSharingFolder(throughLink, [throughTarget]));
+    }
+
+    /// <summary>
+    ///     Verifies that two different folders reached through one shared link are different folders, so
+    ///     a link above both never makes a false conflict.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_FindPeerSharingFolder_TwoFoldersBelowOneLink_ReturnsNull()
+    {
+        // Arrange: a link to the scratch folder's output folder, and two sub-folders below it
+        CreateFolderLink("alias", "api");
+        var first = Path.Join(_tempDirectory, "alias", "one");
+        var second = Path.Join(_tempDirectory, "alias", "two");
+
+        // Act / Assert
+        Assert.Null(OutputManifest.FindPeerSharingFolder(first, [second]));
+    }
+
+    /// <summary>
+    ///     Verifies that folders whose names differ only in case follow the platform rule: on Windows and
+    ///     macOS, whose file systems ignore case, they are one folder; elsewhere they are two.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_FindPeerSharingFolder_FoldersDifferingOnlyInCase_FollowsPlatformRule()
+    {
+        // Arrange: two spellings of a folder that does not exist yet
+        var upper = Path.Join(_tempDirectory, "API");
+        var lower = Path.Join(_tempDirectory, "api-new");
+        var lowerTwin = Path.Join(_tempDirectory, "API-NEW");
+
+        // Act
+        var found = OutputManifest.FindPeerSharingFolder(lower, [lowerTwin]);
+
+        // Assert: one folder where the platform ignores case, two elsewhere; an existing folder in
+        // another case is the same folder wherever the file system ignores case
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+        {
+            Assert.Equal(lowerTwin, found);
+            Assert.Equal(upper, OutputManifest.FindPeerSharingFolder(_outputDirectory, [upper]));
+        }
+        else
+        {
+            Assert.Null(found);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies on Windows that a short 8.3 name of a folder and its long name are the same folder.
+    ///     Skipped where the volume makes no short names.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer()
+    {
+        // Arrange: a folder with a long name and the short name Windows gives it
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Short 8.3 names exist only on Windows.");
+        }
+
+        var real = _scratch.CreateFolder("LongNameFolder/real");
+        var shortReal = Path.Join(_tempDirectory, "LONGNA~1", "real");
+        if (!Directory.Exists(shortReal))
+        {
+            Assert.Skip("Short 8.3 names are not made on this volume.");
+        }
+
+        // Act / Assert
+        Assert.Equal(shortReal, OutputManifest.FindPeerSharingFolder(real, [shortReal]));
+    }
+
+    /// <summary>
+    ///     Verifies that a peer or output folder whose real path cannot be determined (invalid, too long, or
+    ///     blank) never matches, so a failure never reports a conflict.
+    /// </summary>
+    /// <param name="invalidCase">Which kind of folder name is used.</param>
+    [Theory]
+    [InlineData("overlong")]
+    [InlineData("pipe")]
+    [InlineData("nul")]
+    [InlineData("blank")]
+    public void OutputManifest_FindPeerSharingFolder_InvalidOrOverlongPeer_ReturnsNull(string invalidCase)
+    {
+        // Arrange: a folder name next to the output folder that cannot be resolved
+        var invalid = invalidCase switch
+        {
+            "overlong" => _tempDirectory + Path.DirectorySeparatorChar + new string('x', 300),
+            "pipe" => _tempDirectory + Path.DirectorySeparatorChar + "a|b",
+            "nul" => _tempDirectory + Path.DirectorySeparatorChar + "a\0b",
+            _ => "   ",
+        };
+
+        // Act / Assert: neither direction reports a conflict
+        Assert.Null(OutputManifest.FindPeerSharingFolder(_outputDirectory, [invalid]));
+        Assert.Null(OutputManifest.FindPeerSharingFolder(invalid, [invalid, _outputDirectory]));
+    }
+
     /// <summary>Gets the path of the page list in the output folder under test.</summary>
     private string ManifestPath => Path.Join(_outputDirectory, OutputManifest.FileName);
 

@@ -177,6 +177,16 @@ sections:
               - Program_Main_TwoManifestKeysShareFolder_KeepEachOthersPages
               - Program_Main_WritingPagesFails_WithManifestKey_RecordsPagesInKeyedList
               - Program_Main_WithHelpFlag_ListsManifestKeyOption
+          - id: ApiMarkTool-Program-RejectPageListPeerInSameFolder
+            title: Program shall, before it creates the generator, write one error that names the output folder, the peer, and the page list and stop with exit code 1 when a --page-list-peer is the same folder as --output, and shall list --page-list-peer in the usage text.
+            justification: |
+              Stopping before the generator runs means no page and no page list is written, so the
+              pages of both outputs stay intact. The error names what the user must change.
+              Users and the MSBuild task can only use the option when the usage text names it.
+            tests:
+              - Program_Main_PageListPeerIsOutputFolder_ReportsErrorAndWritesNothing
+              - Program_Main_PageListPeerIsOtherFolder_GeneratesPages
+              - Program_Main_WithHelpFlag_ListsPageListPeerOption
           - id: ApiMarkTool-Program-AnswerHelpCommand
             title: Program shall answer the help command before the command-line options are parsed and return its exit code.
             justification: |

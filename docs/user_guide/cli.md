@@ -22,6 +22,7 @@ Usage: apimark [OPTIONS] [LANGUAGE [LANGUAGE-OPTIONS]]
 | `--compact-members` | Write the members of single-file output as anchored bold entries instead of headings |
 | `--keep-stale-pages` | Keep the pages an earlier run wrote that this run does not write (default: delete them) |
 | `--manifest-key <key>` | Key of this run's page list, so runs sharing an `--output` folder keep each other's pages |
+| `--page-list-peer <dir>` | Output folder of another run with the same page list; the run fails if it is `--output` |
 | `--log <file>` | Write all output to log file; a missing folder is created |
 
 The `--depth` value sets the level of the **first** heading of single-file output and of the self-validation
@@ -75,7 +76,11 @@ stops writing the page. When another page list cannot be read, the run deletes n
 key is 1 to 64 letters, digits, `-` or `_`, starting with a letter or digit; keys that differ only in case name the
 same list (the file name uses lower case). A page that several runs write, such as `api.md`, which every run writes,
 holds the version of the run that ran last, so give each run its own folder when each needs a complete index. When
-you stop using a key, delete its page list once: until then, the pages it names are kept. Without `--manifest-key` a
+you stop using a key, delete its page list once: until then, the pages it names are kept. To guard runs that must
+not share a page list in one folder, give each run the output folders of the others with `--page-list-peer <dir>`
+(repeatable): a run whose `--output` folder is one of them, after symbolic links, junctions, short 8.3 names, and case
+are resolved, fails with an error before it writes anything. The MSBuild package passes it for `ApiMarkOutput` items
+whose names give the same page list. Without `--manifest-key` a
 run uses the plain `.apimark-manifest`, so two runs without a key into one folder would still delete each other's
 pages.
 
