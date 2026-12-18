@@ -573,6 +573,12 @@ trailing-return declarations with the return type `void (*)(int)`, and that `dec
 `noexcept(sizeof(int) == 4)` (`flush`), `const` (`value`), and none (`deleted_handler`). Tested by
 `ClangAstParser_Parse_FunctionQualifiers_ReturnedAfterParameterList`.
 
+**Attributes among the qualifiers**: Verifies that in an inline header the free function `attributed_exit`, declared
+`noexcept __attribute__((noreturn))`, has the return type `void` and the qualifiers `noexcept`, and that the method
+`Stopper::stop`, declared `const noexcept __attribute__((noreturn))`, has the return type `void` and the qualifiers
+`const noexcept`, without the `__attribute__((noreturn))` clang prints in their function types. Tested by
+`ClangAstParser_Parse_AttributedFunctionTypes_QualifiersWithoutAttribute`.
+
 **Virtual specifiers**: Verifies that the pure `virtual_handler` is virtual and pure, `value` virtual and not pure,
 `static_handler` static, `deleted_handler` deleted, and that in `DeclaratorReturnDerived` `virtual_handler` is an
 override (not virtual, not final) and `value` final (not override). Regression test for `virtual`, which was read from

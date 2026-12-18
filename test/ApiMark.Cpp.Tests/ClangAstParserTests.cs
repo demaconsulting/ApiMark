@@ -2772,6 +2772,54 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that an <c>__attribute__((...))</c> spelling clang prints among the qualifiers of a function type,
+    ///     as for a GNU <c>noreturn</c> function, is left out of the function's qualifiers and return type.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_AttributedFunctionTypes_QualifiersWithoutAttribute()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: clang spells these types "void (int) __attribute__((noreturn)) noexcept" and
+        // "void () __attribute__((noreturn)) const noexcept"
+        var dir = Path.Join(Path.GetTempPath(), $"apimark-attributed-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var header = Path.Join(dir, "attributed.h");
+            File.WriteAllText(
+                header,
+                "#pragma once\nnamespace attributed {\n" +
+                "/// @brief Exits.\n/// @param code The exit code.\n" +
+                "void attributed_exit(int code) noexcept __attribute__((noreturn));\n" +
+                "/// @brief Stops.\nstruct Stopper {\n" +
+                "    /// @brief Stops the stopper.\n    void stop() const noexcept __attribute__((noreturn));\n" +
+                "};\n}\n");
+            var options = new CppGeneratorOptions { LibraryName = "Attributed", PublicIncludeRoots = [dir] };
+
+            // Act
+            var result = ClangAstParser.Parse([header], options);
+
+            // Assert
+            var ns = result.Namespaces.Single(n => n.QualifiedName == "attributed");
+            var exit = ns.FreeFunctions.Single(f => f.Name == "attributed_exit");
+            Assert.Equal("void", exit.ReturnTypeName);
+            Assert.Equal("noexcept", exit.Qualifiers);
+            var stop = ns.Classes.Single(c => c.Name == "Stopper").Members.Single(m => m.Name == "stop");
+            Assert.Equal("void", stop.ReturnTypeName);
+            Assert.Equal("const noexcept", stop.Qualifiers);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>
     ///     Validates that <c>virtual</c>, pure (<c>= 0</c>), <c>override</c>, <c>final</c>, <c>static</c>, and
     ///     <c>= delete</c> are returned as declared.
     /// </summary>

@@ -102,6 +102,7 @@ words:
   - nestings
   - netstandard
   - newslot
+  - noreturn
   - NOSONAR
   - ostream
   - pasteable

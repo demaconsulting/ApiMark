@@ -420,6 +420,7 @@ sections:
               - ClangAstParser_Parse_MemberPointerIntoParenthesizedTemplate_ReturnTypeIsAbstractDeclarator
               - ClangAstParser_Parse_TrailingReturnTypes_FlaggedWithDeclaredReturnType
               - ClangAstParser_Parse_FunctionQualifiers_ReturnedAfterParameterList
+              - ClangAstParser_Parse_AttributedFunctionTypes_QualifiersWithoutAttribute
               - ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention
               - ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention
           - id: ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers

@@ -6343,6 +6343,15 @@ internal sealed partial class ClangAstParser
     {
         const string attribute = "__attribute__";
         var start = text.IndexOf(attribute, StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return text;
+        }
+
+        // Scan forward, keeping the text between attribute spellings; an unterminated spelling
+        // ends the scan and is kept with the rest of the text
+        var result = new StringBuilder(text.Length);
+        var pos = 0;
         while (start >= 0)
         {
             var open = text.IndexOf('(', start + attribute.Length);
@@ -6352,11 +6361,12 @@ internal sealed partial class ClangAstParser
                 break;
             }
 
-            text = text[..start] + text[(close + 1)..];
-            start = text.IndexOf(attribute, StringComparison.Ordinal);
+            result.Append(text, pos, start - pos);
+            pos = close + 1;
+            start = text.IndexOf(attribute, pos, StringComparison.Ordinal);
         }
 
-        return text;
+        return result.Append(text, pos, text.Length - pos).ToString();
     }
 
     /// <summary>
