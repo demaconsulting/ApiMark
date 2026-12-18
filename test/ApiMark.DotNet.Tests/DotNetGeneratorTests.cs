@@ -3452,4 +3452,40 @@ public partial class DotNetGeneratorTests
         factory.Writers
             .Single(w => w.Key.Contains(folder, StringComparison.Ordinal) && w.Key.EndsWith(suffix, StringComparison.Ordinal))
             .Value.Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+
+    /// <summary>
+    ///     Validates that at the All tier explicitly implemented generic-math operators are documented on
+    ///     the operators page with C# headings, signatures, and their summaries, get no member pages of
+    ///     their own, and that explicit members appear in overview rows without <c>private</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_GenericMathExplicitOperators_RenderOnOperatorsPageInCSharp()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions(ApiVisibility.All));
+        const string vector = "GenericMathVector";
+        const string self = "GenericMathVector, GenericMathVector, GenericMathVector";
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the operators page names the explicit operators in C# syntax
+        var operators = factory.Writers[$"ApiMark.DotNet.Fixtures/{vector}/operators"].Operations;
+        var headings = operators.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+        Assert.Contains($"IAdditionOperators\\<{self}\\>.operator checked +({vector}, {vector})", headings);
+        Assert.Contains($"IEqualityOperators\\<{vector}, {vector}, bool\\>.operator ==({vector}, {vector})", headings);
+        Assert.Contains($"operator +({vector}, {vector})", headings);
+        Assert.DoesNotContain(headings, h => h.Contains("op_", StringComparison.Ordinal));
+        var signatures = operators.OfType<SignatureOperation>().Select(o => o.Code).ToList();
+        Assert.Contains($"static {vector} IAdditionOperators<{self}>.operator checked +({vector} left, {vector} right)", signatures);
+        Assert.Contains(operators.OfType<ParagraphOperation>(), o => o.Text == "Adds two vectors with overflow checking.");
+
+        // Assert: no member page for an explicit operator, and rows carry no private keyword
+        Assert.DoesNotContain(factory.Writers.Keys, k => k.Contains($"{vector}/", StringComparison.Ordinal) && k.Contains(".op_", StringComparison.Ordinal));
+        var rows = factory.Writers["ApiMark.DotNet.Fixtures/LegalNames/ExplicitGenericImpl"].Operations.OfType<TableOperation>()
+            .SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(rows, r => r.StartsWith("[IGenericSource\\<int\\>.GetItem()]", StringComparison.Ordinal));
+        Assert.DoesNotContain(rows, r => r.Contains("private", StringComparison.Ordinal));
+    }
 }

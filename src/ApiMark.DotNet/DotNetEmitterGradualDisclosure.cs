@@ -630,19 +630,127 @@ internal sealed class DotNetEmitterGradualDisclosure
 
         // Separate operator overloads: all operators share a single operators.md page
         // and are not processed through the per-member collision/overload logic below
-        var operatorMethods = allMembers
-            .OfType<MethodDefinition>()
-            .Where(IsOperator)
-            .OrderBy(m => m.Name, StringComparer.Ordinal)
-            .ThenBy(m => m.Parameters.Count)
-            .ThenBy(m => string.Join(",", m.Parameters.Select(p => p.ParameterType.FullName)), StringComparer.Ordinal)
-            .ToList();
+        var operatorMethods = OrderOperators(allMembers.OfType<MethodDefinition>().Where(IsOperator));
 
         var members = allMembers
             .Where(m => !(m is MethodDefinition md && IsOperator(md)))
             .ToList();
 
         return (members, operatorMethods);
+    }
+
+    /// <summary>
+    ///     Orders the operators of a type the way the operators page lists them: by metadata name,
+    ///     then parameter count, then parameter types, then return type (conversions from one source
+    ///     type differ only in it).
+    /// </summary>
+    /// <remarks>
+    ///     Shared by <see cref="CollectTypePageMembers"/> (the page writer) and
+    ///     <see cref="BuildMemberPageIndex"/> (the cref-link index), so the numbering of repeated
+    ///     operator anchors (see <see cref="BuildOperatorAnchors"/>) is the same in both.
+    /// </remarks>
+    /// <param name="operators">The operator methods of one type.</param>
+    /// <returns>The operators in page order.</returns>
+    private static List<MethodDefinition> OrderOperators(IEnumerable<MethodDefinition> operators) =>
+        operators
+            .OrderBy(m => m.Name, StringComparer.Ordinal)
+            .ThenBy(m => m.Parameters.Count)
+            .ThenBy(m => string.Join(",", m.Parameters.Select(p => p.ParameterType.FullName)), StringComparer.Ordinal)
+            .ThenBy(m => m.ReturnType.FullName, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>
+    ///     Assigns every operator on a type's operators page its own anchor: the heading slug of
+    ///     <see cref="DotNetEmitter.BuildOperatorAnchorText"/>, which names the operator
+    ///     (<c>operator-plus-vector-vector</c>, <c>operator-multiply-vector-vector</c>).
+    /// </summary>
+    /// <remarks>
+    ///     A heading's own slug drops the operator symbol, so operators that differ only in their
+    ///     symbol would share it. The token keeps them apart; operators whose anchor text still
+    ///     coincides (parameter types that differ only in punctuation, such as <c>int</c> and
+    ///     <c>int[]</c>) are numbered in page order the way GitHub numbers repeated heading slugs
+    ///     (<c>-1</c>, <c>-2</c>, …; see <see cref="RegisterHeadingAnchor"/>), as overload sections
+    ///     are (see <see cref="BuildOverloadAnchors"/>). The page writes each anchor as an
+    ///     <c>&lt;a id&gt;</c> right before the operator's heading, and the cref-link index uses the
+    ///     same map, so links and anchors always agree.
+    /// </remarks>
+    /// <param name="orderedOperators">The type's operators in page order (see <see cref="OrderOperators"/>).</param>
+    /// <returns>The anchor of each operator, without the leading <c>#</c>.</returns>
+    internal static IReadOnlyDictionary<MethodDefinition, string> BuildOperatorAnchors(IReadOnlyList<MethodDefinition> orderedOperators)
+    {
+        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        var anchors = new Dictionary<MethodDefinition, string>();
+        foreach (var op in orderedOperators)
+        {
+            anchors[op] = RegisterHeadingAnchor(occurrences, BuildHeadingAnchor(EscapeMarkdownHeading(BuildOperatorAnchorText(op))));
+        }
+
+        return anchors;
+    }
+
+    /// <summary>
+    ///     Computes the anchor of every overload section on a shared overload page: the id GitHub gives
+    ///     the overload's H2 heading, numbered in page order after the page's H1.
+    /// </summary>
+    /// <remarks>
+    ///     An overload heading's slug drops all punctuation, so overloads whose parameter types differ
+    ///     only in punctuation (<c>Process(int)</c> and <c>Process(int[])</c>, <c>T</c> and
+    ///     <c>T[]</c>, <c>int</c> and <c>int?</c>) share one slug, and a parameterless overload
+    ///     (<c>Process()</c>) shares the slug of the page's H1 (<c>Process</c>). GitHub keeps the first
+    ///     occurrence and appends <c>-1</c>, <c>-2</c>, … to each repeat (<c>process-1</c>), so the same
+    ///     numbering here makes every link land on its own overload. An anchor that collides with
+    ///     no earlier heading is the plain heading slug, unchanged. The page writes no explicit anchor:
+    ///     <see cref="WriteMethodOverloadPage"/> writes the H1 and then one H2 per overload in exactly
+    ///     this order, with exactly these texts, and no other heading before the trailing External
+    ///     Types section, so these are the ids the renderer assigns. The cref-link index
+    ///     (<see cref="BuildMemberPageIndex"/>) uses this map.
+    /// </remarks>
+    /// <param name="orderedOverloads">The overload group in page order (see <see cref="GetOrderedOverloads"/>); at least one element.</param>
+    /// <returns>The anchor of each overload, without the leading <c>#</c>.</returns>
+    internal static IReadOnlyDictionary<MethodDefinition, string> BuildOverloadAnchors(IReadOnlyList<MethodDefinition> orderedOverloads)
+    {
+        // The H1 (the group name) comes first and keeps its plain slug, so it is counted first
+        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        RegisterHeadingAnchor(occurrences, BuildHeadingAnchor(EscapeMarkdownHeading(GetMethodGroupName(orderedOverloads[0]))));
+
+        // Each overload's H2 follows in page order
+        var anchors = new Dictionary<MethodDefinition, string>();
+        foreach (var overload in orderedOverloads)
+        {
+            anchors[overload] = RegisterHeadingAnchor(occurrences, BuildHeadingAnchor(EscapeMarkdownHeading(BuildMethodDisplayName(overload))));
+        }
+
+        return anchors;
+    }
+
+    /// <summary>
+    ///     Returns the unique id for <paramref name="baseAnchor"/> on a page and records it, numbering
+    ///     repeats the way GitHub numbers repeated heading slugs.
+    /// </summary>
+    /// <remarks>
+    ///     The first occurrence keeps the base id; each repeat gets <c>{base}-1</c>, <c>{base}-2</c>, and
+    ///     so on, skipping any id already taken (including one a heading's own text produced). This is
+    ///     the algorithm <c>CompactHeadingMarkdownWriter</c> uses for single-file output, so anchors
+    ///     are numbered alike in every output format. Mutates only <paramref name="occurrences"/>.
+    /// </remarks>
+    /// <param name="occurrences">
+    ///     The page's anchor table: each base id mapped to the number of repeats seen so far, and each
+    ///     generated id registered so a later heading whose own text produces it is numbered past it.
+    /// </param>
+    /// <param name="baseAnchor">The heading slug (see <see cref="BuildHeadingAnchor"/>).</param>
+    /// <returns>The unique anchor, without the leading <c>#</c>.</returns>
+    private static string RegisterHeadingAnchor(Dictionary<string, int> occurrences, string baseAnchor)
+    {
+        var anchor = baseAnchor;
+        while (occurrences.ContainsKey(anchor))
+        {
+            var count = occurrences[baseAnchor] + 1;
+            occurrences[baseAnchor] = count;
+            anchor = $"{baseAnchor}-{count}";
+        }
+
+        occurrences[anchor] = 0;
+        return anchor;
     }
 
     /// <summary>
@@ -896,6 +1004,9 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     Each overload is distinguished by an H2 heading showing its full parameter signature via
     ///     <see cref="DotNetEmitter.BuildMethodDisplayName"/>. External type references are accumulated
     ///     across all overloads and emitted as a shared External Types section at the bottom of the page.
+    ///     The H1 and the H2 headings are written in the order and with the texts
+    ///     <see cref="BuildOverloadAnchors"/> numbers, so the ids a renderer gives the H2 headings are the
+    ///     anchors cross-reference links use.
     /// </remarks>
     /// <param name="ctx">
     ///     The type-page context containing the factory, namespace, type, resolver, and cross-reference context;
@@ -959,8 +1070,12 @@ internal sealed class DotNetEmitterGradualDisclosure
         WriteBreadcrumb(writer, namespaceFolderPath, type, operatorsCurrentFolder, includeType: true);
 
         var externalTypes = new SortedSet<ExternalTypeInfo>();
+        var anchors = BuildOperatorAnchors(operators);
         foreach (var op in operators)
         {
+            // An explicit anchor naming the operator precedes its heading, whose own slug would
+            // drop the operator symbol (see BuildOperatorAnchors)
+            writer.WriteParagraph($"<a id=\"{anchors[op]}\"></a>");
             writer.WriteHeading(2, EscapeMarkdownHeading(BuildMethodDisplayName(op)));
             WriteMethodDocumentation(writer, op, BuildMemberId(op), new MethodDocContext(namespaceName, xmlDocs, resolver, operatorsCurrentFolder, externalTypes, operatorsLinkContext));
         }
@@ -1099,13 +1214,10 @@ internal sealed class DotNetEmitterGradualDisclosure
             .ThenBy(m => m.Name)
             .ToList();
 
-        var operatorMethods = allMembers
-            .OfType<MethodDefinition>()
-            .Where(IsOperator)
-            .ToList();
-        foreach (var op in operatorMethods)
+        var operatorMethods = OrderOperators(allMembers.OfType<MethodDefinition>().Where(IsOperator));
+        foreach (var (op, anchor) in BuildOperatorAnchors(operatorMethods))
         {
-            index[BuildMemberId(op)] = $"{typeFolder}/operators#{BuildHeadingAnchor(EscapeMarkdownHeading(BuildMethodDisplayName(op)))}";
+            index[BuildMemberId(op)] = $"{typeFolder}/{OperatorsPageName}#{anchor}";
         }
 
         var members = allMembers
@@ -1119,12 +1231,14 @@ internal sealed class DotNetEmitterGradualDisclosure
         {
             var pageFileName = DecideGroupPageFileName(group, lowerKey, type);
             var pageKey = $"{typeFolder}/{pageFileName}";
-            var isOverloadPage = group.Count > 1 && IsPureMethodOverloadGroup(group, type);
+            var overloadAnchors = group.Count > 1 && IsPureMethodOverloadGroup(group, type)
+                ? BuildOverloadAnchors(GetOrderedOverloads(group))
+                : null;
             foreach (var groupMember in group)
             {
                 // An overload page holds one H2 section per overload, so link to that section
-                index[BuildMemberId(groupMember)] = isOverloadPage
-                    ? $"{pageKey}#{BuildHeadingAnchor(EscapeMarkdownHeading(BuildMethodDisplayName((MethodDefinition)groupMember)))}"
+                index[BuildMemberId(groupMember)] = overloadAnchors != null
+                    ? $"{pageKey}#{overloadAnchors[(MethodDefinition)groupMember]}"
                     : pageKey;
             }
         }
@@ -1488,8 +1602,8 @@ internal sealed class DotNetEmitterGradualDisclosure
     }
 
     /// <summary>
-    ///     Writes the signature, summary, returns, exceptions, remarks, and example sections
-    ///     for a single non-method member into <paramref name="writer"/>.
+    ///     Writes the signature, summary, index parameters (for an indexer), returns, exceptions,
+    ///     remarks, and example sections for a single non-method member into <paramref name="writer"/>.
     /// </summary>
     /// <remarks>
     ///     Extracted from <see cref="WriteCombinedMemberPage"/> to reduce its cognitive
@@ -1521,6 +1635,9 @@ internal sealed class DotNetEmitterGradualDisclosure
         {
             writer.WriteParagraph(DotNetEmitter.NoDescriptionPlaceholder);
         }
+
+        // An indexer documents its index parameters like a method
+        WriteParameterTable(writer, member, memberId, ctx);
 
         var returns = ctx.XmlDocs.GetReturns(memberId, ctx.LinkContext);
         if (!string.IsNullOrEmpty(returns))
@@ -1587,20 +1704,7 @@ internal sealed class DotNetEmitterGradualDisclosure
                 BuildTypeParameterRows(method.GenericParameters, ctx.XmlDocs.GetTypeParameters(memberId, ctx.LinkContext)));
         }
 
-        if (method.HasParameters)
-        {
-            var paramDocs = ctx.XmlDocs.GetParams(memberId, ctx.LinkContext);
-            var paramHeaders = new[] { "Parameter", "Type", DotNetEmitter.DescriptionColumnHeader };
-
-            // Linkify parameter types — resolver tracks external types and emits links for intra-assembly types
-            var paramRows = method.Parameters.Select(p =>
-            {
-                var desc = paramDocs.FirstOrDefault(pd => pd.Name == p.Name).Description ?? NoDescriptionPlaceholder;
-                var typeName = GetRefKindKeyword(p) + GetParamsKeyword(p) + ctx.Resolver.Linkify(p.ParameterType, ctx.CurrentFolder, ctx.NamespaceName, ctx.ExternalTypes, CreateNullability(p.CustomAttributes, method));
-                return new[] { WithDefault(p.Name, p), typeName, desc };
-            });
-            memberWriter.WriteTable(paramHeaders, paramRows);
-        }
+        WriteParameterTable(memberWriter, method, memberId, ctx);
 
         var returns = ctx.XmlDocs.GetReturns(memberId, ctx.LinkContext);
         if (!string.IsNullOrEmpty(returns))
@@ -1622,6 +1726,42 @@ internal sealed class DotNetEmitterGradualDisclosure
         }
 
         WriteExampleParts(memberWriter, ctx.XmlDocs.GetExampleBlocks(memberId, ctx.LinkContext));
+    }
+
+    /// <summary>
+    ///     Writes the Parameters table of a method or indexer: each parameter's declaration (with any
+    ///     default), its linked type with its <c>ref</c>/<c>out</c>/<c>in</c> and <c>params</c>
+    ///     keywords, and its <c>&lt;param&gt;</c> description.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by <see cref="WriteMethodDocumentation"/> and <see cref="WriteNonMethodMemberContent"/>
+    ///     so an indexer's index parameters are documented exactly like a method's parameters. Writes
+    ///     nothing for a member without parameters (see <see cref="DotNetEmitter.GetDocumentedParameters"/>).
+    ///     External types found in the type cells are added to the context's accumulator.
+    /// </remarks>
+    /// <param name="writer">The Markdown writer for the current page.</param>
+    /// <param name="member">The method or indexer whose parameters to document; any other member writes nothing.</param>
+    /// <param name="memberId">Pre-computed XML doc member identifier for <paramref name="member"/>.</param>
+    /// <param name="ctx">Bundled documentation context shared across all members on the current page.</param>
+    private static void WriteParameterTable(IMarkdownWriter writer, IMemberDefinition member, string memberId, MethodDocContext ctx)
+    {
+        var (parameters, nullableOwner) = GetDocumentedParameters(member);
+        if (parameters.Count == 0)
+        {
+            return;
+        }
+
+        var paramDocs = ctx.XmlDocs.GetParams(memberId, ctx.LinkContext);
+        var paramHeaders = new[] { "Parameter", "Type", DotNetEmitter.DescriptionColumnHeader };
+
+        // Linkify parameter types — resolver tracks external types and emits links for intra-assembly types
+        var paramRows = parameters.Select(p =>
+        {
+            var desc = paramDocs.FirstOrDefault(pd => pd.Name == p.Name).Description ?? NoDescriptionPlaceholder;
+            var typeName = GetRefKindKeyword(p) + GetParamsKeyword(p) + ctx.Resolver.Linkify(p.ParameterType, ctx.CurrentFolder, ctx.NamespaceName, ctx.ExternalTypes, CreateNullability(p.CustomAttributes, nullableOwner));
+            return new[] { WithDefault(p.Name, p), typeName, desc };
+        });
+        writer.WriteTable(paramHeaders, paramRows);
     }
 
     /// <summary>

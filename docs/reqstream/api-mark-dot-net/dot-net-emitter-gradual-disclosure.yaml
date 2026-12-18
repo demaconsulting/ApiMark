@@ -1,4 +1,5 @@
 ---
+# cspell:ignore processint
 # DotNetEmitterGradualDisclosure unit requirements
 sections:
   - title: ApiMarkDotNet Requirements
@@ -349,6 +350,38 @@ sections:
             tests:
               - DotNetEmitterGradualDisclosure_Emit_CheckedOperatorCref_LinksToCheckedOperatorAnchor
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOperatorAnchors
+            title: DotNetEmitterGradualDisclosure shall give every operator on an operators page its own anchor that names the operator (operator-plus-vector-vector, operator-multiply-vector-vector), unique on the page, and shall link a cref to an operator to that anchor.
+            justification: |
+              Operators with the same operand types differ only in their symbol, which heading anchors
+              drop; a link to one of them must land on its own section, and the anchor should tell
+              the reader which operator it is.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_SameOperandOperatorCrefs_LinkToDistinctAnchors
+              - DotNetEmitterGradualDisclosure_Emit_OperatorsPages_AnchorsUniquePerPage
+              - DotNetEmitterGradualDisclosure_BuildOperatorAnchors_CompoundAssignmentPairs_AnchorsDiffer
+              - DotNetEmitterGradualDisclosure_BuildOperatorAnchors_RepeatedAnchor_AppendsCounter
+              - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOverloadAnchors
+            title: DotNetEmitterGradualDisclosure shall link a cref to an overload whose heading slug repeats an earlier heading of its overload page (the page heading, for a parameterless overload, or another overload's heading, as with Process(int) and Process(int[])) to the id GitHub gives that heading, numbered -1, -2, and so on in page order, and shall keep the plain heading slug for every overload whose slug repeats no earlier heading.
+            justification: |
+              A heading slug drops all punctuation, so Process(int), Process(int[]), and Process(int?)
+              all slug to processint, and Process() slugs to the page heading's process. GitHub keeps
+              the first occurrence and numbers each repeat; a link to the plain slug lands on the first
+              section, so the reader reads the documentation of a different overload. Anchors that do
+              not collide keep the form existing links use.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_CollidingOverloadHeadingCrefs_LinkToNumberedAnchors
+              - DotNetEmitterGradualDisclosure_BuildOverloadAnchors_CollidingHeadings_NumberedLikeGitHub
+              - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
+              - DotNetEmitterGradualDisclosure_Emit_OverloadCref_LinksToOverloadHeadingAnchor
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexerParameterTable
+            title: DotNetEmitterGradualDisclosure shall document an indexer's index parameters on its member page in a Parameters table with their descriptions, written on the indexer or inherited, as for a method.
+            justification: |
+              An indexer's index parameters are part of its contract, like a method's parameters; the
+              signature names them, but without the table their descriptions are lost.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_IndexerPage_ListsIndexParameterDescriptions
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
             title: DotNetEmitterGradualDisclosure shall render parameter, type-parameter, and language keyword references as inline code in every prose location of a member page.
             justification: |

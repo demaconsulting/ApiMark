@@ -75,7 +75,12 @@ into that writer at heading levels `HeadingDepth` (assembly title),
   documented assembly with the declaring type followed by that method's heading
   (for example `` `Pdf.TryExport(out File?, out string?, CancellationToken)` ``
   or `` `Money.implicit operator double(Money)` ``), so the label matches
-  gradual-disclosure output.
+  gradual-disclosure output. Member headings, bullets, and signatures use the
+  same C# names as gradual disclosure, including explicit interface members and
+  operators (`IAdditionOperators<V, V, V>.operator checked +(V, V)`). Because the
+  single file writes no links, it writes no operator anchors either; with
+  `CompactMembers` every member entry, operators included, keeps the anchor the
+  compact writer derives from its heading.
 
 **WriteNamespaceDescription** (private static): Renders a namespace's
 `NamespaceDoc`-sourced documentation (summary, remarks, structured example
@@ -112,8 +117,10 @@ contains nested types.
   all remaining members alphabetically by name.
 
 **WriteSingleFileMemberSection** (private): Writes the full per-member block for
-one member — member heading, signature code block, summary, parameter table,
-returns documentation, exception table, and example block. The summary is
+one member — member heading, signature code block, summary, parameter table
+(for a method, or for an indexer's index parameters, both taken from
+`DotNetEmitter.GetDocumentedParameters`), returns documentation, exception
+table, and example block. The summary is
 fetched via `GetSummaryMarkdown` (multi-line rendering), so a `<list>` inside a
 member's `<summary>` renders as real multi-line Markdown here too. Remarks text
 is fetched before deciding what to write, mirroring `WriteSingleFileTypeSections`:
@@ -129,14 +136,12 @@ output, this set is never populated or read. Note that `namespaceFolderPath` is
 passed to `resolver.Linkify` as a required parameter even though it is not used for
 link generation when `generateLinks` is `false`.
 
-**Signature detail** (parameter tables and signatures): single-file output shows the
-same detail as gradual disclosure. Each parameter type is rendered with
-`CreateNullability(p.CustomAttributes, method)` so per-type nullable annotations
-are kept, and each parameter name cell is built with `DotNetEmitter.WithDefault`
-so optional parameters show their C#-source default value. Property accessors
-render `init` for init-only setters, generic methods list their type parameters
-and constraints, and type signatures show the correct record/struct kind
-keywords. These helpers are shared with `DotNetEmitter`.
+**Signature detail** (parameter tables and signatures): single-file output shows the same detail as gradual disclosure.
+Each parameter type is rendered with `CreateNullability(p.CustomAttributes, owner)` (the method, or the governing
+accessor of an indexer) so per-type nullable annotations are kept, and each parameter name cell is built with
+`DotNetEmitter.WithDefault` so optional parameters show their C#-source default value. Property accessors render `init`
+for init-only setters, generic methods list their type parameters and constraints, and type signatures show the correct
+record/struct kind keywords. These helpers are shared with `DotNetEmitter`.
 
 **Navigation and links**: no breadcrumbs are written, because a single document
 has no page hierarchy and the heading structure already conveys containment.

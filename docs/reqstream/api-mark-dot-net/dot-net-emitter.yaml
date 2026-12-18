@@ -424,3 +424,33 @@ sections:
             tests:
               - DotNetEmitter_BuildMemberSignature_RequiredMembers_RendersRequiredModifier
               - DotNetEmitter_BuildMethodSignature_SetsRequiredMembersConstructor_RendersAttribute
+          - id: ApiMarkDotNet-DotNetEmitter-NameExplicitInterfaceMembers
+            title: DotNetEmitter shall name and declare an explicit interface implementation of any member kind as in C# source, with the interface in C# syntax before the member name (IGenericSource<int>.GetItem, IAdditionOperators<V, V, V>.operator checked +, implicit IConv<C>.operator C), without accessibility or inheritance modifiers, and shall document explicitly implemented interface operators as operators, while an explicit implementation of an ordinary interface method that is only named like an operator stays a method.
+            justification: |
+              Metadata names explicit implementations with the interface's metadata name
+              (System.Numerics.IAdditionOperators<...>.op_CheckedAddition) and marks them private;
+              readers expect the declaration they would write, and an explicitly implemented
+              operator belongs with the type's other operators.
+            tests:
+              - DotNetEmitter_BuildMemberSignature_ExplicitInterfaceMembers_RenderCSharpSyntax
+              - DotNetEmitter_GetMemberDisplayName_ExplicitInterfaceMembers_UseCSharpNames
+              - DotNetEmitter_IsOperator_ExplicitAndImplicitInterfaceOperators_ReturnsTrue
+              - DotNetEmitter_IsOperator_ExplicitOrdinaryMethodNamedLikeOperator_ReturnsFalse
+              - DotNetEmitter_IsOperator_UnresolvedExplicitOperatorName_ReturnsTrue
+              - DotNetGenerator_Generate_GenericMathExplicitOperators_RenderOnOperatorsPageInCSharp
+          - id: ApiMarkDotNet-DotNetEmitter-RenderIndexerSignatures
+            title: DotNetEmitter shall declare an indexer in its signature as this[...] with its named parameters (public int this[int index] { get; }), including explicit interface indexers.
+            justification: |
+              Item is the metadata name of an indexer; a declaration that reads Item cannot be written
+              in C# and hides the index parameters.
+            tests:
+              - DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters
+              - DotNetEmitter_BuildMemberSignature_ExplicitInterfaceMembers_RenderCSharpSyntax
+          - id: ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
+            title: DotNetEmitter shall give every C# operator a distinct readable anchor word (plus, multiply, checked-plus, plus-assign, negate, unary-plus, increment-assign), so the anchors of operators that differ only in their symbol differ.
+            justification: |
+              Heading anchors drop operator symbols, so operator +(V, V) and operator *(V, V) share a
+              heading anchor and a link to one lands on the other.
+            tests:
+              - DotNetEmitter_GetOperatorAnchorToken_OperatorName_ReturnsReadableToken
+              - DotNetEmitter_GetOperatorAnchorToken_EveryCSharpOperatorName_IsUnique

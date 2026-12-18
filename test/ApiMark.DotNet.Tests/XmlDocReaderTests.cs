@@ -4419,6 +4419,35 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that a cref to an explicit interface implementation that cannot be resolved (a
+    ///     member of another assembly) names the interface in C# syntax before the member, reversing
+    ///     the compiler's <c>#</c> and <c>{}</c> escape: a method of a closed generic interface, a
+    ///     generic method, a member of a nested generic interface, a property, an indexer, an explicit
+    ///     operator, and an explicit conversion, whose direction keyword comes before the interface.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedExplicitInterfaceCref_RendersCSharpInterfaceName()
+    {
+        // Arrange / Act
+        var method = RenderCrefSummary("M:Ext.Impl.Ext#IG{System#Int32,System#String}#Run(System.Int32)", null);
+        var generic = RenderCrefSummary("M:Ext.Impl.Ext#IShape{System#Int32}#Map``1(``0)", null);
+        var nested = RenderCrefSummary("M:Ext.Impl.Ext#Outer{System#String}#Inner{System#Int32}#INested{System#Int64}#Combine(System.String,System.Int32)", null);
+        var property = RenderCrefSummary("P:Ext.Impl.Ext#IFoo#Value", null);
+        var indexer = RenderCrefSummary("P:Ext.Impl.Ext#IFoo#Item(System.Int32)", null);
+        var addition = RenderCrefSummary("M:Ext.Vector.System#Numerics#IAdditionOperators{Ext#Vector,Ext#Vector,Ext#Vector}#op_CheckedAddition(Ext.Vector,Ext.Vector)", null);
+        var conversion = RenderCrefSummary("M:Ext.Shape.Ext#IConv{Ext#Shape}#op_Implicit(System.Int32)~Ext.Shape", null);
+
+        // Assert
+        Assert.Equal("See `Impl.IG<int, string>.Run(int)`.", method);
+        Assert.Equal("See `Impl.IShape<int>.Map<T>(T)`.", generic);
+        Assert.Equal("See `Impl.Outer<string>.Inner<int>.INested<long>.Combine(string, int)`.", nested);
+        Assert.Equal("See `Impl.IFoo.Value`.", property);
+        Assert.Equal("See `Impl.IFoo.Item`.", indexer);
+        Assert.Equal("See `Vector.IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)`.", addition);
+        Assert.Equal("See `Shape.implicit IConv<Shape>.operator Shape(int)`.", conversion);
+    }
+
+    /// <summary>
     ///     Validates that a conversion operator cref of a generic type nested in a generic type that
     ///     cannot be resolved names its target type by the identifier position's real owner: a
     ///     conversion to the nested type's own parameter (<c>`1</c>) reads <c>T2</c> and one to the
@@ -4727,4 +4756,26 @@ public class XmlDocReaderTests
     }
 
     #endregion
+
+    /// <summary>
+    ///     Validates that a cref to a property or event that explicitly implements an interface member is
+    ///     labeled like its heading, with the interface in C# syntax, rather than with the escaped
+    ///     identifier (<c>ApiMark#DotNet#Fixtures#IIndexerSource#Item</c>).
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedExplicitPropertyCref_RendersDisplayName()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            // Act
+            var indexer = RenderCrefSummary("P:ApiMark.DotNet.Fixtures.ExplicitIndexerClass.ApiMark#DotNet#Fixtures#IIndexerSource#Item(System.Int32)", context);
+            var changed = RenderCrefSummary("E:ApiMark.DotNet.Fixtures.ExplicitNestedImpl.ApiMark#DotNet#Fixtures#NestedInterfaceHost{System#String}#Inner{System#Int32}#INested{System#Int64}#Changed", context);
+
+            // Assert
+            Assert.Equal("See `ExplicitIndexerClass.IIndexerSource.Item`.", indexer);
+            Assert.Equal("See `ExplicitNestedImpl.NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed`.", changed);
+        }
+    }
 }

@@ -82,6 +82,9 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-RecognizeGeneratedTypes
           - ApiMarkDotNet-DotNetEmitter-RequiredMembersConstructorsNotObsolete
           - ApiMarkDotNet-DotNetEmitter-RenderRequiredMembers
+          - ApiMarkDotNet-DotNetEmitter-NameExplicitInterfaceMembers
+          - ApiMarkDotNet-DotNetEmitter-RenderIndexerSignatures
+          - ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitApiIndexPage
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespacePages
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespaceDocRemarksAndExamples
@@ -115,6 +118,9 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-OverloadPageSections
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-OverloadCrefAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-CheckedOperatorCrefAnchors
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOperatorAnchors
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOverloadAnchors
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexerParameterTable
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LegalFileNames
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexUsesConfiguredTitle
@@ -147,6 +153,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterSingleFile-GenericTypeText
           - ApiMarkDotNet-DotNetEmitterSingleFile-OverloadSections
           - ApiMarkDotNet-DotNetEmitterSingleFile-CompletePage
+          - ApiMarkDotNet-DotNetEmitterSingleFile-IndexerParameterTable
           - ApiMarkDotNet-TypeLinkResolver-ResolveIntraAssemblyTypesToMarkdownLinks
           - ApiMarkDotNet-TypeLinkResolver-ResolvePrimitiveAndSystemTypesToPlainText
           - ApiMarkDotNet-TypeLinkResolver-TrackNonSystemExternalTypesForExternalTypesSection
@@ -197,6 +204,7 @@ sections:
           - ApiMarkDotNet-XmlDocReader-OverloadCrefSignature
           - ApiMarkDotNet-XmlDocReader-CrefParameterSignatureFromMetadata
           - ApiMarkDotNet-XmlDocReader-UnresolvedCrefParameterFallback
+          - ApiMarkDotNet-XmlDocReader-UnresolvedExplicitInterfaceCrefLabels
           - ApiMarkDotNet-XmlDocReader-UnresolvedCrefTypeParameterNumbering
           - ApiMarkDotNet-XmlDocReader-MalformedCrefTypeParameters
           - ApiMarkDotNet-XmlDocReader-RenderEmphasis

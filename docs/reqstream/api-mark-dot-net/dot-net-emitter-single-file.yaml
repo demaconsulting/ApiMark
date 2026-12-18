@@ -222,6 +222,7 @@ sections:
             tests:
               - DotNetEmitterSingleFile_Emit_NullableParamsAndAccessorShapes_RendersExactText
               - DotNetEmitterSingleFile_Emit_RequiredMembersType_ListsConstructorAndRequiredModifier
+              - DotNetEmitterSingleFile_Emit_ExplicitInterfaceOperators_UseCSharpHeadings
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-GenericTypeText
             title: DotNetEmitterSingleFile shall escape angle brackets in headings and render type parameter tables and constraints for generic types and methods.
             justification: |
@@ -245,3 +246,10 @@ sections:
               complete would therefore be missing from the output.
             tests:
               - DotNetEmitterSingleFile_Emit_FixtureAssembly_CompletesPage
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-IndexerParameterTable
+            title: DotNetEmitterSingleFile shall document an indexer's index parameters in a Parameters table with their descriptions, as for a method.
+            justification: |
+              Single-file output must match gradual disclosure; an indexer's index parameter
+              descriptions are part of its contract.
+            tests:
+              - DotNetEmitterSingleFile_Emit_Indexer_ListsIndexParameterDescriptions

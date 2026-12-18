@@ -304,3 +304,12 @@ writer. Tested by `DotNetEmitterSingleFile_Emit_FixtureAssembly_CompletesPage`.
 constructor of a type with `required` members and renders `public required string Path { get; init; }` and the
 `[SetsRequiredMembers]` constructor signature. Tested by
 `DotNetEmitterSingleFile_Emit_RequiredMembersType_ListsConstructorAndRequiredModifier`.
+
+**Explicit interface members in single-file output**: Verifies that at the All tier the single file names explicit
+operators, conversions, and indexers in C# syntax in its headings and signatures, never by metadata name (only an
+ordinary interface method that is merely named `op_Addition` keeps that name), and writes no anchors. Tested by
+`DotNetEmitterSingleFile_Emit_ExplicitInterfaceOperators_UseCSharpHeadings`.
+
+**Indexer parameters in single-file output**: Verifies that the section of the `CrefLinkingClass` indexer
+(`public int this[int index] { get; }`) is followed by a Parameters table with the single row `index`, `int`,
+`The index to read.`. Tested by `DotNetEmitterSingleFile_Emit_Indexer_ListsIndexParameterDescriptions`.

@@ -491,31 +491,34 @@ tuple.
   parentheses for such a method. Two conversion operators from the same source type therefore get different labels
   (`OperatorsStruct.implicit operator double(OperatorsStruct)` and
   `OperatorsStruct.implicit operator Wrapped(OperatorsStruct)`). Angle brackets are escaped when the result is not
-  placed in a code span. Constructor crefs (instance and static) do not use the resolved path.
-- *Unresolved fallback*: For any other method cref (external or framework
-  members, or a reader without a resolver), helpers `GetMethodArity`,
-  `GetTypeArity`, `FormatGenericArguments`, `FormatCrefParameters`,
-  `SplitTopLevel`, and `FormatCrefParameterType` convert the documentation-ID
-  parameter list (aliases, arrays, pointers, generic arguments, and method
-  type-parameter indices such as ``` ``0 ```). A by-reference parameter
-  (trailing `@`) renders as `ref T` (`ref int[]`, `ref byte*`): the identifier
-  cannot tell `out`, `in`, `ref readonly`, and `ref` apart, and `ref` is the
-  general by-reference spelling. `System.Nullable{X}` renders as `X?` at any
-  nesting depth (`List<double?>`, `long?[]`). The `~Return` suffix that a
-  conversion operator identifier carries (`op_Implicit(T)~System.Double`) is
-  split off by `FormatCref` before parsing, so it is never shown as a
-  parameter; `FormatCrefOperatorName` instead uses it to name the operator as
-  its heading does (`Lib.implicit operator double(Lib)`,
-  `Lib.explicit operator checked byte(Lib)`), which keeps two conversions from
-  the same source type apart; the conversion keywords come from the shared
-  `DotNetEmitter.GetConversionOperatorKeywords`. Other operator names that
-  `DotNetEmitter.GetOperatorSymbol` maps read as their headings do
-  (`operator +`, `operator checked +`, `operator >>>`, `operator +=`); a method
-  whose name only starts with `op_` keeps its name. The real type-parameter names are
-  not in the cref, so they are replaced by placeholders numbered in one sequence per
-  label — see *Unresolved type-parameter numbering* below. This is a documented
-  limitation of unresolved crefs only. A cref
-  without a parameter list renders without parentheses.
+  placed in a code span. Constructor crefs (instance and static) do not use the resolved path. A `P:` or `E:` cref
+  that resolves to a property or event explicitly implementing an interface member is labeled from metadata the same
+  way, `{Type}.{DotNetEmitter.GetMemberDisplayName}` (`ExplicitIndexerClass.IIndexerSource.Item`), because its
+  identifier spells the interface in the escaped form (`ApiMark#DotNet#Fixtures#IIndexerSource#Item`); other
+  property, field, and event crefs keep the identifier-based label.
+- *Unresolved fallback*: For any other method cref (external or framework members, or a reader without a resolver),
+  helpers `GetMethodArity`, `GetTypeArity`, `FormatGenericArguments`, `FormatCrefParameters`, `SplitTopLevel`, and
+  `FormatCrefParameterType` convert the documentation-ID parameter list (aliases, arrays, pointers, generic arguments,
+  and method type-parameter indices such as ``` ``0 ```). A by-reference parameter (trailing `@`) renders as `ref T`
+  (`ref int[]`, `ref byte*`): the identifier cannot tell `out`, `in`, `ref readonly`, and `ref` apart, and `ref` is the
+  general by-reference spelling. `System.Nullable{X}` renders as `X?` at any nesting depth (`List<double?>`, `long?[]`).
+  The `~Return` suffix that a conversion operator identifier carries (`op_Implicit(T)~System.Double`) is split off by
+  `FormatCref` before parsing, so it is never shown as a parameter; `FormatCrefOperatorName` instead uses it to name the
+  operator as its heading does (`Lib.implicit operator double(Lib)`, `Lib.explicit operator checked byte(Lib)`), which
+  keeps two conversions from the same source type apart; the conversion keywords come from the shared
+  `DotNetEmitter.GetConversionOperatorKeywords`. Other operator names that `DotNetEmitter.GetOperatorSymbol` maps read
+  as their headings do (`operator +`, `operator checked +`, `operator >>>`, `operator +=`); a method whose name only
+  starts with `op_` keeps its name. A cref to an explicit interface implementation keeps the compiler's escaped
+  interface in its member name (`Ext.Impl.Ext#IG{System#Int32,System#String}#Run`); `SplitCrefExplicitInterface` splits
+  it at the last `#`, turns the remaining `#` back into `.`, and formats the interface like a parameter type
+  (`IG<int, string>`, `Outer<string>.Inner<int>.INested<long>`), and `PrefixExplicitInterface` puts it before the member
+  name as C# declares it (`Impl.IG<int, string>.Run(int)`,
+  `Vector.IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)`), or after the direction
+  keyword of a conversion (`Shape.implicit IConv<Shape>.operator Shape(int)`). The same applies to explicitly
+  implemented properties, indexers, and events of other assemblies. The real type-parameter names are not in the cref,
+  so they are replaced by placeholders numbered in one sequence per label — see *Unresolved type-parameter numbering*
+  below. This is a documented limitation of unresolved crefs only. A cref without a parameter list renders without
+  parentheses.
 - *Unresolved type-parameter numbering*: An identifier names a type parameter only
   by position. `` `N `` positions count the type parameters of every type in the
   declaring-type chain, outermost first (``Outer`1.Inner`1``: `` `0 `` is `Outer`'s,

@@ -3,9 +3,8 @@
 
 namespace ApiMark.DotNet.Fixtures;
 
-// Each checked operator is paired with its unchecked counterpart, as C# requires. Multiplication
-// and division are left out on purpose: a heading anchor drops the operator symbol, so their
-// headings would share an anchor with the addition operator's heading.
+// Each checked operator is paired with its unchecked counterpart, as C# requires. Operators that
+// differ only in their symbol are covered by SameOperandOperatorsStruct.
 
 /// <summary>A struct with C# 11 checked operators and an unsigned right shift operator.</summary>
 /// <remarks>

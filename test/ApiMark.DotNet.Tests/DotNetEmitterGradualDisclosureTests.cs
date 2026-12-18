@@ -1,9 +1,11 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
+// cspell:ignore resetint resetstring
 
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
 using ApiMark.DotNet;
+using Mono.Cecil;
 using Xunit;
 
 namespace ApiMark.DotNet.Tests;
@@ -745,6 +747,30 @@ public class DotNetEmitterGradualDisclosureTests
         Assert.Contains("Func<NullWire, NullWireStyle?>?", signature.Code, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     Validates that an indexer page lists its index parameters in a Parameters table with their
+    ///     descriptions, both written on the indexer and inherited from the interface indexer it
+    ///     implements, before the Returns line.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_IndexerPage_ListsIndexParameterDescriptions()
+    {
+        // Arrange / Act
+        var factory = EmitFixture();
+
+        // Assert: the indexer's own description
+        var own = factory.Writers["ApiMark.DotNet.Fixtures/CrefLinkingClass/Item"].Operations.ToList();
+        var ownTable = Assert.Single(own.OfType<TableOperation>(), t => t.Headers[0] == "Parameter");
+        Assert.Equal(new[] { "index", "int", "The index to read." }, Assert.Single(ownTable.Rows));
+        var returnsIndex = own.FindIndex(o => o is ParagraphOperation p && p.Text.StartsWith("**Returns:**", StringComparison.Ordinal));
+        Assert.True(own.IndexOf(ownTable) < returnsIndex, "The Parameters table precedes the Returns line");
+
+        // Assert: the description inherited by an implicit implementation
+        var inherited = factory.Writers["ApiMark.DotNet.Fixtures/ImplicitIndexerClass/Item"].Operations.OfType<TableOperation>();
+        var inheritedTable = Assert.Single(inherited, t => t.Headers[0] == "Parameter");
+        Assert.Equal(new[] { "index", "int", "The index to retrieve or set." }, Assert.Single(inheritedTable.Rows));
+    }
+
     /// <summary>Emits the fixture assembly in gradual-disclosure format into a fresh in-memory factory.</summary>
     /// <returns>The populated factory.</returns>
     private static InMemoryMarkdownWriterFactory EmitFixture()
@@ -1241,6 +1267,7 @@ public class DotNetEmitterGradualDisclosureTests
         var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
         Assert.Equal(new HeadingOperation(1, "Fixture Reference"), headings[0]);
     }
+
     /// <summary>
     ///     Validates that the gradual-disclosure emitter completes every page it opens, so that each
     ///     page is published: a page writer left without <see cref="IMarkdownWriter.Complete"/> is
@@ -1259,5 +1286,123 @@ public class DotNetEmitterGradualDisclosureTests
         // Assert: many pages were written, and every one of them was completed
         Assert.True(factory.Writers.Count > 10, "The fixture must produce many pages.");
         Assert.All(factory.Writers, pair => Assert.True(pair.Value.IsCompleted, $"Page '{pair.Key}' was not completed."));
+    }
+
+    /// <summary>
+    ///     Validates that the C# 14 compound-assignment and instance increment operators, whose headings
+    ///     differ only in their symbol, get distinct anchors that name the operator.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_BuildOperatorAnchors_CompoundAssignmentPairs_AnchorsDiffer()
+    {
+        // Arrange: instance operator +=(int), *=(int), and ++() on a synthetic type
+        using var module = ModuleDefinition.CreateModule("AnchorProbe", ModuleKind.Dll);
+        var type = new TypeDefinition("Ns", "Acc", TypeAttributes.Public | TypeAttributes.Class, module.TypeSystem.Object);
+        module.Types.Add(type);
+        var plusAssign = AddOperator(type, "op_AdditionAssignment", isStatic: false, module.TypeSystem.Int32);
+        var multiplyAssign = AddOperator(type, "op_MultiplicationAssignment", isStatic: false, module.TypeSystem.Int32);
+        var incrementAssign = AddOperator(type, "op_IncrementAssignment", isStatic: false);
+
+        // Act
+        var anchors = DotNetEmitterGradualDisclosure.BuildOperatorAnchors([plusAssign, multiplyAssign, incrementAssign]);
+
+        // Assert
+        Assert.Equal("operator-plus-assign-int", anchors[plusAssign]);
+        Assert.Equal("operator-multiply-assign-int", anchors[multiplyAssign]);
+        Assert.Equal("operator-increment-assign", anchors[incrementAssign]);
+    }
+
+    /// <summary>
+    ///     Validates that operators whose anchor text coincides (parameter types that differ only in
+    ///     punctuation) are numbered <c>-1</c>, <c>-2</c> in page order, as GitHub numbers repeated
+    ///     heading ids, so every anchor of a page is unique.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_BuildOperatorAnchors_RepeatedAnchor_AppendsCounter()
+    {
+        // Arrange: operator +(S, int), +(S, int[]), and +(S, int[,]) on a synthetic type
+        using var module = ModuleDefinition.CreateModule("AnchorProbe", ModuleKind.Dll);
+        var type = new TypeDefinition("Ns", "S", TypeAttributes.Public | TypeAttributes.Class, module.TypeSystem.Object);
+        module.Types.Add(type);
+        var scalar = AddOperator(type, "op_Addition", isStatic: true, type, module.TypeSystem.Int32);
+        var vector = AddOperator(type, "op_Addition", isStatic: true, type, new ArrayType(module.TypeSystem.Int32));
+        var matrix = AddOperator(type, "op_Addition", isStatic: true, type, new ArrayType(module.TypeSystem.Int32, 2));
+
+        // Act
+        var anchors = DotNetEmitterGradualDisclosure.BuildOperatorAnchors([scalar, vector, matrix]);
+
+        // Assert
+        Assert.Equal("operator-plus-s-int", anchors[scalar]);
+        Assert.Equal("operator-plus-s-int-1", anchors[vector]);
+        Assert.Equal("operator-plus-s-int-2", anchors[matrix]);
+    }
+
+    /// <summary>
+    ///     Validates that overload sections whose headings share a slug are numbered as GitHub numbers
+    ///     repeated heading ids, counting the page's H1 first: a parameterless overload, whose heading
+    ///     slug equals the H1's, gets <c>-1</c>, and overloads whose parameter types differ only in
+    ///     punctuation (<c>int</c>, <c>int[]</c>, <c>int?</c>) get <c>-1</c>, <c>-2</c> in page order,
+    ///     while an overload that collides with nothing keeps its plain heading slug.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_BuildOverloadAnchors_CollidingHeadings_NumberedLikeGitHub()
+    {
+        // Arrange: Reset(), Reset(int), Reset(int[]), Reset(int?), and Reset(string) on a synthetic type
+        using var module = ModuleDefinition.CreateModule("AnchorProbe", ModuleKind.Dll);
+        var type = new TypeDefinition("Ns", "S", TypeAttributes.Public | TypeAttributes.Class, module.TypeSystem.Object);
+        module.Types.Add(type);
+        var nullableInt = new GenericInstanceType(module.ImportReference(typeof(Nullable<>)));
+        nullableInt.GenericArguments.Add(module.TypeSystem.Int32);
+        var none = AddMethod(type, "Reset");
+        var scalar = AddMethod(type, "Reset", module.TypeSystem.Int32);
+        var vector = AddMethod(type, "Reset", new ArrayType(module.TypeSystem.Int32));
+        var nullable = AddMethod(type, "Reset", nullableInt);
+        var text = AddMethod(type, "Reset", module.TypeSystem.String);
+
+        // Act
+        var anchors = DotNetEmitterGradualDisclosure.BuildOverloadAnchors([none, scalar, vector, nullable, text]);
+
+        // Assert
+        Assert.Equal("reset-1", anchors[none]);
+        Assert.Equal("resetint", anchors[scalar]);
+        Assert.Equal("resetint-1", anchors[vector]);
+        Assert.Equal("resetint-2", anchors[nullable]);
+        Assert.Equal("resetstring", anchors[text]);
+    }
+
+    /// <summary>Adds a public instance method returning <c>void</c> with the given parameter types to a synthetic type.</summary>
+    /// <param name="type">The declaring type.</param>
+    /// <param name="name">The method name.</param>
+    /// <param name="parameterTypes">The parameter types.</param>
+    /// <returns>The added method.</returns>
+    private static MethodDefinition AddMethod(TypeDefinition type, string name, params TypeReference[] parameterTypes)
+    {
+        var method = new MethodDefinition(name, MethodAttributes.Public | MethodAttributes.HideBySig, type.Module.TypeSystem.Void);
+        foreach (var (parameterType, index) in parameterTypes.Select((t, i) => (t, i)))
+        {
+            method.Parameters.Add(new ParameterDefinition($"p{index}", ParameterAttributes.None, parameterType));
+        }
+
+        type.Methods.Add(method);
+        return method;
+    }
+
+    /// <summary>Adds a special-name operator method with the given parameter types to a synthetic type.</summary>
+    /// <param name="type">The declaring type.</param>
+    /// <param name="name">The IL operator name.</param>
+    /// <param name="isStatic">Whether the operator is static (C# 14 compound-assignment operators are not).</param>
+    /// <param name="parameterTypes">The parameter types.</param>
+    /// <returns>The added method.</returns>
+    private static MethodDefinition AddOperator(TypeDefinition type, string name, bool isStatic, params TypeReference[] parameterTypes)
+    {
+        var attributes = MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.HideBySig | (isStatic ? MethodAttributes.Static : 0);
+        var method = new MethodDefinition(name, attributes, isStatic ? type : type.Module.TypeSystem.Void);
+        foreach (var (parameterType, index) in parameterTypes.Select((t, i) => (t, i)))
+        {
+            method.Parameters.Add(new ParameterDefinition($"p{index}", ParameterAttributes.None, parameterType));
+        }
+
+        type.Methods.Add(method);
+        return method;
     }
 }

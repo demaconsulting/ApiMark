@@ -5,7 +5,7 @@ package ApiMarkDotNet_DotNetEmitterGradualDisclosure {
         doc /* DotNetEmitterGradualDisclosure writes the complete gradual-disclosure Markdown layout for .NET API documentation. */
 
         metadata info : SoftwareInfo {
-            sourceFiles = ("src/ApiMark.DotNet/DotNetEmitterGradualDisclosure.cs");
+            sourceFiles = ("src/ApiMark.DotNet/DotNetEmitterGradualDisclosure.cs", "src/ApiMark.DotNet/DotNetNames.cs");
             testFiles = ("test/ApiMark.DotNet.Tests/DotNetEmitterGradualDisclosureTests.cs");
             designFiles = ("docs/design/api-mark-dot-net/dot-net-emitter-gradual-disclosure.md");
             verificationFiles = ("docs/verification/api-mark-dot-net/dot-net-emitter-gradual-disclosure.md");

@@ -262,9 +262,14 @@ internal sealed class DotNetNames
     private static string MemberKey(TypeDefinition type, string rawName) => "M:" + type.FullName + "|" + rawName;
 
     /// <summary>Finds the interface of an explicit interface implementation.</summary>
+    /// <remarks>
+    ///     <see langword="internal"/> so <see cref="DotNetEmitter.GetExplicitInterface"/> shares it; callers
+    ///     must first check for a dotted name, because an implicit implementation of a static abstract
+    ///     member also carries an override.
+    /// </remarks>
     /// <param name="member">The member.</param>
     /// <returns>The implemented interface type, or <see langword="null"/>.</returns>
-    private static TypeReference? ExplicitInterface(IMemberDefinition member)
+    internal static TypeReference? ExplicitInterface(IMemberDefinition member)
     {
         var method = member switch
         {
@@ -278,9 +283,10 @@ internal sealed class DotNetNames
     }
 
     /// <summary>Finds the last dot that is not inside angle brackets.</summary>
+    /// <remarks><see langword="internal"/> so <see cref="DotNetEmitter"/> splits explicit member names the same way.</remarks>
     /// <param name="name">The raw name.</param>
     /// <returns>The index, or -1.</returns>
-    private static int LastTopLevelDot(string name)
+    internal static int LastTopLevelDot(string name)
     {
         var depth = 0;
         var result = -1;

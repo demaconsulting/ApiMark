@@ -1,5 +1,6 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
+// cspell:ignore resetint processint
 
 using System.Text.RegularExpressions;
 using ApiMark.Core;
@@ -32,6 +33,14 @@ public partial class DotNetEmitterOverloadIndexTests
     /// <summary>Matches a Markdown link to a page anchor.</summary>
     [GeneratedRegex(@"\]\(([^)#\s]+\.md)#([^)\s]+)\)")]
     private static partial Regex AnchorLinkPattern();
+
+    /// <summary>Matches a Markdown link with a code-span label to a page anchor.</summary>
+    [GeneratedRegex(@"\[`([^`]+)`\]\(([^)#\s]+\.md)#([^)\s]+)\)")]
+    private static partial Regex CodeSpanAnchorLinkPattern();
+
+    /// <summary>Matches a paragraph that is exactly one explicit HTML anchor.</summary>
+    [GeneratedRegex("^<a id=\"([^\"]+)\"></a>$")]
+    private static partial Regex ExplicitAnchorPattern();
 
     /// <summary>The page key of the <c>UndoHistory</c> type page.</summary>
     private const string HistoryKey = "ApiMark.DotNet.Fixtures/UndoHistory";
@@ -344,8 +353,8 @@ public partial class DotNetEmitterOverloadIndexTests
 
     /// <summary>
     ///     Validates a cref to a checked operator or a checked explicit conversion links to the
-    ///     slug of the checked operator's heading on the operators page, which differs from the
-    ///     anchor of its unchecked counterpart.
+    ///     checked operator's own anchor on the operators page, which names the operator and differs
+    ///     from the anchor of its unchecked counterpart.
     /// </summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_CheckedOperatorCref_LinksToCheckedOperatorAnchor()
@@ -354,30 +363,109 @@ public partial class DotNetEmitterOverloadIndexTests
         const string key = "ApiMark.DotNet.Fixtures/CheckedOperatorsStruct";
         const string checkedAddition = "operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)";
         const string checkedExplicit = "explicit operator checked byte(CheckedOperatorsStruct)";
+        var operand = "CheckedOperatorsStruct".ToLowerInvariant();
+        var checkedAdditionAnchor = $"operator-checked-plus-{operand}-{operand}";
+        var checkedExplicitAnchor = $"explicit-operator-checked-byte-{operand}";
 
         // Act
         var factory = EmitGradual();
 
-        // Assert: the type page remarks link each checked operator to its heading's slug
+        // Assert: the type page remarks link each checked operator to its own anchor
         var paragraphs = factory.Writers[key].Operations.OfType<ParagraphOperation>().Select(Flatten).ToList();
         Assert.Contains(
             paragraphs,
             p => p.Contains(
-                $"[`CheckedOperatorsStruct.{checkedAddition}`](CheckedOperatorsStruct/operators.md#{Slug(checkedAddition)})",
+                $"[`CheckedOperatorsStruct.{checkedAddition}`](CheckedOperatorsStruct/operators.md#{checkedAdditionAnchor})",
                 StringComparison.Ordinal));
         Assert.Contains(
             paragraphs,
             p => p.Contains(
-                $"[`CheckedOperatorsStruct.{checkedExplicit}`](CheckedOperatorsStruct/operators.md#{Slug(checkedExplicit)})",
+                $"[`CheckedOperatorsStruct.{checkedExplicit}`](CheckedOperatorsStruct/operators.md#{checkedExplicitAnchor})",
                 StringComparison.Ordinal));
 
-        // Assert: both anchors are slugs of real headings and differ from the unchecked ones
-        var slugs = factory.Writers[key + "/operators"].Operations.OfType<HeadingOperation>().Select(h => Slug(h.Text)).ToList();
-        Assert.Contains(Slug(checkedAddition), slugs);
-        Assert.Contains(Slug(checkedExplicit), slugs);
-        Assert.NotEqual(Slug("operator +(CheckedOperatorsStruct, CheckedOperatorsStruct)"), Slug(checkedAddition));
-        Assert.NotEqual(Slug("explicit operator byte(CheckedOperatorsStruct)"), Slug(checkedExplicit));
+        // Assert: both anchors exist on the operators page, next to the unchecked ones
+        var anchors = ExplicitAnchors(factory.Writers[key + "/operators"]);
+        Assert.Contains(checkedAdditionAnchor, anchors);
+        Assert.Contains(checkedExplicitAnchor, anchors);
+        Assert.Contains($"operator-plus-{operand}-{operand}", anchors);
+        Assert.Contains($"explicit-operator-byte-{operand}", anchors);
     }
+
+    /// <summary>
+    ///     Validates that crefs to operators with the same operand types (<c>+</c> and <c>*</c>) link to
+    ///     different anchors that name the operator, and that operators whose parameter types differ only
+    ///     in punctuation (<c>int</c> and <c>int[]</c>) get numbered anchors.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_SameOperandOperatorCrefs_LinkToDistinctAnchors()
+    {
+        // Arrange
+        const string key = "ApiMark.DotNet.Fixtures/SameOperandOperatorsStruct";
+        var operand = "SameOperandOperatorsStruct".ToLowerInvariant();
+        var pair = $"{operand}-{operand}";
+
+        // Act
+        var factory = EmitGradual();
+
+        // Assert: the remarks link + and * to their own anchors
+        var remarks = factory.Writers[key].Operations.OfType<ParagraphOperation>().Select(Flatten)
+            .Single(p => p.Contains("Adds with", StringComparison.Ordinal));
+        Assert.Contains($"(SameOperandOperatorsStruct/operators.md#operator-plus-{pair})", remarks, StringComparison.Ordinal);
+        Assert.Contains($"(SameOperandOperatorsStruct/operators.md#operator-multiply-{pair})", remarks, StringComparison.Ordinal);
+        Assert.Contains($"(SameOperandOperatorsStruct/operators.md#operator-plus-{operand}-int)", remarks, StringComparison.Ordinal);
+        Assert.Contains($"(SameOperandOperatorsStruct/operators.md#operator-plus-{operand}-int-1)", remarks, StringComparison.Ordinal);
+
+        // Assert: every operator of the page has its own anchor naming the operator
+        var anchors = ExplicitAnchors(factory.Writers[key + "/operators"]);
+        Assert.Equal(
+            new[]
+            {
+                $"operator-plus-{pair}",
+                $"operator-plus-{operand}-int",
+                $"operator-plus-{operand}-int-1",
+                $"operator-unary-plus-{operand}",
+                $"operator-minus-{pair}",
+                $"operator-negate-{operand}",
+                $"operator-multiply-{pair}",
+                $"operator-divide-{pair}",
+                $"operator-modulus-{pair}",
+            }.Order(StringComparer.Ordinal),
+            anchors.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that on every operators page each operator heading is directly preceded by its own
+    ///     explicit anchor and no two anchors of a page are equal.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_OperatorsPages_AnchorsUniquePerPage()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+        var pages = factory.Writers.Where(w => w.Key.EndsWith("/operators", StringComparison.Ordinal)).ToList();
+
+        // Assert
+        Assert.Contains(pages, p => p.Key.EndsWith("AllOperatorsStruct/operators", StringComparison.Ordinal));
+        foreach (var (key, writer) in pages)
+        {
+            var operations = writer.Operations.ToList();
+            var headingIndexes = Enumerable.Range(0, operations.Count).Where(i => operations[i] is HeadingOperation { Level: 2 }).ToList();
+            Assert.All(headingIndexes, i => Assert.Matches(ExplicitAnchorPattern(), Assert.IsType<ParagraphOperation>(operations[i - 1]).Text));
+            var anchors = ExplicitAnchors(writer);
+            Assert.Equal(headingIndexes.Count, anchors.Count);
+            Assert.True(anchors.Distinct(StringComparer.Ordinal).Count() == anchors.Count, $"{key} repeats an anchor");
+        }
+    }
+
+    /// <summary>Returns the ids of the explicit anchors written as their own paragraphs on a page.</summary>
+    /// <param name="writer">The recorded page.</param>
+    /// <returns>The anchor ids in page order.</returns>
+    private static List<string> ExplicitAnchors(InMemoryMarkdownWriter writer) =>
+        writer.Operations.OfType<ParagraphOperation>()
+            .Select(p => ExplicitAnchorPattern().Match(p.Text))
+            .Where(m => m.Success)
+            .Select(m => m.Groups[1].Value)
+            .ToList();
 
     /// <summary>
     ///     Validates single-file output names checked operators by their C# syntax in the member
@@ -403,33 +491,139 @@ public partial class DotNetEmitterOverloadIndexTests
         Assert.DoesNotContain("](", paragraph, StringComparison.Ordinal);
     }
 
-    /// <summary>Validates every anchor in a generated link equals the slug of a real heading on the linked page.</summary>
+    /// <summary>
+    ///     Validates that crefs to overloads whose headings share a slug (a parameterless overload, whose
+    ///     slug equals the page's H1, and overloads taking <c>int</c>, <c>int[]</c>, and <c>int?</c>)
+    ///     link to the ids GitHub gives their headings, numbered in page order, and that the index
+    ///     links the existing <c>Process(int)</c>/<c>Process(int[])</c> pair to different sections.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_CollidingOverloadHeadingCrefs_LinkToNumberedAnchors()
+    {
+        // Arrange
+        const string key = "ApiMark.DotNet.Fixtures/OverloadAnchorClass";
+        const string page = "OverloadAnchorClass/Reset.md";
+        using var assembly = Mono.Cecil.AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var intVsArray = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.IntVsIntArrayClass");
+
+        // Act
+        var factory = EmitGradual();
+        var index = DotNetEmitterGradualDisclosure.BuildMemberPageIndex(intVsArray, "Ns", _ => true);
+
+        // Assert: the page's headings get these ids from the renderer
+        Assert.Equal(
+            new[] { "reset", "reset-1", "resetint", "resetint-1", "resetint-2" },
+            HeadingIds(factory.Writers[key + "/Reset"]).Select(h => h.Id));
+
+        // Assert: each cref links to its own overload's id
+        var remarks = factory.Writers[key].Operations.OfType<ParagraphOperation>().Select(Flatten)
+            .Single(p => p.StartsWith("Resets with", StringComparison.Ordinal));
+        Assert.Contains($"[`OverloadAnchorClass.Reset`]({page}#reset-1)", remarks, StringComparison.Ordinal);
+        Assert.Contains($"[`OverloadAnchorClass.Reset(int)`]({page}#resetint)", remarks, StringComparison.Ordinal);
+        Assert.Contains($"[`OverloadAnchorClass.Reset(int[])`]({page}#resetint-1)", remarks, StringComparison.Ordinal);
+        Assert.Contains($"[`OverloadAnchorClass.Reset(int?)`]({page}#resetint-2)", remarks, StringComparison.Ordinal);
+
+        // Assert: the scalar and array overloads of an existing fixture link to different sections
+        Assert.Equal("Ns/IntVsIntArrayClass/Process#processint", index["M:ApiMark.DotNet.Fixtures.IntVsIntArrayClass.Process(System.Int32)"]);
+        Assert.Equal("Ns/IntVsIntArrayClass/Process#processint-1", index["M:ApiMark.DotNet.Fixtures.IntVsIntArrayClass.Process(System.Int32[])"]);
+    }
+
+    /// <summary>
+    ///     Validates every anchor in a generated link is an id the renderer gives a heading of the linked
+    ///     page (numbered as GitHub numbers repeated heading slugs), or an explicit anchor of that page;
+    ///     that no two ids of a page are equal; and that a link labeled with a member's code-span name
+    ///     resolves to the section of that member, not to another section with the same slug.
+    /// </summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings()
     {
         // Arrange / Act
         var factory = EmitGradual();
         var linkPattern = AnchorLinkPattern();
+        var labeledLinkPattern = CodeSpanAnchorLinkPattern();
         var checkedAnchors = 0;
+        var checkedSections = 0;
 
         // Assert
         foreach (var (key, writer) in factory.Writers)
         {
+            var folder = key.Contains('/') ? key[..key.LastIndexOf('/')] : string.Empty;
             var texts = writer.Operations.OfType<ParagraphOperation>().Select(p => p.Text)
-                .Concat(writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r));
+                .Concat(writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r))
+                .ToList();
+
+            // Every anchor exists on its page, and the page repeats no id
             foreach (var match in texts.SelectMany(t => linkPattern.Matches(t).Cast<Match>()))
             {
-                var folder = key.Contains('/') ? key[..key.LastIndexOf('/')] : string.Empty;
-                var target = new Uri(new Uri("http://x/" + folder + "/"), match.Groups[1].Value).AbsolutePath.TrimStart('/');
-                target = target[..^3];
-                Assert.True(factory.Writers.TryGetValue(target, out var targetWriter), $"{key} links to missing page {target}");
-                var slugs = targetWriter!.Operations.OfType<HeadingOperation>().Select(h => Slug(h.Text)).ToList();
-                Assert.Contains(match.Groups[2].Value, slugs);
+                var ids = PageIds(factory, key, folder, match.Groups[1].Value);
+                Assert.True(ids.Count == ids.Select(i => i.Id).Distinct(StringComparer.Ordinal).Count(), $"{match.Groups[1].Value} repeats an id");
+                Assert.Contains(match.Groups[2].Value, ids.Select(i => i.Id));
                 checkedAnchors++;
+            }
+
+            // A link labeled with a member's name lands on the section headed by that member
+            foreach (var match in texts.SelectMany(t => labeledLinkPattern.Matches(t.Replace('\n', ' ')).Cast<Match>()))
+            {
+                var section = PageIds(factory, key, folder, match.Groups[2].Value).Single(i => i.Id == match.Groups[3].Value);
+                var heading = section.Heading.Replace("\\", string.Empty, StringComparison.Ordinal);
+                heading = heading.EndsWith("()", StringComparison.Ordinal) ? heading[..^2] : heading;
+                Assert.True(
+                    match.Groups[1].Value.EndsWith("." + heading, StringComparison.Ordinal),
+                    $"{key}: link '{match.Value}' lands on section '{section.Heading}'");
+                checkedSections++;
             }
         }
 
-        Assert.True(checkedAnchors >= 3, "Expected at least the three anchors of the UndoHistory fixtures");
+        Assert.True(checkedAnchors >= 7, "Expected at least the anchors of the UndoHistory and OverloadAnchorClass fixtures");
+        Assert.True(checkedSections >= 7, "Expected at least the labeled links of the UndoHistory and OverloadAnchorClass fixtures");
+    }
+
+    /// <summary>
+    ///     Returns the ids of a linked page: every heading's id as the renderer assigns it (see
+    ///     <see cref="HeadingIds"/>) and every explicit anchor, paired with the heading it precedes.
+    /// </summary>
+    /// <param name="factory">The factory holding the emitted pages.</param>
+    /// <param name="key">The key of the linking page.</param>
+    /// <param name="folder">The folder of the linking page.</param>
+    /// <param name="relativePath">The link's relative path to the target page.</param>
+    /// <returns>The ids of the target page with the text of the heading each one reaches.</returns>
+    private static List<(string Id, string Heading)> PageIds(InMemoryMarkdownWriterFactory factory, string key, string folder, string relativePath)
+    {
+        var target = new Uri(new Uri("http://x/" + folder + "/"), relativePath).AbsolutePath.TrimStart('/')[..^3];
+        Assert.True(factory.Writers.TryGetValue(target, out var writer), $"{key} links to missing page {target}");
+        var operations = writer!.Operations.ToList();
+        var explicitAnchors = Enumerable.Range(0, operations.Count - 1)
+            .Select(i => (Match: operations[i] is ParagraphOperation p ? ExplicitAnchorPattern().Match(p.Text) : Match.Empty, Next: operations[i + 1]))
+            .Where(x => x.Match.Success && x.Next is HeadingOperation)
+            .Select(x => (x.Match.Groups[1].Value, ((HeadingOperation)x.Next).Text));
+        return HeadingIds(writer).Concat(explicitAnchors).ToList();
+    }
+
+    /// <summary>
+    ///     Returns the id GitHub gives each heading of a page, in page order: the heading's slug, with
+    ///     <c>-1</c>, <c>-2</c>, … appended to each repeat (skipping ids already taken).
+    /// </summary>
+    /// <param name="writer">The recorded page.</param>
+    /// <returns>Each heading's id paired with its text.</returns>
+    private static List<(string Id, string Heading)> HeadingIds(InMemoryMarkdownWriter writer)
+    {
+        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        var ids = new List<(string Id, string Heading)>();
+        foreach (var heading in writer.Operations.OfType<HeadingOperation>())
+        {
+            var slug = Slug(heading.Text);
+            var id = slug;
+            while (occurrences.ContainsKey(id))
+            {
+                occurrences[slug]++;
+                id = $"{slug}-{occurrences[slug]}";
+            }
+
+            occurrences[id] = 0;
+            ids.Add((id, heading.Text));
+        }
+
+        return ids;
     }
 
     /// <summary>Validates parameter, type-parameter, and keyword references render as code spans in every prose location (gradual disclosure).</summary>

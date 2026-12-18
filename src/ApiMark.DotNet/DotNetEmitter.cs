@@ -688,10 +688,111 @@ internal sealed class DotNetEmitter : IApiEmitter
     // =========================================================================
 
     /// <summary>Returns <c>true</c> when <paramref name="method"/> is a C# user-defined operator overload.</summary>
+    /// <remarks>
+    ///     Covers special-name <c>op_</c> methods and explicit implementations of interface operators
+    ///     (generic math, such as <c>IAdditionOperators&lt;V, V, V&gt;.operator checked +</c>), which the
+    ///     compiler emits without the special-name flag under a dotted metadata name. An explicit
+    ///     implementation counts only when its simple name is a C# operator (see
+    ///     <see cref="IsCSharpOperatorName"/>), so Visual Basic-only operator names stay methods, and
+    ///     only when the interface member it implements is an operator (see
+    ///     <see cref="ImplementsInterfaceOperator"/>), so an ordinary interface method that happens to
+    ///     be named <c>op_Addition</c> stays a method.
+    /// </remarks>
     /// <param name="method">The method to test.</param>
-    /// <returns><c>true</c> when the method has the special-name flag and a name starting with <c>op_</c>.</returns>
+    /// <returns><c>true</c> for an operator overload or an explicit implementation of an interface operator.</returns>
     internal static bool IsOperator(MethodDefinition method) =>
-        method.IsSpecialName && method.Name.StartsWith("op_", StringComparison.Ordinal);
+        (method.IsSpecialName && method.Name.StartsWith("op_", StringComparison.Ordinal)) ||
+        (GetExplicitInterface(method) != null &&
+         IsCSharpOperatorName(GetSimpleMemberName(method)) &&
+         ImplementsInterfaceOperator(method));
+
+    /// <summary>
+    ///     Returns <see langword="false"/> when the interface member that <paramref name="method"/>
+    ///     explicitly implements resolves and is not an operator (a special-name method).
+    /// </summary>
+    /// <remarks>
+    ///     The explicit implementation itself never carries the special-name flag, so its name alone
+    ///     cannot tell an interface operator from an ordinary interface method named like one
+    ///     (<c>int op_Addition(int, int)</c>, legal in C#). The implemented interface member can. When
+    ///     its assembly cannot be loaded (for example <c>System.Runtime</c> without
+    ///     <c>--reference-paths</c>), the name decides, which is right for every interface C# code
+    ///     can declare an operator in. Reads only metadata, but may load the interface's assembly through
+    ///     the module's assembly resolver.
+    /// </remarks>
+    /// <param name="method">An explicit interface implementation (it has at least one override).</param>
+    /// <returns>
+    ///     <see langword="true"/> when the implemented member is a special-name method or cannot be
+    ///     resolved; <see langword="false"/> when it resolves to an ordinary method.
+    /// </returns>
+    private static bool ImplementsInterfaceOperator(MethodDefinition method)
+    {
+        try
+        {
+            return method.Overrides[0].Resolve()?.IsSpecialName ?? true;
+        }
+        catch (AssemblyResolutionException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="ilName"/> is the IL name of an operator C#
+    ///     can declare: a conversion or a name <see cref="GetOperatorSymbol"/> maps to a symbol.
+    /// </summary>
+    /// <param name="ilName">The simple IL method name, for example <c>op_CheckedAddition</c>.</param>
+    /// <returns><see langword="true"/> for a C# operator name.</returns>
+    private static bool IsCSharpOperatorName(string ilName) =>
+        IsConversionOperatorName(ilName) || GetOperatorSymbol(ilName) != ilName;
+
+    /// <summary>
+    ///     Returns the interface whose member <paramref name="member"/> explicitly implements, or
+    ///     <see langword="null"/> for every other member.
+    /// </summary>
+    /// <remarks>
+    ///     An explicit implementation has a dotted metadata name (<c>Ns.IFoo&lt;System.Int32&gt;.Bar</c>)
+    ///     and a method-implementation override naming the interface member. The override alone is not
+    ///     enough: an implicit implementation of a static abstract member (a public <c>op_Addition</c>)
+    ///     also carries one, but keeps its plain name. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="member">The member to inspect; accessors are read for properties and events.</param>
+    /// <returns>The implemented interface (possibly a constructed generic type), or <see langword="null"/>.</returns>
+    internal static TypeReference? GetExplicitInterface(IMemberDefinition member) =>
+        DotNetNames.LastTopLevelDot(member.Name) <= 0 ? null : DotNetNames.ExplicitInterface(member);
+
+    /// <summary>
+    ///     Returns the member's name without the interface prefix of an explicit implementation
+    ///     (<c>Bar</c> for <c>Ns.IFoo.Bar</c>); other names are returned unchanged.
+    /// </summary>
+    /// <param name="member">The member to name.</param>
+    /// <returns>The simple member name.</returns>
+    internal static string GetSimpleMemberName(IMemberDefinition member) =>
+        GetExplicitInterface(member) == null ? member.Name : member.Name[(DotNetNames.LastTopLevelDot(member.Name) + 1)..];
+
+    /// <summary>
+    ///     Returns the C# display of the interface an explicit implementation implements, relative to
+    ///     the declaring type's namespace (<c>IAdditionOperators&lt;Vector, Vector, Vector&gt;</c>), or
+    ///     <see langword="null"/> when <paramref name="member"/> is not an explicit implementation.
+    /// </summary>
+    /// <param name="member">The member to inspect.</param>
+    /// <returns>The interface display name, or <see langword="null"/>.</returns>
+    internal static string? GetExplicitInterfaceDisplayName(IMemberDefinition member)
+    {
+        var explicitInterface = GetExplicitInterface(member);
+        return explicitInterface == null ? null : TypeNameSimplifier.Simplify(explicitInterface, member.DeclaringType.Namespace);
+    }
+
+    /// <summary>
+    ///     Returns the C# name of a member as it is declared: <c>IFoo.Bar</c> for an explicit
+    ///     implementation and the plain name otherwise.
+    /// </summary>
+    /// <param name="member">The member to name.</param>
+    /// <returns>The declared name, without parameters.</returns>
+    private static string GetDeclaredMemberName(IMemberDefinition member)
+    {
+        var explicitInterface = GetExplicitInterfaceDisplayName(member);
+        return explicitInterface == null ? member.Name : $"{explicitInterface}.{GetSimpleMemberName(member)}";
+    }
 
     /// <summary>Returns <c>true</c> when <paramref name="method"/> is a special-name accessor that is not a constructor or operator.</summary>
     /// <param name="method">The method to test.</param>
@@ -717,6 +818,11 @@ internal sealed class DotNetEmitter : IApiEmitter
         field.Name.Contains('<') || field.Name.Contains('>') || IsCompilerGenerated((ICustomAttributeProvider)field);
 
     /// <summary>Returns the display name for a member as it should appear in documentation tables.</summary>
+    /// <remarks>
+    ///     An explicit interface implementation is named as declared in C#, with the interface before
+    ///     the member name (<c>IGenericSource&lt;int&gt;.Current</c>); an indexer keeps the name
+    ///     <c>Item</c> (its signature shows <c>this[...]</c>).
+    /// </remarks>
     /// <param name="member">The member whose display name to compute.</param>
     /// <returns>The display name string (constructor uses the declaring type's simple name).</returns>
     internal static string GetMemberDisplayName(IMemberDefinition member)
@@ -724,9 +830,7 @@ internal sealed class DotNetEmitter : IApiEmitter
         return member switch
         {
             MethodDefinition m => BuildMethodDisplayName(m),
-            PropertyDefinition p => p.Name,
-            FieldDefinition f => f.Name,
-            EventDefinition e => e.Name,
+            PropertyDefinition or EventDefinition => GetDeclaredMemberName(member),
             _ => member.Name,
         };
     }
@@ -1601,11 +1705,20 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     Returns the accessibility word followed by a space for a member whose accessibility is not
     ///     <c>public</c> (for example <c>"protected "</c>), or an empty string for public members.
     /// </summary>
-    /// <remarks>Used to mark non-public members in overview rows, where no signature block is present.</remarks>
+    /// <remarks>
+    ///     Used to mark non-public members in overview rows, where no signature block is present. An
+    ///     explicit interface implementation has no accessibility in C# (its metadata is
+    ///     <c>private</c>), so it gets no prefix.
+    /// </remarks>
     /// <param name="member">The member to inspect.</param>
-    /// <returns>The accessibility prefix, or <see cref="string.Empty"/> for public members.</returns>
+    /// <returns>The accessibility prefix, or <see cref="string.Empty"/> for public members and explicit implementations.</returns>
     internal static string GetAccessibilityPrefix(IMemberDefinition member)
     {
+        if (GetExplicitInterface(member) != null)
+        {
+            return string.Empty;
+        }
+
         var keyword = member switch
         {
             MethodDefinition m => GetAccessibilityKeyword(m),
@@ -1618,6 +1731,11 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>Builds a human-readable C# method declaration signature.</summary>
+    /// <remarks>
+    ///     An explicit interface implementation is written as declared in C#: no accessibility, no
+    ///     inheritance modifiers or constraints, and the interface before the name
+    ///     (<c>T IGenericSource&lt;int&gt;.GetItem()</c>).
+    /// </remarks>
     /// <param name="method">The method definition.</param>
     /// <param name="contextNamespace">Used to simplify type names in parameters and return type.</param>
     /// <returns>The method signature string.</returns>
@@ -1655,6 +1773,15 @@ internal sealed class DotNetEmitter : IApiEmitter
         var typeParameters = method.HasGenericParameters
             ? $"<{string.Join(", ", method.GenericParameters.Select(p => p.Name))}>"
             : string.Empty;
+
+        // An explicit implementation is declared without accessibility or modifiers (other than
+        // static) and inherits its constraints, which C# does not let it restate
+        if (GetExplicitInterface(method) != null)
+        {
+            var explicitStatic = method.IsStatic ? "static " : string.Empty;
+            return $"{explicitStatic}{GetReturnRefKeyword(method.MethodReturnType)}{returnType} {GetDeclaredMemberName(method)}{typeParameters}({parameters})";
+        }
+
         var constraints = BuildGenericConstraints(method.GenericParameters, contextNamespace);
         var newModifier = !method.IsSpecialName && HidesBaseMember(method.DeclaringType, method, method.Name, method.Parameters.Select(p => GetSignatureTypeName(p.ParameterType)).ToList()) ? " new" : string.Empty;
         return $"{accessibility}{newModifier}{staticModifier}{GetInheritanceModifiers(method)} {GetReturnRefKeyword(method.MethodReturnType)}{returnType} {name}{typeParameters}({parameters}){constraints}";
@@ -2087,6 +2214,12 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>Builds a human-readable C# property declaration signature.</summary>
+    /// <remarks>
+    ///     An indexer is written <c>this[int index]</c> with its parameters, as declared, rather than by
+    ///     its metadata name <c>Item</c>. An explicit interface implementation is written without
+    ///     accessibility or inheritance modifiers and with the interface before the name
+    ///     (<c>int IIndexerSource.this[int index] { get; set; }</c>).
+    /// </remarks>
     /// <param name="prop">The property definition.</param>
     /// <param name="contextNamespace">Used to simplify the property type name.</param>
     /// <param name="visibility">Visibility tier used to hide accessors that are not visible.</param>
@@ -2098,16 +2231,70 @@ internal sealed class DotNetEmitter : IApiEmitter
             contextNamespace,
             CreateNullability(prop.CustomAttributes, prop));
         var governing = MostPermissiveAccessor(prop.GetMethod, prop.SetMethod);
-        var accessibility = GetAccessibilityKeyword(governing);
 
         // PropertyDefinition has no IsStatic of its own — whether it is static is determined by
         // its accessor methods, which always agree for a given property.
-        var staticModifier = (prop.GetMethod?.IsStatic ?? prop.SetMethod?.IsStatic ?? false) ? " static" : string.Empty;
+        var isStatic = prop.GetMethod?.IsStatic ?? prop.SetMethod?.IsStatic ?? false;
         var accessors = BuildPropertyAccessors(prop, visibility);
+        var name = BuildPropertyDeclaredName(prop, governing, contextNamespace);
+        if (GetExplicitInterface(prop) != null)
+        {
+            return $"{(isStatic ? "static " : string.Empty)}{typeName} {name} {{ {accessors} }}";
+        }
+
+        var accessibility = GetAccessibilityKeyword(governing);
+        var staticModifier = isStatic ? " static" : string.Empty;
         var newModifier = HidesBaseMember(prop.DeclaringType, governing, prop.Name, null) ? " new" : string.Empty;
         var requiredModifier = IsRequiredMember(prop) ? " required" : string.Empty;
-        return $"{accessibility}{newModifier}{staticModifier}{GetInheritanceModifiers(governing)}{requiredModifier} {typeName} {prop.Name} {{ {accessors} }}";
+        return $"{accessibility}{newModifier}{staticModifier}{GetInheritanceModifiers(governing)}{requiredModifier} {typeName} {name} {{ {accessors} }}";
     }
+
+    /// <summary>
+    ///     Returns the declared name of a property in its signature: the property name, or for an
+    ///     indexer <c>this[...]</c> with its named parameters, prefixed by the interface for an
+    ///     explicit implementation.
+    /// </summary>
+    /// <param name="prop">The property definition.</param>
+    /// <param name="accessor">The accessor that owns the index parameters' nullable context.</param>
+    /// <param name="contextNamespace">Used to simplify parameter type names.</param>
+    /// <returns>The declared name, for example <c>Count</c>, <c>this[int index]</c>, or <c>IFoo.this[int index]</c>.</returns>
+    private static string BuildPropertyDeclaredName(PropertyDefinition prop, MethodDefinition accessor, string contextNamespace)
+    {
+        var explicitInterface = GetExplicitInterfaceDisplayName(prop);
+        var interfacePrefix = explicitInterface == null ? string.Empty : explicitInterface + ".";
+        if (!prop.HasParameters)
+        {
+            return interfacePrefix + GetSimpleMemberName(prop);
+        }
+
+        var parameters = string.Join(", ", prop.Parameters.Select(p =>
+            FormatParameter(p, accessor, contextNamespace, includeName: true, includeDefault: true)));
+        return $"{interfacePrefix}this[{parameters}]";
+    }
+
+    /// <summary>
+    ///     Returns the parameters a member's Parameters table documents, together with the member
+    ///     whose nullable context annotates them: a method's own parameters, or an indexer's index
+    ///     parameters with the accessor its signature uses (see <see cref="BuildPropertySignature"/>).
+    /// </summary>
+    /// <remarks>
+    ///     Exists so the gradual-disclosure and single-file emitters list an indexer's
+    ///     <c>&lt;param&gt;</c> descriptions exactly as they list a method's; without it an indexer page
+    ///     showed the index parameters in its signature but dropped their descriptions. Pure and
+    ///     thread-safe.
+    /// </remarks>
+    /// <param name="member">The member being documented.</param>
+    /// <returns>
+    ///     The parameters (empty for fields, events, ordinary properties, and parameterless methods)
+    ///     and the nullable-context owner (<paramref name="member"/> itself when the list is empty).
+    /// </returns>
+    internal static (IList<ParameterDefinition> Parameters, IMemberDefinition NullableOwner) GetDocumentedParameters(IMemberDefinition member) =>
+        member switch
+        {
+            MethodDefinition { HasParameters: true } method => (method.Parameters, method),
+            PropertyDefinition { HasParameters: true } indexer => (indexer.Parameters, MostPermissiveAccessor(indexer.GetMethod, indexer.SetMethod)),
+            _ => ([], member),
+        };
 
     /// <summary>Builds the accessor portion of a property signature (e.g. <c>get; internal set;</c> or <c>get; init;</c> for init-only setters).</summary>
     /// <remarks>
@@ -2290,6 +2477,11 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>Builds a human-readable C# event declaration signature.</summary>
+    /// <remarks>
+    ///     An explicit interface implementation is written without accessibility or modifiers (other
+    ///     than <c>static</c>) and with the interface before the name
+    ///     (<c>event EventHandler IGenericSource&lt;int&gt;.Changed</c>).
+    /// </remarks>
     /// <param name="evt">The event definition.</param>
     /// <param name="contextNamespace">Used to simplify the event type name.</param>
     /// <returns>The event signature string.</returns>
@@ -2299,7 +2491,13 @@ internal sealed class DotNetEmitter : IApiEmitter
             evt.EventType,
             contextNamespace,
             CreateNullability(evt.CustomAttributes, evt));
-        var staticModifier = (evt.AddMethod?.IsStatic ?? evt.RemoveMethod?.IsStatic ?? false) ? " static" : string.Empty;
+        var isStatic = evt.AddMethod?.IsStatic ?? evt.RemoveMethod?.IsStatic ?? false;
+        if (GetExplicitInterface(evt) != null)
+        {
+            return $"{(isStatic ? "static " : string.Empty)}event {typeName} {GetDeclaredMemberName(evt)}";
+        }
+
+        var staticModifier = isStatic ? " static" : string.Empty;
         var newModifier = HidesBaseMember(evt.DeclaringType, evt.AddMethod ?? evt.RemoveMethod, evt.Name, null) ? " new" : string.Empty;
         return $"{GetAccessibilityKeyword(evt)}{newModifier}{staticModifier}{GetInheritanceModifiers(evt.AddMethod)} event {typeName} {evt.Name}";
     }
@@ -2602,7 +2800,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <summary>
     ///     Returns the base display name for a method as it appears in documentation headings and
     ///     type page member rows: the declaring type's simple name for constructors, the C# operator
-    ///     symbol for operator methods, and the raw method name for all other methods.
+    ///     name for operator methods, and the method name for all other methods, written
+    ///     <c>IFoo.Bar</c> for an explicit interface implementation.
     /// </summary>
     /// <param name="method">The method definition to name.</param>
     /// <returns>A human-readable base name string (no parameter list).</returns>
@@ -2618,7 +2817,7 @@ internal sealed class DotNetEmitter : IApiEmitter
             return GetOperatorCSharpName(method);
         }
 
-        return method.Name;
+        return GetDeclaredMemberName(method);
     }
 
     /// <summary>
@@ -2626,24 +2825,57 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     and display name in documentation (e.g. <c>operator +</c>, <c>operator checked +</c>, or
     ///     <c>implicit operator double</c>).
     /// </summary>
+    /// <remarks>
+    ///     An explicit implementation of an interface operator puts the interface before the
+    ///     <c>operator</c> keyword, as declared in C#:
+    ///     <c>IAdditionOperators&lt;V, V, V&gt;.operator checked +</c> and
+    ///     <c>implicit IConvertibleShape&lt;C&gt;.operator C</c>.
+    /// </remarks>
     /// <param name="method">The operator method. Must satisfy <see cref="IsOperator"/>.</param>
     /// <returns>
     ///     For conversion operators, returns <c>implicit operator {ReturnType}</c>,
     ///     <c>explicit operator {ReturnType}</c>, or <c>explicit operator checked {ReturnType}</c>
     ///     (see <see cref="GetConversionOperatorKeywords"/>). For all others, returns
-    ///     <c>operator {symbol}</c> (see <see cref="GetOperatorSymbol"/>).
+    ///     <c>operator {symbol}</c> (see <see cref="GetOperatorSymbol"/>). For an explicit
+    ///     implementation, the interface and a dot precede <c>operator</c>:
+    ///     <c>{Interface}.operator {symbol}</c>, or <c>implicit {Interface}.operator {ReturnType}</c>
+    ///     for a conversion (likewise <c>explicit {Interface}.operator {ReturnType}</c> and
+    ///     <c>explicit {Interface}.operator checked {ReturnType}</c>).
     /// </returns>
     internal static string GetOperatorCSharpName(MethodDefinition method)
     {
+        var simpleName = GetSimpleMemberName(method);
+        var explicitInterface = GetExplicitInterfaceDisplayName(method);
+        var interfacePrefix = explicitInterface == null ? string.Empty : explicitInterface + ".";
+
         // Conversion operators are named by their target type, like their declarations
-        var conversionKeywords = GetConversionOperatorKeywords(method.Name);
+        var conversionKeywords = SplitConversionOperatorKeywords(simpleName);
         if (conversionKeywords != null)
         {
             var returnType = TypeNameSimplifier.Simplify(method.ReturnType, method.DeclaringType.Namespace);
-            return $"{conversionKeywords} {returnType}";
+            return $"{conversionKeywords.Value.Direction} {interfacePrefix}{conversionKeywords.Value.Operator} {returnType}";
         }
 
-        return $"operator {GetOperatorSymbol(method.Name)}";
+        return $"{interfacePrefix}operator {GetOperatorSymbol(simpleName)}";
+    }
+
+    /// <summary>
+    ///     Splits the conversion keywords of <paramref name="ilName"/> into the direction keyword
+    ///     (<c>implicit</c> or <c>explicit</c>) and the operator keywords (<c>operator</c> or
+    ///     <c>operator checked</c>), between which an explicit implementation puts its interface.
+    /// </summary>
+    /// <param name="ilName">The simple IL method name.</param>
+    /// <returns>The two parts, or <see langword="null"/> when the name is not a conversion operator.</returns>
+    private static (string Direction, string Operator)? SplitConversionOperatorKeywords(string ilName)
+    {
+        var keywords = GetConversionOperatorKeywords(ilName);
+        if (keywords == null)
+        {
+            return null;
+        }
+
+        var space = keywords.IndexOf(' ');
+        return (keywords[..space], keywords[(space + 1)..]);
     }
 
     /// <summary>
@@ -2766,7 +2998,11 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     Static operators render the <c>static</c> modifier. The C# 14 instance operators
     ///     (compound assignment such as <c>+=</c>, and instance <c>++</c>/<c>--</c>) are instance
     ///     methods, so they render no <c>static</c> but the method's inheritance modifiers
-    ///     (<see cref="GetInheritanceModifiers"/>), exactly as the declaration spells them.
+    ///     (<see cref="GetInheritanceModifiers"/>), exactly as the declaration spells them. An explicit
+    ///     implementation of an interface operator has no accessibility or inheritance modifiers and
+    ///     names its interface before the <c>operator</c> keyword
+    ///     (<c>static V IAdditionOperators&lt;V, V, V&gt;.operator checked +(V left, V right)</c>,
+    ///     <c>static implicit IConv&lt;C&gt;.operator C(int value)</c>).
     /// </remarks>
     /// <param name="method">The operator method. Must satisfy <see cref="IsOperator"/>.</param>
     /// <param name="contextNamespace">Used to simplify type names in parameters and return type.</param>
@@ -2775,27 +3011,155 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     <c>explicit operator</c>, <c>explicit operator checked</c>).
     ///     For static operators: <c>public static T operator +(T left, T right)</c>.
     ///     For instance operators: <c>public void operator +=(T value)</c>.
+    ///     For explicit implementations, no accessibility and the interface before <c>operator</c>:
+    ///     <c>static T IFoo&lt;T&gt;.operator +(T left, T right)</c> or
+    ///     <c>static implicit IConv&lt;T&gt;.operator T(U v)</c>.
     /// </returns>
     internal static string BuildOperatorSignature(MethodDefinition method, string contextNamespace)
     {
-        var accessibility = GetAccessibilityKeyword(method);
         var returnType = TypeNameSimplifier.Simplify(
             method.ReturnType,
             contextNamespace,
             CreateNullability(method.MethodReturnType.CustomAttributes, method));
         var parameters = string.Join(", ", method.Parameters.Select(p =>
             FormatParameter(p, method, contextNamespace, includeName: true, includeDefault: true)));
+        var simpleName = GetSimpleMemberName(method);
+
+        // An explicit implementation has no accessibility or inheritance modifiers in C#, and names
+        // its interface before the operator keyword
+        var explicitInterface = GetExplicitInterfaceDisplayName(method);
+        var accessibility = explicitInterface == null ? GetAccessibilityKeyword(method) + " " : string.Empty;
+        var interfacePrefix = explicitInterface == null ? string.Empty : explicitInterface + ".";
 
         // Conversion operators put the target type where the operator symbol would go
-        var conversionKeywords = GetConversionOperatorKeywords(method.Name);
+        var conversionKeywords = SplitConversionOperatorKeywords(simpleName);
         if (conversionKeywords != null)
         {
-            return $"{accessibility} static {conversionKeywords} {returnType}({parameters})";
+            return $"{accessibility}static {conversionKeywords.Value.Direction} {interfacePrefix}{conversionKeywords.Value.Operator} {returnType}({parameters})";
         }
 
         // Instance operators (C# 14) carry inheritance modifiers instead of static
-        var modifiers = method.IsStatic ? " static" : GetInheritanceModifiers(method);
-        return $"{accessibility}{modifiers} {returnType} operator {GetOperatorSymbol(method.Name)}({parameters})";
+        var modifiers = method.IsStatic ? "static " : ExplicitOrInheritanceModifiers(method, explicitInterface);
+        return $"{accessibility}{modifiers}{returnType} {interfacePrefix}operator {GetOperatorSymbol(simpleName)}({parameters})";
+    }
+
+    /// <summary>
+    ///     Returns the inheritance modifiers of an instance member followed by a space, or nothing for
+    ///     an explicit interface implementation, which C# declares without modifiers.
+    /// </summary>
+    /// <param name="method">The member's method or accessor.</param>
+    /// <param name="explicitInterface">The explicit interface display name, or <see langword="null"/>.</param>
+    /// <returns>The modifier text with a trailing space, or <see cref="string.Empty"/>.</returns>
+    private static string ExplicitOrInheritanceModifiers(MethodDefinition? method, string? explicitInterface)
+    {
+        var modifiers = explicitInterface == null ? GetInheritanceModifiers(method) : string.Empty;
+        return modifiers.Length == 0 ? string.Empty : modifiers.TrimStart() + " ";
+    }
+
+    /// <summary>
+    ///     Returns the readable word that stands for an operator in its anchor
+    ///     (<c>plus</c>, <c>multiply</c>, <c>checked-plus</c>, <c>plus-assign</c>), so operators that
+    ///     differ only in their symbol get distinct anchors.
+    /// </summary>
+    /// <remarks>
+    ///     A heading anchor drops every symbol, so <c>operator +(V, V)</c> and <c>operator *(V, V)</c>
+    ///     would otherwise share one anchor. Every C# operator name maps to its own token: unary and
+    ///     binary forms (<c>negate</c>/<c>minus</c>, <c>unary-plus</c>/<c>plus</c>) and the static and
+    ///     C# 14 instance increment and decrement (<c>increment</c>/<c>increment-assign</c>) differ.
+    ///     Any other name (a Visual Basic-only operator) maps to its lower-case name without
+    ///     <c>op_</c>. Conversions are named by their heading text instead (see
+    ///     <see cref="BuildOperatorAnchorText"/>). Pure and thread-safe.
+    /// </remarks>
+    /// <param name="ilName">The simple IL operator name, for example <c>op_Addition</c>.</param>
+    /// <returns>The anchor token.</returns>
+    internal static string GetOperatorAnchorToken(string ilName) => ilName switch
+    {
+        // Classic static operators
+        "op_Addition" => "plus",
+        "op_Subtraction" => "minus",
+        "op_Multiply" => "multiply",
+        "op_Division" => "divide",
+        "op_Modulus" => "modulus",
+        "op_BitwiseAnd" => "bitwise-and",
+        "op_BitwiseOr" => "bitwise-or",
+        "op_ExclusiveOr" => "xor",
+        "op_LeftShift" => "left-shift",
+        "op_RightShift" => "right-shift",
+        "op_Equality" => "equals",
+        "op_Inequality" => "not-equals",
+        "op_LessThan" => "less-than",
+        "op_GreaterThan" => "greater-than",
+        "op_LessThanOrEqual" => "less-than-or-equal",
+        "op_GreaterThanOrEqual" => "greater-than-or-equal",
+        "op_UnaryNegation" => "negate",
+        "op_UnaryPlus" => "unary-plus",
+        "op_Increment" => "increment",
+        "op_Decrement" => "decrement",
+        "op_OnesComplement" => "complement",
+        "op_LogicalNot" => "not",
+        "op_True" => "true",
+        "op_False" => "false",
+
+        // C# 11 unsigned right shift and checked static operators
+        "op_UnsignedRightShift" => "unsigned-right-shift",
+        "op_CheckedAddition" => "checked-plus",
+        "op_CheckedSubtraction" => "checked-minus",
+        "op_CheckedMultiply" => "checked-multiply",
+        "op_CheckedDivision" => "checked-divide",
+        "op_CheckedUnaryNegation" => "checked-negate",
+        "op_CheckedIncrement" => "checked-increment",
+        "op_CheckedDecrement" => "checked-decrement",
+
+        // C# 14 instance compound-assignment, increment, and decrement operators
+        "op_AdditionAssignment" => "plus-assign",
+        "op_SubtractionAssignment" => "minus-assign",
+        "op_MultiplicationAssignment" => "multiply-assign",
+        "op_DivisionAssignment" => "divide-assign",
+        "op_ModulusAssignment" => "modulus-assign",
+        "op_BitwiseAndAssignment" => "bitwise-and-assign",
+        "op_BitwiseOrAssignment" => "bitwise-or-assign",
+        "op_ExclusiveOrAssignment" => "xor-assign",
+        "op_LeftShiftAssignment" => "left-shift-assign",
+        "op_RightShiftAssignment" => "right-shift-assign",
+        "op_UnsignedRightShiftAssignment" => "unsigned-right-shift-assign",
+        "op_IncrementAssignment" => "increment-assign",
+        "op_DecrementAssignment" => "decrement-assign",
+        "op_CheckedAdditionAssignment" => "checked-plus-assign",
+        "op_CheckedSubtractionAssignment" => "checked-minus-assign",
+        "op_CheckedMultiplicationAssignment" => "checked-multiply-assign",
+        "op_CheckedDivisionAssignment" => "checked-divide-assign",
+        "op_CheckedIncrementAssignment" => "checked-increment-assign",
+        "op_CheckedDecrementAssignment" => "checked-decrement-assign",
+
+        _ => (ilName.StartsWith("op_", StringComparison.Ordinal) ? ilName[3..] : ilName).ToLowerInvariant(),
+    };
+
+    /// <summary>
+    ///     Builds the text an operator's anchor is made from: the explicit interface (if any), the word
+    ///     <c>operator</c>, the operator's token (<see cref="GetOperatorAnchorToken"/>), and the
+    ///     parameter types, separated by spaces (<c>operator plus Vector, Vector</c>).
+    /// </summary>
+    /// <remarks>
+    ///     A conversion is spelled like its heading with spaces instead of punctuation
+    ///     (<c>implicit operator double Money</c>, and <c>implicit IConv&lt;C&gt; operator C int</c> for an
+    ///     explicit implementation). The anchor is the heading slug of this text
+    ///     (<c>operator-plus-vector-vector</c>), so it reads like the heading and names the operator.
+    ///     Two operators that differ only in punctuation of their parameter types (<c>int</c> and
+    ///     <c>int[]</c>) still share the text; the page numbers such repeats.
+    /// </remarks>
+    /// <param name="method">The operator method. Must satisfy <see cref="IsOperator"/>.</param>
+    /// <returns>The anchor text, not yet slugged.</returns>
+    internal static string BuildOperatorAnchorText(MethodDefinition method)
+    {
+        var simpleName = GetSimpleMemberName(method);
+        var explicitInterface = GetExplicitInterfaceDisplayName(method);
+        var interfacePrefix = explicitInterface == null ? string.Empty : explicitInterface + " ";
+        var conversionKeywords = SplitConversionOperatorKeywords(simpleName);
+        var name = conversionKeywords == null
+            ? $"{interfacePrefix}operator {GetOperatorAnchorToken(simpleName)}"
+            : $"{conversionKeywords.Value.Direction} {interfacePrefix}{conversionKeywords.Value.Operator} {TypeNameSimplifier.Simplify(method.ReturnType, method.DeclaringType.Namespace)}";
+        var parameters = BuildParameterTypeList(method);
+        return parameters.Length == 0 ? name : $"{name} {parameters}";
     }
 
     // =========================================================================

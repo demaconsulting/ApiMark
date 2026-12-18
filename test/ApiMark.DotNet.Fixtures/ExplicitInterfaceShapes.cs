@@ -209,6 +209,30 @@ public class ImplicitIndexerClass : IIndexerSource
     }
 }
 
+#pragma warning disable IDE1006 // The operator-like method name is intentional.
+
+/// <summary>An interface with an ordinary method that is named like an operator.</summary>
+public interface IOperatorNamedMethods
+{
+    /// <summary>Adds two integers; an ordinary method, not an operator.</summary>
+    /// <param name="left">The left value.</param>
+    /// <param name="right">The right value.</param>
+    /// <returns>The sum.</returns>
+    int op_Addition(int left, int right);
+}
+
+/// <summary>Explicitly implements an ordinary interface method that is named like an operator.</summary>
+public class ExplicitOperatorNamedMethodImpl : IOperatorNamedMethods
+{
+    /// <summary>Adds two integers.</summary>
+    /// <param name="left">The left value.</param>
+    /// <param name="right">The right value.</param>
+    /// <returns>The sum.</returns>
+    int IOperatorNamedMethods.op_Addition(int left, int right) => left + right;
+}
+
+#pragma warning restore IDE1006
+
 #if NET7_0_OR_GREATER
 
 /// <summary>An interface with a static abstract conversion operator.</summary>

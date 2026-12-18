@@ -673,3 +673,31 @@ such as `op_Addition` are unchanged. Tested by
 **Pointer types in IDs**: Arrange synthetic pointers to a type parameter, a method type parameter, and an array
 of `int*`. Expected: `` `0* ``, ``` ``0* ```, and `System.Int32*[]`. Tested by
 `DotNetEmitter_ToXmlDocTypeName_PointerTypes_UsePositionalNotation`.
+
+**Explicit interface members in C# syntax**: Arrange the explicit-implementation fixtures. Expected exact signatures
+such as `void IShapeSource<int>.Fill(ref int target, out int result, in int source, int[] items, int[,] grid)`,
+`V IShapeSource<T>.Map<V>(V value, List<V> values)`,
+`void IPointerSource<int>.Read(int* pointer, int*[] pointers, ref int* cursor)`,
+`int IIndexerSource.this[int index] { get; set; }`,
+`event EventHandler NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed`,
+`static GenericMathVector IAdditionOperators<GenericMathVector, GenericMathVector, GenericMathVector>.operator checked
++(GenericMathVector left, GenericMathVector right)`, and
+`static implicit IConvertibleShape<ConvertibleShape>.operator ConvertibleShape(int value)`; headings and rows name the
+members the same way without `private`; explicit and implicit implementations of interface operators are operators,
+while an explicit ordinary method and a Visual Basic-only operator name are not. An explicit implementation of the
+ordinary interface method `int op_Addition(int, int)` (fixture `ExplicitOperatorNamedMethodImpl`) is not an operator,
+because the interface member is not a special-name method; a synthetic explicit `op_Addition` whose interface cannot be
+resolved is an operator by its name. Tested by
+`DotNetEmitter_BuildMemberSignature_ExplicitInterfaceMembers_RenderCSharpSyntax`,
+`DotNetEmitter_GetMemberDisplayName_ExplicitInterfaceMembers_UseCSharpNames`,
+`DotNetEmitter_IsOperator_ExplicitAndImplicitInterfaceOperators_ReturnsTrue`,
+`DotNetEmitter_IsOperator_ExplicitOrdinaryMethodNamedLikeOperator_ReturnsFalse`, and
+`DotNetEmitter_IsOperator_UnresolvedExplicitOperatorName_ReturnsTrue`.
+
+**Indexer signatures**: Expected `public int this[int index] { get; set; }` for an implicit indexer, whose display name
+stays `Item`. Tested by `DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters`.
+
+**Operator anchor tokens**: Expected one readable token per C# operator name (for example `plus`, `negate`,
+`unary-plus`, `checked-plus`, `plus-assign`, `increment-assign`) and all tokens distinct. Tested by
+`DotNetEmitter_GetOperatorAnchorToken_OperatorName_ReturnsReadableToken` and
+`DotNetEmitter_GetOperatorAnchorToken_EveryCSharpOperatorName_IsUnique`.

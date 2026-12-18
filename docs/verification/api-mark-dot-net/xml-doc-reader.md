@@ -912,6 +912,15 @@ operator's heading; and ``Lib.operator checked +(Lib, Lib)``, ``Lib.explicit ope
 `XmlDocReader_GetSummary_ResolvedCheckedOperatorCref_RendersHeadingName` and
 `XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName`.
 
+**Unresolved explicit interface cref labels**: Arrange crefs, through a reader without cref targets, to explicit
+implementations in another assembly: a method of `Ext#IG{System#Int32,System#String}`, a generic method, a method of a
+nested generic interface, a property, an indexer, a generic-math checked addition, and an implicit conversion. Act with
+`GetSummary`. Expected: ``Impl.IG<int, string>.Run(int)``, ``Impl.IShape<int>.Map<T>(T)``,
+``Impl.Outer<string>.Inner<int>.INested<long>.Combine(string, int)``, ``Impl.IFoo.Value``, ``Impl.IFoo.Item``,
+``Vector.IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)``, and
+``Shape.implicit IConv<Shape>.operator Shape(int)`` — no `#` or braces. Tested by
+`XmlDocReader_GetSummary_UnresolvedExplicitInterfaceCref_RendersCSharpInterfaceName`.
+
 **Emphasis elements**: Arrange a summary using `b`, `strong`, `i`, `em`, nested same-family emphasis, and
 an empty `b`. Expected: Markdown `**`/`*` markers, no doubled markers, none for empty content. Tested by
 `XmlDocReader_GetSummary_EmphasisElements_RendersMarkdownEmphasis`.
@@ -919,3 +928,9 @@ an empty `b`. Expected: Markdown `**`/`*` markers, no doubled markers, none for 
 **Code block language**: Arrange remarks with `code` elements using `lang`, `language`, an invalid
 hint, and no hint. Expected: info strings `xml`, `python`, `csharp`, `csharp`. Tested by
 `XmlDocReader_GetRemarks_CodeBlockLanguage_HonorsHintAndDefaults`.
+
+**Cref to an explicitly implemented property or event**: Verifies that a cref, written as the compiler writes it, to
+an explicit interface indexer and event of the documented assembly is labeled
+`` `ExplicitIndexerClass.IIndexerSource.Item` `` and
+`` `ExplicitNestedImpl.NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed` `` instead of the escaped
+identifier. Tested by `XmlDocReader_GetSummary_ResolvedExplicitPropertyCref_RendersDisplayName`.

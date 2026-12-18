@@ -145,6 +145,7 @@ sections:
               - XmlDocReader_GetSummary_SeeCrefToEvent_RendersTypeDotMember
               - XmlDocReader_GetSummary_SeeCrefToMethod_StillRendersTypeDotMember
               - XmlDocReader_GetSummary_WithInlineReferences_PreservesReferencedNames
+              - XmlDocReader_GetSummary_ResolvedExplicitPropertyCref_RendersDisplayName
               - DotNetGenerator_Generate_InlineReferences_PreserveSymbolNamesInMarkdown
           - id: ApiMarkDotNet-XmlDocReader-RenderBrAndCodeInRemarksAndSummary
             title: XmlDocReader shall render `<br/>` as a paragraph break and `<code>` as an inline code span or fenced Markdown code block — never silently dropping either — within `<remarks>` and `<summary>` content.
@@ -361,6 +362,15 @@ sections:
               - XmlDocReader_GetSummary_UnresolvedNullableCref_RendersQuestionMark
               - XmlDocReader_GetSummary_UnresolvedOperatorCref_RendersCSharpOperatorName
               - XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName
+          - id: ApiMarkDotNet-XmlDocReader-UnresolvedExplicitInterfaceCrefLabels
+            title: XmlDocReader shall label a cref to an explicit interface implementation that cannot be resolved to the documented assembly with the interface in C# syntax before the member name (Impl.IG<int, string>.Run(int)), or after the direction keyword of a conversion (Shape.implicit IConv<Shape>.operator Shape(int)), instead of the identifier's escaped form.
+            justification: |
+              The compiler writes an explicit implementation's name into the identifier with its dots
+              and angle brackets escaped (Ext#IG{System#Int32,System#String}#Run). A label in that form
+              is unreadable and differs from how the member is declared and how the documented
+              assembly's own explicit members are labeled.
+            tests:
+              - XmlDocReader_GetSummary_UnresolvedExplicitInterfaceCref_RendersCSharpInterfaceName
           - id: ApiMarkDotNet-XmlDocReader-UnresolvedCrefTypeParameterNumbering
             title: XmlDocReader shall name the type parameters of a cref that cannot be resolved to the documented assembly with placeholders numbered across every enclosing generic type, outermost first, and then the method, so that each identifier position has one name shared by the declaring type's label, the method's type arguments, the parameters, and a conversion target, and shall show a constructed nested generic type as Outer<A>.Inner<B>.
             justification: |

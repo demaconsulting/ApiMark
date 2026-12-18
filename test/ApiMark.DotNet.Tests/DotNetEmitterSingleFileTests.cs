@@ -708,6 +708,21 @@ public class DotNetEmitterSingleFileTests
         Assert.DoesNotContain("public string InitOnlyProperty { get; }", signatures);
     }
 
+    /// <summary>Validates that single-file output lists an indexer's index parameters with their descriptions.</summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_Indexer_ListsIndexParameterDescriptions()
+    {
+        // Arrange / Act
+        var operations = EmitFixture().Operations.ToList();
+
+        // Assert: the table follows the CrefLinkingClass indexer's signature
+        var signatureIndex = operations.FindIndex(o => o is SignatureOperation s && s.Code == "public int this[int index] { get; }");
+        Assert.True(signatureIndex >= 0, "Indexer signature not found");
+        var table = operations.Skip(signatureIndex).OfType<TableOperation>().First();
+        Assert.Equal("Parameter", table.Headers[0]);
+        Assert.Equal(new[] { "index", "int", "The index to read." }, Assert.Single(table.Rows));
+    }
+
     /// <summary>Emits the fixture assembly in single-file format.</summary>
     /// <returns>The in-memory writer holding the single <c>api.md</c> output.</returns>
     private static InMemoryMarkdownWriter EmitFixture()
@@ -1024,5 +1039,35 @@ public class DotNetEmitterSingleFileTests
         Assert.Contains("public RequiredExportOptions()", signatures);
         Assert.Contains("public required string Path { get; init; }", signatures);
         Assert.Contains("[SetsRequiredMembers]\npublic RequiredConstructorsClass(string name)", signatures);
+    }
+
+    /// <summary>
+    ///     Validates that single-file output at the All tier names explicitly implemented interface
+    ///     operators and members in C# syntax in its headings and signatures, and writes no operator anchors.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_ExplicitInterfaceOperators_UseCSharpHeadings()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = BuildOptions();
+        options.Visibility = ApiVisibility.All;
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+        Assert.Contains("IAdditionOperators\\<GenericMathVector, GenericMathVector, GenericMathVector\\>.operator checked +(GenericMathVector, GenericMathVector)", headings);
+        Assert.Contains("implicit IConvertibleShape\\<ConvertibleShape\\>.operator ConvertibleShape(int)", headings);
+        Assert.Contains("IIndexerSource.Item", headings);
+        // Only an ordinary interface method that is merely named like an operator keeps its op_ name
+        Assert.Contains("IOperatorNamedMethods.op_Addition(int, int)", headings);
+        Assert.DoesNotContain(headings, h => h.Contains(".op_", StringComparison.Ordinal) && !h.StartsWith("IOperatorNamedMethods.", StringComparison.Ordinal));
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        Assert.Contains("int IIndexerSource.this[int index] { get; set; }", signatures);
+        Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
 }

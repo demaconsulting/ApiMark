@@ -1,5 +1,7 @@
 # .NET Documentation
 
+<!-- cspell:ignore processint -->
+
 ## Prerequisites
 
 The ApiMark CLI tool requires the .NET SDK 10.0 or later. See the *Installation* section
@@ -98,10 +100,25 @@ Operator overloads are grouped together on a dedicated `operators.md` page withi
 type folder. Operators are named in C# syntax: `operator +`, `operator >>>`, `implicit operator double`,
 and C# 11 checked operators with the `checked` keyword (`operator checked +`,
 `explicit operator checked byte`), so a checked operator and its unchecked counterpart get separate
-headings and anchors. Anchors drop the operator symbol, so operators that differ only in their symbol
-(`operator +(V, V)` and `operator *(V, V)`) share an anchor and a link to the later one opens the first one's
-section. The C# 14 compound-assignment and instance increment and decrement operators
+headings and anchors. Each operator on the operators page has its own anchor, which names the operator with a word
+instead of its symbol: `operator +(Vector, Vector)` is `operators.md#operator-plus-vector-vector` and
+`operator *(Vector, Vector)` is `operators.md#operator-multiply-vector-vector` (other words include `minus`, `divide`,
+`negate`, `unary-plus`, `equals`, `checked-plus`, and `plus-assign`; a conversion uses its heading words, as in
+`implicit-operator-double-money`). Two operators whose anchors would still be equal (parameter types that differ only
+in punctuation, such as `int` and `int[]`) get `-1`, `-2`, and so on, as GitHub numbers repeated headings.
+Cross-reference links to an operator use its
+anchor. The C# 14 compound-assignment and instance increment and decrement operators
 (`operator +=`, `operator checked ++`) are shown as instance members, without `static`, in their signatures.
+
+Explicit interface implementations (documented with `--visibility All`) are named and declared as in C#, with the
+interface before the member name and without `private`: `IGenericSource<int>.GetItem()` with the signature
+`int IGenericSource<int>.GetItem()`, and `IIndexerSource.Item` with `int IIndexerSource.this[int index] { get; set; }`.
+Explicitly implemented interface operators, such as generic-math operators, are listed on the operators page
+(`IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)`, signature
+`static Vector IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector left, Vector right)`). Indexers
+keep the name `Item` in headings and tables; their signatures declare `this[int index]`, and their pages list the index
+parameters with their `<param>` descriptions in a Parameters table, as method pages do. An explicit implementation of
+an ordinary interface method that is only named like an operator (`int IFoo.op_Addition(int, int)`) stays a method.
 `const` fields and enum members render their compile-time value in the
 signature (e.g. `public const string DefaultName = "default"`, `Active = 0`).
 
@@ -180,23 +197,29 @@ Generic types use escaped headings (`PropertyEditorRegistry\<TEditor\>`), a Type
 distinct return type (including `void`); the row shows the summary only when every overload has the same summary; when
 they differ, or any overload has none, it shows `Overloaded; see the member page.` instead of one overload's summary.
 Cross-reference links to an overload include the signature in the link text (`UndoHistory.Transact(string, Action)`) and
-end with an anchor to that overload's heading on the shared page. `<paramref>`, `<typeparamref>`, and `<see langword>`
-render as code spans. A cref to a method of the documented assembly is labeled with its type and then exactly that
-method's heading: operator names, `out`, `ref`, `in`, `ref readonly`, `params`, `int?`, `string?`, and the real
-type-parameter names, for example `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` or
+end with an anchor to that overload's heading on the shared page. That anchor is the id GitHub gives the heading: when
+headings would share an id because their parameter types differ only in punctuation (`Process(int)`, `Process(int[])`,
+and `Process(int?)` all give `processint`) or because a parameterless overload's heading reads like the page heading
+(`Process()` and `Process`), later ones are numbered in page order (`processint-1`, `processint-2`, `process-1`), so
+every link reaches its own overload; other anchors are the plain heading id. `<paramref>`, `<typeparamref>`, and
+`<see langword>` render as code spans. A cref to a method of the documented assembly is labeled with its type and then
+exactly that method's heading: operator names, `out`, `ref`, `in`, `ref readonly`, `params`, `int?`, `string?`, and the
+real type-parameter names, for example
+`PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` or
 `Money.implicit operator double(Money)`. A parameterless method has no empty `()` (`Factory.Create<TResult>`). A cref
 that cannot be resolved (a framework or other external method) is labeled from the cref text alone: a by-reference
 parameter shows as `ref T` because the exact keyword is not in the cref, `Nullable<T>` shows as `T?`, an operator by its
-C# name (`implicit operator double`, `operator checked +`), and type parameters, whose real names are not in the cref,
-are numbered across the enclosing types (outermost first) and then the method: a single type parameter is shown as `T`
-and several as `T1`..`Tn`, so each name means one parameter throughout the label (`Box<T1>.Map<T2>(T1, T2)`, and
+C# name (`implicit operator double`, `operator checked +`), an explicit interface implementation with its interface in
+C# syntax (`Impl.IFoo<int>.Run(int)`, `Shape.implicit IConv<Shape>.operator Shape(int)`) rather than the escaped
+`IFoo{System#Int32}#Run` of the cref, and type parameters, whose real names are not in the cref, are numbered across the
+enclosing types (outermost first) and then the method: a single type parameter is shown as `T` and several as
+`T1`..`Tn`, so each name means one parameter throughout the label (`Box<T1>.Map<T2>(T1, T2)`, and
 `Inner<T2>.implicit operator T2(Outer<T1>.Inner<T2>)` for a conversion of the nested `Outer<T>.Inner<U>` to `U`).
-Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A
-type nested in a generic type is written with each type's own type arguments, as in C#: a parameter of type
-`Outer<int>.Inner<string>` shows exactly that (not `Inner<int, string>`), and its link leads to the `Inner` page.
-A generic type nested only in non-generic types keeps its short name (`Inner<string>`). A
-text-only `<example>` is shown as prose. Namespace pages start with a breadcrumb back to `api.md`, and `api.md` has a
-Start here link and a Key Types column.
+Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A type nested in a
+generic type is written with each type's own type arguments, as in C#: a parameter of type `Outer<int>.Inner<string>`
+shows exactly that (not `Inner<int, string>`), and its link leads to the `Inner` page. A generic type nested only in
+non-generic types keeps its short name (`Inner<string>`). A text-only `<example>` is shown as prose. Namespace pages
+start with a breadcrumb back to `api.md`, and `api.md` has a Start here link and a Key Types column.
 
 ### Legal File Names
 
@@ -210,7 +233,8 @@ complete numbered rules are in `docs/design/api-mark-core/file-naming-rules.md`.
 - Explicit interface members keep their type arguments: `IFoo<int>.Get` is `IFoo{int}.Get.md`, and several
   arguments are joined with `-` (`IPair{int-string}.Get.md`). A type argument nested in a generic type is
   flattened in the file name (`IFoo<Outer<int>.Inner<string>>.Get` is `IFoo{Inner{int-string}}.Get.md`), so
-  existing file names and links stay the same; type names in signatures and link text show the C# form.
+  existing file names and links stay the same; headings and signatures show the C# form. Explicitly implemented
+  operators get no page of their own; they are on the type's `operators.md` page.
 - Illegal or link-hostile characters (`: " | ? * \ /`, control characters, spaces, brackets) become `_`.
   Reserved Windows names (`CON`, `NUL`, `PRN`, `AUX`, `COM1`, `LPT1`, and so on) get a `_` suffix
   (`CON_.md`).

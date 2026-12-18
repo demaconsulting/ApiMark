@@ -2606,4 +2606,260 @@ public class DotNetEmitterTests
         Assert.Equal("``0*", methodParameterPointer);
         Assert.Equal("System.Int32*[]", intPointerArray);
     }
+
+    /// <summary>
+    ///     Validates that every C# operator name maps to its own readable anchor token, so no two
+    ///     operators (unary and binary, static and C# 14 instance, checked and unchecked) share one.
+    /// </summary>
+    /// <param name="ilName">The IL operator name.</param>
+    /// <param name="expected">The expected token.</param>
+    [Theory]
+    [InlineData("op_Addition", "plus")]
+    [InlineData("op_Subtraction", "minus")]
+    [InlineData("op_Multiply", "multiply")]
+    [InlineData("op_Division", "divide")]
+    [InlineData("op_Modulus", "modulus")]
+    [InlineData("op_BitwiseAnd", "bitwise-and")]
+    [InlineData("op_BitwiseOr", "bitwise-or")]
+    [InlineData("op_ExclusiveOr", "xor")]
+    [InlineData("op_LeftShift", "left-shift")]
+    [InlineData("op_RightShift", "right-shift")]
+    [InlineData("op_UnsignedRightShift", "unsigned-right-shift")]
+    [InlineData("op_Equality", "equals")]
+    [InlineData("op_Inequality", "not-equals")]
+    [InlineData("op_LessThan", "less-than")]
+    [InlineData("op_GreaterThan", "greater-than")]
+    [InlineData("op_LessThanOrEqual", "less-than-or-equal")]
+    [InlineData("op_GreaterThanOrEqual", "greater-than-or-equal")]
+    [InlineData("op_UnaryNegation", "negate")]
+    [InlineData("op_UnaryPlus", "unary-plus")]
+    [InlineData("op_Increment", "increment")]
+    [InlineData("op_Decrement", "decrement")]
+    [InlineData("op_OnesComplement", "complement")]
+    [InlineData("op_LogicalNot", "not")]
+    [InlineData("op_True", "true")]
+    [InlineData("op_False", "false")]
+    [InlineData("op_CheckedAddition", "checked-plus")]
+    [InlineData("op_CheckedSubtraction", "checked-minus")]
+    [InlineData("op_CheckedMultiply", "checked-multiply")]
+    [InlineData("op_CheckedDivision", "checked-divide")]
+    [InlineData("op_CheckedUnaryNegation", "checked-negate")]
+    [InlineData("op_CheckedIncrement", "checked-increment")]
+    [InlineData("op_CheckedDecrement", "checked-decrement")]
+    [InlineData("op_AdditionAssignment", "plus-assign")]
+    [InlineData("op_SubtractionAssignment", "minus-assign")]
+    [InlineData("op_MultiplicationAssignment", "multiply-assign")]
+    [InlineData("op_DivisionAssignment", "divide-assign")]
+    [InlineData("op_ModulusAssignment", "modulus-assign")]
+    [InlineData("op_BitwiseAndAssignment", "bitwise-and-assign")]
+    [InlineData("op_BitwiseOrAssignment", "bitwise-or-assign")]
+    [InlineData("op_ExclusiveOrAssignment", "xor-assign")]
+    [InlineData("op_LeftShiftAssignment", "left-shift-assign")]
+    [InlineData("op_RightShiftAssignment", "right-shift-assign")]
+    [InlineData("op_UnsignedRightShiftAssignment", "unsigned-right-shift-assign")]
+    [InlineData("op_IncrementAssignment", "increment-assign")]
+    [InlineData("op_DecrementAssignment", "decrement-assign")]
+    [InlineData("op_CheckedAdditionAssignment", "checked-plus-assign")]
+    [InlineData("op_CheckedSubtractionAssignment", "checked-minus-assign")]
+    [InlineData("op_CheckedMultiplicationAssignment", "checked-multiply-assign")]
+    [InlineData("op_CheckedDivisionAssignment", "checked-divide-assign")]
+    [InlineData("op_CheckedIncrementAssignment", "checked-increment-assign")]
+    [InlineData("op_CheckedDecrementAssignment", "checked-decrement-assign")]
+    [InlineData("op_Concatenate", "concatenate")]
+    public void DotNetEmitter_GetOperatorAnchorToken_OperatorName_ReturnsReadableToken(string ilName, string expected)
+    {
+        // Act
+        var token = DotNetEmitter.GetOperatorAnchorToken(ilName);
+
+        // Assert
+        Assert.Equal(expected, token);
+    }
+
+    /// <summary>Validates that the anchor tokens of all C# operator names are distinct.</summary>
+    [Fact]
+    public void DotNetEmitter_GetOperatorAnchorToken_EveryCSharpOperatorName_IsUnique()
+    {
+        // Arrange: every operator name C# can declare, except conversions (named by their target type)
+        string[] names =
+        [
+            "op_Addition", "op_Subtraction", "op_Multiply", "op_Division", "op_Modulus", "op_BitwiseAnd",
+            "op_BitwiseOr", "op_ExclusiveOr", "op_LeftShift", "op_RightShift", "op_Equality", "op_Inequality",
+            "op_LessThan", "op_GreaterThan", "op_LessThanOrEqual", "op_GreaterThanOrEqual", "op_UnaryNegation",
+            "op_UnaryPlus", "op_Increment", "op_Decrement", "op_OnesComplement", "op_LogicalNot", "op_True",
+            "op_False", "op_UnsignedRightShift", "op_CheckedAddition", "op_CheckedSubtraction", "op_CheckedMultiply",
+            "op_CheckedDivision", "op_CheckedUnaryNegation", "op_CheckedIncrement", "op_CheckedDecrement",
+            "op_AdditionAssignment", "op_SubtractionAssignment", "op_MultiplicationAssignment", "op_DivisionAssignment",
+            "op_ModulusAssignment", "op_BitwiseAndAssignment", "op_BitwiseOrAssignment", "op_ExclusiveOrAssignment",
+            "op_LeftShiftAssignment", "op_RightShiftAssignment", "op_UnsignedRightShiftAssignment",
+            "op_IncrementAssignment", "op_DecrementAssignment", "op_CheckedAdditionAssignment",
+            "op_CheckedSubtractionAssignment", "op_CheckedMultiplicationAssignment", "op_CheckedDivisionAssignment",
+            "op_CheckedIncrementAssignment", "op_CheckedDecrementAssignment",
+        ];
+        Assert.All(names, n => Assert.NotEqual(n, DotNetEmitter.GetOperatorSymbol(n)));
+
+        // Act
+        var tokens = names.Select(DotNetEmitter.GetOperatorAnchorToken).ToList();
+
+        // Assert
+        Assert.Equal(tokens.Count, tokens.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    /// <summary>
+    ///     Validates that explicit interface implementations of every member kind render as C# declares
+    ///     them: no accessibility or modifiers (other than <c>static</c>), the interface in C# syntax
+    ///     before the name, <c>operator</c> syntax for operators and conversions, and <c>this[...]</c>
+    ///     for an indexer.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl", ".Fill", "void IShapeSource<int>.Fill(ref int target, out int result, in int source, int[] items, int[,] grid)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl", ".Map", "V IShapeSource<int>.Map<V>(V value, List<V> values)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitGenericHost`1", ".Map", "V IShapeSource<T>.Map<V>(V value, List<V> values)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitPointerImpl", ".Read", "void IPointerSource<int>.Read(int* pointer, int*[] pointers, ref int* cursor)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitPointerHost`1", ".Read", "void IPointerSource<T>.Read(T* pointer, T*[] pointers, ref T* cursor)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitNestedImpl", ".Combine", "long NestedInterfaceHost<string>.Inner<int>.INested<long>.Combine(string first, int second)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitNestedImpl", ".Value", "long NestedInterfaceHost<string>.Inner<int>.INested<long>.Value { get; }")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitNestedImpl", ".Changed", "event EventHandler NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitIndexerClass", ".Item", "int IIndexerSource.this[int index] { get; set; }")]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl", "<System.Int32>.Current", "int IGenericSource<int>.Current { get; set; }")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector", ".op_CheckedAddition", "static GenericMathVector IAdditionOperators<GenericMathVector, GenericMathVector, GenericMathVector>.operator checked +(GenericMathVector left, GenericMathVector right)")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector", ".op_UnaryNegation", "static GenericMathVector IUnaryNegationOperators<GenericMathVector, GenericMathVector>.operator -(GenericMathVector value)")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector", ".op_Equality", "static bool IEqualityOperators<GenericMathVector, GenericMathVector, bool>.operator ==(GenericMathVector left, GenericMathVector right)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ConvertibleShape", ".op_Implicit", "static implicit IConvertibleShape<ConvertibleShape>.operator ConvertibleShape(int value)")]
+    public void DotNetEmitter_BuildMemberSignature_ExplicitInterfaceMembers_RenderCSharpSyntax(string typeFullName, string nameSuffix, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindExplicitMember(assembly, typeFullName, nameSuffix);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(member, member.DeclaringType.Namespace);
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that explicit interface implementations are named in C# syntax, without the
+    ///     <c>private</c> of their metadata, in headings and overview rows.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <param name="expectedHeading">The expected display name (heading).</param>
+    /// <param name="expectedRow">The expected overview row label.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl", "<System.Int32>.GetItem", "IGenericSource<int>.GetItem()", "IGenericSource<int>.GetItem()")]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl", "<System.Int32>.Item", "IGenericSource<int>.Item", "IGenericSource<int>.Item")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl", ".Map", "IShapeSource<int>.Map<V>(V, List<V>)", "IShapeSource<int>.Map<V>(V value, List<V> values)")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector", ".op_CheckedMultiply", "IMultiplyOperators<GenericMathVector, GenericMathVector, GenericMathVector>.operator checked *(GenericMathVector, GenericMathVector)", "IMultiplyOperators<GenericMathVector, GenericMathVector, GenericMathVector>.operator checked *(GenericMathVector left, GenericMathVector right)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ConvertibleShape", ".op_Implicit", "implicit IConvertibleShape<ConvertibleShape>.operator ConvertibleShape(int)", "implicit IConvertibleShape<ConvertibleShape>.operator ConvertibleShape(int value)")]
+    public void DotNetEmitter_GetMemberDisplayName_ExplicitInterfaceMembers_UseCSharpNames(string typeFullName, string nameSuffix, string expectedHeading, string expectedRow)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindExplicitMember(assembly, typeFullName, nameSuffix);
+
+        // Act
+        var heading = DotNetEmitter.GetMemberDisplayName(member);
+        var row = DotNetEmitter.GetMemberRowName(member);
+
+        // Assert
+        Assert.Equal(expectedHeading, heading);
+        Assert.Equal(expectedRow, row);
+    }
+
+    /// <summary>Validates that an implicitly implemented indexer renders as <c>this[...]</c> with its parameters.</summary>
+    [Fact]
+    public void DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var indexer = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.ImplicitIndexerClass").Properties.Single();
+
+        // Act
+        var signature = DotNetEmitter.BuildPropertySignature(indexer, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("public int this[int index] { get; set; }", signature);
+        Assert.Equal("Item", DotNetEmitter.GetMemberDisplayName(indexer));
+    }
+
+    /// <summary>
+    ///     Validates that explicit implementations of interface operators and conversions, and implicit
+    ///     implementations of static abstract operators, are operators, while explicit implementations of
+    ///     ordinary methods and of names C# cannot declare as operators are not.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsOperator_ExplicitAndImplicitInterfaceOperators_ReturnsTrue()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var vector = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.GenericMathVector");
+        var explicitAddition = vector.Methods.Single(m => m.Name.EndsWith(".op_CheckedAddition", StringComparison.Ordinal));
+        var implicitAddition = vector.Methods.Single(m => m.Name == "op_Addition");
+        var explicitConversion = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.ConvertibleShape").Methods.Single(m => m.Name.EndsWith(".op_Implicit", StringComparison.Ordinal));
+        var explicitMethod = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.ExplicitShapeImpl").Methods.Single(m => m.Name.EndsWith(".Fill", StringComparison.Ordinal));
+        var visualBasicOnly = new MethodDefinition("Ns.IConcat.op_Concatenate", MethodAttributes.Private | MethodAttributes.Static, assembly.MainModule.TypeSystem.Void);
+        visualBasicOnly.Overrides.Add(new MethodReference("op_Concatenate", assembly.MainModule.TypeSystem.Void, new TypeReference("Ns", "IConcat", assembly.MainModule, assembly.MainModule)));
+
+        // Act / Assert
+        Assert.True(DotNetEmitter.IsOperator(explicitAddition));
+        Assert.True(DotNetEmitter.IsOperator(implicitAddition));
+        Assert.True(DotNetEmitter.IsOperator(explicitConversion));
+        Assert.False(DotNetEmitter.IsOperator(explicitMethod));
+        Assert.False(DotNetEmitter.IsOperator(visualBasicOnly));
+        Assert.Null(DotNetEmitter.GetExplicitInterface(implicitAddition));
+    }
+
+    /// <summary>
+    ///     Validates that an explicit implementation of an ordinary interface method that is named like
+    ///     an operator (<c>int op_Addition(int, int)</c>) is a method, not an operator, because the
+    ///     interface member it implements is not a special-name method.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsOperator_ExplicitOrdinaryMethodNamedLikeOperator_ReturnsFalse()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.ExplicitOperatorNamedMethodImpl").Methods
+            .Single(m => m.Name.EndsWith(".op_Addition", StringComparison.Ordinal));
+
+        // Act
+        var isOperator = DotNetEmitter.IsOperator(method);
+
+        // Assert: a method, which is still an explicit implementation
+        Assert.False(isOperator);
+        Assert.NotNull(DotNetEmitter.GetExplicitInterface(method));
+    }
+
+    /// <summary>
+    ///     Validates that an explicit implementation named like a C# operator whose interface member
+    ///     cannot be resolved falls back to its name and is an operator.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsOperator_UnresolvedExplicitOperatorName_ReturnsTrue()
+    {
+        // Arrange: an explicit implementation of an operator of an interface that does not exist
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var module = assembly.MainModule;
+        var method = new MethodDefinition("Ns.IAdd.op_Addition", MethodAttributes.Private | MethodAttributes.Static, module.TypeSystem.Int32);
+        method.Overrides.Add(new MethodReference("op_Addition", module.TypeSystem.Int32, new TypeReference("Ns", "IAdd", module, module)));
+
+        // Act
+        var isOperator = DotNetEmitter.IsOperator(method);
+
+        // Assert
+        Assert.True(isOperator);
+    }
+
+    /// <summary>Finds the member of a fixture type whose metadata name ends with <paramref name="nameSuffix"/>.</summary>
+    /// <param name="assembly">The fixture assembly.</param>
+    /// <param name="typeFullName">The metadata full name of the type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <returns>The single matching member.</returns>
+    private static IMemberDefinition FindExplicitMember(AssemblyDefinition assembly, string typeFullName, string nameSuffix) =>
+        DotNetEmitter.GetCandidateMembers(assembly.MainModule.GetType(typeFullName))
+            .Single(m => m.Name.EndsWith(nameSuffix, StringComparison.Ordinal));
 }

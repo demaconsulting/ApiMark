@@ -1,5 +1,7 @@
 ## DotNetEmitterGradualDisclosure
 
+<!-- cspell:ignore processint resetint resetstring -->
+
 ### Verification Approach
 
 `DotNetEmitterGradualDisclosure` is integration-tested by parsing a fixture
@@ -347,9 +349,29 @@ follows the generic heading only. Tested by `DotNetEmitterGradualDisclosure_Emit
 `Transact{T}(string, Func{T})` and `ConversionExtensions.ToAvalonia(int)`. Act by emitting gradual
 disclosure. Expected: link text keeps the declaring type and C# parameter types, for example
 ``[`UndoHistory.Transact(string, Action)`](Transact.md#transactstring-action)``, and every anchor in every
-generated link equals the GitHub slug of a heading on the linked page. Tested by
+generated link equals the id GitHub gives a heading of the linked page (its slug, numbered `-1`, `-2` in page order
+when it repeats an earlier slug), or an explicit `<a id>` anchor of that page; no id of a linked page repeats; and
+every link labeled with a member's code-span name lands on the section whose heading names that member. Tested by
 `DotNetEmitterGradualDisclosure_Emit_OverloadCref_LinksToOverloadHeadingAnchor` and
 `DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings`.
+
+**Overload anchors that share a heading slug**: Arrange `OverloadAnchorClass`, whose `Reset()`, `Reset(int)`,
+`Reset(int[])`, and `Reset(int?)` headings slug to `reset` (the page heading's slug) and `resetint`, with remarks
+referencing all four, and the existing `IntVsIntArrayClass` with `Process(int)` and `Process(int[])`. Act by emitting
+gradual disclosure and by building the member page index of `IntVsIntArrayClass`. Expected: the `Reset` page's heading
+ids are `reset`, `reset-1`, `resetint`, `resetint-1`, and `resetint-2`; the remarks link each overload to its own id
+(`Reset.md#reset-1`, `#resetint`, `#resetint-1`, `#resetint-2`); and the index maps `Process(int)` to
+`Process#processint` and `Process(int[])` to `Process#processint-1`. A synthetic group with `Reset()`, three
+overloads whose types differ only in punctuation, and `Reset(string)` gets `reset-1`, `resetint`, `resetint-1`,
+`resetint-2`, and the unchanged `resetstring`. Tested by
+`DotNetEmitterGradualDisclosure_Emit_CollidingOverloadHeadingCrefs_LinkToNumberedAnchors` and
+`DotNetEmitterGradualDisclosure_BuildOverloadAnchors_CollidingHeadings_NumberedLikeGitHub`.
+
+**Indexer parameters**: Arrange the `CrefLinkingClass` indexer, which documents its `index` parameter, and
+`ImplicitIndexerClass`, whose indexer inherits the interface indexer's documentation. Act by emitting gradual
+disclosure. Expected: each indexer page has a Parameters table with the single row `index`, `int`, and the
+description (`The index to read.` and the inherited `The index to retrieve or set.`), before the Returns line.
+Tested by `DotNetEmitterGradualDisclosure_Emit_IndexerPage_ListsIndexParameterDescriptions`.
 
 **Cref link text for by-reference and nullable parameters**: Arrange the `CrefSignatureClass` fixture, whose summary
 references the `TryExport(out ExportedFile?, out string?, CancellationToken)` overload and the `Run` method. Act by
@@ -364,11 +386,25 @@ Tested by `DotNetEmitterGradualDisclosure_Emit_CrefToByRefAndNullableParameters_
 addition operator and checked explicit conversion. Act by emitting gradual disclosure. Expected: the type page links
 `` `CheckedOperatorsStruct.operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)` `` and
 `` `CheckedOperatorsStruct.explicit operator checked byte(CheckedOperatorsStruct)` `` to
-`CheckedOperatorsStruct/operators.md`, each with the GitHub slug of the checked operator's heading as the anchor; both
-anchors are slugs of real headings on the operators page and differ from the anchors of the unchecked counterparts.
-The fixture has no two operators that differ only in their symbol, because such operators share an anchor (a known
-limitation, see the design).
+`CheckedOperatorsStruct/operators.md` at the anchors `operator-checked-plus-…` and `explicit-operator-checked-byte-…`
+(each followed by the lower-case operand types); both anchors are written on the operators page and differ from the
+anchors of the unchecked counterparts.
 Tested by `DotNetEmitterGradualDisclosure_Emit_CheckedOperatorCref_LinksToCheckedOperatorAnchor`.
+
+**Unique operator anchors**: Arrange `SameOperandOperatorsStruct`, whose `+`, `-`, `*`, `/`, and `%` take the same
+operands, with unary `-` and `+` and `operator +` overloads taking `int` and `int[]`, and remarks referencing `+`, `*`,
+and both overloads. Act by emitting gradual disclosure. Expected: the remarks link `+` and `*` to the different
+anchors `operator-plus-…` and `operator-multiply-…`, and the two `+` overloads with `int` and `int[]` to an anchor and
+the same anchor with `-1` (each anchor ending in the lower-case operand types); the operators
+page carries exactly one anchor per operator; and on every operators page of the fixtures (including
+`AllOperatorsStruct`) each H2 heading is directly preceded by its own anchor and no anchor repeats. Synthetic C# 14
+`+=`, `*=`, and instance `++` operators get `operator-plus-assign-int`, `operator-multiply-assign-int`, and
+`operator-increment-assign`, and three operators whose anchor text coincides get the plain anchor, `-1`, and `-2`.
+Tested by
+`DotNetEmitterGradualDisclosure_Emit_SameOperandOperatorCrefs_LinkToDistinctAnchors`,
+`DotNetEmitterGradualDisclosure_Emit_OperatorsPages_AnchorsUniquePerPage`,
+`DotNetEmitterGradualDisclosure_BuildOperatorAnchors_CompoundAssignmentPairs_AnchorsDiffer`, and
+`DotNetEmitterGradualDisclosure_BuildOperatorAnchors_RepeatedAnchor_AppendsCounter`.
 
 **Inline code for references**: Arrange `InlineCodeDocs.Format<T>` whose summary, typeparam, param, returns,
 exception, remarks, and example text use `paramref`, `typeparamref`, and `langword`. Act by emitting gradual

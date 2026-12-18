@@ -318,6 +318,41 @@ These helpers are grouped by concern:
   as its converted pointed-at type followed by `*` (`` `0* `` for a pointer to a type parameter),
   and splits the arguments of a constructed nested generic type among its segments with
   `TypeNameSimplifier.SplitNestedGenericArguments`, the split the display and link text also use.
+- *Explicit interface implementations and indexers* — `GetExplicitInterface` returns the
+  interface an explicit implementation implements (the declaring type of the first method
+  override of the member or its accessor), but only when the metadata name has a top-level dot:
+  an implicit implementation of a static abstract member (a public `op_Addition`) also carries an
+  override and keeps its plain name. It and `GetSimpleMemberName` reuse
+  `DotNetNames.ExplicitInterface` and `DotNetNames.LastTopLevelDot`, so the display and the page
+  names split a name the same way. `GetExplicitInterfaceDisplayName` simplifies the interface
+  relative to the declaring namespace (`IAdditionOperators<Vector, Vector, Vector>`).
+  `GetMemberDisplayName`, `GetMethodGroupName`, and `GetOperatorCSharpName` name an explicit
+  member as declared in C#: `IGenericSource<int>.GetItem`, `IIndexerSource.Item`,
+  `IAdditionOperators<V, V, V>.operator checked +`, and, for a conversion, the interface between
+  the direction keyword and `operator` (`implicit IConv<C>.operator C`, split by the private
+  `SplitConversionOperatorKeywords`). `GetAccessibilityPrefix` returns nothing for an explicit
+  member, so overview rows lose the metadata's `private`. `IsOperator` also accepts an explicit
+  implementation whose simple name is a C# operator (`IsCSharpOperatorName`), so explicitly
+  implemented generic-math operators go to the operators page; Visual Basic-only names stay
+  methods. Because the explicit implementation itself never has the special-name flag, the private
+  `ImplementsInterfaceOperator` also resolves the implemented interface member and requires it to be
+  a special-name method, so an explicit implementation of an ordinary interface method that is only
+  named like an operator (`int IFoo.op_Addition(int, int)`) stays a method; when the interface's
+  assembly cannot be loaded, the name decides. An indexer (a property with parameters) keeps the name
+  `Item` in headings, rows, and file names, while its signature declares `this[int index]` (private
+  helper `BuildPropertyDeclaredName`, with the parameters formatted by `FormatParameter` against the
+  governing accessor). `GetDocumentedParameters` returns the parameters a member's Parameters table
+  lists with the member that owns their nullable context: a method's parameters, or an indexer's
+  index parameters with the same governing accessor, so both emitters document index parameters
+  like method parameters.
+- *Operator anchors* — `GetOperatorAnchorToken` maps every C# operator IL name to a distinct
+  readable word (`plus`, `minus`, `multiply`, `divide`, `modulus`, `negate`, `unary-plus`,
+  `checked-plus`, `plus-assign`, `increment`, `increment-assign`, and so on, one per name, so unary
+  and binary or static and instance forms never share one); any other name maps to its lower-case
+  name without `op_`. `BuildOperatorAnchorText` joins the explicit interface (if any), `operator`,
+  the token, and `BuildParameterTypeList` with spaces (`operator plus Vector, Vector`); a conversion
+  uses its heading words instead (`implicit operator double Money`). The gradual-disclosure emitter
+  slugs this text into each operator's anchor.
 - *Signature builders* — `BuildTypeSignature`, `BuildDelegateSignature`,
   `BuildMemberSignature`, `BuildMethodSignature`, `BuildPropertySignature`,
   `BuildPropertyAccessors`, `BuildFieldSignature`, `BuildEventSignature`,
@@ -332,6 +367,13 @@ These helpers are grouped by concern:
   methods, so `BuildOperatorSignature` writes no `static` for them and instead the method's
   inheritance modifiers from `GetInheritanceModifiers`
   (`public void operator checked +=(int value)`, `public virtual void operator +=(int value)`).
+  An explicit interface implementation is declared without accessibility, inheritance modifiers,
+  `new`, `required`, or constraints (C# forbids them), keeps `static`, and names its interface
+  before the member: `void IShapeSource<int>.Fill(ref int target, ...)`,
+  `int IIndexerSource.this[int index] { get; set; }`, `event EventHandler IFoo<int>.Changed`,
+  `static V IAdditionOperators<V, V, V>.operator checked +(V left, V right)`, and
+  `static implicit IConv<C>.operator C(int value)`. Every indexer signature declares
+  `this[...]` with its named parameters (`public int this[int index] { get; }`).
   `BuildFieldSignature` appends `" = " + FormatConstantValue(field.Constant)` to the
   signature when `field.HasConstant` is `true`; this also covers enum member fields,
   because Mono.Cecil stores enum member constants using the enum's underlying

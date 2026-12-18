@@ -507,3 +507,10 @@ interface indexer's summary. These scenarios are tested by
 `DotNetGenerator_BuildMethodIdFromReference_ClosedGenericInterfaceOverride_MatchesInterfaceMemberId`,
 `DotNetGenerator_Generate_ExplicitInterfaceMembers_ShowDocumentation`, and
 `DotNetGenerator_Generate_ImplicitIndexerImplementation_InheritsDocumentation`.
+
+**Explicit generic-math operators on the operators page**: Verifies that at the All tier the explicitly implemented
+operators of `GenericMathVector` appear on its operators page under C# headings
+(`IAdditionOperators\<GenericMathVector, GenericMathVector, GenericMathVector\>.operator checked +(...)`) with C#
+signatures and their summaries, that no member page is written for them, and that the overview rows of
+`ExplicitGenericImpl` name its explicit members in C# syntax without `private`. This scenario is tested by
+`DotNetGenerator_Generate_GenericMathExplicitOperators_RenderOnOperatorsPageInCSharp`.

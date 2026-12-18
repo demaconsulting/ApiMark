@@ -1884,16 +1884,22 @@ public sealed partial class XmlDocReader
 
         // Any method cref of the documented assembly is labeled from its metadata: the identifier
         // cannot express by-reference kinds, nullability, type-parameter names, or operator names.
-        // Constructors (instance and static) keep their identifier-based label
-        var resolvedMethod = kind == 'M' && targets != null && targets.TryResolveMember(cref, out var member) &&
-                             member is MethodDefinition { IsConstructor: false } method
-            ? method
+        // Constructors (instance and static) keep their identifier-based label. A property or
+        // event that explicitly implements an interface member is labeled from metadata too, since
+        // its identifier spells the interface in the escaped form (Ns#IFoo{System#Int32}#Item)
+        var resolvedMember = kind is 'M' or 'P' or 'E' && targets != null && targets.TryResolveMember(cref, out var member)
+            ? member switch
+            {
+                MethodDefinition { IsConstructor: false } method => method,
+                PropertyDefinition or EventDefinition when DotNetEmitter.GetExplicitInterface(member) != null => member,
+                _ => null,
+            }
             : null;
 
         return kind switch
         {
             'T' => (FormatTypeName(memberTarget, forCodeSpan), true),
-            'M' or 'P' or 'F' or 'E' => FormatMemberReference(kind, memberTarget, parameters, returnType, resolvedMethod, forCodeSpan),
+            'M' or 'P' or 'F' or 'E' => FormatMemberReference(kind, memberTarget, parameters, returnType, resolvedMember, forCodeSpan),
             _ => (target, false),
         };
     }
@@ -1904,7 +1910,7 @@ public sealed partial class XmlDocReader
     ///     type and member names. Constructors (<c>#ctor</c>) are collapsed to the type name only.
     /// </summary>
     /// <remarks>
-    ///     When <paramref name="resolvedMethod"/> is supplied, the label is built from metadata: the
+    ///     When <paramref name="resolvedMember"/> is a method, the label is built from metadata: the
     ///     declaring type's display name with its real type-parameter names
     ///     (<see cref="DotNetEmitter.BuildTypeDisplayName"/>), a dot, and the method's own overload
     ///     heading (<see cref="DotNetEmitter.BuildMethodDisplayName"/>) — so an operator reads as
@@ -1916,14 +1922,18 @@ public sealed partial class XmlDocReader
     ///     matching the identifier-based label (Roslyn writes no parentheses for such a method).
     ///     Otherwise the label is built from the identifier text alone (see
     ///     <see cref="FormatCrefParameterType"/> for the parameter rules and
-    ///     <see cref="FormatCrefOperatorName"/> for operators), and generic names fall back to
+    ///     <see cref="FormatCrefOperatorName"/> for operators, and
+    ///     <see cref="SplitCrefExplicitInterface"/> for the escaped interface of an explicit
+    ///     implementation, which reads <c>Impl.IFoo&lt;int&gt;.Bar(int)</c>), and generic names fall back to
     ///     placeholders numbered in one sequence over every enclosing type's type parameters,
     ///     outermost first, and then the method's own — the order the identifier's <c>`N</c> and
     ///     <c>``N</c> positions count them — so a single parameter is <c>T</c> and several are
     ///     <c>T1..Tn</c>, and the declaring type shows only its own slice
     ///     (<c>Inner&lt;T2&gt;.implicit operator T2(Outer&lt;T1&gt;.Inner&lt;T2&gt;)</c>). Property
     ///     (including indexer), field, and event
-    ///     references never list parameters, matching their headings.
+    ///     references never list parameters, matching their headings. A resolved property or event
+    ///     that explicitly implements an interface member is labeled from metadata like its heading
+    ///     (<c>ExplicitIndexerClass.IIndexerSource.Item</c>).
     /// </remarks>
     /// <param name="kind">The member kind character from the cref prefix: <c>M</c>, <c>P</c>, <c>F</c>, or <c>E</c>.</param>
     /// <param name="target">Fully-qualified member path without the kind prefix or parameter list.</param>
@@ -1935,9 +1945,10 @@ public sealed partial class XmlDocReader
     ///     The raw return type after a conversion operator identifier's <c>~</c> (e.g.
     ///     <c>System.Double</c>), or empty when the identifier has no return suffix.
     /// </param>
-    /// <param name="resolvedMethod">
-    ///     The method of the documented assembly that the cref names, or <see langword="null"/>
-    ///     when the cref is not a method cref, names a constructor, or could not be resolved.
+    /// <param name="resolvedMember">
+    ///     The method, or explicitly implementing property or event, of the documented assembly that
+    ///     the cref names, or <see langword="null"/> when the cref names a constructor, any other member,
+    ///     or could not be resolved.
     /// </param>
     /// <param name="forCodeSpan">
     ///     See <see cref="FormatCref"/>. Applied only to the member-reference result (the result
@@ -1955,7 +1966,7 @@ public sealed partial class XmlDocReader
         string target,
         string parameters,
         string returnType,
-        MethodDefinition? resolvedMethod,
+        IMemberDefinition? resolvedMember,
         bool forCodeSpan = false)
     {
         var lastDot = target.LastIndexOf('.');
@@ -1976,11 +1987,12 @@ public sealed partial class XmlDocReader
         // A resolved method reads exactly like its own heading, so the reader sees the same
         // operator name and parameter spelling in the reference as on the page it points at.
         // A parameterless method keeps the bare name the identifier-based label has always had
-        if (resolvedMethod != null)
+        if (resolvedMember != null)
         {
-            var heading = DotNetEmitter.BuildMethodDisplayName(resolvedMethod);
-            var name = resolvedMethod.HasParameters ? heading : heading[..^"()".Length];
-            var label = $"{DotNetEmitter.BuildTypeDisplayName(resolvedMethod.DeclaringType)}.{name}";
+            var name = resolvedMember is MethodDefinition resolvedMethod
+                ? BuildResolvedMethodName(resolvedMethod)
+                : DotNetEmitter.GetMemberDisplayName(resolvedMember);
+            var label = $"{DotNetEmitter.BuildTypeDisplayName(resolvedMember.DeclaringType)}.{name}";
             return (forCodeSpan ? label : DotNetEmitter.EscapeMarkdownHeading(label), true);
         }
 
@@ -1992,12 +2004,20 @@ public sealed partial class XmlDocReader
         var methodArity = GetMethodArity(memberName);
         var placeholderCount = typeArity + methodArity;
 
+        // An explicit interface implementation's identifier spells the interface in the compiler's
+        // escaped form (Ns#IFoo{System#Int32}#Bar). Reversing the escape ('#' to '.', '{}' to '<>'
+        // by the parameter-type formatter) names the interface in C# syntax before the member, as
+        // the member's own heading does
+        var (explicitInterface, simpleMemberName) = SplitCrefExplicitInterface(memberName, typeArity, methodArity, forCodeSpan);
+
         // The declaring type name is always included for M/P/F/E member references — a bare
         // member name (e.g. "Go" instead of "Bar.Go") is ambiguous to a reader who does not
         // already know which type declares the referenced member.
         var formattedTypeName = FormatTypeName(typeName, forCodeSpan, placeholderCount);
-        var formattedMemberName = (kind == 'M' ? FormatCrefOperatorName(memberName, returnType, typeArity, methodArity, forCodeSpan) : null)
-                                  ?? StripArity(memberName);
+        var formattedMemberName = PrefixExplicitInterface(
+            explicitInterface,
+            (kind == 'M' ? FormatCrefOperatorName(simpleMemberName, returnType, typeArity, methodArity, forCodeSpan) : null) ?? StripArity(simpleMemberName),
+            kind == 'M' && DotNetEmitter.GetConversionOperatorKeywords(simpleMemberName) != null && returnType.Length > 0);
         if (methodArity > 0)
         {
             formattedMemberName += FormatGenericArguments(
@@ -2014,6 +2034,82 @@ public sealed partial class XmlDocReader
         }
 
         return (memberDisplay, true);
+    }
+
+    /// <summary>
+    ///     Splits the member name of an unresolved cref into the interface of an explicit
+    ///     implementation, in C# syntax, and the simple member name.
+    /// </summary>
+    /// <remarks>
+    ///     The compiler writes an explicit implementation's metadata name into the identifier with
+    ///     <c>.</c>, <c>&lt;</c>, and <c>&gt;</c> escaped as <c>#</c>, <c>{</c>, and <c>}</c>
+    ///     (<c>Ns#IG{System#Int32,System#String}#M</c>). The member name itself never contains
+    ///     <c>#</c>, so the last <c>#</c> ends the interface; with <c>#</c> turned back into <c>.</c>,
+    ///     the interface is a type in identifier syntax that <see cref="FormatCrefParameterType"/>
+    ///     shortens like a parameter type (<c>IG&lt;int, string&gt;</c>, or
+    ///     <c>Outer&lt;string&gt;.Inner&lt;int&gt;.INested&lt;long&gt;</c> for a nested generic
+    ///     interface). An instance or static constructor (<c>#ctor</c>), whose only <c>#</c> comes first, and
+    ///     every other member are returned unchanged. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="memberName">The raw member name from the cref, after the declaring type's dot.</param>
+    /// <param name="typeArity">The total generic arity of every type in the declaring-type chain.</param>
+    /// <param name="methodArity">The generic arity of the method.</param>
+    /// <param name="forCodeSpan">See <see cref="FormatCref"/>.</param>
+    /// <returns>
+    ///     The interface display name (empty when the member is not an explicit implementation) and
+    ///     the member name without the interface.
+    /// </returns>
+    private static (string Interface, string MemberName) SplitCrefExplicitInterface(string memberName, int typeArity, int methodArity, bool forCodeSpan)
+    {
+        var interfaceEnd = memberName.LastIndexOf('#');
+        if (interfaceEnd <= 0)
+        {
+            return (string.Empty, memberName);
+        }
+
+        var interfaceName = FormatCrefParameterType(memberName[..interfaceEnd].Replace('#', '.'), typeArity, methodArity, forCodeSpan);
+        return (interfaceName, memberName[(interfaceEnd + 1)..]);
+    }
+
+    /// <summary>
+    ///     Puts the interface of an explicit implementation before a member name in a cref label, where
+    ///     C# declares it: before the name (<c>IFoo.Bar</c>, <c>IFoo.operator +</c>), or after the
+    ///     direction keyword of a conversion (<c>implicit IConv&lt;C&gt;.operator C</c>).
+    /// </summary>
+    /// <param name="explicitInterface">The interface display name, or empty for any other member.</param>
+    /// <param name="memberName">The formatted member name.</param>
+    /// <param name="isConversion">
+    ///     Whether <paramref name="memberName"/> is a conversion operator's name (it starts with
+    ///     <c>implicit</c> or <c>explicit</c> and a space).
+    /// </param>
+    /// <returns>The member name, prefixed or infixed with the interface and a dot.</returns>
+    private static string PrefixExplicitInterface(string explicitInterface, string memberName, bool isConversion)
+    {
+        if (explicitInterface.Length == 0)
+        {
+            return memberName;
+        }
+
+        // The direction keyword of a conversion comes before the interface, as in its declaration
+        if (isConversion)
+        {
+            var space = memberName.IndexOf(' ');
+            return $"{memberName[..space]} {explicitInterface}.{memberName[(space + 1)..]}";
+        }
+
+        return $"{explicitInterface}.{memberName}";
+    }
+
+    /// <summary>
+    ///     Returns a resolved method's overload heading for a cref label, without the empty
+    ///     <c>()</c> of a parameterless method (Roslyn writes no parentheses in such an identifier).
+    /// </summary>
+    /// <param name="method">The resolved method.</param>
+    /// <returns>The heading, for example <c>operator +(Vector, Vector)</c> or <c>Reset</c>.</returns>
+    private static string BuildResolvedMethodName(MethodDefinition method)
+    {
+        var heading = DotNetEmitter.BuildMethodDisplayName(method);
+        return method.HasParameters ? heading : heading[..^"()".Length];
     }
 
     /// <summary>
