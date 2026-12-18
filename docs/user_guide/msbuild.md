@@ -53,7 +53,8 @@ rebuilds (see *Stale Pages*). Because the list follows the name only, changing a
 `OutputDir` keeps its list.
 
 - Two items whose names give the same list in the same folder, such as `Docs` and `docs`, fail the build with an
-  error before any item runs, because they would delete each other's pages. A relative `OutputDir` is relative to
+  error before any item runs, because they would delete each other's pages, also when one `OutputDir` reaches the
+  other's folder through a symbolic link or junction. A relative `OutputDir` is relative to
   the project folder, so `api` and `$(MSBuildProjectDirectory)\api` are the same folder. Rename one item so the list
   names differ, or give the items different `OutputDir` values.
 - A page that several items write holds the version of the item that ran last (items run in the order they are
@@ -127,7 +128,9 @@ that an interrupted build left in the root of the folder.
   that cannot be deleted (for example read-only files on Windows), are kept with a `Warning:` line and retried on the
   next build. When the page list itself cannot be read, no page is deleted and the list is left unchanged, with a
   `Warning:` line, so a later build still removes the stale pages. The pages written by that build are not added to
-  the list either: if a later build no longer writes one of them, delete it by hand.
+  the list either: if a later build no longer writes one of them, delete it by hand. The new page list is written
+  before any page is deleted; when it cannot be written, no page is deleted and the earlier list is kept, with a
+  `Warning:` line.
 
 ## Including Docs in the NuGet Package
 

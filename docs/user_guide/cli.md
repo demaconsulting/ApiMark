@@ -58,7 +58,9 @@ not write and that no other page list names; delete stale pages from an earlier 
 while writing pages deletes no pages. Pages behind a symbolic link or junction inside the output folder, pages that
 cannot be deleted, and all pages when the run's own list cannot be read, are kept with a `Warning:` line, so a later
 run can still remove them. When the own list cannot be read, it is left unchanged, so the pages that run writes are
-not added to it: if a later run no longer writes one of them, delete it by hand.
+not added to it: if a later run no longer writes one of them, delete it by hand. The new page list is written before
+any page is deleted; when it cannot be written, no page is deleted and the earlier list is kept, with a `Warning:`
+line, and the exit code does not change.
 
 Runs that share one output folder use different `--manifest-key` values, and then never delete each other's pages: a
 run deletes only pages of its own earlier list, and never a page that another page list in the folder names. Such a

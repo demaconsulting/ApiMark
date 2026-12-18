@@ -52,7 +52,8 @@ replaces the list. The only files it ever deletes there are `.md` pages that its
 with the same key, names and the current run did not write again, plus folders that this leaves empty, and temporary
 page lists of any key with exactly that name pattern that an interrupted run left in the root of the output folder more
 than ten minutes earlier. It reads the other page lists in the root of the output folder, never writes or deletes them,
-and never deletes a page that one of them names; when one cannot be read, it deletes no page. Before deleting, it checks
+and never deletes a page that one of them names; when one cannot be read, it deletes no page. It replaces its list
+before it deletes any page, and deletes nothing when the list cannot be written. Before deleting, it checks
 every entry of its list: an entry that
 is not a relative `.md` path inside the output folder is ignored with a warning, and nothing is deleted through a
 symbolic link or junction inside the output folder, so an edited list cannot make ApiMark delete files outside the

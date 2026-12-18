@@ -234,7 +234,8 @@ stale pages.
   behind a linked folder inside it, plus leftover temporary page lists of any output
   (`.apimark-manifest[-<key>].<32 lower-case hex digits>.tmp`, older than ten minutes) in the output folder root;
   never deletes a page another page list names; deletes no page without an earlier list, when the
-  earlier list cannot be read, or when another list cannot be read; one run at a time per folder.
+  earlier list cannot be read, when another list cannot be read, or when the new list cannot be written
+  (the new list is written before any page is deleted); one run at a time per folder.
 
 **CompactHeadingMarkdownWriter (public)**: `IMarkdownWriter` decorator that writes
 headings below a maximum level as `<a id="{id}"></a>**{text}**` entries, with the ids

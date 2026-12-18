@@ -58,7 +58,8 @@ is packed:
   tool process, and each passes `--manifest-key` with a key derived from its name (its `Include`), so
   items may share a folder and keep each other's pages. The key depends on the name only, so editing an
   item's `Format`, `Visibility`, or `OutputDir` keeps its list. Two items whose names give the same key
-  in the same folder (for example `Docs` and `docs`) would share a list and delete each other's pages,
+  (for example `Docs` and `docs`) in the same folder, also when one reaches the folder through a symbolic
+  link or junction, would share a list and delete each other's pages,
   so the task fails the build before any item runs. A page that several items write, such as `api.md`,
   holds the version of the item that ran last. The single-invocation path passes no key and uses the
   plain list. Several **projects** that share one folder still need their own folders or

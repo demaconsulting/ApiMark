@@ -61,6 +61,19 @@ sections:
               so no later run could ever remove them.
             tests:
               - windows@OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList
+          - id: ApiMarkCore-OutputManifest-PublishListBeforeDeleting
+            title: OutputManifest shall replace its page list, naming the stale pages it is about to delete, before it deletes any page, and shall, when the list cannot be written, warn, delete no page, and leave the earlier list unchanged.
+            justification: |
+              A run that deleted pages before its list was written would, when the write fails,
+              leave a list that names deleted pages and misses the new ones. Publishing first means
+              a failed run deletes nothing, and a run that stops at any moment leaves a list that
+              still owns every page left on disk, so the next run deletes them. The list is
+              bookkeeping, not a file the user asked for: the pages are complete and the earlier
+              list keeps owning the earlier pages, so a list that cannot be written is a warning,
+              not a failed run.
+            tests:
+              - windows@OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList
+              - OutputManifest_Update_ListNamesStalePageLeftByStoppedRun_NextRunDeletesIt
           - id: ApiMarkCore-OutputManifest-RemoveLeftoverTemporaryLists
             title: OutputManifest shall delete the temporary list files of any page list that an interrupted run left in the root of the output folder and that were last written more than ten minutes ago, and no other files.
             justification: |

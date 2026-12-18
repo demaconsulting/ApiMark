@@ -29,8 +29,11 @@ namespace ApiMark.Core;
 ///         a page whose name changed only in case is kept when it is the file just written; a file
 ///         that cannot be deleted stays listed so a later run retries it; a page list of this output
 ///         that exists but cannot be read is left unchanged and nothing is deleted; when another page
-///         list cannot be read, nothing is deleted. One run at a time may use an output folder; each
-///         list is replaced atomically so a concurrent reader never sees a partial list.
+///         list cannot be read, nothing is deleted. The new list is in place before any page is
+///         deleted, still naming the pages about to be deleted, so a run that stops at any moment
+///         never loses the ownership of a page; a list that cannot be written deletes nothing. One run
+///         at a time may use an output folder; each list is replaced atomically so a concurrent reader
+///         never sees a partial list.
 ///     </para>
 ///     <para>Stateless and safe to call concurrently for different output folders.</para>
 /// </remarks>
@@ -90,6 +93,19 @@ public static class OutputManifest
     ///     run that is using the folder right now, so it is kept; a later run removes it.
     /// </remarks>
     private static readonly TimeSpan LeftoverTemporaryFileAge = TimeSpan.FromMinutes(10);
+
+    /// <summary>What <see cref="Update(string, string?, IReadOnlyCollection{string}, bool, IContext)"/> does with one stale entry.</summary>
+    private enum StalePageAction
+    {
+        /// <summary>Drop the entry from the list and leave the disk as it is (the page is gone or was just written).</summary>
+        Drop,
+
+        /// <summary>Keep the entry listed and the page on disk, so a later run can retry.</summary>
+        Carry,
+
+        /// <summary>Delete the page, but only once the new list that still names it is in place.</summary>
+        Delete,
+    }
 
     /// <summary>
     ///     Determines whether a value can be used as a page list key.
@@ -170,7 +186,9 @@ public static class OutputManifest
     /// </summary>
     /// <remarks>
     ///     Same as <see cref="Update(string, string?, IReadOnlyCollection{string}, bool, IContext)"/> with
-    ///     no key; see there for the behavior, side effects and thread safety.
+    ///     no key; see there for the behavior, side effects and thread safety. Replaces the page list
+    ///     before it deletes any page, naming the pages it is about to delete; when the list cannot be
+    ///     written, it deletes nothing, leaves the earlier list as it was, and writes a warning.
     /// </remarks>
     /// <param name="outputDirectory">Output folder, absolute or relative. Must not be null, empty, or white space.</param>
     /// <param name="writtenFiles">
@@ -190,8 +208,6 @@ public static class OutputManifest
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="writtenFiles"/> or <paramref name="context"/> is null.
     /// </exception>
-    /// <exception cref="IOException">Thrown when the page list cannot be written.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the page list may not be written.</exception>
     public static void Update(string outputDirectory, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext context) =>
         Update(outputDirectory, key: null, writtenFiles, removeStale, context);
 
@@ -229,6 +245,14 @@ public static class OutputManifest
     ///         another page list cannot be read, nothing is deleted, with a warning, and this output's
     ///         list keeps naming its earlier pages that still exist. Warnings never fail the run.
     ///     </para>
+    ///     <para>
+    ///         Replaces the page list before it deletes any page, naming the pages it is about to
+    ///         delete, so a run that stops at any moment leaves a list that owns every page still on
+    ///         disk; once the pages are deleted, the list is written again without them (best effort:
+    ///         when that fails, the next run drops those entries because their files are gone). When
+    ///         the list cannot be written, it deletes nothing, leaves the earlier list as it was, and
+    ///         writes a warning.
+    ///     </para>
     ///     <para>Not safe to call concurrently for the same output folder.</para>
     /// </remarks>
     /// <param name="outputDirectory">Output folder, absolute or relative. Must not be null, empty, or white space.</param>
@@ -255,11 +279,6 @@ public static class OutputManifest
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="writtenFiles"/> or <paramref name="context"/> is null.
     /// </exception>
-    /// <exception cref="IOException">
-    ///     Thrown when the page list cannot be written; the caller should report an error, because the
-    ///     next run could not clean up otherwise.
-    /// </exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the page list may not be written.</exception>
     public static void Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext context)
     {
         // Validate the arguments before touching the disk
@@ -300,10 +319,11 @@ public static class OutputManifest
             removeStale = false;
         }
 
-        // Decide which earlier entries stay listed: deleted or vanished pages are dropped, kept or
-        // undeletable pages are carried over so a later run can still remove them, and pages another
-        // list names are handed over to that list
+        // Decide what happens to each earlier entry without deleting anything yet: vanished pages are
+        // dropped, kept pages are carried over so a later run can still remove them, pages another
+        // list names are handed over to that list, and stale pages are marked for deletion
         var carried = new List<string>();
+        var pending = new List<string>();
         var keptForOthers = 0;
         var keepingLists = new SortedSet<string>(StringComparer.Ordinal);
         if (previous == null)
@@ -331,12 +351,24 @@ public static class OutputManifest
                     continue;
                 }
 
-                var keepListing = removeStale
-                    ? TryRemoveStalePage(root, entry, written, context)
-                    : File.Exists(ToFullPath(root, entry));
-                if (keepListing)
+                // Keep mode deletes nothing: every earlier page still on disk stays listed
+                var action = StalePageAction.Drop;
+                if (removeStale)
+                {
+                    action = ClassifyStalePage(root, entry, written, context);
+                }
+                else if (File.Exists(ToFullPath(root, entry)))
+                {
+                    action = StalePageAction.Carry;
+                }
+
+                if (action == StalePageAction.Carry)
                 {
                     carried.Add(entry);
+                }
+                else if (action == StalePageAction.Delete)
+                {
+                    pending.Add(entry);
                 }
             }
         }
@@ -349,8 +381,49 @@ public static class OutputManifest
                 $"({string.Join(", ", keepingLists)}); if no output uses such a list any more, delete it and those pages by hand.");
         }
 
-        // Record the new list last, so a failure above never loses the ownership of a page
-        WriteManifest(root, manifestName, written.Concat(carried));
+        // Publish the new list before deleting anything, still naming the pages about to be deleted:
+        // a run that stops at any later moment leaves a list that owns every page still on disk, and
+        // a list that cannot be written leaves the earlier list (and so every page) as it was
+        var manifestPath = Path.Join(root, manifestName);
+        try
+        {
+            WriteManifest(root, manifestName, written.Concat(carried).Concat(pending));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            context.WriteLine($"Warning: could not write the ApiMark page list '{manifestPath}', so no stale pages were deleted and the list was left as it was: {ex.Message}");
+            return;
+        }
+
+        // Delete the stale pages; a page that cannot be deleted stays listed so a later run retries it
+        var deletedAny = false;
+        foreach (var entry in pending)
+        {
+            if (TryDeleteStalePage(root, entry, context))
+            {
+                deletedAny = true;
+            }
+            else
+            {
+                carried.Add(entry);
+            }
+        }
+
+        // Drop the deleted pages from the list. Best effort and silent: the list written above is
+        // already consistent, and the next run drops the entries of deleted pages because their
+        // files are gone
+        if (deletedAny)
+        {
+            try
+            {
+                WriteManifest(root, manifestName, written.Concat(carried));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The first list stays in place; beyond this run's list it only names deleted pages
+                _ = ex;
+            }
+        }
     }
 
     /// <summary>
@@ -585,53 +658,68 @@ public static class OutputManifest
     }
 
     /// <summary>
-    ///     Deletes one stale page, unless a safety rule says to keep it.
+    ///     Decides what happens to one stale page in remove mode, without changing anything on disk.
     /// </summary>
     /// <param name="root">Full path of the output folder.</param>
     /// <param name="entry">A valid earlier entry that this run did not write.</param>
     /// <param name="written">The entries written by this run.</param>
-    /// <param name="context">Receives a warning when the page is kept for a later run.</param>
+    /// <param name="context">Receives a warning when the page is kept because it is inside a linked folder.</param>
     /// <returns>
-    ///     <see langword="true"/> when the entry must stay listed (the page is still there and a later run
-    ///     should retry); <see langword="false"/> when it was deleted, is gone, or is the file just written.
+    ///     <see cref="StalePageAction.Drop"/> when the page is gone or may be the file just written;
+    ///     <see cref="StalePageAction.Carry"/> when a safety rule keeps it for a later run;
+    ///     otherwise <see cref="StalePageAction.Delete"/>.
     /// </returns>
-    private static bool TryRemoveStalePage(string root, string entry, HashSet<string> written, IContext context)
+    private static StalePageAction ClassifyStalePage(string root, string entry, HashSet<string> written, IContext context)
     {
         // A name that changed only in case may be the very file just written, on a file system that
         // ignores case; delete only when both spellings exist as separate entries on disk
         var twin = written.FirstOrDefault(w => string.Equals(w, entry, StringComparison.OrdinalIgnoreCase));
         if (twin != null && !(ExistsWithExactCase(root, entry) && ExistsWithExactCase(root, twin)))
         {
-            return false;
+            return StalePageAction.Drop;
         }
 
         // A page that is already gone needs nothing more
-        var path = ToFullPath(root, entry);
-        if (!File.Exists(path))
+        if (!File.Exists(ToFullPath(root, entry)))
         {
-            return false;
+            return StalePageAction.Drop;
         }
 
         // Never delete through a linked folder: it may point outside the output folder
         if (IsInsideLinkedFolder(root, entry))
         {
             context.WriteLine($"Warning: did not delete stale page '{entry}': it is inside a linked folder.");
-            return true;
+            return StalePageAction.Carry;
         }
 
-        // Delete the page; a read-only or locked page stays listed so a later run retries it
+        return StalePageAction.Delete;
+    }
+
+    /// <summary>
+    ///     Deletes one stale page and the folders that leaves empty.
+    /// </summary>
+    /// <param name="root">Full path of the output folder.</param>
+    /// <param name="entry">An entry that <see cref="ClassifyStalePage"/> marked for deletion.</param>
+    /// <param name="context">Receives a warning when the page cannot be deleted.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the page was deleted or is gone; <see langword="false"/> when it
+    ///     could not be deleted and must stay listed so a later run retries it.
+    /// </returns>
+    private static bool TryDeleteStalePage(string root, string entry, IContext context)
+    {
+        // A read-only or locked page stays listed so a later run retries it
         try
         {
-            File.Delete(path);
+            File.Delete(ToFullPath(root, entry));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.WriteLine($"Warning: could not delete stale page '{entry}': {ex.Message}");
-            return true;
+            return false;
         }
 
         RemoveEmptyFolders(root, entry);
-        return false;
+        return true;
     }
 
     /// <summary>

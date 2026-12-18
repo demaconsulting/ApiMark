@@ -142,60 +142,80 @@ this output's stale pages.
      once.`
   7. Keep mode, for every earlier entry that this run did not write (ordinal): carry it over when its file
      still exists.
-  8. Remove mode, for every earlier entry `e` that this run did not write (ordinal):
+  8. Remove mode, for every earlier entry `e` that this run did not write (ordinal), decide without
+     deleting anything yet:
      1. *Other lists*: when another list names `e` (ignoring case), do not delete it and do not carry it
         over; when its file exists, count it and remember the other list's name. This hands the page over
         to the other output, which deletes it once it stops writing it. Carrying it over instead would let
         two lists protect a page that neither output writes any more from each other for good.
-     2. Otherwise `TryRemoveStalePage`:
-        1. *Case guard*: when a written path `w` equals `e` ignoring case, delete `e` only when both `e`
-           and `w` are found with exactly their own spelling in the folder listings
+     2. Otherwise `ClassifyStalePage` returns `Drop`, `Carry` or `Delete` (`StalePageAction`):
+        1. *Case guard*: when a written path `w` equals `e` ignoring case, `e` may be deleted only when both
+           `e` and `w` are found with exactly their own spelling in the folder listings
            (`ExistsWithExactCase`). That happens only on a file system that tells case apart. Otherwise
-           `e` and `w` are the same file: keep it, and do not carry `e` over.
-        2. When the file does not exist, drop the entry.
+           `e` and `w` are the same file: keep it, and do not carry `e` over (`Drop`).
+        2. When the file does not exist, drop the entry (`Drop`).
         3. *Link guard*: when a folder between `root` (exclusive) and the file is a symbolic link or
            junction (`IsLink`: `DirectoryInfo.LinkTarget` is not null), do not delete. Warn
-           `Warning: did not delete stale page '<e>': it is inside a linked folder.` and carry `e` over.
-           Other reparse points, such as cloud-storage placeholder folders, are not links, so their stale
-           pages are still deleted. A folder whose link state cannot be read counts as a link.
-        4. Delete the file. On `IOException` or `UnauthorizedAccessException` (a read-only or locked
-           file), warn `Warning: could not delete stale page '<e>': <message>` and carry `e` over, so a
-           later run retries. Read-only attributes are not cleared.
-        5. After a delete, remove the folders of the page from the innermost outward while each is empty
-           and not a link (`RemoveEmptyFolders`). Stop at the first folder that is not empty, is a link, or
-           cannot be removed. The output folder itself is never removed.
+           `Warning: did not delete stale page '<e>': it is inside a linked folder.` and carry `e` over
+           (`Carry`). Other reparse points, such as cloud-storage placeholder folders, are not links, so
+           their stale pages are still deleted. A folder whose link state cannot be read counts as a link.
+        4. Otherwise the page is pending deletion (`Delete`).
   9. When one or more stale pages were kept for other lists, write one line: `Note: kept <n> stale page(s)
      in '<root>' that another ApiMark page list also names (<list names>); if no output uses such a list
      any more, delete it and those pages by hand.` It names a list left behind by a renamed or removed
-     output exactly when that list starts to keep stale pages.
-  10. Write this output's new list with the written paths plus the carried entries (`WriteManifest`).
+     output exactly when that list starts to keep stale pages; it is true whether or not the list below is
+     written, because handed-over pages are never deleted.
+  10. *Publish first*: write this output's new list with the written paths, the carried entries and the
+      pending entries (`WriteManifest`), before any page is deleted. When it throws `IOException` or
+      `UnauthorizedAccessException`, warn `Warning: could not write the ApiMark page list '<path>', so no
+      stale pages were deleted and the list was left as it was: <message>` and return: no page is deleted,
+      the earlier list is unchanged (the atomic replace either happened or not), and `WriteManifest` has
+      already removed its temporary file.
+  11. *Delete*: for every pending entry, `TryDeleteStalePage` deletes the file. On `IOException` or
+      `UnauthorizedAccessException` (a read-only or locked file), warn `Warning: could not delete stale
+      page '<e>': <message>` and carry `e` over, so a later run retries. Read-only attributes are not
+      cleared. After a delete, remove the folders of the page from the innermost outward while each is
+      empty and not a link (`RemoveEmptyFolders`). Stop at the first folder that is not empty, is a link,
+      or cannot be removed. The output folder itself is never removed.
+  12. *Publish again*: when at least one page was deleted, write the list once more with the written paths
+      and the carried entries, so the deleted pages are no longer named. This is best effort and silent:
+      the list from step 10 is already consistent, and the next run drops the entries of deleted pages
+      because their files are gone (step 8.2.2).
 - *Postconditions*: this output's list names every file written by this run and every earlier page that
   is still there and was kept; in remove mode no other earlier page of this output is left, except pages
   that another list names. No page that another list names was deleted. When the earlier list could not be
-  read, it is unchanged and nothing was deleted.
+  read, or the new list could not be written, the list is unchanged and nothing was deleted. When the run
+  stops at any moment after step 10, the list names every page this run wrote and every earlier page still
+  on disk, so the next run deletes those that it does not write again.
 
 **WriteManifest(string root, string manifestName, IEnumerable<string> entries)** (private): writes a list
 atomically. The text goes to the temporary page list name (`<list name>.<guid>.tmp`) in the same folder
 first, which then replaces the list with `File.Move(..., overwrite: true)`. A reader, including another
 output's run, never sees a partial list. When the write or the move fails, the temporary file is deleted
-(best effort) and the error propagates. When the process stops between the write and the move, the
-temporary file is left behind, and a later run deletes it once it is old enough (step 3 above). The Hidden
-attribute is not set on Windows, because replacing a hidden file can fail.
+(best effort) and the error propagates to `Update`, which catches it (steps 10 and 12). When the process
+stops between the write and the move, the temporary file is left behind, and a later run deletes it once it
+is old enough (step 3 above). The Hidden attribute is not set on Windows, because replacing a hidden file
+can fail.
 
 ### Error Handling
 
 - Invalid arguments, including an invalid key, throw `ArgumentException` or `ArgumentNullException`
   before any file is touched.
-- A list that cannot be written throws `IOException` or `UnauthorizedAccessException`. The caller reports
-  it as an error, because the next run could not clean up otherwise.
-- Problems with single entries, pages, or other lists never fail the run. They are `Warning:` lines on the
+- Problems with the lists, single entries, or pages never fail the run. They are `Warning:` lines on the
   normal output channel (`IContext.WriteLine`), in the same style as the tool's other warnings:
   - an unreadable own list;
+  - an own list that cannot be written (nothing is deleted, the earlier list is kept);
   - an unreadable other list, or a folder whose lists cannot be listed;
   - an invalid entry;
   - a page in a linked folder;
   - a page that cannot be deleted;
   - unlisted Markdown files on the first run.
+- A list that cannot be written is a warning, not an error: the pages, which are what the user asked for,
+  are complete, and the earlier list keeps owning the earlier pages, so nothing is lost. The warning is
+  repeated on every run until the list can be written.
+- A second write of the list (step 12) that fails is silent: the first write already left a consistent
+  list. It then still names the deleted pages until the next run; if a file with such a name is created
+  by hand in the meantime, the next run deletes it, the same as after a run that stops at that moment.
 - Stale pages kept because another list names them give one `Note:` line, not a warning: keeping them is
   the intended behavior.
 - In MSBuild these lines are normal messages, not MSBuild warnings, so projects that treat warnings as
@@ -222,6 +242,9 @@ attribute is not set on Windows, because replacing a hidden file can fail.
   removes only the link.
 - An earlier list that cannot be read is never replaced, so a passing lock or permission problem never
   loses the ownership of a page.
+- The new list is in place before any page is deleted, and it still names the pages about to be deleted.
+  A list that cannot be written deletes nothing, and a run that stops at any moment leaves a list that
+  owns every page still on disk.
 - Case sensitivity is read from the folder listings, not guessed from the operating system (see
   *PathHelpers*), so a case-only rename never deletes the page just written.
 - A run that never wrote a list deletes no page.
@@ -240,9 +263,10 @@ attribute is not set on Windows, because replacing a hidden file can fail.
 
 - **Program**: after the emitter has written all pages, `RunToolLogic` calls `Update` with
   `Context.ManifestKey`, `FileMarkdownWriterFactory.WrittenFiles`, and `removeStale` set unless
-  `--keep-stale-pages` was given. When the emitter fails, it calls `Update` with the same key and
-  `removeStale: false` (best effort: any exception from that call becomes a warning) and then reports the
-  original error.
+  `--keep-stale-pages` was given; a list that cannot be written is a warning from `Update` itself, so the
+  exit code does not change. When the emitter fails, it calls `Update` with the same key and
+  `removeStale: false` (best effort: any other exception from that call becomes a warning) and then
+  reports the original error.
 - **Context**: does not call `Update`, but uses `IsValidKey` and `MaxKeyLength` to check `--manifest-key`.
 - **Validation**: does not call `Update`, but uses `IsPageListFile` to leave every page list out when it
   compares the pages of a self-test run.

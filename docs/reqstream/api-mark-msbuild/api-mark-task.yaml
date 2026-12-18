@@ -199,16 +199,20 @@ sections:
               - ApiMarkTask_BuildArgumentsForOutput_ForwardsManifestKeyFromItemSpec
               - ApiMarkTask_BuildArguments_WithoutOutputItems_PassesNoManifestKey
           - id: ApiMarkMsbuild-ApiMarkTask-RejectSharedPageList
-            title: ApiMarkTask shall fail the build with an error, before running any item, when two ApiMarkOutput items would use the same page list in the same output folder, resolving a relative folder against the project directory.
+            title: ApiMarkTask shall fail the build with an error, before running any item, when two ApiMarkOutput items would use the same page list in the same output folder, resolving a relative folder against the project directory, and treating two folders as the same when a symbolic link or junction below their common parent may make them one folder.
             justification: |
               Two items that shared a page list would delete each other's pages on every build
               without any message. A build error that names both items and the folder lets the
               user fix it with a rename. A relative and an absolute spelling of one folder are the
-              same folder to the tool, so the check must resolve them the same way.
+              same folder to the tool, so the check must resolve them the same way. A link can make
+              two different paths name one folder; only a link below the part the two paths share
+              can do that, so a project below a linked parent folder is not a conflict by itself.
             tests:
               - ApiMarkTask_Execute_ItemsWithSamePageListInSameFolder_LogsErrorAndRunsNothing
               - ApiMarkTask_Execute_RelativeAndAbsoluteOutputDirOfSameFolder_LogsErrorAndRunsNothing
               - ApiMarkTask_Execute_ItemsWithSameNameInDifferentFolders_RunsEach
+              - ubuntu@ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_LogsErrorAndRunsNothing
+              - ubuntu@ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardCppLibraryName
             title: ApiMarkTask shall forward the ApiMarkLibraryName property to the tool as the --library-name argument for C++ builds.
             justification: |

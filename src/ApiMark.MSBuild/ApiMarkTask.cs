@@ -840,14 +840,18 @@ public class ApiMarkTask : Task
     ///     process starts in, so it is compared as the tool will write it (<c>api</c> and
     ///     <c>$(MSBuildProjectDirectory)\api</c> are the same folder). Folders are compared as full paths
     ///     ignoring case, which may report a false conflict on a file system that respects case but never
-    ///     misses a real one. An item without a folder writes no pages (the tool reports the missing
+    ///     misses a real one. Two folders whose paths differ may still be one folder when a symbolic link
+    ///     or junction below their common parent leads from one to the other, so items with the same list
+    ///     in such folders are also rejected (see <see cref="MayBeSameFolder"/>). Page list names are
+    ///     always lower case (see <see cref="GetManifestKey"/>), so comparing them exactly is the same as
+    ///     ignoring case. An item without a folder writes no pages (the tool reports the missing
     ///     folder), so it is not compared.
     /// </remarks>
     /// <returns><c>true</c> when every item has its own page list; otherwise <c>false</c>.</returns>
     private bool HaveDistinctPageLists()
     {
         var baseDirectory = GetBaseDirectory();
-        var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var owners = new Dictionary<string, List<(string ItemSpec, string Folder)>>(StringComparer.Ordinal);
         foreach (var item in ApiMarkOutputs!)
         {
             // Resolve the folder the same way BuildArgumentsForOutput does
@@ -858,25 +862,180 @@ public class ApiMarkTask : Task
                 continue;
             }
 
-            // Page list names are lower case already, so ignoring case only affects the folder
+            // Page list names are lower case already, so only items with the same name are compared
             var key = GetManifestKey(item.ItemSpec);
             var pageList = key == null ? PageListFileName : PageListFileName + "-" + key;
-            var identity = pageList + "|" + folder;
-            if (owners.TryGetValue(identity, out var owner))
+            if (!owners.TryGetValue(pageList, out var earlier))
             {
+                earlier = [];
+                owners[pageList] = earlier;
+            }
+
+            foreach (var (ownerSpec, ownerFolder) in earlier)
+            {
+                if (!MayBeSameFolder(ownerFolder, folder))
+                {
+                    continue;
+                }
+
+                var folderPhrase = string.Equals(ownerFolder, folder, StringComparison.OrdinalIgnoreCase)
+                    ? $"write to the same folder '{folder}'"
+                    : $"write to the folders '{ownerFolder}' and '{folder}', which may be one folder through a symbolic link or junction,";
                 Log.LogError(
-                    $"ApiMark: the ApiMarkOutput items '{owner}' and '{item.ItemSpec}' write to the same folder " +
-                    $"'{folder}' and would share the page list '{pageList}', so each would delete the other's pages. " +
+                    $"ApiMark: the ApiMarkOutput items '{ownerSpec}' and '{item.ItemSpec}' {folderPhrase} " +
+                    $"and would share the page list '{pageList}', so each would delete the other's pages. " +
                     "Rename one item (the list is named after its Include in lower case, with characters other than " +
                     "ASCII letters, digits, '-' and '_' turned into '-', leading '-' and '_' removed, and cut to 64 " +
                     "characters), or give the items different OutputDir values.");
                 return false;
             }
 
-            owners[identity] = item.ItemSpec;
+            earlier.Add((item.ItemSpec, folder));
         }
 
         return true;
+    }
+
+    /// <summary>
+    ///     Determines whether two normalized output folders may be one folder on disk.
+    /// </summary>
+    /// <remarks>
+    ///     Equal paths (ignoring case) are one folder. Otherwise the paths share a leading run of whole
+    ///     folder names (see <see cref="CommonFolderPrefixLength"/>) that names the same folder for both,
+    ///     so a link inside it cannot make the rest of the two paths meet; only a symbolic link or
+    ///     junction below that common part, on either side, can. So a project below a linked parent
+    ///     folder (for example <c>/var</c> on macOS) is not a conflict by itself. Aliases that are not
+    ///     links, such as substituted drives, a mapped drive and its network path, bind mounts or
+    ///     short 8.3 names, are not detected. Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="first">Full path of the first folder, as <see cref="NormalizeFolder"/> returns it.</param>
+    /// <param name="second">Full path of the second folder, as <see cref="NormalizeFolder"/> returns it.</param>
+    /// <returns>
+    ///     <c>true</c> when the paths are equal ignoring case, or a folder below their common part may be a
+    ///     link; otherwise <c>false</c>.
+    /// </returns>
+    private static bool MayBeSameFolder(string first, string second)
+    {
+        if (string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var prefixLength = CommonFolderPrefixLength(first, second);
+        return HasLinkBelow(first, prefixLength) || HasLinkBelow(second, prefixLength);
+    }
+
+    /// <summary>
+    ///     Gets the length of the longest leading run of whole folder names two paths share.
+    /// </summary>
+    /// <remarks>
+    ///     Names are compared exactly, so the common part names the same folder for both paths on every
+    ///     file system, whether it respects case or not; a part that differs only in case is checked for
+    ///     links like any other differing part, which can only report a conflict, never miss one.
+    ///     <c>\</c> and <c>/</c> count as the same separator where both are separators. Stateless and
+    ///     thread-safe.
+    /// </remarks>
+    /// <param name="first">The first full path.</param>
+    /// <param name="second">The second full path.</param>
+    /// <returns>
+    ///     The number of leading characters, the same in both paths, that make up their common folder
+    ///     (including its trailing separator, if any); the length of the shorter path when the other path
+    ///     continues it with a separator; 0 when they share nothing.
+    /// </returns>
+    private static int CommonFolderPrefixLength(string first, string second)
+    {
+        var shorter = Math.Min(first.Length, second.Length);
+        var boundary = 0;
+        for (var index = 0; index < shorter; index++)
+        {
+            var a = first[index];
+            var b = second[index];
+            if (IsDirectorySeparator(a) && IsDirectorySeparator(b))
+            {
+                boundary = index + 1;
+                continue;
+            }
+
+            if (a != b)
+            {
+                return boundary;
+            }
+        }
+
+        // One path is the start of the other: the whole shorter path is common only when the longer
+        // one continues with a separator (so "C:\api" is common to "C:\api\v2" but not to "C:\api2")
+        var longer = first.Length > second.Length ? first : second;
+        return longer.Length == shorter || IsDirectorySeparator(longer[shorter]) ? shorter : boundary;
+    }
+
+    /// <summary>Determines whether a character is a directory separator on this platform.</summary>
+    /// <param name="c">The character to check.</param>
+    /// <returns><c>true</c> for <see cref="Path.DirectorySeparatorChar"/> or <see cref="Path.AltDirectorySeparatorChar"/>.</returns>
+    private static bool IsDirectorySeparator(char c) =>
+        c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar;
+
+    /// <summary>
+    ///     Determines whether a folder, or any of its parents longer than a given common part, may be a
+    ///     symbolic link or junction.
+    /// </summary>
+    /// <param name="folder">Full path of the folder.</param>
+    /// <param name="prefixLength">Length of the common part (see <see cref="CommonFolderPrefixLength"/>), which is not checked.</param>
+    /// <returns><c>true</c> as soon as one folder on the way may be a link; otherwise <c>false</c>.</returns>
+    private static bool HasLinkBelow(string folder, int prefixLength)
+    {
+        try
+        {
+            var current = folder;
+            while (current != null && current.Length > prefixLength)
+            {
+                if (MayBeLink(current))
+                {
+                    return true;
+                }
+
+                current = Path.GetDirectoryName(current);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            // An invalid path cannot be walked; the tool reports it when the item runs
+            return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Determines whether a path may be a symbolic link or junction.
+    /// </summary>
+    /// <remarks>
+    ///     netstandard2.0 has no link API, so any reparse point counts: on Windows that flag marks
+    ///     junctions and symbolic links (and also, for example, cloud-storage placeholders, which can
+    ///     only give a false conflict between items that already share a list name); on .NET for Linux
+    ///     and macOS, where <c>dotnet build</c> runs the task, it marks symbolic links. A path that does
+    ///     not exist is not a link; a path whose attributes cannot be read may be one.
+    /// </remarks>
+    /// <param name="path">Full path of a folder.</param>
+    /// <returns>
+    ///     <c>true</c> when the path is a reparse point or its attributes cannot be read; <c>false</c> when
+    ///     it is a plain folder or does not exist.
+    /// </returns>
+    private static bool MayBeLink(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // A folder that does not exist yet cannot be a link; the tool creates it
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Fail safe: a folder that cannot be inspected may be a link
+            return true;
+        }
     }
 
     /// <summary>
@@ -912,6 +1071,10 @@ public class ApiMarkTask : Task
     /// <summary>
     ///     Converts an output folder to a full path without a trailing separator, for comparison.
     /// </summary>
+    /// <remarks>
+    ///     Only the text of the path is normalized; links are not resolved (netstandard2.0 cannot), so
+    ///     <see cref="MayBeSameFolder"/> adds a link check to the text comparison.
+    /// </remarks>
     /// <param name="folder">The folder as configured; may be null, empty, relative, or invalid.</param>
     /// <param name="baseDirectory">The full path a relative <paramref name="folder"/> is resolved against.</param>
     /// <returns>

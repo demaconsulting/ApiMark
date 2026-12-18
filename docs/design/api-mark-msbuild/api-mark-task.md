@@ -436,16 +436,53 @@ the name only, editing an item's metadata keeps its list.
 folder is compared as a full path (`Path.GetFullPath` of a rooted folder as it is, or of a relative
 one joined under the base with a separator, exactly as `Path.Combine(base, folder)` would; `Path.Join`
 is not available on netstandard2.0; or the trimmed value when that fails) without a trailing
-separator, ignoring case. An item without a folder
+separator. An item without a folder
 writes no pages and is skipped. The page list is `.apimark-manifest-<key>`, or `.apimark-manifest`
-for an item without a key. For the first pair that matches, it logs the error `ApiMark: the
+for an item without a key. `GetManifestKey` lower-cases every key, so list names are compared
+exactly, which is the same as ignoring case. The items are grouped by page list; each item is
+compared with every earlier item of the same list with `MayBeSameFolder`. For the first pair that
+may be one folder, it logs the error `ApiMark: the
 ApiMarkOutput items '<a>' and '<b>' write to the same folder '<dir>' and would share the page list
 '<name>', so each would delete the other's pages. Rename one item (the list is named after its
 Include in lower case, with characters other than ASCII letters, digits, '-' and '_' turned into
 '-', leading '-' and '_' removed, and cut to 64 characters), or give the items different OutputDir
-values.` and returns false. Two items that shared a list
+values.` and returns false. When the two folder paths differ, the folder phrase reads `write to the
+folders '<dir a>' and '<dir b>', which may be one folder through a symbolic link or junction,`
+instead, and the rest of the message is the same. Two items that shared a list
 would silently delete each other's pages on every build; ignoring case in the folder comparison
 may report a false conflict on a file system that tells case apart, but never misses a real one.
+
+**ApiMarkTask.MayBeSameFolder** (private static): Returns true when two normalized folders are equal
+ignoring case, or when `HasLinkBelow` finds a possible link below their common part
+(`CommonFolderPrefixLength`) on either side. The common part names the same folder for both paths,
+so a link inside it, such as a linked project root (`/var` on macOS links to `/private/var`), cannot
+make the rest of the two paths meet; only a link below it can. A project below a linked parent is
+therefore not a conflict by itself. Aliases that are not links are not detected: substituted
+drives, a mapped drive and its network path, bind mounts and short 8.3 names. The check only runs
+for items whose names already give the same list, so a false conflict (for example from a
+cloud-storage placeholder folder, which is also a reparse point) can only ask the user to rename an
+item that already shares a list name.
+
+**ApiMarkTask.CommonFolderPrefixLength** (private static): Returns the length of the longest leading
+run of whole folder names two paths share, including its trailing separator; the length of the
+shorter path when the longer one continues it with a separator; 0 when they share nothing. Names
+are compared exactly, so the common part names the same folder on every file system, whether it
+respects case or not; a part that differs only in case is checked for links like any other
+differing part, which can only report a conflict, never miss one. `\` and `/` count as the same
+separator where both are separators.
+
+**ApiMarkTask.HasLinkBelow** (private static): Climbs from a folder with `Path.GetDirectoryName`
+while the path is longer than the common part, and returns true as soon as `MayBeLink` is true. A
+path that cannot be walked (`ArgumentException`, `NotSupportedException`, `PathTooLongException`) is
+not a link; the tool reports the invalid path when the item runs.
+
+**ApiMarkTask.MayBeLink** (private static): Returns true when `File.GetAttributes` reports
+`FileAttributes.ReparsePoint`. netstandard2.0 has no link API (`LinkTarget` and
+`ResolveLinkTarget` came later), so any reparse point counts: on Windows the flag marks junctions
+and symbolic links, and on .NET for Linux and macOS, where `dotnet build` runs the task, it marks
+symbolic links. A path that does not exist (`FileNotFoundException`,
+`DirectoryNotFoundException`) is not a link, because the tool creates it; a path whose attributes
+cannot be read (another `IOException`, `UnauthorizedAccessException`) may be one.
 
 **ApiMarkTask.GetBaseDirectory** (private): Returns the directory against which relative paths are
 resolved: the full path of `ProjectDirectory` when it is set and exists, otherwise the current

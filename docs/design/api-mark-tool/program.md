@@ -122,8 +122,9 @@ the generator, and calls `Parse` then `Emit`.
   `--manifest-key`) and, unless `--keep-stale-pages` was given, deletes the pages that list named
   before that were not written again, but never a page that another page list in the folder
   names. It runs only after every page is written, so a run never deletes a
-  page before its replacement exists. A page list that cannot be written is an error (exit
-  code 1), because the next run could not clean up otherwise. Documentation-coverage failures
+  page before its replacement exists. A page list that cannot be written is a `Warning:` from
+  `OutputManifest`: no page is deleted, the earlier list is kept, and the exit code is unchanged.
+  Documentation-coverage failures
   at `Error` severity do not stop `Emit`, so the cleanup still runs and the exit code stays 1.
 - When `Emit` throws, calls `TryRecordPagesAfterFailure` and rethrows, so the original
   error is reported as before. A run that stops before the factory exists (missing options,
@@ -135,8 +136,9 @@ after a failed `Emit`, so the pages are recorded in the same page list a success
 the same `--manifest-key` uses. It lists the
 pages the failed run wrote (so a later successful run can delete those it does not write
 again) and deletes no page, because the earlier pages may be all the user has until the
-error is fixed. Any exception while recording, expected or not, is written as a
-`Warning:` line and not rethrown, so the emit error is always the one the user sees.
+error is fixed. A page list that cannot be written is reported by `OutputManifest` itself
+as a `Warning:` line; any other exception while recording, expected or not, is written as a
+`Warning:` line here and not rethrown, so the emit error is always the one the user sees.
 
 **Program.GetMaxSingleFileDepth** (private static): Returns the largest `--depth` value that keeps every single-file
 heading at H6 or above: 3 (three levels below the first heading: namespace, type, member), plus 1 when `NoTitle` is set

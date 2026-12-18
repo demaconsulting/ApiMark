@@ -430,6 +430,101 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies that a run whose page list cannot be written (a read-only list on Windows, a read-only
+    ///     output folder elsewhere) deletes no stale page, leaves the earlier list byte for byte, warns,
+    ///     and leaves no temporary file, so a later run that can write the list still deletes the page.
+    ///     Skipped where the output folder stays writable (for example when running as root).
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList()
+    {
+        // Arrange: an earlier run listed a page in a subfolder that this run no longer writes
+        WritePages("api.md", "Ns/Old.md", "New.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "Ns/Old.md"], removeStale: true, new InMemoryContext());
+        var oldPage = Path.Join(_outputDirectory, "Ns", "Old.md");
+        var listBefore = File.ReadAllBytes(ManifestPath);
+        var context = new InMemoryContext();
+
+        // Block the list: Windows refuses to replace a read-only file; elsewhere a read-only root
+        // refuses the temporary list, while the stale page's own folder stays writable
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(ManifestPath, FileAttributes.ReadOnly);
+        }
+        else
+        {
+            File.SetUnixFileMode(_outputDirectory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        try
+        {
+            if (!OperatingSystem.IsWindows() && CanCreateFile(_outputDirectory))
+            {
+                Assert.Skip("A read-only folder can still be written on this platform (for example as root).");
+            }
+
+            // Act: run while the list cannot be written
+            OutputManifest.Update(_outputDirectory, ["api.md", "New.md"], removeStale: true, context);
+        }
+        finally
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                File.SetAttributes(ManifestPath, FileAttributes.Normal);
+            }
+            else
+            {
+                File.SetUnixFileMode(
+                    _outputDirectory,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        // Assert: nothing deleted, the list unchanged, one warning, and no temporary file left
+        Assert.True(File.Exists(oldPage));
+        Assert.Equal(listBefore, File.ReadAllBytes(ManifestPath));
+        var warning = Assert.Single(context.Lines);
+        Assert.StartsWith("Warning: could not write the ApiMark page list", warning, StringComparison.Ordinal);
+        Assert.Empty(context.Errors);
+        Assert.Empty(Directory.GetFiles(_outputDirectory, "*.tmp"));
+
+        // Act: once the list can be written, the next run deletes the stale page
+        OutputManifest.Update(_outputDirectory, ["api.md", "New.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: ownership was kept, so the stale page and its folder are gone
+        Assert.False(File.Exists(oldPage));
+        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
+        Assert.Equal(["New.md", "api.md"], ReadEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that a page list that still names a stale page, as left by a run that stopped after
+    ///     publishing its list but before deleting, makes the next run delete that page.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_ListNamesStalePageLeftByStoppedRun_NextRunDeletesIt()
+    {
+        // Arrange: the state a run that wrote only api.md leaves when it stops after the first publish:
+        // its list names api.md and the stale page it was about to delete, which is still on disk
+        WritePages("api.md", "Ns/Old.md");
+        File.WriteAllText(
+            ManifestPath,
+            "# ApiMark page list v1: files ApiMark wrote to this folder. Do not edit.\n" +
+            "# A later run deletes listed files that it does not write again.\n" +
+            "Ns/Old.md\napi.md\n");
+        var context = new InMemoryContext();
+
+        // Act: the next run writes api.md again
+        OutputManifest.Update(_outputDirectory, ["api.md"], removeStale: true, context);
+
+        // Assert: the stale page and its folder are gone, and the list names only api.md
+        Assert.False(File.Exists(Path.Join(_outputDirectory, "Ns", "Old.md")));
+        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
+        Assert.Equal(["api.md"], ReadEntries());
+        Assert.Empty(context.Lines);
+    }
+
+    /// <summary>
     ///     Verifies that an old temporary page list left in the output folder root by an interrupted run
     ///     is deleted, while similar names chosen by a user and files in subfolders are kept.
     /// </summary>
@@ -866,6 +961,24 @@ public sealed class OutputManifestTests : IDisposable
         }
     }
 
+    /// <summary>Determines whether a new file can be created in a folder right now.</summary>
+    /// <param name="folder">Path of the folder.</param>
+    /// <returns><see langword="true"/> when a probe file could be created (it is deleted again).</returns>
+    private static bool CanCreateFile(string folder)
+    {
+        var probe = Path.Join(folder, "probe-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            File.WriteAllText(probe, "probe");
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Creates a Windows junction with the PowerShell <c>New-Item -ItemType Junction</c> command.</summary>
     /// <param name="link">Path of the junction to create.</param>
     /// <param name="target">Existing folder the junction points to.</param>
@@ -878,7 +991,7 @@ public sealed class OutputManifestTests : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        var command = $"New-Item -ItemType Junction -Path '{link}' -Target '{target}' | Out-Null";
+        var command = $"New-Item -ItemType Junction -Path '{link.Replace("'", "''", StringComparison.Ordinal)}' -Target '{target.Replace("'", "''", StringComparison.Ordinal)}' | Out-Null";
         foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command", command })
         {
             startInfo.ArgumentList.Add(argument);

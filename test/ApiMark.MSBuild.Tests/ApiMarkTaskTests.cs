@@ -1612,6 +1612,119 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items whose names give the same page list fail the build
+    ///     before any tool process runs when one <c>OutputDir</c> is a folder and the other is a symbolic
+    ///     link or junction to it, so the paths differ but the folder is one. Skipped where links cannot
+    ///     be created.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_LogsErrorAndRunsNothing()
+    {
+        // Arrange: a folder and a link to it, and items "Docs" and "docs" writing through each
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkLinkTests_" + Guid.NewGuid().ToString("N"));
+        var real = Path.Join(root, "real");
+        var alias = Path.Join(root, "alias");
+        Directory.CreateDirectory(real);
+        try
+        {
+            if (!TryCreateFolderLink(alias, real))
+            {
+                Assert.Skip("Symbolic links and junctions cannot be created here.");
+            }
+
+            var buildEngine = Substitute.For<IBuildEngine>();
+            var first = Substitute.For<ITaskItem>();
+            first.ItemSpec.Returns("Docs");
+            first.GetMetadata("OutputDir").Returns(real);
+
+            var second = Substitute.For<ITaskItem>();
+            second.ItemSpec.Returns("docs");
+            second.GetMetadata("OutputDir").Returns(alias);
+
+            var task = new RecordingApiMarkTask
+            {
+                BuildEngine = buildEngine,
+                ProjectExtension = ".csproj",
+                ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+                ApiMarkAssemblyPath = "test.dll",
+                ApiMarkXmlDocPath = "test.xml",
+                ApiMarkOutputs = [first, second],
+            };
+
+            // Act
+            var result = task.Execute();
+
+            // Assert: the build fails with an error that names both items, the list and the link, and nothing runs
+            Assert.False(result);
+            Assert.Equal(0, task.RunToolProcessCallCount);
+            buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e =>
+                e.Message != null &&
+                e.Message.Contains("'Docs'", StringComparison.Ordinal) &&
+                e.Message.Contains("'docs'", StringComparison.Ordinal) &&
+                e.Message.Contains(".apimark-manifest-docs", StringComparison.Ordinal) &&
+                e.Message.Contains("symbolic link or junction", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            DeleteLinkTestFolder(root, alias);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items with the same name in different folders below a
+    ///     linked parent folder each run, because a link the two paths share cannot make them one folder.
+    ///     Skipped where links cannot be created.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach()
+    {
+        // Arrange: a link to a folder holding two plain folders, and items "docs" writing to each through the link
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkLinkTests_" + Guid.NewGuid().ToString("N"));
+        var real = Path.Join(root, "real");
+        var alias = Path.Join(root, "alias");
+        Directory.CreateDirectory(Path.Join(real, "one"));
+        Directory.CreateDirectory(Path.Join(real, "two"));
+        try
+        {
+            if (!TryCreateFolderLink(alias, real))
+            {
+                Assert.Skip("Symbolic links and junctions cannot be created here.");
+            }
+
+            var buildEngine = Substitute.For<IBuildEngine>();
+            var first = Substitute.For<ITaskItem>();
+            first.ItemSpec.Returns("docs");
+            first.GetMetadata("OutputDir").Returns(Path.Join(alias, "one"));
+
+            var second = Substitute.For<ITaskItem>();
+            second.ItemSpec.Returns("docs");
+            second.GetMetadata("OutputDir").Returns(Path.Join(alias, "two"));
+
+            var task = new RecordingApiMarkTask
+            {
+                BuildEngine = buildEngine,
+                ProjectExtension = ".csproj",
+                ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+                ApiMarkAssemblyPath = "test.dll",
+                ApiMarkXmlDocPath = "test.xml",
+                ApiMarkOutputs = [first, second],
+            };
+
+            // Act
+            var result = task.Execute();
+
+            // Assert: both run without errors
+            Assert.True(result);
+            Assert.Equal(2, task.RunToolProcessCallCount);
+            buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+        }
+        finally
+        {
+            DeleteLinkTestFolder(root, alias);
+        }
+    }
+
+    /// <summary>
     ///     Regression test proving that a normal/small <see cref="ApiMarkTask.ApiMarkReferencePaths"/>
     ///     list still succeeds and results in a single <c>@</c>-prefixed response-file invocation
     ///     (the design always uses a response file whenever <c>ApiMarkReferencePaths</c> is
@@ -1937,6 +2050,86 @@ public class ApiMarkTaskTests
         buildEngine.Received().LogMessageEvent(Arg.Any<BuildMessageEventArgs>());
         buildEngine.DidNotReceive().LogWarningEvent(Arg.Any<BuildWarningEventArgs>());
         buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+    }
+
+    /// <summary>
+    ///     Creates a folder link: a symbolic link, or on Windows without the symbolic link privilege a
+    ///     junction made with the PowerShell <c>New-Item -ItemType Junction</c> command.
+    /// </summary>
+    /// <param name="link">Path of the link to create.</param>
+    /// <param name="target">Existing folder the link points to.</param>
+    /// <returns><see langword="true"/> when the link exists afterwards.</returns>
+    private static bool TryCreateFolderLink(string link, string target)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return false;
+            }
+        }
+
+        var startInfo = new System.Diagnostics.ProcessStartInfo("powershell.exe")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        var command = $"New-Item -ItemType Junction -Path '{link.Replace("'", "''", StringComparison.Ordinal)}' -Target '{target.Replace("'", "''", StringComparison.Ordinal)}' | Out-Null";
+        foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command", command })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(startInfo);
+            if (process == null)
+            {
+                return false;
+            }
+
+            process.StandardOutput.ReadToEnd();
+            process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            return process.ExitCode == 0 && Directory.Exists(link);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // PowerShell is not available
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Removes the temporary folder of a link test: the link first, without following it, then the rest.
+    /// </summary>
+    /// <param name="root">The temporary folder of the test.</param>
+    /// <param name="link">The link inside it, which may not exist.</param>
+    private static void DeleteLinkTestFolder(string root, string link)
+    {
+        // Best-effort cleanup; a cleanup failure must not mask the test result
+        try
+        {
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link);
+            }
+
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Ignore: cleanup failure should not fail the test run
+        }
     }
 
     /// <summary>

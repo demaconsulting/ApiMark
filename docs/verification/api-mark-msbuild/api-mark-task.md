@@ -20,6 +20,12 @@ directory for generated Markdown. Package integration tests
 `DemaConsulting.ApiMark.MSBuild` `.nupkg`, a `.vcxproj` fixture project, Windows with
 MSBuild and VC++ tools installed; those tests skip gracefully when the package is absent.
 
+The two link tests (`ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_LogsErrorAndRunsNothing` and
+`ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach`) create a symbolic link to a temporary
+folder. On Windows without the symbolic link privilege they create a junction instead, and they are skipped
+when neither can be created. Linux and macOS CI agents can always create the link, so their requirement is
+traced to the Ubuntu run.
+
 ### Acceptance Criteria
 
 - All `ApiMarkTask` integration tests pass with zero failures.
@@ -45,8 +51,9 @@ MSBuild and VC++ tools installed; those tests skip gracefully when the package i
 - Each `ApiMarkOutput` item passes `--manifest-key` with a key derived from its name only, which always follows
   the tool's key rule and lower-cases only ASCII letters (non-ASCII letters become `-`); the single-invocation path
   passes no key; two items that would share a page list in one folder fail the build with an error before any
-  process runs, also when one names the folder relative to the project directory and the other absolute, while
-  items of the same name in different folders run.
+  process runs, also when one names the folder relative to the project directory and the other absolute, or when one
+  reaches the folder through a symbolic link or junction, while items of the same name in different folders run,
+  also below a linked parent folder.
 - For the `dotnet` language, `ApiMarkExclude` is split on `;` and each non-empty
   trimmed entry is forwarded as a separate `--exclude` argument.
 - For the `dotnet` language, `ApiMarkReferencePaths` is split on `;` and each
@@ -533,6 +540,17 @@ and no tool process runs. Tested by
 
 **Output items of the same name in different folders run**: Two items named `docs` with different `OutputDir` values
 both run, with no error. Tested by `ApiMarkTask_Execute_ItemsWithSameNameInDifferentFolders_RunsEach`.
+
+**A folder and a link to it are one folder**: In a temporary folder with a folder `real` and a symbolic link or
+junction `alias` to it, items `Docs` (`OutputDir` = `real`) and `docs` (`OutputDir` = `alias`) make `Execute`
+return false with one error that names both items, `.apimark-manifest-docs`, and "symbolic link or junction", and
+no tool process runs. Tested by
+`ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_LogsErrorAndRunsNothing`.
+
+**Output items of the same name in different folders below a link run**: With a link `alias` to a folder that holds
+the plain folders `one` and `two`, two items named `docs` with `OutputDir` set to `alias/one` and `alias/two` both
+run, with no error, because the link is part of both paths and cannot make them one folder. Tested by
+`ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach`.
 
 **Deferred: end-to-end Warning-severity package test**: A package-level test proving that
 default (Warning) severity findings surface as MSBuild warnings is deferred. The elevation logic is

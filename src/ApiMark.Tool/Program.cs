@@ -268,7 +268,9 @@ internal static class Program
             }
 
             // All pages are written: list them in this run's page list (named by --manifest-key) and
-            // delete the earlier pages not written again, unless --keep-stale-pages asks to keep them
+            // delete the earlier pages not written again, unless --keep-stale-pages asks to keep them.
+            // A page list that cannot be written is a warning from OutputManifest, which then deletes
+            // nothing, so the exit code is unchanged
             OutputManifest.Update(context.Output!, context.ManifestKey, factory.WrittenFiles, removeStale: !context.KeepStalePages, context);
         }
         // Catch all generator construction and execution errors so failures produce
@@ -285,8 +287,9 @@ internal static class Program
     /// <param name="context">The context with the output folder; receives a warning when recording fails.</param>
     /// <param name="factory">The factory that wrote the pages of the failed run.</param>
     /// <remarks>
-    ///     Best effort: the run is already failing, so a page list that cannot be updated for any reason
-    ///     is reported as a warning and the original error is always the one the user sees. Listing the
+    ///     Best effort: the run is already failing, so the original error is always the one the user
+    ///     sees. <see cref="OutputManifest"/> reports a page list that cannot be written as a warning
+    ///     itself; any other unexpected failure is also reported as a warning here. Listing the
     ///     partly written pages lets the next successful run delete those that it does not write again.
     /// </remarks>
     private static void TryRecordPagesAfterFailure(Context context, FileMarkdownWriterFactory factory)
