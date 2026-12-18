@@ -30,7 +30,7 @@ Local items:
 - **IContext**: unit verification of the output-channel contract interface.
 - **PathHelpers**: unit verification of the on-disk case normalization utility.
 - **OutputManifest**: unit verification of the page list: recording written pages, deleting
-  stale pages and emptied folders, keeping unlisted and temporary files, rejecting unsafe entries,
+  stale pages while keeping every folder, keeping unlisted and temporary files, rejecting unsafe entries,
   linked folders and pages replaced by links, case-only renames, undeletable pages, unreadable page
   lists, keep mode, and keyed page lists of outputs that share a folder.
 - **SymbolNameRegistry**: unit verification of the symbol-name registry, file-name rules and link-path helper.

@@ -15,8 +15,9 @@ may keep their own files there.
 So every run lists the files it wrote in a page list in the root of the output folder:
 `.apimark-manifest`, or `.apimark-manifest-<key>` for an output with a key. Each entry also records the
 content ApiMark wrote (the start of the SHA-256 of the page). The next run with the same list deletes only
-the listed files that it did not write again and whose content is still what ApiMark wrote, plus the
-folders that this leaves empty. A file that ApiMark never listed or wrote is never deleted, and neither is
+the listed files that it did not write again and whose content is still what ApiMark wrote. It never deletes
+a folder, so a folder that this leaves empty stays in place. A file that ApiMark never listed or wrote is
+never deleted, and neither is
 a listed page that was edited, replaced by a link, or a file the user created at a listed path after
 ApiMark's page there was deleted: ownership holds by content, not only by name.
 
@@ -297,12 +298,11 @@ this output's stale pages.
       that is already gone counts as deleted). When the scope refuses it, or on `IOException` or
       `UnauthorizedAccessException` (a read-only or locked file), warn `Warning: could not delete stale
       page '<e>': <message>` and carry `e` over, so a later run retries. Read-only attributes are not
-      cleared. After a delete, remove the folders of the page from the innermost outward while each is a
-      plain folder by the probe and the block scope lists it as empty (`RemoveEmptyFolders`,
-      `OutputFolder.DeleteEmptyFolder`). FileScope has no non-recursive folder deletion, so the folder is
-      removed with `Directory.Delete(path, recursive: false)`, which fails rather than delete a folder
-      that is not empty. Stop at the first folder that is not a plain folder (a link included), cannot be
-      checked or listed, is not empty, or cannot be removed. The output folder itself is never removed.
+      cleared. No folder is ever deleted, also not one that the deletion leaves empty: FileScope has no
+      race-safe deletion of an empty folder (`TryDelete` refuses a folder, `TryDeleteTree` is recursive,
+      and a name-based `Directory.Delete` could be redirected by a link swapped in on the way), and an empty
+      folder holds no stale content and is not packed. Emptied folders therefore stay in place, pending a
+      handle-relative deletion of an empty folder in FileScope (demaconsulting/FileScope#30).
   12. *Publish again*: when at least one page was deleted, write the list once more with the written paths
       and the carried entries, so the deleted pages are no longer named. This is best effort and silent:
       the list from step 10 is already consistent. It names each deleted page with the content ApiMark
@@ -330,7 +330,7 @@ Hidden attribute is not set on Windows, because replacing a hidden file can fail
 **OutputFolder** (private nested class): the output folder as the page list machinery sees it. It owns the
 block-mode scope over the real path of the output folder and the probe filter, and gives each step one
 operation: `GetState` (a probe through `GetPathState`, with the filter applied to the path as the user sees
-it), `List`, `ReadText`, `ComputeContentHash`, `Delete`, `WriteText`, and `DeleteEmptyFolder`. Entries are
+it), `List`, `ReadText`, `ComputeContentHash`, `Delete`, and `WriteText`. It has no folder deletion. Entries are
 `/`-separated paths relative to the output folder (the empty string is the folder itself), resolved with
 `FsPath.ResolveUnder` under the real path for the scope and under the given path for messages. Each
 operation turns a refusal, an `IOException`, an `UnauthorizedAccessException`, or a `PathException` into a
@@ -365,8 +365,8 @@ closes the held folder handle.
   the intended behavior.
 - In MSBuild these lines are normal messages, not MSBuild warnings, so projects that treat warnings as
   errors do not fail after an upgrade.
-- Folder listing and folder removal errors are handled locally by keeping the page or the folder, which
-  is always the safe outcome.
+- Folder listing errors are handled locally by keeping the page, which is always the safe outcome. No
+  folder is ever removed, so there are no folder removal errors.
 - An operation that FileScope performed with reduced guarantees (on a network, overlay, or unknown file
   system) is not reported: it would warn on every container build, and the name-based fallback is never
   weaker than the earlier .NET calls.
@@ -403,10 +403,10 @@ closes the held folder handle.
   `File.Exists` or `Directory.Exists`, which answer `false` for a path that cannot be accessed: an own
   list that cannot be checked is left unchanged, a stale page that cannot be checked stays listed, and
   nothing is deleted through a folder that cannot be checked.
-- Residual risks of FileScope (see *FileScope*): an emptied folder is removed by name after the scope
-  proved it empty and not a link, so a link swapped in on the way could at most remove an empty folder
-  elsewhere; and a stale page is hashed on its handle and then deleted by name, so a file replaced between
-  the two steps could be deleted (the one-run-per-folder rule below excludes both in practice).
+- Residual risk of FileScope (see *FileScope*): a stale page is hashed on its handle and then deleted by
+  name, so a file replaced between the two steps could be deleted (the one-run-per-folder rule below
+  excludes it in practice). No folder is ever deleted, so a link swapped in on the way can never make
+  ApiMark remove a folder.
 - The new list is in place before any page is deleted, and it still names the pages about to be deleted.
   A list that cannot be written deletes nothing, and a run that stops at any moment leaves a list that
   owns every page still on disk.

@@ -379,7 +379,7 @@ public static class OutputManifest
     /// <summary>
     ///     Records the files written by this run in the plain page list (<see cref="FileName"/>) and, when
     ///     <paramref name="removeStale"/> is <see langword="true"/>, deletes the files the previous run
-    ///     listed that this run did not write again, and the folders that leaves empty.
+    ///     listed that this run did not write again; it never deletes a folder.
     /// </summary>
     /// <remarks>
     ///     Same as <see cref="Update(string, string?, IReadOnlyCollection{string}, bool, IContext)"/> with
@@ -412,7 +412,7 @@ public static class OutputManifest
     /// <summary>
     ///     Records the files written by this run in this output's page list and, when
     ///     <paramref name="removeStale"/> is <see langword="true"/>, deletes the files the previous run with
-    ///     the same list listed that this run did not write again, and the folders that leaves empty.
+    ///     the same list listed that this run did not write again; it never deletes a folder.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -442,7 +442,8 @@ public static class OutputManifest
     ///         the page; only pages written by this run are read.
     ///     </para>
     ///     <para>
-    ///         Side effects: deletes files and empty folders under <paramref name="outputDirectory"/>,
+    ///         Side effects: deletes files under <paramref name="outputDirectory"/> (never a folder, so a
+    ///         folder that the deletion leaves empty stays in place),
     ///         reads the other page lists in the root, replaces this output's page list there, and writes
     ///         <c>Warning:</c> and <c>Note:</c> lines to <paramref name="context"/> through
     ///         <see cref="IContext.WriteLine"/> for entries that are ignored, pages that could not be
@@ -1134,7 +1135,7 @@ public static class OutputManifest
         Convert.ToHexStringLower(SHA256.HashData(stream), 0, ContentHashLength / 2);
 
     /// <summary>
-    ///     Deletes one stale page and the folders that leaves empty.
+    ///     Deletes one stale page; the folders it was in are never deleted, also when they are now empty.
     /// </summary>
     /// <param name="folder">The output folder.</param>
     /// <param name="entry">An entry that <see cref="ClassifyStalePage"/> marked for deletion.</param>
@@ -1143,6 +1144,11 @@ public static class OutputManifest
     ///     <see langword="true"/> when the page was deleted or is gone; <see langword="false"/> when it
     ///     could not be deleted and must stay listed so a later run retries it.
     /// </returns>
+    /// <remarks>
+    ///     FileScope has no race-safe deletion of an empty folder (only a name-based one, which a link
+    ///     swapped in on the way could redirect), and an empty folder holds no stale content, so
+    ///     emptied folders are left in place (pending demaconsulting/FileScope#30).
+    /// </remarks>
     private static bool TryDeleteStalePage(OutputFolder folder, string entry, IContext context)
     {
         // A read-only or locked page, or one the scope now refuses, stays listed so a later run retries it
@@ -1152,33 +1158,7 @@ public static class OutputManifest
             return false;
         }
 
-        RemoveEmptyFolders(folder, entry);
         return true;
-    }
-
-    /// <summary>
-    ///     Removes the folders of a deleted page that are now empty, from the innermost outward.
-    /// </summary>
-    /// <param name="folder">The output folder, which is never removed.</param>
-    /// <param name="entry">The entry of the deleted page.</param>
-    /// <remarks>
-    ///     Stops at the first folder that is not a plain folder (a link included), cannot be checked or
-    ///     listed, is not empty, or cannot be removed; a folder that gains a file at the same time
-    ///     simply fails to delete and is kept.
-    /// </remarks>
-    private static void RemoveEmptyFolders(OutputFolder folder, string entry)
-    {
-        var segments = entry.Split(EntrySeparator);
-        for (var depth = segments.Length - 1; depth > 0; depth--)
-        {
-            var folderEntry = string.Join(EntrySeparator, segments[..depth]);
-            if (folder.GetState(folderEntry) != PathState.Directory ||
-                folder.List(folderEntry, out _, out _) is not { Count: 0 } ||
-                !folder.DeleteEmptyFolder(folderEntry))
-            {
-                return;
-            }
-        }
     }
 
     /// <summary>
@@ -1587,34 +1567,6 @@ public static class OutputManifest
             }
 
             return false;
-        }
-
-        /// <summary>
-        ///     Removes a folder that the caller has just listed as empty through the scope.
-        /// </summary>
-        /// <param name="entry">A valid folder entry that <see cref="GetState"/> reported as a plain folder.</param>
-        /// <returns><see langword="true"/> when the folder was removed; otherwise <see langword="false"/>.</returns>
-        /// <remarks>
-        ///     FileScope has no non-recursive folder deletion (<see cref="Scope.TryDelete"/> refuses
-        ///     a folder, and <see cref="Scope.TryDeleteTree"/> deletes everything in it), so the folder is
-        ///     removed by name with <see cref="Directory.Delete(string, bool)"/> without recursion, which
-        ///     fails rather than delete a folder that is not empty. The caller has proven through the
-        ///     scope that the folder is not a link and is empty; a link swapped in on the way between that
-        ///     check and this call could at most remove an empty folder elsewhere, never a file.
-        /// </remarks>
-        public bool DeleteEmptyFolder(string entry)
-        {
-            try
-            {
-                Directory.Delete(RealPath(entry), recursive: false);
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // The folder changed or is protected: keep it, and every folder above it
-                _ = ex;
-                return false;
-            }
         }
 
         /// <summary>Closes the held handle of the output folder.</summary>

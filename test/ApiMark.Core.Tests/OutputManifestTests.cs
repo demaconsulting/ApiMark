@@ -114,11 +114,11 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies that a page the earlier run listed but this run did not write is deleted, together
-    ///     with the folders that leaves empty, while the output folder itself is kept.
+    ///     Verifies that a page the earlier run listed but this run did not write is deleted, while every
+    ///     folder stays, also one that the deletion leaves empty, and the output folder itself is kept.
     /// </summary>
     [Fact]
-    public void OutputManifest_Update_StaleEntry_DeletesPageAndEmptyFolders()
+    public void OutputManifest_Update_StaleEntry_DeletesPageAndKeepsFolders()
     {
         // Arrange: an earlier run wrote pages in nested folders
         WritePages("api.md", "Ns/Keep.md", "Ns/Sub/Old.md", "Gone/Deep/Old.md");
@@ -128,21 +128,26 @@ public sealed class OutputManifestTests : IDisposable
         // Act: this run writes only part of them
         OutputManifest.Update(_outputDirectory, ["api.md", "Ns/Keep.md"], removeStale: true, context);
 
-        // Assert: the stale pages and their empty folders are gone; the rest is kept
+        // Assert: the stale pages are gone, their emptied folders stay without files; the rest is kept
         Assert.False(File.Exists(Path.Join(_outputDirectory, "Ns", "Sub", "Old.md")));
-        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Ns", "Sub")));
-        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Gone")));
+        Assert.False(File.Exists(Path.Join(_outputDirectory, "Gone", "Deep", "Old.md")));
+        Assert.True(Directory.Exists(Path.Join(_outputDirectory, "Ns", "Sub")));
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Join(_outputDirectory, "Ns", "Sub")));
+        Assert.True(Directory.Exists(Path.Join(_outputDirectory, "Gone", "Deep")));
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Join(_outputDirectory, "Gone", "Deep")));
         Assert.True(File.Exists(Path.Join(_outputDirectory, "Ns", "Keep.md")));
         Assert.True(Directory.Exists(_outputDirectory));
         Assert.Equal(["Ns/Keep.md", "api.md"], ReadEntries());
         Assert.Empty(context.Lines);
 
-        // Act: a run that writes nothing removes every listed page but keeps the output folder
+        // Act: a run that writes nothing removes every listed page but keeps every folder
         OutputManifest.Update(_outputDirectory, [], removeStale: true, context);
 
-        // Assert: only the page list is left
+        // Assert: the page list is the only file left; the folders stay
         Assert.True(Directory.Exists(_outputDirectory));
-        Assert.Equal([ManifestPath], Directory.GetFileSystemEntries(_outputDirectory));
+        Assert.Equal([ManifestPath], Directory.GetFiles(_outputDirectory, "*", SearchOption.AllDirectories));
+        Assert.True(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
+        Assert.True(Directory.Exists(Path.Join(_outputDirectory, "Gone", "Deep")));
     }
 
     /// <summary>
@@ -210,9 +215,9 @@ public sealed class OutputManifestTests : IDisposable
         // Act: a normal run writes the new set again
         OutputManifest.Update(_outputDirectory, ["api.md", "New.md"], removeStale: true, new InMemoryContext());
 
-        // Assert: the page kept earlier is now deleted
+        // Assert: the page kept earlier is now deleted; its emptied folder stays
         Assert.False(File.Exists(Path.Join(_outputDirectory, "Ns", "Old.md")));
-        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
+        Assert.True(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
         Assert.Equal(["New.md", "api.md"], ReadEntries());
     }
 
@@ -496,9 +501,9 @@ public sealed class OutputManifestTests : IDisposable
         // Act: the next run through the link no longer writes Ns/Old.md
         OutputManifest.Update(linkedOutput, ["api.md"], removeStale: true, context);
 
-        // Assert: the stale page and its folder are gone, the link and the real folder stay
+        // Assert: the stale page is gone, its emptied folder, the link and the real folder stay
         Assert.False(PageExists("Ns/Old.md"));
-        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
+        Assert.True(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
         Assert.True(Directory.Exists(linkedOutput));
         Assert.Empty(context.Lines);
         Assert.Equal(["api.md"], ReadEntries());
@@ -828,9 +833,9 @@ public sealed class OutputManifestTests : IDisposable
         // Act: once the list can be written, the next run deletes the stale page
         OutputManifest.Update(_outputDirectory, ["api.md", "New.md"], removeStale: true, new InMemoryContext());
 
-        // Assert: ownership was kept, so the stale page and its folder are gone
+        // Assert: ownership was kept, so the stale page is gone; its emptied folder stays
         Assert.False(File.Exists(oldPage));
-        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
+        Assert.True(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
         Assert.Equal(["New.md", "api.md"], ReadEntries());
     }
 
@@ -854,9 +859,9 @@ public sealed class OutputManifestTests : IDisposable
         // Act: the next run writes api.md again
         OutputManifest.Update(_outputDirectory, ["api.md"], removeStale: true, context);
 
-        // Assert: the stale page and its folder are gone, and the list names only api.md
+        // Assert: the stale page is gone, its emptied folder stays, and the list names only api.md
         Assert.False(File.Exists(Path.Join(_outputDirectory, "Ns", "Old.md")));
-        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
+        Assert.True(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
         Assert.Equal(["api.md"], ReadEntries());
         Assert.Empty(context.Lines);
     }
@@ -983,9 +988,9 @@ public sealed class OutputManifestTests : IDisposable
         // Act: list b stops writing it too
         OutputManifest.Update(_outputDirectory, "b", ["api.md"], removeStale: true, new InMemoryContext());
 
-        // Assert: the page and the folder it leaves empty are gone; api.md stays
+        // Assert: the page is gone and the folder it leaves empty stays; api.md stays
         Assert.False(PageExists("shared/p.md"));
-        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "shared")));
+        Assert.True(Directory.Exists(Path.Join(_outputDirectory, "shared")));
         Assert.True(PageExists("api.md"));
     }
 
@@ -1346,9 +1351,9 @@ public sealed class OutputManifestTests : IDisposable
         // Act: once it can be checked, the next run deletes it
         OutputManifest.Update(_outputDirectory, ["api.md"], removeStale: true, new InMemoryContext());
 
-        // Assert: the unchanged page and its folder are gone
+        // Assert: the unchanged page is gone; its emptied folder stays
         Assert.False(File.Exists(oldPage));
-        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
+        Assert.True(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
         Assert.Equal(["api.md"], ReadEntries());
     }
 

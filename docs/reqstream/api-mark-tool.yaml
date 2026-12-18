@@ -94,12 +94,14 @@ sections:
           - ApiMarkTool_LogFlag_FolderCannotBeCreated_ReportsError
           - ApiMarkTool_ResultsFlag_FolderCannotBeCreated_ReportsError
       - id: ApiMarkTool-RemoveStalePages
-        title: ApiMarkTool shall, when it writes pages to an output folder that it has written to before, delete the pages of its earlier run that it does not write again, and the folders this leaves empty, and shall never delete a file that it did not write.
+        title: ApiMarkTool shall, when it writes pages to an output folder that it has written to before, delete the pages of its earlier run that it does not write again, and shall never delete a file that it did not write or any folder.
         tags: [system]
         justification: |
           Pages of removed or renamed API items, or of the other output format after a format
           switch, mislead readers and AI agents and get shipped when the folder is packed. Users
           may keep their own files in the output folder, so emptying the folder is not an option.
+          An emptied folder holds no stale content and is not packed, and removing it by name
+          cannot be made safe against a link swapped in at the same moment, so it stays.
         children:
           - ApiMarkTool-Program-RemoveStalePages
           - ApiMarkTool-Cli-Context-ParseKeepStalePagesFlag

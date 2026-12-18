@@ -123,9 +123,10 @@ version 2 header, with the documented encoding and line ends.
 files and a text file gets one warning that counts two files on the first run and none on the second; a
 folder without unlisted pages and a keep-mode first run give no warning.
 
-**OutputManifest_Update_StaleEntry_DeletesPageAndEmptyFolders**: pages in nested folders that the next
-run does not write are deleted together with their emptied folders, while the kept pages and the output
-folder stay; a run that writes nothing leaves only the page list.
+**OutputManifest_Update_StaleEntry_DeletesPageAndKeepsFolders**: pages in nested folders that the next
+run does not write are deleted, while their emptied folders stay without files, and the kept pages and the
+output folder stay; a run that writes nothing leaves the page list as the only file, with every folder still
+in place.
 
 **OutputManifest_Update_FolderWithOtherFiles_KeepsFolder**: a stale page is deleted, but its folder stays
 because the user put a file there.
@@ -134,7 +135,7 @@ because the user put a file there.
 deleted, nor listed, nor reported.
 
 **OutputManifest_Update_RemoveStaleFalse_KeepsPagesAndStillListsThem**: a keep-mode run keeps a stale
-page and lists it with the new pages; the next normal run deletes it and its folder.
+page and lists it with the new pages; the next normal run deletes it and keeps its emptied folder.
 
 **OutputManifest_Update_RemoveStaleFalse_CarriesRecordedContentOfEditedPage**: a listed page is edited and
 no longer written; a keep-mode run leaves its entry byte for byte as ApiMark recorded it, and the next
@@ -187,7 +188,7 @@ output folder, writes no line, and the other name keeps the content.
 
 **OutputManifest_Update_OutputFolderIsLink_DeletesStalePages**: the output folder is given as a link to the
 real folder (a junction on Windows, a symbolic link elsewhere); a run through the link that no longer
-writes `Ns/Old.md` deletes it and its emptied folder, writes no line, and keeps the link and the real
+writes `Ns/Old.md` deletes it, keeps its emptied folder, writes no line, and keeps the link and the real
 folder.
 
 **OutputManifest_Update_PageListIsLink_DeletesNothingAndWarns**: the plain page list is a link (a junction
@@ -208,14 +209,14 @@ pages; once the list is readable again, the next run deletes the stale page.
 **OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList**: a run while the page list
 cannot be written (read-only list on Windows, read-only output folder elsewhere) keeps the stale page
 `Ns/Old.md`, leaves the list byte for byte as it was, gives one warning that the list could not be written,
-and leaves no `*.tmp` file; once the list can be written, the next run deletes the stale page and its folder
-and lists only the written pages.
+and leaves no `*.tmp` file; once the list can be written, the next run deletes the stale page (its emptied
+folder stays) and lists only the written pages.
 
 **OutputManifest_Update_ListNamesStalePageLeftByStoppedRun_NextRunDeletesIt**: a list that names `api.md`
 and the stale page `Ns/Old.md` with their recorded content, which is still on disk unchanged (the state a
 run leaves when it stops after writing
-its list but before deleting), makes a run that writes `api.md` delete the page and its folder, list only
-`api.md`, and write no line.
+its list but before deleting), makes a run that writes `api.md` delete the page (its emptied folder stays),
+list only `api.md`, and write no line.
 
 **OutputManifest_Update_InvalidWrittenFile_ThrowsArgumentException**: a written path that leaves the
 folder, is not a page, or uses a back slash is rejected and no list is written.
@@ -239,7 +240,7 @@ spelled the same, once as `Shared/P.md`); list `a` wrote it and then stops writi
 `a` no longer names it, and exactly one `Note:` line names `.apimark-manifest-b`.
 
 **OutputManifest_Update_SharedPageNoLongerWrittenByEither_IsDeletedByLaterRun**: after list `a` handed the
-shared page to list `b`, list `b` stops writing it too; the page and its emptied folder are deleted.
+shared page to list `b`, list `b` stops writing it too; the page is deleted and its emptied folder stays.
 
 **OutputManifest_Update_NoPreviousManifest_IgnoresPagesOfOtherPageLists**: list `b` names `b.md`; the first
 run of list `a` warns about ` 1 Markdown file(s)`, the user's file only, and deletes nothing.
@@ -296,7 +297,7 @@ for byte with the recorded content, and writes no line.
 **OutputManifest_Update_InaccessibleStalePage_IsKeptAndStillListed**: a remove-mode run that no longer
 writes `Ns/Old.md`, while the probe cannot check it, keeps the page, gives one "could not check stale page
 'Ns/Old.md'" warning, and leaves the list byte for byte; the next run without the denial deletes the page
-and its folder.
+and keeps its emptied folder.
 
 **OutputManifest_Update_CaseTwinFolderInaccessible_KeepsEntryListed**: an earlier run lists `Ns/old.md`;
 this run writes `Ns/Old.md` while the probe cannot check the folder `Ns`. No file in `Ns` is deleted, the

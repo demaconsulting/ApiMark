@@ -103,7 +103,7 @@ sections:
               vanished on its own needs no further action, and a page that cannot be deleted must
               be reported so it stays listed for a later run.
             tests:
-              - OutputManifest_Update_StaleEntry_DeletesPageAndEmptyFolders
+              - OutputManifest_Update_StaleEntry_DeletesPageAndKeepsFolders
               - OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName
               - windows@OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt
           - id: FileScope-Path-ResolveUnder

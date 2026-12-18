@@ -49,7 +49,8 @@ writes it to the log file, and the exit code is still `1`.
 
 Each run writes a list of the files it wrote, its page list, in the root of the `--output` folder: `.apimark-manifest`,
 or `.apimark-manifest-<key>` with `--manifest-key <key>`. The next run with the same list deletes the pages that list
-names but this run does not write again, with the folders that leaves empty. So the pages of removed or renamed items
+names but this run does not write again. It never deletes a folder, so a folder that this leaves empty stays in place
+(delete it by hand if you like). So the pages of removed or renamed items
 disappear, and switching between `--format gradual` and `--format single-file` removes the pages of the other format.
 The list records the content ApiMark wrote to each page (the start of its SHA-256), and a page is deleted only while its
 content is still what ApiMark wrote: a page you edited, or a file you created at a listed path, is kept with a
@@ -62,8 +63,8 @@ the output folder, is followed when the page is written); a run killed in the mi
 no pages and prints one `Warning:` line when the folder holds Markdown files that it did not write and that no other
 page list names; delete stale pages from an earlier version by hand once. A run that fails while writing pages deletes
 no pages. Pages behind a symbolic link or junction inside the output folder (no page list or stale page is read or
-deleted through such a link, also when it appears during the run; see [Security](security.md) for the one narrow
-exception when emptied folders are removed), pages that cannot be checked or deleted, and all pages when the run's own
+deleted through such a link, also when it appears during the run; see [Security](security.md)), pages that cannot be
+checked or deleted, and all pages when the run's own
 list cannot be read or accessed, are kept with a `Warning:` line, so a later run can still remove them. When the own
 list cannot be read or accessed, it is left unchanged, so the pages that run writes are not added to it: if a later run
 no longer writes one of them, delete it by hand. The new page list is written before any page is deleted; when it cannot

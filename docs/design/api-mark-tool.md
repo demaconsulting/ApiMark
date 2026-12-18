@@ -171,15 +171,15 @@ N/A - not a safety-classified software item.
    with the `--manifest-key` value and the pages that `FileMarkdownWriterFactory` reports as
    published. It writes the run's page list in the output folder (`.apimark-manifest`, or
    `.apimark-manifest-<key>` with a key) and, unless `--keep-stale-pages` was given, deletes the
-   pages that list named before that this run did not write, with the folders this leaves empty,
-   but never a page that another page list in the folder names, so runs with different keys can
-   share a folder. Files that ApiMark did not write are never deleted, temporary files included.
+   pages that list named before that this run did not write, but never a page that another page
+   list in the folder names, so runs with different keys can share a folder. It never deletes a
+   folder, so a folder this leaves empty stays. Files that ApiMark did not write are never deleted,
+   temporary files included.
    Every page and page list is replaced in one step (FileScope atomic writes), and a page whose
    emitter throws before completing it is not published. Page lists and stale pages are read,
    checked, and deleted through a block-mode scope, so not through a link inside the output folder;
-   the exceptions are the removal of an emptied folder, which goes by name after the scope's check
-   (see *FileScope*, Known Limits), and the pages of the current run, which are written and read
-   back for their hash following links on the way. When `Emit` fails, the published pages are
+   the exception is the pages of the current run, which are written and read back for their hash
+   following links on the way. When `Emit` fails, the published pages are
    listed but no page is deleted.
 8. When the documentation-coverage check runs, violations are written
    to standard output; if `--enforce-docs-severity Error` was specified and at least

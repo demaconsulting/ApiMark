@@ -54,8 +54,8 @@ needed.
 - The SBOM embedded in the packed tool package names a package for every third-party assembly the
   package ships.
 - Rerunning the built tool after a type was removed, and again after a switch to single-file output,
-  deletes exactly the pages of its earlier runs that it did not write again, with their emptied
-  folders, and never a file the user put in the output folder.
+  deletes exactly the pages of its earlier runs that it did not write again, keeps every folder (an
+  emptied one without files), and never touches a file the user put in the output folder.
 - Two runs of the built tool with different `--manifest-key` values into one output folder keep each
   other's pages across reruns, and each still deletes its own stale pages.
 
@@ -74,8 +74,9 @@ are all wired correctly. This scenario is tested by
 **Stale pages are deleted, user files are kept**: Runs the built tool out of process three times on the
 self-validation sample assembly into an output folder that also holds a user page: gradual output with both
 types, gradual output with `--exclude ApiMarkSample.Thermostat`, and single-file output. Each run exits with
-code 0. After the second run the `Thermostat` page and its folder are gone while the `Reading` page stays;
-after the third run only `api.md` and the user page are left as pages, no folder is left, and the user page is
+code 0. After the second run the `Thermostat` page is gone and its folder stays without files, while the
+`Reading` page stays; after the third run the only files left are the page list, `api.md`, and the user page,
+the emptied folders stay without files, and the user page is
 unchanged. This scenario is tested by
 `ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote`.
 

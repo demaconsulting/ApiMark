@@ -147,13 +147,12 @@ never fails the run:
   advertised contract; the MSBuild package's pack exclusion relies on it, and ApiMark never deletes such a
   file (FileScope offers no way to find the leftovers of its own writes).
 - **No non-recursive folder deletion.** FileScope has no deletion of an empty folder: `TryDelete`
-  refuses a folder and `TryDeleteTree` is recursive. `OutputManifest` removes a folder emptied by a
-  deletion with `Directory.Delete(path, recursive: false)` (which fails rather than delete a folder that
-  is not empty), only after the block scope reported it as a plain folder and listed it as empty. A link
-  swapped in on the way between that check and the call could at most remove an empty folder elsewhere,
-  never a file; a link swapped in at the folder's own name is removed itself on Windows. This is the
-  one deletion decided by name; a handle-relative deletion of an empty folder in FileScope would close
-  the window.
+  refuses a folder and `TryDeleteTree` is recursive. A name-based `Directory.Delete(path, recursive:
+  false)` after the block scope's check would leave a window in which a link swapped in on the way could
+  redirect it, so `OutputManifest` deletes no folder at all: a folder emptied by deleting stale pages stays
+  in place. An empty folder holds no stale content and is not packed. A handle-relative deletion of an
+  empty folder in FileScope (demaconsulting/FileScope#30) would let ApiMark remove emptied folders again
+  without that window.
 - **Pages written and read back through links.** Pages are written through a trusted scope, so a link
   on the way to a page (for example a junction at `out/Ns`) is followed and the page is written where it
   points; only a link at the page path itself is replaced. The pages this run wrote are read back for

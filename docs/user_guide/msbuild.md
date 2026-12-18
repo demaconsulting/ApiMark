@@ -103,8 +103,9 @@ Every build rewrites all pages, so a page for a type or member that was removed 
 `ApiMarkOutputDir` and be packed with `ApiMarkPackDocs`. ApiMark therefore keeps a list of the files it wrote, its
 page list, in the output folder: `.apimark-manifest` for a project without `ApiMarkOutput` items, and
 `.apimark-manifest-<name>` for each `ApiMarkOutput` item. On the next build it deletes the pages that list names but
-it does not write again, and the folders this leaves empty, but never a page that another page list in the folder
-names. Files that ApiMark did not write, such as your own notes, are never deleted, even when they are Markdown files.
+it does not write again, but never a page that another page list in the folder names; it never deletes a folder, so
+a folder this leaves empty stays in place. Files that ApiMark did not write, such as your own notes, are never deleted,
+even when they are Markdown files.
 The list records the content ApiMark wrote to each page, and a page is deleted only while its content is still what
 ApiMark wrote: a page you edited, or a file you created at a listed path, is kept with a `Warning:` line and no longer
 listed; so is a listed page that you replaced by a symbolic link or junction. Every page and page list is replaced in

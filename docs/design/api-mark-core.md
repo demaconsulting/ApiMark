@@ -227,7 +227,7 @@ stale pages.
   `void Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext context)`
   (and the same without `key`, for the plain list) lists the written pages in the key's list and, when `removeStale` is
   `true`, deletes the pages that list named before that were not written again and that no other page list in the folder
-  names, plus emptied folders. See `docs/design/api-mark-core/output-manifest.md`.
+  names; it never deletes a folder, so emptied folders stay. See `docs/design/api-mark-core/output-manifest.md`.
 - *Constraints*: deletes only listed, unchanged `.md` entries that stay inside the output folder and
   are not a link or behind a link inside it (decided by a FileScope block-mode scope on the handles it
   opened, so a link that appears during the check is refused too); never deletes a temporary file;

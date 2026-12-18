@@ -98,9 +98,9 @@ by `OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage`,
 `OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns`, and
 `OutputManifest_Update_TwoPageListsShareFolder_EachDeletesOnlyItsOwnStalePages`.
 
-**One-Name Deletion** (`FileScope-Delete-OneName`): a stale page is deleted and its emptied folders are
-removed; a second hard link keeps its content; a read-only page is reported and stays listed. Tested by
-`OutputManifest_Update_StaleEntry_DeletesPageAndEmptyFolders`,
+**One-Name Deletion** (`FileScope-Delete-OneName`): a stale page is deleted as one name and its emptied
+folders stay; a second hard link keeps its content; a read-only page is reported and stays listed. Tested by
+`OutputManifest_Update_StaleEntry_DeletesPageAndKeepsFolders`,
 `OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName`, and
 `OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt` (Windows).
 

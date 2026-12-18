@@ -54,17 +54,16 @@ replaced when it is opened. A symbolic link, junction, or hard link at the path 
 file is replaced as a name, never written through. The only files ApiMark ever deletes in the output folder are `.md`
 pages that its own list, written by an earlier run with the same key, names and the current run did not write again, and
 whose content still matches the hash recorded in the list when ApiMark wrote them (a page edited or re-created since, or
-replaced by a link, is kept with a warning), plus folders that this leaves empty. It reads the other page lists in the
+replaced by a link, is kept with a warning). It never deletes a folder, so a folder that this leaves empty stays in
+place. It reads the other page lists in the
 root of the output folder, never writes or deletes them, and never deletes a page that one of them names; when one
 cannot be read, it deletes no page. It replaces its list before it deletes any page, and deletes nothing when the list
 cannot be written. Before deleting, it checks every entry of its list: an entry that is not a relative `.md` path inside
 the output folder is ignored with a warning. Every read, check, and deletion of a page list or stale page walks the path
 one name at a time from the output folder and decides on the opened handles, refusing any symbolic link or junction
 inside the output folder, so an edited list or a link swapped in during the run cannot make ApiMark read or delete files
-outside the output folder or files that are not pages. There are two exceptions. First, a folder emptied by deleting
-stale pages is removed by its name, after the handle-based check found it to be a plain, empty folder; a link swapped in
-on the way during that moment could make ApiMark remove an empty folder elsewhere (never a file), and a link swapped in
-at the folder's own name is removed itself on Windows. Second, the pages the current run wrote are written and read back
+outside the output folder or files that are not pages. There is one exception: the pages the current run wrote are
+written and read back
 (for the content hash in the page list) following links, as the pages are written: a link on the way to a page, such as
 a linked folder inside the output folder, is followed, and only a link at the page path itself is replaced. On network
 shares, container overlay file systems, and other file systems that are not known to be local, the handle-based checks
