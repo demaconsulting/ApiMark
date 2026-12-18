@@ -115,11 +115,11 @@ does not use them yet (input reading and globbing stay on their current code) an
   kept, the safe direction.
 - **Same-folder check.** `OutputManifest.FindPeerSharingFolder` resolves the `--output` folder and every
   `--page-list-peer` folder with `TryGetRealPath` through the run's trusted scope (`Context.Scope`, passed
-  by `Program`) and compares them with
-  `PathIdentity.Comparer`; a path whose real path cannot be determined never matches. `Program` runs it before
-  the generator is created, so two outputs that would share a page list in one folder fail before either
-  writes anything. The MSBuild task, which targets `netstandard2.0` and cannot use FileScope, only passes the
-  configured folders; it has no file-system link logic of its own.
+  by `Context.Create`) and compares them with
+  `PathIdentity.Comparer`; a path whose real path cannot be determined never matches. `Context.Create` runs
+  it before it opens the `--log` file, so two outputs that would share a page list in one folder fail before
+  either writes anything, its log included. The MSBuild task, which targets `netstandard2.0` and cannot use
+  FileScope, only passes the configured folders; it has no file-system link logic of its own.
 - **Results file.** `Validation` writes the `--results` file with `Context.Scope.WriteAllText`, which
   creates missing folders and replaces the file atomically.
 - **Self-validation workspaces.** `Validation` runs each self-test in a `ScratchDirectory` (wrapped by its

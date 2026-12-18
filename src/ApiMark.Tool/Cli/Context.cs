@@ -116,8 +116,9 @@ internal sealed class Context : IContext, IDisposable
     /// </summary>
     /// <remarks>
     ///     The MSBuild task passes them, as configured, for every other <c>ApiMarkOutput</c> item whose name
-    ///     gives the same page list; <c>Program</c> refuses to run when one of them is, after links, the
-    ///     output folder of this run (see <see cref="OutputManifest.FindPeerSharingFolder"/>). The values
+    ///     gives the same page list; <see cref="Create"/> throws an <see cref="ArgumentException"/>, before it
+    ///     opens the log, when one of them is, after links, the output folder of this run (see
+    ///     <see cref="OutputManifest.FindPeerSharingFolder"/>). The values
     ///     are kept as given, in order; a blank value is kept too and never matches.
     /// </remarks>
     public string[] PageListPeers { get; private init; } = [];
@@ -286,7 +287,17 @@ internal sealed class Context : IContext, IDisposable
     /// </summary>
     /// <param name="args">Command-line arguments.</param>
     /// <returns>A new <see cref="Context"/> instance.</returns>
-    /// <exception cref="ArgumentException">Thrown when arguments are invalid.</exception>
+    /// <remarks>
+    ///     When <c>--output</c> and <c>--page-list-peer</c> were given, the peers are checked before the
+    ///     <c>--log</c> file is opened: a run whose output folder is, after symbolic links, junctions,
+    ///     short 8.3 names, and case, also the folder of a peer would delete the other output's pages as
+    ///     stale on every run, so it must fail before it creates or writes anything, its log included.
+    ///     The context is disposed again when the check or the log fails.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when arguments are invalid, or when the output folder is the folder of a
+    ///     <c>--page-list-peer</c> (the message names the output folder, the peer, and the page list).
+    /// </exception>
     /// <exception cref="InvalidOperationException">Thrown when the specified log file cannot be opened.</exception>
     public static Context Create(string[] args)
     {
@@ -334,13 +345,63 @@ internal sealed class Context : IContext, IDisposable
             Sources = [.. parser.Sources],
         };
 
-        // Open log file if specified
-        if (parser.LogFile != null)
+        try
         {
-            result.OpenLogFile(parser.LogFile);
+            // Refuse an output folder that another output of the build with the same page list also
+            // uses before anything is written, the log included, so a clashing run leaves no trace
+            result.RejectPageListPeerInSameFolder();
+
+            // Open log file if specified
+            if (parser.LogFile != null)
+            {
+                result.OpenLogFile(parser.LogFile);
+            }
+        }
+        catch
+        {
+            // The caller never receives the context, so release it here
+            result.Dispose();
+            throw;
         }
 
         return result;
+    }
+
+    /// <summary>
+    ///     Throws when the output folder is also the folder of another output of the build that uses the
+    ///     same page list.
+    /// </summary>
+    /// <remarks>
+    ///     Two outputs that share one page list in one folder would each delete the other's pages as
+    ///     stale on every run, silently. The MSBuild task passes each run the folders, as configured, of
+    ///     the other <c>ApiMarkOutput</c> items whose names give the same page list; this check runs
+    ///     before the log is opened and before any generator exists, so nothing is written, and both
+    ///     conflicting runs fail. Folders are compared by their real paths
+    ///     (<see cref="OutputManifest.FindPeerSharingFolder"/>), so links, junctions, short names, and
+    ///     case are resolved on every host the build runs on. Without <c>--output</c> there is nothing
+    ///     to compare; the missing option is reported later.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when a <c>--page-list-peer</c> is the output folder; the message names the output
+    ///     folder, the peer, and the page list.
+    /// </exception>
+    private void RejectPageListPeerInSameFolder()
+    {
+        if (PageListPeers.Length == 0 || string.IsNullOrWhiteSpace(Output))
+        {
+            return;
+        }
+
+        var peer = OutputManifest.FindPeerSharingFolder(Scope, Output, PageListPeers);
+        if (peer != null)
+        {
+            // No parameter name, so the message stays one plain sentence after the tool's "Error: "
+            throw new ArgumentException(
+                $"the output folder '{Output}' is also the folder '{peer}' of another output of this build " +
+                $"that uses the page list '{OutputManifest.GetFileName(ManifestKey)}', so each would delete the " +
+                "other's pages. Give the outputs different keys (in MSBuild, rename one ApiMarkOutput item) or different " +
+                "output folders.");
+        }
     }
 
     /// <summary>

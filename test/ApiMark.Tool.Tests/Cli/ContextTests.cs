@@ -439,6 +439,32 @@ public sealed class ContextTests
     }
 
     /// <summary>
+    ///     Validates that a --page-list-peer that is the output folder (written with a trailing separator)
+    ///     is an argument error naming the output folder, the peer, and the page list, raised before the
+    ///     --log file is opened: neither the log nor its folder, which is the output folder, is created.
+    /// </summary>
+    [Fact]
+    public void Context_Create_PageListPeerIsOutputFolder_ThrowsWithoutOpeningLog()
+    {
+        // Arrange: an output folder that does not exist yet, a log inside it, and a peer naming it
+        using var scratch = ScratchDirectory.Create("context_peer_");
+        var output = scratch.PathOf("api");
+        var peer = output + Path.DirectorySeparatorChar;
+        var logFile = Path.Join(output, "run.log");
+
+        // Act
+        var error = Assert.Throws<ArgumentException>(() => Context.Create(
+            ["vhdl", "--source", "*.vhd", "--output", output, "--manifest-key", "Docs", "--page-list-peer", peer, "--log", logFile]));
+
+        // Assert: one plain message naming both folders and the page list; nothing was created
+        Assert.StartsWith($"the output folder '{output}' is also the folder '{peer}'", error.Message, StringComparison.Ordinal);
+        Assert.Contains("'.apimark-manifest-docs'", error.Message, StringComparison.Ordinal);
+        Assert.Null(error.ParamName);
+        Assert.False(File.Exists(logFile));
+        Assert.False(Directory.Exists(output));
+    }
+
+    /// <summary>
     ///     Validates that ManifestKey is null when --manifest-key is not given, so the plain page list is used.
     /// </summary>
     [Fact]

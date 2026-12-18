@@ -107,7 +107,7 @@ MSBuild package uses the same grammar.
 peerDirectories)**: returns the first peer folder, as given, that is the same folder as `outputDirectory`, or `null`.
 Two outputs that use the same page list in one physical folder would each delete the other's pages, and the MSBuild task
 cannot see through links on every host, so it passes each run the folders of the other outputs with the same list
-(`--page-list-peer`) and `Program` calls this method before it writes anything. Each path (trimmed; a blank one never
+(`--page-list-peer`) and `Context.Create` calls this method before it opens the log or anything is written. Each path (trimmed; a blank one never
 matches) is resolved with FileScope's `Scope.TryGetRealPath` through `workingDirectory`, the run's trusted scope
 (`Context.Scope`), so a relative path is resolved against the working directory captured when the run started, as the
 output folder is: links and junctions are followed, 8.3 short names expanded, existing names given in their on-disk
@@ -465,9 +465,10 @@ closes the held folder handle.
   exit code does not change. When the emitter fails, it calls `Update` with the same key and
   `removeStale: false` (best effort: any other exception from that call becomes a warning) and then
   reports the original error.
-- **Program**: before it creates the generator, `RunToolLogic` calls `FindPeerSharingFolder` with the run's scope
-  (`Context.Scope`), `--output`, and the `--page-list-peer` folders, and stops with an error when it returns a peer.
-- **Context**: does not call `Update`, but uses `IsValidKey` and `MaxKeyLength` to check `--manifest-key`.
+- **Context**: does not call `Update`, but uses `IsValidKey` and `MaxKeyLength` to check `--manifest-key`. In
+  `Create`, before it opens the `--log` file, it calls `FindPeerSharingFolder` with the run's scope
+  (`Context.Scope`), `--output`, and the `--page-list-peer` folders, and throws an `ArgumentException` when it
+  returns a peer.
 - **Validation**: does not call `Update`, but uses `IsPageListFile` to leave every page list out when it
   compares the pages of a self-test run.
 

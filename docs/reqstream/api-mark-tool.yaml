@@ -121,7 +121,7 @@ sections:
         tests:
           - ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote
       - id: ApiMarkTool-RejectPageListPeerInSameFolder
-        title: ApiMarkTool shall fail with an error, before it writes a page or a page list, when its output folder is the folder of a --page-list-peer after symbolic links, junctions, short 8.3 names, and case are resolved, and shall not report a conflict for a peer whose real path cannot be determined.
+        title: ApiMarkTool shall fail with an error, before it writes a page, a page list, or its log file, when its output folder is the folder of a --page-list-peer after symbolic links, junctions, short 8.3 names, and case are resolved, and shall not report a conflict for a peer whose real path cannot be determined.
         tags: [system]
         justification: |
           Two outputs that use the same page list in one folder would delete each other's pages
@@ -131,6 +131,7 @@ sections:
           own error to report, so it never becomes a false conflict.
         children:
           - ApiMarkTool-Cli-Context-ParsePageListPeerOption
+          - ApiMarkTool-Cli-Context-RejectPageListPeerInSameFolder
           - ApiMarkTool-Program-RejectPageListPeerInSameFolder
           - ApiMarkCore-OutputManifest-FindPeerSharingFolder
         tests:

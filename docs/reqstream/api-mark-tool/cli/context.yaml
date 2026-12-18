@@ -175,6 +175,16 @@ sections:
                 tests:
                   - Context_Create_PageListPeerOption_CollectsEveryFolder
                   - Context_Create_PageListPeerWithoutValue_ReportsArgumentError
+              - id: ApiMarkTool-Cli-Context-RejectPageListPeerInSameFolder
+                title: Context shall reject, as an argument error that names the output folder, the peer, and the page list, a --page-list-peer that is the same folder as --output after symbolic links, junctions, short 8.3 names, and case are resolved, before it opens the --log file.
+                justification: |
+                  Two outputs that use the same page list in one folder would delete each other's
+                  pages on every run. Rejecting the run while the arguments are checked, before the
+                  log is opened, means a clashing run creates nothing at all, not even its log or the
+                  folder of the log, which may be the shared output folder. The error names what the
+                  user must change.
+                tests:
+                  - Context_Create_PageListPeerIsOutputFolder_ThrowsWithoutOpeningLog
               - id: ApiMarkTool-Cli-Context-ParseResultsOption
                 title: Context shall parse the --results (alias --result) option and set ResultsFile to the specified path.
                 justification: |

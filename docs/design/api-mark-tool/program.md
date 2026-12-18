@@ -85,14 +85,9 @@ the generator, and calls `Parse` then `Emit`.
   `XmlDoc` for dotnet, `Includes` for cpp, and at least one non-exclusion `--source` pattern
   (i.e. a pattern not prefixed with `!`) for vhdl; calls `context.WriteError` and `PrintHelp`
   if any are missing.
-- Then calls `RejectPageListPeerInSameFolder`, which, when `--page-list-peer` folders were given,
-  calls `OutputManifest.FindPeerSharingFolder(context.Scope, context.Output, context.PageListPeers)`, so
-  the peers are resolved against the same working directory as the output folder; when a peer is
-  the same folder after links, short names, and case, it writes `Error: the output folder '<output>'
-  is also the folder '<peer>' of another output of this build that uses the page list '<list name>',
-  so each would delete the other's pages. Give the outputs different keys (in MSBuild, rename one
-  ApiMarkOutput item) or different output folders.` and the run stops with exit code 1 before the
-  generator is created, so nothing is written and no page list is touched.
+- A run with a `--page-list-peer` that is the output folder never reaches this method:
+  `Context.Create` rejects it with an `ArgumentException` before it opens the log, which `Main`
+  prints as `Error: <message>` with exit code 1, so nothing is written (see *Context*).
 - Rejects `--title` combined with `--no-title` (in either format) with
   `context.WriteError("Error: --title and --no-title cannot be used together.")` and exits
   without constructing the generator. Silently preferring one would hide a contradictory

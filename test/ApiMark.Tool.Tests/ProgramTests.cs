@@ -2284,6 +2284,31 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     Validates that a run whose output folder is also the folder of a <c>--page-list-peer</c>, with
+    ///     <c>--log</c> inside that output folder, fails with exit code 1 and the error on standard error
+    ///     without creating its log, the output folder, or anything in it.
+    /// </summary>
+    [Fact]
+    public void Program_Main_PageListPeerIsOutputFolder_WithLogInOutputFolder_WritesNoLog()
+    {
+        // Arrange: a source, a peer that names the output folder, and a log inside the output folder
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSource("alpha");
+        var peer = workspace.OutputPath(string.Empty);
+        var logFile = workspace.OutputPath("run.log");
+
+        // Act
+        var exitCode = workspace.Run("--manifest-key", "docs", "--page-list-peer", peer, "--log", logFile);
+
+        // Assert: exit code 1, the error on standard error, and no log and no output folder
+        Assert.Equal(1, exitCode);
+        Assert.StartsWith("Error: the output folder", workspace.Error, StringComparison.Ordinal);
+        Assert.Contains("is also the folder", workspace.Error, StringComparison.Ordinal);
+        Assert.False(File.Exists(logFile));
+        Assert.False(Directory.Exists(workspace.OutputPath(string.Empty)));
+    }
+
+    /// <summary>
     ///     Validates that a run whose <c>--page-list-peer</c> folders are other folders generates its pages
     ///     and page list as usual.
     /// </summary>

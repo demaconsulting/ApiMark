@@ -151,8 +151,9 @@ log file and the TRX file are written into the newly created folders. This scena
 
 **A page list peer reached through a link stops the run**: Runs the compiled tool with the `vhdl` subcommand and
 `--manifest-key docs` twice: with a real output folder and a link to it (a junction on Windows, a symbolic link
-elsewhere) as `--page-list-peer`, and with the link as output folder and the real folder as peer; both runs exit with
-code 1, print the conflict error, and leave the folder empty. A third run whose peer is another folder exits with
+elsewhere) as `--page-list-peer`, and with the link as output folder and the real folder as peer, both with `--log`
+inside the shared folder; both runs exit with code 1, print the conflict error, and leave the folder empty, so no
+log was written either. A third run whose peer is another folder exits with
 code 0 and writes its page and page list (requirement `ApiMarkTool-RejectPageListPeerInSameFolder`). This scenario
 is tested by `ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting`.
 

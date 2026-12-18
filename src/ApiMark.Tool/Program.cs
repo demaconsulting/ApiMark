@@ -186,12 +186,12 @@ internal static class Program
     ///     wrote but this run did not are deleted (see <see cref="OutputManifest"/>), unless
     ///     <c>--keep-stale-pages</c> was given; pages that another page list in the folder names are
     ///     never deleted. A run that fails while writing pages deletes nothing. A run whose output
-    ///     folder is, after links, the folder of a <c>--page-list-peer</c> fails before it writes
-    ///     anything (see <see cref="RejectPageListPeerInSameFolder"/>).
+    ///     folder is, after links, the folder of a <c>--page-list-peer</c> never gets here:
+    ///     <see cref="Context.Create"/> rejects it before it opens the log or anything is written.
     /// </remarks>
     private static void RunToolLogic(Context context)
     {
-        if (!ValidateRequiredOptions(context) || !RejectPageListPeerInSameFolder(context))
+        if (!ValidateRequiredOptions(context))
         {
             return;
         }
@@ -284,45 +284,6 @@ internal static class Program
         {
             context.WriteError($"Error: {ex.Message}");
         }
-    }
-
-    /// <summary>
-    ///     Writes an error and returns <see langword="false"/> when the output folder is also the folder of
-    ///     another output of the build that uses the same page list.
-    /// </summary>
-    /// <param name="context">The context with the output folder, the page list key, and the peers.</param>
-    /// <returns>
-    ///     <see langword="true"/> when no <c>--page-list-peer</c> was given or none is the output folder;
-    ///     otherwise <see langword="false"/>, after one <c>Error:</c> line.
-    /// </returns>
-    /// <remarks>
-    ///     Two outputs that share one page list in one folder would each delete the other's pages as
-    ///     stale on every run, silently. The MSBuild task passes each run the folders, as configured, of
-    ///     the other <c>ApiMarkOutput</c> items whose names give the same page list; this check runs before
-    ///     the generator is created, so nothing is written and no page list is touched, and both
-    ///     conflicting runs fail. Folders are compared by their real paths
-    ///     (<see cref="OutputManifest.FindPeerSharingFolder"/>), so links, junctions, short names, and
-    ///     case are resolved on every host the build runs on.
-    /// </remarks>
-    private static bool RejectPageListPeerInSameFolder(Context context)
-    {
-        if (context.PageListPeers.Length == 0)
-        {
-            return true;
-        }
-
-        var peer = OutputManifest.FindPeerSharingFolder(context.Scope, context.Output!, context.PageListPeers);
-        if (peer == null)
-        {
-            return true;
-        }
-
-        context.WriteError(
-            $"Error: the output folder '{context.Output}' is also the folder '{peer}' of another output of this build " +
-            $"that uses the page list '{OutputManifest.GetFileName(context.ManifestKey)}', so each would delete the " +
-            "other's pages. Give the outputs different keys (in MSBuild, rename one ApiMarkOutput item) or different " +
-            "output folders.");
-        return false;
     }
 
     /// <summary>

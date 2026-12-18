@@ -27,6 +27,8 @@ configuration are required.
 - `WriteError` unconditionally sets `ExitCode` to `1` regardless of the `Silent` flag.
 - `--log <file>` creates the file and captures `WriteLine` output.
 - `--log <file>` also captures `WriteError` output.
+- A `--page-list-peer` that is the output folder is an `ArgumentException` raised before the `--log` file is
+  opened, so no log is created.
 - `--depth <n>` sets `HeadingDepth` to `n`; values outside 1–6 or non-integers throw `ArgumentException`.
 - `--depth 4` with no `--format` flag is accepted (`HeadingDepth = 4`).
 - `--depth 6` is accepted as the upper boundary of the valid ATX heading range (`HeadingDepth = 6`).
@@ -372,3 +374,8 @@ the language subcommand (one value starting with `-`), give `PageListPeers` `api
 next option is still parsed, and without the option `PageListPeers` is empty.
 `Context_Create_PageListPeerWithoutValue_ReportsArgumentError` — `--page-list-peer` without a value, with
 `--silent` as its value, and as the value of `--log` are all missing-value errors with the usual messages.
+`Context_Create_PageListPeerIsOutputFolder_ThrowsWithoutOpeningLog` — with `--output` a folder that does not
+exist yet, `--manifest-key Docs`, the output folder with a trailing separator as `--page-list-peer`, and `--log`
+inside the output folder, `Create` throws an `ArgumentException` without a parameter name whose message starts
+with `the output folder '<output>' is also the folder '<peer>'` and names `.apimark-manifest-docs`; neither the
+log file nor the output folder is created.

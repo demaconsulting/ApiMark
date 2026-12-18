@@ -346,8 +346,9 @@ public class IntegrationTests
 
     /// <summary>
     ///     Test that a run whose output folder is, through a link (a junction on Windows, a symbolic link
-    ///     elsewhere), the folder of a <c>--page-list-peer</c> fails with one error before it writes a page or
-    ///     a page list, in both directions, while a run whose peer is another folder succeeds.
+    ///     elsewhere), the folder of a <c>--page-list-peer</c> fails with one error before it writes a page,
+    ///     a page list, or its <c>--log</c> file inside that folder, in both directions, while a run whose
+    ///     peer is another folder succeeds.
     /// </summary>
     [Fact]
     public void ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting()
@@ -370,14 +371,16 @@ public class IntegrationTests
         Assert.True(scratch.TryCreateLink(kind, "alias", "api", out var alias, out var reason), reason);
         string[] common = [_dllPath, "vhdl", "--source", source, "--manifest-key", "docs"];
 
-        // Act: the real folder with the link as peer, the link with the real folder as peer, then a run
-        // whose peer is another folder
-        var throughReal = Runner.Run(out var realOutput, "dotnet", [.. common, "--output", real, "--page-list-peer", alias]);
-        var throughLink = Runner.Run(out var linkOutput, "dotnet", [.. common, "--output", alias, "--page-list-peer", real]);
+        // Act: the real folder with the link as peer, the link with the real folder as peer, both with
+        // their log inside the shared folder, then a run whose peer is another folder
+        var log = Path.Join(real, "run.log");
+        var throughReal = Runner.Run(out var realOutput, "dotnet", [.. common, "--output", real, "--page-list-peer", alias, "--log", log]);
+        var throughLink = Runner.Run(out var linkOutput, "dotnet", [.. common, "--output", alias, "--page-list-peer", real, "--log", log]);
         var entriesAfterConflicts = Directory.GetFileSystemEntries(real);
         var unrelated = Runner.Run(out var unrelatedOutput, "dotnet", [.. common, "--output", real, "--page-list-peer", scratch.PathOf("public")]);
 
-        // Assert: both conflicting runs fail with the error and write nothing; the third run writes its pages
+        // Assert: both conflicting runs fail with the error and write nothing, not even their log; the
+        // third run writes its pages
         Assert.Equal(1, throughReal);
         Assert.Equal(1, throughLink);
         Assert.Contains("is also the folder", realOutput, StringComparison.Ordinal);

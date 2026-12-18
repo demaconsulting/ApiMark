@@ -80,7 +80,9 @@ holds the version of the run that ran last, so give each run its own folder when
 you stop using a key, delete its page list once: until then, the pages it names are kept. To guard runs that must
 not share a page list in one folder, give each run the output folders of the others with `--page-list-peer <dir>`
 (repeatable): a run whose `--output` folder is one of them, after symbolic links, junctions, short 8.3 names, and case
-are resolved, fails with an error before it writes anything. The MSBuild package passes it for `ApiMarkOutput` items
+are resolved, fails with an error before it writes anything, not even its `--log` file; the error is printed to
+standard error, also with `--silent`, like every other argument error. The MSBuild package passes it for
+`ApiMarkOutput` items
 whose names give the same page list. Without `--manifest-key` a
 run uses the plain `.apimark-manifest`, so two runs without a key into one folder would still delete each other's
 pages.

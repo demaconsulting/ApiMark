@@ -149,13 +149,15 @@ N/A - not a safety-classified software item.
    `help`, `HelpCommand` writes the help answer to standard output (or an error to standard
    error) and Program exits with its exit code; the remaining steps do not run.
 3. Program creates a `Context` object via `Context.Create(args)` (Cli subsystem), which
-   parses the command-line arguments using a single-pass parser. Program then dispatches
+   parses the command-line arguments using a single-pass parser. When `--page-list-peer`
+   folders were given (the MSBuild task passes the folders of the other `ApiMarkOutput` items
+   with the same page list), `Context.Create` rejects the run with an argument error, before it
+   opens the `--log` file and before anything is written, when one of them is the output folder
+   after links, short names, and case (`OutputManifest.FindPeerSharingFolder`); Program prints
+   the error and exits with code 1. Program then dispatches
    to the appropriate priority path (version, help, validate, or main tool logic).
 4. Program validates that all required options for the requested language are
-   present; exits non-zero with a usage message if any are missing. When `--page-list-peer`
-   folders were given (the MSBuild task passes the folders of the other `ApiMarkOutput` items
-   with the same page list), Program stops with an error, before anything is written, when one of
-   them is the output folder after links, short names, and case (`OutputManifest.FindPeerSharingFolder`).
+   present; exits non-zero with a usage message if any are missing.
 5. Program constructs the appropriate `IApiGenerator` implementation based on the
    language subcommand (`DotNetGenerator` for `dotnet`; `CppGenerator` for `cpp`;
    `VhdlGenerator` for `vhdl`).

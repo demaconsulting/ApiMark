@@ -13,8 +13,7 @@ package ApiMarkTool_Program {
         }
     }
 
-    // Records the pages of a run in its page list, deletes stale pages, and refuses a page list peer
-    // that is the output folder
+    // Records the pages of a run in its page list and deletes stale pages
     dependency Program to ApiMarkCore_OutputManifest::OutputManifest;
 
     // Resolves the output folder once through the run's trusted scope
