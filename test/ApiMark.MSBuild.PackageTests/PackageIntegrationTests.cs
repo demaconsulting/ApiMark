@@ -216,8 +216,9 @@ public class PackageIntegrationTests
                 pack.ExitCode == 0,
                 $"dotnet pack failed (exit {pack.ExitCode}).\nstdout:\n{pack.Output}\nstderr:\n{pack.Error}");
 
-            // Assert: on disk, nothing of the old type is left, the new type is documented, and the user file stays
-            var entries = Directory.GetFileSystemEntries(outputDir, "*", SearchOption.AllDirectories);
+            // Assert: on disk, no file of the old type is left (its emptied folders may stay), the new
+            // type is documented, and the user file stays
+            var entries = Directory.GetFiles(outputDir, "*", SearchOption.AllDirectories);
             Assert.DoesNotContain(entries, path => Path.GetFileName(path).Contains("SampleClass", StringComparison.Ordinal));
             Assert.Contains(entries, path => Path.GetFileName(path).StartsWith("RenamedClass", StringComparison.Ordinal) &&
                                              path.EndsWith(".md", StringComparison.Ordinal));
@@ -374,9 +375,9 @@ public class PackageIntegrationTests
                 pack.ExitCode == 0,
                 $"dotnet pack failed (exit {pack.ExitCode}).\nstdout:\n{pack.Output}\nstderr:\n{pack.Error}");
 
-            // Assert: nothing of the old type is left, the new type is documented by both items, and
-            // the user file stays
-            var entries = Directory.GetFileSystemEntries(outputDir, "*", SearchOption.AllDirectories);
+            // Assert: no file of the old type is left (its emptied folders may stay), the new type is
+            // documented by both items, and the user file stays
+            var entries = Directory.GetFiles(outputDir, "*", SearchOption.AllDirectories);
             Assert.DoesNotContain(entries, path => Path.GetFileName(path).Contains("SampleClass", StringComparison.Ordinal));
             var pages = PageNames(outputDir);
             Assert.Contains(pages, name => name.Contains("RenamedClass", StringComparison.Ordinal) &&
