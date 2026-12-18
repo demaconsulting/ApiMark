@@ -89,12 +89,14 @@ Markdown navigation link.
 and releases the underlying `StreamWriter`, the atomic write, and their file handles.
 
 - *Algorithm*: Throws `ObjectDisposedException` when `_disposed` is already true. Otherwise
-  sets `_disposed = true`, calls `_writer.Flush()` (the text reaches the temporary file),
-  and calls `_stream.Commit()`, which flushes the content to storage and replaces the page
-  with it in one step. Then, in a `finally` block, it disposes `_writer` (only after a
-  successful commit: after a failed flush or commit its final flush would replace the
-  failure with a second error or an `ObjectDisposedException`), `_stream` (which discards an
-  uncommitted write), and `_scope`. After a successful commit it calls `_onPublished`.
+  sets `_disposed = true` and, inside `using` statements over `_scope` and `_stream` (so the
+  stream is disposed before the scope whether or not the commit succeeds, and an uncommitted
+  write is discarded), calls `_writer.Flush()` (the text reaches the temporary file) and
+  `_stream.Commit()`, which flushes the content to storage and replaces the page with it in
+  one step, and then disposes `_writer`. The writer is disposed only after a successful
+  commit: after a failed flush or commit its final flush would replace the failure with a
+  second error or an `ObjectDisposedException`. After a successful commit it calls
+  `_onPublished`.
 - *Postconditions*: the page holds all of the content written; a symbolic link, junction,
   or hard link at the page path was replaced, never written through. The writer is released
   whether or not the commit succeeds, so the following `Dispose` does nothing.

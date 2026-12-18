@@ -319,27 +319,20 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
         ObjectDisposedException.ThrowIf(_disposed, this);
         _disposed = true;
 
-        var committed = false;
-        try
+        // Release in reverse order of creation whether or not the page is published: the stream
+        // before the scope it was opened through. A stream that was not committed is discarded,
+        // which removes the temporary file and leaves the earlier page as it was
+        using (_scope)
+        using (_stream)
         {
             // Flush the buffered text into the temporary file, then publish it as the page
             _writer.Flush();
             _stream.Commit();
-            committed = true;
-        }
-        finally
-        {
-            // Release in reverse order of creation. After a failed flush or commit the writer's own
-            // final flush is skipped: it would replace the failure with a second error or an
-            // ObjectDisposedException. A stream that was not committed is discarded, which removes
-            // the temporary file and leaves the earlier page as it was
-            if (committed)
-            {
-                _writer.Dispose();
-            }
 
-            _stream.Dispose();
-            _scope.Dispose();
+            // The writer is released only after a successful commit: after a failed flush or commit
+            // its own final flush would replace the failure with a second error or an
+            // ObjectDisposedException, and it holds no handle of its own (leaveOpen: true)
+            _writer.Dispose();
         }
 
         // Only a published page is reported, so the page list names the pages that are on disk
