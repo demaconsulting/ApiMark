@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using ApiMark.Core;
@@ -636,23 +637,23 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies that a page written by this run that cannot be read back (held open without sharing)
+    ///     Verifies that a page written by this run that cannot be read back (see <see cref="DenyRead"/>)
     ///     is listed without a recorded content and with a warning, so a later run never deletes it.
-    ///     Skipped where an open file does not block other readers.
+    ///     Skipped where the page can still be read (for example when the tests run as root).
     /// </summary>
     [Fact]
     public void OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord()
     {
-        // Arrange: this run wrote two pages, one of which is held open
+        // Arrange: this run wrote two pages, one of which cannot be read
         WritePages("api.md", "Locked.md");
         var lockedPage = Path.Join(_outputDirectory, "Locked.md");
         var context = new InMemoryContext();
 
-        using (var lockStream = new FileStream(lockedPage, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (DenyRead(lockedPage))
         {
             if (CanRead(lockedPage))
             {
-                Assert.Skip("An open file does not block other readers on this platform.");
+                Assert.Skip(DenyReadSkipReason);
             }
 
             // Act: record the pages while one cannot be read
@@ -675,25 +676,36 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies that a stale page that cannot be read to check its content (held open without
-    ///     sharing) is not deleted, is warned about, and stays listed with its recorded content, so a
-    ///     later run deletes it. Skipped where an open file does not block other readers.
+    ///     Verifies that a stale page that cannot be read to check its content (see <see cref="DenyRead"/>)
+    ///     is not deleted, is warned about, and stays listed with its recorded content, so a later run
+    ///     deletes it. Skipped where the page can still be read (for example when the tests run as root).
     /// </summary>
     [Fact]
     public void OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed()
     {
-        // Arrange: an earlier run listed a page that this run no longer writes, now held open
+        // Arrange: an earlier run listed a page that this run no longer writes, now unreadable
         WritePages("api.md", "Old.md");
         OutputManifest.Update(_outputDirectory, ["api.md", "Old.md"], removeStale: true, new InMemoryContext());
         var linesBefore = ReadLines(null);
         var oldPage = Path.Join(_outputDirectory, "Old.md");
         var context = new InMemoryContext();
+        string expectedWarning;
 
-        using (var lockStream = new FileStream(oldPage, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (DenyRead(oldPage))
         {
             if (CanRead(oldPage))
             {
-                Assert.Skip("An open file does not block other readers on this platform.");
+                Assert.Skip(DenyReadSkipReason);
+            }
+
+            // Where the denial also blocks inspecting the page (no read permission outside Windows),
+            // the page cannot even be checked; where only reading is blocked (a Windows sharing lock),
+            // it is found and cannot be read. Ask the same probe the page list machinery uses
+            using (var scope = CreateBlockScope())
+            {
+                expectedWarning = OutputManifest.GetPathState(scope, oldPage) == OutputManifest.PathState.File
+                    ? "Warning: could not read stale page 'Old.md' to check it"
+                    : "Warning: could not check stale page 'Old.md'";
             }
 
             // Act: run while the stale page cannot be read
@@ -703,7 +715,7 @@ public sealed class OutputManifestTests : IDisposable
         // Assert: the page is kept, one warning names it, and the list still records its content
         Assert.True(File.Exists(oldPage));
         var warning = Assert.Single(context.Lines);
-        Assert.StartsWith("Warning: could not read stale page 'Old.md' to check it", warning, StringComparison.Ordinal);
+        Assert.StartsWith(expectedWarning, warning, StringComparison.Ordinal);
         Assert.Equal(linesBefore, ReadLines(null));
 
         // Act: once it can be read, the next run deletes it
@@ -715,9 +727,9 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies that an earlier page list that exists but cannot be read (held open without sharing)
+    ///     Verifies that an earlier page list that exists but cannot be read (see <see cref="DenyRead"/>)
     ///     makes the run delete nothing and leave the list unchanged, so a later run that can read it
-    ///     still deletes the stale page. Skipped where an open file does not block other readers.
+    ///     still deletes the stale page. Skipped where the list can still be read (for example as root).
     /// </summary>
     [Fact]
     public void OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList()
@@ -728,11 +740,11 @@ public sealed class OutputManifestTests : IDisposable
         var oldPage = Path.Join(_outputDirectory, "Old.md");
         var context = new InMemoryContext();
 
-        using (var lockStream = new FileStream(ManifestPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (DenyRead(ManifestPath))
         {
             if (CanRead(ManifestPath))
             {
-                Assert.Skip("An open file does not block other readers on this platform.");
+                Assert.Skip(DenyReadSkipReason);
             }
 
             // Act: run while the list cannot be read
@@ -1001,9 +1013,9 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies that when another page list cannot be read, the run deletes nothing, warns once, and
-    ///     still lists its earlier and new pages, so a later run deletes the stale page. Skipped where an
-    ///     open file does not block other readers.
+    ///     Verifies that when another page list cannot be read (see <see cref="DenyRead"/>), the run
+    ///     deletes nothing, warns once, and still lists its earlier and new pages, so a later run deletes
+    ///     the stale page. Skipped where the list can still be read (for example as root).
     /// </summary>
     [Fact]
     public void OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages()
@@ -1015,11 +1027,11 @@ public sealed class OutputManifestTests : IDisposable
         var otherList = PageListPath("b");
         var context = new InMemoryContext();
 
-        using (var lockStream = new FileStream(otherList, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (DenyRead(otherList))
         {
             if (CanRead(otherList))
             {
-                Assert.Skip("An open file does not block other readers on this platform.");
+                Assert.Skip(DenyReadSkipReason);
             }
 
             // Act: run list a while list b cannot be read
@@ -1594,7 +1606,13 @@ public sealed class OutputManifestTests : IDisposable
     [InlineData("blank")]
     public void OutputManifest_FindPeerSharingFolder_InvalidOrOverlongPeer_ReturnsNull(string invalidCase)
     {
-        // Arrange: a folder name next to the output folder that cannot be resolved
+        // Arrange: a folder name next to the output folder that cannot be resolved; '|' is invalid
+        // only on Windows, so elsewhere it names an ordinary folder and the case does not apply
+        if (invalidCase == "pipe" && !OperatingSystem.IsWindows())
+        {
+            Assert.Skip("'|' is a legal file name character outside Windows.");
+        }
+
         var invalid = invalidCase switch
         {
             "overlong" => _tempDirectory + Path.DirectorySeparatorChar + new string('x', 300),
@@ -1624,6 +1642,67 @@ public sealed class OutputManifestTests : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
+        }
+    }
+
+    /// <summary>Reason a test that needs an unreadable file is skipped when <see cref="DenyRead"/> cannot deny it.</summary>
+    private const string DenyReadSkipReason =
+        "The file can still be read without permission on this machine (for example when the tests run as root).";
+
+    /// <summary>
+    ///     Makes a file unreadable until the returned object is disposed, in a way that every reader
+    ///     honors, including FileScope's handles.
+    /// </summary>
+    /// <remarks>
+    ///     On Windows the file is held open without sharing, a mandatory lock. Elsewhere an open file
+    ///     without sharing is only an advisory lock that FileScope's native opens ignore, so instead
+    ///     every permission is removed (mode <c>000</c>) and the original mode is restored on dispose.
+    ///     A user who can read any file (root) still reads it: the caller checks <see cref="CanRead"/>
+    ///     and skips the test then.
+    /// </remarks>
+    /// <param name="path">Path of an existing file.</param>
+    /// <returns>The denial; dispose it to make the file readable again.</returns>
+    private static IDisposable DenyRead(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        }
+
+        return new NoPermissionFile(path);
+    }
+
+    /// <summary>
+    ///     A file whose permissions are all removed while the instance lives (see <see cref="DenyRead"/>).
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    private sealed class NoPermissionFile : IDisposable
+    {
+        /// <summary>Path of the file.</summary>
+        private readonly string _path;
+
+        /// <summary>The mode of the file before its permissions were removed.</summary>
+        private readonly UnixFileMode _originalMode;
+
+        /// <summary>Removes every permission of a file, remembering the original mode.</summary>
+        /// <param name="path">Path of an existing file.</param>
+        public NoPermissionFile(string path)
+        {
+            _path = path;
+            _originalMode = File.GetUnixFileMode(path);
+            File.SetUnixFileMode(path, UnixFileMode.None);
+        }
+
+        /// <summary>
+        ///     Restores the original mode; a file that is gone (for example deleted by a failing run)
+        ///     is ignored, so the test's own assertions report the failure.
+        /// </summary>
+        public void Dispose()
+        {
+            if (File.Exists(_path))
+            {
+                File.SetUnixFileMode(_path, _originalMode);
+            }
         }
     }
 

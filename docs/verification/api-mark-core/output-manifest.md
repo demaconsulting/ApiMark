@@ -33,14 +33,19 @@ The tests need a writable temporary folder. Several scenarios depend on the plat
   the Windows, Linux, and macOS runs.
 - `OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt` relies on Windows refusing to
   delete a read-only file and is skipped on other platforms.
-- `OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList` holds the page list open without
-  sharing, which blocks other readers on Windows. It is skipped where an open file does not block other
-  readers, and its requirement is traced to the Windows run.
-- `OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages` holds another output's
-  page list open the same way and is skipped and traced in the same way.
+- `OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList` makes the page list unreadable: on
+  Windows it holds the list open without sharing, a mandatory lock; elsewhere it removes every permission of
+  the list (mode `000`) and restores it afterwards, because an open file without sharing is only an advisory
+  lock there that FileScope's reads ignore. It is skipped where the file can still be read (for example when
+  the tests run as root), and its requirement is traced to the Windows run; on Linux and macOS it passes as
+  added evidence.
+- `OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages` makes another output's
+  page list unreadable the same way and is skipped and traced in the same way.
 - `OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord` and
-  `OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed` hold a page open the same way and are
-  skipped and traced in the same way.
+  `OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed` make a page unreadable the same way and
+  are skipped and traced in the same way. Without read permission FileScope cannot inspect the stale page
+  either, so outside Windows the stale page counts as one that cannot be checked; the test asks the same
+  probe the page list uses which of the two warnings applies, and every other check is the same.
 - `OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList` blocks the new page list: on
   Windows it marks the list read-only, which makes the atomic replace fail while the list stays readable;
   elsewhere it makes the output folder read-only while the stale page's subfolder stays writable, so
@@ -149,12 +154,13 @@ that names it, and lists only `api.md`; a later run gives no warning.
 (version 1 style) names a stale page; the run keeps it, gives one "no record" warning, and writes only
 `api.md` with its recorded content.
 
-**OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord**: a written page held open
-without sharing gives one warning and is listed as a path alone; a later run that no longer writes it keeps
+**OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord**: a written page that cannot
+be read gives one warning and is listed as a path alone; a later run that no longer writes it keeps
 it with the "no record" warning and drops it.
 
-**OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed**: a stale page held open without sharing
-is not deleted, gives one warning, and the list stays byte for byte as it was; once released, the next run
+**OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed**: a stale page that cannot be read is
+not deleted, gives one warning (that it could not be read, or, where it cannot even be inspected, that it
+could not be checked), and the list stays byte for byte as it was; once readable again, the next run
 deletes it.
 
 **OutputManifest_Update_UnsafeEntries_NeverDeletesOutsideOrNonPageFiles**: a tampered list names
@@ -195,9 +201,9 @@ interrupted write, in the root and in a subfolder, all survive a run that delete
 **OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt**: a read-only stale page is
 reported and stays listed; once writable, the next run deletes it.
 
-**OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList**: a run while the page list is held
-open without sharing deletes no stale page, gives one warning, and leaves the list naming the earlier
-pages; once the list is released, the next run deletes the stale page.
+**OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList**: a run while the page list cannot
+be read deletes no stale page, gives one warning, and leaves the list naming the earlier
+pages; once the list is readable again, the next run deletes the stale page.
 
 **OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList**: a run while the page list
 cannot be written (read-only list on Windows, read-only output folder elsewhere) keeps the stale page
@@ -238,9 +244,9 @@ shared page to list `b`, list `b` stops writing it too; the page and its emptied
 **OutputManifest_Update_NoPreviousManifest_IgnoresPagesOfOtherPageLists**: list `b` names `b.md`; the first
 run of list `a` warns about ` 1 Markdown file(s)`, the user's file only, and deletes nothing.
 
-**OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages**: while list `b` is held
-open without sharing, list `a` stops writing `old.md`; `old.md` stays, one warning names list `b`, and list
-`a` names `old.md` with the new pages. Once list `b` is released, the next run deletes `old.md`.
+**OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages**: while list `b` cannot be
+read, list `a` stops writing `old.md`; `old.md` stays, one warning names list `b`, and list
+`a` names `old.md` with the new pages. Once list `b` is readable again, the next run deletes `old.md`.
 
 **OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns**: a folder `.apimark-manifest-other`
 and an hour-old folder named like an old temporary page list `.apimark-manifest-a.<guid>.tmp` exist while
@@ -332,4 +338,5 @@ Windows and macOS; the missing spellings are two folders elsewhere.
 `LongNameFolder/real` are one folder; skipped off Windows and where the volume makes no short names.
 
 **OutputManifest_FindPeerSharingFolder_InvalidOrOverlongPeer_ReturnsNull**: a 300-character name, a name with
-`|`, a name with a NUL character, and a blank path never match, as peer or as output folder.
+`|` (on Windows only, where it is invalid; elsewhere `|` is a legal name character and the case is skipped),
+a name with a NUL character, and a blank path never match, as peer or as output folder.

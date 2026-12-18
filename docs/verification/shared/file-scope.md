@@ -22,8 +22,10 @@ symbolic link needs Developer Mode or an administrator on Windows and nothing el
 link tests use a junction on Windows and a symbolic link on Linux and macOS. A test that needs a kind of
 link the machine cannot create is skipped with the reason FileScope reports, unless the environment
 variable `FILESCOPE_REQUIRE_LINKS=1` is set, as it is in the CI test step on every operating system,
-where the test fails instead. The tests that need an open file to block other readers or a read-only file
-to refuse deletion run on Windows only, as their source filters state.
+where the test fails instead. The tests that need a read-only file to refuse deletion run on Windows only,
+as their source filters state. The tests that need an unreadable file hold it open without sharing on
+Windows and remove its permissions elsewhere; they are traced to the Windows run, pass on Linux and macOS
+too, and are skipped only where the file can still be read (for example when the tests run as root).
 
 ### Acceptance Criteria
 
@@ -81,8 +83,9 @@ Tested by `OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName`
 **Answers and Refusals** (`FileScope-Query-AnswersAndRefusals`): a file, a folder, a missing entry, a
 missing parent folder, and a file used as a parent folder are told apart; `NotFound` is the only fault
 that counts as missing, `LinkRefused` counts as a link, and every other fault as a path that cannot be
-checked; a page list or stale page held open without sharing is a thrown operating-system error that
-keeps the list and the page. Tested by `OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths`,
+checked; a page list or stale page that cannot be read (held open without sharing on Windows, without read
+permission elsewhere) is a refusal or a thrown operating-system error that keeps the list and the page.
+Tested by `OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths`,
 `OutputManifest_ClassifyRefusal_MapsFaults`,
 `OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList` (Windows), and
 `OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed` (Windows).
