@@ -132,6 +132,10 @@ implementations from ApiMarkCore and dispatches to them using the two-stage pipe
 - **DemaConsulting.HelpCards**: the `HelpCommand` unit uses this package to load, validate,
   and serve the built-in help cards for the `help` command — see *DemaConsulting.HelpCards
   Integration Design*.
+- **DemaConsulting.FileScope** (Shared Package): `Context` holds the run's trusted scope, through
+  which the log file is opened (`CreateOrReplace`) and the `--output` folder is resolved; `Validation`
+  writes the `--results` file through it (`WriteAllText`) and runs each self-test in a
+  `ScratchDirectory` — see *FileScope*.
 
 ## Risk Control Measures
 
@@ -166,9 +170,10 @@ N/A - not a safety-classified software item.
    `.apimark-manifest-<key>` with a key) and, unless `--keep-stale-pages` was given, deletes the
    pages that list named before that this run did not write, with the folders this leaves empty,
    but never a page that another page list in the folder names, so runs with different keys can
-   share a folder. Files that ApiMark did not write are never deleted: apart from the listed pages,
-   it deletes only old temporary copies of page lists that an interrupted run left in the root of
-   the output folder. When `Emit` fails, the written pages are listed but no page is deleted.
+   share a folder. Files that ApiMark did not write are never deleted, temporary files included.
+   Every page and page list is replaced in one step (FileScope atomic writes), and nothing is read
+   or deleted through a link inside the output folder. When `Emit` fails, the written pages are
+   listed but no page is deleted.
 8. When the documentation-coverage check runs, violations are written
    to standard output; if `--enforce-docs-severity Error` was specified and at least
    one violation was found, Program reports a build failure via the same non-zero
@@ -198,7 +203,10 @@ N/A - not a safety-classified software item.
   references (ANTLR, Mono.Cecil, FileSystemGlobbing) into the SBOM with the versions the projects restore.
   A project that is bundled but not listed is caught by the package test that compares the shipped
   assemblies with the SBOM.
-- Output folders: the `--log` and `--results` file paths are passed to
-  `PathHelpers.CreateParentDirectory` before the file is written, and the Markdown writers
-  create the `--output` directory, so a missing folder is created the same way for every
-  output.
+- Output folders and files: the `--log` file (`Scope.CreateOrReplace`), the `--results` file
+  (`Scope.WriteAllText`), and the pages (`Scope.OpenWriteAtomic`) are written through FileScope,
+  which creates a missing folder the same way for every output and replaces a symbolic link,
+  junction, or hard link at an output path instead of writing through it. Pages, page lists, and
+  the results file are replaced in one step; the log is replaced when it is opened and written
+  entry by entry, so its entries survive a crash. Every atomic write flushes the file to storage
+  before it replaces the destination, which costs time for outputs with many pages.

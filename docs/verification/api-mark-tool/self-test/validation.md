@@ -10,7 +10,8 @@ is used except for one scenario that overrides the `APIMARK_CLANG_PATH`
 environment variable with a nonexistent path (restored in a `finally` block) to
 force the clang-unavailable skip path deterministically. Tests exercise the full
 `Validation.Run` path, in which every self-test runs the tool end to end through
-`Program.Run` against sample sources it writes into its own temporary directory:
+`Program.Run` against sample sources it writes into its own temporary directory (a FileScope
+`ScratchDirectory`, deleted afterward without following links):
 the `dotnet` (single-file and gradual-disclosure), `cpp`, and `vhdl` generation
 commands and the `--enforce-docs` documentation-coverage gate of each language.
 
@@ -27,8 +28,8 @@ tests use), so they run and pass there rather than being skipped.
 
 #### Test Environment
 
-Standard .NET test runner. Tests write temporary files to `Path.GetTempPath()` and
-delete them after assertions. No external services, network access, or privileged
+Standard .NET test runner. Tests write temporary files below the system temporary folder and delete them after
+assertions; the self-tests use FileScope scratch folders. No external services, network access, or privileged
 configuration is required.
 
 #### Acceptance Criteria

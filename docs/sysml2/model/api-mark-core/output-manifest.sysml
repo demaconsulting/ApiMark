@@ -6,7 +6,8 @@ package ApiMarkCore_OutputManifest {
               in an output folder, recording the content of each page it lists, and deletes the pages that
               output's earlier run wrote that the current run did not write again and that are unchanged
               since it wrote them, never touching files that ApiMark did not write, pages changed since,
-              or a page that another output's page list in the folder names. */
+              or a page that another output's page list in the folder names, and never reading or deleting
+              through a symbolic link or junction inside the output folder. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/ApiMark.Core/OutputManifest.cs");
@@ -17,9 +18,12 @@ package ApiMarkCore_OutputManifest {
         }
     }
 
-    // Checks every page list entry with the file name rules and the safe path combiner
-    dependency OutputManifest to ApiMarkCore_PathHelpers::PathHelpers;
+    // Checks every page list entry with the file name rules
     dependency OutputManifest to ApiMarkCore_SymbolNameRegistry::SymbolNameRegistry;
+
+    // Reads, lists, checks, writes, and deletes in the output folder through a block-mode scope,
+    // keeps entries inside the folder, and resolves real paths
+    dependency OutputManifest to SharedPackages::FileScope;
 
     // Reports warnings through the output channel
     dependency OutputManifest to ApiMarkCore_IContext::IContext;

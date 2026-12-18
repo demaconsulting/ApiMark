@@ -8,11 +8,11 @@
 ## Architecture
 
 ApiMarkCore is a shared-contracts system. It defines the interfaces, output
-conventions, and internal path-safety helpers that all other systems depend on.
+conventions, and path helpers that all other systems depend on.
 There is no system-level executable logic — the system exists to give callers a
 single, stable definition of the two-stage generation pipeline interfaces, the
-markdown-writing interfaces, and the trusted path-combination helper used by
-file-based implementations.
+markdown-writing interfaces, and the file-based implementations that write and
+clean up the output folder through the FileScope Shared Package.
 
 ```mermaid
 flowchart TD
@@ -27,9 +27,9 @@ flowchart TD
     FileMarkdownWriter --> |implements| IMarkdownWriter
     CompactHeadingMarkdownWriter --> |decorates| IMarkdownWriter
     IMarkdownWriterFactory --> |creates| IMarkdownWriter
-    FileMarkdownWriterFactory --> |uses| PathHelpers
+    FileMarkdownWriterFactory --> |writes through| FileScope
     FileMarkdownWriterFactory --> |validates with| FileNameRules
-    OutputManifest --> |uses| PathHelpers
+    OutputManifest --> |checks and deletes through| FileScope
     OutputManifest --> |validates with| FileNameRules
     OutputManifest --> |warns via| IContext
     IApiEmitter --> |Emit uses| IMarkdownWriterFactory
@@ -43,8 +43,9 @@ ApiMarkDotNet, ApiMarkCpp, and ApiMarkVhdl each implement IApiGenerator. The `Pa
 private nested class) that holds the parsed symbol model. The caller then calls `IApiEmitter.Emit` with an `EmitConfig`
 and `IMarkdownWriterFactory` to write the documentation tree. ApiMarkTool directly consumes IApiGenerator;
 ApiMarkMsbuild spawns ApiMarkTool as a child process and never calls IApiGenerator in-process. `PathHelpers` is a public
-utility — consumed in-process by ApiMarkDotNet and ApiMarkCpp for on-disk case normalization in addition to
-ApiMarkCore's own internal `SafePathCombine` use — rather than an internal-only implementation detail. GlobFileCollector
+utility — consumed in-process by ApiMarkDotNet and ApiMarkCpp for on-disk case normalization — rather than an
+internal-only implementation detail. Output files are written, contained, checked, and deleted through the FileScope
+Shared Package (`FileMarkdownWriterFactory`, `FileMarkdownWriter`, `OutputManifest`). GlobFileCollector
 is a public static utility consumed by ApiMarkCpp and ApiMarkVhdl to discover source files using glob patterns.
 `IDocumentationCoverageCapable` is an optional capability interface implemented by `DotNetGenerator`, `CppGenerator`,
 and `VhdlGenerator`; ApiMarkTool tests for it via `generator is IDocumentationCoverageCapable` to keep the
@@ -185,9 +186,8 @@ language-agnostic result types for a documentation-coverage scan.
 
 ### Utilities
 
-**PathHelpers (public)**: Public static utility providing path-safety and
-cross-platform path-normalization helpers used both internally by ApiMarkCore
-implementations and directly by other systems.
+**PathHelpers (public)**: Public static utility providing cross-platform on-disk case
+normalization of input paths, used directly by other systems.
 
 **SymbolNameRegistry (public)**: Registry that assigns every generated page a unique, legal
 file name before any file or link is written; **FileNameRules** is its character-level
@@ -197,21 +197,16 @@ language emitters for naming and by `FileMarkdownWriterFactory` for validation. 
 `docs/design/api-mark-core/file-naming-rules.md`.
 
 - *Type*: In-process .NET public API.
-- *Role*: Shared utility — `FileMarkdownWriterFactory` uses `SafePathCombine`
-  to validate path segments before creating directories or files;
-  `ApiMark.DotNet.DotNetGenerator` and `ApiMark.DotNet.ExternalXmlDocResolver`
+- *Role*: Shared utility — `ApiMark.DotNet.DotNetGenerator` and `ApiMark.DotNet.ExternalXmlDocResolver`
   use `NormalizeCase`/`Comparer` to deduplicate and compare reference-assembly
   search directories regardless of platform or file-system case sensitivity;
   `ApiMark.Cpp.CppEmitter` and `ApiMark.Cpp.CppAst.ClangAstParser` use the same
   pair to resolve include-path and ownership-filtering comparisons. See
   `docs/design/api-mark-core/path-helpers.md` for the full unit design.
-- *Contract*: `string SafePathCombine(string basePath, params string[] relativePaths)`
-  returns the combined path when all segments are valid.
-  `string NormalizeCase(string path, Dictionary<string, string[]>? directoryEntryCache = null)`
+- *Contract*: `string NormalizeCase(string path, Dictionary<string, string[]>? directoryEntryCache = null)`
   resolves a path to its actual on-disk casing. `StringComparer Comparer`
   exposes the case-sensitive comparer to use once paths have been normalized.
-- *Constraints*: `SafePathCombine` rejects combinations that resolve outside the
-  base directory, and rejects null arguments. `NormalizeCase` is best-effort
+- *Constraints*: `NormalizeCase` is best-effort
   for segments that do not exist on disk, and a caller-supplied
   `directoryEntryCache` is not synchronized on the caller's behalf.
 
@@ -230,9 +225,9 @@ stale pages.
   and, when `removeStale` is `true`, deletes the pages that list named before that were not written
   again and that no other page list in the folder names, plus emptied folders. See
   `docs/design/api-mark-core/output-manifest.md`.
-- *Constraints*: deletes only listed `.md` entries that stay inside the output folder and are not
-  behind a linked folder inside it, plus leftover temporary page lists of any output
-  (`.apimark-manifest[-<key>].<32 lower-case hex digits>.tmp`, older than ten minutes) in the output folder root;
+- *Constraints*: deletes only listed, unchanged `.md` entries that stay inside the output folder and
+  are not a link or behind a link inside it (decided by a FileScope block-mode scope on the handles it
+  opened, so a link that appears during the check is refused too); never deletes a temporary file;
   never deletes a page another page list names; deletes no page without an earlier list, when the
   earlier list cannot be read, when another list cannot be read, or when the new list cannot be written
   (the new list is written before any page is deleted); one run at a time per folder.
@@ -270,6 +265,12 @@ ApiMarkCore depends on `Microsoft.Extensions.FileSystemGlobbing` (OTS) via
 `GlobFileCollector`. See `docs/design/ots/file-system-globbing.md` for the
 integration and usage design of this OTS item.
 
+ApiMarkCore depends on `DemaConsulting.FileScope` (Shared Package) via
+`FileMarkdownWriterFactory`, `FileMarkdownWriter`, and `OutputManifest`, which write every page
+atomically, keep page paths and page list entries inside the output folder, and check, read,
+and delete in the output folder without following links. See *FileScope* for the integration and
+usage design of this Shared Package.
+
 ## Risk Control Measures
 
 N/A - not a safety-classified software item.
@@ -287,8 +288,9 @@ flow is:
 3. ApiMarkTool invokes `IApiGenerator.Parse` then `IApiEmitter.Emit` to trigger the
    full two-stage pipeline for a configured component. ApiMarkMsbuild triggers
    generation by spawning ApiMarkTool as a child process.
-4. ApiMarkTool passes the files that `FileMarkdownWriterFactory` reports as written to
-   `OutputManifest.Update`, which writes the page list and deletes stale pages.
+4. Each page is published in one step when its writer is disposed. ApiMarkTool passes the files
+   that `FileMarkdownWriterFactory` reports as written to `OutputManifest.Update`, which replaces
+   the page list in one step and then deletes stale pages.
 
 ## Design Constraints
 

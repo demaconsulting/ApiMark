@@ -68,13 +68,15 @@ sections:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksDocs_WhenApiMarkPackDocsTrue
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_DoesNotPackDocs_ByDefault
       - id: ApiMarkMsbuild-PackCurrentPagesOnly
-        title: ApiMarkMsbuild shall, when ApiMarkPackDocs is true, pack the current pages without the pages of removed API items and without ApiMark's page lists and their temporary copies, while still packing every other file in the folder under its own name, whatever characters it holds, also for projects with several target frameworks.
+        title: ApiMarkMsbuild shall, when ApiMarkPackDocs is true, pack the current pages without the pages of removed API items, without ApiMark's page lists, and without the temporary file of a write that a killed build interrupted, while still packing every other file in the folder under its own name, whatever characters it holds, also for projects with several target frameworks.
         tags: [system]
         justification: |
           A package that ships pages of types that no longer exist misleads its consumers and
           their AI agents. The page list is bookkeeping for the output folder, not documentation;
           only the exact names ApiMark writes are left out, so a user's file whose name merely
-          starts like a page list is still packed. File names may hold characters that MSBuild
+          starts like a page list is still packed. A temporary file that FileScope leaves next to
+          a page only when the build is killed in the middle of a write is not documentation
+          either. File names may hold characters that MSBuild
           or NuGet treat specially, such as an apostrophe or a semicolon; such a file must still
           be packed once, at its own path.
           Projects with several target frameworks build more than once per build, and no build

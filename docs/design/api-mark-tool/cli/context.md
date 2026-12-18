@@ -72,6 +72,13 @@ argument array.
 - `ExternalLinks`: blank values are skipped.
 - `EnforceDocs`: `Public`, `PublicAndProtected`, or `All`; absent disables enforcement.
 
+**Scope** (`DemaConsulting.FileScope.Scope`, read-only property) — the run's trusted scope,
+created with `Scope.Trusted()` when the context is created: its base folder is the working
+directory at that moment, it follows links, and it enforces no roots. The log file, the
+`--results` file, and the `--output` folder are resolved and written through it, so a later
+change of the working directory does not move them. Disposed by `Dispose` (a trusted scope holds
+no handles).
+
 **Private fields**:
 
 - `_logWriter` (`StreamWriter?`) — the optional log file writer; `null` when
@@ -130,10 +137,14 @@ construction path.
   not exist or cannot be read; `InvalidOperationException` if the folder of
   the log file cannot be created or the log file cannot be opened.
 
-**OpenLogFile(string logFile)** (private) — Calls `PathHelpers.CreateParentDirectory`
-so that a log file in a folder that does not exist yet can be written, then opens
-the file with `AutoFlush` enabled, replacing any earlier content. Any failure is
-wrapped in an `InvalidOperationException`.
+**OpenLogFile(string logFile)** (private) — Opens the log through `Scope` with FileScope's
+`CreateOrReplace`, which creates the missing folders of the log file and replaces an earlier
+file, or a symbolic link, junction, or hard link, at the path as a name by a new, empty file, so
+the log is never written into the target of a link. The stream is wrapped in a `StreamWriter`
+(UTF-8 without a byte-order mark) with `AutoFlush` enabled, so every entry is in the file even if
+the tool stops before `Dispose`. On Windows the open log holds delete access, so another process
+can read it during the run only when it shares deletion. Any failure (a refusal, a file where a
+folder must be, or an operating-system error) is wrapped in an `InvalidOperationException`.
 
 **KnownOptions** (private, in `ArgumentParser`) — the exact set of option names
 the parser recognizes: the global options and the options of every language
@@ -208,8 +219,8 @@ to stderr (in red) and to the log file.
 
 #### Dependencies
 
-- **PathHelpers (ApiMark.Core)** — `CreateParentDirectory` creates the folder
-  of the log file.
+- **DemaConsulting.FileScope (Shared Package)** — `Scope.Trusted()` and `CreateOrReplace`
+  create the run's scope and open the log file; see *FileScope*.
 - **.NET runtime** — `System.IO.StreamWriter` and `System.Console`.
 
 #### Callers

@@ -4,15 +4,19 @@
 
 `FileMarkdownWriterFactory` is verified through direct unit tests in
 `test/ApiMark.Core.Tests/FileMarkdownWriterFactoryTests.cs`. Each test creates a
-uniquely named temporary directory under `Path.GetTempPath()`, exercises the factory
-against the real file system, and deletes the directory in `IDisposable.Dispose` to
-prevent test pollution. Tests cover constructor validation, file and directory creation,
-and subfolder handling.
+uniquely named FileScope `ScratchDirectory`, exercises the factory against the real file
+system (with the real FileScope Shared Package, a documented dependency), and disposes the
+scratch folder in `IDisposable.Dispose` (deleted without following links) to prevent test
+pollution. Tests cover constructor validation, file and directory creation, subfolder
+handling, the atomic replacement of a page, a hard link at a page path, and page paths that
+would leave the output folder.
 
 ### Test Environment
 
-N/A - standard .NET test runner is sufficient. Tests use isolated temporary directories
-so they are safe to run in parallel.
+N/A - standard .NET test runner is sufficient. Tests use isolated scratch folders so they
+are safe to run in parallel. The hard link test needs no privilege on any operating system;
+it is skipped where the machine cannot create a hard link, unless `FILESCOPE_REQUIRE_LINKS=1`
+is set, as in the CI test step, where it fails instead.
 
 ### Acceptance Criteria
 
@@ -31,6 +35,11 @@ so they are safe to run in parallel.
   is not legal on Windows and Linux, and accepts legal names.
 - `WrittenFiles` is empty for a new factory and then lists every created file once, as a
   `/`-separated path relative to the output root.
+- An existing page keeps its earlier content until the writer is disposed and then holds the
+  whole new content; a hard link at a page path is replaced, and the other name keeps its
+  content.
+- A page path whose folder or file name is `..`, escapes through `..` segments, or names a drive
+  is rejected with `ArgumentException`; nothing is written and nothing is listed.
 
 ### Test Scenarios
 
@@ -100,3 +109,18 @@ sub-folder and name using `{`, `}`, `.`, and `-` are accepted and written. Teste
 after a root page is written twice, a page in a nested folder, and a page in a slash-padded
 folder, lists `api.md`, `Ns/Type/Member.md`, and `Ns/Type.md` once each, matching the files
 on disk. Test: `FileMarkdownWriterFactory_CreateMarkdown_RootAndSubfolderFiles_ReportsWrittenFiles`.
+
+**CreateMarkdown keeps an existing page until the writer is disposed**: Verifies that while a
+page from an earlier run is rewritten, the file still holds the earlier content, and that after
+disposal it holds the whole new content. Tested by
+`FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilDisposed`.
+
+**CreateMarkdown replaces a hard link at the page path**: Verifies that a page path that is a hard
+link to a file outside the output folder receives the new page while the other name keeps its
+content. Tested by `FileMarkdownWriterFactory_CreateMarkdown_HardLinkAtPagePath_LeavesLinkedFileUnchanged`.
+
+**Page paths outside the output folder are rejected**: Verifies, at the ApiMarkCore system level
+(requirement `ApiMarkCore-KeepOutputInsideOutputFolder`), that a folder or file name of `..`, a
+folder path that escapes through `..` segments, and a drive folder are rejected with
+`ArgumentException`, and that no file is written anywhere in the scratch folder and nothing is
+listed in `WrittenFiles`. Tested by `ApiMarkCore_WriterFactory_PagePathOutsideOutputFolder_IsRejected`.

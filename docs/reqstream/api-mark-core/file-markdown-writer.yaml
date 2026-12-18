@@ -53,11 +53,12 @@ sections:
               clickable navigation in all standard renderers.
             tests: [FileMarkdownWriter_WriteLink_ValidArgs_WritesMarkdownLink]
           - id: ApiMarkCore-FileMarkdownWriter-FlushAndCloseOnDispose
-            title: FileMarkdownWriter shall flush all pending content and release the underlying file handle when Dispose is called.
+            title: FileMarkdownWriter shall write all pending content, replace the page with it in one step, and release the underlying file handle when Dispose is called.
             justification: |
               Generators create one writer per output file and dispose it when done.
-              Flushing on disposal ensures content is written to disk before callers
-              proceed, and releasing the handle prevents resource leaks.
+              Publishing the whole page on disposal ensures content is on disk before callers
+              proceed and that no reader sees a partial page, and releasing the handle prevents
+              resource leaks.
             tests: [FileMarkdownWriter_Dispose_AfterWrite_FlushesAndClosesFile]
           - id: ApiMarkCore-FileMarkdownWriter-WriteHeadingRejectInvalidLevel
             title: FileMarkdownWriter shall throw ArgumentOutOfRangeException when WriteHeading is called with a level less than 1 or greater than 6.

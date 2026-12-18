@@ -148,6 +148,13 @@ code and output fragment its card states. This scenario is tested by
 log file and the TRX file are written into the newly created folders. This scenario is tested by
 `ApiMarkTool_OutputFiles_MissingFolder_CreatesFolders`.
 
+**Outputs replace hard links instead of writing through them**: Runs the compiled tool with the `vhdl`
+subcommand while the path of a page (`api/api.md`) and the `--log` path are hard links (created with
+FileScope's `ScratchDirectory.TryCreateLink`) to files outside the output folder; asserts exit code 0, that
+the page and the log hold this run's output, and that both outside files keep their content (requirement
+`ApiMarkTool-ReplaceOutputsAtomically`). This scenario is tested by
+`ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough`.
+
 **A log folder that cannot be created is an error**: Runs the compiled tool with a `--log` path
 whose folder name is taken by an existing file; asserts exit code 1, output that starts with
 `Error: Failed to open log file`, and no `Unexpected error`. This scenario is tested by

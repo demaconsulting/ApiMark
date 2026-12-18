@@ -148,7 +148,7 @@ the first failure message.
   `\n`; the message names the first offending fragment.
 - `CheckFiles(directory, expected...)` — compares the complete, sorted set of
   files under a directory with the expected relative paths. The page lists
-  and temporary page lists that a run writes into the root of the output folder
+  that a run writes into the root of the output folder
   (every name `OutputManifest.IsPageListFile` recognizes, such as
   `.apimark-manifest`) are left out, because the checks compare pages.
 - `CheckLinksResolve(directory)` — checks that every relative `.md` link in
@@ -181,10 +181,10 @@ help example-runner test of ApiMarkTool can stage the same sample as `MyLib.dll`
 - `.trx` → serializes using `TrxSerializer.Serialize`.
 - `.xml` → serializes using `JUnitSerializer.Serialize`.
 - Any other extension → calls `context.WriteError` and returns.
-- Calls `PathHelpers.CreateParentDirectory` so the folder of the results file
-  is created when it does not exist, then writes the serialized content to the
-  file; a folder-creation or write failure (`IOException`,
-  `UnauthorizedAccessException`, `NotSupportedException`, or
+- Writes the serialized content with `context.Scope.WriteAllText` (FileScope), which
+  creates the folder of the results file when it does not exist and replaces the file
+  in one step (a link at the path is replaced, never written through); a folder-creation
+  or write failure (a FileScope refusal, `IOException`, `UnauthorizedAccessException`, or
   `ArgumentException` for a malformed path) calls `context.WriteError` with
   `Error: Failed to write results file: {detail}`.
 
@@ -206,12 +206,14 @@ help example-runner test of ApiMarkTool can stage the same sample as `MyLib.dll`
 
 **TemporaryDirectory** — Private sealed nested class implementing `IDisposable`.
 
-- On construction, creates a uniquely named directory under
-  `Path.GetTempPath()`.
-- `PathOf(relativePath)` returns a path inside it and
-  `CreateSubdirectory(relativePath)` creates a subdirectory.
-- On `Dispose`, deletes the directory and its entire subtree; I/O and access
-  errors during deletion are silently swallowed (best-effort cleanup).
+- A thin wrapper over a FileScope `ScratchDirectory`: on construction, creates a
+  uniquely named directory under the system temporary folder (readable only by its
+  owner on Linux and macOS); a failure becomes an `InvalidOperationException`.
+- `DirectoryPath` is its full path, `PathOf(relativePath)` returns a path inside it,
+  and `CreateSubdirectory(relativePath)` creates a subdirectory.
+- On `Dispose`, deletes the directory and its entire subtree without following links
+  (a link left inside is removed as the link); disposal never throws (best-effort
+  cleanup).
 - Every test body holds one via `using var`, guaranteeing cleanup even when
   the test throws.
 
@@ -233,8 +235,8 @@ help example-runner test of ApiMarkTool can stage the same sample as `MyLib.dll`
 
 - **Context** (Cli subsystem) — used for output routing and to create
   child contexts for each in-process tool run.
-- **PathHelpers** (ApiMark.Core) — `CreateParentDirectory` creates the folder
-  of the results file before it is written.
+- **DemaConsulting.FileScope** (Shared Package) — `Scope.WriteAllText` writes the results
+  file and `ScratchDirectory` provides the self-test workspaces; see *FileScope*.
 - **Program** — `Program.Run` is called with child contexts, so every test
   exercises the real command-line dispatch and, through it, the
   `DotNetGenerator`, `CppGenerator`, and `VhdlGenerator` pipelines and the

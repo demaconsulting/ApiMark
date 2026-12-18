@@ -1,19 +1,31 @@
+using DemaConsulting.FileScope;
+
 namespace ApiMark.Core;
 
 /// <summary>
 ///     File-system implementation of <see cref="IMarkdownWriter"/> that writes
-///     Markdown content to a <see cref="StreamWriter"/>.
+///     Markdown content to a <see cref="StreamWriter"/> over an atomic write of the page.
 /// </summary>
 /// <remarks>
 ///     Instances are created exclusively by <see cref="FileMarkdownWriterFactory"/>
 ///     and should not be constructed directly by callers. Each instance owns its
-///     underlying <see cref="StreamWriter"/> and flushes and closes it on disposal.
-///     Once disposed, any subsequent write call will throw <see cref="ObjectDisposedException"/>.
+///     underlying <see cref="StreamWriter"/>, the FileScope <see cref="AtomicWriteStream"/> below
+///     it, and the trusted <see cref="Scope"/> the stream was opened through. The content goes to a
+///     temporary file next to the page; disposal publishes it as the page in one step, so a reader
+///     never sees a partly written page and an earlier page stays readable until then. Once
+///     disposed, any subsequent write call will throw <see cref="ObjectDisposedException"/>.
+///     Not thread-safe.
 /// </remarks>
 internal sealed class FileMarkdownWriter : IMarkdownWriter
 {
     /// <summary>The underlying stream writer this instance writes Markdown to.</summary>
     private readonly StreamWriter _writer;
+
+    /// <summary>The atomic write of the page below <see cref="_writer"/>; committed on dispose.</summary>
+    private readonly AtomicWriteStream _stream;
+
+    /// <summary>The trusted scope <see cref="_stream"/> was opened through; disposed last.</summary>
+    private readonly Scope _scope;
 
     /// <summary>Whether this instance has been disposed.</summary>
     private bool _disposed;
@@ -22,13 +34,23 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
     ///     Initializes a new instance wrapping the supplied <paramref name="writer"/>.
     /// </summary>
     /// <param name="writer">
-    ///     The <see cref="StreamWriter"/> to write Markdown content to. Must not be null.
-    ///     Ownership is transferred to this instance; the writer will be disposed when
-    ///     this <see cref="FileMarkdownWriter"/> is disposed.
+    ///     The <see cref="StreamWriter"/> to write Markdown content to, over <paramref name="stream"/>
+    ///     and created with <c>leaveOpen: true</c>. Must not be null. Ownership is transferred to this
+    ///     instance; the writer will be disposed when this <see cref="FileMarkdownWriter"/> is disposed.
     /// </param>
-    internal FileMarkdownWriter(StreamWriter writer)
+    /// <param name="stream">
+    ///     The atomic write of the page. Must not be null. Ownership is transferred to this instance,
+    ///     which commits it on dispose.
+    /// </param>
+    /// <param name="scope">
+    ///     The scope <paramref name="stream"/> was opened through. Must not be null. Ownership is
+    ///     transferred to this instance, which disposes it after the stream.
+    /// </param>
+    internal FileMarkdownWriter(StreamWriter writer, AtomicWriteStream stream, Scope scope)
     {
         _writer = writer;
+        _stream = stream;
+        _scope = scope;
     }
 
     /// <summary>
@@ -260,12 +282,24 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
     }
 
     /// <summary>
-    ///     Flushes all pending writes and releases the underlying
-    ///     <see cref="StreamWriter"/> and its file handle.
+    ///     Flushes all pending writes, publishes the page in one step, and releases the underlying
+    ///     <see cref="StreamWriter"/>, the atomic write, and its file handles.
     /// </summary>
     /// <remarks>
-    ///     Safe to call multiple times; subsequent calls are no-ops.
+    ///     The commit flushes the content to storage and then replaces the page with it, so the page
+    ///     holds either its earlier content or all of the new content, never a part; a symbolic link,
+    ///     junction, or hard link at the page path is replaced and never written through. A writer
+    ///     disposed while an exception unwinds still publishes what was written so far, as a
+    ///     truncated file did before. Safe to call multiple times; subsequent calls are no-ops.
     /// </remarks>
+    /// <exception cref="IOException">
+    ///     Thrown when the content cannot be flushed or the page cannot be replaced (for example a full
+    ///     disk); the temporary file is removed and the earlier page is left as it was.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">
+    ///     Thrown when the operating system denies the replacement (for example a read-only page on
+    ///     Windows); the earlier page is left as it was.
+    /// </exception>
     public void Dispose()
     {
         // Avoid double-disposal; the underlying StreamWriter is not resilient to it
@@ -276,8 +310,27 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
 
         _disposed = true;
 
-        // Flush remaining buffered content and close the file handle
-        _writer.Flush();
-        _writer.Dispose();
+        var committed = false;
+        try
+        {
+            // Flush the buffered text into the temporary file, then publish it as the page
+            _writer.Flush();
+            _stream.Commit();
+            committed = true;
+        }
+        finally
+        {
+            // Release in reverse order of creation. After a failed commit the stream is already
+            // closed and the writer holds no unwritten text, so the writer's own final flush is
+            // skipped: it would replace the failure with an ObjectDisposedException. A stream that
+            // was not committed is discarded, leaving the earlier page as it was
+            if (committed)
+            {
+                _writer.Dispose();
+            }
+
+            _stream.Dispose();
+            _scope.Dispose();
+        }
     }
 }

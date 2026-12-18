@@ -1,4 +1,5 @@
 using ApiMark.Core;
+using DemaConsulting.FileScope;
 using Xunit;
 
 namespace ApiMark.Core.Tests;
@@ -9,42 +10,27 @@ namespace ApiMark.Core.Tests;
 /// </summary>
 public sealed class FileMarkdownWriterTests : IDisposable
 {
-    /// <summary>Temporary directory created for this test class instance.</summary>
+    /// <summary>Scratch folder of this test class instance; deleted without following links.</summary>
+    private readonly ScratchDirectory _scratch;
+
+    /// <summary>Full path of <see cref="_scratch"/>, the output folder of the writers under test.</summary>
     private readonly string _tempDirectory;
 
     /// <summary>
-    ///     Creates a unique temporary directory for this test class instance so
+    ///     Creates a unique scratch folder for this test class instance so
     ///     that file-content tests do not interfere with one another.
     /// </summary>
     public FileMarkdownWriterTests()
     {
-        // Unique subfolder prevents collisions between parallel test runs
-        _tempDirectory = Path.Join(
-            Path.GetTempPath(),
-            "ApiMarkWriterTests_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_tempDirectory);
+        _scratch = ScratchDirectory.Create("ApiMarkWriterTests_");
+        _tempDirectory = _scratch.Path;
     }
 
     /// <summary>
-    ///     Removes the temporary directory and all files created during the test.
+    ///     Removes the scratch folder and all files created during the test; never throws, so a
+    ///     cleanup failure does not mask the original test result.
     /// </summary>
-    public void Dispose()
-    {
-        // Best-effort cleanup; suppress exceptions so a cleanup failure does not
-        // mask the original test result
-        try
-        {
-            if (Directory.Exists(_tempDirectory))
-            {
-                Directory.Delete(_tempDirectory, recursive: true);
-            }
-        }
-        catch (IOException)
-        {
-            // Ignore
-        }
-    }
-
+    public void Dispose() => _scratch.Dispose();
     /// <summary>
     ///     Helper: creates a factory targeting the temp directory, creates a writer
     ///     for the given file name, invokes the write action, disposes the writer,
@@ -177,18 +163,24 @@ public sealed class FileMarkdownWriterTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies that after <see cref="IMarkdownWriter.Dispose"/> is called the
-    ///     file handle is released and the file can be opened for reading by another caller.
+    ///     Verifies that the page appears only when the writer is disposed, with all of its content,
+    ///     and that after <see cref="IMarkdownWriter.Dispose"/> is called the file handle is released
+    ///     and the file can be opened for reading by another caller.
     /// </summary>
     [Fact]
     public void FileMarkdownWriter_Dispose_AfterWrite_FlushesAndClosesFile()
     {
-        // Arrange: create and dispose a writer
+        // Arrange: create and dispose a writer, checking the page before the disposal
         var factory = new FileMarkdownWriterFactory(_tempDirectory);
+        bool existedBeforeDispose;
         using (var writer = factory.CreateMarkdown("", "flush-test"))
         {
             writer.WriteParagraph("Content to flush.");
+            existedBeforeDispose = File.Exists(Path.Join(_tempDirectory, "flush-test.md"));
         }
+
+        // Assert: nothing was published before the writer was disposed
+        Assert.False(existedBeforeDispose);
 
         // Act: attempt to open the file for reading — this would fail if the handle
         // were still held by the writer

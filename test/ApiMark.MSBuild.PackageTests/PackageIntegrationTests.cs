@@ -401,9 +401,10 @@ public class PackageIntegrationTests
     }
 
     /// <summary>
-    ///     Validates that <c>dotnet pack</c> leaves out only ApiMark's own page list and temporary page
-    ///     list in the root of the output folder, still packs a user's files whose names merely start
-    ///     like a page list, and packs user files whose names hold special characters
+    ///     Validates that <c>dotnet pack</c> leaves out only ApiMark's own page list in the root of the
+    ///     output folder and the temporary file of an interrupted FileScope write, still packs a user's
+    ///     files whose names merely start like a page list (also one named like the temporary page list
+    ///     of an earlier ApiMark version), and packs user files whose names hold special characters
     ///     (<c>' ; % $ @ ( )</c> and spaces), in the root, in a subfolder, and in a subfolder whose own
     ///     name holds such characters, each once under its own path.
     /// </summary>
@@ -437,15 +438,22 @@ public class PackageIntegrationTests
                 $"dotnet build failed (exit {build.ExitCode}).\nstdout:\n{build.Output}\nstderr:\n{build.Error}");
             Assert.True(File.Exists(Path.Join(outputDir, ".apimark-manifest")));
 
-            // Arrange: user files with names like a page list, and a temporary page list of a run in progress
-            string[] userFiles = [".apimark-manifest.notes.md", ".apimark-manifest-notes.md", ".apimark-manifest.bak"];
+            // Arrange: user files with names like a page list (ApiMark writes no temporary page list of its
+            // own any more), and the temporary file that a killed FileScope write leaves next to its file
+            string[] userFiles =
+            [
+                ".apimark-manifest.notes.md",
+                ".apimark-manifest-notes.md",
+                ".apimark-manifest.bak",
+                $".apimark-manifest.{Guid.NewGuid():N}.tmp",
+            ];
             foreach (var userFile in userFiles)
             {
                 File.WriteAllText(Path.Join(outputDir, userFile), "user notes");
             }
 
-            var temporaryList = $".apimark-manifest.{Guid.NewGuid():N}.tmp";
-            File.WriteAllText(Path.Join(outputDir, temporaryList), "api.md\n");
+            const string temporaryFile = ".fs-0123456789ab.tmp";
+            File.WriteAllText(Path.Join(outputDir, temporaryFile), "partial page");
 
             // Arrange: user files whose names hold characters that MSBuild or NuGet treat specially,
             // in the root, in a plain subfolder, and in a subfolder whose own name holds them too
@@ -473,7 +481,7 @@ public class PackageIntegrationTests
                 pack.ExitCode == 0,
                 $"dotnet pack failed (exit {pack.ExitCode}).\nstdout:\n{pack.Output}\nstderr:\n{pack.Error}");
 
-            // Assert: the pages and the user files are packed; the page list and the temporary list are not
+            // Assert: the pages and the user files are packed; the page list and the temporary file are not
             var nupkg = Directory.GetFiles(packOutputDir, "*.nupkg").FirstOrDefault();
             Assert.NotNull(nupkg);
             using var zip = ZipFile.OpenRead(nupkg);
@@ -481,7 +489,7 @@ public class PackageIntegrationTests
             Assert.Contains("api/api.md", packedEntries);
             Assert.All(userFiles, userFile => Assert.Contains($"api/{userFile}", packedEntries));
             Assert.DoesNotContain("api/.apimark-manifest", packedEntries);
-            Assert.DoesNotContain($"api/{temporaryList}", packedEntries);
+            Assert.DoesNotContain($"api/{temporaryFile}", packedEntries);
 
             // Assert: each special name is packed once in the root, once in guides/, and once in the
             // special folder, and nowhere else (a name split at ';' would land at a second, wrong path)

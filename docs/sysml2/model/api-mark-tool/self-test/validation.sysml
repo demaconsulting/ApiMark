@@ -15,4 +15,7 @@ package ApiMarkTool_Validation {
 
     // Records the self-validation outcomes and writes the TRX or JUnit results file with DemaConsulting.TestResults
     dependency Validation to OtsDependencies::TestResults;
+
+    // Writes the results file atomically and runs each self-test in a scratch folder
+    dependency Validation to SharedPackages::FileScope;
 }

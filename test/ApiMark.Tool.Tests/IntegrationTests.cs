@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using ApiMark.Tool.Cli;
 using ApiMark.Tool.SelfTest;
+using DemaConsulting.FileScope;
 using DemaConsulting.HelpCards.Catalog;
 using DemaConsulting.HelpCards.Testing;
 using Xunit;
@@ -343,6 +344,53 @@ public class IntegrationTests
     private static void WriteVhdlSource(string path, params string[] entities) =>
         File.WriteAllText(path, string.Concat(entities.Select(name =>
             $"-- The {name} entity.\nENTITY {name} IS\n    PORT ( {name}_in : IN BIT );\nEND ENTITY {name};\n\n")));
+
+    /// <summary>
+    ///     Test that the outputs of a run (a page and the log file) whose paths are hard links to files
+    ///     outside the output folder are replaced as names and never written through: the other names
+    ///     keep their content. A hard link needs no privilege on any operating system.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough()
+    {
+        // Arrange: a VHDL source, and a page and a log path that are hard links to outside files
+        using var scratch = ScratchDirectory.Create("integration_test_");
+        try
+        {
+            scratch.RequireLink(LinkKind.HardLink);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        var source = scratch.PathOf("a.vhd");
+        WriteVhdlSource(source, "alpha");
+        var outsidePage = scratch.WriteText("outside-page.md", "outside page");
+        var outsideLog = scratch.WriteText("outside.log", "outside log");
+        Assert.True(scratch.TryCreateLink(LinkKind.HardLink, "api/api.md", "outside-page.md", out var page, out var pageReason), pageReason);
+        Assert.True(scratch.TryCreateLink(LinkKind.HardLink, "tool.log", "outside.log", out var log, out var logReason), logReason);
+
+        // Act: run the tool
+        var exitCode = Runner.Run(
+            out var output,
+            "dotnet",
+            _dllPath,
+            "vhdl",
+            "--source",
+            source,
+            "--output",
+            scratch.PathOf("api"),
+            "--log",
+            log);
+
+        // Assert: the page and the log hold this run's output, and the outside files are untouched
+        Assert.True(exitCode == 0, output);
+        Assert.Contains("alpha", File.ReadAllText(page), StringComparison.Ordinal);
+        Assert.Contains("ApiMark.Tool version", File.ReadAllText(log), StringComparison.Ordinal);
+        Assert.Equal("outside page", File.ReadAllText(outsidePage));
+        Assert.Equal("outside log", File.ReadAllText(outsideLog));
+    }
 
     /// <summary>Lists the Markdown files in a folder.</summary>
     /// <param name="folder">The folder to list.</param>

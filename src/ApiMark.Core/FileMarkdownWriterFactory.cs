@@ -1,3 +1,6 @@
+using System.Text;
+using DemaConsulting.FileScope;
+
 namespace ApiMark.Core;
 
 /// <summary>
@@ -5,9 +8,14 @@ namespace ApiMark.Core;
 ///     writes output files under a configured root directory.
 /// </summary>
 /// <remarks>
-///     This is the production implementation of the factory interface. It creates
-///     output directories on demand so that callers do not need to manage the
-///     directory structure manually. Language generators should accept an injected
+///     This is the production implementation of the factory interface. It writes every page
+///     through a FileScope trusted scope as an atomic write: the content goes to a temporary file
+///     next to the page and replaces the page in one step when the writer is disposed, so a reader
+///     never sees a partly written page, an earlier page stays readable until then, and a symbolic
+///     link, junction, or hard link at the page path is replaced, never written through. Missing
+///     folders are created on demand so that callers do not need to manage the directory structure
+///     manually; links on the way to a page are followed, as the user's own output folder may use
+///     them. Language generators should accept an injected
 ///     <see cref="IMarkdownWriterFactory"/> rather than instantiating this class
 ///     directly, enabling test doubles to be substituted without touching the disk.
 ///     It also remembers every file it creates (<see cref="WrittenFiles"/>), so the tool can
@@ -17,7 +25,10 @@ namespace ApiMark.Core;
 /// </remarks>
 public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
 {
-    /// <summary>The root directory under which all output files are written.</summary>
+    /// <summary>UTF-8 without a byte-order mark, so pages are clean for downstream tools and diffs.</summary>
+    private static readonly UTF8Encoding PageEncoding = new(encoderShouldEmitUTF8Identifier: false);
+
+    /// <summary>The fully qualified root directory under which all output files are written.</summary>
     private readonly string _outputDirectory;
 
     /// <summary>
@@ -30,12 +41,14 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
     ///     Initializes a new instance that writes files under <paramref name="outputDirectory"/>.
     /// </summary>
     /// <param name="outputDirectory">
-    ///     Absolute or relative path to the root output directory. The directory
-    ///     will be created on first use if it does not already exist. Must not be
-    ///     null, empty, or whitespace.
+    ///     Absolute or relative path to the root output directory; a relative path is resolved
+    ///     against the working directory once, here. The directory will be created on first use if
+    ///     it does not already exist. Must not be null, empty, or whitespace.
     /// </param>
     /// <exception cref="ArgumentException">
-    ///     Thrown when <paramref name="outputDirectory"/> is null, empty, or whitespace.
+    ///     Thrown when <paramref name="outputDirectory"/> is null, empty, or whitespace, or is a path
+    ///     form that cannot be resolved (a <see cref="PathException"/>, for example a Windows
+    ///     drive-relative path such as <c>C:docs</c>).
     /// </exception>
     public FileMarkdownWriterFactory(string outputDirectory)
     {
@@ -46,7 +59,10 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
             throw new ArgumentException("Output directory must not be null or whitespace.", nameof(outputDirectory));
         }
 
-        _outputDirectory = outputDirectory;
+        // Resolve the root once, so every page lies under the same fully qualified folder even if
+        // the working directory changes later
+        using var workingDirectory = Scope.Trusted();
+        _outputDirectory = workingDirectory.Resolve(outputDirectory);
     }
 
     /// <summary>
@@ -55,7 +71,8 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
     /// </summary>
     /// <remarks>
     ///     Each path appears once, however often the file was created. A file is listed as soon as it
-    ///     has been opened for writing, so a page that a failed run wrote only in part is still listed.
+    ///     has been opened for writing, so a page that a failed run started is still listed (its
+    ///     earlier content, if any, stays on disk until its writer is disposed).
     ///     The collection is a live view; it changes when <see cref="CreateMarkdown"/> is called.
     /// </remarks>
     public IReadOnlyCollection<string> WrittenFiles => _writtenFiles;
@@ -66,20 +83,27 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
     /// </summary>
     /// <param name="subFolder">
     ///     Subfolder path relative to the output root. Pass an empty string or
-    ///     whitespace to place the file directly under the output root. Forward
-    ///     slashes are acceptable; the implementation normalizes path separators.
+    ///     whitespace to place the file directly under the output root. Folder names are
+    ///     separated by forward slashes.
     /// </param>
     /// <param name="name">File name without extension. Must not be null, empty, or whitespace.</param>
     /// <returns>
     ///     A new <see cref="FileMarkdownWriter"/> ready for write calls. The caller
-    ///     is responsible for disposing the returned writer when finished.
+    ///     is responsible for disposing the returned writer when finished: disposal publishes the
+    ///     page in one step.
     /// </returns>
     /// <exception cref="ArgumentException">
     ///     Thrown when <paramref name="name"/> is null, empty, or whitespace.
     ///     Also thrown when <paramref name="name"/> or any <c>/</c>-separated segment of
     ///     <paramref name="subFolder"/> is not a legal file or folder name on Windows and Linux
-    ///     (see <see cref="FileNameRules.IsLegalSegment"/>).
+    ///     (see <see cref="FileNameRules.IsLegalSegment"/>), or when the page path would not stay
+    ///     inside the output folder (a <see cref="PathException"/> from <see cref="FsPath.ResolveUnder"/>).
     /// </exception>
+    /// <exception cref="IOException">
+    ///     Thrown when a folder cannot be created or the temporary file cannot be opened, for example
+    ///     because a file has a folder's name.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the operating system denies a step.</exception>
     public IMarkdownWriter CreateMarkdown(string subFolder, string name)
     {
         // Validate the file name so IO errors are immediately attributable
@@ -95,41 +119,40 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
             throw new ArgumentException($"File name '{name}' is not a legal file name on Windows and Linux.", nameof(name));
         }
 
-        if (!string.IsNullOrWhiteSpace(subFolder))
-        {
-            var illegal = subFolder.Split('/', StringSplitOptions.RemoveEmptyEntries)
-                .FirstOrDefault(segment => !FileNameRules.IsLegalSegment(segment));
-            if (illegal != null)
-            {
-                throw new ArgumentException($"Folder name '{illegal}' is not a legal folder name on Windows and Linux.", nameof(subFolder));
-            }
-        }
-
-        // Build the target directory: combine the root with the optional subfolder using the
-        // safe combiner that rejects rooted or traversal segments; forward slashes in the
-        // subfolder are handled natively by Path.Join inside SafePathCombine.
-        var targetDirectory = string.IsNullOrWhiteSpace(subFolder)
-            ? _outputDirectory
-            : PathHelpers.SafePathCombine(_outputDirectory, subFolder);
-
-        // Create the directory tree if it does not already exist so that callers
-        // never need to pre-create directories
-        Directory.CreateDirectory(targetDirectory);
-
-        // Compose the full file path using the safe combiner, appending the .md extension
-        var filePath = PathHelpers.SafePathCombine(targetDirectory, name + ".md");
-
-        // Use UTF-8 without a BOM so generated files are clean for downstream tools
-        // and VCS diffs that do not tolerate the byte-order mark
-        var streamWriter = new StreamWriter(filePath, append: false, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-
-        // Remember the file only once it exists, as a '/'-separated path relative to the root, so the
-        // page list names exactly the files this run created
         var segments = string.IsNullOrWhiteSpace(subFolder)
             ? Array.Empty<string>()
             : subFolder.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        _writtenFiles.Add(string.Join('/', segments.Append(name + ".md")));
+        var illegal = segments.FirstOrDefault(segment => !FileNameRules.IsLegalSegment(segment));
+        if (illegal != null)
+        {
+            throw new ArgumentException($"Folder name '{illegal}' is not a legal folder name on Windows and Linux.", nameof(subFolder));
+        }
 
-        return new FileMarkdownWriter(streamWriter);
+        // Second, independent layer: FileScope refuses a rooted, device, reserved, or escaping path,
+        // so the page always lies inside the output folder
+        var relativePath = string.Join('/', segments.Append(name + ".md"));
+        var filePath = FsPath.ResolveUnder(_outputDirectory, relativePath);
+
+        // Open the atomic write through a trusted scope (links on the way are followed, missing
+        // folders are created); the writer owns the scope, the stream, and the text writer
+        var scope = Scope.Trusted(_outputDirectory);
+        AtomicWriteStream? stream = null;
+        try
+        {
+            stream = scope.OpenWriteAtomic(filePath);
+            var streamWriter = new StreamWriter(stream, PageEncoding, bufferSize: -1, leaveOpen: true);
+
+            // Remember the file only once its write is open, as a '/'-separated path relative to the
+            // root, so the page list names exactly the files this run created
+            _writtenFiles.Add(relativePath);
+            return new FileMarkdownWriter(streamWriter, stream, scope);
+        }
+        catch
+        {
+            // Nothing was handed over: discard the write and release the scope
+            stream?.Dispose();
+            scope.Dispose();
+            throw;
+        }
     }
 }

@@ -12,4 +12,7 @@ package ApiMarkCore_FileMarkdownWriterFactory {
             requirementFiles = ("docs/reqstream/api-mark-core/file-markdown-writer-factory.yaml");
         }
     }
+
+    // Keeps each page path inside the output folder and opens the page as an atomic write
+    dependency FileMarkdownWriterFactory to SharedPackages::FileScope;
 }

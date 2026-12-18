@@ -186,12 +186,13 @@ During `dotnet pack`, this target collects all files under `ApiMarkOutputDir` in
 `Include` itself, removes the page lists, and adds the rest as `TfmSpecificPackageFile` items (a plain copy
 of the items, which keeps that metadata), causing them to be
 bundled in the NuGet package. Only the exact names ApiMark writes in the root of the folder are removed:
-the page lists (`.apimark-manifest`, `.apimark-manifest-<key>` with a lower-case key) and their temporary
-copies (`.<32 lower-case hex digits>.tmp` appended). A batched `Remove` matches each root file name against
-the regular expression `^\.apimark-manifest(-[a-z0-9][a-z0-9_-]{0,63})?(\.[0-9a-f]{32}\.tmp)?\z`, the same
-grammar as `OutputManifest.IsPageListFile`, so any other file, even one whose name starts with
-`.apimark-manifest` (such as `.apimark-manifest.notes.md`), is packed. The package therefore holds the pages
-and the user's own files only. Because the tool has already
+the page lists (`.apimark-manifest`, `.apimark-manifest-<key>` with a lower-case key). A batched `Remove`
+matches each root file name against the regular expression `^\.apimark-manifest(-[a-z0-9][a-z0-9_-]{0,63})?\z`,
+the same grammar as `OutputManifest.IsPageListFile`, so any other file, even one whose name starts with
+`.apimark-manifest` (such as `.apimark-manifest.notes.md`), is packed. A second batched `Remove` drops, in
+every folder, the temporary file that FileScope leaves next to a page or page list only when a killed build
+interrupted its atomic write (`^\.fs-[0-9a-f]+\.tmp\z`). The package therefore holds the pages and the
+user's own files only. Because the tool has already
 deleted the stale pages, the package holds no pages of removed API items.
 
 User file and folder names with special characters (`'`, `;`, `%`, `$`, `@`, `(`, `)`, spaces) are packed under

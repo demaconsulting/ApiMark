@@ -52,13 +52,15 @@ the pages that list names but this run does not write again, with the folders th
 removed or renamed items disappear, and switching between `--format gradual` and `--format single-file` removes the
 pages of the other format. The list records the content ApiMark wrote to each page (the start of its SHA-256), and a
 page is deleted only while its content is still what ApiMark wrote: a page you edited, or a file you created at a
-listed path, is kept with a `Warning:` line and no longer listed. Files that ApiMark did not write are never deleted;
-besides the listed pages, it only
-removes old temporary copies of page lists (`.apimark-manifest.<hex>.tmp` or `.apimark-manifest-<key>.<hex>.tmp`, where
-`<hex>` is 32 lower-case hex digits) that an interrupted run left in the root of the folder. The first run
+listed path, is kept with a `Warning:` line and no longer listed; so is a listed page that you replaced by a symbolic
+link or junction. Files that ApiMark did not write are never deleted, temporary files included. Every page and page
+list is replaced in one step, so a reader never sees a half-written file, and a link at a page path is replaced, never
+written through; a run killed in the middle of a write can leave a temporary `.fs-<hex>.tmp` file next to the file it
+was writing, which you may delete. The first run
 of a list in a folder deletes no pages and prints one `Warning:` line when the folder holds Markdown files that it did
 not write and that no other page list names; delete stale pages from an earlier version by hand once. A run that fails
-while writing pages deletes no pages. Pages behind a symbolic link or junction inside the output folder, pages that
+while writing pages deletes no pages. Pages behind a symbolic link or junction inside the output folder (nothing is
+read or deleted through such a link, also when it appears during the run), pages that
 cannot be checked or deleted, and all pages when the run's own list cannot be read or accessed, are kept with a
 `Warning:` line, so a later run can still remove them. When the own list cannot be read or accessed, it is left
 unchanged, so the pages that run writes are

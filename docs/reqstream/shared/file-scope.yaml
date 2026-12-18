@@ -1,0 +1,125 @@
+---
+# FileScope Shared Package requirements
+#
+# Requirements for the DemaConsulting.FileScope package, through which ApiMarkCore and ApiMarkTool write,
+# check, list, and delete every output file (the pages, the page lists, the log file, and the results file)
+# and through which the self-validation and the tests create their scratch folders. FileScope is produced by
+# another repository of the same program, so these requirements name only the advertised features that
+# ApiMark relies on, never the internal design of the package. Each one is a child of the ApiMark unit
+# requirement that uses the feature, and is verified by tests of this repository that exercise the feature
+# through ApiMark (see docs/verification/shared/file-scope.md). License: MIT, Copyright DEMA Consulting; see
+# docs/design/shared/file-scope.md.
+sections:
+  - title: Shared Package Requirements
+    sections:
+      - title: FileScope Requirements
+        requirements:
+          - id: FileScope-Scope-TrustedScope
+            title: FileScope shall provide a trusted scope that follows symbolic links and junctions, enforces no roots, and resolves a relative path against the base folder captured when the scope was created.
+            justification: |
+              ApiMark writes where the person who runs it asks, through linked folders too, and a
+              relative output, log, or results path means a path below the folder the tool was run
+              in. Capturing that folder once, when the run starts, keeps every later path resolved
+              the same way within one run.
+            tests:
+              - FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile
+              - Context_Create_LogInMissingFolder_CreatesLogFile
+              - OutputManifest_Update_OutputFolderIsLink_DeletesStalePages
+          - id: FileScope-Write-AtomicReplace
+            title: FileScope shall write an output file by writing a temporary file next to it and replacing the file in one step, creating missing folders, replacing a symbolic link, junction, or hard link at the destination instead of writing through it, and leaving the destination unchanged when the write is not committed or fails.
+            justification: |
+              A page, page list, or results file that a reader, a packer, or a later run sees half
+              written is worse than the earlier one, and a link at an output path must never let
+              ApiMark overwrite a file elsewhere. The atomic replacement gives both guarantees for
+              every output without code of ApiMark's own.
+            tests:
+              - FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilDisposed
+              - FileMarkdownWriterFactory_CreateMarkdown_HardLinkAtPagePath_LeavesLinkedFileUnchanged
+              - FileMarkdownWriter_Dispose_AfterWrite_FlushesAndClosesFile
+              - OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages
+              - windows@OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList
+              - Validation_Run_WithResultsFileInMissingFolder_WritesFile
+              - ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough
+          - id: FileScope-Write-ReplaceOnOpen
+            title: FileScope shall open a log stream by replacing the destination as a name with a new, empty file, creating missing folders and never writing through a symbolic link, junction, or hard link at the destination, so that every flushed entry is in the file at once.
+            justification: |
+              The log must hold every entry written before a crash, so it cannot be published only
+              at the end like a page; replacing the name when it is opened still keeps the log from
+              being written into the target of a link.
+            tests:
+              - Context_Create_LogInMissingFolder_CreatesLogFile
+              - Context_Create_LogPathIsHardLink_ReplacesLinkNotTarget
+              - ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough
+          - id: FileScope-Scope-BlockLinks
+            title: FileScope shall provide a contained scope in the block link mode that refuses every symbolic link or junction at or below its root for queries, listings, reads, writes, and deletions, deciding on the handles it opened one name at a time from the held root, while the root itself may be reached through a link.
+            justification: |
+              The page list machinery must never read or delete through a linked folder inside the
+              output folder, also when such a link appears while a run checks a page. A decision on
+              the opened handles closes the window between a check and a deletion that name-based
+              checks leave open.
+            tests:
+              - OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted
+              - OutputManifest_GetPathState_PathThroughLinkedFolder_IsLink
+              - OutputManifest_Update_StalePageReplacedByLink_IsKeptWarnedAndDropped
+              - OutputManifest_Update_PageListIsLink_DeletesNothingAndWarns
+              - OutputManifest_Update_OutputFolderIsLink_DeletesStalePages
+          - id: FileScope-Scope-AllowHardLinks
+            title: FileScope shall, when the options of a contained scope allow hard links, read, query, and delete a file that has more than one hard link, a deletion removing only the name it was given.
+            justification: |
+              A page copied with hard links (for example by a build step) is still ApiMark's page.
+              Hashing it and removing its one name in the output folder harms no other name, so
+              the page list machinery allows hard links instead of warning about such a page on
+              every run.
+            tests:
+              - OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName
+          - id: FileScope-Query-AnswersAndRefusals
+            title: FileScope shall answer a query, listing, or read for a missing entry as not found, never as an access refusal, shall report every refusal with a stable fault, and shall throw operating-system errors that are not decisions.
+            justification: |
+              ApiMark treats only a proven absence as missing: a page list or stale page that cannot
+              be checked must count as present, or its ownership would be lost. Stable faults let
+              ApiMark tell absence, a link, and any other refusal apart without parsing messages.
+            tests:
+              - OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths
+              - OutputManifest_ClassifyRefusal_MapsFaults
+              - windows@OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList
+              - windows@OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed
+          - id: FileScope-List-NamesAndKinds
+            title: FileScope shall list the entries of a folder with their names as the file system stores them and their kinds, reporting a symbolic link or junction as a link without following it.
+            justification: |
+              The stored names are the only reliable source of the case of a page on a file system
+              that ignores case, and a listing that reports links without following them lets the
+              first-run walk and the search for other page lists stay inside the output folder.
+            tests:
+              - OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage
+              - OutputManifest_Update_NoPreviousManifest_WarnsAboutUnlistedMarkdown
+              - OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns
+              - OutputManifest_Update_TwoPageListsShareFolder_EachDeletesOnlyItsOwnStalePages
+          - id: FileScope-Delete-OneName
+            title: FileScope shall delete one file or link as a name relative to its verified folder without following it, shall refuse a folder, and shall report a file that is already gone as not found.
+            justification: |
+              Removing a stale page must remove that page and nothing it may point to; a page that
+              vanished on its own needs no further action, and a page that cannot be deleted must
+              be reported so it stays listed for a later run.
+            tests:
+              - OutputManifest_Update_StaleEntry_DeletesPageAndEmptyFolders
+              - OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName
+              - windows@OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt
+          - id: FileScope-Path-ResolveUnder
+            title: FileScope shall resolve an untrusted relative path under a root folder and refuse a rooted, drive-relative, root-relative, or device path, an invalid or reserved name, and a path whose '..' segments leave the root.
+            justification: |
+              Page paths come from generators and page list entries from a file users can edit; a
+              second, independent check of every such path keeps ApiMark from writing or deleting
+              outside the output folder whatever the name rules of ApiMark itself miss.
+            tests:
+              - OutputManifest_Update_UnsafeEntries_NeverDeletesOutsideOrNonPageFiles
+              - OutputManifest_Update_InvalidWrittenFile_ThrowsArgumentException
+              - ApiMarkCore_WriterFactory_PagePathOutsideOutputFolder_IsRejected
+          - id: FileScope-Scratch-Workspace
+            title: FileScope shall create a uniquely named folder under the system temporary folder and delete it with everything in it when it is disposed, without following links and without throwing.
+            justification: |
+              The self-validation runs the tool in temporary folders and the tests build their
+              fixtures in them; a cleanup that followed a link left in such a folder could delete
+              files elsewhere, and a cleanup failure must never hide the result of the run.
+            tests:
+              - Validation_Run_WithValidContext_ExitsZero
+              - Validation_Run_WritesFunctionalGenerationTestResults

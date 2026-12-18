@@ -1,18 +1,17 @@
 namespace ApiMark.Core;
 
 /// <summary>
-///     Helper utilities for safe and reliable path operations within ApiMark.
+///     Helper utilities for resolving input paths to their on-disk case within ApiMark.
 /// </summary>
 /// <remarks>
-///     This class exists to provide a single, auditable point for path-related concerns that
-///     would otherwise be re-implemented (or forgotten) independently by each caller: combining
-///     user-supplied or generator-supplied path segments with a base directory without permitting
-///     directory-traversal escapes (<see cref="SafePathCombine"/>), and resolving a path to its
-///     actual on-disk casing so that two differently-cased spellings of the same file or
-///     directory can be recognized as identical regardless of platform or file-system case
-///     sensitivity (<see cref="NormalizeCase"/>, <see cref="Comparer"/>), and creating the missing
-///     folder of an output file before it is written (<see cref="CreateParentDirectory"/>).
-///     <see cref="SafePathCombine"/> and <see cref="Comparer"/> hold no state and are safe to
+///     This class exists to provide a single, auditable point for the case rules of input paths,
+///     which would otherwise be re-implemented (or forgotten) independently by each caller:
+///     resolving a path to its actual on-disk casing so that two differently-cased spellings of the
+///     same file or directory can be recognized as identical regardless of platform or file-system
+///     case sensitivity (<see cref="NormalizeCase"/>, <see cref="Comparer"/>). Output paths are not
+///     handled here: pages, page lists, and the log and results files are written, checked, and
+///     deleted through DemaConsulting.FileScope (see <see cref="FileMarkdownWriterFactory"/> and
+///     <see cref="OutputManifest"/>). <see cref="Comparer"/> holds no state and is safe to
 ///     call concurrently. <see cref="NormalizeCase"/> itself holds no instance state, but when
 ///     callers pass a shared <c>directoryEntryCache</c> dictionary they are responsible for
 ///     synchronizing their own access to it (e.g. scoping one cache per generation run and
@@ -21,115 +20,6 @@ namespace ApiMark.Core;
 /// </remarks>
 public static class PathHelpers
 {
-    /// <summary>
-    ///     Safely combines a base path with zero or more path segments, ensuring the result
-    ///     remains within the base directory.
-    /// </summary>
-    /// <remarks>
-    ///     All segments are joined using <see cref="Path.Join(ReadOnlySpan{string})"/>, then the
-    ///     combined result is normalized with <see cref="Path.GetFullPath(string)"/> and checked
-    ///     against the normalized base using <see cref="Path.GetRelativePath"/>. If the result
-    ///     resolves outside the base directory the method throws; otherwise the joined
-    ///     (un-normalized) path is returned. The escape check matches only an exact <c>..</c>
-    ///     segment or one followed by a directory separator, so names beginning with two dots
-    ///     (e.g. <c>..config</c>) are not misidentified as traversal.
-    ///     Individual segments may contain <c>..</c> or be rooted provided the combined result
-    ///     does not escape the base — for example segments <c>["baa", ".."]</c> on base
-    ///     <c>C:\foo</c> resolve back to <c>C:\foo</c> and are accepted.
-    ///     When no segments are supplied, returns <paramref name="basePath"/> unchanged.
-    ///     This method is stateless and thread-safe.
-    /// </remarks>
-    /// <param name="basePath">
-    ///     The base directory path. Must not be null. Any valid directory path is accepted; it need
-    ///     not exist on disk because only string and normalized-path operations are performed.
-    /// </param>
-    /// <param name="relativePaths">
-    ///     Zero or more path segments to append in order. Must not be null, and each individual
-    ///     segment must not be null.
-    /// </param>
-    /// <returns>
-    ///     The result of joining <paramref name="basePath"/> with all segments in
-    ///     <paramref name="relativePaths"/>. The returned path always resolves within
-    ///     <paramref name="basePath"/>. Returns <paramref name="basePath"/> unchanged when
-    ///     no segments are supplied.
-    /// </returns>
-    /// <exception cref="ArgumentNullException">
-    ///     Thrown when <paramref name="basePath"/>, <paramref name="relativePaths"/>, or any
-    ///     individual segment within <paramref name="relativePaths"/> is null.
-    /// </exception>
-    /// <exception cref="ArgumentException">
-    ///     Thrown when the combined path resolves outside <paramref name="basePath"/>.
-    /// </exception>
-    internal static string SafePathCombine(string basePath, params string[] relativePaths)
-    {
-        // Reject null arguments before any path work
-        ArgumentNullException.ThrowIfNull(basePath);
-        ArgumentNullException.ThrowIfNull(relativePaths);
-
-        if (relativePaths.Any(segment => segment is null))
-        {
-            throw new ArgumentNullException(nameof(relativePaths), "Individual path segments must not be null.");
-        }
-
-        // Join all segments onto the base path
-        var combined = relativePaths.Aggregate(basePath, Path.Join);
-
-        // Normalize the combined result
-        var fullBase = Path.GetFullPath(basePath);
-        var fullCombined = Path.GetFullPath(combined);
-        var relative = Path.GetRelativePath(fullBase, fullCombined);
-
-        // Reject any combination whose normalized result escapes the base directory
-        if (relative == ".." ||
-            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-            relative.StartsWith("../", StringComparison.Ordinal) ||
-            Path.IsPathRooted(relative))
-        {
-            throw new ArgumentException("Path escapes base directory.", nameof(relativePaths));
-        }
-
-        return combined;
-    }
-
-    /// <summary>
-    ///     Creates the folder that will hold an output file, when that folder does not exist.
-    /// </summary>
-    /// <param name="path">
-    ///     Path of the output file (absolute or relative to the current directory). Must not be null,
-    ///     empty, or only white space. A bare file name refers to the current folder, which already exists.
-    /// </param>
-    /// <remarks>
-    ///     Every output file the tool writes outside a folder it creates itself (the log file and the
-    ///     self-validation results file) goes through this helper first, so writing into a folder that
-    ///     does not exist yet works the way users expect instead of failing. Creates all missing folders
-    ///     on the path; an existing folder is left as it is, and the file itself is not created. Not
-    ///     thread-safe against a concurrent delete of the same folder.
-    /// </remarks>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="path"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">
-    ///     Thrown when <paramref name="path"/> is empty, only white space, or not a valid path.
-    /// </exception>
-    /// <exception cref="IOException">
-    ///     Thrown when the folder cannot be created, for example because a file has the folder's name.
-    /// </exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the caller may not create the folder.</exception>
-    /// <exception cref="NotSupportedException">Thrown when the path has an unsupported format.</exception>
-    public static void CreateParentDirectory(string path)
-    {
-        // Validate input: an empty or blank path names no file, so it has no folder to create
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-
-        // Find the folder of the file; only a root path has none
-        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
-        if (string.IsNullOrEmpty(directory))
-        {
-            return;
-        }
-
-        // Create every missing folder on the path (no effect when the folder exists)
-        Directory.CreateDirectory(directory);
-    }
-
     /// <summary>
     ///     The <see cref="StringComparer"/> to use once paths have been normalized via
     ///     <see cref="NormalizeCase"/>. Always case-sensitive: after normalization, case is the

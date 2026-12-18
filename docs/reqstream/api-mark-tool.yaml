@@ -89,7 +89,6 @@ sections:
         children:
           - ApiMarkTool-Cli-Context-CreateLogFileFolder
           - ApiMarkTool-SelfTest-Validation-CreateResultsFileFolder
-          - ApiMarkCore-PathHelpers-CreateParentDirectory
         tests:
           - ApiMarkTool_OutputFiles_MissingFolder_CreatesFolders
           - ApiMarkTool_LogFlag_FolderCannotBeCreated_ReportsError
@@ -115,10 +114,25 @@ sections:
           - ApiMarkCore-OutputManifest-KeepUnreadableList
           - ApiMarkCore-OutputManifest-TreatUncheckablePathsAsPresent
           - ApiMarkCore-OutputManifest-PublishListBeforeDeleting
-          - ApiMarkCore-OutputManifest-RemoveLeftoverTemporaryLists
           - ApiMarkCore-OutputManifest-KeepModeKeepsOwnership
         tests:
           - ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote
+      - id: ApiMarkTool-ReplaceOutputsAtomically
+        title: ApiMarkTool shall replace each page, page list, and results file it writes in one step, so that a reader never sees a partly written file, and shall replace a symbolic link, junction, or hard link at the path of a page, page list, log file, or results file instead of writing through it.
+        tags: [system]
+        justification: |
+          Readers, AI agents, and packing steps may read the output folder while a build runs,
+          and a run that fails or is stopped must not leave a truncated page behind. A link at an
+          output path, planted on purpose or left by a copy step, must never make ApiMark
+          overwrite a file outside the place the user asked for.
+        children:
+          - ApiMarkCore-FileMarkdownWriterFactory-ReplacePagesAtomically
+          - ApiMarkCore-FileMarkdownWriter-FlushAndCloseOnDispose
+          - ApiMarkCore-OutputManifest-RecordWrittenPages
+          - ApiMarkTool-Cli-Context-CreateLogFileFolder
+          - ApiMarkTool-SelfTest-Validation-CreateResultsFileFolder
+        tests:
+          - ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough
       - id: ApiMarkTool-SharedOutputFolder
         title: ApiMarkTool shall, when runs with different --manifest-key values write to one output folder, delete only the stale pages of the run's own earlier run and never a page that another run's page list names.
         tags: [system]

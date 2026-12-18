@@ -6,27 +6,31 @@ OutputManifest is verified with unit tests in `test/ApiMark.Core.Tests/OutputMan
 call the real `OutputManifest.Update` on the real file system, because its behavior is about files and
 folders on disk: which pages are deleted, which are kept, and what the page lists hold. Outputs that share
 a folder are simulated by calling `Update` with different keys on the same folder. The pure key and name
-checks (`IsValidKey`, `GetFileName`, `IsPageListFile`) are called directly. Each test creates
-a unique temporary folder with an output folder inside it, so that files "outside" the output folder can
-be checked too, and deletes it afterward. The warning lines are captured with the in-memory `IContext`
-test double (`InMemoryContext`). Page list contents are read back from the file the unit wrote. No other
-dependency is replaced: `PathHelpers` and `FileNameRules` are documented dependencies used as they are.
+checks (`IsValidKey`, `GetFileName`, `IsPageListFile`) are called directly. Each test creates a unique
+FileScope `ScratchDirectory` with an output folder inside it, so that files "outside" the output folder can
+be checked too, and disposes it afterward (deleted without following links). The warning lines are captured
+with the in-memory `IContext` test double (`InMemoryContext`). Page list contents are read back from the
+file the unit wrote. No other dependency is replaced: FileScope (the Shared Package) and `FileNameRules` are
+documented dependencies used as they are; the tests verify ApiMark's use of FileScope, not FileScope itself.
 
 A path that cannot be checked (for example access denied) is simulated through the internal probe seam:
-the internal `Update` overload takes the existence probe, and the tests pass one that answers
-`Inaccessible` for chosen full paths and uses the real `GetPathState` for every other path. This is
-deterministic on every platform and needs no access-control setup, which would depend on the operating
-system and on whether the tests run as an administrator or root. The real mapping from file-system
-exceptions to path states is checked directly, through `GetPathState` on real files and folders and
-`ClassifyProbeFailure` on each exception type.
+the internal `Update` overload takes a probe filter, and the tests pass one that answers `Inaccessible`
+for chosen full paths and keeps what FileScope reported for every other path. This is deterministic on
+every platform and needs no access-control setup, which would depend on the operating system and on
+whether the tests run as an administrator or root. The real mapping from FileScope answers to path states
+is checked directly, through `GetPathState` on real files, folders, and links and `ClassifyRefusal` on each
+fault.
 
 ### Test Environment
 
 The tests need a writable temporary folder. Several scenarios depend on the platform:
 
-- `OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted` creates a symbolic link to a folder. On
-  Windows without the symbolic link privilege it creates a junction instead; it is skipped when neither
-  can be created. Linux and macOS CI agents can always create the link.
+- The link tests create their links with `ScratchDirectory.TryCreateLink`: a junction on Windows (which
+  needs no privilege), a symbolic link on Linux and macOS, and a hard link (which needs no privilege) for
+  `OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName`. A test is skipped when the
+  machine cannot create the kind of link it needs, unless `FILESCOPE_REQUIRE_LINKS=1` is set, as in the CI
+  test step on every operating system, where it fails instead; the linked-folder requirement is traced to
+  the Windows, Linux, and macOS runs.
 - `OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt` relies on Windows refusing to
   delete a read-only file and is skipped on other platforms.
 - `OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList` holds the page list open without
@@ -39,11 +43,11 @@ The tests need a writable temporary folder. Several scenarios depend on the plat
   skipped and traced in the same way.
 - `OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList` blocks the new page list: on
   Windows it marks the list read-only, which makes the atomic replace fail while the list stays readable;
-  elsewhere it makes the output folder read-only while the stale page's subfolder stays writable. It is
-  skipped when the folder can still be written (for example when running as root), and its requirement is
-  traced to the Windows run.
+  elsewhere it makes the output folder read-only while the stale page's subfolder stays writable, so
+  FileScope cannot create its temporary file. It is skipped when the folder can still be written (for
+  example when running as root), and its requirement is traced to the Windows run.
 
-`OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage` probes whether the temporary folder tells case
+`OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage` probes whether the scratch folder tells case
 apart and adds the case-sensitive assertion only there.
 
 ### Acceptance Criteria
@@ -71,8 +75,11 @@ apart and adds the case-sensitive assertion only there.
   byte, no temporary file is left, and a later run that can write it deletes the stale page.
 - A list that still names a stale page, as left by a run that stopped after writing its list but before
   deleting, makes the next run delete that page.
-- A temporary list left in the output folder root by an interrupted run is deleted once it is more than ten
-  minutes old; a younger one, similar user files, and files in subfolders are kept.
+- Temporary files in the output folder (named like an old temporary page list or like FileScope's temporary
+  file) are never deleted.
+- A stale page replaced by a link is kept with its target and dropped from the list with a warning; a page
+  list that is a link is never read, and nothing is deleted; a stale page with a second hard link is
+  deleted as one name; an output folder reached through a link still has its stale pages deleted.
 - Keep mode deletes no page and lists old and new pages; a later normal run deletes the stale ones.
 - An invalid written path is rejected before anything is written.
 - A key gives its own page list in lower case; keys that differ only in case share it; an invalid key is
@@ -85,10 +92,9 @@ apart and adds the case-sensitive assertion only there.
   names the earlier pages.
 - A folder with a page list name counts as another list that cannot be read: nothing is deleted and one
   warning names it; a folder with an old temporary list name is neither deleted nor read as a list.
-- Old leftover temporary lists of any key are deleted; fresh ones and names ApiMark never writes are kept.
 - The existence probe gives `File`, `Directory` or `Missing` for real paths, including a missing parent
-  folder and a file used as a parent folder; only `FileNotFoundException` and `DirectoryNotFoundException`
-  map to `Missing`, every other probe failure to `Inaccessible`.
+  folder and a file used as a parent folder, and `Link` for a linked folder and a path through it; only
+  `PathFault.NotFound` maps to `Missing`, `LinkRefused` to `Link`, and every other refusal to `Inaccessible`.
 - An own list that cannot be checked is reported once as unreadable (no first-run warning), left byte for
   byte, and no page is deleted; a later run that can check it deletes the stale page.
 - A stale page that cannot be checked is kept and still listed with its recorded content: silently in keep
@@ -96,7 +102,6 @@ apart and adds the case-sensitive assertion only there.
 - A case-only rename whose folder cannot be checked keeps the earlier entry listed with a warning and
   deletes nothing; a stale page in a folder that cannot be checked is treated as inside a linked folder.
 - A run that writes nothing into an output folder that cannot be checked warns once and changes nothing.
-- An old temporary list that cannot be checked is kept and does not stop the sweep from deleting another.
 - A stale page that another list names and that cannot be checked is dropped from the own list, kept, and
   counted in the note.
 
@@ -159,8 +164,31 @@ is listed again.
 **OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage**: `Foo.md` is listed and `foo.md` is written;
 the written page exists, only one page is left, and on a case-sensitive folder it is the new spelling.
 
-**OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted**: a listed page behind a linked folder is not
-deleted, is reported as inside a linked folder, and stays listed.
+**OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted**: a listed page behind a linked folder (a
+junction on Windows, a symbolic link elsewhere) pointing outside the output folder is neither read nor
+deleted, its content is unchanged, it is reported as inside a linked folder, and it stays listed.
+
+**OutputManifest_Update_StalePageReplacedByLink_IsKeptWarnedAndDropped**: after a run listed `Old.md`, the
+user replaced it by a link (a junction on Windows, a symbolic link to a file elsewhere); a run that no
+longer writes it keeps the link and its target, gives one warning that the page is now a link, and no
+longer lists it.
+
+**OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName**: a listed, unchanged `Old.md` has a
+second hard link outside the output folder; a run that no longer writes it deletes the page's name in the
+output folder, writes no line, and the other name keeps the content.
+
+**OutputManifest_Update_OutputFolderIsLink_DeletesStalePages**: the output folder is given as a link to the
+real folder (a junction on Windows, a symbolic link elsewhere); a run through the link that no longer
+writes `Ns/Old.md` deletes it and its emptied folder, writes no line, and keeps the link and the real
+folder.
+
+**OutputManifest_Update_PageListIsLink_DeletesNothingAndWarns**: the plain page list is a link (a junction
+on Windows, a symbolic link to a list outside the output folder elsewhere); the run deletes nothing, leaves
+the link and the outside list unchanged, and gives one warning that the list is a link.
+
+**OutputManifest_Update_TemporaryFilesInFolder_AreNeverDeleted**: a file named like the temporary page list
+of an earlier ApiMark version (an hour old) and files named like FileScope's temporary file of an
+interrupted write, in the root and in a subfolder, all survive a run that deletes a stale page.
 
 **OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt**: a read-only stale page is
 reported and stays listed; once writable, the next run deletes it.
@@ -180,14 +208,6 @@ and the stale page `Ns/Old.md` with their recorded content, which is still on di
 run leaves when it stops after writing
 its list but before deleting), makes a run that writes `api.md` delete the page and its folder, list only
 `api.md`, and write no line.
-
-**OutputManifest_Update_LeftoverTemporaryList_IsDeleted**: a leftover `.apimark-manifest.<guid>.tmp` in
-the output folder root, last written an hour ago, is deleted, while `.apimark-manifest.notes.tmp` and a
-leftover-style file in a subfolder, both as old, are kept, and no temporary file of the run itself remains.
-
-**OutputManifest_Update_FreshTemporaryList_IsKept**: a `.apimark-manifest.<guid>.tmp` in the output folder
-root that was just written, as the in-flight list of another run would be, is kept, and the run still
-writes its own list.
 
 **OutputManifest_Update_InvalidWrittenFile_ThrowsArgumentException**: a written path that leaves the
 folder, is not a page, or uses a back slash is rejected and no list is written.
@@ -221,19 +241,10 @@ open without sharing, list `a` stops writing `old.md`; `old.md` stays, one warni
 `a` names `old.md` with the new pages. Once list `b` is released, the next run deletes `old.md`.
 
 **OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns**: a folder `.apimark-manifest-other`
-and an hour-old folder `.apimark-manifest-a.<guid>.tmp` exist while list `a` stops writing `old.md`;
-`old.md` stays, one warning names `.apimark-manifest-other`, list `a` names `old.md` with the new pages, and
-both folders stay. Once the `.apimark-manifest-other` folder is deleted, the next run deletes `old.md`.
-
-**OutputManifest_Update_LeftoverKeyedTemporaryList_IsDeleted**: an hour-old
-`.apimark-manifest-a.<guid>.tmp` and an hour-old `.apimark-manifest-zz.<guid>.tmp` of another output are
-deleted; a fresh `.apimark-manifest-a.<guid>.tmp`, `.apimark-manifest-a.notes.tmp`, and
-`.apimark-manifest-A.<guid>.tmp` (a name ApiMark never writes) are kept.
-
-**OutputManifest_Update_TemporaryListWithUpperCaseHex_IsKept**: an hour-old `.apimark-manifest.<GUID>.tmp`
-with upper-case hex digits and an hour-old `.apimark-manifest-docs.<hex>.tmp` with mixed-case hex digits (names
-ApiMark never writes) are kept, while an hour-old `.apimark-manifest.<guid>.tmp` with lower-case hex digits is
-deleted.
+and an hour-old folder named like an old temporary page list `.apimark-manifest-a.<guid>.tmp` exist while
+list `a` stops writing `old.md`; `old.md` stays, one warning names `.apimark-manifest-other`, list `a` names
+`old.md` with the new pages, and both folders stay. Once the `.apimark-manifest-other` folder is deleted, the
+next run deletes `old.md`.
 
 **OutputManifest_Update_InvalidKey_ThrowsArgumentException**: an empty, white-space, dotted, path-like,
 back-slash, dash-first, non-ASCII, or 65-character key throws `ArgumentException` for `key`, and no file in
@@ -245,22 +256,25 @@ empty, white space, `a.b`, `../x`, `a/b`, `a\b`, `-a`, `_a`, `é`, and 65 letter
 **OutputManifest_GetFileName_ReturnsPlainOrKeyedName**: no key gives `.apimark-manifest`, `Docs` gives
 `.apimark-manifest-docs`, and an invalid key throws.
 
-**OutputManifest_IsPageListFile_RecognizesExactPageListNames**: `.apimark-manifest`, `.apimark-manifest-docs`,
-and their temporary names with 32 lower-case hex digits are recognized; `.apimark-manifest-Docs`,
-`.APIMARK-MANIFEST`, a temporary name with upper-case hex digits, a `.TMP` extension, 31 hex digits, or a
-non-hex digit, `.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`, `api.md`, `.apimark-manifest-`,
+**OutputManifest_IsPageListFile_RecognizesExactPageListNames**: `.apimark-manifest` and
+`.apimark-manifest-docs` are recognized; temporary names (`.apimark-manifest.<32 hex digits>.tmp`,
+`.apimark-manifest-docs.<32 hex digits>.tmp`, and `.fs-<hex>.tmp`), `.apimark-manifest-Docs`,
+`.APIMARK-MANIFEST`, upper-case hex digits, a `.TMP` extension, 31 hex digits, a non-hex digit,
+`.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`, `api.md`, `.apimark-manifest-`,
 `.apimark-manifest.bak`, `.apimark-manifest-a.b`, `sub/.apimark-manifest`, and
 `.apimark-manifest-docs.notes.tmp` are not.
 
-**OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths**: a page gives `File`, the output folder
-`Directory`, and a missing page, a page in a missing folder, and a path under the page `page.md/x.md` (a
-file used as a folder) give `Missing`. On the Linux and macOS legs this also checks that a file used as a
-folder counts as missing there.
+**OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths**: through a block-mode scope over the
+output folder, a page gives `File`, the output folder `Directory`, and a missing page, a page in a missing
+folder, and a path under the page `page.md/x.md` (a file used as a folder) give `Missing`.
 
-**OutputManifest_ClassifyProbeFailure_MapsExceptions**: `FileNotFoundException` and
-`DirectoryNotFoundException` give `Missing`; `UnauthorizedAccessException`, `IOException`,
-`PathTooLongException`, `SecurityException`, `ArgumentException`, and `NotSupportedException` give
-`Inaccessible`.
+**OutputManifest_GetPathState_PathThroughLinkedFolder_IsLink**: through a block-mode scope, a linked folder
+(a junction on Windows, a symbolic link elsewhere) and a page reached through it both give `Link`, never the
+folder or file behind them.
+
+**OutputManifest_ClassifyRefusal_MapsFaults**: `NotFound` gives `Missing`, `LinkRefused` gives `Link`, and
+`HardLinkRefused`, `MountCrossing`, `NetworkRefused`, `Changed`, `OutsideRoots`, `ShortName`,
+`NotRegularFile`, and `Denied` give `Inaccessible`.
 
 **OutputManifest_Update_InaccessiblePageList_DeletesNothingAndKeepsList**: an earlier list names `api.md`
 and `Old.md`; a run that writes `api.md` and `New.md` while the probe cannot check the list keeps `Old.md`,
@@ -287,10 +301,6 @@ gives one "inside a linked folder" warning, and still lists it.
 **OutputManifest_Update_NothingWrittenAndFolderInaccessible_WarnsAndChangesNothing**: an earlier list names
 `api.md` and `Old.md`; a run that writes nothing while the probe cannot check the output folder keeps both
 pages, leaves the list byte for byte, and gives one "could not check the output folder" warning.
-
-**OutputManifest_Update_InaccessibleLeftoverTemporaryList_IsKeptOthersDeleted**: two hour-old
-`.apimark-manifest.<guid>.tmp` files; while the probe cannot check the first, the run keeps the first,
-deletes the second, and writes its own list.
 
 **OutputManifest_Update_InaccessibleStalePageOfOtherList_IsCountedInNote**: list `b` names `Shared.md`;
 list `a` wrote it and then stops writing it while the probe cannot check it. The page stays, list `a` no

@@ -300,6 +300,12 @@ list covers the options of the language subcommands.
 **`Context_Create_LogInMissingFolder_CreatesLogFile`**: `--log` with a path below a folder that
 does not exist, then `WriteLine` → the folder is created and the log file contains the message.
 
+**`Context_Create_LogPathIsHardLink_ReplacesLinkNotTarget`**: `--log` with a path that is a hard link
+(created with FileScope's `ScratchDirectory.TryCreateLink`) to another file, then `WriteLine` → the
+log holds only the message, and the other file keeps its content: the log replaced the name and
+was never written through the link. A hard link needs no privilege; the test is skipped where the
+machine cannot create one, unless `FILESCOPE_REQUIRE_LINKS=1` is set.
+
 **`Context_Create_LogFolderBlockedByFile_ThrowsInvalidOperationException`**: `--log` with a path
 whose folder name is taken by an existing file → `InvalidOperationException` whose message starts
 with `Failed to open log file`.

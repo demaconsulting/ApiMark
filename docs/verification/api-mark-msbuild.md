@@ -137,12 +137,13 @@ and exactly the Markdown pages on disk. This scenario is tested by
 
 **Only ApiMark's page lists are left out of the package**: Builds the copied `SampleLib` project with
 `ApiMarkPackDocs=true`, then adds the user files `.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`,
-and `.apimark-manifest.bak` and a temporary page list `.apimark-manifest.<guid>.tmp` to the root of the output
-folder, and user files named `owner's-notes.md`, `notes;v2.md`, `100%.md`, `$x.md`, `@x.md`, `(x).md` and
+`.apimark-manifest.bak`, and `.apimark-manifest.<guid>.tmp` (the name of an old temporary page list, now an
+ordinary user file) and FileScope's temporary file `.fs-0123456789ab.tmp` of an interrupted write to the root of
+the output folder, and user files named `owner's-notes.md`, `notes;v2.md`, `100%.md`, `$x.md`, `@x.md`, `(x).md` and
 `a b.md` to the root, to a `guides` subfolder, and to a subfolder named `o'x;y (z)`. `dotnet pack --no-build`
-succeeds and packs `api/api.md`, the three user files, and each special-character file exactly once in each of
+succeeds and packs `api/api.md`, the four user files, and each special-character file exactly once in each of
 the three folders, at `api/<name>`, `api/guides/<name>` and `api/o'x;y (z)/<name>` (entry names compared
-unescaped), but neither the page list `api/.apimark-manifest` nor the temporary page list. This
+unescaped), but neither the page list `api/.apimark-manifest` nor the temporary file. This
 scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksUserFilesNamedLikePageLists`.
 

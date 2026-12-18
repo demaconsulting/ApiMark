@@ -12,4 +12,7 @@ package ApiMarkCore_FileMarkdownWriter {
             requirementFiles = ("docs/reqstream/api-mark-core/file-markdown-writer.yaml");
         }
     }
+
+    // Publishes the page in one step by committing its atomic write
+    dependency FileMarkdownWriter to SharedPackages::FileScope;
 }

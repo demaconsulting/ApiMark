@@ -12,4 +12,7 @@ package ApiMarkTool_Context {
             requirementFiles = ("docs/reqstream/api-mark-tool/cli/context.yaml");
         }
     }
+
+    // Holds the run's trusted scope and opens the log file through it
+    dependency Context to SharedPackages::FileScope;
 }

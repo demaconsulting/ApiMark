@@ -3,13 +3,13 @@
 ## Verification Approach
 
 ApiMark.Core is verified with unit tests in `test/ApiMark.Core.Tests/` that exercise the
-core output-contract interfaces and path-safety helper in isolation. Tests use in-memory
+core output-contract interfaces and the output-folder guarantees in isolation. Tests use in-memory
 test doubles from `test/ApiMark.Core.TestHelpers/` to confirm that callers can invoke
 the full range of structured operations through the `IApiGenerator` and
 `IMarkdownWriter` interfaces in a predictable sequence without depending on a specific
-renderer or generator implementation. Additional PathHelpers tests verify safe
-combination of valid relative paths and rejection of traversal attempts and null input.
-No MSBuild or external process involvement is required.
+renderer or generator implementation. Additional system tests verify that a page path a
+generator names, or a page list entry, can never lead a write or a deletion outside the output
+folder. No MSBuild or external process involvement is required.
 
 ## Test Environment
 
@@ -26,9 +26,8 @@ unit tests.
 - `IMarkdownWriterFactory` can create writers for root and subfolder paths.
 - `IMarkdownWriter` structured operations (headings, paragraphs, code blocks, tables,
   links) are forwarded with the correct values and sequence.
-- `PathHelpers` combines valid relative paths and rejects traversal and null
-  path input. Rooted (absolute) path segments are not rejected — they are
-  concatenated as relative components within the base directory.
+- A page path that would leave the output folder is rejected before anything is written,
+  and a page list entry outside the output folder is never deleted.
 - `GlobFileCollector` collects files matching glob patterns: empty patterns return
   empty; bare-star segments apply language-extension filtering; absolute patterns work
   independently of working directory; exclusions remove files; non-existent roots
@@ -64,11 +63,13 @@ the `IMarkdownWriter` contract with the correct values and without loss of
 structure. This scenario is tested by
 `InMemoryMarkdownWriter_Write_AllOperations_RecordsInOrder`.
 
-**Path helper enforces safe path combination**: Verifies that PathHelpers combines valid
-relative segments while rejecting traversal attempts and null input. Rooted (absolute)
-path segments are resolved as relative components within the base directory rather than
-rejected. This scenario is tested by the `PathHelpers_SafePathCombine_*` test cases in
-`PathHelpersTests`.
+**Output stays inside the output folder**: Verifies that a page path whose folder or file
+name is `..`, escapes through `..` segments, or names a drive is rejected with
+`ArgumentException` before anything is written, and that page list entries that are rooted,
+escape the folder, or are not pages are ignored and never deleted (requirement
+`ApiMarkCore-KeepOutputInsideOutputFolder`). This scenario is tested by
+`ApiMarkCore_WriterFactory_PagePathOutsideOutputFolder_IsRejected` and
+`OutputManifest_Update_UnsafeEntries_NeverDeletesOutsideOrNonPageFiles`.
 
 **GlobFileCollector discovers files via glob patterns**: Verifies that GlobFileCollector
 correctly collects files matching inclusion patterns, applies language-extension filtering

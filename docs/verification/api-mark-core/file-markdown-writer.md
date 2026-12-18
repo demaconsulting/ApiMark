@@ -4,14 +4,14 @@
 
 `FileMarkdownWriter` is `internal sealed` and is exercised through
 `FileMarkdownWriterFactory` in `test/ApiMark.Core.Tests/FileMarkdownWriterTests.cs`
-and `test/ApiMark.Core.Tests/IMarkdownWriterTests.cs`. Tests create a temporary
-directory, write content through the factory, then read the resulting file and assert
-on its contents. Disposal behavior is verified by confirming that the file handle is
-released after `Dispose()` is called.
+and `test/ApiMark.Core.Tests/IMarkdownWriterTests.cs`. Tests create a FileScope scratch
+folder, write content through the factory, then read the resulting file and assert
+on its contents. Disposal behavior is verified by confirming that the page appears only
+when `Dispose()` is called, with all of its content, and that the file handle is released.
 
 ### Test Environment
 
-N/A - standard .NET test runner is sufficient. Tests use isolated temporary directories
+N/A - standard .NET test runner is sufficient. Tests use isolated scratch folders
 and clean up in `IDisposable.Dispose` to prevent test pollution.
 
 ### Acceptance Criteria
@@ -75,9 +75,10 @@ the same fenced-block output as `WriteSignature`. Tested by
 produces `[Back to Index](../api.md)` in the file. Tested by
 `FileMarkdownWriter_WriteLink_ValidArgs_WritesMarkdownLink`.
 
-**Dispose flushes content and releases file handle**: Verifies that after `Dispose()` is
-called the file is non-empty and can be opened with exclusive read access by another
-caller, confirming that content was flushed and the handle was released. Tested by
+**Dispose publishes content and releases file handle**: Verifies that the page does not exist
+before `Dispose()` is called (the content goes to a temporary file), and that after `Dispose()`
+the file is non-empty and can be opened with exclusive read access by another caller,
+confirming that the content was published in one step and the handle was released. Tested by
 `FileMarkdownWriter_Dispose_AfterWrite_FlushesAndClosesFile`.
 
 **WriteHeading rejects level below 1**: Verifies that `WriteHeading(0, ...)` throws

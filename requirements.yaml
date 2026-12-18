@@ -69,6 +69,7 @@ includes:
   - docs/reqstream/ots/dema-consulting-test-results.yaml
   - docs/reqstream/ots/file-system-globbing.yaml
   - docs/reqstream/ots/help-cards.yaml
+  - docs/reqstream/shared/file-scope.yaml
   - docs/reqstream/ots/tools/buildmark.yaml
   - docs/reqstream/ots/tools/canvasnet.yaml
   - docs/reqstream/ots/tools/fileassert.yaml

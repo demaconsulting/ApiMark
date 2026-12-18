@@ -67,6 +67,7 @@ words:
   - endcode
   - Evain
   - fastcall
+  - FILESCOPE
   - fparse
   - fsyntax
   - funct

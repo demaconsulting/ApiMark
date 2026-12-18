@@ -3,6 +3,7 @@ package ApiMarkTool {
     public import ApiMarkTool_Program::*;
     public import ApiMarkTool_SelfTestSubsystem::*;
     private import OtsDependencies::*;
+    private import SharedPackages::*;
     private import SoftwareItemMetadata::*;
 
     doc
@@ -25,5 +26,6 @@ package ApiMarkTool {
         part selfTest : SelfTestSubsystem;
         part helpCards : HelpCards;
         part testResults : TestResults;
+        part fileScope : FileScope;
     }
 }

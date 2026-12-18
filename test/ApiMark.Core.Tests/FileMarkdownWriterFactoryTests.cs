@@ -1,4 +1,5 @@
 using ApiMark.Core;
+using DemaConsulting.FileScope;
 using Xunit;
 
 namespace ApiMark.Core.Tests;
@@ -9,43 +10,108 @@ namespace ApiMark.Core.Tests;
 /// </summary>
 public sealed class FileMarkdownWriterFactoryTests : IDisposable
 {
-    /// <summary>Temporary directory created for this test class instance.</summary>
+    /// <summary>Scratch folder of this test class instance; deleted without following links.</summary>
+    private readonly ScratchDirectory _scratch;
+
+    /// <summary>Output folder of the factory under test, inside <see cref="_scratch"/>.</summary>
     private readonly string _tempDirectory;
 
     /// <summary>
-    ///     Creates a unique temporary directory for this test class instance so
-    ///     that tests do not interfere with one another.
+    ///     Creates a unique scratch folder with an output folder inside it for this test class
+    ///     instance so that tests do not interfere with one another.
     /// </summary>
     public FileMarkdownWriterFactoryTests()
     {
-        // Use a unique subfolder under the system temp path to avoid collisions
-        // between parallel test runs
-        _tempDirectory = Path.Join(
-            Path.GetTempPath(),
-            "ApiMarkTests_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_tempDirectory);
+        _scratch = ScratchDirectory.Create("ApiMarkTests_");
+        _tempDirectory = _scratch.CreateFolder("out");
     }
 
     /// <summary>
-    ///     Removes the temporary directory and all files created during the test.
+    ///     Removes the scratch folder and all files created during the test; never throws, so a
+    ///     cleanup failure does not mask the original test failure.
     /// </summary>
-    public void Dispose()
+    public void Dispose() => _scratch.Dispose();
+
+    /// <summary>
+    ///     Verifies that a page being rewritten keeps its earlier content, and no partial new content
+    ///     is visible, until the writer is disposed; then the page holds the whole new content.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilDisposed()
     {
-        // Best-effort cleanup; suppress exceptions so a cleanup failure does not
-        // mask the original test failure
-        try
+        // Arrange: a page from an earlier run
+        var page = _scratch.WriteText("out/api.md", "old page\n");
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+
+        // Act: write the new page, checking the file before the writer is disposed
+        string contentWhileWriting;
+        using (var writer = factory.CreateMarkdown("", "api"))
         {
-            if (Directory.Exists(_tempDirectory))
-            {
-                Directory.Delete(_tempDirectory, recursive: true);
-            }
+            writer.WriteParagraph("new page");
+            contentWhileWriting = File.ReadAllText(page);
         }
-        catch (IOException)
-        {
-            // Ignore — cleanup failure should not fail the test run
-        }
+
+        // Assert: the earlier content was intact during the write, and the new content replaced it
+        Assert.Equal("old page\n", contentWhileWriting);
+        Assert.Equal("new page" + Environment.NewLine + Environment.NewLine, File.ReadAllText(page));
     }
 
+    /// <summary>
+    ///     Verifies that a hard link at a page path is replaced by the new page and never written
+    ///     through: the file it shared its content with keeps that content. A hard link needs no
+    ///     privilege on any operating system.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriterFactory_CreateMarkdown_HardLinkAtPagePath_LeavesLinkedFileUnchanged()
+    {
+        // Arrange: a file outside the output folder, hard-linked at the page path
+        try
+        {
+            _scratch.RequireLink(LinkKind.HardLink);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        var outside = _scratch.WriteText("outside.md", "outside content");
+        Assert.True(_scratch.TryCreateLink(LinkKind.HardLink, "out/api.md", "outside.md", out var page, out var reason), reason);
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+
+        // Act: write the page
+        using (var writer = factory.CreateMarkdown("", "api"))
+        {
+            writer.WriteParagraph("new page");
+        }
+
+        // Assert: the page holds the new content and the other name keeps the old one
+        Assert.Equal("new page" + Environment.NewLine + Environment.NewLine, File.ReadAllText(page));
+        Assert.Equal("outside content", File.ReadAllText(outside));
+    }
+
+    /// <summary>
+    ///     Verifies the system-level guarantee that a page path a generator names can never leave the
+    ///     output folder: a <c>..</c> folder or file name, a drive folder, and a name with a separator
+    ///     are rejected with <see cref="ArgumentException"/>, and nothing is written outside.
+    /// </summary>
+    /// <param name="subFolder">The folder the generator names.</param>
+    /// <param name="name">The page name the generator names.</param>
+    [Theory]
+    [InlineData("..", "escape")]
+    [InlineData("Ns/../..", "escape")]
+    [InlineData("", "..")]
+    [InlineData("", "../escape")]
+    [InlineData("C:", "escape")]
+    public void ApiMarkCore_WriterFactory_PagePathOutsideOutputFolder_IsRejected(string subFolder, string name)
+    {
+        // Arrange: a factory writing below the scratch folder
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+
+        // Act / Assert: the page path is rejected before anything is written
+        Assert.ThrowsAny<ArgumentException>(() => factory.CreateMarkdown(subFolder, name));
+        Assert.Empty(Directory.GetFiles(_scratch.Path, "*", SearchOption.AllDirectories));
+        Assert.Empty(factory.WrittenFiles);
+    }
     /// <summary>
     ///     Verifies that constructing <see cref="FileMarkdownWriterFactory"/> with a
     ///     null output directory throws <see cref="ArgumentException"/>.

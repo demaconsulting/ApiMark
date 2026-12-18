@@ -64,6 +64,7 @@ reviews:
     context: [docs/reqstream/api-mark-core.yaml]
     paths:
       - docs/design/ots.md
+      - docs/design/shared.md
       - docs/design/api-mark-core.md
       - docs/design/api-mark-core/**/*.md
   - id: ApiMark-Core-Verification
@@ -72,6 +73,7 @@ reviews:
     paths:
       - docs/verification/introduction.md
       - docs/verification/ots.md
+      - docs/verification/shared.md
       - docs/verification/api-mark-core.md
       - docs/verification/api-mark-core/**/*.md
   - id: ApiMark-Core-TestHelpers
@@ -257,6 +259,7 @@ reviews:
     context: [docs/reqstream/api-mark-dot-net.yaml]
     paths:
       - docs/design/ots.md
+      - docs/design/shared.md
       - docs/design/api-mark-dot-net.md
       - docs/design/api-mark-dot-net/**/*.md
   - id: ApiMark-DotNet-Verification
@@ -264,6 +267,7 @@ reviews:
     context: [docs/reqstream/api-mark-dot-net.yaml]
     paths:
       - docs/verification/ots.md
+      - docs/verification/shared.md
       - docs/verification/api-mark-dot-net.md
       - docs/verification/api-mark-dot-net/**/*.md
 
@@ -449,6 +453,7 @@ reviews:
     context: [docs/reqstream/api-mark-cpp.yaml]
     paths:
       - docs/design/ots.md
+      - docs/design/shared.md
       - docs/design/api-mark-cpp.md
       - docs/design/api-mark-cpp/**/*.md
   - id: ApiMark-Cpp-Verification
@@ -456,6 +461,7 @@ reviews:
     context: [docs/reqstream/api-mark-cpp.yaml]
     paths:
       - docs/verification/ots.md
+      - docs/verification/shared.md
       - docs/verification/api-mark-cpp.md
       - docs/verification/api-mark-cpp/**/*.md
 
@@ -572,6 +578,7 @@ reviews:
     context: [docs/reqstream/api-mark-vhdl.yaml]
     paths:
       - docs/design/ots.md
+      - docs/design/shared.md
       - docs/design/api-mark-vhdl.md
       - docs/design/api-mark-vhdl/**/*.md
   - id: ApiMark-Vhdl-Verification
@@ -579,6 +586,7 @@ reviews:
     context: [docs/reqstream/api-mark-vhdl.yaml]
     paths:
       - docs/verification/ots.md
+      - docs/verification/shared.md
       - docs/verification/api-mark-vhdl.md
       - docs/verification/api-mark-vhdl/**/*.md
 
@@ -718,6 +726,7 @@ reviews:
     context: [docs/reqstream/api-mark-msbuild.yaml]
     paths:
       - docs/design/ots.md
+      - docs/design/shared.md
       - docs/design/api-mark-msbuild.md
       - docs/design/api-mark-msbuild/**/*.md
   - id: ApiMark-MSBuild-Verification
@@ -725,6 +734,7 @@ reviews:
     context: [docs/reqstream/api-mark-msbuild.yaml]
     paths:
       - docs/verification/ots.md
+      - docs/verification/shared.md
       - docs/verification/api-mark-msbuild.md
       - docs/verification/api-mark-msbuild/**/*.md
 
@@ -771,6 +781,7 @@ reviews:
     context: [docs/reqstream/api-mark-tool.yaml]
     paths:
       - docs/design/ots.md
+      - docs/design/shared.md
       - docs/design/api-mark-tool.md
       - docs/design/api-mark-tool/**/*.md
   - id: ApiMark-Tool-Verification
@@ -778,6 +789,7 @@ reviews:
     context: [docs/reqstream/api-mark-tool.yaml]
     paths:
       - docs/verification/ots.md
+      - docs/verification/shared.md
       - docs/verification/api-mark-tool.md
       - docs/verification/api-mark-tool/**/*.md
 
@@ -896,6 +908,14 @@ reviews:
       - docs/reqstream/ots/help-cards.yaml
       - docs/design/ots/help-cards.md
       - docs/verification/ots/help-cards.md
+
+  # Shared Packages
+  - id: Shared-FileScope
+    title: Review that FileScope Provides Required Features
+    paths:
+      - docs/reqstream/shared/file-scope.yaml
+      - docs/design/shared/file-scope.md
+      - docs/verification/shared/file-scope.md
 
   # OTS Tools
   - id: OTS-BuildMark

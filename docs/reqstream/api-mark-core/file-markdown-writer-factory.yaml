@@ -62,6 +62,8 @@ sections:
               Language generators work with logical paths and must not be responsible
               for managing the physical directory tree; delegating directory creation
               to the factory keeps generators free of filesystem-management concerns.
+            children:
+              - FileScope-Scope-TrustedScope
             tests:
               - FileMarkdownWriterFactory_CreateMarkdown_NonExistentDirectory_CreatesDirectory
               - FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile
@@ -70,7 +72,10 @@ sections:
             justification: |
               Validating every segment in the single choke point makes any emitter naming
               defect fail loudly and identically on every platform instead of only on
-              Windows.
+              Windows. A second, independent check that the page path resolves inside the output
+              folder keeps a page from ever being written outside it.
+            children:
+              - FileScope-Path-ResolveUnder
             tests:
               - FileMarkdownWriterFactory_CreateMarkdown_IllegalFileName_ThrowsArgumentException
               - FileMarkdownWriterFactory_CreateMarkdown_IllegalFolderSegment_ThrowsArgumentException
@@ -83,3 +88,15 @@ sections:
               the one place that sees them all.
             tests:
               - FileMarkdownWriterFactory_CreateMarkdown_RootAndSubfolderFiles_ReportsWrittenFiles
+          - id: ApiMarkCore-FileMarkdownWriterFactory-ReplacePagesAtomically
+            title: FileMarkdownWriterFactory shall write each page so that the earlier content of the page stays readable until the writer is disposed and is then replaced by the whole new content in one step, and a symbolic link, junction, or hard link at the page path is replaced, never written through.
+            justification: |
+              A reader, an AI agent, or a packing step that reads the output folder while ApiMark
+              runs must never see a half-written page, and a run that fails while writing must not
+              leave a truncated page behind. A link at a page path must never make ApiMark
+              overwrite a file outside the output folder.
+            children:
+              - FileScope-Write-AtomicReplace
+            tests:
+              - FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilDisposed
+              - FileMarkdownWriterFactory_CreateMarkdown_HardLinkAtPagePath_LeavesLinkedFileUnchanged

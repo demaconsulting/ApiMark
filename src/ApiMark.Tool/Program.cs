@@ -245,8 +245,11 @@ internal static class Program
 
             // Output was already confirmed non-null and non-empty earlier in this method by the
             // required-options check; the null-forgiving operator below suppresses a nullable
-            // warning the compiler cannot resolve across that separate validation step.
-            var factory = new FileMarkdownWriterFactory(context.Output!);
+            // warning the compiler cannot resolve across that separate validation step. The folder
+            // is resolved once through the run's scope (against the working directory captured when
+            // the context was created), so the pages and the page list use the same folder
+            var outputDirectory = context.Scope.Resolve(context.Output!);
+            var factory = new FileMarkdownWriterFactory(outputDirectory);
             var emitConfig = new EmitConfig
             {
                 Format = context.Format,
@@ -263,7 +266,7 @@ internal static class Program
             {
                 // A failed run keeps the ownership of the pages it already wrote, but deletes
                 // nothing: the earlier pages may be all the user has until the error is fixed
-                TryRecordPagesAfterFailure(context, factory);
+                TryRecordPagesAfterFailure(context, outputDirectory, factory);
                 throw;
             }
 
@@ -271,7 +274,7 @@ internal static class Program
             // delete the earlier pages not written again, unless --keep-stale-pages asks to keep them.
             // A page list that cannot be written is a warning from OutputManifest, which then deletes
             // nothing, so the exit code is unchanged
-            OutputManifest.Update(context.Output!, context.ManifestKey, factory.WrittenFiles, removeStale: !context.KeepStalePages, context);
+            OutputManifest.Update(outputDirectory, context.ManifestKey, factory.WrittenFiles, removeStale: !context.KeepStalePages, context);
         }
         // Catch all generator construction and execution errors so failures produce
         // clean non-zero exits without an unhandled-exception stack trace
@@ -284,7 +287,8 @@ internal static class Program
     /// <summary>
     ///     Records the pages a failed run wrote in the page list without deleting any page.
     /// </summary>
-    /// <param name="context">The context with the output folder; receives a warning when recording fails.</param>
+    /// <param name="context">The context of the run; receives a warning when recording fails.</param>
+    /// <param name="outputDirectory">The fully qualified output folder.</param>
     /// <param name="factory">The factory that wrote the pages of the failed run.</param>
     /// <remarks>
     ///     Best effort: the run is already failing, so the original error is always the one the user
@@ -292,11 +296,11 @@ internal static class Program
     ///     itself; any other unexpected failure is also reported as a warning here. Listing the
     ///     partly written pages lets the next successful run delete those that it does not write again.
     /// </remarks>
-    private static void TryRecordPagesAfterFailure(Context context, FileMarkdownWriterFactory factory)
+    private static void TryRecordPagesAfterFailure(Context context, string outputDirectory, FileMarkdownWriterFactory factory)
     {
         try
         {
-            OutputManifest.Update(context.Output!, context.ManifestKey, factory.WrittenFiles, removeStale: false, context);
+            OutputManifest.Update(outputDirectory, context.ManifestKey, factory.WrittenFiles, removeStale: false, context);
         }
         catch (Exception ex)
         {
