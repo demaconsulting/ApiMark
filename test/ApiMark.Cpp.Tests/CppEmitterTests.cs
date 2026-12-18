@@ -446,6 +446,47 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes the explicit specifier as given before
+    ///     the declarator of a constructor or conversion function, after <c>virtual</c>, with <c>= delete</c> still
+    ///     last, and that <see cref="CppEmitter.BuildFunctionDeclaration"/> writes it after a template header line.
+    /// </summary>
+    /// <remarks>Regression test: the explicit specifier was never shown.</remarks>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_ExplicitSpecifier_WrittenBeforeDeclarator()
+    {
+        // Arrange
+        static CppFunction Constructor(params CppParameter[] parameters) =>
+            new("Widget", "void", parameters, CppAccessibility.Public, false, false, true, false, false, false, null, null);
+        var fromInt = Constructor(new CppParameter("v", "int")) with { ExplicitSpecifier = "explicit" };
+        var fromFloat = Constructor(new CppParameter(string.Empty, "float")) with { ExplicitSpecifier = "explicit", IsDeleted = true };
+        var fromPointer = Constructor(new CppParameter("p", "T *")) with
+        {
+            ExplicitSpecifier = "explicit",
+            TemplateParams = [new CppTemplateParam("T") { Declaration = "typename T" }],
+        };
+        var conditional = MakeFunction("operator long", "long") with
+        {
+            IsConversion = true,
+            Qualifiers = "const",
+            ExplicitSpecifier = "explicit(sizeof(int) == 4)",
+        };
+        var virtualConversion = MakeFunction("operator int", "int") with
+        {
+            IsConversion = true,
+            IsVirtual = true,
+            Qualifiers = "const",
+            ExplicitSpecifier = "explicit",
+        };
+
+        // Act / Assert
+        Assert.Equal("explicit Widget(int v)", CppEmitter.BuildMethodSignature(fromInt));
+        Assert.Equal("explicit Widget(float) = delete", CppEmitter.BuildMethodSignature(fromFloat));
+        Assert.Equal("explicit(sizeof(int) == 4) operator long() const", CppEmitter.BuildMethodSignature(conditional));
+        Assert.Equal("virtual explicit operator int() const", CppEmitter.BuildMethodSignature(virtualConversion));
+        Assert.Equal("template <typename T>\nexplicit Widget(T *p)", CppEmitter.BuildFunctionDeclaration(fromPointer));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildFunctionDeclaration"/> declares the given name, such as a
     ///     namespace-qualified one, inside a return declarator, after a template header, with defaults and the
     ///     C-style variadic ellipsis.

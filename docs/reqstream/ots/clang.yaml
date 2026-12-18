@@ -72,8 +72,9 @@ sections:
           - id: Clang-AstDump-ExposesDeclarationSourceRanges
             title: >-
               Clang shall report, for each declaration in the JSON AST, the byte offsets and token
-              lengths of its name and of the first and last tokens of its source range, and of each
-              default-argument expression, using the macro expansion location when a token comes from a macro.
+              lengths of its name and of the first and last tokens of its source range (for a constructor or
+              conversion function, from its first decl-specifier), and of each default-argument expression, using
+              the macro expansion location when a token comes from a macro.
             justification: |
               Clang exposes the constraint expression of a C++20 concept, and a default argument, only as an
               expression tree, so ClangAstParser recovers the template header and constraint, and each default
@@ -88,6 +89,7 @@ sections:
               - ClangAstParser_Parse_DefaultArguments_ReturnedAsWritten
               - ClangAstParser_Parse_MacroDefaultArguments_ReturnedAsWritten
               - ClangAstParser_Parse_MacroSuppliedDefaultArgument_FallsBackToValue
+              - ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier
           - id: Clang-AcceptsTargetSelection
             title: Clang shall parse headers for the target named by a --target argument, including that target's builtins.
             justification: |
@@ -126,7 +128,8 @@ sections:
             title: >-
               Clang shall spell the type of a function in the JSON AST as an abstract declarator with the
               parameter list and the qualifiers after it at the position of the name (void (*(int) const)(int)),
-              and a function declared with a trailing return type as auto (parameters) qualifiers -> type.
+              and a function declared with a trailing return type as auto (parameters) qualifiers -> type,
+              spelling types with the template parameter and alias names as declared.
             justification: |
               ClangAstParser splits that spelling into the return type, the qualifiers, and the trailing return,
               because the JSON AST has no separate return-type, qualifier, or trailing-return fields.
@@ -134,6 +137,7 @@ sections:
               - ClangAstParser_Parse_DeclaratorReturnTypes_ReturnTypeIsAbstractDeclarator
               - ClangAstParser_Parse_TrailingReturnTypes_FlaggedWithDeclaredReturnType
               - ClangAstParser_Parse_FunctionQualifiers_ReturnedAfterParameterList
+              - ClangAstParser_Parse_ConversionTemplates_NamedWithDeclaredTypes
           - id: Clang-AstDump-ExposesDeclarationReferences
             title: >-
               Clang shall identify in the JSON AST, by node id, the previous declaration of each

@@ -89,6 +89,9 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   pointers, or array references show the name inside the return declarator, a trailing-return function in the
   trailing form, and member signatures their qualifiers and specifiers as declared; a conversion function is
   documented on the operators page without a return type.
+- Constructors, constructor templates, inherited constructors, conversion functions, and conversion templates show
+  `explicit` or `explicit(expression)` as written, in both formats; conversions of templates are shown with their
+  conversion type as declared (`operator T *() const`), and no output holds clang's canonical `type-parameter-D-I`.
 - A function declared and then defined (also by a module-cleanup macro) is listed once and gets one page.
 - Member function templates and constructor templates are listed on the type page and get pages (and single-file
   sections) with their template header and Template Parameters table; a base member template named by a
@@ -472,6 +475,36 @@ heading `operator bool()` and the signature `operator bool() const noexcept`, an
 do not list it. Regression test for non-template conversion functions, which were not documented. Tested by
 `CppGenerator_Generate_ConversionFunctions_DocumentedWithOperators`.
 
+**Explicit specifiers shown**: Verifies that the `fixtures/ExplicitWidget/ExplicitWidget` constructor page has
+signatures ending with `explicit ExplicitWidget(int value)`, `explicit ExplicitWidget(short s)`, `template <typename T>`
+and `explicit ExplicitWidget(T *pointer)`, and `ExplicitWidget(double value)` (no `explicit`); that its operators page
+has `explicit operator bool() const`, `virtual explicit operator long() const`, `template <typename T>` and
+`explicit operator T *() const`, and `operator int() const`; that the inherited constructors of `ExplicitDerived` show
+`explicit ExplicitDerived(int value)` and `ExplicitDerived(double value)`; and that single-file output has the same
+signatures after their `// fixtures::...` comment lines. Regression test for the explicit specifier, which was never
+shown. Tested by `CppGenerator_Generate_ExplicitSpecifiers_ShownOnConstructorsAndConversions` and
+`CppGenerator_SingleFile_ExplicitSpecifiers_ShownOnConstructorsAndConversions`.
+
+**Conditional explicit shown as written**: Verifies that the C++20 `ConditionalBox` constructor page has a signature
+starting `explicit(sizeof(T) > 4) ConditionalBox` and ending `(T value)`, and its operators page a signature ending
+with `explicit(sizeof(T) == 4) operator bool() const`. Regression test for the explicit specifier, which was never
+shown. Tested by `CppGenerator_Generate_ConditionalExplicit_ShownAsWritten`.
+
+**Conversion templates shown with declared types**: Verifies that the `ConversionWidget` operators page has the
+headings `operator T *()` and `operator size_type()` and the signature
+`// fixtures::ConversionWidget::operator T *`, `template <typename T>`, `operator T *() const`; that the `ConversionBox`
+operators page has the headings `operator U *()` and `operator ConversionPair<T, U>()` and a signature ending with
+`operator pointer() const`; and that single-file output has the headings `operator T *()` and
+`operator ConversionPair<T, U>()` and the same `ConversionWidget` signature. Regression test for conversion names in
+clang's canonical spelling (`operator type-parameter-0-0 *()`). Tested by
+`CppGenerator_Generate_ConversionTemplates_ShowDeclaredTypeNames` and
+`CppGenerator_SingleFile_ConversionTemplates_ShowDeclaredTypeNames`.
+
+**No canonical template parameter names in any output**: Verifies that no page key, heading, signature, paragraph,
+code block, link, or table cell written for the C++17 fixtures (gradual and single-file) or the C++20 fixtures
+(gradual) contains `type-parameter-`. Regression guard for canonical names leaking through conversion functions of
+templates. Tested by `CppGenerator_Generate_AllOutput_NoCanonicalTemplateParameterNames`.
+
 **Function declared twice documented once**: Verifies that `ModuleCleanup`, which the macro fixture's module-cleanup
 macro declares twice, has one row in the `fixtures` namespace tables and one page whose signature ends with
 `void ModuleCleanup()` and which has no per-overload H2 section, and that single-file output has one
@@ -486,7 +519,7 @@ Tested by `CppGenerator_Generate_ExternThenInlineVariable_ShowsDefinition`.
 **Member function templates documented**: Verifies that the `TemplateMemberWidget` page lists
 `[as()](TemplateMemberWidget/as.md)`, that the `as` page ends with `template <typename T>` and `T as() const` and lists
 `T` with `The target type.`, that the constructor page ends with `template <typename U>` and
-`TemplateMemberWidget(U value)`, that `fixtures/TemplateMemberDerived/as` is written, and that the protected
+`explicit TemplateMemberWidget(U value)`, that `fixtures/TemplateMemberDerived/as` is written, and that the protected
 `protected_as` has no page at the Public tier; and that single-file output shows `template <typename T, int N = 2>`
 before `static T make(T seed)` with a `Template Parameter` table listing `T` with its `@tparam` text and `N` with the
 placeholder. Regression test for member function templates being skipped. Tested by

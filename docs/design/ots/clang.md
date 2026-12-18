@@ -44,7 +44,13 @@ users to control the exact compiler version used for parsing.
   a name the macro user chose from one the framework header wrote.
 - **Declaration metadata** — each node exposes its `"kind"` (`CXXRecordDecl`, `FunctionDecl`,
   `EnumDecl`, `FieldDecl`, etc.), `"name"`, `"type"`, `"access"`, `"isImplicit"`, and
-  `"isDeprecated"` fields, which supply the metadata needed for documentation generation.
+  `"isDeprecated"` fields, which supply the metadata needed for documentation generation. The `"name"` of a
+  `CXXConversionDecl` spells its type canonically: template parameters as `type-parameter-D-I`
+  (`operator type-parameter-0-0 *`), aliases resolved (`operator unsigned long` for `operator size_type`), and, in
+  clang 18, qualified names without their scope (`operator ConversionPair<...>` where clang 22 writes
+  `operator fixtures::ConversionPair<...>`). Its `"type"."qualType"` keeps the declared spelling (`T *() const`,
+  `size_type () const`) in both versions, except for a deduced type (`operator auto`), where it holds the deduced
+  type; `ClangAstParser` names a conversion from `qualType`, and from `"name"` for a deduced one.
 - **Declaration references** — a redeclaration (a definition after a prototype, an `extern` variable then its
   definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace) carries `"previousDecl"`
   with the `"id"` of the declaration before it, on `FunctionDecl`, `FunctionTemplateDecl` (and its inner
@@ -83,7 +89,11 @@ users to control the exact compiler version used for parsing.
   read each parameter as written (the JSON reports `class` for a constrained parameter and does
   not name its concept), and on dependent using-declarations to read them as written. It also checks whether a deleted
   or defaulted special member's `"range"` `"end"` is inside a macro expansion, to tell a member a
-  macro generates from one written by hand whose name alone is spelled through a macro.
+  macro generates from one written by hand whose name alone is spelled through a macro. No version probed has an
+  explicit-specifier field on a `CXXConstructorDecl` or `CXXConversionDecl` (no key and no expression child), but
+  their `"range"` `"begin"` is the first decl-specifier (never the `template <...>` header of a wrapping
+  `FunctionTemplateDecl`) and `"loc"` is the name, so `ClangAstParser` reads `explicit` or `explicit(...)` from the
+  text between them. clang 22 starts the range at a leading `[[attribute]]` and clang 18 after it.
 - **Target selection** — a `--target=<triple>` argument passed through `--clang-arg` (for example
   `--target=arm-none-eabi`) makes clang parse the headers for that target, with its builtins and predefined
   macros, so headers for embedded or cross-compiled targets can be documented on any host.

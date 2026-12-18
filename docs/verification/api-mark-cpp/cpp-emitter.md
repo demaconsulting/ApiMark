@@ -37,8 +37,9 @@ Tests run with the standard xUnit.net test runner.
 - `BuildMethodSignature` puts the name, parameters, and qualifiers of a function returning a function pointer,
   member-function pointer, array reference, or pointer to a function returning a function pointer inside the return
   type's declarator, keeps a plain or template return type in front, writes qualifiers after the parameter list,
-  `static`/`virtual` first and `override`/`final`/`= 0`/`= delete` last, a trailing-return declaration in the trailing
-  form, and a constructor or conversion function without a return type; `BuildFunctionDeclaration` declares a given
+  `static`/`virtual` first, then the explicit specifier as given, and `override`/`final`/`= 0`/`= delete` last, a
+  trailing-return declaration in the trailing form, and a constructor or conversion function without a return type;
+  `BuildFunctionDeclaration` declares a given
   (qualified) name inside the declarator, also when the member pointer's class has a parenthesized template argument
   such as `Box<(1 > 2)>`.
 - `BuildParameterDeclarator` puts the ellipsis of a pack of function or array pointers before the name inside the
@@ -193,6 +194,12 @@ Regression test for `void (*)(int) get_handler(int id)` (issue #139). Tested by
 **Conversion functions and variadic constructors**: Verifies that a conversion function is written
 `operator bool() const noexcept` and a variadic constructor with a default `Logger(int level = 0, ...)`, both
 without a return type. Tested by `CppEmitter_BuildMethodSignature_ConversionFunction_OmitsReturnType`.
+
+**Explicit specifiers**: Verifies that the explicit specifier is written before the declarator, after `virtual`:
+`explicit Widget(int v)`, `explicit Widget(float) = delete`, `explicit(sizeof(int) == 4) operator long() const`,
+`virtual explicit operator int() const`, and, through `BuildFunctionDeclaration`, `template <typename T>\nexplicit
+Widget(T *p)` with the template header on its own line. Regression test for the explicit specifier, which was never
+shown. Tested by `CppEmitter_BuildMethodSignature_ExplicitSpecifier_WrittenBeforeDeclarator`.
 
 **Declared names inside the declarator**: Verifies that `BuildFunctionDeclaration` writes
 `void (*probe::get_handler(int id))(int)`, `void probe::log(const char *fmt, int level = 0, ...)`, and

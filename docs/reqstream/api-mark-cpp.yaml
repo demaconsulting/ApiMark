@@ -41,6 +41,8 @@ sections:
           - ApiMarkCpp-CppGenerator-RenderFunctionDeclaratorsAsWritten
           - ApiMarkCpp-CppGenerator-RenderFunctionQualifiersAndSpecifiers
           - ApiMarkCpp-CppGenerator-DocumentConversionFunctions
+          - ApiMarkCpp-CppGenerator-RenderExplicitSpecifiers
+          - ApiMarkCpp-CppGenerator-NameConversionFunctionsAsDeclared
           - ApiMarkCpp-CppGenerator-OmitCallingConventions
           - ApiMarkCpp-CppGenerator-DocumentEachEntityOnce
           - ApiMarkCpp-CppGenerator-DocumentMemberFunctionTemplates

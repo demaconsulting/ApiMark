@@ -129,6 +129,12 @@ large-include test generates headers with thousands of declarations and parses t
   parameter list are returned as the qualifiers.
 - `virtual`, pure, `override`, and `final` are returned as declared, and a conversion function declared in a class is
   returned as a conversion member.
+- The explicit specifier of constructors, constructor templates, conversion functions, conversion templates, and
+  inherited constructors is returned as written (`explicit`, or `explicit(expression)` on one line), and none for
+  implicit ones; conversion functions and conversion templates are named with their conversion type as declared
+  (`operator T *`, `operator size_type`), at every template depth, and a deduced one with its placeholder.
+- A member partial specialization whose name is spelled through a macro names clang's canonical template parameters
+  after the parameters in scope at each depth.
 - A namespace-scope function, function template, variable, enum, or typedef declared more than once (declaration then
   definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace, or a module-cleanup macro
   that declares a prototype and a definition) is returned once, with the definition's parameter names and doc comment,
@@ -589,6 +595,41 @@ member with the return type `bool` and the qualifiers `const noexcept`, and that
 Regression test for non-template conversion functions, which were not returned. Tested by
 `ClangAstParser_Parse_ConversionFunction_ReturnedAsConversionMember`.
 
+**Explicit constructors and conversions**: Verifies that in `ExplicitSpecifierFixtures.h` the `ExplicitWidget`
+constructors taking `int`, `char` (`constexpr explicit`), `bool` (`explicit constexpr`), `short` (a comment between
+`explicit` and the name), `long` (after the macro `FIXTURES_INLINE`), and `float` (deleted), the constructor
+template, and the conversions `operator bool` (after `[[nodiscard]]`, which clang 22 includes in the range and clang
+18 does not), `operator long` (after `virtual`), and the conversion template `operator T *` have the explicit
+specifier `explicit`; that the constructors taking `double` and `unsigned int` (with `explicit` only in a comment) and
+`operator int` have none; and that `ExplicitDerived`, which inherits the constructors, has `explicit` on the `int`
+constructor and none on the `double` one; and that the `short` and `unsigned int` constructors have no doc comment,
+because clang attaches no comment to a declaration with a comment between its start and its name, which hides the `///`
+comment above it (a documented limitation), while the `int` constructor keeps its doc comment. Regression test for the
+explicit specifier, which was never returned.
+Tested by `ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier`.
+
+**Conditional explicit**: Verifies that in the C++20 `ConditionalExplicitFixtures.h` the `ConditionalBox<T>`
+constructors have the explicit specifiers `explicit(sizeof(T) > 4)`, `explicit(true)`, `explicit(false)`, and
+`explicit(false)` again for `explicit /* c */ (false)` (a comment between the keyword and the condition),
+`explicit((sizeof(")") == 2))` (nested parentheses around a string literal holding `)`), the two-line condition joined
+as `explicit(sizeof(T) > 2 && sizeof(T) < 16)`, `explicit(/* ... */)` for a condition holding a line comment, and
+`explicit(sizeof(U) != sizeof(T))` on the constructor template; that `operator bool` has `explicit(sizeof(T) == 4)`;
+and that `operator long`, after `[[nodiscard("explicit is not needed")]]`, has none; and that the `short` constructor
+has no doc comment (the comment before the condition hides it) while the `long` constructor keeps its doc comment.
+Regression test for the explicit specifier, which was never returned, and for a comment before the condition, which
+gave a plain `explicit`. Tested by
+`ClangAstParser_Parse_ConditionalExplicit_ReturnedAsWritten`.
+
+**Conversion templates named with declared types**: Verifies that in `ConversionTemplateFixtures.h` the conversions of
+`ConversionWidget` are named `operator T *`, `operator const T &`, `operator size_type`, and `operator auto` (the
+placeholder, not the deduced `int`); those of `ConversionBox<T>` `operator pointer`, `operator T`, `operator U *`, and
+`operator ConversionPair<T, U>`; those of its nested class template `Inner<U>` `operator V &` and `operator U`, and of
+its nested class `Node` `operator T`; those of the partial specialization `ConversionBox<T *>` `operator T *` and
+`operator U`; that of `ConversionTuple<Ts...>` `operator U`; and that no member of any class in the header has a name
+containing `type-parameter-`. Regression test for conversion names, which used clang's canonical spelling
+(`operator type-parameter-0-0 *`, `operator unsigned long`). Tested by
+`ClangAstParser_Parse_ConversionTemplates_NamedWithDeclaredTypes`.
+
 **Redeclared function returned once**: Verifies that `redeclared_sum`, declared as `int redeclared_sum(int, int = 2);`
 without a comment and then defined with documented parameters `a` and `b`, is returned once with the parameter names
 `a` and `b`, the default `2`, and the summary `Adds two values.`. Tested by
@@ -639,6 +680,13 @@ with their docs and the summary `A point in the plane.`), `number_t` (fields `i`
 explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial
 specialization `inner<T*>` (parameter `T`). Tested by
 `ClangAstParser_Parse_MemberClassTemplateSpecializations_ReturnedAsNestedSpecializations`.
+
+**Macro-named member partial specialization**: Verifies that `SpecializationTemplateHost<A>` has one nested
+specialization, the partial specialization of its member class template `pair_inner` whose name is spelled through the
+macro `FIXTURES_SPEC_PAIR_INNER`, so its arguments cannot be read from the header, named `pair_inner<A, C *>` with the
+own parameter `C`. Regression test for the fallback that renamed only depth-0 canonical parameters, and after the
+specialization's own parameters, which gave `pair_inner<C, type-parameter-1-0 *>`. Tested by
+`ClangAstParser_Parse_MacroNamedMemberPartialSpecialization_NamesParametersOfEachDepth`.
 
 **Variable template specializations**: Verifies that `MemberSpecializationFixtures.h` yields the primary `spec_size_v`,
 the explicit specialization `spec_size_v<int>` (value `4`, no parameters, its summary), and the partial specialization

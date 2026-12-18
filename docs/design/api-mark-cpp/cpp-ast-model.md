@@ -46,8 +46,10 @@ The members of the larger model types are:
   callers keep their meaning: `Qualifiers` (default empty; the cv-qualifiers, ref-qualifier, and exception
   specification after the parameter list as clang spells them, such as `const noexcept`, `&&`, or
   `noexcept(sizeof(int) == 4)`, never a calling convention or other `__attribute__`), `HasTrailingReturn` (declared
-  `auto f(...) -> R`; `ReturnTypeName` then holds `R`), `IsOverride`, `IsFinal`, `IsPure` (`= 0`), and `IsConversion`
-  (a conversion function, written without a return type).
+  `auto f(...) -> R`; `ReturnTypeName` then holds `R`), `IsOverride`, `IsFinal`, `IsPure` (`= 0`), `IsConversion`
+  (a conversion function, written without a return type, whose `Name` is `operator` followed by its conversion type
+  as declared, such as `operator T *` or `operator size_type`), and `ExplicitSpecifier` (default empty; `explicit`, or
+  `explicit(expression)` for a C++20 conditional one, as written on a constructor or conversion function).
 - `CppClass`: also `Enums` (init property, default empty) for public nested enums, and `IsSpecialization` (init
   property) for an explicit or partial class template specialization, whose `Name` then holds the template
   arguments as written (`traits<int>`, `traits<T *>`).

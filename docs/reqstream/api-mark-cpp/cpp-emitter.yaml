@@ -137,17 +137,20 @@ sections:
               return type is a pointer or reference to a function or array or a member pointer (also into a class
               whose template arguments hold a parenthesized expression, such as Box<(1 > 2)>); in the trailing
               form when declared with a trailing return type; without a return type for a constructor or
-              conversion function; with static or virtual first and override, final, = 0, and = delete last; and
-              with a given declared name such as a namespace-qualified one.
+              conversion function; with static or virtual first, then the explicit specifier as written, and
+              override, final, = 0, and = delete last; and with a given declared name such as a namespace-qualified
+              one.
             justification: |
               Every page, section, and compact member of both output formats shows a function signature, so one
               builder keeps them identical. A signature such as void (*)(int) get_handler(int id) is not valid C++,
-              and one without its defaults, variadic ellipsis, or qualifiers misstates how the function is called.
+              and one without its defaults, variadic ellipsis, qualifiers, or explicit specifier misstates how the
+              function is called.
             tests:
               - CppEmitter_BuildMethodSignature_DeclaratorReturnTypes_NameInsideReturnDeclarator
               - CppEmitter_BuildMethodSignature_QualifiersAndSpecifiers_WrittenInGrammarPositions
               - CppEmitter_BuildMethodSignature_TrailingReturn_WrittenInTrailingForm
               - CppEmitter_BuildMethodSignature_ConversionFunction_OmitsReturnType
+              - CppEmitter_BuildMethodSignature_ExplicitSpecifier_WrittenBeforeDeclarator
               - CppEmitter_BuildFunctionDeclaration_DeclaredName_UsedInsideDeclarator
               - CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition
           - id: ApiMarkCpp-CppEmitter-BuildParameterTypeLists

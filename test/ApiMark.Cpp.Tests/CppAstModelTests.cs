@@ -204,8 +204,9 @@ public class CppAstModelTests
 
     /// <summary>
     ///     Validates that the declarator details of a <see cref="CppFunction"/> (qualifiers, trailing return,
-    ///     override and final specifiers, pure specifier, and conversion flag) default to undeclared, so
-    ///     existing callers that construct a function positionally keep their meaning, and that each can be set.
+    ///     override and final specifiers, pure specifier, conversion flag, and explicit specifier) default to
+    ///     undeclared, so existing callers that construct a function positionally keep their meaning, and that each
+    ///     can be set.
     /// </summary>
     [Fact]
     public void CppFunction_DeclaratorDetails_DefaultToUndeclared()
@@ -222,6 +223,7 @@ public class CppAstModelTests
             IsFinal = true,
             IsPure = true,
             IsConversion = true,
+            ExplicitSpecifier = "explicit(true)",
         };
 
         // Assert: the defaults
@@ -231,6 +233,7 @@ public class CppAstModelTests
         Assert.False(fn.IsFinal);
         Assert.False(fn.IsPure);
         Assert.False(fn.IsConversion);
+        Assert.Equal(string.Empty, fn.ExplicitSpecifier);
 
         // Assert: the set values
         Assert.Equal("const noexcept", declared.Qualifiers);
@@ -239,6 +242,7 @@ public class CppAstModelTests
         Assert.True(declared.IsFinal);
         Assert.True(declared.IsPure);
         Assert.True(declared.IsConversion);
+        Assert.Equal("explicit(true)", declared.ExplicitSpecifier);
     }
 
     /// <summary>Validates that <see cref="CppClass"/> stores core properties correctly.</summary>

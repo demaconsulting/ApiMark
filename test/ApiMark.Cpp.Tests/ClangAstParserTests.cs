@@ -2105,7 +2105,12 @@ public partial class ClangAstParserTests
 
     /// <summary>Parses <c>include-cpp20/fixtures/TemplateParamFixtures.h</c> with <c>c++20</c> and returns its <c>fixtures</c> namespace.</summary>
     /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
-    private static CppNamespaceDecl ParseTemplateParamFixture()
+    private static CppNamespaceDecl ParseTemplateParamFixture() => ParseCpp20FixtureHeader("TemplateParamFixtures.h");
+
+    /// <summary>Parses one header under <c>include-cpp20/fixtures/</c> with <c>c++20</c> and returns its <c>fixtures</c> namespace.</summary>
+    /// <param name="headerFileName">The header file name.</param>
+    /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
+    private static CppNamespaceDecl ParseCpp20FixtureHeader(string headerFileName)
     {
         var options = new CppGeneratorOptions
         {
@@ -2113,7 +2118,7 @@ public partial class ClangAstParserTests
             PublicIncludeRoots = [FixturePaths.GetCpp20FixtureIncludeDir()],
             CppStandard = "c++20",
         };
-        var header = Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), "TemplateParamFixtures.h");
+        var header = Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), headerFileName);
         var result = ClangAstParser.Parse([header], options);
         Assert.Empty(result.Errors);
         return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
@@ -2881,6 +2886,155 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that the explicit specifier of constructors, constructor templates, conversion functions, and
+    ///     conversion templates is returned as written, after <c>constexpr</c> or before it, after a macro or an
+    ///     attribute, and with a comment in between, that implicit ones (one with <c>explicit</c> only in a comment)
+    ///     have none, that an inherited constructor keeps the specifier of the base constructor, and that a comment
+    ///     between the start of a declaration and its name hides the doc comment above it (clang's comment
+    ///     attachment, a documented limitation).
+    /// </summary>
+    /// <remarks>Regression test: clang's JSON AST has no explicit-specifier field, and it was never returned.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("ExplicitSpecifierFixtures.h").Classes;
+        var widget = classes.Single(c => c.Name == "ExplicitWidget");
+        var derived = classes.Single(c => c.Name == "ExplicitDerived");
+        string Constructor(CppClass cls, string parameterType) =>
+            cls.Members.Single(m => m.IsConstructor && m.TemplateParams.Count == 0 && m.Parameters is [{ } p] && p.TypeName == parameterType)
+                .ExplicitSpecifier;
+        string Member(string name) => widget.Members.Single(m => m.Name == name).ExplicitSpecifier;
+
+        // Assert: explicit constructors, however the specifier is surrounded
+        Assert.Equal("explicit", Constructor(widget, "int"));
+        Assert.Equal("explicit", Constructor(widget, "char"));
+        Assert.Equal("explicit", Constructor(widget, "bool"));
+        Assert.Equal("explicit", Constructor(widget, "short"));
+        Assert.Equal("explicit", Constructor(widget, "long"));
+        Assert.Equal("explicit", Constructor(widget, "float"));
+        Assert.Equal("explicit", widget.Members.Single(m => m.IsConstructor && m.TemplateParams.Count == 1).ExplicitSpecifier);
+
+        // Assert: a comment between the start of the declaration and the name hides the doc comment above it (a
+        // documented limitation of clang's comment attachment), while a constructor without one keeps its description
+        Assert.Null(widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "short" }]).Doc);
+        Assert.Null(widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "unsigned int" }]).Doc);
+        Assert.NotNull(widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "int" }]).Doc);
+
+        // Assert: implicit constructors, including one with the word only in a comment
+        Assert.Equal(string.Empty, Constructor(widget, "double"));
+        Assert.Equal(string.Empty, Constructor(widget, "unsigned int"));
+
+        // Assert: conversions, after an attribute, after virtual, and as a template
+        Assert.Equal("explicit", Member("operator bool"));
+        Assert.Equal("explicit", Member("operator long"));
+        Assert.Equal("explicit", Member("operator T *"));
+        Assert.Equal(string.Empty, Member("operator int"));
+
+        // Assert: an inherited constructor is explicit exactly when the base one is
+        Assert.Equal("explicit", Constructor(derived, "int"));
+        Assert.Equal(string.Empty, Constructor(derived, "double"));
+    }
+
+    /// <summary>
+    ///     Validates that a C++20 conditional explicit specifier is returned with its condition as written: constant
+    ///     conditions, a condition after a comment, a condition on a constructor template, nested parentheses around a
+    ///     string literal holding a parenthesis, a condition over two lines joined to one, a condition holding a line
+    ///     comment as a placeholder, and on a conversion function; an attribute whose argument mentions explicit does
+    ///     not count, and the comment before the condition hides the doc comment above it (a documented limitation).
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the explicit specifier was never returned, and a comment between the keyword and the
+    ///     condition (<c>explicit /* c */ (false)</c>) gave a plain <c>explicit</c>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ConditionalExplicit_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var box = ParseCpp20FixtureHeader("ConditionalExplicitFixtures.h").Classes.Single(c => c.Name == "ConditionalBox");
+        string Constructor(params string[] parameterTypes) =>
+            box.Members.Single(m => m.IsConstructor && m.TemplateParams.Count == 0 && m.Parameters.Select(p => p.TypeName).SequenceEqual(parameterTypes))
+                .ExplicitSpecifier;
+
+        // Assert: constructors
+        Assert.Equal("explicit(sizeof(T) > 4)", Constructor("T"));
+        Assert.Equal("explicit(true)", Constructor("const char *"));
+        Assert.Equal("explicit(false)", Constructor("long"));
+        Assert.Equal("explicit(false)", Constructor("short"));
+        Assert.Equal("explicit((sizeof(\")\") == 2))", Constructor("char"));
+        Assert.Equal("explicit(sizeof(T) > 2 && sizeof(T) < 16)", Constructor("T", "T"));
+        Assert.Equal("explicit(/* ... */)", Constructor("T", "T", "T"));
+        Assert.Equal(
+            "explicit(sizeof(U) != sizeof(T))",
+            box.Members.Single(m => m.IsConstructor && m.TemplateParams.Count == 1).ExplicitSpecifier);
+
+        // Assert: the comment before the condition hides the doc comment above it (a documented limitation of
+        // clang's comment attachment), while a constructor without one keeps its description
+        Assert.Null(box.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "short" }]).Doc);
+        Assert.NotNull(box.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "long" }]).Doc);
+
+        // Assert: conversions
+        Assert.Equal("explicit(sizeof(T) == 4)", box.Members.Single(m => m.Name == "operator bool").ExplicitSpecifier);
+        Assert.Equal(string.Empty, box.Members.Single(m => m.Name == "operator long").ExplicitSpecifier);
+    }
+
+    /// <summary>
+    ///     Validates that conversion functions and conversion templates are named after their conversion type as
+    ///     declared, with the template parameter and alias names written in the header, at every template depth, in a
+    ///     partial specialization and a variadic class template, and that a deduced conversion keeps its placeholder.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: they were named with clang's canonical spelling, such as
+    ///     <c>operator type-parameter-0-0 *</c> and <c>operator unsigned long</c>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ConversionTemplates_NamedWithDeclaredTypes()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("ConversionTemplateFixtures.h").Classes;
+        var box = classes.Single(c => c.Name == "ConversionBox");
+        static IEnumerable<string> Conversions(CppClass cls) => cls.Members.Where(m => m.IsConversion).Select(m => m.Name);
+
+        // Assert: a non-template class
+        Assert.Equal(
+            ["operator T *", "operator const T &", "operator size_type", "operator auto"],
+            Conversions(classes.Single(c => c.Name == "ConversionWidget")));
+
+        // Assert: a class template, its nested class template, and its nested class
+        Assert.Equal(["operator pointer", "operator T", "operator U *", "operator ConversionPair<T, U>"], Conversions(box));
+        Assert.Equal(["operator V &", "operator U"], Conversions(box.NestedClasses.Single(c => c.Name == "Inner")));
+        Assert.Equal(["operator T"], Conversions(box.NestedClasses.Single(c => c.Name == "Node")));
+
+        // Assert: a partial specialization and a variadic class template
+        Assert.Equal(["operator T *", "operator U"], Conversions(classes.Single(c => c.Name == "ConversionBox<T *>" && c.IsSpecialization)));
+        Assert.Equal(["operator U"], Conversions(classes.Single(c => c.Name == "ConversionTuple")));
+
+        // Assert: no member anywhere in the header is named with a canonical template parameter
+        static IEnumerable<CppClass> WithNested(CppClass cls) => cls.NestedClasses.SelectMany(WithNested).Prepend(cls);
+        Assert.DoesNotContain(
+            classes.SelectMany(WithNested).SelectMany(c => c.Members),
+            m => m.Name.Contains("type-parameter-", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     ///     Validates that a function declared without parameter names or a comment and then defined with
     ///     them is returned once, with the definition's parameter names and doc comment and the
     ///     declaration's default argument.
@@ -3134,6 +3288,33 @@ public partial class ClangAstParserTests
         var partial = Assert.Single(host.NestedClasses, c => c.Name == "inner<T*>");
         Assert.True(partial.IsSpecialization);
         Assert.Equal("T", Assert.Single(partial.TemplateParams).Name);
+    }
+
+    /// <summary>
+    ///     Validates that a partial specialization of a member class template of a class template, whose name is
+    ///     spelled through a macro so its arguments cannot be read from the header, names clang's canonical
+    ///     template parameters after the parameters in scope at each template depth: the host's and its own.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: only depth-0 canonical names were renamed, and after the specialization's own
+    ///     parameters, so the arguments read <c>&lt;C, type-parameter-1-0 *&gt;</c>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MacroNamedMemberPartialSpecialization_NamesParametersOfEachDepth()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var host = ParseFixtureHeader("MemberSpecializationFixtures.h").Classes.Single(c => c.Name == "SpecializationTemplateHost");
+
+        // Assert
+        var partial = Assert.Single(host.NestedClasses, c => c.IsSpecialization);
+        Assert.Equal("pair_inner<A, C *>", partial.Name);
+        Assert.Equal("C", Assert.Single(partial.TemplateParams).Name);
     }
 
     /// <summary>

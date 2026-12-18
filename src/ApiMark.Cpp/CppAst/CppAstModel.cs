@@ -155,7 +155,11 @@ public record CppField(
 ///     <see cref="IsConstructor"/> and the enclosing <see cref="CppClass"/> or
 ///     <see cref="CppNamespaceDecl"/>.
 /// </remarks>
-/// <param name="Name">The function or method name.</param>
+/// <param name="Name">
+///     The function or method name. For a conversion function it is <c>operator</c> followed by the conversion
+///     type as declared, with the template parameter and alias names written in the header (<c>"operator T *"</c>,
+///     <c>"operator size_type"</c>), or with its placeholder for a deduced one (<c>"operator auto"</c>).
+/// </param>
 /// <param name="ReturnTypeName">
 ///     The return type as an abstract declarator, the way clang spells a type: <c>"int"</c>,
 ///     <c>"const char *"</c>, <c>"void (*)(int)"</c> for a function returning a function pointer, or
@@ -236,6 +240,20 @@ public record CppFunction(
     ///     a signature writes without a return type because the conversion type is part of its name.
     /// </summary>
     public bool IsConversion { get; init; }
+
+    /// <summary>
+    ///     Gets the explicit specifier of a constructor, constructor template, conversion function, or conversion
+    ///     template as written: <c>"explicit"</c>, or <c>"explicit(expression)"</c> for a C++20 conditional one
+    ///     (such as <c>"explicit(sizeof(T) &gt; 4)"</c>, also <c>"explicit(true)"</c> and <c>"explicit(false)"</c>);
+    ///     empty when none is declared.
+    /// </summary>
+    /// <remarks>
+    ///     It tells callers whether the constructor or conversion takes part in implicit conversions, so a signature
+    ///     shows it first, as declared. The expression is on one line; a condition whose lines cannot be joined
+    ///     (a line comment or preprocessor line inside) is <c>"explicit(/* ... */)"</c>. An <c>explicit</c> that a
+    ///     macro produces is not seen and leaves this empty.
+    /// </remarks>
+    public string ExplicitSpecifier { get; init; } = string.Empty;
 }
 
 /// <summary>Represents a C++ class or struct declaration.</summary>

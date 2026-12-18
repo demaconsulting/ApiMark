@@ -2759,6 +2759,159 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates that the constructor and operators pages show <c>explicit</c> first in the signature of each
+    ///     explicit constructor, constructor template, conversion function, conversion template, and inherited
+    ///     constructor, and not on implicit ones.
+    /// </summary>
+    /// <remarks>Regression test: the explicit specifier was never shown.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_ExplicitSpecifiers_ShownOnConstructorsAndConversions()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+        List<string> Signatures(string page) => factory.Writers[page].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert: constructors
+        var constructors = Signatures("fixtures/ExplicitWidget/ExplicitWidget");
+        Assert.Contains(constructors, s => s.EndsWith("\nexplicit ExplicitWidget(int value)", StringComparison.Ordinal));
+        Assert.Contains(constructors, s => s.EndsWith("\nexplicit ExplicitWidget(short s)", StringComparison.Ordinal));
+        Assert.Contains(constructors, s => s.EndsWith("\ntemplate <typename T>\nexplicit ExplicitWidget(T *pointer)", StringComparison.Ordinal));
+        Assert.Contains(constructors, s => s.EndsWith("\nExplicitWidget(double value)", StringComparison.Ordinal));
+
+        // Assert: conversions
+        var operators = Signatures("fixtures/ExplicitWidget/operators");
+        Assert.Contains(operators, s => s.EndsWith("\nexplicit operator bool() const", StringComparison.Ordinal));
+        Assert.Contains(operators, s => s.EndsWith("\nvirtual explicit operator long() const", StringComparison.Ordinal));
+        Assert.Contains(operators, s => s.EndsWith("\ntemplate <typename T>\nexplicit operator T *() const", StringComparison.Ordinal));
+        Assert.Contains(operators, s => s.EndsWith("\noperator int() const", StringComparison.Ordinal));
+
+        // Assert: inherited constructors
+        var inherited = Signatures("fixtures/ExplicitDerived/ExplicitDerived");
+        Assert.Contains(inherited, s => s.EndsWith("\nexplicit ExplicitDerived(int value)", StringComparison.Ordinal));
+        Assert.Contains(inherited, s => s.EndsWith("\nExplicitDerived(double value)", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows <c>explicit</c> first in the signature of explicit constructors and
+    ///     conversion functions, and not on implicit ones.
+    /// </summary>
+    /// <remarks>Regression test: the explicit specifier was never shown.</remarks>
+    [Fact]
+    public void CppGenerator_SingleFile_ExplicitSpecifiers_ShownOnConstructorsAndConversions()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert
+        Assert.Contains("// fixtures::ExplicitWidget::ExplicitWidget\nexplicit ExplicitWidget(int value)", signatures);
+        Assert.Contains("// fixtures::ExplicitWidget::ExplicitWidget\nExplicitWidget(double value)", signatures);
+        Assert.Contains("// fixtures::ExplicitWidget::operator bool\nexplicit operator bool() const", signatures);
+        Assert.Contains("// fixtures::ExplicitWidget::operator T *\ntemplate <typename T>\nexplicit operator T *() const", signatures);
+        Assert.Contains("// fixtures::ExplicitDerived::ExplicitDerived\nexplicit ExplicitDerived(int value)", signatures);
+    }
+
+    /// <summary>
+    ///     Validates that a C++20 conditional explicit specifier is shown with its condition as written, on a
+    ///     constructor and on a conversion function.
+    /// </summary>
+    /// <remarks>Regression test: the explicit specifier was never shown.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_ConditionalExplicit_ShownAsWritten()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+        List<string> Signatures(string page) => factory.Writers[page].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert
+        Assert.Contains(
+            Signatures("fixtures/ConditionalBox/ConditionalBox"),
+            s => s.Contains("\nexplicit(sizeof(T) > 4) ConditionalBox", StringComparison.Ordinal) && s.EndsWith("(T value)", StringComparison.Ordinal));
+        Assert.Contains(
+            Signatures("fixtures/ConditionalBox/operators"),
+            s => s.EndsWith("\nexplicit(sizeof(T) == 4) operator bool() const", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the operators pages show conversion functions and conversion templates with their
+    ///     conversion type as declared, in headings and signatures.
+    /// </summary>
+    /// <remarks>Regression test: they were shown with clang's canonical spelling, such as <c>operator type-parameter-0-0 *</c>.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_ConversionTemplates_ShowDeclaredTypeNames()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+        var widget = factory.Writers["fixtures/ConversionWidget/operators"].Operations;
+        var box = factory.Writers["fixtures/ConversionBox/operators"].Operations;
+
+        // Assert: headings
+        Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == "operator T *()");
+        Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == "operator size_type()");
+        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == "operator U *()");
+        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == "operator ConversionPair<T, U>()");
+
+        // Assert: signatures
+        Assert.Contains(
+            widget.OfType<SignatureOperation>(),
+            s => s.Code == "// fixtures::ConversionWidget::operator T *\ntemplate <typename T>\noperator T *() const");
+        Assert.Contains(
+            box.OfType<SignatureOperation>(),
+            s => s.Code.EndsWith("\noperator pointer() const", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows conversion templates with their conversion type as declared, in
+    ///     headings and signatures.
+    /// </summary>
+    /// <remarks>Regression test: they were shown with clang's canonical spelling, such as <c>operator type-parameter-0-0 *</c>.</remarks>
+    [Fact]
+    public void CppGenerator_SingleFile_ConversionTemplates_ShowDeclaredTypeNames()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+
+        // Assert
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "operator T *()");
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "operator ConversionPair<T, U>()");
+        Assert.Contains(
+            operations.OfType<SignatureOperation>(),
+            s => s.Code == "// fixtures::ConversionWidget::operator T *\ntemplate <typename T>\noperator T *() const");
+    }
+
+    /// <summary>
+    ///     Validates that no heading, signature, paragraph, code block, link, or table cell of either output format
+    ///     holds clang's canonical spelling of a template parameter (<c>type-parameter-D-I</c>).
+    /// </summary>
+    /// <remarks>Regression test: conversion functions of templates were named with the canonical spelling.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_AllOutput_NoCanonicalTemplateParameterNames()
+    {
+        // Arrange
+        static IEnumerable<string> Texts(MarkdownOperation operation) => operation switch
+        {
+            HeadingOperation heading => [heading.Text],
+            SignatureOperation signature => [signature.Code],
+            ParagraphOperation paragraph => [paragraph.Text],
+            CodeBlockOperation codeBlock => [codeBlock.Code],
+            LinkOperation link => [link.Text, link.RelativePath],
+            TableOperation table => table.Headers.Concat(table.Rows.SelectMany(r => r)),
+            _ => [],
+        };
+        var factories = new[] { _fixture.PublicFactory, _fixture.PublicSingleFileFactory, _fixture.Cpp20PublicFactory };
+
+        // Act
+        var leaks = factories
+            .SelectMany(f => f.Writers)
+            .SelectMany(w => w.Value.Operations.SelectMany(Texts).Select(text => (Page: w.Key, Text: text)))
+            .Where(entry => entry.Page.Contains("type-parameter-", StringComparison.Ordinal) || entry.Text.Contains("type-parameter-", StringComparison.Ordinal))
+            .Select(entry => $"{entry.Page}: {entry.Text}")
+            .ToList();
+
+        // Assert
+        Assert.Empty(leaks);
+    }
+
+    /// <summary>
     ///     Validates that a function a module-cleanup macro declares twice (a prototype and the definition
     ///     head, as CppUnitTest.h's <c>TEST_MODULE_CLEANUP</c> does) is listed once on the namespace page and
     ///     gets one page with one <c>void</c> signature.
@@ -2824,7 +2977,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             factory.Writers["fixtures/TemplateMemberWidget/as"].Operations.OfType<TableOperation>(),
             t => t.Rows.Any(r => r[0] == "T" && r[1] == "The target type."));
         Assert.EndsWith(
-            "\ntemplate <typename U>\nTemplateMemberWidget(U value)",
+            "\ntemplate <typename U>\nexplicit TemplateMemberWidget(U value)",
             GetSignature(factory, "fixtures/TemplateMemberWidget/TemplateMemberWidget"),
             StringComparison.Ordinal);
         Assert.True(factory.Writers.ContainsKey("fixtures/TemplateMemberDerived/as"), "Expected the as page on the derived type");

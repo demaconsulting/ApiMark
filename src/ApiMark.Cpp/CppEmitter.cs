@@ -343,6 +343,11 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     <list type="bullet">
     ///       <item><c>static</c> or <c>virtual</c> leads (mutually exclusive; <c>static</c> wins; never on a constructor).</item>
     ///       <item>
+    ///         <see cref="CppFunction.ExplicitSpecifier"/> (<c>explicit</c> or <c>explicit(expression)</c>, as written,
+    ///         on a constructor or conversion function) follows <c>static</c> or <c>virtual</c> and precedes the
+    ///         declarator, as in <c>virtual explicit operator int() const</c>.
+    ///       </item>
+    ///       <item>
     ///         The parameters, each written with <see cref="BuildParameterDeclarator"/> and its default argument as
     ///         written, then <c>...</c> for a C-style variadic function, then <see cref="CppFunction.Qualifiers"/>
     ///         (cv, ref, exception specification) follow the name.
@@ -366,7 +371,8 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// </param>
     /// <returns>
     ///     A C++ declaration such as <c>static string GetGreeting(const string &amp;name)</c>,
-    ///     <c>void (*get_handler(int id))(int)</c>, or <c>Circle(double radius)</c> for a constructor.
+    ///     <c>void (*get_handler(int id))(int)</c>, <c>Circle(double radius)</c> for a constructor, or
+    ///     <c>explicit operator bool() const</c> for an explicit conversion function.
     /// </returns>
     internal static string BuildMethodSignature(CppFunction fn, string? declaredName = null)
     {
@@ -402,6 +408,12 @@ internal sealed partial class CppEmitter : IApiEmitter
             {
                 sb.Append("virtual ");
             }
+        }
+
+        // The explicit specifier is a decl-specifier: after static or virtual, before the declarator
+        if (fn.ExplicitSpecifier.Length > 0)
+        {
+            sb.Append(fn.ExplicitSpecifier).Append(' ');
         }
 
         // Place the function declarator relative to the return type

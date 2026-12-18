@@ -495,6 +495,36 @@ sections:
               - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
             tests:
               - CppGenerator_Generate_ConversionFunctions_DocumentedWithOperators
+          - id: ApiMarkCpp-CppGenerator-RenderExplicitSpecifiers
+            title: >-
+              CppGenerator shall show explicit or explicit(expression), as written, first in the signature of each
+              constructor, constructor template, inherited constructor, conversion function, and conversion
+              template declared with it, in both output formats.
+            justification: |
+              An explicit constructor or conversion is never used for implicit conversions, so a signature without
+              the specifier tells readers they can rely on a conversion that does not compile.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseExplicitSpecifiers
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_ExplicitSpecifiers_ShownOnConstructorsAndConversions
+              - CppGenerator_SingleFile_ExplicitSpecifiers_ShownOnConstructorsAndConversions
+              - CppGenerator_Generate_ConditionalExplicit_ShownAsWritten
+          - id: ApiMarkCpp-CppGenerator-NameConversionFunctionsAsDeclared
+            title: >-
+              CppGenerator shall show each conversion function and conversion template with its conversion type as
+              declared (operator T *() const), never clang's canonical template parameter spelling, in headings,
+              signatures, and listings, in both output formats.
+            justification: |
+              Conversions of templates were shown as operator type-parameter-0-0 *() const, a spelling that does
+              not appear in the header and that readers cannot call.
+            children:
+              - ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_ConversionTemplates_ShowDeclaredTypeNames
+              - CppGenerator_SingleFile_ConversionTemplates_ShowDeclaredTypeNames
+              - CppGenerator_Generate_AllOutput_NoCanonicalTemplateParameterNames
           - id: ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
             title: >-
               CppGenerator shall document the explicit and partial specializations of a namespace-scope

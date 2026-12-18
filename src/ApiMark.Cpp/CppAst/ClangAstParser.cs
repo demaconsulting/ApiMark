@@ -186,6 +186,14 @@ internal sealed partial class ClangAstParser
     /// </summary>
     private readonly Dictionary<string, byte[]?> _sourceCache = new(StringComparer.Ordinal);
 
+    /// <summary>
+    ///     The template parameters of each class template (or partial specialization) whose body is being walked,
+    ///     outermost first, so index <c>D</c> holds the parameters clang names <c>type-parameter-D-I</c>. Pushed and
+    ///     popped by <see cref="BuildClass"/>; used only to name canonical parameters when no source text can be read
+    ///     (see <see cref="RenameCanonicalTemplateParameters"/>).
+    /// </summary>
+    private readonly List<IReadOnlyList<CppTemplateParam>> _enclosingTemplateParams = [];
+
     /// <summary>The root element of the clang AST dump being walked, set by <see cref="WalkTranslationUnit"/>.</summary>
     private JsonElement _root;
 
@@ -2071,7 +2079,8 @@ internal sealed partial class ClangAstParser
         var templateParams = node.TryGetProperty(InnerProperty, out var inner)
             ? CollectTemplateParams(inner)
             : [];
-        var arguments = ReadTemplateArgumentText(node) ?? BuildTemplateArgumentFallback(node, templateParams);
+        var arguments = ReadTemplateArgumentText(node) ??
+            BuildTemplateArgumentFallback(node, [.. _enclosingTemplateParams, templateParams]);
         var cls = BuildClass(node, scopeQualName, templateParams);
         return cls == null ? null : cls with { Name = cls.Name + arguments, IsSpecialization = true };
     }
@@ -2351,13 +2360,16 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Builds a template argument list from clang's <c>TemplateArgument</c> children when the
-    ///     source text cannot be read, naming canonical parameters (<c>type-parameter-0-N</c>) after the
-    ///     specialization's own parameters.
+    ///     source text cannot be read, naming canonical parameters (<c>type-parameter-D-I</c>) after the
+    ///     parameters of the enclosing templates and of the specialization itself.
     /// </summary>
     /// <param name="node">The specialization JSON node.</param>
-    /// <param name="templateParams">The specialization's own template parameters.</param>
+    /// <param name="templateScopes">
+    ///     The template parameters in scope, outermost first: those of the enclosing class templates, then the
+    ///     specialization's own.
+    /// </param>
     /// <returns>An argument list such as <c>&lt;int&gt;</c>, or <c>&lt;...&gt;</c> when no argument is reported.</returns>
-    private static string BuildTemplateArgumentFallback(JsonElement node, IReadOnlyList<CppTemplateParam> templateParams)
+    private static string BuildTemplateArgumentFallback(JsonElement node, IReadOnlyList<IReadOnlyList<CppTemplateParam>> templateScopes)
     {
         if (!node.TryGetProperty(InnerProperty, out var inner))
         {
@@ -2368,15 +2380,14 @@ internal sealed partial class ClangAstParser
             .Where(child => GetKind(child) == "TemplateArgument")
             .Select(GetQualType)
             .Where(type => type.Length > 0)
-            .Select(type => CanonicalTemplateParameterRegex().Replace(type, match =>
-                int.TryParse(match.Groups[1].ValueSpan, out var i) && i < templateParams.Count ? templateParams[i].Name : match.Value))
+            .Select(type => RenameCanonicalTemplateParameters(type, templateScopes))
             .ToList();
         return arguments.Count > 0 ? $"<{string.Join(", ", arguments)}>" : "<...>";
     }
 
-    /// <summary>Matches clang's canonical spelling of an outermost template parameter, such as <c>type-parameter-0-1</c>.</summary>
-    /// <returns>The regular expression; group 1 is the parameter index.</returns>
-    [GeneratedRegex(@"type-parameter-0-(\d+)")]
+    /// <summary>Matches clang's canonical spelling of a template parameter, such as <c>type-parameter-1-0</c>.</summary>
+    /// <returns>The regular expression; group 1 is the template depth and group 2 the parameter index.</returns>
+    [GeneratedRegex(@"type-parameter-(\d+)-(\d+)")]
     private static partial Regex CanonicalTemplateParameterRegex();
 
     /// <summary>Matches the scope operator before an operator name, such as <c>::operator</c> in <c>Base&lt;T&gt;::operator std::string</c>.</summary>
@@ -2492,16 +2503,30 @@ internal sealed partial class ClangAstParser
         // Both paths are retained so the parser works across clang versions.
         var hasTopLevelBases = CollectTopLevelBaseTypes(node, baseTypes);
 
-        var state = new ClassBodyState(baseTypes, hasTopLevelBases, currentAccess, isDeprecated)
-        {
-            TemplateParams = templateParams ?? [],
-        };
+        var state = new ClassBodyState(baseTypes, hasTopLevelBases, currentAccess, isDeprecated);
 
-        if (node.TryGetProperty(InnerProperty, out var inner))
+        // A template's parameters are in scope for its body, at the next template depth
+        var isTemplate = templateParams is { Count: > 0 };
+        if (isTemplate)
         {
-            foreach (var child in inner.EnumerateArray())
+            _enclosingTemplateParams.Add(templateParams!);
+        }
+
+        try
+        {
+            if (node.TryGetProperty(InnerProperty, out var inner))
             {
-                ProcessClassBodyChild(child, nsQualName, name, state);
+                foreach (var child in inner.EnumerateArray())
+                {
+                    ProcessClassBodyChild(child, nsQualName, name, state);
+                }
+            }
+        }
+        finally
+        {
+            if (isTemplate)
+            {
+                _enclosingTemplateParams.RemoveAt(_enclosingTemplateParams.Count - 1);
             }
         }
 
@@ -2582,9 +2607,6 @@ internal sealed partial class ClangAstParser
 
         /// <summary>Gets the dependent using-declarations of the class, documented as written.</summary>
         public List<CppUsingDeclaration> UsingDeclarations { get; } = [];
-
-        /// <summary>Gets the template parameters of the class (empty for a class that is not a template), used to name canonical parameters.</summary>
-        public IReadOnlyList<CppTemplateParam> TemplateParams { get; init; } = [];
 
         /// <summary>
         ///     Gets or sets the unnamed record just walked, which is an anonymous union or struct member
@@ -3115,7 +3137,7 @@ internal sealed partial class ClangAstParser
         var terminator = IsFollowedByEllipsis(child) ? "...;" : ";";
         var declaration = ReadRangeSourceText(child) is { } text
             ? text.TrimEnd(';').TrimEnd() + terminator
-            : $"using {RenameCanonicalTemplateParameters(GetName(child) ?? string.Empty, state.TemplateParams)};";
+            : $"using {RenameCanonicalTemplateParameters(GetName(child) ?? string.Empty, _enclosingTemplateParams)};";
         var body = declaration.TrimEnd(';');
         body = body.EndsWith("...", StringComparison.Ordinal) ? body[..^3] : body;
         // The name follows the last scope operator, except that an operator name (a conversion such as
@@ -3154,14 +3176,27 @@ internal sealed partial class ClangAstParser
         return index + 3 <= source.Length && SliceSource(source, index, index + 3) == "...";
     }
 
-    /// <summary>Replaces clang's canonical spelling of outermost template parameters (<c>type-parameter-0-N</c>) with the parameter names.</summary>
+    /// <summary>
+    ///     Replaces clang's canonical spelling of template parameters (<c>type-parameter-D-I</c>) with the names of
+    ///     the parameters in scope.
+    /// </summary>
+    /// <remarks>
+    ///     Used only when no source text can be read (a name spelled through a macro, or a header that cannot be
+    ///     read). Depth <c>D</c> counts the enclosing template parameter lists from the outermost, so it indexes
+    ///     <paramref name="templateScopes"/>; a parameter whose depth or index is out of range or that is unnamed
+    ///     keeps its canonical spelling rather than taking a wrong name. Pure and thread-safe.
+    /// </remarks>
     /// <param name="text">The text clang reports.</param>
-    /// <param name="templateParams">The template parameters of the enclosing template.</param>
+    /// <param name="templateScopes">The template parameter lists in scope, outermost (depth 0) first.</param>
     /// <returns>The text with each known canonical parameter replaced by its name.</returns>
-    private static string RenameCanonicalTemplateParameters(string text, IReadOnlyList<CppTemplateParam> templateParams) =>
+    private static string RenameCanonicalTemplateParameters(string text, IReadOnlyList<IReadOnlyList<CppTemplateParam>> templateScopes) =>
         CanonicalTemplateParameterRegex().Replace(text, match =>
-            int.TryParse(match.Groups[1].ValueSpan, CultureInfo.InvariantCulture, out var i) && i < templateParams.Count && templateParams[i].Name.Length > 0
-                ? templateParams[i].Name
+            int.TryParse(match.Groups[1].ValueSpan, CultureInfo.InvariantCulture, out var depth) &&
+            int.TryParse(match.Groups[2].ValueSpan, CultureInfo.InvariantCulture, out var index) &&
+            depth < templateScopes.Count &&
+            index < templateScopes[depth].Count &&
+            templateScopes[depth][index].Name.Length > 0
+                ? templateScopes[depth][index].Name
                 : match.Value);
 
     /// <summary>Returns a type name without its template arguments.</summary>
@@ -4665,7 +4700,9 @@ internal sealed partial class ClangAstParser
     ///     <see cref="IsMacroGeneratedSpecialMember"/>). The return type, the qualifiers after the parameter
     ///     list, and a trailing return come from <see cref="SplitFunctionType"/>; <c>virtual</c> and <c>= 0</c>
     ///     from the node's <c>virtual</c> and <c>pure</c> properties (as written, in clang 18 and 22 alike), and
-    ///     <c>override</c> and <c>final</c> from attribute children.
+    ///     <c>override</c> and <c>final</c> from attribute children. The explicit specifier of a constructor or
+    ///     conversion is read from the header (see <see cref="ReadExplicitSpecifier"/>), and a conversion is named
+    ///     after its type as declared (see <see cref="GetConversionName"/>).
     /// </remarks>
     /// <param name="node">The method JSON node.</param>
     /// <param name="accessibility">The current access level at the point of declaration.</param>
@@ -4701,8 +4738,18 @@ internal sealed partial class ClangAstParser
 
         // The method type.qualType is "ReturnType (ArgType1, ArgType2) qualifiers", possibly with the name
         // position inside a declarator group; a constructor has no meaningful return type, so it is "void"
-        var functionType = SplitFunctionType(GetQualType(node));
+        var qualType = GetQualType(node);
+        var functionType = SplitFunctionType(qualType);
         var returnTypeName = isConstructor ? "void" : functionType.ReturnType;
+
+        // A conversion is named after its type as declared, not clang's canonical spelling of it
+        if (isConversion)
+        {
+            name = GetConversionName(name, qualType);
+        }
+
+        // The explicit specifier is not in the JSON AST: it is read from the header
+        var explicitSpecifier = isConstructor || isConversion ? ReadExplicitSpecifier(node) : string.Empty;
 
         // "virtual" is true only where the keyword is written; "pure" marks "= 0"
         var isStatic = node.TryGetProperty("storageClass", out var sc) && sc.GetString() == "static";
@@ -4749,6 +4796,7 @@ internal sealed partial class ClangAstParser
             IsFinal = body.IsFinal,
             IsPure = isPure,
             IsConversion = isConversion,
+            ExplicitSpecifier = explicitSpecifier,
         };
     }
 
@@ -5320,6 +5368,192 @@ internal sealed partial class ClangAstParser
     /// <returns>The compiled regular expression.</returns>
     [GeneratedRegex(@"[ \t]*\r?\n\s*")]
     private static partial Regex LineBreakRunRegex();
+
+    /// <summary>
+    ///     Reads the explicit specifier of a constructor or conversion function as written in the header:
+    ///     <c>explicit</c>, or <c>explicit(expression)</c> for a C++20 conditional one, on one line.
+    /// </summary>
+    /// <remarks>
+    ///     clang's JSON AST has no field for the explicit specifier (in clang 18 and 22 alike), but the declaration's
+    ///     <c>range.begin</c> is its first decl-specifier (never the <c>template &lt;...&gt;</c> header of a wrapping
+    ///     template) and its <c>loc</c> is the name (the <c>operator</c> keyword of a conversion), so the specifier is
+    ///     the <c>explicit</c> token between them (see <see cref="FindExplicitKeyword"/>). clang 22 starts the range
+    ///     at a leading <c>[[attribute]]</c> and clang 18 after it; the scan skips attributes either way. A range
+    ///     that starts inside a macro (<c>EXPORT_API explicit E(long)</c>) is read from where the macro is used. A
+    ///     parenthesized condition, which may follow the keyword after whitespace or comments
+    ///     (<c>explicit /* note */ (false)</c>; see <see cref="SkipWhitespaceAndComments"/>), is taken whole
+    ///     (balanced, stepping over literals and comments; see
+    ///     <see cref="ExtendThroughMacroArguments"/>); one written over several lines is joined to one line, unless
+    ///     that would change its meaning (see <see cref="CanJoinDefaultArgumentLines"/>), which gives
+    ///     <c>explicit(/* ... */)</c>. An <c>explicit</c> that a macro produces (<c>#define MY_EXPLICIT explicit</c>),
+    ///     a name inside a macro, or a header that cannot be read gives none. Never throws.
+    /// </remarks>
+    /// <param name="node">The <c>CXXConstructorDecl</c> or <c>CXXConversionDecl</c> JSON node.</param>
+    /// <returns>The specifier as written, or an empty string when none is declared or it cannot be read.</returns>
+    private string ReadExplicitSpecifier(JsonElement node)
+    {
+        // The scan runs from the first decl-specifier to the name, both written in the current, readable header
+        if (!node.TryGetProperty("range", out var range) ||
+            !range.TryGetProperty("begin", out var begin) ||
+            !node.TryGetProperty("loc", out var loc) ||
+            !TryGetEndpoint(begin, out var beginOffset, out _, out _) ||
+            !TryGetEndpoint(loc, out var nameOffset, out _, out var nameFromMacro) ||
+            nameFromMacro ||
+            ReadSourceBytes(_currentFile) is not { } source ||
+            nameOffset > source.Length ||
+            beginOffset >= nameOffset)
+        {
+            return string.Empty;
+        }
+
+        const string Keyword = "explicit";
+        var keyword = FindExplicitKeyword(source, beginOffset, nameOffset);
+        if (keyword < 0)
+        {
+            return string.Empty;
+        }
+
+        // A C++20 condition follows in parentheses, possibly after whitespace or comments
+        var conditionStart = SkipWhitespaceAndComments(source, keyword + Keyword.Length, nameOffset);
+        if (conditionStart >= nameOffset || source[conditionStart] != (byte)'(')
+        {
+            return Keyword;
+        }
+
+        var conditionEnd = ExtendThroughMacroArguments(source, conditionStart);
+        if (conditionEnd == conditionStart || conditionEnd > nameOffset)
+        {
+            return Keyword;
+        }
+
+        var condition = SliceSource(source, conditionStart, conditionEnd);
+        if (condition == null)
+        {
+            return Keyword;
+        }
+
+        // Put a multi-line condition on one line, unless joining its lines would change its meaning
+        if (condition.Contains('\n', StringComparison.Ordinal))
+        {
+            condition = CanJoinDefaultArgumentLines(source, conditionStart, conditionEnd)
+                ? LineBreakRunRegex().Replace(condition, " ")
+                : "(/* ... */)";
+        }
+
+        return Keyword + condition;
+    }
+
+    /// <summary>
+    ///     Returns the offset of the <c>explicit</c> keyword among the decl-specifiers written before a constructor or
+    ///     conversion name.
+    /// </summary>
+    /// <remarks>
+    ///     The text is scanned token-aware: comments, string, character, and raw string literals are stepped over
+    ///     whole, and only a whole identifier <c>explicit</c> outside parentheses and brackets counts, so a
+    ///     <c>[[deprecated("explicit")]]</c>, <c>__attribute__((...))</c>, <c>__declspec(...)</c>, or
+    ///     <c>alignas(...)</c> written before it, or a comment such as <c>/* explicit */</c>, is not taken for the
+    ///     keyword. The first one is returned, so the condition of <c>explicit(...)</c> is never searched. Pure and
+    ///     never throws.
+    /// </remarks>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="start">The offset of the first decl-specifier (the declaration's <c>range.begin</c>).</param>
+    /// <param name="endExclusive">The offset of the name (the declaration's <c>loc</c>).</param>
+    /// <returns>The offset of the keyword, or -1 when the declaration is not explicit.</returns>
+    private static int FindExplicitKeyword(byte[] source, int start, int endExclusive)
+    {
+        var depth = 0;
+        var index = start;
+        while (index < endExclusive)
+        {
+            var current = source[index];
+            var next = index + 1 < source.Length ? source[index + 1] : (byte)0;
+
+            // Comments and literals are stepped over whole, so nothing inside them counts
+            if (current == (byte)'/' && next == (byte)'/')
+            {
+                index = SkipPast(source, index + 2, "\n"u8);
+            }
+            else if (current == (byte)'/' && next == (byte)'*')
+            {
+                index = SkipPast(source, index + 2, "*/"u8);
+            }
+            else if (current == (byte)'"' && index > 0 && source[index - 1] == (byte)'R')
+            {
+                index = SkipRawStringLiteral(source, index);
+            }
+            else if (current == (byte)'"' || (current == (byte)'\'' && !IsDigitSeparator(source, index)))
+            {
+                index = SkipQuotedLiteral(source, index);
+            }
+            else if (char.IsAsciiLetterOrDigit((char)current) || current == (byte)'_')
+            {
+                // An identifier or number is read whole, so "explicit" never matches part of a longer token
+                var tokenStart = index;
+                while (index < endExclusive && (char.IsAsciiLetterOrDigit((char)source[index]) || source[index] == (byte)'_'))
+                {
+                    index++;
+                }
+
+                if (depth == 0 && source.AsSpan(tokenStart, index - tokenStart).SequenceEqual("explicit"u8))
+                {
+                    return tokenStart;
+                }
+            }
+            else
+            {
+                // Attribute and specifier arguments are inside brackets or parentheses
+                if (current is (byte)'(' or (byte)'[')
+                {
+                    depth++;
+                }
+                else if ((current is (byte)')' or (byte)']') && depth > 0)
+                {
+                    depth--;
+                }
+
+                index++;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    ///     Returns the offset of the first byte at or after <paramref name="start"/> that is neither whitespace nor
+    ///     part of a <c>/* ... */</c> or <c>// ...</c> comment, so <c>explicit /* note */ (false)</c> finds the
+    ///     condition. Pure and never throws.
+    /// </summary>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="start">The offset to start from.</param>
+    /// <param name="endExclusive">The offset the scan stops at.</param>
+    /// <returns>The offset of that byte, or a value at or past <paramref name="endExclusive"/> when there is none.</returns>
+    private static int SkipWhitespaceAndComments(byte[] source, int start, int endExclusive)
+    {
+        var index = start;
+        while (index < endExclusive)
+        {
+            var current = source[index];
+            var next = index + 1 < source.Length ? source[index + 1] : (byte)0;
+            if (current is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'\f' or (byte)'\v')
+            {
+                index++;
+            }
+            else if (current == (byte)'/' && next == (byte)'/')
+            {
+                index = SkipPast(source, index + 2, "\n"u8);
+            }
+            else if (current == (byte)'/' && next == (byte)'*')
+            {
+                index = SkipPast(source, index + 2, "*/"u8);
+            }
+            else
+            {
+                return index;
+            }
+        }
+
+        return index;
+    }
 
     /// <summary>
     ///     Recursively extracts a display string for a default-argument expression node.
@@ -6128,6 +6362,43 @@ internal sealed partial class ClangAstParser
     /// </param>
     /// <param name="HasTrailingReturn">Whether the spelling has the trailing-return form <c>auto (...) -&gt; R</c>.</param>
     private sealed record FunctionTypeParts(string ReturnType, string Qualifiers, bool HasTrailingReturn);
+
+    /// <summary>
+    ///     Returns the name of a conversion function: <c>operator</c> followed by its conversion type as declared,
+    ///     such as <c>operator T *</c> or <c>operator size_type</c>.
+    /// </summary>
+    /// <remarks>
+    ///     clang's <c>name</c> of a conversion spells the conversion type canonically: template parameters as
+    ///     <c>type-parameter-D-I</c> (<c>operator type-parameter-0-0 *</c>), aliases resolved
+    ///     (<c>operator unsigned long</c> for <c>operator size_type</c>), and, in clang 18, without the scopes of
+    ///     qualified names. The function's <c>type.qualType</c> keeps the declared spelling in clang 18 and 22 alike
+    ///     (<c>T *() const</c>), so the name is rebuilt from its return type (see <see cref="SplitFunctionType"/>).
+    ///     Mapping canonical depth and index back to parameter names would need the template scopes of every
+    ///     enclosing class and would still not restore an alias name. A conversion with a deduced type
+    ///     (<c>operator auto</c>, <c>operator const auto &amp;</c>, <c>operator decltype(auto)</c>) keeps clang's
+    ///     name, which holds the placeholder as written, because its <c>qualType</c> holds the deduced type once the
+    ///     body is seen. clang's name is also kept when the spelling has no parameter list or no return type, so an
+    ///     unexpected spelling still names the conversion. Pure and thread-safe; never throws.
+    /// </remarks>
+    /// <param name="clangName">The conversion's <c>name</c> as clang reports it, such as <c>operator type-parameter-0-0 *</c>.</param>
+    /// <param name="qualType">The conversion's <c>type.qualType</c> without calling conventions (see <see cref="GetQualType"/>).</param>
+    /// <returns>The name with the conversion type as declared, or <paramref name="clangName"/> when it cannot be rebuilt.</returns>
+    private static string GetConversionName(string clangName, string qualType)
+    {
+        // A deduced conversion type is only spelled as written in clang's name
+        if (DeducedPlaceholderRegex().IsMatch(clangName) || FindParameterListOpen(qualType) < 0)
+        {
+            return clangName;
+        }
+
+        var conversionType = SplitFunctionType(qualType).ReturnType;
+        return conversionType.Length > 0 ? $"operator {conversionType}" : clangName;
+    }
+
+    /// <summary>Matches the <c>auto</c> placeholder of a deduced type, such as in <c>operator const auto &amp;</c>.</summary>
+    /// <returns>The regular expression.</returns>
+    [GeneratedRegex(@"\bauto\b")]
+    private static partial Regex DeducedPlaceholderRegex();
 
     /// <summary>
     ///     Splits a clang function <c>type.qualType</c> into the return type, the qualifiers written after the

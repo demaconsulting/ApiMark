@@ -364,7 +364,11 @@ to a member function a macro declares together with a hidden helper (for example
   `BuildClass` and named `Name + arguments` with `IsSpecialization = true`. The arguments come from
   `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`, counting nested
   `<>` and skipping `(...)`, whitespace runs collapsed. When the text cannot be read, `BuildTemplateArgumentFallback`
-  joins the `TemplateArgument` `qualType`s, naming `type-parameter-0-N` after the Nth parameter, or uses `<...>`. The
+  joins the `TemplateArgument` `qualType`s, naming each canonical `type-parameter-D-I` after the Ith parameter of the
+  template at depth D (`RenameCanonicalTemplateParameters` over the enclosing class templates' parameters, which
+  `BuildClass` keeps in `_enclosingTemplateParams` while it walks a template's body, then the specialization's own),
+  so a member partial specialization `pair_inner<A, C *>` of a class template keeps both names; a depth or index out
+  of range, or an unnamed parameter, keeps the canonical spelling. When no argument is reported it uses `<...>`. The
   checks and naming are in `BuildClassSpecialization`, shared with the class-body walk, so a public explicit or partial
   specialization of a member class template is a nested class of the enclosing class.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace
@@ -430,7 +434,8 @@ to a member function a macro declares together with a hidden helper (for example
   `UnresolvedUsingValueDecl` or `UnresolvedUsingTypenameDecl`: clang cannot resolve it before instantiation. It is
   returned as a `CppUsingDeclaration` in `CppClass.UsingDeclarations` with the declaration as written, read from the
   header through its source range plus `...` when it follows the range (a pack expansion) and `;` (else `using` +
-  clang's name, with `type-parameter-0-0` spellings replaced by the class's template parameter names), the text after
+  clang's name, with canonical `type-parameter-D-I` spellings replaced by the names of the template parameters in scope,
+  as for specializations), the text after
   the last `::` of that declaration as `Name` (from `operator` on for an operator name, so a conversion such as
   `operator std::string` keeps its own `::`; clang's name when the declaration has no `::`), the current access, and its
   own comment.
@@ -538,8 +543,40 @@ to a member function a macro declares together with a hidden helper (for example
   18 and 22 write `virtual` only where the keyword is written, never an `isVirtual` key), and `IsOverride` and
   `IsFinal` from `OverrideAttr` and `FinalAttr` children through `ProcessFunctionBodyChild`, which collects the
   parameters, doc comment, deprecation, and these specifiers into a per-declaration `FunctionBodyState`.
+  For a constructor or conversion function, `ExplicitSpecifier` comes from `ReadExplicitSpecifier`, and a conversion
+  is named by `GetConversionName` (both below).
   Destructors and implicit members are skipped, and so are special members a macro generates
   (`IsMacroGeneratedSpecialMember`).
+- **ReadExplicitSpecifier / FindExplicitKeyword** — clang's JSON AST has no explicit-specifier field on a
+  `CXXConstructorDecl` or `CXXConversionDecl` (no key and no expression child, in clang 18 and 22 alike), so the
+  specifier is read from the header. A declaration's `range.begin` is its first decl-specifier (`explicit`,
+  `constexpr`, `virtual`, or a macro), never the `template <...>` header of a wrapping `FunctionTemplateDecl`, and its
+  `loc` is the name (the `operator` keyword of a conversion). `FindExplicitKeyword` scans the bytes between them
+  token-aware: comments and string, character, and raw string literals are stepped over whole, an identifier is
+  read whole, and only an `explicit` outside `(...)` and `[...]` counts. That skips `[[nodiscard("explicit ...")]]`,
+  `__attribute__((...))`, `__declspec(...)`, `alignas(...)`, and `/* explicit */`. clang 22 starts the range at a
+  leading `[[attribute]]` and clang 18 after it; the scan gives the same result either way. A `(` after the keyword,
+  possibly after whitespace and comments (`explicit /* note */ (false)`, skipped by `SkipWhitespaceAndComments`), is
+  the C++20 condition, taken whole by `ExtendThroughMacroArguments` (balanced, stepping over literals and comments, so
+  `explicit((sizeof(")") == 2))` stays whole); a multi-line condition is joined to one line like a default argument
+  (`CanJoinDefaultArgumentLines`, `LineBreakRunRegex`), or becomes `explicit(/* ... */)` when it holds a line comment
+  or a preprocessor line. A range that begins in a macro (`FIXTURES_INLINE explicit ...`) is read from the macro's
+  use. An `explicit` that a macro produces (`#define MY_EXPLICIT explicit`), a name inside a macro, and a header
+  that cannot be read (such as a base in a header that is not owned) give no specifier. An inherited constructor
+  goes through `ParseMethod` in the base's header (`ReadInSourceFileOf`), so it keeps the base constructor's
+  specifier, as in C++. Deduction guides, the only other declarations that take `explicit`, are not documented.
+- **GetConversionName** — clang's `name` of a conversion spells its type canonically: template parameters as
+  `type-parameter-D-I` (`operator type-parameter-0-0 *`), aliases resolved (`operator unsigned long` for
+  `operator size_type`), and, in clang 18, qualified names without their scope. The `type.qualType` of the function
+  keeps the declared spelling in clang 18 and 22 alike (`T *() const`, `ConversionPair<T, U> () const`,
+  `size_type () const`), so the name is `operator` + the return type `SplitFunctionType` gives. A deduced conversion
+  (`operator auto`, `operator const auto &`, `operator decltype(auto)`, matched by `DeducedPlaceholderRegex`) keeps
+  clang's name, which holds the placeholder as written, because its `qualType` holds the deduced type once the body is
+  seen (`int () const`). clang's name is also kept when the spelling has no parameter list or no return type. The name
+  is used everywhere a conversion is shown, so headings, signatures, comment lines, operator pages, and the coverage
+  display name all change together. **Design decision**: the name is rebuilt from `qualType` instead of mapping each
+  canonical depth and index back to a parameter name, because that would need the template scopes of every
+  enclosing class and would still not restore an alias name or clang 18's dropped scopes.
 - **IsMacroGeneratedSpecialMember** — true when the member comes from a macro
   (`_currentOrigin.FromMacro`), is deleted (`explicitlyDeleted`), defaulted
   (`explicitlyDefaulted`), or implicit (`isImplicit`), and is a constructor, a

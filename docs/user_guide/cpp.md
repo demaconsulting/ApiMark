@@ -185,12 +185,16 @@ constructs.
   `int values[4];`)
 - **Functions** — free functions and member functions, including member function templates and constructor templates
   (each with its template header and *Template Parameters* table), and conversion functions (`operator bool() const`,
-  documented with the class's operators). Every signature is shown as declared: default arguments as written, the
+  documented with the class's operators). A conversion function is named with its conversion type as declared, with
+  the template parameter and alias names of the header (`template <typename T> operator T *() const`,
+  `operator size_type() const`). Every signature is shown as declared: default arguments as written, the
   C-style variadic `...`, parameter packs (`Args &&... args`), the qualifiers after the parameter list (`const`,
-  `&&`, `noexcept`), `static`, `virtual`, `override`, `final`, `= 0`, and `= delete`. A function that returns a
-  function pointer, member-function pointer, or array reference has its name and parameters inside the return type's
-  declarator (`void (*get_handler(int id))(int)`, `int (&row())[3]`), and its *Returns* section shows the return type
-  (`void (*)(int)`); a function declared with a trailing return type is shown in that form
+  `&&`, `noexcept`), `static`, `virtual`, `explicit` and `explicit(condition)` (C++20) as written on constructors and
+  conversion functions (an inherited constructor keeps the base constructor's), `override`, `final`, `= 0`, and
+  `= delete`. An `explicit` that a macro produces (`#define MY_EXPLICIT explicit`) is not shown. A function that
+  returns a function pointer, member-function pointer, or array reference has its name and parameters inside the
+  return type's declarator (`void (*get_handler(int id))(int)`, `int (&row())[3]`), and its *Returns* section shows
+  the return type (`void (*)(int)`); a function declared with a trailing return type is shown in that form
   (`auto get_handler(int id) -> void (*)(int)`), because the trailing type may name the parameters. A calling
   convention such as `__cdecl`, `__stdcall`, or
   `__attribute__((stdcall))` (also through a macro such as `WINAPI`) is left out of every signature and type:
@@ -251,6 +255,7 @@ from a macro, the value clang reports is shown (`int value = 5`).
 These declarations are skipped without a warning, even when they have doc comments:
 
 - Macro definitions, destructors, and friend declarations
+- Deduction guides
 - Variable templates declared in a class (static data member templates) and their specializations
 - Using-declarations that name a member class template or alias template
 
@@ -343,6 +348,10 @@ Block form:
 | `@throws <type>` | Documents an exception the function may throw |
 
 Missing `@brief` tags render as *No description provided.* in the output.
+
+A comment written between the start of a declaration and its name (`explicit /* note */ Widget(short s);`,
+`int /* units */ size();`) hides the doc comment above it: clang attaches no comment to the declaration, so it has no
+description.
 
 ### Emphasis
 

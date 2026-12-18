@@ -186,9 +186,9 @@ out. Give clang the framework's include folder with `-isystem`
 
 ## What is not documented
 
-Member variable templates, macros, destructors, friends, `using` of
-member class or alias templates, reserved names (`__name`, `_Name`), and
-the special members a macro generates are skipped silently, even if
+Member variable templates, macros, destructors, friends, deduction
+guides, `using` of member class/alias templates, reserved names (`__x`,
+`_X`), and special members from macros are skipped silently, even if
 documented.
 
 ## Finding clang

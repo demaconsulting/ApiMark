@@ -119,11 +119,12 @@ supplies non-null values).
   | Part | Position | Example |
   | --- | --- | --- |
   | `static` or `virtual` | first (never on a constructor) | `static void (*shared(int x = 4))(int)` |
+  | `ExplicitSpecifier` | after `static`/`virtual`, before the declarator | `explicit(sizeof(T) > 4) Box(T value)` |
   | Parameters and defaults, then `...` | after the name | `log(const char *fmt, int level = 0, ...)` |
   | `Qualifiers` | after the parameter list | `int value() const` |
   | Declarator-group return type | wraps the name and parameters | `int (&row() &&)[3]` |
   | Trailing return | `auto` first, `-> R` last | `auto get(int id) const -> void (*)(int)` |
-  | Constructor or conversion | no return type | `operator bool() const noexcept` |
+  | Constructor or conversion | no return type; `explicit` as written | `explicit operator bool() const noexcept` |
   | `override`, `final`, `= 0`, `= delete` | after the declarator | `void (*pick(int id) const)(int) override` |
 
   Parameters are written with `BuildParameterDeclarator` and each default as written; `static` wins over `virtual`.
