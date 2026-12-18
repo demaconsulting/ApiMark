@@ -14,7 +14,9 @@ through the ApiMarkCore interfaces. The system contains the following units:
 - **CppGenerator** — selects public headers, invokes clang, filters deprecated
   top-level declarations, builds the known-type map, and returns `CppEmitter`.
 - **CppAstModel** — immutable AST record types exchanged between parser and
-  emitters.
+  emitters, and the shared lexical rules (`CppSpellingScanner`) for finding brackets
+  and parentheses outside the character and string literals of the C++ spellings
+  those records hold.
 - **ClangAstParser** — invokes clang, walks the JSON AST, and returns
   `CppCompilationResult`. Also extracts a literal display value for `constexpr`
   fields whose initializer is a single simple-literal expression (integer,
@@ -58,6 +60,7 @@ flowchart TD
     CppEmitterGradualDisclosure --> CppAstModel
     CppEmitterSingleFile --> CppAstModel
     CppEmitterGradualDisclosure --> CppTypeLinkResolver
+    CppTypeLinkResolver --> CppAstModel
     CppEmitterGradualDisclosure --> IMarkdownWriterFactory
     CppEmitterSingleFile --> IMarkdownWriterFactory
     CppGenerator --> DocumentationCoverageChecker

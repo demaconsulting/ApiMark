@@ -2717,6 +2717,121 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates that function, field, variable, conversion, and specialization pages show declarations whose
+    ///     template arguments, <c>decltype</c> operands, exception specifications, and default arguments hold
+    ///     character and string literals with parentheses, angle brackets, and commas as declared, and that the
+    ///     namespace page shows such declarator return types without links.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: a parenthesis or bracket inside a literal was taken for a real one, which garbled the
+    ///     signatures (<c>void) literal_take_row(...)</c>), named the conversions <c>operator LiteralBox</c> and the
+    ///     specializations <c>LiteralBox&lt;'&gt;</c>, and linked declarator return types.
+    /// </remarks>
+    [Fact]
+    public void CppGenerator_Generate_LiteralTemplateArguments_ShownAsDeclared()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: functions
+        Assert.EndsWith("\nLiteralBox<'('> (*literal_open_handler(int id))(double)", GetSignature(factory, "fixtures/literal_open_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nLiteralBox<')'> (*literal_close_handler(int id))(double)", GetSignature(factory, "fixtures/literal_close_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nLiteralBox<'<'> (*literal_less_handler(int id))(double)", GetSignature(factory, "fixtures/literal_less_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nUtf32LiteralBox<U')'> (*literal_utf32_handler(int id))(double)", GetSignature(factory, "fixtures/literal_utf32_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid literal_take_open(LiteralBox<'('> (*callback)(int))", GetSignature(factory, "fixtures/literal_take_open"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid literal_take_row(LiteralBox<')'> (&row)[3])", GetSignature(factory, "fixtures/literal_take_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid literal_take_char(decltype(')') c)", GetSignature(factory, "fixtures/literal_take_char"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid literal_take_text(decltype(\"a)b\") text)", GetSignature(factory, "fixtures/literal_take_text"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid literal_flush() noexcept(sizeof(LiteralBox<')'>) > 0)", GetSignature(factory, "fixtures/literal_flush"), StringComparison.Ordinal);
+        Assert.EndsWith("\nauto literal_trailing(int id) -> LiteralBox<'('> (*)(int)", GetSignature(factory, "fixtures/literal_trailing"), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\nvoid literal_defaults(LiteralBox<'('> box = LiteralBox<'('>{}, LiteralBox<'>'> greater = LiteralBox<'>'>{}, " +
+            "const char *text = \"a)b\", char open = '(', char close = ')', char less = '<', char more = '>', " +
+            "const char *comma = \",\", const char *raw = R\"x(q)\")x\")",
+            GetSignature(factory, "fixtures/literal_defaults"),
+            StringComparison.Ordinal);
+
+        // Assert: fields, a method, and a variable
+        Assert.EndsWith("\nLiteralBox<'('> (*open_field)(int);", GetSignature(factory, "fixtures/LiteralWidget/open_field"), StringComparison.Ordinal);
+        Assert.EndsWith("\nLiteralBox<')'> (*rows)[2];", GetSignature(factory, "fixtures/LiteralWidget/rows"), StringComparison.Ordinal);
+        Assert.EndsWith("\nLiteralBox<')'> (*handler(int id) const noexcept)(int)", GetSignature(factory, "fixtures/LiteralWidget/handler"), StringComparison.Ordinal);
+        Assert.Contains("\ninline LiteralBox<')'> (*literal_callback)(int)", GetSignature(factory, "fixtures/literal_callback"), StringComparison.Ordinal);
+
+        // Assert: conversions
+        var operators = factory.Writers["fixtures/LiteralWidget/operators"].Operations;
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == "operator LiteralBox<'('>()");
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == "operator LiteralBox<'<'>()");
+        Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code.EndsWith("\nexplicit operator LiteralBox<'('>() const", StringComparison.Ordinal));
+        Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code.EndsWith("\noperator LiteralBox<'<'>() const", StringComparison.Ordinal));
+
+        // Assert: specializations
+        Assert.Equal("LiteralBox<'>'>", factory.Writers["fixtures/LiteralBox{'}'}"].Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Equal("LiteralBox<')'>", factory.Writers["fixtures/LiteralBox{'_'}"].Operations.OfType<HeadingOperation>().First().Text);
+
+        // Assert: the namespace page shows declarator return types as written, without links
+        var rows = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        Assert.Contains(rows, r => r[0].Contains("[literal_trailing]", StringComparison.Ordinal) && r[1] == "LiteralBox<'('> (*)(int)");
+        Assert.Contains(rows, r => r[0].Contains("[literal_open_handler]", StringComparison.Ordinal) && r[1] == "LiteralBox<'('> (*)(double)");
+        Assert.Contains(rows, r => r[0].Contains("[literal_callback]", StringComparison.Ordinal) && r[1] == "LiteralBox<')'> (*)(int)");
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows declarations whose template arguments, <c>decltype</c> operands,
+    ///     exception specifications, and default arguments hold character and string literals with parentheses, angle
+    ///     brackets, and commas as declared, with qualified names inside the declarators.
+    /// </summary>
+    /// <remarks>Regression test: a parenthesis or bracket inside a literal was taken for a real one.</remarks>
+    [Fact]
+    public void CppGenerator_SingleFile_LiteralTemplateArguments_ShownAsDeclared()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+
+        // Assert: signatures
+        Assert.Contains("LiteralBox<'('> (*fixtures::literal_open_handler(int id))(double)", signatures);
+        Assert.Contains("LiteralBox<'>'> (*fixtures::literal_greater_handler(int id))(double)", signatures);
+        Assert.Contains("void fixtures::literal_take_row(LiteralBox<')'> (&row)[3])", signatures);
+        Assert.Contains("void fixtures::literal_flush() noexcept(sizeof(LiteralBox<')'>) > 0)", signatures);
+        Assert.Contains("// fixtures::LiteralWidget::open_field\nLiteralBox<'('> (*open_field)(int);", signatures);
+        Assert.Contains("// fixtures::LiteralWidget::operator LiteralBox<'('>\nexplicit operator LiteralBox<'('>() const", signatures);
+        Assert.Contains(signatures, s => s.StartsWith(
+            "void fixtures::literal_defaults(LiteralBox<'('> box = LiteralBox<'('>{}, LiteralBox<'>'> greater = LiteralBox<'>'>{}, const char *text = \"a)b\"",
+            StringComparison.Ordinal));
+
+        // Assert: headings
+        Assert.Contains("literal_take_char(decltype(')'))", headings);
+        Assert.Contains("LiteralBox<'>'>", headings);
+        Assert.Contains("LiteralBox<')'>", headings);
+        Assert.Contains("operator LiteralBox<'<'>()", headings);
+    }
+
+    /// <summary>
+    ///     Validates that the C++20 function pages show declarations whose class-type template arguments are string
+    ///     literals holding a parenthesis, an escaped quote, or a comma, or whose argument is a UTF-8 character
+    ///     literal, as declared, including default arguments that hold such specializations.
+    /// </summary>
+    /// <remarks>Regression test: a parenthesis inside a string literal was taken for a real one.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_StringTemplateArguments_ShownAsDeclared()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+
+        // Assert
+        Assert.EndsWith("\nTextBox<\"a)b\"> (*text_close_handler(int id))(double)", GetSignature(factory, "fixtures/text_close_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nTextBox<\"x\\\"(y\"> (*text_escaped_handler(int id))(double)", GetSignature(factory, "fixtures/text_escaped_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nTextBox<\",\"> (*text_comma_handler(int id))(double)", GetSignature(factory, "fixtures/text_comma_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nUtf8LiteralBox<u8'('> (*utf8_open_handler(int id))(double)", GetSignature(factory, "fixtures/utf8_open_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid text_take(TextBox<\"a)b\"> (*callback)(int))", GetSignature(factory, "fixtures/text_take"), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\nvoid text_defaults(TextBox<\"a)b\"> box = TextBox<\"a)b\">{}, TextBox<\",\"> comma = TextBox<\",\">{})",
+            GetSignature(factory, "fixtures/text_defaults"),
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Validates that member pages show cv, ref, and exception-specification qualifiers after the parameter list,
     ///     <c>static</c> and <c>virtual</c> first, and <c>override</c>, <c>final</c>, <c>= 0</c>, and <c>= delete</c>
     ///     after the declarator, as the members are declared.

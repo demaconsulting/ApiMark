@@ -9,7 +9,8 @@
 
 CppAstModel defines the immutable record types that represent the parsed C++ AST
 and extracted Doxygen comments returned by `ClangAstParser` and consumed by the
-Cpp emitters.
+Cpp emitters, and the lexical rules (`CppSpellingScanner`) by which every unit scans
+the C++ type and expression spellings those records hold.
 
 ### Data Model
 
@@ -100,13 +101,51 @@ names when the source text cannot be recovered. `CppConcept.ConstraintExpression
 is the text after `=` as written (macro invocations kept, line endings normalized
 to `\n`), or `null` when it cannot be recovered; emitters then show `...`.
 
+The type spellings the records hold (`CppFunction.ReturnTypeName`, `CppParameter.TypeName`, `CppField.TypeName`,
+`CppFunction.Qualifiers`) and the source text read for defaults and template arguments may hold character and string
+literals, such as the `'('` of `LiteralBox<'('> (*)(int)`, the `"a)b"` of `decltype("a)b")`, or the raw string
+`R"x(q)")x"`. A literal may contain any bracket, parenthesis, quote, or comma, so `CppSpellingScanner` defines how a
+literal is found in such text, and every bracket scanner of the parser, the emitter, and the type-link resolver steps
+over literals through it.
+
 ### Key Methods
 
-N/A - the unit contains immutable record and enum definitions only.
+`CppSpellingScanner` is an internal static class of pure, thread-safe methods:
+
+- `SkipLiteral(text, quoteIndex)`, with overloads for the UTF-16 characters of a spelling and the UTF-8 bytes of a
+  header, returns the offset just after the literal whose opening quote is at `quoteIndex`, the end of the text when
+  the literal is not closed, or -1 when the quote opens no literal. One generic implementation lexes both, reading each
+  code unit as its character code, so a header slice and a clang spelling follow the same rules:
+  - An encoding prefix (`u8`, `u`, `U`, `L`) comes before the quote and needs no handling.
+  - A `"` opens a raw string only when the identifier token that ends at it is exactly `R`, `u8R`, `uR`, `UR`, or
+    `LR`, so `BUFFER"x"` is an identifier followed by an ordinary string. The raw string's delimiter runs to the first
+    `(`, at most 16 characters with no space, parenthesis, backslash, or control character, and the literal ends at
+    `)delim"` with no escapes. Text that breaks the delimiter rules is lexed as an ordinary string.
+  - An ordinary character or string literal honors backslash escapes (`'\''`, `"x\"(y"`, `'\\'`).
+  - A `'` is a digit separator, not a literal, when the preprocessing-number token holding it (found by walking back
+    over letters, digits, `_`, `.`, and `'`) starts with a digit, or with a `.` followed by a digit. The whole token is
+    checked, so `1'000` and `0x1'F` are numbers while the prefix of `u8'('`, which ends in a digit, still opens a
+    literal.
+- `MaskLiterals(text)` returns a same-length copy in which every character of every literal, quotes included, is `_`
+  (an identifier character), so a scanner that does not know about literals, such as a regular expression or an
+  `IndexOf` search, can search the copy and slice the original at the same offsets. A text with no quote is returned
+  unchanged, without a copy.
+- `FindMatchingParenthesis(text, open)` returns the `)` matching a `(`, counting nesting and stepping over literals;
+  -1 when it is not closed.
+- `SkipTemplateArguments(text, open)` returns the offset after the `>` that closes a template-argument list, stepping
+  over parenthesized expressions (`Box<(1 > 2)>`) and literals (`Box<'>'>`) whole; the end of the text when it is not
+  closed.
+- `FindTopLevel(text, target)` returns the first `target` outside angle brackets, parentheses, and literals; -1 when
+  there is none.
+- `CollapseWhitespaceOutsideLiterals(text)` returns a copy in which each whitespace run outside literals is one space
+  and the runs at the ends are removed; a literal is copied whole, so the whitespace that is part of its value stays
+  (`TextBox<"a  b">` is not renamed `TextBox<"a b">`). It is built in one pass with a `StringBuilder`.
 
 ### Error Handling
 
-N/A - validation occurs in `ClangAstParser` before record construction.
+N/A for the records - validation occurs in `ClangAstParser` before record construction. `CppSpellingScanner` never
+throws for an in-range offset: an unterminated literal ends at the end of the text, so every scan moves forward and
+stops, and an offset that is not a quote or is out of range opens no literal.
 
 ### External Interfaces
 
@@ -118,9 +157,12 @@ N/A - self-contained immutable records with no runtime dependencies beyond the B
 
 ### Callers
 
-- **ClangAstParser** — constructs all model records.
+- **ClangAstParser** — constructs all model records, and splits function types and reads defaults, explicit
+  specifiers, and specialization arguments with `CppSpellingScanner`.
 - **CppGenerator** — iterates model records when building the known-type map and
   grouping namespaces.
-- **CppEmitter** — reads the model to build signatures, tables, and links.
+- **CppEmitter** — reads the model to build signatures, tables, and links, and finds declarator groups and array
+  bounds with `CppSpellingScanner`.
+- **CppTypeLinkResolver** — finds declarator groups in type spellings with `CppSpellingScanner`.
 - **CppEmitterGradualDisclosure** — reads the model to generate multi-file output.
 - **CppEmitterSingleFile** — reads the model to generate single-file output.

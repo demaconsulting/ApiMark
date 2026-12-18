@@ -2296,12 +2296,20 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Reads the template argument list of a class template specialization as written in the
-    ///     header, from the end of the name to the matching <c>&gt;</c>, with whitespace runs collapsed.
+    ///     header, from the end of the name to the matching <c>&gt;</c>, with each comment replaced by a space and
+    ///     whitespace runs outside literals collapsed.
     /// </summary>
     /// <remarks>
     ///     clang reports the arguments of a partial specialization in canonical form
     ///     (<c>type-parameter-0-0 *</c>), so the source text is used. Nested angle brackets are
-    ///     counted, and anything inside parentheses (such as <c>(a &gt; b)</c>) is skipped.
+    ///     counted, anything inside parentheses (such as <c>(a &gt; b)</c>) is skipped, and comments and character
+    ///     and string literals are stepped over whole (see
+    ///     <see cref="CppSpellingScanner.SkipLiteral(ReadOnlySpan{byte}, int)"/>), so <c>&lt;'&gt;'&gt;</c> and
+    ///     <c>&lt;')'&gt;</c> are read whole and an apostrophe in a comment opens no literal. Each comment becomes
+    ///     one space, so a line comment cannot comment out the closing <c>&gt;</c> of the returned name; whitespace
+    ///     runs outside literals are then collapsed (see <see cref="CppSpellingScanner.CollapseWhitespaceOutsideLiterals"/>),
+    ///     so <c>"a  b"</c> keeps its value, and whitespace just inside the outer brackets is removed:
+    ///     <c>&lt;'y' // isn't a digit</c> with <c>&gt;</c> on the next line is read as <c>&lt;'y'&gt;</c>.
     /// </remarks>
     /// <param name="node">The specialization JSON node.</param>
     /// <returns>The argument list such as <c>&lt;T *&gt;</c>, or <see langword="null"/> when it cannot be read.</returns>
@@ -2326,13 +2334,34 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        // Walk to the matching '>' while counting nested angle brackets outside parentheses
-        var start = index;
+        // Walk to the matching '>' while counting nested angle brackets outside parentheses, comments, and literals;
+        // the text is gathered in segments between comments, each comment written as one space
+        var text = new StringBuilder();
+        var segmentStart = index;
         var angleDepth = 0;
         var parenDepth = 0;
-        for (; index < source.Length; index++)
+        while (index < source.Length)
         {
-            switch (source[index])
+            var current = source[index];
+            var next = index + 1 < source.Length ? source[index + 1] : (byte)0;
+
+            // A comment may hold an apostrophe, and a literal any bracket or parenthesis: step over them whole
+            if (current == (byte)'/' && next is (byte)'/' or (byte)'*')
+            {
+                text.Append(Encoding.UTF8.GetString(source, segmentStart, index - segmentStart)).Append(' ');
+                index = SkipPast(source, index + 2, next == (byte)'/' ? "\n"u8 : "*/"u8);
+                segmentStart = index;
+                continue;
+            }
+
+            if (current is (byte)'"' or (byte)'\'' &&
+                CppSpellingScanner.SkipLiteral(source, index) is var literalEnd and >= 0)
+            {
+                index = literalEnd;
+                continue;
+            }
+
+            switch (current)
             {
                 case (byte)'(':
                     parenDepth++;
@@ -2347,12 +2376,16 @@ internal sealed partial class ClangAstParser
                     angleDepth--;
                     if (angleDepth == 0)
                     {
-                        var text = SliceSource(source, start, index + 1);
-                        return text == null ? null : WhitespaceRunRegex().Replace(text, " ");
+                        // The outer brackets are outside any literal, so the whitespace just inside them is too
+                        text.Append(Encoding.UTF8.GetString(source, segmentStart, index + 1 - segmentStart));
+                        var collapsed = CppSpellingScanner.CollapseWhitespaceOutsideLiterals(text.ToString());
+                        return $"<{collapsed[1..^1].Trim()}>";
                     }
 
                     break;
             }
+
+            index++;
         }
 
         return null;
@@ -4487,7 +4520,7 @@ internal sealed partial class ClangAstParser
     ///     so <c>concept A = IS_SMALL(T);</c> would otherwise lose <c>(T)</c>. Parentheses are
     ///     balanced by counting, skipping string literals (including raw strings), character
     ///     literals, and comments, so <c>SAME_SIZE(T, ")")</c> is kept whole; a <c>'</c> inside a
-    ///     number is a digit separator, not a character literal.
+    ///     number is a digit separator, not a character literal (see <see cref="CppSpellingScanner.SkipLiteral(ReadOnlySpan{byte}, int)"/>).
     /// </remarks>
     /// <param name="source">The file bytes.</param>
     /// <param name="endExclusive">The exclusive end offset just after the macro name.</param>
@@ -4523,13 +4556,10 @@ internal sealed partial class ClangAstParser
             {
                 index = SkipPast(source, index + 2, "*/"u8);
             }
-            else if (current == (byte)'"' && index > 0 && source[index - 1] == (byte)'R')
+            else if (current is (byte)'"' or (byte)'\'' &&
+                     CppSpellingScanner.SkipLiteral(source, index) is var literalEnd and >= 0)
             {
-                index = SkipRawStringLiteral(source, index);
-            }
-            else if (current == (byte)'"' || (current == (byte)'\'' && !IsDigitSeparator(source, index)))
-            {
-                index = SkipQuotedLiteral(source, index);
+                index = literalEnd;
             }
             else
             {
@@ -4558,70 +4588,6 @@ internal sealed partial class ClangAstParser
     {
         var found = source.AsSpan(start).IndexOf(terminator);
         return found < 0 ? source.Length : start + found + terminator.Length;
-    }
-
-    /// <summary>Returns the offset just after a string or character literal that opens at <paramref name="quoteIndex"/>.</summary>
-    /// <param name="source">The file bytes.</param>
-    /// <param name="quoteIndex">The offset of the opening <c>"</c> or <c>'</c>.</param>
-    /// <returns>The offset after the closing quote, or the end of <paramref name="source"/> when it is not closed.</returns>
-    private static int SkipQuotedLiteral(byte[] source, int quoteIndex)
-    {
-        var quote = source[quoteIndex];
-        var index = quoteIndex + 1;
-        while (index < source.Length)
-        {
-            if (source[index] == quote)
-            {
-                return index + 1;
-            }
-
-            // An escape sequence such as \" or \' never closes the literal
-            index += source[index] == (byte)'\\' ? 2 : 1;
-        }
-
-        return source.Length;
-    }
-
-    /// <summary>
-    ///     Returns the offset just after a raw string literal <c>R"delim( ... )delim"</c> whose opening
-    ///     quote is at <paramref name="quoteIndex"/>.
-    /// </summary>
-    /// <param name="source">The file bytes.</param>
-    /// <param name="quoteIndex">The offset of the <c>"</c> that follows the <c>R</c> prefix.</param>
-    /// <returns>The offset after the closing quote, or the end of <paramref name="source"/> when it is not closed.</returns>
-    private static int SkipRawStringLiteral(byte[] source, int quoteIndex)
-    {
-        // The delimiter runs from after the quote to the opening parenthesis
-        var open = Array.IndexOf(source, (byte)'(', quoteIndex + 1);
-        if (open < 0)
-        {
-            return source.Length;
-        }
-
-        var terminator = new byte[open - quoteIndex + 1];
-        terminator[0] = (byte)')';
-        Array.Copy(source, quoteIndex + 1, terminator, 1, open - quoteIndex - 1);
-        terminator[^1] = (byte)'"';
-        return SkipPast(source, open + 1, terminator);
-    }
-
-    /// <summary>
-    ///     Returns whether the <c>'</c> at <paramref name="quoteIndex"/> is a C++14 digit separator
-    ///     (as in <c>1'000</c>) rather than the start of a character literal.
-    /// </summary>
-    /// <param name="source">The file bytes.</param>
-    /// <param name="quoteIndex">The offset of the <c>'</c>.</param>
-    /// <returns><see langword="true"/> when the quote is inside a numeric literal.</returns>
-    private static bool IsDigitSeparator(byte[] source, int quoteIndex)
-    {
-        // Walk back over the preprocessing-number characters; the token is a number when it starts with a digit
-        var start = quoteIndex;
-        while (start > 0 && (char.IsAsciiLetterOrDigit((char)source[start - 1]) || source[start - 1] is (byte)'_' or (byte)'.' or (byte)'\''))
-        {
-            start--;
-        }
-
-        return start < quoteIndex && char.IsAsciiDigit((char)source[start]);
     }
 
     /// <summary>
@@ -5265,7 +5231,8 @@ internal sealed partial class ClangAstParser
     ///     continues a line. The text is scanned token-aware: a <c>//</c>, <c>#</c>, or quote inside a string or
     ///     character literal or a block comment does not count, so <c>"http://x"</c> and <c>/* see http://x */</c> are
     ///     kept; a block comment is valid C++ on one line, so it is kept too. A <c>'</c> inside a number is a digit
-    ///     separator, not a character literal. Pure and never throws.
+    ///     separator, not a character literal (literals are lexed by
+    ///     <see cref="CppSpellingScanner.SkipLiteral(ReadOnlySpan{byte}, int)"/>). Pure and never throws.
     /// </remarks>
     /// <param name="source">The header bytes.</param>
     /// <param name="start">The offset of the first byte of the default.</param>
@@ -5316,15 +5283,7 @@ internal sealed partial class ClangAstParser
             }
 
             // A literal is stepped over whole, so nothing inside it counts, but it must not span lines
-            var literalEnd = -1;
-            if (current == (byte)'"' && index > 0 && source[index - 1] == (byte)'R')
-            {
-                literalEnd = SkipRawStringLiteral(source, index);
-            }
-            else if (current == (byte)'"' || (current == (byte)'\'' && !IsDigitSeparator(source, index)))
-            {
-                literalEnd = SkipQuotedLiteral(source, index);
-            }
+            var literalEnd = current is (byte)'"' or (byte)'\'' ? CppSpellingScanner.SkipLiteral(source, index) : -1;
 
             if (literalEnd < 0)
             {
@@ -5449,7 +5408,8 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <remarks>
     ///     The text is scanned token-aware: comments, string, character, and raw string literals are stepped over
-    ///     whole, and only a whole identifier <c>explicit</c> outside parentheses and brackets counts, so a
+    ///     whole (see <see cref="CppSpellingScanner.SkipLiteral(ReadOnlySpan{byte}, int)"/>), and only a whole
+    ///     identifier <c>explicit</c> outside parentheses and brackets counts, so a
     ///     <c>[[deprecated("explicit")]]</c>, <c>__attribute__((...))</c>, <c>__declspec(...)</c>, or
     ///     <c>alignas(...)</c> written before it, or a comment such as <c>/* explicit */</c>, is not taken for the
     ///     keyword. The first one is returned, so the condition of <c>explicit(...)</c> is never searched. Pure and
@@ -5477,13 +5437,10 @@ internal sealed partial class ClangAstParser
             {
                 index = SkipPast(source, index + 2, "*/"u8);
             }
-            else if (current == (byte)'"' && index > 0 && source[index - 1] == (byte)'R')
+            else if (current is (byte)'"' or (byte)'\'' &&
+                     CppSpellingScanner.SkipLiteral(source, index) is var literalEnd and >= 0)
             {
-                index = SkipRawStringLiteral(source, index);
-            }
-            else if (current == (byte)'"' || (current == (byte)'\'' && !IsDigitSeparator(source, index)))
-            {
-                index = SkipQuotedLiteral(source, index);
+                index = literalEnd;
             }
             else if (char.IsAsciiLetterOrDigit((char)current) || current == (byte)'_')
             {
@@ -6378,7 +6335,9 @@ internal sealed partial class ClangAstParser
     ///     (<c>operator auto</c>, <c>operator const auto &amp;</c>, <c>operator decltype(auto)</c>) keeps clang's
     ///     name, which holds the placeholder as written, because its <c>qualType</c> holds the deduced type once the
     ///     body is seen. clang's name is also kept when the spelling has no parameter list or no return type, so an
-    ///     unexpected spelling still names the conversion. Pure and thread-safe; never throws.
+    ///     unexpected spelling still names the conversion. The parameter list is searched with the literals masked
+    ///     (see <see cref="CppSpellingScanner.MaskLiterals"/>), so <c>operator Box&lt;'('&gt;</c>, which clang names
+    ///     <c>operator Box</c>, is rebuilt from <c>Box&lt;'('&gt; () const</c>. Pure and thread-safe; never throws.
     /// </remarks>
     /// <param name="clangName">The conversion's <c>name</c> as clang reports it, such as <c>operator type-parameter-0-0 *</c>.</param>
     /// <param name="qualType">The conversion's <c>type.qualType</c> without calling conventions (see <see cref="GetQualType"/>).</param>
@@ -6386,7 +6345,8 @@ internal sealed partial class ClangAstParser
     private static string GetConversionName(string clangName, string qualType)
     {
         // A deduced conversion type is only spelled as written in clang's name
-        if (DeducedPlaceholderRegex().IsMatch(clangName) || FindParameterListOpen(qualType) < 0)
+        if (DeducedPlaceholderRegex().IsMatch(clangName) ||
+            FindParameterListOpen(CppSpellingScanner.MaskLiterals(qualType)) < 0)
         {
             return clangName;
         }
@@ -6423,9 +6383,16 @@ internal sealed partial class ClangAstParser
     ///       <item>Any other <c>(</c> opens the function's own parameter list.</item>
     ///     </list>
     ///     The qualifiers run from the end of the parameter list to the end of the enclosing group, to a
-    ///     top-level <c>-&gt;</c>, or to the end of the spelling, without <c>__attribute__((...))</c> spellings.
+    ///     top-level <c>-&gt;</c>, or to the end of the spelling, without <c>__attribute__((...))</c> spellings, and
+    ///     with whitespace runs collapsed outside literals only (see
+    ///     <see cref="CppSpellingScanner.CollapseWhitespaceOutsideLiterals"/>), so <c>noexcept(sizeof(TextBox&lt;"a  b"&gt;) &gt; 0)</c>
+    ///     keeps its string as written.
     ///     The return type is the text before the parameter list joined with the text after the qualifiers
-    ///     (<c>void (*</c> and <c>)(int)</c> give <c>void (*)(int)</c>), or the text after <c>-&gt;</c>.
+    ///     (<c>void (*</c> and <c>)(int)</c> give <c>void (*)(int)</c>), or the text after <c>-&gt;</c>. Character
+    ///     and string literals, which clang prints in template arguments, <c>decltype</c> operands, and exception
+    ///     specifications (<c>Box&lt;'('&gt; (*(int))(double)</c>, <c>noexcept(sizeof(Box&lt;')'&gt;) &gt; 0)</c>), are
+    ///     masked before the scan (see <see cref="CppSpellingScanner.MaskLiterals"/>), so a parenthesis or bracket
+    ///     inside one is never paired; the parts are sliced from the original spelling.
     ///     Pure and thread-safe; never throws.
     /// </remarks>
     /// <param name="qualType">The <c>type.qualType</c> of a function node, without calling conventions (see <see cref="GetQualType"/>).</param>
@@ -6435,8 +6402,10 @@ internal sealed partial class ClangAstParser
     /// </returns>
     private static FunctionTypeParts SplitFunctionType(string qualType)
     {
-        var parametersOpen = FindParameterListOpen(qualType);
-        var parametersClose = parametersOpen >= 0 ? FindMatchingParenthesis(qualType, parametersOpen) : -1;
+        // Scan a copy without literals, so a '(' or ')' inside 'x' or "x" is never paired; slice the original
+        var scan = CppSpellingScanner.MaskLiterals(qualType);
+        var parametersOpen = FindParameterListOpen(scan);
+        var parametersClose = parametersOpen >= 0 ? CppSpellingScanner.FindMatchingParenthesis(scan, parametersOpen) : -1;
         if (parametersClose < 0)
         {
             return new FunctionTypeParts(qualType, string.Empty, false);
@@ -6444,11 +6413,11 @@ internal sealed partial class ClangAstParser
 
         // The qualifiers end at the close of the enclosing declarator group, at "->", or at the end
         var depth = 0;
-        var qualifiersEnd = qualType.Length;
+        var qualifiersEnd = scan.Length;
         var isTrailing = false;
-        for (var i = parametersClose + 1; i < qualType.Length; i++)
+        for (var i = parametersClose + 1; i < scan.Length; i++)
         {
-            var c = qualType[i];
+            var c = scan[i];
             if (c == '(')
             {
                 depth++;
@@ -6463,7 +6432,7 @@ internal sealed partial class ClangAstParser
 
                 depth--;
             }
-            else if (depth == 0 && c == '-' && i + 1 < qualType.Length && qualType[i + 1] == '>')
+            else if (depth == 0 && c == '-' && i + 1 < scan.Length && scan[i + 1] == '>')
             {
                 qualifiersEnd = i;
                 isTrailing = true;
@@ -6471,9 +6440,8 @@ internal sealed partial class ClangAstParser
             }
         }
 
-        var qualifiers = WhitespaceRunRegex()
-            .Replace(RemoveAttributeSpellings(qualType[(parametersClose + 1)..qualifiersEnd]), " ")
-            .Trim();
+        var qualifiers = CppSpellingScanner.CollapseWhitespaceOutsideLiterals(
+            RemoveAttributeSpellings(qualType[(parametersClose + 1)..qualifiersEnd]));
 
         // A trailing return type is the declared type after "->"; otherwise the return type is the
         // abstract declarator left when the parameter list and qualifiers are cut out
@@ -6487,7 +6455,10 @@ internal sealed partial class ClangAstParser
     ///     Returns the offset of the <c>(</c> that opens the parameter list of a function type spelling: the first
     ///     parenthesis outside template arguments that neither belongs to a type specifier nor opens a declarator group.
     /// </summary>
-    /// <param name="qualType">The function type spelling.</param>
+    /// <param name="qualType">
+    ///     The function type spelling with its literals masked (see <see cref="CppSpellingScanner.MaskLiterals"/>),
+    ///     so a parenthesis inside a literal such as <c>Box&lt;'('&gt;</c> is never taken for a parameter list.
+    /// </param>
     /// <returns>The offset, or -1 when the spelling has no parameter list.</returns>
     private static int FindParameterListOpen(string qualType)
     {
@@ -6498,13 +6469,13 @@ internal sealed partial class ClangAstParser
             {
                 case '<':
                     // Template arguments are part of a type: skip them whole
-                    i = SkipTemplateArguments(qualType, i);
+                    i = CppSpellingScanner.SkipTemplateArguments(qualType, i);
                     break;
 
                 case '(' when i > 0 && (char.IsAsciiLetterOrDigit(qualType[i - 1]) || qualType[i - 1] == '_'):
                     {
                         // decltype(...), typeof(...), _Atomic(...), or __attribute__((...)) is a type specifier
-                        var close = FindMatchingParenthesis(qualType, i);
+                        var close = CppSpellingScanner.FindMatchingParenthesis(qualType, i);
                         if (close < 0)
                         {
                             return -1;
@@ -6537,83 +6508,21 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Returns the offset just after the <c>&gt;</c> that closes the template-argument list opened at an offset,
-    ///     stepping over parenthesized expressions whole so a <c>&gt;</c> inside <c>(N &gt; 2)</c> does not count.
-    /// </summary>
-    /// <param name="text">The type spelling.</param>
-    /// <param name="open">The offset of the opening <c>&lt;</c>.</param>
-    /// <returns>The offset after the closing <c>&gt;</c>, or the length of the text when it is not closed.</returns>
-    private static int SkipTemplateArguments(string text, int open)
-    {
-        var depth = 0;
-        var i = open;
-        while (i < text.Length)
-        {
-            var c = text[i];
-            if (c == '(')
-            {
-                // A parenthesized expression may hold a comparison: step over it whole
-                var close = FindMatchingParenthesis(text, i);
-                if (close < 0)
-                {
-                    return text.Length;
-                }
-
-                i = close + 1;
-                continue;
-            }
-
-            if (c == '<')
-            {
-                depth++;
-            }
-            else if (c == '>')
-            {
-                depth--;
-                if (depth == 0)
-                {
-                    return i + 1;
-                }
-            }
-
-            i++;
-        }
-
-        return text.Length;
-    }
-
-    /// <summary>Returns the offset of the <c>)</c> that matches the <c>(</c> at an offset, counting nested parentheses.</summary>
-    /// <param name="text">The type spelling.</param>
-    /// <param name="open">The offset of the opening <c>(</c>.</param>
-    /// <returns>The offset of the matching <c>)</c>, or -1 when it is not closed.</returns>
-    private static int FindMatchingParenthesis(string text, int open)
-    {
-        var depth = 0;
-        for (var i = open; i < text.Length; i++)
-        {
-            if (text[i] == '(')
-            {
-                depth++;
-            }
-            else if (text[i] == ')' && --depth == 0)
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    /// <summary>
     ///     Removes every <c>__attribute__((...))</c> spelling from the qualifier text of a function type, such as an
     ///     attribute clang prints after the exception specification, because a caller never writes it.
     /// </summary>
+    /// <remarks>
+    ///     The keyword and its parentheses are searched in a copy with the literals masked (see
+    ///     <see cref="CppSpellingScanner.MaskLiterals"/>), so neither a keyword nor a parenthesis inside a literal
+    ///     counts; the kept text is sliced from the original.
+    /// </remarks>
     /// <param name="text">The qualifier text.</param>
     /// <returns>The text without attribute spellings.</returns>
     private static string RemoveAttributeSpellings(string text)
     {
         const string attribute = "__attribute__";
-        var start = text.IndexOf(attribute, StringComparison.Ordinal);
+        var scan = CppSpellingScanner.MaskLiterals(text);
+        var start = scan.IndexOf(attribute, StringComparison.Ordinal);
         if (start < 0)
         {
             return text;
@@ -6625,8 +6534,8 @@ internal sealed partial class ClangAstParser
         var pos = 0;
         while (start >= 0)
         {
-            var open = text.IndexOf('(', start + attribute.Length);
-            var close = open >= 0 ? FindMatchingParenthesis(text, open) : -1;
+            var open = scan.IndexOf('(', start + attribute.Length);
+            var close = open >= 0 ? CppSpellingScanner.FindMatchingParenthesis(scan, open) : -1;
             if (close < 0)
             {
                 break;
@@ -6634,7 +6543,7 @@ internal sealed partial class ClangAstParser
 
             result.Append(text, pos, start - pos);
             pos = close + 1;
-            start = text.IndexOf(attribute, pos, StringComparison.Ordinal);
+            start = scan.IndexOf(attribute, pos, StringComparison.Ordinal);
         }
 
         return result.Append(text, pos, text.Length - pos).ToString();
@@ -6655,10 +6564,11 @@ internal sealed partial class ClangAstParser
     /// <remarks>
     ///     <see cref="FindParameterListOpen"/> uses it to tell a declarator group, which it descends into, from the
     ///     parameter list it looks for. The class qualifier is scanned with its template arguments stepped over whole
-    ///     (see <see cref="SkipTemplateArguments"/>), so a member pointer into <c>Box&lt;(1 &gt; 2)&gt;</c>, whose
-    ///     argument holds parentheses and a <c>&gt;</c>, is still recognized. Pure and never throws.
+    ///     (see <see cref="CppSpellingScanner.SkipTemplateArguments"/>), so a member pointer into
+    ///     <c>Box&lt;(1 &gt; 2)&gt;</c> or <c>Box&lt;'('&gt;</c>, whose argument holds a parenthesis or a <c>&gt;</c>,
+    ///     is still recognized. Pure and never throws.
     /// </remarks>
-    /// <param name="qualType">The function type spelling.</param>
+    /// <param name="qualType">The function type spelling with its literals masked (see <see cref="CppSpellingScanner.MaskLiterals"/>).</param>
     /// <param name="start">The offset just after the <c>(</c> that may open a declarator group.</param>
     /// <returns>The offset of the nested <c>(</c>, or -1 when the text is not a declarator group.</returns>
     private static int FindDeclaratorGroupNestedOpen(string qualType, int start)
@@ -6672,7 +6582,7 @@ internal sealed partial class ClangAstParser
             var c = qualType[qualifierEnd];
             if (c == '<')
             {
-                qualifierEnd = SkipTemplateArguments(qualType, qualifierEnd);
+                qualifierEnd = CppSpellingScanner.SkipTemplateArguments(qualType, qualifierEnd);
             }
             else if (char.IsLetterOrDigit(c) || c is '_' or ':' or ' ')
             {

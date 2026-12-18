@@ -462,6 +462,38 @@ member-pointer return. Regression test for `void (*)(int) get_handler(int id)` (
 `DeclaratorReturnTarget::*fixtures::declarator_method())(int)`. Tested by
 `CppGenerator_SingleFile_FunctionDeclaratorReturns_NameInsideReturnDeclarator`.
 
+**Literal template arguments shown as declared**: Verifies that the pages of the `LiteralTemplateArgumentFixtures.h`
+declarations end with `LiteralBox<'('> (*literal_open_handler(int id))(double)` (and the `')'`, `'<'`, and `U')'`
+variants), `void literal_take_open(LiteralBox<'('> (*callback)(int))`,
+`void literal_take_row(LiteralBox<')'> (&row)[3])`, `void literal_take_char(decltype(')') c)`,
+`void literal_take_text(decltype("a)b") text)`, `void literal_flush() noexcept(sizeof(LiteralBox<')'>) > 0)`,
+`auto literal_trailing(int id) -> LiteralBox<'('> (*)(int)`, and `literal_defaults` with its nine defaults as written;
+that the field pages end with `LiteralBox<'('> (*open_field)(int);` and `LiteralBox<')'> (*rows)[2];`, the method page
+with `LiteralBox<')'> (*handler(int id) const noexcept)(int)`, and the variable page holds
+`inline LiteralBox<')'> (*literal_callback)(int)`; that the operators page has the headings `operator LiteralBox<'('>()`
+and `operator LiteralBox<'<'>()` and the signatures `explicit operator LiteralBox<'('>() const` and
+`operator LiteralBox<'<'>() const`; that the specialization pages are headed `LiteralBox<'>'>` and `LiteralBox<')'>`;
+and that the namespace page shows the return and variable types `LiteralBox<'('> (*)(int)`,
+`LiteralBox<'('> (*)(double)`, and `LiteralBox<')'> (*)(int)` without links. Regression test for literals holding
+brackets or parentheses, which garbled these signatures and names. Tested by
+`CppGenerator_Generate_LiteralTemplateArguments_ShownAsDeclared`.
+
+**Single-file literal template arguments**: Verifies that single-file output shows
+`LiteralBox<'('> (*fixtures::literal_open_handler(int id))(double)`,
+`LiteralBox<'>'> (*fixtures::literal_greater_handler(int id))(double)`,
+`void fixtures::literal_take_row(LiteralBox<')'> (&row)[3])`,
+`void fixtures::literal_flush() noexcept(sizeof(LiteralBox<')'>) > 0)`, the field `open_field`, the conversion
+`explicit operator LiteralBox<'('>() const`, and `literal_defaults` with its defaults as written, and the headings
+`literal_take_char(decltype(')'))`, `LiteralBox<'>'>`, `LiteralBox<')'>`, and `operator LiteralBox<'<'>()`. Tested by
+`CppGenerator_SingleFile_LiteralTemplateArguments_ShownAsDeclared`.
+
+**String template arguments shown as declared**: Verifies that the C++20 pages end with
+`TextBox<"a)b"> (*text_close_handler(int id))(double)`, `TextBox<"x\"(y"> (*text_escaped_handler(int id))(double)`,
+`TextBox<","> (*text_comma_handler(int id))(double)`, `Utf8LiteralBox<u8'('> (*utf8_open_handler(int id))(double)`,
+`void text_take(TextBox<"a)b"> (*callback)(int))`, and
+`void text_defaults(TextBox<"a)b"> box = TextBox<"a)b">{}, TextBox<","> comma = TextBox<",">{})`. Tested by
+`CppGenerator_Generate_StringTemplateArguments_ShownAsDeclared`.
+
 **Qualifiers and specifiers shown as declared**: Verifies that the member pages of `DeclaratorReturnWidget` and
 `DeclaratorReturnDerived` end with `void (*handler(int id) const noexcept)(int)`,
 `virtual void (*virtual_handler(int id) const)(int) = 0`, `virtual int value() const`,

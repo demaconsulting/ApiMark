@@ -39,6 +39,7 @@ sections:
           - ApiMarkCpp-CppGenerator-RenderDefaultArgumentsAsWritten
           - ApiMarkCpp-CppGenerator-RenderVariadicSignatures
           - ApiMarkCpp-CppGenerator-RenderFunctionDeclaratorsAsWritten
+          - ApiMarkCpp-CppGenerator-RenderLiteralTemplateArgumentsAsDeclared
           - ApiMarkCpp-CppGenerator-RenderFunctionQualifiersAndSpecifiers
           - ApiMarkCpp-CppGenerator-DocumentConversionFunctions
           - ApiMarkCpp-CppGenerator-RenderExplicitSpecifiers

@@ -294,16 +294,22 @@ sections:
               namespace-scope class template, and each public one of a member class template as a nested
               class, as a class marked as a specialization, named with its template arguments as written
               (or, when they cannot be read, as clang reports them with each canonical template parameter
-              named after the parameter in scope at its depth), with a partial specialization's own template
-              parameters, and shall not return implicit or explicit instantiations.
+              named after the parameter in scope at its depth), including character literal arguments that hold
+              a bracket or parenthesis (LiteralBox<'>'>), with each comment in the arguments dropped and
+              whitespace collapsed outside literals only (TextBox<"a  b">), with a partial specialization's own
+              template parameters, and shall not return implicit or explicit instantiations.
             justification: |
               The generator documents specializations from the parse result. clang reports a partial
               specialization's arguments in canonical form (type-parameter-0-0), which readers cannot
-              relate to the header, so the arguments are taken as written.
+              relate to the header, so the arguments are taken as written. A comment kept in the name could
+              comment out its closing bracket, and the whitespace inside a string literal is part of its value.
             tests:
               - ClangAstParser_Parse_ClassTemplateSpecializations_ReturnsExplicitAndPartialOnly
               - ClangAstParser_Parse_MemberClassTemplateSpecializations_ReturnedAsNestedSpecializations
               - ClangAstParser_Parse_MacroNamedMemberPartialSpecialization_NamesParametersOfEachDepth
+              - ClangAstParser_Parse_LiteralTemplateArgumentSpecializations_NamedAsWritten
+              - ClangAstParser_Parse_SpecializationArgumentsWithCommentApostrophes_NamedAsWritten
+              - ClangAstParser_Parse_StringTemplateArgumentSpecialization_LiteralWhitespaceKept
           - id: ApiMarkCpp-ClangAstParser-ParseUsingDeclarations
             title: >-
               ClangAstParser shall return the base-class methods (including member function templates) and
@@ -404,19 +410,24 @@ sections:
               - ClangAstParser_Parse_DefaultArgumentAcrossDirective_ReturnedAsPlaceholder
               - ClangAstParser_Parse_MultiLineDefaultsWithSlashes_ReturnedAsWrittenUnlessLineComment
               - ClangAstParser_Parse_VariadicAndPackParameters_ReturnedAsDeclared
+              - ClangAstParser_Parse_LiteralDefaultArguments_ReturnedAsWritten
           - id: ApiMarkCpp-ClangAstParser-SplitFunctionTypes
             title: >-
               ClangAstParser shall return the return type of a function, method, operator, or conversion function as
               an abstract declarator (such as void (*)(int) or int (&)[3]), the cv-qualifiers, ref-qualifier, and
               exception specification written after its parameter list, and whether it was declared with a
-              trailing return type, with the trailing type as the return type.
+              trailing return type, with the trailing type as the return type, also when a template argument,
+              decltype operand, or exception-specification expression holds a character or string literal, whose
+              whitespace is kept as written.
             justification: |
               clang spells a function type with the parameter list at the position of the name, so reading the
               return type from the last parenthesis broke every function returning a function pointer, array
               reference, or member pointer, every trailing return type, and every noexcept(expression), and the
-              qualifiers that tell callers how the member may be called were lost.
+              qualifiers that tell callers how the member may be called were lost. A literal such as '(' in a
+              template argument holds a parenthesis that is not part of the declarator.
             children:
               - Clang-AstDump-SpellsFunctionTypesAsDeclarators
+              - Clang-AstDump-SpellsCharacterAndStringTemplateArgumentsAsLiterals
             tests:
               - ClangAstParser_Parse_DeclaratorReturnTypes_ReturnTypeIsAbstractDeclarator
               - ClangAstParser_Parse_MemberPointerIntoParenthesizedTemplate_ReturnTypeIsAbstractDeclarator
@@ -425,6 +436,11 @@ sections:
               - ClangAstParser_Parse_AttributedFunctionTypes_QualifiersWithoutAttribute
               - ClangAstParser_Parse_CallingConventionFunctions_ReturnTypeWithoutConvention
               - ClangAstParser_Parse_CallingConventionMethods_ReturnTypeWithoutConvention
+              - ClangAstParser_Parse_LiteralTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator
+              - ClangAstParser_Parse_LiteralParenthesesInParameterTypes_ReturnTypeAndParametersKept
+              - ClangAstParser_Parse_LiteralInExceptionSpecification_QualifiersKept
+              - ClangAstParser_Parse_StringTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator
+              - ClangAstParser_Parse_StringTemplateArgumentInExceptionSpecification_LiteralWhitespaceKept
           - id: ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers
             title: >-
               ClangAstParser shall return whether a member function is declared virtual, pure virtual (= 0),
@@ -466,7 +482,8 @@ sections:
             title: >-
               ClangAstParser shall name each conversion function and conversion template operator followed by
               its conversion type as declared, with the template parameter and alias names written in the
-              header (operator T *, operator size_type), and a conversion with a deduced type (operator auto)
+              header (operator T *, operator size_type) and template arguments that are character literals
+              (operator LiteralBox<'('>), and a conversion with a deduced type (operator auto)
               with its placeholder.
             justification: |
               clang's name of a conversion spells template parameters canonically (type-parameter-0-0),
@@ -476,6 +493,7 @@ sections:
               - Clang-AstDump-SpellsFunctionTypesAsDeclarators
             tests:
               - ClangAstParser_Parse_ConversionTemplates_NamedWithDeclaredTypes
+              - ClangAstParser_Parse_LiteralTemplateArgumentConversions_NamedWithDeclaredTypes
           - id: ApiMarkCpp-ClangAstParser-MergeRedeclarations
             title: >-
               ClangAstParser shall return a namespace-scope function, function template, variable, enum,

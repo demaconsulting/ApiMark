@@ -120,7 +120,8 @@ sections:
               declarator of a function-pointer, member-function-pointer, array-reference, or array-pointer type,
               after the type when such a declarator is only inside template arguments, an unnamed parameter
               as its type alone, and a parameter pack of such a type with the ellipsis before the name inside
-              the declarator.
+              the declarator, also when a template argument of the type is a character or string literal that holds
+              a parenthesis, bracket, or angle bracket (Box<')'> (*cb)(int), Box<')'> arr[2]).
             justification: |
               A signature such as void on_change(void (*)(int) cb) is not valid C++ and does not read as the
               header was written. Building each parameter the same way as a field or variable keeps every
@@ -129,13 +130,15 @@ sections:
             tests:
               - CppEmitter_BuildMethodSignature_DeclaratorParameters_NameInsideDeclarator
               - CppEmitter_BuildParameterDeclarator_PackWithDeclarator_EllipsisBeforeName
+              - CppEmitter_BuildDeclarator_LiteralTemplateArguments_NameInsideDeclaratorGroup
           - id: ApiMarkCpp-CppEmitter-BuildFunctionSignatures
             title: >-
               CppEmitter shall render the signature of a function, method, constructor, operator, or conversion
               function with each default argument, the C-style variadic ellipsis, and the qualifiers after the
               parameter list; with the name, parameters, and qualifiers inside the return type's declarator when the
               return type is a pointer or reference to a function or array or a member pointer (also into a class
-              whose template arguments hold a parenthesized expression, such as Box<(1 > 2)>); in the trailing
+              whose template arguments hold a parenthesized expression, such as Box<(1 > 2)>, or a character or
+              string literal, such as Box<'('>); in the trailing
               form when declared with a trailing return type; without a return type for a constructor or
               conversion function; with static or virtual first, then the explicit specifier as written, and
               override, final, = 0, and = delete last; and with a given declared name such as a namespace-qualified
@@ -153,6 +156,7 @@ sections:
               - CppEmitter_BuildMethodSignature_ExplicitSpecifier_WrittenBeforeDeclarator
               - CppEmitter_BuildFunctionDeclaration_DeclaredName_UsedInsideDeclarator
               - CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition
+              - CppEmitter_BuildMethodSignature_LiteralTemplateArgumentReturn_NameInsideReturnDeclarator
           - id: ApiMarkCpp-CppEmitter-BuildParameterTypeLists
             title: >-
               CppEmitter shall render the parameter-type list shown after a function name in headings and overload

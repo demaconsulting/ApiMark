@@ -296,6 +296,63 @@ public class CppTypeLinkResolverTests
         Assert.Empty(externalTypes);
     }
 
+    /// <summary>
+    ///     Validates that a declarator type whose template arguments hold a character literal with a parenthesis or an
+    ///     angle bracket is returned as written and never linked or tracked as an external type.
+    /// </summary>
+    /// <remarks>Regression test: the literal hid the declarator group, so the base type was linked or tracked.</remarks>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_LiteralTemplateArgumentDeclaratorType_ReturnsUnchangedWithoutTracking()
+    {
+        // Arrange: Box is a known type, so a base type stripped from a declarator would be linked
+        var knownTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "acme::Box", "acme/Box" },
+        };
+        var resolver = new CppTypeLinkResolver(knownTypes);
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var openPointer = resolver.Linkify("acme::Box<'('> (*)(int)", "acme", externalTypes);
+        var lessPointer = resolver.Linkify("Box<'<'> (*)(double)", "acme", externalTypes);
+        var stringPointer = resolver.Linkify("acme::Box<\"a(b\"> (*)(int)", "acme", externalTypes);
+        var externalPointer = resolver.Linkify("other::Bag<'('> (*)(int)", string.Empty, externalTypes);
+
+        // Assert
+        Assert.Equal("acme::Box<'('> (*)(int)", openPointer);
+        Assert.Equal("Box<'<'> (*)(double)", lessPointer);
+        Assert.Equal("acme::Box<\"a(b\"> (*)(int)", stringPointer);
+        Assert.Equal("other::Bag<'('> (*)(int)", externalPointer);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>
+    ///     Validates that a character or string literal holding a parenthesis or an angle bracket inside template
+    ///     arguments does not make a type a declarator type, so the base type is still linked.
+    /// </summary>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_LiteralTemplateArgument_LinksBaseType()
+    {
+        // Arrange
+        var knownTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "acme::Box", "acme/Box" },
+        };
+        var resolver = new CppTypeLinkResolver(knownTypes);
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var closeReference = resolver.Linkify("const acme::Box<')'> &", "acme", externalTypes);
+        var openValue = resolver.Linkify("acme::Box<'('>", "acme", externalTypes);
+        var stringValue = resolver.Linkify("acme::Box<\"a)b\">", "acme", externalTypes);
+
+        // Assert
+        Assert.Equal("const acme::[Box](Box.md)<')'> &", closeReference);
+        Assert.Equal("acme::[Box](Box.md)<'('>", openValue);
+        Assert.Equal("acme::[Box](Box.md)<\"a)b\">", stringValue);
+        Assert.Empty(externalTypes);
+    }
+
     /// <summary>Validates that leading qualifiers are removed repeatedly before lookup so qualified types still resolve.</summary>
     [Fact]
     public void CppTypeLinkResolver_Linkify_QualifiedType_StripsQualifiersBeforeLookup()

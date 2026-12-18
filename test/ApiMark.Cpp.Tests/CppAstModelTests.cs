@@ -482,4 +482,238 @@ public class CppAstModelTests
         Assert.Contains(CppAccessibility.Protected, values);
         Assert.Contains(CppAccessibility.Private, values);
     }
+
+    /// <summary>
+    ///     Returns the literal that <see cref="CppSpellingScanner.SkipLiteral(ReadOnlySpan{char}, int)"/> steps over
+    ///     from the first quote of a spelling.
+    /// </summary>
+    /// <param name="text">The spelling; must hold a quote.</param>
+    /// <returns>The text from the first quote to the end the scanner returns.</returns>
+    private static string FirstLiteral(string text)
+    {
+        var quoteIndex = text.IndexOfAny(['\'', '"']);
+        var end = CppSpellingScanner.SkipLiteral(text, quoteIndex);
+        Assert.True(end > quoteIndex, $"No literal at offset {quoteIndex} of {text}");
+        return text[quoteIndex..end];
+    }
+
+    /// <summary>
+    ///     Validates that a character literal holding a parenthesis, angle bracket, comma, escaped quote, backslash, or
+    ///     double quote, with or without an encoding prefix, ends just after its closing quote.
+    /// </summary>
+    /// <param name="text">The spelling.</param>
+    /// <param name="expected">The literal the scanner steps over.</param>
+    [Theory]
+    [InlineData("Box<'('> (*)(int)", "'('")]
+    [InlineData("Box<')'> (*)(int)", "')'")]
+    [InlineData("Box<'<'>", "'<'")]
+    [InlineData("Box<'>'>", "'>'")]
+    [InlineData("Box<','>", "','")]
+    [InlineData(@"Box<'\''>", @"'\''")]
+    [InlineData(@"Box<'\\'> (*)(int)", @"'\\'")]
+    [InlineData("Box<'\"'>", "'\"'")]
+    [InlineData("Box<u8'('>", "'('")]
+    [InlineData("Box<u'('>", "'('")]
+    [InlineData("Box<U')'>", "')'")]
+    [InlineData("Box<L'('>", "'('")]
+    public void CppSpellingScanner_SkipLiteral_CharacterLiterals_EndAfterClosingQuote(string text, string expected)
+    {
+        // Act / Assert
+        Assert.Equal(expected, FirstLiteral(text));
+    }
+
+    /// <summary>
+    ///     Validates that a string literal holding a parenthesis, comma, escaped quote, or escaped backslash, with or
+    ///     without an encoding prefix or a user-defined suffix, ends just after its closing quote.
+    /// </summary>
+    /// <param name="text">The spelling.</param>
+    /// <param name="expected">The literal the scanner steps over.</param>
+    [Theory]
+    [InlineData("Str<\"a)b\"> (*)(int)", "\"a)b\"")]
+    [InlineData("Str<\",\">", "\",\"")]
+    [InlineData(@"Str<""x\""(y"">", @"""x\""(y""")]
+    [InlineData(@"f(""\\"", ')')", @"""\\""")]
+    [InlineData("u8\"a)b\"", "\"a)b\"")]
+    [InlineData("L\"(\"", "\"(\"")]
+    [InlineData("\"a)b\"_s", "\"a)b\"")]
+    public void CppSpellingScanner_SkipLiteral_StringLiterals_EndAfterClosingQuote(string text, string expected)
+    {
+        // Act / Assert
+        Assert.Equal(expected, FirstLiteral(text));
+    }
+
+    /// <summary>
+    ///     Validates that a raw string literal, with any prefix and a delimiter of up to 16 characters, ends after its
+    ///     closing delimiter, with no escapes, and that a delimiter that is too long or holds a space is not a raw
+    ///     string, so the text is lexed as an ordinary string.
+    /// </summary>
+    /// <param name="text">The spelling.</param>
+    /// <param name="expected">The literal the scanner steps over.</param>
+    [Theory]
+    [InlineData("R\"x(q)\")x\", 1", "\"x(q)\")x\"")]
+    [InlineData("R\"(a)b)\"", "\"(a)b)\"")]
+    [InlineData(@"u8R""(\"")x"")"" + 1", @"""(\"")x"")""")]
+    [InlineData("LR\"d()d\" x", "\"d()d\"")]
+    [InlineData("uR\"(\")\"", "\"(\")\"")]
+    [InlineData("UR\"(\")\"", "\"(\")\"")]
+    [InlineData("R\"0123456789abcdef()\")0123456789abcdef\"", "\"0123456789abcdef()\")0123456789abcdef\"")]
+    [InlineData("R\"0123456789abcdefg()\")0123456789abcdefg\"", "\"0123456789abcdefg()\"")]
+    [InlineData("R\"a b()\")a b\"", "\"a b()\"")]
+    public void CppSpellingScanner_SkipLiteral_RawStringLiterals_EndAfterDelimiter(string text, string expected)
+    {
+        // Act / Assert
+        Assert.Equal(expected, FirstLiteral(text));
+    }
+
+    /// <summary>
+    ///     Validates that the quote of a digit separator does not open a literal, while the quote after an encoding
+    ///     prefix that ends in a digit (<c>u8'('</c>) does.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_SkipLiteral_DigitSeparators_NotLiterals()
+    {
+        // Act / Assert: digit separators in decimal, hexadecimal, fractional, and template-argument numbers
+        Assert.Equal(-1, CppSpellingScanner.SkipLiteral("1'000", 1));
+        Assert.Equal(-1, CppSpellingScanner.SkipLiteral("0x1'F", 3));
+        Assert.Equal(-1, CppSpellingScanner.SkipLiteral(".5'0", 2));
+        Assert.Equal(-1, CppSpellingScanner.SkipLiteral("Num<1'000'000>", 9));
+
+        // Act / Assert: a character literal after an encoding prefix that ends in a digit
+        Assert.Equal("Box<u8'('>".Length - 1, CppSpellingScanner.SkipLiteral("Box<u8'('>", 6));
+    }
+
+    /// <summary>
+    ///     Validates that a string after an identifier that merely ends in <c>R</c> is an ordinary string, not a raw
+    ///     string, and that a real raw string with the same text is stepped over whole.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_SkipLiteral_IdentifierEndingInR_StringIsNotRaw()
+    {
+        // Act / Assert
+        Assert.Equal("\"(x\"", FirstLiteral("BUFFER\"(x\" \")\""));
+        Assert.Equal("\"a)b\"", FirstLiteral("BAR\"a)b\" + 1"));
+        Assert.Equal("\"(x\" \")\"", FirstLiteral("R\"(x\" \")\""));
+    }
+
+    /// <summary>
+    ///     Validates that an unterminated literal ends at the end of the text, and that an offset that is not a quote
+    ///     or is out of range opens no literal, so a scan never loops or reads out of range.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_SkipLiteral_Unterminated_EndsAtTextEnd()
+    {
+        // Act / Assert: unterminated character, string, escaped, and raw string literals
+        Assert.Equal(6, CppSpellingScanner.SkipLiteral("Box<'(", 4));
+        Assert.Equal(5, CppSpellingScanner.SkipLiteral("\"abc\\", 0));
+        Assert.Equal(8, CppSpellingScanner.SkipLiteral("R\"x(abc)", 1));
+        Assert.Equal(5, CppSpellingScanner.SkipLiteral("R\"abc", 1));
+        Assert.Equal(1, CppSpellingScanner.SkipLiteral("'", 0));
+
+        // Act / Assert: no literal opens at a non-quote or out-of-range offset
+        Assert.Equal(-1, CppSpellingScanner.SkipLiteral("Box<int>", 3));
+        Assert.Equal(-1, CppSpellingScanner.SkipLiteral("'a'", 3));
+        Assert.Equal(-1, CppSpellingScanner.SkipLiteral("'a'", -1));
+        Assert.Equal(-1, CppSpellingScanner.SkipLiteral(string.Empty, 0));
+    }
+
+    /// <summary>
+    ///     Validates that the UTF-8 byte overload lexes header bytes like the character overload, including literals
+    ///     that hold non-ASCII characters, a raw string, a digit separator, and an identifier ending in <c>R</c>.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_SkipLiteral_SourceBytes_MatchesCharacterScan()
+    {
+        // Arrange
+        static byte[] Utf8(string text) => System.Text.Encoding.UTF8.GetBytes(text);
+        var ordinary = Utf8("\"é)\" + 1");
+        var raw = Utf8("R\"d(ü)\")d\" + 1");
+        var notRaw = Utf8("BUFFER\"(x\" \")\"");
+
+        // Act / Assert
+        Assert.Equal(Utf8("\"é)\"").Length, CppSpellingScanner.SkipLiteral(ordinary, 0));
+        Assert.Equal(Utf8("R\"d(ü)\")d\"").Length, CppSpellingScanner.SkipLiteral(raw, 1));
+        Assert.Equal(Utf8("BUFFER\"(x\"").Length, CppSpellingScanner.SkipLiteral(notRaw, 6));
+        Assert.Equal(-1, CppSpellingScanner.SkipLiteral(Utf8("1'000"), 1));
+        Assert.Equal(Utf8("u8'('").Length, CppSpellingScanner.SkipLiteral(Utf8("u8'('"), 2));
+    }
+
+    /// <summary>
+    ///     Validates that every character of every literal, quotes included, is masked with the same offsets, that an
+    ///     encoding prefix and a digit separator are kept, and that a text without a quote is returned as is.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_MaskLiterals_Literals_MaskedWithSameOffsets()
+    {
+        // Arrange
+        const string plain = "void (*)(int)";
+
+        // Act / Assert
+        Assert.Equal("Box<___> (*)(int)", CppSpellingScanner.MaskLiterals("Box<'('> (*)(int)"));
+        Assert.Equal("Box<u8___>", CppSpellingScanner.MaskLiterals("Box<u8'('>"));
+        Assert.Equal("f(_____, ___, R_________)", CppSpellingScanner.MaskLiterals("f(\"a)b\", ')', R\"x(q)\")x\")"));
+        Assert.Equal("Num<1'000>", CppSpellingScanner.MaskLiterals("Num<1'000>"));
+        Assert.Same(plain, CppSpellingScanner.MaskLiterals(plain));
+    }
+
+    /// <summary>
+    ///     Validates that the matching parenthesis is found with parentheses inside character and string literals
+    ///     ignored, and that an unclosed parenthesis gives -1.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_FindMatchingParenthesis_LiteralParentheses_Skipped()
+    {
+        // Act / Assert
+        Assert.Equal(4, CppSpellingScanner.FindMatchingParenthesis("(')')", 0));
+        Assert.Equal(16, CppSpellingScanner.FindMatchingParenthesis("(decltype(\"a)b\"))", 0));
+        Assert.Equal(29, CppSpellingScanner.FindMatchingParenthesis("noexcept(sizeof(Box<')'>) > 0)", 8));
+        Assert.Equal(-1, CppSpellingScanner.FindMatchingParenthesis("(')'", 0));
+    }
+
+    /// <summary>
+    ///     Validates that a template-argument list is skipped whole with brackets and parentheses inside character and
+    ///     string literals ignored, and that a parenthesized comparison is still stepped over.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_SkipTemplateArguments_LiteralBrackets_Skipped()
+    {
+        // Act / Assert
+        Assert.Equal(8, CppSpellingScanner.SkipTemplateArguments("Box<'('> (*)(int)", 3));
+        Assert.Equal(8, CppSpellingScanner.SkipTemplateArguments("Box<'<'> (*)(int)", 3));
+        Assert.Equal(8, CppSpellingScanner.SkipTemplateArguments("Box<'>'> (*)(int)", 3));
+        Assert.Equal(10, CppSpellingScanner.SkipTemplateArguments("Str<\"a>b\"> (*)(int)", 3));
+        Assert.Equal(12, CppSpellingScanner.SkipTemplateArguments("Box<(1 > 2)> (*)(int)", 3));
+        Assert.Equal(7, CppSpellingScanner.SkipTemplateArguments("Box<'('", 3));
+    }
+
+    /// <summary>
+    ///     Validates that a character is found at the top level with brackets and the character itself inside literals
+    ///     ignored, and not found inside template arguments.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_FindTopLevel_LiteralBrackets_Skipped()
+    {
+        // Act / Assert
+        Assert.Equal(8, CppSpellingScanner.FindTopLevel("Box<')'>[2]", '['));
+        Assert.Equal(8, CppSpellingScanner.FindTopLevel("Box<'['>[4]", '['));
+        Assert.Equal(-1, CppSpellingScanner.FindTopLevel("std::unique_ptr<int[]>", '['));
+        Assert.Equal(-1, CppSpellingScanner.FindTopLevel("Box<'['>", '['));
+    }
+
+    /// <summary>
+    ///     Validates that whitespace runs outside literals are collapsed to one space and trimmed at the ends, while
+    ///     the whitespace inside character, string, and raw string literals is kept as written.
+    /// </summary>
+    [Theory]
+    [InlineData("  noexcept(sizeof(Box<\"a  b\">)\t\t> 0)  ", "noexcept(sizeof(Box<\"a  b\">) > 0)")]
+    [InlineData("<'y'  \n >", "<'y' >")]
+    [InlineData("<'\t' ,  \"\\\"  x\" >", "<'\t' , \"\\\"  x\" >")]
+    [InlineData("<R\"d(a  \"  b)d\"   >", "<R\"d(a  \"  b)d\" >")]
+    [InlineData("<1'000  ,  2>", "<1'000 , 2>")]
+    [InlineData(" \t\n", "")]
+    [InlineData("const", "const")]
+    public void CppSpellingScanner_CollapseWhitespaceOutsideLiterals_LiteralWhitespace_Kept(string text, string expected)
+    {
+        // Act / Assert
+        Assert.Equal(expected, CppSpellingScanner.CollapseWhitespaceOutsideLiterals(text));
+    }
 }

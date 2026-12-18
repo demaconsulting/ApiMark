@@ -97,3 +97,10 @@ ClangAstParser documents the base types and inherited constructors of the derive
 **Dependent using-declarations have exact source ranges**: Verifies that the `range` of each unresolved
 using-declaration covers it as written up to the name, so ClangAstParser shows `using DependentBase<T>::run;`.
 Tested by `ClangAstParser_Parse_DependentUsingDeclarations_ReturnedAsWritten`.
+
+**Character and string template arguments are spelled as literals**: Verifies that clang spells the character
+template arguments of the literal fixture (`'('`, `')'`, `'<'`, `'>'`, `','`, `'\''`, `'\\'`, and `L`, `u`, `U`, and
+`u8` prefixed ones) and the C++20 string template arguments (`"a)b"`, `"x\"(y"`, `","`) in each function type as
+balanced, escaped literals, so ClangAstParser splits each return type and parameter list at the declarator's own
+parentheses. Tested by `ClangAstParser_Parse_LiteralTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator` and
+`ClangAstParser_Parse_StringTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator`.

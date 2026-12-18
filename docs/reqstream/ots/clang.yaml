@@ -138,6 +138,17 @@ sections:
               - ClangAstParser_Parse_TrailingReturnTypes_FlaggedWithDeclaredReturnType
               - ClangAstParser_Parse_FunctionQualifiers_ReturnedAfterParameterList
               - ClangAstParser_Parse_ConversionTemplates_NamedWithDeclaredTypes
+          - id: Clang-AstDump-SpellsCharacterAndStringTemplateArgumentsAsLiterals
+            title: >-
+              Clang shall spell a character or string template argument, and a character or string literal
+              operand, in a type of the JSON AST as a C++ literal with its encoding prefix and with quotes and
+              backslashes escaped (LiteralBox<'\''>, Utf8LiteralBox<u8'('>, TextBox<"x\"(y">).
+            justification: |
+              ClangAstParser finds the parameter list and declarator groups of a function type by stepping over
+              such literals whole, which needs their quotes to be balanced and their escapes kept.
+            tests:
+              - ClangAstParser_Parse_LiteralTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator
+              - ClangAstParser_Parse_StringTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator
           - id: Clang-AstDump-ExposesDeclarationReferences
             title: >-
               Clang shall identify in the JSON AST, by node id, the previous declaration of each

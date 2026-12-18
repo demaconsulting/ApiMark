@@ -233,6 +233,22 @@ pointer into `Box<(1 > 2)>`. Regression test for the parenthesis of the template
 group, which put the name after the whole type. Tested by
 `CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition`.
 
+**Literal template arguments in declarators**: Verifies that `BuildDeclarator` writes `Box<'('> (*cb)(int)`,
+`Box<')'> (*cb)(int)`, `Box<')'> (&row)[3]`, `Box<'<'> (*cb)(int)`, `Box<'>'> (*cb)(int)`, `Box<','> (*cb)(int)`,
+`Str<"a)b"> (*cb)(int)`, `Str<","> (*cb)(int)`, `void (Box<'('>::*mp)(int)`, `Box<')'> arr[2]`, `Box<'['> arr[4]`,
+`Box<'('> box`, and `decltype(')') c`. Regression test for a bracket or parenthesis inside a character or string
+literal, which put the name after the whole type or misplaced the array bounds. Tested by
+`CppEmitter_BuildDeclarator_LiteralTemplateArguments_NameInsideDeclaratorGroup`.
+
+**Literal template arguments in signatures**: Verifies that `BuildMethodSignature` writes
+`Box<'('> (*get(int id))(double)` and `Str<"a)b"> (*get(int id))(double)`, that `BuildFunctionDeclaration` writes
+`Box<')'> (*probe::get(int id) const noexcept)(int)`, that a function with parameters of such types and defaults
+holding literals is written
+`void take(Box<')'> (*cb)(int), Box<'('> box = Box<'('>{}, const char *text = "a)b", const char *comma = ",", char close = ')')`,
+and that `BuildParameterDeclarator` writes the pack `Box<'('> (*...cbs)(int)`. Regression test for the name written
+after the whole return type. Tested by
+`CppEmitter_BuildMethodSignature_LiteralTemplateArgumentReturn_NameInsideReturnDeclarator`.
+
 **Specializations ordered after their primary**: Verifies that `OrderClasses` orders `alpha`, `traits`,
 `traits<T *>`, `traits<int>`, `traits2`. Tested by `CppEmitter_OrderClasses_Specializations_FollowTheirPrimary`.
 

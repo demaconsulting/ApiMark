@@ -45,7 +45,9 @@ private `_knownTypes` field.
   (`void (*)(int)`, `acme::Box<int> (*)(int)`), a member pointer (`void (acme::Target::*)(int)`), or an array
   reference (`int (&)[3]`), has no single base name, and splitting it at the last `::` gave a garbled External Types
   entry. A `(` inside template arguments (`std::function<void (int)>`, `Box<(3 > 2)>`) does not count, and inside
-  such a parenthesized argument `<` and `>` are comparisons, so those types are still linked by their base name;
+  such a parenthesized argument `<` and `>` are comparisons, so those types are still linked by their base name.
+  Character and string literals do not count either way: `Box<'('> (*)(int)` has a declarator group and is left
+  unlinked, while `Box<')'>` has none and is linked;
   resolves exact
   qualified matches first; falls back to an unambiguous short-name match; when no
   known type matches and the stripped name has a non-empty non-`std` namespace,
@@ -64,7 +66,9 @@ private `_knownTypes` field.
 - **FindPageKey** — performs exact qualified lookup first, then a short-name scan
   that returns null when the short name is ambiguous.
 - **HasDeclaratorGroup** — returns whether a type spelling holds a `(` outside template arguments, counting the open
-  `<` brackets and the parentheses open inside them, and ignoring `<` and `>` inside those parentheses.
+  `<` brackets and the parentheses open inside them, and ignoring `<` and `>` inside those parentheses. It scans a
+  copy with the character and string literals masked (`CppSpellingScanner.MaskLiterals`), so a bracket or parenthesis
+  inside a literal such as `'('` or `"a)b"` is never counted.
 - **StripQualifiers** — repeatedly removes leading and trailing `const`,
   `volatile`, reference, pointer, and template-argument syntax until the base name
   stabilizes.
@@ -86,6 +90,7 @@ N/A - in-process utility class only.
 
 - **System.IO.Path** — computes relative Markdown paths.
 - **System.Collections.Generic** — stores known types and external-type sets.
+- **CppAstModel** — `CppSpellingScanner` masks the literals of a type spelling before `HasDeclaratorGroup` scans it.
 
 ### Callers
 

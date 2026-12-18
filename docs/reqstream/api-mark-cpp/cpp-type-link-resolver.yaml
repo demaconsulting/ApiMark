@@ -75,9 +75,10 @@ sections:
             title: >-
               CppTypeLinkResolver.Linkify shall leave a type written with a declarator group (a function
               pointer, member pointer, or array reference, such as void (acme::Target::*)(int) or
-              acme::Box<int> (*)(int)) unchanged and shall not track it as an external type, while a type whose only
-              parentheses are inside its template arguments (such as std::function<void (int)> or Box<(3 > 2)>) is
-              still linked by its base name.
+              acme::Box<int> (*)(int)) unchanged and shall not track it as an external type, including when a
+              template argument is a character or string literal holding a parenthesis (Box<'('> (*)(int)), while a
+              type whose only parentheses are inside its template arguments (such as std::function<void (int)>,
+              Box<(3 > 2)>, or Box<')'>) is still linked by its base name.
             justification: |
               Such a type has no single base name to strip down to; splitting its spelling at the last ::
               produced a garbled External Types entry for functions returning member pointers, and a base type
@@ -85,6 +86,8 @@ sections:
             tests:
               - CppTypeLinkResolver_Linkify_DeclaratorType_ReturnsUnchangedWithoutTracking
               - CppTypeLinkResolver_Linkify_ParenthesesInTemplateArguments_LinksBaseType
+              - CppTypeLinkResolver_Linkify_LiteralTemplateArgumentDeclaratorType_ReturnsUnchangedWithoutTracking
+              - CppTypeLinkResolver_Linkify_LiteralTemplateArgument_LinksBaseType
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyLegalPaths
             title: >-
               CppTypeLinkResolver.Linkify shall sanitize every segment of the target page

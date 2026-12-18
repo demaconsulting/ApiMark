@@ -165,3 +165,51 @@ location, and doc. Tested by `CppUsingDeclaration_Construction_SetsProperties`.
 pack flag, that `Declaration` is `null` when omitted, and that `CppDocComment.TemplateParams` and
 `CppFunction.TemplateParams` are empty by default. Tested by
 `CppTemplateParam_DeclarationAndPack_StoredAndDocDefaultsEmpty`.
+
+**Character literals are stepped over whole**: Verifies that `CppSpellingScanner.SkipLiteral` ends a character
+literal holding `(`, `)`, `<`, `>`, `,`, an escaped quote, a backslash, or a double quote just after its closing
+quote, with or without a `u8`, `u`, `U`, or `L` prefix. Tested by
+`CppSpellingScanner_SkipLiteral_CharacterLiterals_EndAfterClosingQuote`.
+
+**String literals are stepped over whole**: Verifies that a string literal holding `)`, `,`, an escaped quote, or an
+escaped backslash, with a prefix or a user-defined suffix, ends just after its closing quote. Tested by
+`CppSpellingScanner_SkipLiteral_StringLiterals_EndAfterClosingQuote`.
+
+**Raw string literals end at their delimiter**: Verifies that a raw string with an `R`, `u8R`, `uR`, `UR`, or `LR`
+prefix and a delimiter of up to 16 characters ends after `)delim"` with no escapes, and that a delimiter of 17
+characters or one holding a space makes the text an ordinary string. Tested by
+`CppSpellingScanner_SkipLiteral_RawStringLiterals_EndAfterDelimiter`.
+
+**Digit separators open no literal**: Verifies that the `'` of `1'000`, `0x1'F`, `.5'0`, and `Num<1'000'000>` opens
+no literal, while the `'` after the `u8` prefix, which ends in a digit, does. Tested by
+`CppSpellingScanner_SkipLiteral_DigitSeparators_NotLiterals`.
+
+**An identifier ending in R is not a raw-string prefix**: Verifies that `BUFFER"(x" ")"` and `BAR"a)b"` are lexed as
+an identifier followed by an ordinary string, while `R"(x" ")"` is one raw string. Tested by
+`CppSpellingScanner_SkipLiteral_IdentifierEndingInR_StringIsNotRaw`.
+
+**Unterminated literals end at the text end**: Verifies that unterminated character, string, escaped, and raw string
+literals end at the end of the text, and that a non-quote, an out-of-range offset, and an empty text open no literal,
+so no scan loops or reads out of range. Tested by `CppSpellingScanner_SkipLiteral_Unterminated_EndsAtTextEnd`.
+
+**Header bytes are lexed like spellings**: Verifies that the UTF-8 byte overload gives the same ends as the character
+overload for literals holding non-ASCII characters, a raw string, a digit separator, an identifier ending in `R`, and
+a `u8` prefix. Tested by `CppSpellingScanner_SkipLiteral_SourceBytes_MatchesCharacterScan`.
+
+**Literals are masked at the same offsets**: Verifies that `MaskLiterals` replaces every character of every literal
+with `_`, keeping encoding prefixes, digit separators, and the length, and returns a text without a quote as the same
+instance. Tested by `CppSpellingScanner_MaskLiterals_Literals_MaskedWithSameOffsets`.
+
+**Bracket scanners ignore literals**: Verifies that `FindMatchingParenthesis` pairs parentheses outside `')'` and
+`"a)b"` and gives -1 when unclosed, that `SkipTemplateArguments` skips `Box<'('>`, `Box<'<'>`, `Box<'>'>`,
+`Str<"a>b">`, and `Box<(1 > 2)>` whole, and that `FindTopLevel` finds the bounds of `Box<')'>[2]` and `Box<'['>[4]`
+but none in `std::unique_ptr<int[]>`. Tested by
+`CppSpellingScanner_FindMatchingParenthesis_LiteralParentheses_Skipped`,
+`CppSpellingScanner_SkipTemplateArguments_LiteralBrackets_Skipped`, and
+`CppSpellingScanner_FindTopLevel_LiteralBrackets_Skipped`.
+
+**Whitespace is collapsed outside literals only**: Verifies that `CollapseWhitespaceOutsideLiterals` replaces each
+whitespace run outside literals with one space and removes the runs at the ends, while the whitespace inside the
+string `"a  b"`, the character literal `'\t'`, an escaped string, and a raw string is kept, a digit separator opens no
+literal, and a text of only whitespace becomes empty. Tested by
+`CppSpellingScanner_CollapseWhitespaceOutsideLiterals_LiteralWhitespace_Kept`.

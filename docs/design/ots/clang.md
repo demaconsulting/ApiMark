@@ -103,6 +103,16 @@ users to control the exact compiler version used for parsing.
   the attribute. The spelling is the same in every clang version and for every target probed (x86 and x64
   Windows, x64 Linux, AArch64 Linux and macOS); a convention the target does not support is reported as a
   `-Wignored-attributes` warning, not an error. `ClangAstParser` removes these attributes from every type.
+- **Literal spelling of template arguments** — clang spells a character template argument in `"type"."qualType"` as a
+  quoted literal, never as its integer value, with its encoding prefix and with quotes and backslashes escaped
+  (`LiteralBox<'('> (*(int))(double)`, `LiteralBox<'\''>`, `Utf8LiteralBox<u8'('>`), and a C++20 class-type string
+  argument as an escaped string (`TextBox<"x\"(y">`); a character or string operand of `decltype` or `noexcept` is
+  spelled the same way (`decltype(')')`, `noexcept(sizeof(LiteralBox<')'>) > 0)`). A raw string operand is re-spelled
+  as an ordinary escaped string, and digit separators are dropped (`Num<1000>` for `Num<1'000>`). The spellings are
+  byte-identical in clang 18 and 22. The quotes of such literals are therefore always balanced, so `ClangAstParser`
+  steps over them whole when it looks for the parameter list and declarator groups of a function type; the
+  conversion `operator LiteralBox<'('>` is named only `operator LiteralBox` in `"name"` in both versions, so its name
+  is rebuilt from `qualType`.
 - **Clang discovery** — the parser locates the clang executable using this priority order:
   (1) `CppGeneratorOptions.ClangPath` when explicitly set;
   (2) the `APIMARK_CLANG_PATH` environment variable when set (allows project-wide or CI-wide

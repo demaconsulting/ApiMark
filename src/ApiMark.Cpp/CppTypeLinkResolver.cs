@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using ApiMark.Core;
+using ApiMark.Cpp.CppAst;
 
 namespace ApiMark.Cpp;
 
@@ -270,18 +271,23 @@ internal sealed class CppTypeLinkResolver
     ///     <c>(</c> inside template arguments, as in <c>std::function&lt;void (int)&gt;</c> or
     ///     <c>Box&lt;(3 &gt; 2)&gt;</c>, belongs to an argument and does not count, so those types are still linked by
     ///     their base name. Inside such a parenthesized argument, <c>&lt;</c> and <c>&gt;</c> are comparisons, so they
-    ///     neither open nor close template arguments. Pure and thread-safe.
+    ///     neither open nor close template arguments. Character and string literals are masked before the scan (see
+    ///     <see cref="CppSpellingScanner.MaskLiterals"/>), so <c>Box&lt;'('&gt; (*)(int)</c> has a declarator group and
+    ///     <c>Box&lt;')'&gt;</c> has none. Pure and thread-safe.
     /// </remarks>
     /// <param name="typeString">The C++ type spelling. Must not be null.</param>
     /// <returns><see langword="true"/> when a <c>(</c> appears outside template arguments.</returns>
     internal static bool HasDeclaratorGroup(string typeString)
     {
+        // Scan a copy without literals, so a bracket inside 'x' or "x" never counts
+        var scan = CppSpellingScanner.MaskLiterals(typeString);
+
         // Count the open template-argument brackets, and the parentheses open inside them
         var angleDepth = 0;
         var parenDepth = 0;
-        for (var i = 0; i < typeString.Length; i++)
+        for (var i = 0; i < scan.Length; i++)
         {
-            var c = typeString[i];
+            var c = scan[i];
             if (c == '(')
             {
                 // A parenthesis outside template arguments opens a declarator group

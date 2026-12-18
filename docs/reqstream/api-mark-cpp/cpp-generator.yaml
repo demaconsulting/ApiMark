@@ -468,6 +468,32 @@ sections:
             tests:
               - CppGenerator_Generate_FunctionDeclaratorReturns_NameInsideReturnDeclarator
               - CppGenerator_SingleFile_FunctionDeclaratorReturns_NameInsideReturnDeclarator
+          - id: ApiMarkCpp-CppGenerator-RenderLiteralTemplateArgumentsAsDeclared
+            title: >-
+              CppGenerator shall show functions, parameters, fields, variables, conversion functions, and class
+              template specializations whose types, template arguments, exception specifications, or default
+              arguments hold character or string literals containing parentheses, brackets, angle brackets, quotes,
+              or commas (such as LiteralBox<'('> (*get(int id))(double), void take(TextBox<"a)b"> (*callback)(int)),
+              operator LiteralBox<'('>(), or LiteralBox<'>'>) as declared, in signatures, headings, names, and
+              Returns columns, in both output formats.
+            justification: |
+              A character or string literal may hold any bracket or parenthesis, and such declarations were
+              garbled: a signature read void) take(...) or kept the whole type before the name, a conversion was
+              named operator Box, a specialization was named Box<'>, and declarator return types were linked as
+              if they were plain class types.
+            children:
+              - ApiMarkCpp-ClangAstParser-SplitFunctionTypes
+              - ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared
+              - ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten
+              - ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations
+              - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+              - ApiMarkCpp-CppTypeLinkResolver-LeaveDeclaratorTypesUnlinked
+              - ApiMarkCpp-CppAstModel-ScanSpellingsOutsideLiterals
+            tests:
+              - CppGenerator_Generate_LiteralTemplateArguments_ShownAsDeclared
+              - CppGenerator_SingleFile_LiteralTemplateArguments_ShownAsDeclared
+              - CppGenerator_Generate_StringTemplateArguments_ShownAsDeclared
           - id: ApiMarkCpp-CppGenerator-RenderFunctionQualifiersAndSpecifiers
             title: >-
               CppGenerator shall show the cv-qualifiers, ref-qualifier, and exception specification of a function

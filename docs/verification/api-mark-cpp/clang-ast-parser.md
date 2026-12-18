@@ -630,6 +630,67 @@ containing `type-parameter-`. Regression test for conversion names, which used c
 (`operator type-parameter-0-0 *`, `operator unsigned long`). Tested by
 `ClangAstParser_Parse_ConversionTemplates_NamedWithDeclaredTypes`.
 
+**Literal template-argument returns**: Verifies that in `LiteralTemplateArgumentFixtures.h` the free functions
+`literal_open_handler`, `literal_close_handler`, `literal_less_handler`, `literal_greater_handler`,
+`literal_comma_handler`, `literal_quote_handler`, `literal_backslash_handler`, `literal_wide_handler`,
+`literal_utf16_handler`, and `literal_utf32_handler` return `LiteralBox<'('> (*)(double)` and the like (with the
+literal as clang spells it, escapes and prefixes kept), each with one `int` parameter and no qualifiers; that
+`literal_method`'s return type starts with `void (` and ends with `LiteralBox<'('>::*)(int)`; that `literal_trailing`
+is a trailing-return declaration returning `LiteralBox<'('> (*)(int)`; and that `LiteralWidget::handler` returns
+`LiteralBox<')'> (*)(int)` with the qualifiers `const noexcept`. Regression test for a `(` or `)` inside a character
+literal being taken for a real parenthesis, which kept the whole spelling as the return type. Tested by
+`ClangAstParser_Parse_LiteralTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator`.
+
+**Literal parentheses in parameter types**: Verifies that `literal_take_open`, `literal_take_row`,
+`literal_take_char`, `literal_take_text`, and `literal_defaults` return `void`, that the first four have the
+parameter types `LiteralBox<'('> (*)(int)`, `LiteralBox<')'> (&)[3]`, `decltype(')')`, and `decltype("a)b")`, and
+that `literal_defaults` keeps its nine parameter types. Regression test for return types such as `void)`. Tested by
+`ClangAstParser_Parse_LiteralParenthesesInParameterTypes_ReturnTypeAndParametersKept`.
+
+**Literal in an exception specification**: Verifies that `literal_flush`, declared
+`noexcept(sizeof(LiteralBox<')'>) > 0)`, returns `void` with that specification whole as its qualifiers. Tested by
+`ClangAstParser_Parse_LiteralInExceptionSpecification_QualifiersKept`.
+
+**Literal template-argument conversions**: Verifies that the conversions of `LiteralWidget` are named
+`operator LiteralBox<'('>` (explicit specifier `explicit`) and `operator LiteralBox<'<'>`, both `const`. Regression
+test for the name `operator LiteralBox`, which clang reports in both versions. Tested by
+`ClangAstParser_Parse_LiteralTemplateArgumentConversions_NamedWithDeclaredTypes`.
+
+**Literal default arguments**: Verifies that the defaults of `literal_defaults` are returned as written:
+`LiteralBox<'('>{}`, `LiteralBox<'>'>{}`, `"a)b"`, `'('`, `')'`, `'<'`, `'>'`, `","`, and `R"x(q)")x"`. Tested by
+`ClangAstParser_Parse_LiteralDefaultArguments_ReturnedAsWritten`.
+
+**Literal template-argument specializations**: Verifies that the explicit specializations `LiteralBox<'>'>` and
+`LiteralBox<')'>` are returned with those names and marked as specializations, beside the primary `LiteralBox`.
+Regression test for the names `LiteralBox<'>` and `LiteralBox<...>`. Tested by
+`ClangAstParser_Parse_LiteralTemplateArgumentSpecializations_NamedAsWritten`.
+
+**Apostrophes in comments inside specialization arguments**: Verifies that in an inline header the explicit
+specializations `Box<'>' /* it's the last */>` and `Box<'y' // isn't a digit` (with the closing `>` on the next line)
+are named `Box<'>'>` and `Box<'y'>`: the apostrophe in a comment opens no character literal, and each comment is
+replaced by a space before whitespace is collapsed and trimmed inside the outer brackets, so a line comment cannot
+comment out the closing `>`. Tested by
+`ClangAstParser_Parse_SpecializationArgumentsWithCommentApostrophes_NamedAsWritten`.
+
+**Whitespace inside a string specialization argument**: Verifies that in an inline C++20 header the explicit
+specialization written `TextBox<  "a  b"` (with the closing `>` on the next line) is named `TextBox<"a  b">`: the
+whitespace outside the literal is collapsed and trimmed, and the two spaces inside it are kept. Regression test for
+the name `TextBox<"a b">`. Tested by `ClangAstParser_Parse_StringTemplateArgumentSpecialization_LiteralWhitespaceKept`.
+
+**String template-argument returns**: Verifies that in the C++20 `StringTemplateArgumentFixtures.h`
+`text_close_handler`, `text_escaped_handler`, `text_comma_handler`, and `utf8_open_handler` return
+`TextBox<"a)b"> (*)(double)`, `TextBox<"x\"(y"> (*)(double)`, `TextBox<","> (*)(double)`, and
+`Utf8LiteralBox<u8'('> (*)(double)`; that `text_take` returns `void` with the parameter type
+`TextBox<"a)b"> (*)(int)`; and that `text_defaults` returns `void` with the parameter types `TextBox<"a)b">` and
+`TextBox<",">` and the defaults `TextBox<"a)b">{}` and `TextBox<",">{}`. Tested by
+`ClangAstParser_Parse_StringTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator`.
+
+**Whitespace inside a string in an exception specification**: Verifies that `text_spaced_check`, declared
+`noexcept(sizeof(TextBox<"a  b">) > 0)` in the C++20 `StringTemplateArgumentFixtures.h`, returns `void` with that
+specification as its qualifiers, the two spaces inside the string kept (clang 18 and 22 keep them in `qualType`).
+Regression test for the qualifiers `noexcept(sizeof(TextBox<"a b">) > 0)`. Tested by
+`ClangAstParser_Parse_StringTemplateArgumentInExceptionSpecification_LiteralWhitespaceKept`.
+
 **Redeclared function returned once**: Verifies that `redeclared_sum`, declared as `int redeclared_sum(int, int = 2);`
 without a comment and then defined with documented parameters `a` and `b`, is returned once with the parameter names
 `a` and `b`, the default `2`, and the summary `Adds two values.`. Tested by

@@ -197,10 +197,13 @@ supplies non-null values).
   otherwise before top-level array bounds
   (`int arr[4]`), otherwise after the type. A group or bounds inside template arguments belong to the argument type
   and are skipped, so `std::vector<void (*)(int)>` declares `std::vector<void (*)(int)> callbacks`. The group search
-  (`FindDeclaratorGroupEnd`) runs on a copy of the type with the same offsets in which each parenthesized text inside
+  (`FindDeclaratorGroupEnd`) runs on a copy of the type with the same offsets in which every character and string
+  literal is masked first (`CppSpellingScanner.MaskLiterals`), so a bracket or parenthesis inside a literal is never
+  paired (`Box<')'> (*)(int)` declares `Box<')'> (*cb)(int)`), and then each parenthesized text inside
   template arguments is masked (`MaskTemplateArgumentParentheses`), so a comparison argument neither hides nor fakes a
   group: `void (Box<(1 > 2)>::*)(int)` declares `void (Box<(1 > 2)>::*mp)(int)`, and a function returning that type
-  is shown as `void (Box<(1 > 2)>::*probe::mp())(int)`.
+  is shown as `void (Box<(1 > 2)>::*probe::mp())(int)`. Top-level array bounds are found by
+  `CppSpellingScanner.FindTopLevel`, which steps over literals too (`Box<')'>[2]` declares `Box<')'> arr[2]`).
 - **OrderClasses / OrderVariables** — order classes, or namespace-scope variables, by name (ordinal), with each class or
   variable template specialization right after its primary template (the name up to the first `<`), so `traits<int>`
   precedes `traits2`; both use the private generic `OrderByPrimaryTemplate`. `OrderClasses` also orders nested classes,

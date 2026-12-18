@@ -60,6 +60,16 @@ being linked by that base type. Tested by `CppTypeLinkResolver_Linkify_Declarato
 link `Box` and keep the rest as written, that `std::function<void (int)>` is returned unchanged, and that no external
 type is tracked. Tested by `CppTypeLinkResolver_Linkify_ParenthesesInTemplateArguments_LinksBaseType`.
 
+**Declarator types with literal template arguments left unlinked**: Verifies that, with `acme::Box` a known type,
+`acme::Box<'('> (*)(int)`, `Box<'<'> (*)(double)`, `acme::Box<"a(b"> (*)(int)`, and the external
+`other::Bag<'('> (*)(int)` are returned unchanged and that no external type is tracked. Regression test for a
+parenthesis or angle bracket inside a literal hiding the declarator group, so the base type was linked or tracked.
+Tested by `CppTypeLinkResolver_Linkify_LiteralTemplateArgumentDeclaratorType_ReturnsUnchangedWithoutTracking`.
+
+**Literals inside template arguments**: Verifies that `const acme::Box<')'> &`, `acme::Box<'('>`, and
+`acme::Box<"a)b">` link `Box` and keep the rest as written, and that no external type is tracked. Tested by
+`CppTypeLinkResolver_Linkify_LiteralTemplateArgument_LinksBaseType`.
+
 **Illegal page keys are linked with sanitized paths**: Verifies that `Linkify` sanitizes each
 segment of the target page key and uses the current folder as already sanitized (never sanitizing
 it a second time), so links match the legal files written. Tested by

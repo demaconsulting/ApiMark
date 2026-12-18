@@ -251,6 +251,66 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that a character or string literal holding a parenthesis, angle bracket, bracket, or comma inside
+    ///     template arguments is not taken for a declarator group or array bounds, so the name goes into the group or
+    ///     before the bounds that follow the template arguments, and after a type with none.
+    /// </summary>
+    /// <remarks>Regression test: the name was written after the whole type, or inside the literal.</remarks>
+    [Fact]
+    public void CppEmitter_BuildDeclarator_LiteralTemplateArguments_NameInsideDeclaratorGroup()
+    {
+        // Act / Assert: declarator groups after template arguments holding literals
+        Assert.Equal("Box<'('> (*cb)(int)", CppEmitter.BuildDeclarator("Box<'('> (*)(int)", "cb"));
+        Assert.Equal("Box<')'> (*cb)(int)", CppEmitter.BuildDeclarator("Box<')'> (*)(int)", "cb"));
+        Assert.Equal("Box<')'> (&row)[3]", CppEmitter.BuildDeclarator("Box<')'> (&)[3]", "row"));
+        Assert.Equal("Box<'<'> (*cb)(int)", CppEmitter.BuildDeclarator("Box<'<'> (*)(int)", "cb"));
+        Assert.Equal("Box<'>'> (*cb)(int)", CppEmitter.BuildDeclarator("Box<'>'> (*)(int)", "cb"));
+        Assert.Equal("Box<','> (*cb)(int)", CppEmitter.BuildDeclarator("Box<','> (*)(int)", "cb"));
+        Assert.Equal("Str<\"a)b\"> (*cb)(int)", CppEmitter.BuildDeclarator("Str<\"a)b\"> (*)(int)", "cb"));
+        Assert.Equal("Str<\",\"> (*cb)(int)", CppEmitter.BuildDeclarator("Str<\",\"> (*)(int)", "cb"));
+        Assert.Equal("void (Box<'('>::*mp)(int)", CppEmitter.BuildDeclarator("void (Box<'('>::*)(int)", "mp"));
+
+        // Act / Assert: array bounds after template arguments holding literals, and types with no declarator
+        Assert.Equal("Box<')'> arr[2]", CppEmitter.BuildDeclarator("Box<')'>[2]", "arr"));
+        Assert.Equal("Box<'['> arr[4]", CppEmitter.BuildDeclarator("Box<'['>[4]", "arr"));
+        Assert.Equal("Box<'('> box", CppEmitter.BuildDeclarator("Box<'('>", "box"));
+        Assert.Equal("decltype(')') c", CppEmitter.BuildDeclarator("decltype(')')", "c"));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> puts the name and parameters of a function
+    ///     returning a function pointer to a class template specialization whose argument is a character or string
+    ///     literal holding a parenthesis inside the return declarator, writes parameters of such types with their
+    ///     names inside the groups and their defaults as given, and puts the ellipsis of such a pack inside the group.
+    /// </summary>
+    /// <remarks>Regression test: the name was written after the whole return type.</remarks>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_LiteralTemplateArgumentReturn_NameInsideReturnDeclarator()
+    {
+        // Arrange: return and parameter types as clang spells them
+        var id = new CppParameter("id", "int");
+        var take = MakeFunction(
+            "take",
+            "void",
+            new CppParameter("cb", "Box<')'> (*)(int)"),
+            new CppParameter("box", "Box<'('>", "Box<'('>{}"),
+            new CppParameter("text", "const char *", "\"a)b\""),
+            new CppParameter("comma", "const char *", "\",\""),
+            new CppParameter("close", "char", "')'"));
+
+        // Act / Assert
+        Assert.Equal("Box<'('> (*get(int id))(double)", CppEmitter.BuildMethodSignature(MakeFunction("get", "Box<'('> (*)(double)", id)));
+        Assert.Equal("Str<\"a)b\"> (*get(int id))(double)", CppEmitter.BuildMethodSignature(MakeFunction("get", "Str<\"a)b\"> (*)(double)", id)));
+        Assert.Equal(
+            "Box<')'> (*probe::get(int id) const noexcept)(int)",
+            CppEmitter.BuildFunctionDeclaration(MakeFunction("get", "Box<')'> (*)(int)", id) with { Qualifiers = "const noexcept" }, "probe::get"));
+        Assert.Equal(
+            "void take(Box<')'> (*cb)(int), Box<'('> box = Box<'('>{}, const char *text = \"a)b\", const char *comma = \",\", char close = ')')",
+            CppEmitter.BuildMethodSignature(take));
+        Assert.Equal("Box<'('> (*...cbs)(int)", CppEmitter.BuildParameterDeclarator(new CppParameter("cbs", "Box<'('> (*)(int)...")));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildFieldDeclaration"/> puts the field name inside the
     ///     declarator of a function-pointer, array, member-pointer, and pointer-to-array type, keeps the
     ///     <c>const</c> of a constexpr pointer field, appends a literal value, and writes the name after a
