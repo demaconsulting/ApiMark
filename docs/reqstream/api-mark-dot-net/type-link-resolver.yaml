@@ -235,10 +235,20 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_ExternalBaseChain_Mapped_LinksEveryHeadingIntoExternalDocs
               - DotNetEmitterGradualDisclosure_Emit_WithReferences_AllRelativeLinksResolveToEmittedPages
           - id: ApiMarkDotNet-TypeLinkResolver-NestedGenericTypeLinks
-            title: TypeLinkResolver shall write a constructed type nested in a generic type with each type's own type arguments after its own name, linking the innermost type to its page, and shall write a pointer type as its linked pointed-at type followed by an asterisk.
+            title: TypeLinkResolver shall write a constructed type nested in a generic type with each type's own type arguments after its own name, linking the innermost type to its page, and shall write a pointer type as its linked pointed-at type followed by a backslash-escaped asterisk.
             justification: |
               Link text must name the same type as the signature (Outer<int>.Inner<string>, int*);
               the link itself leads to the nested type's page.
             tests:
               - TypeLinkResolver_Linkify_NestedGenericInstance_LinksInnermostTypeWithOwnArguments
               - TypeLinkResolver_Linkify_PointerType_LinksElementAndAppendsAsterisk
+          - id: ApiMarkDotNet-TypeLinkResolver-EscapeMarkdownInTypeText
+            title: TypeLinkResolver shall write every type, generic-parameter, and tuple element name in the Markdown text it produces, including link labels and External Types entries, so that it renders literally, and shall escape the asterisk it adds for a pointer type.
+            justification: |
+              The resolver's text goes into table cells and prose, where a name that starts with
+              an underscore or the asterisk of a pointer would otherwise open emphasis and change
+              how the rest of the cell renders.
+            tests:
+              - TypeLinkResolver_Linkify_UnderscoreNamedTypes_EscapesNames
+              - TypeLinkResolver_Linkify_PointerType_LinksElementAndAppendsAsterisk
+              - DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped

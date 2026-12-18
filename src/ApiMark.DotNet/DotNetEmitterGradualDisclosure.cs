@@ -156,7 +156,7 @@ internal sealed class DotNetEmitterGradualDisclosure
             var description = _model.NamespaceDescriptions.TryGetValue(nsName, out var desc)
                 ? NamespaceTableDescription(desc, _model.XmlDocs, rootLinkContext)
                 : DotNetEmitter.NoDescriptionPlaceholder;
-            return new[] { $"[{GetNamespaceDisplayName(nsName)}]({link})", typeCount.ToString(), BuildKeyTypesCell(nsName, folderPath), description };
+            return new[] { $"[{EscapeMarkdownHeading(GetNamespaceDisplayName(nsName))}]({link})", typeCount.ToString(), BuildKeyTypesCell(nsName, folderPath), description };
         });
         WriteStartHere(apiWriter);
         apiWriter.WriteTable(nsHeaders, nsRows);
@@ -223,7 +223,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         if (best != null)
         {
             var link = $"{GetNamespaceFolderPath(best, _model.RootNamespaces)}.md";
-            apiWriter.WriteParagraph($"**Start here:** [{GetNamespaceDisplayName(best)}]({link})");
+            apiWriter.WriteParagraph($"**Start here:** [{EscapeMarkdownHeading(GetNamespaceDisplayName(best))}]({link})");
         }
     }
 
@@ -337,7 +337,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         SplitPath(folderPath, out var subFolder, out var shortName);
 
         using var nsWriter = factory.CreateMarkdown(subFolder, shortName);
-        nsWriter.WriteHeading(1, GetNamespaceDisplayName(namespaceName));
+        nsWriter.WriteHeading(1, EscapeMarkdownHeading(GetNamespaceDisplayName(namespaceName)));
         WriteNamespaceBreadcrumb(nsWriter, namespaceName, subFolder, ctx.AllNamespaces, ctx.RootNamespaces);
 
         // Namespace prose and the child-namespace table both live in subFolder, so a single
@@ -380,7 +380,7 @@ internal sealed class DotNetEmitterGradualDisclosure
                 var childDesc = ctx.NamespaceDescriptions.TryGetValue(child, out var desc)
                     ? NamespaceTableDescription(desc, ctx.XmlDocs, namespacePageLinkContext)
                     : DotNetEmitter.NoDescriptionPlaceholder;
-                return new[] { $"[{child}]({link})", childDesc };
+                return new[] { $"[{EscapeMarkdownHeading(child)}]({link})", childDesc };
             });
             nsWriter.WriteTable(childNsHeaders, childNsRows);
         }
@@ -444,8 +444,8 @@ internal sealed class DotNetEmitterGradualDisclosure
         crumbs.AddRange(allNamespaces
             .Where(n => n.Length > 0 && namespaceName.StartsWith(n + ".", StringComparison.Ordinal))
             .OrderBy(n => n.Length)
-            .Select(n => $"[{n}]({Relative(GetNamespaceFolderPath(n, rootNamespaces))})"));
-        crumbs.Add(GetNamespaceDisplayName(namespaceName));
+            .Select(n => $"[{EscapeMarkdownHeading(n)}]({Relative(GetNamespaceFolderPath(n, rootNamespaces))})"));
+        crumbs.Add(EscapeMarkdownHeading(GetNamespaceDisplayName(namespaceName)));
         writer.WriteParagraph(string.Join(BreadcrumbSeparator, crumbs));
     }
 
@@ -485,7 +485,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         var crumbs = new List<string> { $"[API Reference]({Relative("api")})" };
         if (nsFolder.Length > 0)
         {
-            crumbs.Add($"[{GetNamespaceDisplayName(chain[0].Namespace)}]({Relative(nsFolder)})");
+            crumbs.Add($"[{EscapeMarkdownHeading(GetNamespaceDisplayName(chain[0].Namespace))}]({Relative(nsFolder)})");
         }
 
         var key = nsFolder;
@@ -901,6 +901,11 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     Renders a base type reference for an "Inherited from" heading: a link when the type has
     ///     a page (intra-assembly and emitted, or an externally mapped type), plain text otherwise.
     /// </summary>
+    /// <remarks>
+    ///     A base type without a page is written as a code span of its raw simplified name
+    ///     (<c>`InternalBase&lt;int&gt;`</c>): a backslash is literal inside a code span, so the name is
+    ///     not Markdown-escaped there.
+    /// </remarks>
     /// <param name="ctx">The type-page context.</param>
     /// <param name="declaringType">The base type reference.</param>
     /// <returns>Markdown text naming the base type.</returns>
@@ -909,7 +914,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         // A base class that is not itself documented (e.g. internal) must not produce a dead link
         if (declaringType.GetElementType() is TypeDefinition local && !_emitter.IsTypeDocumented(local))
         {
-            return $"`{EscapeMarkdownHeading(TypeNameSimplifier.Simplify(declaringType, ctx.NamespaceName))}`";
+            return $"`{TypeNameSimplifier.Simplify(declaringType, ctx.NamespaceName)}`";
         }
 
         // Throw-away accumulator: base types must not appear in the page's External Types table
@@ -1115,7 +1120,7 @@ internal sealed class DotNetEmitterGradualDisclosure
 
         // The shared lowercase key serves as the page heading so every member in the group
         // can be found at the same predictable path regardless of filesystem case-sensitivity
-        writer.WriteHeading(1, lowerKey);
+        writer.WriteHeading(1, EscapeMarkdownHeading(lowerKey));
         WriteBreadcrumb(writer, ctx.NamespaceFolderPath, ctx.Type, combinedCurrentFolder, includeType: true);
 
         // Accumulate external types across all members on this shared page
@@ -1737,7 +1742,9 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     Shared by <see cref="WriteMethodDocumentation"/> and <see cref="WriteNonMethodMemberContent"/>
     ///     so an indexer's index parameters are documented exactly like a method's parameters. Writes
     ///     nothing for a member without parameters (see <see cref="DotNetEmitter.GetDocumentedParameters"/>).
-    ///     External types found in the type cells are added to the context's accumulator.
+    ///     External types found in the type cells are added to the context's accumulator. The name cell,
+    ///     with any default value, is escaped as a whole (see <see cref="DotNetEmitter.EscapeMarkdownHeading"/>),
+    ///     so a name such as <c>_count</c> or a string default such as <c>"[a](b)"</c> renders literally.
     /// </remarks>
     /// <param name="writer">The Markdown writer for the current page.</param>
     /// <param name="member">The method or indexer whose parameters to document; any other member writes nothing.</param>
@@ -1759,7 +1766,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         {
             var desc = paramDocs.FirstOrDefault(pd => pd.Name == p.Name).Description ?? NoDescriptionPlaceholder;
             var typeName = GetRefKindKeyword(p) + GetParamsKeyword(p) + ctx.Resolver.Linkify(p.ParameterType, ctx.CurrentFolder, ctx.NamespaceName, ctx.ExternalTypes, CreateNullability(p.CustomAttributes, nullableOwner));
-            return new[] { WithDefault(p.Name, p), typeName, desc };
+            return new[] { EscapeMarkdownHeading(WithDefault(p.Name, p)), typeName, desc };
         });
         writer.WriteTable(paramHeaders, paramRows);
     }
@@ -1787,6 +1794,6 @@ internal sealed class DotNetEmitterGradualDisclosure
         writer.WriteHeading(2, "External Types");
         writer.WriteTable(
             ["Type", "Namespace"],
-            externalTypes.Select(t => new[] { t.SimplifiedName, t.Namespace }));
+            externalTypes.Select(t => new[] { t.SimplifiedName, EscapeMarkdownHeading(t.Namespace) }));
     }
 }

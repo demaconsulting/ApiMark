@@ -3823,6 +3823,62 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that an unresolved cref (the compiler's <c>!:</c> prefix), which is written as
+    ///     prose rather than a code span, has its Markdown syntax characters escaped.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedBangCref_EscapesMarkdown()
+    {
+        // Arrange / Act
+        var summary = RenderCrefSummary("!:M(delegate*&lt;int, void&gt;, _flag)", context: null);
+
+        // Assert
+        Assert.Equal(@"See M(delegate\*\<int, void\>, \_flag).", summary);
+    }
+
+    /// <summary>
+    ///     Validates that a constructor cref, written as prose, escapes every Markdown syntax
+    ///     character of its type name, not only the angle brackets.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ConstructorCrefWithUnderscoreName_EscapesName()
+    {
+        // Arrange / Act
+        var summary = RenderCrefSummary("M:Foo._Builder`1.#ctor", context: null);
+
+        // Assert
+        Assert.Equal(@"See \_Builder\<T\>.", summary);
+    }
+
+    /// <summary>
+    ///     Validates that the type cell of an exception table escapes a type name that starts with an
+    ///     underscore and an unresolved cref, since the cell is prose.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetExceptionDetails_UnderscoreAndUnresolvedCrefs_EscapesTypes()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Run">
+              <exception cref="T:Foo._Fault`1">When it faults.</exception>
+              <exception cref="!:Native*Error">When native code fails.</exception>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var types = new XmlDocReader(path).GetExceptionDetails("M:Foo.Bar.Run").Select(e => e.Type).ToList();
+
+            // Assert
+            Assert.Equal([@"\_Fault\<T\>", @"Native\*Error"], types);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a malformed/unresolvable cref (the compiler's <c>!:</c> prefix) falls
     ///     back to the existing behavior unchanged, with a non-null link context present.
     /// </summary>

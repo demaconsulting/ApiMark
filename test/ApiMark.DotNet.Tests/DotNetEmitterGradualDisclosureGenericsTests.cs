@@ -1,6 +1,7 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.RegularExpressions;
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
 using ApiMark.DotNet;
@@ -229,7 +230,10 @@ public class DotNetEmitterGradualDisclosureGenericsTests
         Assert.Contains("## Type Parameters", Headings(factory, "ApiMark.DotNet.Fixtures/GenericHost{1}"));
     }
 
-    /// <summary>Validates no emitted heading or table link label anywhere contains an unescaped angle bracket.</summary>
+    /// <summary>
+    ///     Validates no emitted heading or table link label anywhere contains an unescaped angle
+    ///     bracket outside a code span (inside one, a backslash would be shown literally).
+    /// </summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedAngleBracketsInHeadingsOrLinkLabels()
     {
@@ -237,12 +241,182 @@ public class DotNetEmitterGradualDisclosureGenericsTests
         var factory = EmitGradual();
 
         // Assert
-        var headings = factory.Writers.Values.SelectMany(w => w.Operations.OfType<HeadingOperation>()).Select(h => h.Text);
+        var headings = factory.Writers.Values.SelectMany(w => w.Operations.OfType<HeadingOperation>()).Select(h => WithoutCodeSpans(h.Text));
         Assert.All(headings, h => Assert.DoesNotMatch(@"(?<!\\)[<>]", h));
         var labels = factory.Writers.Values.SelectMany(w => w.Operations.OfType<TableOperation>())
             .SelectMany(t => t.Rows).Select(r => r[0]).Where(c => c.StartsWith('['));
         Assert.All(labels, c => Assert.DoesNotMatch(@"^\[[^\]]*(?<!\\)[<>]", c));
     }
+
+    /// <summary>
+    ///     Validates that no emitted heading or first-column table cell anywhere contains an
+    ///     unescaped <c>*</c>, <c>~</c>, or backtick, or an unescaped run of <c>_</c> at a word edge,
+    ///     outside a code span and a link destination, so no name can render as emphasis,
+    ///     strikethrough, or code.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedEmphasisOrCodeDelimitersInHeadingsOrLinkLabels()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert: headings, and first-column cells with their link destinations removed
+        var headings = factory.Writers.Values.SelectMany(w => w.Operations.OfType<HeadingOperation>()).Select(h => WithoutCodeSpans(h.Text));
+        var cells = factory.Writers.Values.SelectMany(w => w.Operations.OfType<TableOperation>())
+            .SelectMany(t => t.Rows).Select(r => Regex.Replace(WithoutCodeSpans(r[0]), @"\]\([^)]*\)", "]"));
+        Assert.All(headings.Concat(cells), text =>
+        {
+            Assert.DoesNotMatch(@"(?<!\\)[*~`]", text);
+            Assert.DoesNotMatch(@"(?<![\\_\p{L}\p{N}])_+|(?<![\\_])_+(?![\p{L}\p{N}_])", text);
+        });
+    }
+
+    /// <summary>
+    ///     Validates that an operator whose operand is a pointer to a generic struct writes its
+    ///     heading and its parameter type cell with every <c>*</c>, <c>&lt;</c>, and <c>&gt;</c> escaped.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_PointerOperand_OperatorHeadingEscaped()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        const string page = "ApiMark.DotNet.Fixtures/PointerOperand/operators";
+        Assert.Contains(@"## operator \*(MarkdownPair\<int\>\*, PointerOperand)", Headings(factory, page));
+        Assert.Equal(@"[MarkdownPair](../MarkdownPair{1}.md)\<int\>\*", Row(factory, page, "left")[1]);
+    }
+
+    /// <summary>
+    ///     Validates that member, parameter, type-parameter, and tuple element names that start or end
+    ///     with underscores, and a default value that looks like a link, an entity, and emphasis, are
+    ///     escaped in the type page rows and the member page tables.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert: the type page rows
+        const string type = "ApiMark.DotNet.Fixtures/UnderscoreNames";
+        Assert.StartsWith(@"[\_rawValue]", Row(factory, type, @"[\_rawValue]")[0], StringComparison.Ordinal);
+        Assert.StartsWith(@"[\_\_Reset\_\_()]", Row(factory, type, @"[\_\_Reset\_\_()]")[0], StringComparison.Ordinal);
+        Assert.Equal(@"(int \_id, string name)", Row(factory, type, "[Identity")[1]);
+
+        // Assert: the member page tables
+        Assert.Equal(@"\_count", Row(factory, $"{type}/Load", @"\_count")[0]);
+        Assert.Equal(@"template = ""\[a\](b) \&amp; \*c\*""", Row(factory, $"{type}/Describe", "template")[0]);
+        Assert.Equal(@"\_TValue", Row(factory, $"{type}/Echo", @"\_TValue")[0]);
+    }
+
+    /// <summary>
+    ///     Validates that a member row whose display name holds a string default with a link-shaped
+    ///     pair of brackets, a lone <c>[</c>, or a lone <c>]</c> keeps the whole display name as the
+    ///     label of its link: the label's unescaped brackets are balanced, as CommonMark requires, and
+    ///     it is followed by the member page destination.
+    /// </summary>
+    /// <param name="prefix">The start of the Member cell.</param>
+    /// <param name="expectedLabel">The exact expected link label (inline Markdown).</param>
+    /// <param name="destination">The expected link destination.</param>
+    [Theory]
+    [InlineData("[Describe(", @"Describe(string template = ""\[a\](b) \&amp; \*c\*"")", "UnderscoreNames/Describe.md")]
+    [InlineData("[Open(", @"Open(string bracket = ""\["")", "UnderscoreNames/Open.md")]
+    [InlineData("[Close(", @"Close(string bracket = ""\]"")", "UnderscoreNames/Close.md")]
+    public void DotNetEmitterGradualDisclosure_Emit_BracketDefaults_MemberRowLinkLabelIntact(string prefix, string expectedLabel, string destination)
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+        var cell = Row(factory, "ApiMark.DotNet.Fixtures/UnderscoreNames", prefix)[0];
+
+        // Assert: the label a CommonMark parser reads is the whole display name, then the destination
+        var label = ReadLinkLabel(cell);
+        Assert.Equal(expectedLabel, label);
+        Assert.Equal($"[{label}]({destination})", cell);
+    }
+
+    /// <summary>
+    ///     Reads the label of the link that starts a Markdown text the way CommonMark delimits link
+    ///     text: backslash-escaped characters are literal, and the label ends at the <c>]</c> that
+    ///     balances the opening <c>[</c>.
+    /// </summary>
+    /// <param name="markdown">The Markdown text, starting with <c>[</c>.</param>
+    /// <returns>The label between the opening bracket and its balancing closing bracket.</returns>
+    private static string ReadLinkLabel(string markdown)
+    {
+        Assert.StartsWith("[", markdown, StringComparison.Ordinal);
+        var depth = 0;
+        var i = 0;
+        while (i < markdown.Length)
+        {
+            switch (markdown[i])
+            {
+                case '\\':
+                    // An escaped character is literal: step over it
+                    i++;
+                    break;
+                case '[':
+                    depth++;
+                    break;
+                case ']':
+                    depth--;
+                    if (depth == 0)
+                    {
+                        return markdown[1..i];
+                    }
+
+                    break;
+            }
+
+            i++;
+        }
+
+        Assert.Fail($"The link label of '{markdown}' is not closed.");
+        return string.Empty;
+    }
+
+    /// <summary>
+    ///     Validates that an "Inherited from" heading naming a base type without a page writes the
+    ///     raw name in a code span, where a backslash escape would be shown literally.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_UndocumentedGenericBase_InheritedHeadingCodeSpanHasNoBackslash()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        Assert.Contains(
+            "### Inherited from `GeneratedBase<int>`",
+            Headings(factory, "ApiMark.DotNet.Fixtures/MarkdownGeneratedDerived"));
+    }
+
+    /// <summary>
+    ///     Validates that a namespace whose name ends with an underscore is escaped in its page
+    ///     heading, the api.md index row, its parent's child-namespace row, and the breadcrumbs.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_UnderscoreNamespace_NameEscapedEverywhere()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        const string escaped = @"ApiMark.DotNet.Fixtures.Markdown\_";
+        Assert.Equal($"# {escaped}", Headings(factory, "ApiMark.DotNet.Fixtures/Markdown_")[0]);
+        Assert.Equal($"[{escaped}](ApiMark.DotNet.Fixtures/Markdown_.md)", Row(factory, "api", $"[{escaped}]")[0]);
+        Assert.Equal($"[{escaped}](ApiMark.DotNet.Fixtures/Markdown_.md)", Row(factory, "ApiMark.DotNet.Fixtures", $"[{escaped}]")[0]);
+        Assert.EndsWith($" › {escaped}", Paragraphs(factory, "ApiMark.DotNet.Fixtures/Markdown_")[0], StringComparison.Ordinal);
+        Assert.Contains(
+            $"[{escaped}](../Markdown_.md)",
+            Paragraphs(factory, "ApiMark.DotNet.Fixtures/Markdown_/UnderscoreNamespaceMember")[0],
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>Removes the inline code spans of a Markdown text, whose content is literal.</summary>
+    /// <param name="text">The Markdown text.</param>
+    /// <returns>The text without its code spans.</returns>
+    private static string WithoutCodeSpans(string text) => Regex.Replace(text, "`[^`]*`", string.Empty);
 
     /// <summary>Validates the single-file emitter escapes generic headings and emits type-parameter tables.</summary>
     [Fact]

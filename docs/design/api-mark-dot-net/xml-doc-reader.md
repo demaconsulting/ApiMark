@@ -626,14 +626,26 @@ appear as a stray visible character in the output (rendering as
     `forCodeSpan` value unchanged into `FormatTypeName`, because a type-only
     cref's result is now always wrapped in a code span by
     `GetInlineReferenceText`.
-  - `FormatMemberReference`'s constructor (`#ctor`) branch always hardcodes
-    `forCodeSpan: false`, because a constructor cref collapses
-    to the bare type name, which is never wrapped.
+  - `FormatMemberReference`'s constructor (`#ctor`) branch requests the raw
+    type name (`forCodeSpan: true`) and escapes it with the shared
+    `MarkdownText.EscapeInline` rule (see *MarkdownText*), because a
+    constructor cref collapses to the bare type name, which is never wrapped
+    and is written as prose: a name such as `_Builder<T>` becomes
+    `\_Builder\<T\>`, not only its angle brackets escaped.
+  - `FormatCref`'s fallback branch, for an unresolved (`!:`) or unknown-kind
+    cref, returns the raw text escaped with `MarkdownText.EscapeInline`,
+    because it is never wrapped either: `!:M(delegate*<int, void>)` reads
+    `M(delegate\*\<int, void\>)` instead of turning the `*` into emphasis.
   - Every other `FormatMemberReference`/`FormatTypeName` branch forwards the
     caller's `forCodeSpan` value unchanged.
   - This resolves the chicken-and-egg problem that `FormatCref` cannot know
     in advance whether a given `M:` cref will turn out to be a constructor
     (and thus unwrapped) until it is already inside `FormatMemberReference`.
+
+**FormatCrefForCell** (private static): Formats the `cref` of an exception table row as the
+type cell. The cell is prose, so it requests the raw label (`forCodeSpan: true`) and escapes it
+once with `MarkdownText.EscapeInline`; a constructor or unresolved cref, which `FormatCref`
+already returns escaped, is used as it is. A type such as `_Fault<T>` reads `\_Fault\<T\>`.
 
 **DedentCode** (private static): Removes common leading whitespace
 indentation from raw `<code>` element content so the result renders flush-left in

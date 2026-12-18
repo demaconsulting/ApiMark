@@ -313,3 +313,11 @@ ordinary interface method that is merely named `op_Addition` keeps that name), a
 **Indexer parameters in single-file output**: Verifies that the section of the `CrefLinkingClass` indexer
 (`public int this[int index] { get; }`) is followed by a Parameters table with the single row `index`, `int`,
 `The index to read.`. Tested by `DotNetEmitterSingleFile_Emit_Indexer_ListsIndexParameterDescriptions`.
+
+**Names with Markdown syntax characters in single-file output**: Verifies that single-file output writes the
+namespace heading `ApiMark.DotNet.Fixtures.Markdown\_`, the member headings
+`operator \*(MarkdownPair\<int\>\*, PointerOperand)` and `\_\_Reset\_\_()`, the bullet
+`- **\_rawValue**: The raw value.`, and the parameter and type-parameter cells `\_count` and `\_TValue`, and that
+with compact members each entry keeps the escapes of its heading text without escaping them twice. Tested by
+`DotNetEmitterSingleFile_Emit_UnderscoreAndPointerNames_EscapedInBulletsAndHeadings` and
+`DotNetEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries`.

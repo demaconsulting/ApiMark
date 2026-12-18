@@ -407,6 +407,13 @@ These helpers are grouped by concern:
   (`0x7f`), and the C1 controls `U+0080`-`U+009F`) so that no raw control
   byte is ever embedded in generated documentation text, and otherwise
   returns the character unchanged.
+- *Markdown escaping* — `EscapeMarkdownHeading` applies the shared `MarkdownText.EscapeInline` rule (see
+  *MarkdownText*) to raw text the emitters write into a heading, breadcrumb, link label, table cell, or prose:
+  `\`, `` ` ``, `*`, `<`, `>`, and `~` always, a run of `_` unless it is between two letters or digits, `&` only
+  where it would start a character reference, and `[` and `]` where they have no partner or would form a link, so
+  a display name stays intact as a link label. It adds only backslashes, so the heading
+  anchors computed from the escaped text are unchanged. `BuildTypeParameterRows` escapes the type-parameter
+  name cell (`\_TValue`). It is applied once, to raw text, never to Markdown or to text placed in a code span.
 - *Accessibility helpers* — `GetAccessibilityKeyword(MethodDefinition)`,
   `GetAccessibilityKeyword(FieldDefinition)`, `GetAccessibilityKeyword(EventDefinition)`:
   map Mono.Cecil access flags to C# keywords; property accessibility is determined

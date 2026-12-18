@@ -123,6 +123,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexerParameterTable
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LegalFileNames
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EscapeMarkdownInNames
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexUsesConfiguredTitle
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-CompleteEveryPage
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitAllApiIntoSingleFile
@@ -154,6 +155,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterSingleFile-OverloadSections
           - ApiMarkDotNet-DotNetEmitterSingleFile-CompletePage
           - ApiMarkDotNet-DotNetEmitterSingleFile-IndexerParameterTable
+          - ApiMarkDotNet-DotNetEmitterSingleFile-EscapeMarkdownInNames
           - ApiMarkDotNet-TypeLinkResolver-ResolveIntraAssemblyTypesToMarkdownLinks
           - ApiMarkDotNet-TypeLinkResolver-ResolvePrimitiveAndSystemTypesToPlainText
           - ApiMarkDotNet-TypeLinkResolver-TrackNonSystemExternalTypesForExternalTypesSection
@@ -177,6 +179,7 @@ sections:
           - ApiMarkDotNet-TypeLinkResolver-ExternalNestedCrefs
           - ApiMarkDotNet-TypeLinkResolver-ForeignModuleTypesAreExternal
           - ApiMarkDotNet-TypeLinkResolver-NestedGenericTypeLinks
+          - ApiMarkDotNet-TypeLinkResolver-EscapeMarkdownInTypeText
           - ApiMarkDotNet-CrefTargetResolver-DeclareOwnAssemblyCrefTypes
           - ApiMarkDotNet-CrefTargetResolver-IndexAssemblyTypesAndMembersByXmlDocId
           - ApiMarkDotNet-CrefTargetResolver-ResolveWithoutVisibilityFiltering
@@ -209,6 +212,7 @@ sections:
           - ApiMarkDotNet-XmlDocReader-MalformedCrefTypeParameters
           - ApiMarkDotNet-XmlDocReader-RenderEmphasis
           - ApiMarkDotNet-XmlDocReader-CodeBlockLanguage
+          - ApiMarkDotNet-XmlDocReader-EscapeProseCrefLabels
           - ApiMarkDotNet-ExternalXmlDocResolver-LocateAndCacheReferencedAssemblyDocs
           - ApiMarkDotNet-ExternalXmlDocResolver-RejectNullReferencePaths
           - ApiMarkDotNet-ExternalXmlDocResolver-ProbeHintedAssemblyBeforeFullScan

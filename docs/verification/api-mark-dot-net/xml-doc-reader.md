@@ -934,3 +934,11 @@ an explicit interface indexer and event of the documented assembly is labeled
 `` `ExplicitIndexerClass.IIndexerSource.Item` `` and
 `` `ExplicitNestedImpl.NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed` `` instead of the escaped
 identifier. Tested by `XmlDocReader_GetSummary_ResolvedExplicitPropertyCref_RendersDisplayName`.
+
+**Prose cref labels render literally**: Verifies that crefs written as prose rather than as inline code escape
+their Markdown syntax characters: the unresolved cref `!:M(delegate*<int, void>, _flag)` reads
+`M(delegate\*\<int, void\>, \_flag)`, the constructor cref ``M:Foo._Builder`1.#ctor`` reads `\_Builder\<T\>`, and the
+exception table type cells of ``T:Foo._Fault`1`` and `!:Native*Error` read `\_Fault\<T\>` and `Native\*Error`.
+Tested by `XmlDocReader_GetSummary_UnresolvedBangCref_EscapesMarkdown`,
+`XmlDocReader_GetSummary_ConstructorCrefWithUnderscoreName_EscapesName`, and
+`XmlDocReader_GetExceptionDetails_UnderscoreAndUnresolvedCrefs_EscapesTypes`.

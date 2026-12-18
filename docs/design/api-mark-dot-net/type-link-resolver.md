@@ -122,7 +122,7 @@ and generic arguments. This is the overload the emitters call.
      custom modifier wrapper (`IModifierType`: `modreq`/`modopt`, e.g. the
      `modreq(InAttribute)` around an `in` parameter of a virtual member) is unwrapped
      the same way, consumes no flag, and is never recorded as an external type. A
-     `PointerType` is linkified as its pointed-at type followed by `*` and also consumes
+     `PointerType` is linkified as its pointed-at type followed by an escaped `\*` and also consumes
      no flag of its own.
   3. Every other position consumes exactly one flag from the cursor, in pre-order
      (outer type first, then array element or generic arguments left to right).
@@ -247,8 +247,17 @@ correctly handling nested types of arbitrary nesting depth.
 
 #### Tuples
 
-`Linkify` renders tuple types through `TypeNameSimplifier.BuildTuple`, linking each element, and uses
-`ConsumesNullableFlag` so flag positions stay aligned with the signature block.
+`Linkify` renders tuple types through `TypeNameSimplifier.BuildTuple`, linking each element and escaping each
+element name, and uses `ConsumesNullableFlag` so flag positions stay aligned with the signature block.
+
+#### Markdown escaping
+
+Every raw name fragment the resolver writes (an intra-assembly, external, or generic container type name, each
+enclosing segment name of a nested generic type, a generic parameter name, and a tuple element name) is escaped
+on its own with `Escape`, which applies `DotNetEmitter.EscapeMarkdownHeading` (the shared `MarkdownText` rule),
+before the resolver adds its own Markdown: link syntax, `\<` and `\>` around type arguments, and `\*` after a
+pointer type. The added punctuation is written already escaped, so nothing is escaped twice, and a name such
+as `_Hidden` or a pointer such as `T*` cannot open emphasis in a table cell.
 
 #### External cref links
 

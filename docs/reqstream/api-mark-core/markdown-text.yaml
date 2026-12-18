@@ -1,0 +1,28 @@
+---
+# MarkdownText unit requirements
+sections:
+  - title: ApiMarkCore Requirements
+    sections:
+      - title: MarkdownText Requirements
+        requirements:
+          - id: ApiMarkCore-MarkdownText-EscapeInlineText
+            title: MarkdownText shall convert raw text into inline Markdown that renders exactly as the raw text, also when written inside a link label, by backslash-escaping every backslash, backtick, asterisk, tilde, and angle bracket, every run of underscores that is not between two letters or digits, every ampersand that starts a character reference, every square bracket without a partner, and both brackets of every pair whose closing bracket is followed by an opening parenthesis, and by adding nothing else.
+            justification: |
+              API names contain characters that Markdown reads as syntax: the asterisk of a
+              pointer type or of operator *, the underscores of __init__, the angle brackets of a
+              generic type. Unescaped, a renderer shows emphasis, drops an HTML tag, or strikes
+              text through, so the reader sees a different name than the API declares. Emitters
+              write names, with their string default values, as link labels; a lone bracket or a
+              link-shaped pair in such a default would end the label early or start another link,
+              so the brackets left unescaped must be balanced and must not form a link. Escaping
+              only what is needed keeps the raw Markdown compact for AI readers, and adding only
+              backslashes keeps every heading id unchanged, because a GitHub heading id drops them.
+              A pipe is not escaped, because the table writer escapes it in every cell.
+            tests:
+              - MarkdownText_EscapeInline_EmphasisAndCodeDelimiters_AreEscaped
+              - MarkdownText_EscapeInline_InWordUnderscores_AreKept
+              - MarkdownText_EscapeInline_BoundaryUnderscoreRuns_AreEscaped
+              - MarkdownText_EscapeInline_BracketsPipesAndAmpersands_AreUnchanged
+              - MarkdownText_EscapeInline_LinkAndCharacterReferenceStarts_AreEscaped
+              - MarkdownText_EscapeInline_UnpairedBrackets_AreEscaped
+              - MarkdownText_EscapeInline_Null_ThrowsArgumentNullException

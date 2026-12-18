@@ -188,7 +188,9 @@ come from `TupleElementNamesAttribute` (outer names first), and the `TRest` tail
 eight or more elements is flattened inline. Nullable flags are consumed in the compiler's
 pre-order, but the compiler emits no flag for non-generic value types or for `Nullable<T>`
 itself, so `ConsumesNullableFlag` skips those positions; generic value types such as tuples
-take one flag.
+take one flag. `BuildTuple` takes the element renderer and an optional element-name renderer, so
+`TypeLinkResolver` can link each element and Markdown-escape each name (`(int \_id, string name)`) while
+`Simplify` writes names unchanged for code blocks.
 
 ### Error Handling
 

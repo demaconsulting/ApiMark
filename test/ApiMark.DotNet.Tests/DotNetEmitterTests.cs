@@ -2854,6 +2854,42 @@ public class DotNetEmitterTests
         Assert.True(isOperator);
     }
 
+    /// <summary>
+    ///     Validates that the asterisks of a pointer operator heading, and its angle brackets, are
+    ///     escaped so the heading renders literally instead of as emphasis.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_EscapeMarkdownHeading_PointerOperatorName_EscapesAsterisks()
+    {
+        // Arrange / Act
+        var escaped = DotNetEmitter.EscapeMarkdownHeading("operator *(MarkdownPair<int>*, PointerOperand)");
+
+        // Assert
+        Assert.Equal(@"operator \*(MarkdownPair\<int\>\*, PointerOperand)", escaped);
+    }
+
+    /// <summary>
+    ///     Validates that escaping adds only backslashes, so the anchor of an escaped heading is the
+    ///     anchor of its raw text and no existing link target changes.
+    /// </summary>
+    /// <param name="raw">The raw heading text.</param>
+    [Theory]
+    [InlineData("__init__()")]
+    [InlineData("operator *(V, V)")]
+    [InlineData("List<int>")]
+    [InlineData("Load(int _count)")]
+    public void DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor(string raw)
+    {
+        // Arrange / Act
+        var escaped = DotNetEmitter.EscapeMarkdownHeading(raw);
+
+        // Assert: the text changed, but its anchor did not
+        Assert.NotEqual(raw, escaped);
+        Assert.Equal(
+            DotNetEmitterGradualDisclosure.BuildHeadingAnchor(raw),
+            DotNetEmitterGradualDisclosure.BuildHeadingAnchor(escaped));
+    }
+
     /// <summary>Finds the member of a fixture type whose metadata name ends with <paramref name="nameSuffix"/>.</summary>
     /// <param name="assembly">The fixture assembly.</param>
     /// <param name="typeFullName">The metadata full name of the type.</param>

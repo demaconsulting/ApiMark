@@ -744,6 +744,28 @@ public class DotNetEmitterSingleFileTests
         Assert.DoesNotContain(writer.Operations.OfType<ParagraphOperation>(), p => p.Text.Contains(" › ", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    ///     Validates that single-file output escapes names that contain Markdown syntax characters in
+    ///     the namespace and member headings, the member bullets, and the parameter cells.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_UnderscoreAndPointerNames_EscapedInBulletsAndHeadings()
+    {
+        // Arrange / Act
+        var writer = EmitFixture();
+
+        // Assert
+        var headings = writer.Operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+        Assert.Contains(@"ApiMark.DotNet.Fixtures.Markdown\_", headings);
+        Assert.Contains(@"operator \*(MarkdownPair\<int\>\*, PointerOperand)", headings);
+        Assert.Contains(@"\_\_Reset\_\_()", headings);
+        var paragraphs = writer.Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains(paragraphs, p => p.Contains(@"- **\_rawValue**: The raw value.", StringComparison.Ordinal));
+        var firstCells = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(@"\_count", firstCells);
+        Assert.Contains(@"\_TValue", firstCells);
+    }
+
     /// <summary>Validates the default-value variants not covered by the basic default test.</summary>
     [Theory]
     [InlineData("format = \"N0\"")]
@@ -934,8 +956,8 @@ public class DotNetEmitterSingleFileTests
         new DotNetEmitterSingleFile(defaultEmitter, defaultEmitter.Model).Emit(defaultFactory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
 
         // Assert: types remain H3, nothing is deeper, and each default H4 heading became one anchored
-        // entry whose text is the heading text with its emphasis delimiters escaped (the .NET heading
-        // texts contain no * or _ that is already escaped, so a plain replacement gives the expected text)
+        // entry whose text is the heading text with its unescaped emphasis delimiters escaped (an
+        // existing escape such as \* or \_ in the Markdown heading text is kept as it is)
         var operations = factory.GetWriter("", "api").Operations;
         var headings = operations.OfType<HeadingOperation>().ToList();
         Assert.Contains(new HeadingOperation(3, "SampleClass"), headings);
@@ -945,7 +967,7 @@ public class DotNetEmitterSingleFileTests
         Assert.NotEmpty(memberHeadings);
         Assert.Equal(memberHeadings.Count, entries.Count);
         static string EscapeDelimiters(string text) =>
-            text.Replace("*", "\\*", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+            System.Text.RegularExpressions.Regex.Replace(text, @"\\.|[*_]", m => m.Length == 2 ? m.Value : "\\" + m.Value);
         Assert.All(entries.Zip(memberHeadings), pair => Assert.EndsWith($"</a>**{EscapeDelimiters(pair.Second.Text)}**", pair.First.Text, StringComparison.Ordinal));
         Assert.Contains(entries, e => e.Text.EndsWith(@"**operator \*(AllOperatorsStruct, AllOperatorsStruct)**", StringComparison.Ordinal));
         Assert.Equal(entries.Count, entries.Select(e => e.Text[..e.Text.IndexOf("</a>", StringComparison.Ordinal)]).Distinct(StringComparer.Ordinal).Count());

@@ -221,6 +221,15 @@ shows exactly that (not `Inner<int, string>`), and its link leads to the `Inner`
 non-generic types keeps its short name (`Inner<string>`). A text-only `<example>` is shown as prose. Namespace pages
 start with a breadcrumb back to `api.md`, and `api.md` has a Start here link and a Key Types column.
 
+Names are escaped wherever they appear as Markdown text (headings, breadcrumbs, link labels, and table cells), so
+they render exactly as declared: `*`, `` ` ``, `~`, `<`, `>`, and `\` always get a backslash
+(`operator \*(Pair\<int\>\*, V)`), and `_` gets one only at the edge of a word (`\_value`, `\_\_Reset\_\_()`, but
+`my_field` unchanged), so a name never turns into emphasis or an HTML tag. A parameter's default value is escaped too
+(`template = "\[a\](b) \&amp;"`): a bracket without a partner (`bracket = "\]"`) and both brackets of a pair that
+would form a link get a backslash, so a member's link label in an overview table stays one link. Escaping adds only
+backslashes, which GitHub drops from heading ids, so every anchor
+is the id GitHub gives the rendered heading. Code blocks and code spans show names unescaped.
+
 ### Legal File Names
 
 Every generated file and folder name is legal on Windows and Linux, and unique when compared without

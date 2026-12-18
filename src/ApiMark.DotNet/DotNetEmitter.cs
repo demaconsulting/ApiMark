@@ -1510,6 +1510,10 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     Builds the rows of a type-parameter table: one row per generic parameter in declaration
     ///     order, with the <c>&lt;typeparam&gt;</c> description or the no-description placeholder.
     /// </summary>
+    /// <remarks>
+    ///     The name cell is escaped (see <see cref="EscapeMarkdownHeading"/>) so a name such as
+    ///     <c>_T</c> renders literally; the description is already Markdown.
+    /// </remarks>
     /// <param name="parameters">The generic parameters to document.</param>
     /// <param name="docs">The documented type parameters (name, description) from the XML docs.</param>
     /// <returns>The table rows.</returns>
@@ -1519,7 +1523,7 @@ internal sealed class DotNetEmitter : IApiEmitter
         parameters
             .Select(p => new[]
             {
-                p.Name,
+                EscapeMarkdownHeading(p.Name),
                 docs.FirstOrDefault(d => d.Name == p.Name).Description is { Length: > 0 } description
                     ? description
                     : NoDescriptionPlaceholder,
@@ -1527,14 +1531,23 @@ internal sealed class DotNetEmitter : IApiEmitter
             .ToList();
 
     /// <summary>
-    ///     Escapes the angle brackets of <paramref name="text"/> with backslashes so generic type and
-    ///     method names (<c>List&lt;T&gt;</c>) are shown literally in headings, breadcrumbs, and link text
-    ///     instead of being parsed as inline HTML tags and silently disappearing in rendered Markdown.
+    ///     Escapes the Markdown-significant characters of raw API text so names such as
+    ///     <c>List&lt;T&gt;</c>, <c>operator *(V, V)</c>, or <c>__Reset__()</c> are shown literally in
+    ///     headings, breadcrumbs, link text, and table cells instead of becoming HTML tags or emphasis.
     /// </summary>
-    /// <param name="text">The raw heading, crumb, link-text, or cell text.</param>
-    /// <returns>The text with every <c>&lt;</c> and <c>&gt;</c> backslash-escaped.</returns>
-    internal static string EscapeMarkdownHeading(string text) =>
-        text.Replace("<", "\\<", StringComparison.Ordinal).Replace(">", "\\>", StringComparison.Ordinal);
+    /// <remarks>
+    ///     Delegates to <see cref="MarkdownText.EscapeInline"/>, the escaping rule shared by every
+    ///     emitter: <c>\</c>, <c>`</c>, <c>*</c>, <c>&lt;</c>, <c>&gt;</c>, and <c>~</c> are always escaped,
+    ///     a run of <c>_</c> unless it is between two letters or digits, <c>&amp;</c> only where it would
+    ///     start a character reference, and <c>[</c> and <c>]</c> where they have no partner or would form
+    ///     a link, so the text stays intact as a link label. Only backslashes are added, so the
+    ///     GitHub heading id of the escaped text equals that of the raw text. Apply it exactly once,
+    ///     to raw text; never to text that is already Markdown, and never to text placed in a code
+    ///     span, where a backslash is literal.
+    /// </remarks>
+    /// <param name="text">The raw heading, crumb, link-text, or cell text. Must not be null.</param>
+    /// <returns>The text as inline Markdown that renders as <paramref name="text"/>.</returns>
+    internal static string EscapeMarkdownHeading(string text) => MarkdownText.EscapeInline(text);
 
     /// <summary>Determines the source-level modifier prefix (<c>static</c>, <c>abstract</c>, <c>sealed</c>, <c>readonly</c>, <c>ref</c>) for a type.</summary>
     /// <param name="type">The type definition to inspect.</param>

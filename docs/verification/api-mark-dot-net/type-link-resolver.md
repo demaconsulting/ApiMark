@@ -352,6 +352,12 @@ Tested by `DotNetEmitterGradualDisclosure_Emit_ExternalBaseChain_Unmapped_Render
 **Nested generic link text and pointers**: Arrange the fixture parameter `NestedInterfaceHost<string>.Inner<int>`,
 a pointer to `SampleClass`, and an array of `List<int>*`. Expected: with links,
 `NestedInterfaceHost\<string\>.[Inner](NestedInterfaceHost{1}/Inner{1}.md)\<int\>`; without links the same
-text unlinked; `[SampleClass](SampleClass.md)*`; and `List\<int\>*[]`. Tested by
+text unlinked; `[SampleClass](SampleClass.md)\*`; and `List\<int\>\*[]`, with each pointer asterisk escaped. Tested by
 `TypeLinkResolver_Linkify_NestedGenericInstance_LinksInnermostTypeWithOwnArguments` and
 `TypeLinkResolver_Linkify_PointerType_LinksElementAndAppendsAsterisk`.
+
+**Underscore names are escaped**: Arrange the generic parameter `_TValue` of the fixture method
+`UnderscoreNames.Echo` and an external type reference named `_Hidden`. Expected: `\_TValue`, `\_Hidden`, and an
+External Types entry `\_Hidden`, so no name can open emphasis; a tuple element name `_id` in a Returns cell reads
+`(int \_id, string name)`. Tested by `TypeLinkResolver_Linkify_UnderscoreNamedTypes_EscapesNames` and
+`DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped`.

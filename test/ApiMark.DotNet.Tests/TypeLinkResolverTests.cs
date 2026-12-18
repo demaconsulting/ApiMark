@@ -924,7 +924,10 @@ public class TypeLinkResolverTests : IDisposable
         Assert.Equal("NestedInterfaceHost\\<string\\>.Inner\\<int\\>", plain);
     }
 
-    /// <summary>Validates that a pointer type links its pointed-at type and appends <c>*</c>, also inside an array.</summary>
+    /// <summary>
+    ///     Validates that a pointer type links its pointed-at type and appends an escaped <c>\*</c>,
+    ///     also inside an array, so the asterisk cannot start emphasis.
+    /// </summary>
     [Fact]
     public void TypeLinkResolver_Linkify_PointerType_LinksElementAndAppendsAsterisk()
     {
@@ -939,7 +942,31 @@ public class TypeLinkResolverTests : IDisposable
         var listPointerArray = resolver.Linkify(new ArrayType(new PointerType(list)), "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
 
         // Assert
-        Assert.Equal("[SampleClass](SampleClass.md)*", samplePointer);
-        Assert.Equal("List\\<int\\>*[]", listPointerArray);
+        Assert.Equal("[SampleClass](SampleClass.md)\\*", samplePointer);
+        Assert.Equal("List\\<int\\>\\*[]", listPointerArray);
+    }
+
+    /// <summary>
+    ///     Validates that type and generic-parameter names that start with an underscore are escaped,
+    ///     so they cannot open emphasis in a table cell, including as a link label.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_UnderscoreNamedTypes_EscapesNames()
+    {
+        // Arrange
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: true);
+        var module = _assembly.MainModule;
+        var echo = module.Types.First(t => t.Name == "UnderscoreNames").Methods.Single(m => m.Name == "Echo");
+        var external = new TypeReference("Other.Lib", "_Hidden", module, new AssemblyNameReference("Other.Lib", new Version(1, 0)));
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+
+        // Act
+        var genericParameter = resolver.Linkify(echo.ReturnType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
+        var externalName = resolver.Linkify(external, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes);
+
+        // Assert: both names, and the External Types entry, are escaped
+        Assert.Equal("\\_TValue", genericParameter);
+        Assert.Equal("\\_Hidden", externalName);
+        Assert.Equal("\\_Hidden", Assert.Single(externalTypes).SimplifiedName);
     }
 }

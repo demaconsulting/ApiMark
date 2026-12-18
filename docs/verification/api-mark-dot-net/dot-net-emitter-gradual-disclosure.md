@@ -447,3 +447,29 @@ by `DotNetEmitterGradualDisclosure_Emit_FixtureAssembly_CompletesEveryPage`.
 **Nested generic arguments in a type signature**: Verifies that the type signature of `ExplicitGenericImpl`
 lists `IGenericSource<GenericOuter<int>.GenericInner<string>>` and never `GenericInner<int, string>`. Tested by
 `DotNetEmitterGradualDisclosure_Emit_ExplicitGenericImpl_TypeSignatureShowsNestedGenericArguments`.
+
+**Names with Markdown syntax characters render literally**: Arrange the `MarkdownNameShapes` fixtures (an
+operator `*` whose operand is `MarkdownPair<int>*`, member, parameter, type-parameter, and tuple element names that
+start or end with underscores, a string default `"[a](b) &amp; *c*"`, and a base type marked as generated, so it
+has no page) and the namespace `ApiMark.DotNet.Fixtures.Markdown_`. Act by emitting gradual disclosure at the
+`Public` tier. Expected: the operator heading `operator \*(MarkdownPair\<int\>\*, PointerOperand)` and parameter
+type cell `[MarkdownPair](../MarkdownPair{1}.md)\<int\>\*`; rows `[\_rawValue]`, `[\_\_Reset\_\_()]`, and the
+Returns cell `(int \_id, string name)`; parameter cells `\_count` and `template = "\[a\](b) \&amp; \*c\*"`;
+type-parameter cell `\_TValue`; the heading `` ### Inherited from `GeneratedBase<int>` `` with no backslash inside
+the code span; the namespace escaped as `ApiMark.DotNet.Fixtures.Markdown\_` in its H1, the api.md row, its
+parent's child-namespace row, and both breadcrumbs; and across every fixture page no heading or first-column cell
+holds an unescaped `*`, `~`, or backtick, or an unescaped `_` run at a word edge, outside a code span or a link
+destination. Escaping adds only backslashes, so heading anchors are unchanged. Tested by
+`DotNetEmitterGradualDisclosure_Emit_PointerOperand_OperatorHeadingEscaped`,
+`DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped`,
+`DotNetEmitterGradualDisclosure_Emit_UndocumentedGenericBase_InheritedHeadingCodeSpanHasNoBackslash`,
+`DotNetEmitterGradualDisclosure_Emit_UnderscoreNamespace_NameEscapedEverywhere`,
+`DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedEmphasisOrCodeDelimitersInHeadingsOrLinkLabels`, and
+`DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor`.
+
+**Bracketed default values keep member links intact**: Arrange the `UnderscoreNames` methods `Describe`, `Open`,
+and `Close`, whose string defaults are `"[a](b) &amp; *c*"`, a lone `"["`, and a lone `"]"`. Act by emitting
+gradual disclosure. Expected: each Member cell is one link whose label, read with CommonMark's balanced-bracket
+rule, is the whole escaped display name (`Describe(string template = "\[a\](b) \&amp; \*c\*")`,
+`Open(string bracket = "\[")`, `Close(string bracket = "\]")`), followed by the member page destination. Tested by
+`DotNetEmitterGradualDisclosure_Emit_BracketDefaults_MemberRowLinkLabelIntact`.

@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using System.Xml.XPath;
+using ApiMark.Core;
 using Mono.Cecil;
 
 namespace ApiMark.DotNet;
@@ -425,7 +426,7 @@ public sealed partial class XmlDocReader
             .Select<XElement, (string Type, string? Description)>(e =>
             {
                 var cref = e.Attribute("cref")?.Value;
-                var type = string.IsNullOrWhiteSpace(cref) ? string.Empty : FormatCref(cref, _displayContext?.Targets).Text;
+                var type = string.IsNullOrWhiteSpace(cref) ? string.Empty : FormatCrefForCell(cref, _displayContext?.Targets);
                 var description = GetSingleLineDocumentationText(e, _displayContext);
                 return (type, description);
             })
@@ -1760,10 +1761,10 @@ public sealed partial class XmlDocReader
         {
             // Request the code-span (unescaped) rendering since the result is about to be
             // wrapped in backticks, where escaped angle brackets would show literal backslashes
-            // — see FormatCref's forCodeSpan parameter. Only the constructor-cref result ignores
-            // this request and returns the escaped, prose-safe form internally, since it is the
-            // only case never wrapped. The context's targets (also present on a display-only
-            // context) let a method cref read like the heading of the method it names.
+            // — see FormatCref's forCodeSpan parameter. Only the constructor-cref and unresolved
+            // (!:) results ignore this request and return the escaped, prose-safe form internally,
+            // since they are the only cases never wrapped. The context's targets (also present on
+            // a display-only context) let a method cref read like the heading of the method it names.
             var (text, shouldWrapInCodeSpan) = FormatCref(cref, linkContext?.Targets, forCodeSpan: true);
             if (!shouldWrapInCodeSpan || text.Length == 0)
             {
@@ -1834,6 +1835,26 @@ public sealed partial class XmlDocReader
     }
 
     /// <summary>
+    ///     Formats a <c>cref</c> as the Markdown text of a table cell, such as the type cell of an
+    ///     exception table.
+    /// </summary>
+    /// <remarks>
+    ///     The cell is prose, not a code span, so the label is requested raw and then escaped once
+    ///     with the shared rule (see <see cref="MarkdownText.EscapeInline"/>), so a name such as
+    ///     <c>_Fault</c> or <c>List&lt;T&gt;</c> renders literally. A result that is never wrapped in a
+    ///     code span (a constructor, or an unresolved <c>!:</c> cref) is already escaped by
+    ///     <see cref="FormatCref"/> and is used as it is.
+    /// </remarks>
+    /// <param name="cref">The raw <c>cref</c> attribute value, including its kind prefix.</param>
+    /// <param name="targets">Optional <c>cref</c>-target index; see <see cref="FormatCref"/>.</param>
+    /// <returns>The escaped display text of the reference.</returns>
+    private static string FormatCrefForCell(string cref, CrefTargetResolver? targets)
+    {
+        var (text, isCodeLabel) = FormatCref(cref, targets, forCodeSpan: true);
+        return isCodeLabel ? MarkdownText.EscapeInline(text) : text;
+    }
+
+    /// <summary>
     ///     Converts a raw XML-doc <c>cref</c> attribute value into a short, readable display string
     ///     by stripping the type-kind prefix and simplifying the qualified member name.
     /// </summary>
@@ -1849,8 +1870,9 @@ public sealed partial class XmlDocReader
     ///     generic angle-bracket notation (e.g. <c>List&lt;T&gt;</c> rather than the prose-escaped
     ///     <c>List\&lt;T\&gt;</c>) for results that will be wrapped in an inline Markdown code span
     ///     by the caller. This request only takes effect for branches whose <c>ShouldWrapInCodeSpan</c>
-    ///     result is <see langword="true"/> — the constructor branch is never wrapped, so it always
-    ///     returns the escaped, prose-safe form regardless of this flag.
+    ///     result is <see langword="true"/> — the constructor branch and an unresolved or unknown-kind
+    ///     cref (<c>!:</c>) are never wrapped, so they always return the prose form, escaped with
+    ///     <see cref="MarkdownText.EscapeInline"/>, regardless of this flag.
     /// </param>
     /// <returns>
     ///     A concise display name (e.g. <c>ArgumentNullException</c> or <c>Bar.Go()</c>) together with
@@ -1900,7 +1922,8 @@ public sealed partial class XmlDocReader
         {
             'T' => (FormatTypeName(memberTarget, forCodeSpan), true),
             'M' or 'P' or 'F' or 'E' => FormatMemberReference(kind, memberTarget, parameters, returnType, resolvedMember, forCodeSpan),
-            _ => (target, false),
+            // An unresolved (!:) or unknown-kind cref is written as prose, so its raw text is escaped
+            _ => (MarkdownText.EscapeInline(target), false),
         };
     }
 
@@ -1980,8 +2003,9 @@ public sealed partial class XmlDocReader
 
         if (kind == 'M' && memberName == "#ctor")
         {
-            // Never wrapped in a code span (ShouldWrapInCodeSpan is false here) — always escaped.
-            return (FormatTypeName(typeName, forCodeSpan: false), false);
+            // Never wrapped in a code span (ShouldWrapInCodeSpan is false here), so the raw name is
+            // escaped for prose with the shared rule, not only its angle brackets
+            return (MarkdownText.EscapeInline(FormatTypeName(typeName, forCodeSpan: true)), false);
         }
 
         // A resolved method reads exactly like its own heading, so the reader sees the same

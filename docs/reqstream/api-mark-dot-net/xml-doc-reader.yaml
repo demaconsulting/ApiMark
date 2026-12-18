@@ -415,3 +415,13 @@ sections:
             tests:
               - XmlDocReader_GetRemarks_CodeBlockLanguage_HonorsHintAndDefaults
               - XmlDocReader_GetRemarks_MultiLineCodeElement_RendersAsFencedBlock
+          - id: ApiMarkDotNet-XmlDocReader-EscapeProseCrefLabels
+            title: XmlDocReader shall write the label of a cref that is rendered as prose rather than as inline code (a constructor, an unresolved cref, or the type of an exception table row) so that it renders literally.
+            justification: |
+              An unresolved cref keeps its raw text, which can contain pointer asterisks, angle
+              brackets, or underscores; written as prose, those characters would otherwise become
+              emphasis or HTML tags and the reference would show a different name.
+            tests:
+              - XmlDocReader_GetSummary_UnresolvedBangCref_EscapesMarkdown
+              - XmlDocReader_GetSummary_ConstructorCrefWithUnderscoreName_EscapesName
+              - XmlDocReader_GetExceptionDetails_UnderscoreAndUnresolvedCrefs_EscapesTypes

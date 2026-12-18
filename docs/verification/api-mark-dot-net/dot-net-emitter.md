@@ -701,3 +701,9 @@ stays `Item`. Tested by `DotNetEmitter_BuildPropertySignature_Indexer_RendersThi
 `unary-plus`, `checked-plus`, `plus-assign`, `increment-assign`) and all tokens distinct. Tested by
 `DotNetEmitter_GetOperatorAnchorToken_OperatorName_ReturnsReadableToken` and
 `DotNetEmitter_GetOperatorAnchorToken_EveryCSharpOperatorName_IsUnique`.
+
+**Markdown escaping of headings**: Expected `operator *(MarkdownPair<int>*, PointerOperand)` to become
+`operator \*(MarkdownPair\<int\>\*, PointerOperand)`, and the anchor of each escaped heading (`__init__()`,
+`operator *(V, V)`, `List<int>`, `Load(int _count)`) to equal the anchor of its raw text. Tested by
+`DotNetEmitter_EscapeMarkdownHeading_PointerOperatorName_EscapesAsterisks` and
+`DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor`.

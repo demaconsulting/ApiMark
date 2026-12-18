@@ -498,8 +498,16 @@ N/A — this is an internal class with no external interfaces exposed beyond its
 
 ### Generic Names, Escaping and Navigation
 
-- `DotNetEmitter.EscapeMarkdownHeading` escapes `<`/`>` in every heading, breadcrumb and link label
-  built from raw text; `Linkify` output is already escaped and is never escaped again.
+- `DotNetEmitter.EscapeMarkdownHeading`, which applies the shared `MarkdownText.EscapeInline` rule (see
+  *MarkdownText*), escapes every name built from raw text in a heading, breadcrumb, link label, or table cell:
+  type and member names, namespace names (index rows, the "Start here" link, the namespace H1, the
+  child-namespace rows, and both breadcrumbs), the inherited-member names, the shared lowercase key of a
+  combined page, the parameter name cell with its default value (escaped as a whole cell, so a string default
+  such as `"[a](b)"` cannot form a link), and the External Types namespace cell. `Linkify` output is already
+  escaped and is never escaped again. Escaping adds only backslashes, so every computed anchor is unchanged.
+- The "Inherited from" heading of a base type without a page (`LinkifyInheritedDeclaringType`) writes the raw
+  simplified name in a code span (`` `InternalBase<int>` ``), not escaped text, because a backslash is literal
+  inside a code span.
 - Overload group rows list the distinct linkified return types in overload order (`void` included).
 - Overload group rows use the shared summary only when every overload has the same non-empty summary;
   otherwise (including when any overload has no summary) the

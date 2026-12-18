@@ -148,7 +148,7 @@ internal sealed class DotNetEmitterSingleFile
 
         foreach (var namespaceName in _model.AllNamespaces)
         {
-            writer.WriteHeading(depth + 1, GetNamespaceDisplayName(namespaceName));
+            writer.WriteHeading(depth + 1, EscapeMarkdownHeading(GetNamespaceDisplayName(namespaceName)));
 
             // Emit the namespace documentation when one was supplied via the NamespaceDoc
             // convention — summary, then remarks, then structured example parts, mirroring
@@ -448,7 +448,7 @@ internal sealed class DotNetEmitterSingleFile
                 var typeName = GetRefKindKeyword(p) + GetParamsKeyword(p) + context.Resolver.Linkify(p.ParameterType, context.NamespaceFolderPath, context.NamespaceName,
                     // Shared throw-away accumulator — generateLinks is false so it is never populated or read
                     context.SharedExternalTypes, CreateNullability(p.CustomAttributes, nullableOwner));
-                return new[] { WithDefault(p.Name, p), typeName, desc };
+                return new[] { EscapeMarkdownHeading(WithDefault(p.Name, p)), typeName, desc };
             });
             context.Writer.WriteTable(paramHeaders, paramRows);
         }

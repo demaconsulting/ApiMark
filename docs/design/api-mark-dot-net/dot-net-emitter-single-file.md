@@ -203,5 +203,7 @@ this class.
 
 N/A - DotNetEmitterSingleFile is an internal class with no external interfaces.
 
-Generic types and methods add a heading-less type parameter table; headings use
-`EscapeMarkdownHeading`.
+Generic types and methods add a heading-less type parameter table. Headings (including the namespace
+headings), member bullets, type-parameter names, and parameter name cells with their default values use
+`EscapeMarkdownHeading` (the shared `MarkdownText.EscapeInline` rule, see *MarkdownText*), so every name renders
+literally.

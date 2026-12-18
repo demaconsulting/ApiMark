@@ -26,6 +26,7 @@ flowchart TD
     FileMarkdownWriterFactory --> |implements| IMarkdownWriterFactory
     FileMarkdownWriter --> |implements| IMarkdownWriter
     CompactHeadingMarkdownWriter --> |decorates| IMarkdownWriter
+    MarkdownText
     IMarkdownWriterFactory --> |creates| IMarkdownWriter
     FileMarkdownWriterFactory --> |writes through| FileScope
     FileMarkdownWriterFactory --> |validates with| FileNameRules
@@ -248,6 +249,21 @@ GitHub would give those headings, and forwards everything else to the wrapped wr
   can reject a level before opening the writer to wrap. See
   `docs/design/api-mark-core/compact-heading-markdown-writer.md`.
 - *Constraints*: Not thread-safe, like every `IMarkdownWriter`; one instance per file.
+
+**MarkdownText (public)**: Public static utility that turns raw API text into inline Markdown
+that renders exactly as written.
+
+- *Type*: In-process .NET public API.
+- *Role*: Shared utility — the .NET emitters escape every name and default value they place in
+  a heading, breadcrumb, link label, table cell, or prose with it, so every name is escaped by
+  one rule.
+- *Contract*: `string EscapeInline(string text)` backslash-escapes `\`, `` ` ``, `*`, `<`, `>`,
+  and `~`; a run of `_` unless it is between two letters or digits; `&` only where it starts a
+  character reference; and `[` and `]` without a partner, or paired around a `]` that `(` follows, so
+  the text stays intact inside a link label. See
+  `docs/design/api-mark-core/markdown-text.md`.
+- *Constraints*: Pure and thread-safe. Adds only backslashes, so a heading id is unchanged.
+  Must be applied once, to raw text, and never to text placed in a code span.
 
 **GlobFileCollector (public utility)**: Stateless public static utility for discovering
 files on the filesystem using gitignore-style glob patterns.

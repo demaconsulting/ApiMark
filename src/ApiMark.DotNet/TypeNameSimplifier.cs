@@ -141,10 +141,20 @@ public static class TypeNameSimplifier
     /// <param name="tuple">The tuple type (see <see cref="IsTupleType"/>).</param>
     /// <param name="nullability">The cursor providing nullable flags and tuple element names, or <see langword="null"/>.</param>
     /// <param name="renderElement">Renders one element type (consuming its flags from the same cursor).</param>
+    /// <param name="renderName">
+    ///     Renders one element name, or <see langword="null"/> to write names as they are; a Markdown
+    ///     caller passes an escaping function so a name such as <c>_id</c> renders literally.
+    /// </param>
     /// <returns>The tuple text, for example <c>(int Id, string? Name)</c>.</returns>
-    internal static string BuildTuple(GenericInstanceType tuple, NullabilityCursor? nullability, Func<TypeReference, string> renderElement)
+    internal static string BuildTuple(
+        GenericInstanceType tuple,
+        NullabilityCursor? nullability,
+        Func<TypeReference, string> renderElement,
+        Func<string, string>? renderName = null)
     {
-        var names = nullability?.TakeTupleNames(CountTupleElements(tuple)) ?? Array.Empty<string?>();
+        var names = (nullability?.TakeTupleNames(CountTupleElements(tuple)) ?? Array.Empty<string?>())
+            .Select(n => string.IsNullOrEmpty(n) || renderName == null ? n : renderName(n))
+            .ToArray();
         var elements = new List<string>();
         var index = 0;
         AppendTupleElements(tuple, nullability, renderElement, names, ref index, elements);
