@@ -222,7 +222,7 @@ sections:
               - XmlDocReader_GetExampleParts_WithMixedInlineElements_ProseAccumulatedAsOnePart
               - DotNetGenerator_Generate_InlineReferences_PreserveSymbolNamesInMarkdown
           - id: ApiMarkDotNet-XmlDocReader-LinkifyResolvedCrefReferences
-            title: XmlDocReader shall render a `<see cref>`/`<seealso cref>` reference as a real relative Markdown link to the target's page when linking context is supplied and the target resolves to an intra-assembly type or member that will actually be emitted; otherwise it shall continue rendering exactly as before (code-span text, no link) for external types, filtered-out members, malformed crefs, and constructors, and single-file output shall be entirely unaffected because it never supplies linking context.
+            title: XmlDocReader shall render a `<see cref>`/`<seealso cref>` reference as a real relative Markdown link to the target's page when linking context is supplied and the target resolves to an intra-assembly type or member that will actually be emitted; otherwise it shall render it without a link (code-span text) for external types, filtered-out members, malformed crefs, and constructors, and single-file output shall never contain such links because it never supplies linking context.
             justification: |
               Code-span-wrapped plain text for every cref (the PR #54 fallback) is
               strictly less useful than a real clickable cross-reference whenever the
@@ -320,6 +320,76 @@ sections:
               Without the parameter types a reader cannot tell which overload a reference means.
             tests:
               - XmlDocReader_GetSummary_SeeCrefToOverload_KeepsSignatureInCodeSpan
+          - id: ApiMarkDotNet-XmlDocReader-CrefParameterSignatureFromMetadata
+            title: XmlDocReader shall label a cref to a method of the documented assembly with the declaring type followed by that method's own heading (without the empty parentheses of a parameterless method), including its operator or explicit interface name, type-parameter names, and the reference-kind keywords (out, ref, in, ref readonly), params keyword, and nullable value and reference type annotations of its parameters, with or without linking context.
+            justification: |
+              The cref identifier marks a by-reference parameter only with a trailing @ and
+              spells a nullable value type as System.Nullable{X}, so a label built from the
+              identifier alone shows an out parameter as an in-value and int? as Nullable<int>
+              (issue #141). Readers, especially AI consumers, then misread the call shape and
+              see a different spelling from the member's own page. The documented assembly's
+              metadata carries the exact parameter kinds, so a reference to one of its methods
+              reads exactly like that method's heading in every output format. Operator
+              identifiers (op_Implicit) differ from their headings (implicit operator double),
+              and two conversions from the same source type differ only in the heading name.
+            tests:
+              - XmlDocReader_GetSummary_ResolvedMethodCref_RendersReferenceKindKeywords
+              - XmlDocReader_GetSummary_ResolvedMethodCref_RendersNullableValueAndReferenceTypes
+              - XmlDocReader_GetSummary_ResolvedGenericMethodCref_UsesDeclaredTypeParameterNames
+              - XmlDocReader_GetSummary_ResolvedParamsMethodCref_RendersParamsKeyword
+              - XmlDocReader_GetSummary_ResolvedOperatorCref_RendersHeadingName
+              - XmlDocReader_GetSummary_ResolvedCheckedOperatorCref_RendersHeadingName
+              - XmlDocReader_GetSummary_ResolvedExplicitInterfaceCref_RendersHeadingName
+              - XmlDocReader_GetSummary_ResolvedParameterlessMethodCref_UsesDeclaredTypeParameterNames
+              - XmlDocReader_GetSummary_ResolvedNestedGenericCref_UsesDeclaredTypeParameterNames
+              - XmlDocReader_GetSummary_ReaderWithCrefTargets_NoContext_RendersResolvedLabelWithoutLink
+          - id: ApiMarkDotNet-XmlDocReader-UnresolvedCrefParameterFallback
+            title: XmlDocReader shall render a by-reference parameter of a method cref that cannot be resolved to the documented assembly as ref T and a System.Nullable{T} parameter as T?, and shall name an operator by its C# operator name, including the checked keyword of a checked operator, taking a conversion operator's target type from the identifier's return suffix.
+            justification: |
+              A cref to an external or framework method has no metadata to read, but the
+              identifier still says that a parameter is passed by reference; dropping that
+              makes the parameter look like an in-value. The keyword (out, in, ref readonly or
+              ref) is not recoverable, so the general by-reference keyword ref is shown. The T?
+              spelling matches the member signatures. The ~Return suffix of a conversion
+              operator identifier names its target type, not a parameter, and is the only thing
+              that tells two conversions from the same source type apart, so it names the
+              operator as the operator's heading does (implicit operator double). A checked
+              operator identifier (op_CheckedAddition) is named with the checked keyword
+              (operator checked +), so it reads differently from its unchecked counterpart.
+            tests:
+              - XmlDocReader_GetSummary_UnresolvedByRefCref_RendersRefKeyword
+              - XmlDocReader_GetSummary_UnresolvedNullableCref_RendersQuestionMark
+              - XmlDocReader_GetSummary_UnresolvedOperatorCref_RendersCSharpOperatorName
+              - XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName
+          - id: ApiMarkDotNet-XmlDocReader-UnresolvedCrefTypeParameterNumbering
+            title: XmlDocReader shall name the type parameters of a cref that cannot be resolved to the documented assembly with placeholders numbered across every enclosing generic type, outermost first, and then the method, so that each identifier position has one name shared by the declaring type's label, the method's type arguments, the parameters, and a conversion target, and shall show a constructed nested generic type as Outer<A>.Inner<B>.
+            justification: |
+              An identifier names a type parameter only by its position, and that position
+              counts the type parameters of every enclosing type before those of the nested
+              type and then the method's own. Counting only the innermost type mislabels a
+              conversion of Outer<T>.Inner<U> to U as a conversion to T, and numbering the type and the method separately shows Box<T>.Map<T>(T, T)
+              for two different parameters. A single sequence (T for a lone parameter,
+              otherwise T1..Tn) gives every position a distinct name the whole label agrees on.
+              The identifier writes a constructed nested type with each type's own arguments
+              (Outer{`0}.Inner{`1}); merging them into one list loses which type owns which
+              argument.
+            tests:
+              - XmlDocReader_GetSummary_UnresolvedNestedGenericConversionCref_NamesInnerTypeParameter
+              - XmlDocReader_GetSummary_UnresolvedNestedGenericMethodCref_NamesEachTypeParameter
+              - XmlDocReader_GetSummary_UnresolvedThreeLevelNestedGenericCref_NamesEachTypeParameter
+              - XmlDocReader_GetSummary_UnresolvedGenericTypeAndMethodCref_KeepsTypeParametersDistinct
+          - id: ApiMarkDotNet-XmlDocReader-MalformedCrefTypeParameters
+            title: XmlDocReader shall render a cref that cannot be resolved to the documented assembly and carries malformed generic arities or type-parameter positions without an exception, clamping each arity to a fixed cap, giving an undeclared position the numbered name of its place, and keeping the raw text of a position that is not a plain number.
+            justification: |
+              A cref is hand-written, so its identifier text can be anything. Summing absurd
+              arities such as A`2147483647.B`2147483647 overflowed and stopped the whole
+              generation; clamping keeps the arithmetic and the label bounded. A signed
+              position such as ``-1 is not a position the compiler can write, so reading it
+              as a number would silently give it the name of a real position.
+            tests:
+              - XmlDocReader_GetSummary_UnresolvedOverflowingArityCref_ClampsArityWithoutException
+              - XmlDocReader_GetSummary_UnresolvedOutOfRangePositionCref_UsesNumberedName
+              - XmlDocReader_GetSummary_UnresolvedSignedPositionCref_KeepsRawText
           - id: ApiMarkDotNet-XmlDocReader-RenderEmphasis
             title: XmlDocReader shall render the b, strong, i, and em elements as Markdown bold and italic emphasis.
             justification: |

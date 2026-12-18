@@ -73,11 +73,13 @@ words:
   - headerless
   - hideable
   - hrefs
+  - Initobj
   - interp
   - invocability
   - isystem
   - Konst
   - Ldarg
+  - Ldflda
   - libclang
   - libext
   - Linkification

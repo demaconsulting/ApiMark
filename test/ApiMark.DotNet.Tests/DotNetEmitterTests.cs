@@ -136,6 +136,57 @@ public class DotNetEmitterTests
         Assert.Equal(expected, result);
     }
 
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.ToXmlDocTypeName(TypeReference)"/> attaches each
+    ///     type argument of a constructed nested type referenced from another assembly to the
+    ///     declaring-type segment that owns it (<c>Ext.Outer{A}.Inner{B}</c>), and writes a
+    ///     non-generic type nested in a generic one as <c>Ext.Outer{A}.Plain</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_ToXmlDocTypeName_ExternalNestedGenericInstance_AttachesArgumentsPerSegment()
+    {
+        // Arrange: references shaped like those Cecil reads for another assembly's nested types
+        using var module = ModuleDefinition.CreateModule("NestedGenericProbe", ModuleKind.Dll);
+        var outer = new TypeReference("Ext", "Outer`1", module, module);
+        var inner = new TypeReference(string.Empty, "Inner`1", module, module) { DeclaringType = outer };
+        var plain = new TypeReference(string.Empty, "Plain", module, module) { DeclaringType = outer };
+        var closedInner = new GenericInstanceType(inner);
+        closedInner.GenericArguments.Add(module.TypeSystem.Int32);
+        closedInner.GenericArguments.Add(module.TypeSystem.String);
+        var closedPlain = new GenericInstanceType(plain);
+        closedPlain.GenericArguments.Add(module.TypeSystem.Int32);
+
+        // Act
+        var innerId = DotNetEmitter.ToXmlDocTypeName(closedInner);
+        var plainId = DotNetEmitter.ToXmlDocTypeName(closedPlain);
+
+        // Assert
+        Assert.Equal("Ext.Outer{System.Int32}.Inner{System.String}", innerId);
+        Assert.Equal("Ext.Outer{System.Int32}.Plain", plainId);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.ToXmlDocTypeName(TypeReference)"/> keeps every type
+    ///     argument on the innermost name when the declaring-type names do not account for the
+    ///     argument count (metadata without <c>`N</c> arity markers), rather than dropping or
+    ///     misattributing arguments.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_ToXmlDocTypeName_GenericInstanceWithoutArityMarkers_KeepsFlattenedArguments()
+    {
+        // Arrange
+        using var module = ModuleDefinition.CreateModule("NestedGenericProbe", ModuleKind.Dll);
+        var odd = new TypeReference("Ext", "Odd", module, module);
+        var closedOdd = new GenericInstanceType(odd);
+        closedOdd.GenericArguments.Add(module.TypeSystem.Int32);
+
+        // Act
+        var id = DotNetEmitter.ToXmlDocTypeName(closedOdd);
+
+        // Assert
+        Assert.Equal("Ext.Odd{System.Int32}", id);
+    }
+
     /// <summary>Validates that <see cref="DotNetEmitter.GetNamespaceFolderPath"/> returns the full name for an unknown namespace.</summary>
     [Fact]
     public void DotNetEmitter_GetNamespaceFolderPath_UnknownNamespace_ReturnsFullName()
@@ -711,6 +762,80 @@ public class DotNetEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMemberId"/> matches the member IDs the
+    ///     compiler writes for members of generic types nested in generic types — including
+    ///     parameters and conversion targets of constructed nested types, whose arguments the
+    ///     compiler attaches to each type's own name (<c>Outer{`0}.Slot{`1}</c>) — so their
+    ///     documentation is found.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMemberId_NestedGenericMembers_MatchCompilerXmlDocIds()
+    {
+        // Arrange: the member IDs the compiler wrote to the fixture's XML documentation file
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var compilerIds = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc())
+            .Descendants("member")
+            .Select(m => (string?)m.Attribute("name"))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var slot = assembly.MainModule.GetTypes().Single(t => t.FullName == "ApiMark.DotNet.Fixtures.CrefNestedHost`1/Slot`1");
+        var cell = slot.NestedTypes.Single(t => t.Name == "Cell`1");
+        var members = slot.Methods.Where(m => !m.IsConstructor && !m.IsGetter)
+            .Cast<IMemberDefinition>()
+            .Concat(slot.Properties)
+            .Concat(cell.Methods.Where(m => !m.IsConstructor))
+            .ToList();
+
+        // Act
+        var ids = members.Select(DotNetEmitter.BuildMemberId).ToList();
+
+        // Assert: Put, Map, both conversions, CopyFrom, Attach, the indexer, Fill, and the
+        // three-level conversion each have the compiler's ID
+        Assert.Equal(9, ids.Count);
+        Assert.All(ids, id => Assert.Contains(id, compilerIds));
+        Assert.Contains(
+            "M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.op_Implicit(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1})~`1",
+            ids);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMemberId"/> matches the member IDs the
+    ///     compiler writes for members taking an array (<c>Slot&lt;TInner&gt;[]</c>) and a reference
+    ///     (<c>ref Slot&lt;TInner&gt;</c>) of a constructed nested generic type, keeping each type's own
+    ///     arguments inside the array and by-reference suffixes (<c>Outer{`0}.Slot{`1}[]</c>,
+    ///     <c>Outer{`0}.Slot{`1}@</c>).
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMemberId_NestedGenericArrayAndByRefParameters_MatchCompilerXmlDocIds()
+    {
+        // Arrange: the member IDs the compiler wrote to the fixture's XML documentation file
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var compilerIds = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc())
+            .Descendants("member")
+            .Select(m => (string?)m.Attribute("name"))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var rack = assembly.MainModule.GetTypes().Single(t => t.FullName == "ApiMark.DotNet.Fixtures.CrefNestedHost`1/Slot`1/Rack");
+        var store = rack.Methods.Single(m => m.Name == "Store");
+        var swap = rack.Methods.Single(m => m.Name == "Swap");
+
+        // Act
+        var storeId = DotNetEmitter.BuildMemberId(store);
+        var swapId = DotNetEmitter.BuildMemberId(swap);
+
+        // Assert: each ID is the compiler's, with the array and by-reference suffixes after the
+        // per-segment arguments
+        Assert.Equal(
+            "M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.Rack.Store(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1}[])",
+            storeId);
+        Assert.Equal(
+            "M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.Rack.Swap(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1}@)",
+            swapId);
+        Assert.Contains(storeId, compilerIds);
+        Assert.Contains(swapId, compilerIds);
+    }
+
+    /// <summary>
     ///     Validates that <see cref="DotNetEmitter.BuildMethodSignature"/> renders the <c>new</c> modifier on
     ///     non-virtual <c>in</c> and <c>ref readonly</c> methods that hide virtual base methods, even though
     ///     only the base parameters carry the <c>modreq(InAttribute)</c> custom modifier.
@@ -1116,10 +1241,23 @@ public class DotNetEmitterTests
         var explicitExternalProtectedFieldStore = assembly.MainModule.Types
             .Single(t => t.Name == "ExternalProtectedFieldConstructorClass")
             .Methods.Single(m => m.IsConstructor);
+        var implicitRecord = assembly.MainModule.Types
+            .Single(t => t.Name == "ImplicitDefaultConstructorRecord")
+            .Methods.Single(m => m.IsConstructor && !m.IsStatic && !m.HasParameters);
+        var implicitAbstractProtected = assembly.MainModule.Types
+            .Single(t => t.Name == "ImplicitDefaultConstructorBase")
+            .Methods.Single(m => m.IsConstructor);
+        var implicitGeneric = assembly.MainModule.Types
+            .Single(t => t.Name == "ImplicitDefaultConstructorGeneric`1")
+            .Methods.Single(m => m.IsConstructor);
 
         // Act / Assert
         Assert.True(DotNetEmitter.IsImplicitDefaultConstructor(implicitNoInitializers));
         Assert.True(DotNetEmitter.IsImplicitDefaultConstructor(implicitWithInitializers));
+        Assert.True(DotNetEmitter.IsImplicitDefaultConstructor(implicitRecord));
+        Assert.True(DotNetEmitter.IsImplicitDefaultConstructor(implicitAbstractProtected));
+        Assert.True(implicitAbstractProtected.IsFamily);
+        Assert.True(DotNetEmitter.IsImplicitDefaultConstructor(implicitGeneric));
         Assert.False(DotNetEmitter.IsImplicitDefaultConstructor(explicitWithParameter));
         Assert.False(DotNetEmitter.IsImplicitDefaultConstructor(explicitEmptyParameterless));
         Assert.False(DotNetEmitter.IsImplicitDefaultConstructor(explicitExpressionBodied));
@@ -1207,6 +1345,157 @@ public class DotNetEmitterTests
 
         // Act / Assert
         Assert.False(DotNetEmitter.IsImplicitDefaultConstructor(constructor));
+    }
+
+    /// <summary>
+    ///     Reads the fixture assembly with its debug symbols, as <c>DotNetGenerator</c> does, so the
+    ///     sequence-point detection in <see cref="DotNetEmitter.IsImplicitDefaultConstructor"/> has
+    ///     data to work with.
+    /// </summary>
+    /// <returns>A freshly read fixture assembly; the caller disposes it.</returns>
+    private static AssemblyDefinition ReadFixtureWithSymbols() =>
+        AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll(), new ReaderParameters
+        {
+            ReadSymbols = true,
+            SymbolReaderProvider = new DefaultSymbolReaderProvider(false),
+        });
+
+    /// <summary>Returns the instance parameterless constructor of a fixture type.</summary>
+    /// <param name="assembly">The fixture assembly.</param>
+    /// <param name="typeName">The metadata name of a top-level fixture type, e.g. <c>Foo`1</c>.</param>
+    /// <returns>The single instance parameterless constructor of the type.</returns>
+    private static MethodDefinition GetParameterlessConstructor(AssemblyDefinition assembly, string typeName) =>
+        assembly.MainModule.Types
+            .Single(t => t.Name == typeName)
+            .Methods.Single(m => m.IsConstructor && !m.IsStatic && !m.HasParameters);
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsImplicitDefaultConstructor"/> recognizes the
+    ///     compiler-synthesized constructor whatever expressions the type's field and property
+    ///     initializers use: <c>switch</c> expressions (whose arms emit nested sequence points),
+    ///     lambdas, <c>?:</c>, <c>??</c>, collection expressions, a partial class whose initializers
+    ///     live in two files, a record, an abstract generic class, initializers under
+    ///     <c>#line hidden</c> next to a visible one, a class wholly under <c>#line hidden</c>, and
+    ///     an initializer whose object initializer sets a field of another instance of the type.
+    /// </summary>
+    /// <param name="typeName">The metadata name of the fixture type.</param>
+    [Theory]
+    [InlineData("ImplicitDefaultConstructorSwitchClass")]
+    [InlineData("ImplicitDefaultConstructorExpressionsClass")]
+    [InlineData("ImplicitDefaultConstructorPartialClass")]
+    [InlineData("ImplicitDefaultConstructorSwitchRecord")]
+    [InlineData("ImplicitDefaultConstructorSwitchBase`1")]
+    [InlineData("ImplicitDefaultConstructorHiddenInitializersClass")]
+    [InlineData("ImplicitDefaultConstructorHiddenClass")]
+    [InlineData("ImplicitDefaultConstructorSelfInitializerClass")]
+    public void DotNetEmitter_IsImplicitDefaultConstructor_InitializerExpressions_ReturnsTrue(string typeName)
+    {
+        // Arrange
+        using var assembly = ReadFixtureWithSymbols();
+        var constructor = GetParameterlessConstructor(assembly, typeName);
+
+        // Act
+        var result = DotNetEmitter.IsImplicitDefaultConstructor(constructor);
+
+        // Assert
+        Assert.True(result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsImplicitDefaultConstructor"/> never accepts a
+    ///     parameterless constructor written in source, even when the type's initializers use
+    ///     <c>switch</c> expressions or lambdas: an empty body, a <c>switch</c> expression body,
+    ///     <c>: base()</c>, <c>: this(...)</c>, a partial class with the constructor in another file,
+    ///     a constructor wholly under <c>#line hidden</c> after a visible initializer, a constructor
+    ///     whose signature alone is under <c>#line hidden</c> and whose body stores a field (with
+    ///     and without initializers), a hidden <c>: this(...)</c> constructor in a type without
+    ///     initializers, a parameterless primary constructor, and a struct's expression-bodied
+    ///     constructor that assigns one field.
+    /// </summary>
+    /// <param name="typeName">The metadata name of the fixture type.</param>
+    [Theory]
+    [InlineData("ExplicitConstructorWithSwitchInitializersClass")]
+    [InlineData("ExplicitSwitchBodiedConstructorClass")]
+    [InlineData("ExplicitBaseCallConstructorClass")]
+    [InlineData("ExplicitThisCallConstructorClass")]
+    [InlineData("ExplicitPartialConstructorClass")]
+    [InlineData("ExplicitHiddenLineConstructorClass")]
+    [InlineData("ExplicitHiddenSignatureConstructorClass")]
+    [InlineData("ExplicitHiddenSignatureNoInitializersClass")]
+    [InlineData("ExplicitHiddenThisCallConstructorClass")]
+    [InlineData("ParameterlessPrimaryConstructorClass")]
+    [InlineData("ExpressionBodiedConstructorStruct")]
+    public void DotNetEmitter_IsImplicitDefaultConstructor_HandWrittenConstructors_ReturnsFalse(string typeName)
+    {
+        // Arrange
+        using var assembly = ReadFixtureWithSymbols();
+        var constructor = GetParameterlessConstructor(assembly, typeName);
+
+        // Act
+        var result = DotNetEmitter.IsImplicitDefaultConstructor(constructor);
+
+        // Assert
+        Assert.False(result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsImplicitDefaultConstructor"/> counts an
+    ///     initializer that writes through the field's address (<c>ldflda</c> then <c>initobj</c>,
+    ///     the shape a Debug build emits for <c>= default</c> on a generic or struct-typed field) as
+    ///     the initializer's store. The IL is rewritten in place so the test is deterministic in
+    ///     every build configuration.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsImplicitDefaultConstructor_InitializerStoringThroughFieldAddress_ReturnsTrue()
+    {
+        // Arrange: turn `ldc.i4 8080; stfld <Port>k__BackingField` into
+        // `ldflda <Port>k__BackingField; initobj int`, keeping offsets and sequence points
+        using var assembly = ReadFixtureWithSymbols();
+        var constructor = GetParameterlessConstructor(assembly, "ImplicitDefaultConstructorClass");
+        var store = constructor.Body.Instructions.Single(i =>
+            i.OpCode.Code == Code.Stfld && i.Operand is FieldReference { Name: "<Port>k__BackingField" });
+        var load = store.Previous;
+        load.OpCode = OpCodes.Ldflda;
+        load.Operand = store.Operand;
+        store.OpCode = OpCodes.Initobj;
+        store.Operand = assembly.MainModule.TypeSystem.Int32;
+
+        // Act
+        var result = DotNetEmitter.IsImplicitDefaultConstructor(constructor);
+
+        // Assert
+        Assert.True(result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.IsImplicitDefaultConstructor"/> rejects a
+    ///     constructor whose sequence points are all hidden: with no visible point there is nothing
+    ///     to map to initializers, and only a constructor with no sequence points at all may be the
+    ///     implicit one.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsImplicitDefaultConstructor_OnlyHiddenSequencePoints_ReturnsFalse()
+    {
+        // Arrange: mark every sequence point of an explicit empty constructor as hidden
+        const int HiddenLine = 0xfeefee;
+        using var assembly = ReadFixtureWithSymbols();
+        var constructor = GetParameterlessConstructor(assembly, "ExplicitEmptyConstructorClass");
+        var points = constructor.DebugInformation.SequencePoints;
+        foreach (var point in points)
+        {
+            point.StartLine = HiddenLine;
+            point.EndLine = HiddenLine;
+        }
+
+        // Sanity check: the constructor still has sequence points, and all are hidden
+        Assert.NotEmpty(points);
+        Assert.All(points, point => Assert.True(point.IsHidden));
+
+        // Act
+        var result = DotNetEmitter.IsImplicitDefaultConstructor(constructor);
+
+        // Assert
+        Assert.False(result);
     }
 
     /// <summary>Validates that optional parameter default values are rendered in method signatures.</summary>
@@ -1409,6 +1698,280 @@ public class DotNetEmitterTests
         Assert.Equal(
             "public static OperatorsStruct operator +(OperatorsStruct left, OperatorsStruct right = default)",
             signature);
+    }
+
+    /// <summary>
+    ///     Validates that every C# operator name maps to its C# operator syntax, including the
+    ///     C# 11 checked operators (with the <c>checked</c> keyword) and unsigned right shift, and
+    ///     the C# 14 compound-assignment, increment, and decrement operators.
+    /// </summary>
+    /// <param name="ilName">The operator method's metadata name.</param>
+    /// <param name="expected">The expected C# operator syntax.</param>
+    [Theory]
+    [InlineData("op_Addition", "+")]
+    [InlineData("op_UnaryNegation", "-")]
+    [InlineData("op_Increment", "++")]
+    [InlineData("op_RightShift", ">>")]
+    [InlineData("op_UnsignedRightShift", ">>>")]
+    [InlineData("op_CheckedAddition", "checked +")]
+    [InlineData("op_CheckedSubtraction", "checked -")]
+    [InlineData("op_CheckedMultiply", "checked *")]
+    [InlineData("op_CheckedDivision", "checked /")]
+    [InlineData("op_CheckedUnaryNegation", "checked -")]
+    [InlineData("op_CheckedIncrement", "checked ++")]
+    [InlineData("op_CheckedDecrement", "checked --")]
+    [InlineData("op_AdditionAssignment", "+=")]
+    [InlineData("op_SubtractionAssignment", "-=")]
+    [InlineData("op_MultiplicationAssignment", "*=")]
+    [InlineData("op_DivisionAssignment", "/=")]
+    [InlineData("op_ModulusAssignment", "%=")]
+    [InlineData("op_BitwiseAndAssignment", "&=")]
+    [InlineData("op_BitwiseOrAssignment", "|=")]
+    [InlineData("op_ExclusiveOrAssignment", "^=")]
+    [InlineData("op_LeftShiftAssignment", "<<=")]
+    [InlineData("op_RightShiftAssignment", ">>=")]
+    [InlineData("op_UnsignedRightShiftAssignment", ">>>=")]
+    [InlineData("op_IncrementAssignment", "++")]
+    [InlineData("op_DecrementAssignment", "--")]
+    [InlineData("op_CheckedAdditionAssignment", "checked +=")]
+    [InlineData("op_CheckedSubtractionAssignment", "checked -=")]
+    [InlineData("op_CheckedMultiplicationAssignment", "checked *=")]
+    [InlineData("op_CheckedDivisionAssignment", "checked /=")]
+    [InlineData("op_CheckedIncrementAssignment", "checked ++")]
+    [InlineData("op_CheckedDecrementAssignment", "checked --")]
+    public void DotNetEmitter_GetOperatorSymbol_CSharpOperatorName_ReturnsCSharpSymbol(string ilName, string expected)
+    {
+        // Act
+        var symbol = DotNetEmitter.GetOperatorSymbol(ilName);
+
+        // Assert
+        Assert.Equal(expected, symbol);
+    }
+
+    /// <summary>
+    ///     Validates that an operator name with no C# syntax (a Visual Basic-only operator or an
+    ///     ordinary name) is returned unchanged, so callers can tell it apart from a C# operator.
+    /// </summary>
+    /// <param name="ilName">The method's metadata name.</param>
+    [Theory]
+    [InlineData("op_Concatenate")]
+    [InlineData("op_Exponent")]
+    [InlineData("op_Custom")]
+    public void DotNetEmitter_GetOperatorSymbol_NonCSharpOperatorName_ReturnsName(string ilName)
+    {
+        // Act
+        var symbol = DotNetEmitter.GetOperatorSymbol(ilName);
+
+        // Assert
+        Assert.Equal(ilName, symbol);
+    }
+
+    /// <summary>
+    ///     Adds a synthetic C# 14 instance operator (compound assignment, or instance increment or
+    ///     decrement) to the public <c>CompoundOperatorsClass</c> of the fixture module, creating that
+    ///     class on first use.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture project cannot declare these operators (it targets C# 12 and
+    ///     <c>netstandard2.0</c>), so the method is built in memory exactly as the compiler emits it:
+    ///     a public, special-name, instance method returning <c>void</c>.
+    /// </remarks>
+    /// <param name="module">The fixture module to add the class to.</param>
+    /// <param name="name">The operator's metadata name.</param>
+    /// <param name="withValue">Whether the operator takes an <c>int value</c> operand (compound assignment).</param>
+    /// <param name="extraAttributes">Additional method attributes (for example <c>Virtual | NewSlot</c>).</param>
+    /// <returns>The added operator method.</returns>
+    private static MethodDefinition AddInstanceOperator(
+        ModuleDefinition module,
+        string name,
+        bool withValue,
+        MethodAttributes extraAttributes = 0)
+    {
+        // One synthetic class holds every operator a test adds
+        var type = module.Types.SingleOrDefault(t => t.Name == "CompoundOperatorsClass");
+        if (type == null)
+        {
+            type = new TypeDefinition(
+                "ApiMark.DotNet.Fixtures",
+                "CompoundOperatorsClass",
+                TypeAttributes.Public | TypeAttributes.Class,
+                module.TypeSystem.Object);
+            module.Types.Add(type);
+        }
+
+        // The operator as the compiler emits it: public, special-name, instance, returning void
+        var method = new MethodDefinition(
+            name,
+            MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.SpecialName | extraAttributes,
+            module.TypeSystem.Void);
+        if (withValue)
+        {
+            method.Parameters.Add(new ParameterDefinition("value", ParameterAttributes.None, module.TypeSystem.Int32));
+        }
+
+        type.Methods.Add(method);
+        return method;
+    }
+
+    /// <summary>
+    ///     Validates that a C# 14 instance compound-assignment, increment, or decrement operator is
+    ///     named by its C# operator syntax in its heading and display name rather than by its
+    ///     metadata name.
+    /// </summary>
+    /// <param name="ilName">The operator's metadata name.</param>
+    /// <param name="withValue">Whether the operator takes an operand.</param>
+    /// <param name="expectedGroupName">The expected heading name.</param>
+    /// <param name="expectedDisplayName">The expected overload display name.</param>
+    [Theory]
+    [InlineData("op_AdditionAssignment", true, "operator +=", "operator +=(int)")]
+    [InlineData("op_SubtractionAssignment", true, "operator -=", "operator -=(int)")]
+    [InlineData("op_MultiplicationAssignment", true, "operator *=", "operator *=(int)")]
+    [InlineData("op_DivisionAssignment", true, "operator /=", "operator /=(int)")]
+    [InlineData("op_ModulusAssignment", true, "operator %=", "operator %=(int)")]
+    [InlineData("op_BitwiseAndAssignment", true, "operator &=", "operator &=(int)")]
+    [InlineData("op_BitwiseOrAssignment", true, "operator |=", "operator |=(int)")]
+    [InlineData("op_ExclusiveOrAssignment", true, "operator ^=", "operator ^=(int)")]
+    [InlineData("op_LeftShiftAssignment", true, "operator <<=", "operator <<=(int)")]
+    [InlineData("op_RightShiftAssignment", true, "operator >>=", "operator >>=(int)")]
+    [InlineData("op_UnsignedRightShiftAssignment", true, "operator >>>=", "operator >>>=(int)")]
+    [InlineData("op_IncrementAssignment", false, "operator ++", "operator ++()")]
+    [InlineData("op_DecrementAssignment", false, "operator --", "operator --()")]
+    [InlineData("op_CheckedAdditionAssignment", true, "operator checked +=", "operator checked +=(int)")]
+    [InlineData("op_CheckedSubtractionAssignment", true, "operator checked -=", "operator checked -=(int)")]
+    [InlineData("op_CheckedMultiplicationAssignment", true, "operator checked *=", "operator checked *=(int)")]
+    [InlineData("op_CheckedDivisionAssignment", true, "operator checked /=", "operator checked /=(int)")]
+    [InlineData("op_CheckedIncrementAssignment", false, "operator checked ++", "operator checked ++()")]
+    [InlineData("op_CheckedDecrementAssignment", false, "operator checked --", "operator checked --()")]
+    public void DotNetEmitter_GetMethodGroupName_CompoundAssignmentOperator_ReturnsCSharpOperatorName(
+        string ilName,
+        bool withValue,
+        string expectedGroupName,
+        string expectedDisplayName)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = AddInstanceOperator(assembly.MainModule, ilName, withValue);
+
+        // Act
+        var groupName = DotNetEmitter.GetMethodGroupName(method);
+        var displayName = DotNetEmitter.BuildMethodDisplayName(method);
+
+        // Assert
+        Assert.Equal(expectedGroupName, groupName);
+        Assert.Equal(expectedDisplayName, displayName);
+    }
+
+    /// <summary>
+    ///     Validates that a C# 14 instance compound-assignment or increment operator signature is an
+    ///     instance declaration: no <c>static</c> modifier, the method's own inheritance modifier
+    ///     (none, <c>virtual</c>, <c>abstract</c>, <c>abstract override</c>, <c>override</c>, or
+    ///     <c>sealed override</c>), and the C# operator syntax.
+    /// </summary>
+    /// <param name="ilName">The operator's metadata name.</param>
+    /// <param name="withValue">Whether the operator takes an <c>int value</c> operand.</param>
+    /// <param name="extraAttributes">The method attributes that encode the inheritance modifier.</param>
+    /// <param name="expected">The expected signature.</param>
+    [Theory]
+    [InlineData("op_CheckedAdditionAssignment", true, (MethodAttributes)0, "public void operator checked +=(int value)")]
+    [InlineData("op_IncrementAssignment", false, (MethodAttributes)0, "public void operator ++()")]
+    [InlineData(
+        "op_AdditionAssignment",
+        true,
+        MethodAttributes.Virtual | MethodAttributes.NewSlot,
+        "public virtual void operator +=(int value)")]
+    [InlineData(
+        "op_AdditionAssignment",
+        true,
+        MethodAttributes.Virtual | MethodAttributes.Abstract | MethodAttributes.NewSlot,
+        "public abstract void operator +=(int value)")]
+    [InlineData(
+        "op_AdditionAssignment",
+        true,
+        MethodAttributes.Virtual | MethodAttributes.Abstract,
+        "public abstract override void operator +=(int value)")]
+    [InlineData(
+        "op_AdditionAssignment",
+        true,
+        MethodAttributes.Virtual,
+        "public override void operator +=(int value)")]
+    [InlineData(
+        "op_AdditionAssignment",
+        true,
+        MethodAttributes.Virtual | MethodAttributes.Final,
+        "public sealed override void operator +=(int value)")]
+    [InlineData(
+        "op_CheckedIncrementAssignment",
+        false,
+        MethodAttributes.Virtual,
+        "public override void operator checked ++()")]
+    public void DotNetEmitter_BuildMethodSignature_CompoundAssignmentOperator_RendersInstanceDeclaration(
+        string ilName,
+        bool withValue,
+        MethodAttributes extraAttributes,
+        string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = AddInstanceOperator(assembly.MainModule, ilName, withValue, extraAttributes);
+
+        // Act
+        var signature = DotNetEmitter.BuildMethodSignature(method, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that the signatures of checked operators, a checked explicit conversion, and the
+    ///     unsigned right shift operator use their C# declaration syntax.
+    /// </summary>
+    /// <param name="ilName">The operator's metadata name.</param>
+    /// <param name="parameterCount">The operator's parameter count (tells unary and binary apart).</param>
+    /// <param name="expected">The expected signature.</param>
+    [Theory]
+    [InlineData("op_CheckedAddition", 2, "public static CheckedOperatorsStruct operator checked +(CheckedOperatorsStruct left, CheckedOperatorsStruct right)")]
+    [InlineData("op_CheckedSubtraction", 2, "public static CheckedOperatorsStruct operator checked -(CheckedOperatorsStruct left, CheckedOperatorsStruct right)")]
+    [InlineData("op_CheckedUnaryNegation", 1, "public static CheckedOperatorsStruct operator checked -(CheckedOperatorsStruct value)")]
+    [InlineData("op_CheckedIncrement", 1, "public static CheckedOperatorsStruct operator checked ++(CheckedOperatorsStruct value)")]
+    [InlineData("op_CheckedDecrement", 1, "public static CheckedOperatorsStruct operator checked --(CheckedOperatorsStruct value)")]
+    [InlineData("op_CheckedExplicit", 1, "public static explicit operator checked byte(CheckedOperatorsStruct value)")]
+    [InlineData("op_Explicit", 1, "public static explicit operator byte(CheckedOperatorsStruct value)")]
+    [InlineData("op_UnsignedRightShift", 2, "public static CheckedOperatorsStruct operator >>>(CheckedOperatorsStruct value, int count)")]
+    public void DotNetEmitter_BuildMethodSignature_CheckedOperators_RenderCheckedKeyword(string ilName, int parameterCount, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = assembly.MainModule.Types.Single(t => t.Name == "CheckedOperatorsStruct").Methods
+            .Single(m => m.Name == ilName && m.Parameters.Count == parameterCount);
+
+        // Act
+        var signature = DotNetEmitter.BuildMethodSignature(method, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that a checked explicit conversion's member ID carries the <c>~TargetType</c>
+    ///     suffix the compiler writes, so its XML documentation is found.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMemberId_CheckedExplicitConversion_AppendsReturnType()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = assembly.MainModule.Types.Single(t => t.Name == "CheckedOperatorsStruct").Methods
+            .Single(m => m.Name == "op_CheckedExplicit");
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+
+        // Act
+        var id = DotNetEmitter.BuildMemberId(method);
+
+        // Assert: the ID matches the compiler-written ID, which carries the authored summary
+        Assert.Equal(
+            "M:ApiMark.DotNet.Fixtures.CheckedOperatorsStruct.op_CheckedExplicit(ApiMark.DotNet.Fixtures.CheckedOperatorsStruct)~System.Byte",
+            id);
+        Assert.Equal("Narrows an instance to a byte with overflow checking.", xmlDocs.GetSummary(id));
     }
 
     /// <summary>Validates the <c>notnull</c> constraint is rendered alongside other generic constraints.</summary>

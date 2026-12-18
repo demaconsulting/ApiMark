@@ -12,4 +12,10 @@ package ApiMarkDotNet_XmlDocReader {
             requirementFiles = ("docs/reqstream/api-mark-dot-net/xml-doc-reader.yaml");
         }
     }
+
+    // Resolves and links cref targets, labeling a resolved method from its Mono.Cecil metadata with the emitter's heading formatter
+    dependency XmlDocReader to ApiMarkDotNet_CrefTargetResolver::CrefTargetResolver;
+    dependency XmlDocReader to ApiMarkDotNet_TypeLinkResolver::TypeLinkResolver;
+    dependency XmlDocReader to ApiMarkDotNet_DotNetEmitter::DotNetEmitter;
+    dependency XmlDocReader to OtsDependencies::MonoCecil;
 }

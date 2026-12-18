@@ -119,16 +119,20 @@ for crefs that cannot be linked.
 
 ### Callers
 
-- **DotNetAstModel** — constructs a `CrefTargetResolver` eagerly in its own
-  constructor (needs only the assembly, so no deferred post-construction step
-  is required, unlike `MemberPageIndex`) and exposes it via the `CrefTargets`
+- **DotNetGenerator.Parse** — constructs one `CrefTargetResolver` per run (it
+  needs only the assembly, so no deferred post-construction step is required,
+  unlike `MemberPageIndex`) and shares it with the `XmlDocReader` (internal
+  constructor) and the `DotNetAstModel` (`DotNetAstModelArgs.CrefTargets`).
+- **DotNetAstModel** — exposes the shared instance via the `CrefTargets`
   property.
 - **XmlDocReader** — consults `CrefLinkContext.Targets.TryResolveType`/
   `TryResolveMember` from `GetInlineReferenceText` to decide whether a `<see
   cref>`/`<seealso cref>` reference can participate in cross-reference
   linking at all, before consulting the caller-supplied
   `IsTypeEmitted`/`IsMemberEmitted` delegates to decide whether it actually
-  will be.
+  will be. `FormatCref` also calls `TryResolveMember` (through the caller's or
+  the reader's display-only context) to build the label of a method cref from
+  the resolved method's metadata, whether or not a link is produced.
 
 ### External Interfaces
 

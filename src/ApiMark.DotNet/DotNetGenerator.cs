@@ -183,7 +183,13 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                         memberId,
                         assemblyHints.GetValueOrDefault(memberId))
                     : null;
-                var xmlDocs = new XmlDocReader(_options.XmlDocPath, inheritanceChain, externalMemberLookup);
+
+                // Index the assembly's types and members by XML-doc ID once, and share the index
+                // with both the XML doc reader (so every cref label to a method of this assembly
+                // shows the parameter list its heading shows, in every output format) and the
+                // model (for gradual-disclosure cref linking)
+                var crefTargets = new CrefTargetResolver(assembly);
+                var xmlDocs = new XmlDocReader(_options.XmlDocPath, inheritanceChain, externalMemberLookup, crefTargets);
 
                 // Build namespace descriptions from the NamespaceDoc convention before filtering
                 // visible types so that NamespaceDoc types are available for summary extraction
@@ -259,13 +265,14 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                     rootNamespaces,
                     namespaceDescriptions,
                     resolver,
-                    _options));
+                    _options,
+                    crefTargets));
                 var emitter = new DotNetEmitter(model);
 
                 // The member-to-page index and emitted-type-id set used for <see cref>/<seealso
                 // cref> link resolution require the emitter's own visibility rules
                 // (ShouldIncludeMember, GetVisibleNestedTypes), so — unlike CrefTargets, which
-                // DotNetAstModel builds eagerly in its own constructor — they can only be computed
+                // is built above before the model — they can only be computed
                 // now, after the emitter exists.
                 var (memberPageIndex, emittedTypeIds) = BuildCrefLinkIndices(emitter, byNamespace, rootNamespaces);
                 model.SetMemberPageIndex(memberPageIndex, emittedTypeIds);
@@ -1233,7 +1240,9 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
 
         var paramList = string.Join(",", methodRef.Parameters.Select(p => DotNetEmitter.ToXmlDocTypeName(p.ParameterType)));
 
-        if (methodRef.Name is "op_Implicit" or "op_Explicit")
+        // Conversion operators carry the ~TargetType suffix; the shared test keeps this ID in step
+        // with DotNetEmitter.BuildMemberId, including the checked explicit conversion
+        if (DotNetEmitter.IsConversionOperatorName(methodRef.Name))
         {
             return $"M:{typeName}.{methodName}{genericArity}({paramList})~{DotNetEmitter.ToXmlDocTypeName(methodRef.ReturnType)}";
         }

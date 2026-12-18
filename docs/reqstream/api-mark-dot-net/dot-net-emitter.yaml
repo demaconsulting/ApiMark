@@ -64,6 +64,8 @@ sections:
             tests:
               - DotNetGenerator_Generate_TypeWithConversionOperators_OperatorsPageContainsSummaries
               - DotNetGenerator_Generate_ConversionOperatorReturningNestedType_OperatorsPageContainsSummary
+              - DotNetGenerator_Generate_TypeWithCheckedConversion_OperatorsPageContainsSummary
+              - DotNetEmitter_BuildMemberId_CheckedExplicitConversion_AppendsReturnType
           - id: ApiMarkDotNet-DotNetEmitter-EmitConversionOperatorsWithConversionSyntax
             title: DotNetEmitter shall use conversion syntax headings for conversion operators on the operators page.
             justification: |
@@ -73,6 +75,31 @@ sections:
               a glance.
             tests:
               - DotNetGenerator_Generate_TypeWithConversionOperators_OperatorsPageUsesConversionSyntax
+          - id: ApiMarkDotNet-DotNetEmitter-NameCheckedOperators
+            title: DotNetEmitter shall name a checked operator with the checked keyword (operator checked +) and a checked explicit conversion as explicit operator checked TargetType in headings, display names, and signatures, so each reads differently from its unchecked counterpart.
+            justification: |
+              C# 11 lets a type declare a checked variant next to each arithmetic operator and
+              explicit conversion. Readers must see which variant they are reading, in the same
+              syntax they would write, and a checked operator must never share a heading, label,
+              or anchor with its unchecked counterpart. A checked explicit conversion also needs
+              its target type to tell two conversions from the same source type apart.
+            tests:
+              - DotNetEmitter_GetOperatorSymbol_CSharpOperatorName_ReturnsCSharpSymbol
+              - DotNetEmitter_BuildMethodSignature_CheckedOperators_RenderCheckedKeyword
+              - DotNetGenerator_Generate_TypeWithCheckedOperators_OperatorsPageUsesCheckedSyntax
+          - id: ApiMarkDotNet-DotNetEmitter-NameUnsignedShiftAndCompoundAssignmentOperators
+            title: DotNetEmitter shall name the unsigned right shift operator and the compound-assignment and instance increment and decrement operators by their C# operator syntax, and show the compound-assignment and instance increment and decrement operators as instance members without the static modifier.
+            justification: |
+              The unsigned right shift operator (C# 11) and the user-defined compound-assignment
+              and instance increment and decrement operators (C# 14) are part of a type's public
+              API surface. Readers expect them in C# syntax (operator >>>, operator +=), and a
+              signature must state that the C# 14 operators are instance members that modify the
+              instance in place, as declared.
+            tests:
+              - DotNetEmitter_GetOperatorSymbol_CSharpOperatorName_ReturnsCSharpSymbol
+              - DotNetEmitter_GetMethodGroupName_CompoundAssignmentOperator_ReturnsCSharpOperatorName
+              - DotNetEmitter_BuildMethodSignature_CompoundAssignmentOperator_RendersInstanceDeclaration
+              - DotNetEmitter_BuildMethodSignature_CheckedOperators_RenderCheckedKeyword
           - id: ApiMarkDotNet-DotNetEmitter-RenderClassModifiersInTypeSignature
             title: DotNetEmitter shall include the abstract, sealed, or static modifier in the type signature for classes that declare that modifier.
             justification: |
@@ -261,6 +288,33 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_RecordPrimaryConstructor_UsesStandardSummary
               - DotNetEmitterGradualDisclosure_Emit_RecordExplicitConstructor_PreservesSummary
               - DotNetEmitterSingleFile_Emit_RecordPrimaryConstructor_UsesStandardSummary
+          - id: ApiMarkDotNet-DotNetEmitter-ImplicitConstructorSummary
+            title: DotNetEmitter shall describe a compiler-generated parameterless constructor of a class or record that has no summary of its own as "Initializes a new instance of the `Type` class with default values." (record for a record) when the assembly's debug symbols identify it, also when the type's field and property initializers use switch expressions, lambdas, conditional or null-coalescing operators, or collection expressions, and shall keep the no-description placeholder for an undocumented hand-written constructor, including a struct's, and when debug symbols are absent.
+            justification: |
+              C# offers no way to attach documentation to the constructor the compiler adds
+              to a type that declares none, so options records and state classes would
+              otherwise show "No description provided." for every such constructor (issue
+              #142), suggesting to AI consumers that the documentation is incomplete. Keeping
+              the constructor listed preserves discoverability. A hand-written empty
+              constructor compiles to the same IL, so only the debug symbols can tell the two
+              apart; without them the tool does not guess, and a hand-written constructor
+              keeps the placeholder because its author should document it. Review of PR #145
+              found that a field initializer containing a switch expression hid the
+              compiler-generated constructor, so the rule must hold for the common
+              initializer expressions (switch expressions, lambdas, conditional and
+              null-coalescing operators, collection expressions). C# never generates a
+              struct's parameterless constructor, so one in a struct was always written in
+              source.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_ImplicitDefaultConstructor_UsesStandardSummary
+              - DotNetEmitterSingleFile_Emit_ImplicitDefaultConstructor_UsesStandardSummary
+              - DotNetEmitterGradualDisclosure_Emit_UndocumentedExplicitConstructor_KeepsPlaceholder
+              - DotNetEmitterGradualDisclosure_Emit_ImplicitDefaultConstructorWithoutSymbols_KeepsPlaceholder
+              - DotNetEmitter_IsImplicitDefaultConstructor_DistinguishesImplicitFromExplicit
+              - DotNetEmitter_IsImplicitDefaultConstructor_InitializerExpressions_ReturnsTrue
+              - DotNetEmitter_IsImplicitDefaultConstructor_HandWrittenConstructors_ReturnsFalse
+              - DotNetEmitter_IsImplicitDefaultConstructor_InitializerStoringThroughFieldAddress_ReturnsTrue
+              - DotNetEmitter_IsImplicitDefaultConstructor_OnlyHiddenSequencePoints_ReturnsFalse
           - id: ApiMarkDotNet-DotNetEmitter-InheritedMembersHonorTier
             title: DotNetEmitter shall list inherited members per declaring base type at the configured visibility tier (public; public and protected; every non-private member), skipping overridden or hidden members, resolve external bases through reference assemblies, and link each "Inherited from" heading only to a page that exists, including nested bases.
             justification: |
@@ -317,13 +371,20 @@ sections:
               - DotNetEmitter_BuildMethodSignature_VirtualRefReadonlyReturn_RendersRefReadonlyKeyword
               - DotNetEmitter_BuildMethodDisplayName_InterfaceInParameter_RendersInKeywordWithoutModifier
           - id: ApiMarkDotNet-DotNetEmitter-MatchCompilerXmlDocIds
-            title: DotNetEmitter shall identify a member with by-reference or custom-modified parameters by the same member ID the C# compiler writes to the XML documentation file.
+            title: DotNetEmitter shall identify a member with by-reference or custom-modified parameters, or with parameters or a conversion target of a constructed nested generic type, by the same member ID the C# compiler writes to the XML documentation file.
             justification: |
               Documentation is looked up by member ID; an ID that differs from the compiler's (for
-              example by including a custom modifier on an in parameter) silently loses the member's
-              summary and parameter descriptions.
+              example by including a custom modifier on an in parameter, or by listing all type
+              arguments of Outer<T>.Inner<U> after Inner instead of each after its own type, as in
+              Outer{`0}.Inner{`1}) silently loses the member's summary and parameter descriptions.
+              Every conversion operator of a generic type nested in a generic type takes such a
+              parameter.
             tests:
               - DotNetEmitter_BuildMethodId_VirtualInParameter_MatchesCompilerXmlDocId
+              - DotNetEmitter_BuildMemberId_NestedGenericMembers_MatchCompilerXmlDocIds
+              - DotNetEmitter_BuildMemberId_NestedGenericArrayAndByRefParameters_MatchCompilerXmlDocIds
+              - DotNetEmitter_ToXmlDocTypeName_ExternalNestedGenericInstance_AttachesArgumentsPerSegment
+              - DotNetEmitter_ToXmlDocTypeName_GenericInstanceWithoutArityMarkers_KeepsFlattenedArguments
           - id: ApiMarkDotNet-DotNetEmitter-RecognizeGeneratedTypes
             title: DotNetEmitter shall recognize as generated, and never document, types the compiler synthesizes or marks as compiler-generated and the program entry-point type generated by the build tooling, while still documenting a developer's own entry-point type.
             justification: |

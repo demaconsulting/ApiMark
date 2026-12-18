@@ -23,6 +23,7 @@ sections:
               - CrefTargetResolver_TryResolveMember_GenericMethod_IncludesArityAndResolvesCorrectOverload
               - CrefTargetResolver_TryResolveMember_Indexer_IncludesParameterListAndResolves
               - CrefTargetResolver_TryResolveMember_GenericMethodWithArrayParameter_ResolvesPositionalNotation
+              - CrefTargetResolver_TryResolveMember_NestedGenericConversionCompilerId_ResolvesOperator
           - id: ApiMarkDotNet-CrefTargetResolver-ResolveWithoutVisibilityFiltering
             title: CrefTargetResolver shall resolve cref identifiers purely by symbol existence in the assembly, applying no visibility, obsolete, or exclude-pattern filtering of its own.
             justification: |

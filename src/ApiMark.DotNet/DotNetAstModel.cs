@@ -85,8 +85,9 @@ internal sealed record NamespaceDescription(
     /// </summary>
     /// <param name="xmlDocs">Documentation index to read the summary from.</param>
     /// <param name="linkContext">
-    ///     Optional cross-reference linking context; <c>null</c> renders plain code-span
-    ///     text with no links, matching pre-cross-reference-linking behavior.
+    ///     Optional cross-reference linking context; <c>null</c> produces no links (code spans
+    ///     only), while <paramref name="xmlDocs"/> still labels method <c>cref</c>s from the
+    ///     documented assembly's metadata when it was built with a <see cref="CrefTargetResolver"/>.
     /// </param>
     /// <returns>The summary text, or <c>null</c> when no carrier supplied one.</returns>
     internal string? GetSummary(XmlDocReader xmlDocs, CrefLinkContext? linkContext = null) =>
@@ -98,8 +99,9 @@ internal sealed record NamespaceDescription(
     /// </summary>
     /// <param name="xmlDocs">Documentation index to read the remarks from.</param>
     /// <param name="linkContext">
-    ///     Optional cross-reference linking context; <c>null</c> renders plain code-span
-    ///     text with no links, matching pre-cross-reference-linking behavior.
+    ///     Optional cross-reference linking context; <c>null</c> produces no links (code spans
+    ///     only), while <paramref name="xmlDocs"/> still labels method <c>cref</c>s from the
+    ///     documented assembly's metadata when it was built with a <see cref="CrefTargetResolver"/>.
     /// </param>
     /// <returns>The remarks text, or <c>null</c> when no carrier supplied any.</returns>
     internal string? GetRemarks(XmlDocReader xmlDocs, CrefLinkContext? linkContext = null) =>
@@ -111,8 +113,9 @@ internal sealed record NamespaceDescription(
     /// </summary>
     /// <param name="xmlDocs">Documentation index to read the example parts from.</param>
     /// <param name="linkContext">
-    ///     Optional cross-reference linking context; <c>null</c> renders plain code-span
-    ///     text with no links, matching pre-cross-reference-linking behavior.
+    ///     Optional cross-reference linking context; <c>null</c> produces no links (code spans
+    ///     only), while <paramref name="xmlDocs"/> still labels method <c>cref</c>s from the
+    ///     documented assembly's metadata when it was built with a <see cref="CrefTargetResolver"/>.
     /// </param>
     /// <returns>
     ///     The example parts as (IsCode, Content, Language) triples, or empty when no carrier
@@ -158,6 +161,11 @@ internal sealed record NamespaceDocContext(
 /// <param name="NamespaceDescriptions">Namespace descriptions from NamespaceDoc carriers.</param>
 /// <param name="Resolver">Type link resolver for gradual-disclosure output.</param>
 /// <param name="Options">Generator configuration options.</param>
+/// <param name="CrefTargets">
+///     The <c>cref</c>-target index over <paramref name="Assembly"/>, built once by
+///     <see cref="DotNetGenerator.Parse"/> and shared with <paramref name="XmlDocs"/> so the
+///     assembly is indexed only once per run.
+/// </param>
 internal sealed record DotNetAstModelArgs(
     AssemblyDefinition Assembly,
     IAssemblyResolver AssemblyResolver,
@@ -167,7 +175,8 @@ internal sealed record DotNetAstModelArgs(
     IReadOnlyList<string> RootNamespaces,
     IReadOnlyDictionary<string, NamespaceDescription> NamespaceDescriptions,
     TypeLinkResolver Resolver,
-    DotNetGeneratorOptions Options);
+    DotNetGeneratorOptions Options,
+    CrefTargetResolver CrefTargets);
 
 /// <summary>
 ///     Holds all pre-parsed .NET assembly data needed during the emit phase.
@@ -194,9 +203,10 @@ internal sealed class DotNetAstModel
         Resolver = args.Resolver;
         Options = args.Options;
 
-        // Visibility-agnostic — needs only the assembly, so it can be built eagerly here rather
-        // than deferred to a post-construction step (unlike MemberPageIndex below).
-        CrefTargets = new CrefTargetResolver(args.Assembly);
+        // Visibility-agnostic — needs only the assembly, so the generator builds it before this
+        // model exists (unlike MemberPageIndex below) and shares the same instance with XmlDocs,
+        // which uses it for cref label text, so the assembly is indexed only once.
+        CrefTargets = args.CrefTargets;
     }
 
     /// <summary>Gets the assembly definition held open for the duration of emit.</summary>
@@ -232,7 +242,8 @@ internal sealed class DotNetAstModel
     /// <summary>
     ///     Gets the <c>cref</c>-target resolution index for this assembly, used to resolve a raw
     ///     <c>&lt;see cref&gt;</c>/<c>&lt;seealso cref&gt;</c> value to the type or member it
-    ///     names when that symbol is declared in this assembly.
+    ///     names when that symbol is declared in this assembly. The same instance is shared with
+    ///     <see cref="XmlDocs"/>, which uses it for cref label text.
     /// </summary>
     internal CrefTargetResolver CrefTargets { get; }
 
@@ -242,7 +253,7 @@ internal sealed class DotNetAstModel
     ///     <see cref="SetMemberPageIndex"/> is called.
     /// </summary>
     /// <remarks>
-    ///     Unlike <see cref="CrefTargets"/>, this cannot be computed eagerly in the constructor:
+    ///     Unlike <see cref="CrefTargets"/>, this cannot be supplied when the model is constructed:
     ///     it depends on visibility rules that are instance methods on <see cref="DotNetEmitter"/>,
     ///     which is constructed from this model (and therefore does not yet exist while this
     ///     constructor runs). <c>DotNetGenerator.Parse</c> instead calls <see cref="SetMemberPageIndex"/>

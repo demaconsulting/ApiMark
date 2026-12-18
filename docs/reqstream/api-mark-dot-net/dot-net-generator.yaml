@@ -142,6 +142,8 @@ sections:
               - DotNetGenerator_Generate_SampleImplementationNameMemberPage_UsesInheritedSummary
               - DotNetGenerator_Generate_SampleImplementationExecuteMemberPage_UsesInheritedSummaryAndParamDescription
               - DotNetGenerator_BuildMethodIdFromReference_ExplicitGenericInterfaceOverride_MatchesInterfaceMethodId
+              - DotNetGenerator_BuildMethodIdFromReference_CheckedExplicitConversion_MatchesMemberId
+              - DotNetGenerator_BuildMethodIdFromReference_NestedGenericConversion_MatchesCompilerXmlDocId
               - DotNetGenerator_MapAccessorReferenceToPropertyId_ExplicitIndexerGetterOverride_IncludesIndexParameter
               - DotNetGenerator_MapAccessorReferenceToPropertyId_ExplicitIndexerSetterOverride_ExcludesValueParameter
           - id: ApiMarkDotNet-DotNetGenerator-ResolveInheritdocAcrossReferencedAssemblies

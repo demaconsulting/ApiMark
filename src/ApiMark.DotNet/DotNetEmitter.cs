@@ -884,6 +884,10 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     <c>``N</c> for a generic method's own parameter at position <c>N</c>. A generic
     ///     parameter's <see cref="TypeReference.FullName"/> is just its source name (e.g. "T"),
     ///     which carries no positional information, so this cannot be done from a string alone.
+    ///     A generic instantiation is written with each declaring-type segment's own arguments
+    ///     after its own name (<c>Ns.Outer{`0}.Inner{`1}</c>), as the compiler writes it, rather
+    ///     than Cecil's flattened list on the innermost type (see
+    ///     <see cref="BuildGenericInstanceXmlDocName"/>).
     /// </remarks>
     /// <param name="typeRef">The Cecil type reference to convert.</param>
     /// <returns>The XML doc parameter type encoding.</returns>
@@ -909,13 +913,12 @@ internal sealed class DotNetEmitter : IApiEmitter
                 var prefix = genericParameter.DeclaringMethod != null ? "``" : "`";
                 return $"{prefix}{genericParameter.Position}";
 
-            // Generic instantiation (e.g. List<T>, IReadOnlyDictionary<TKey, TValue>): recurse
-            // into each type argument so a generic parameter nested inside one is also resolved
-            // positionally, then fall back to the string-based conversion for the element type
-            // name itself (handles arity-backtick stripping and nested-type separators)
+            // Generic instantiation (e.g. List<T>, IReadOnlyDictionary<TKey, TValue>, or a
+            // constructed nested type such as Outer<T>.Inner<U>): each type argument is converted
+            // recursively so a generic parameter nested inside one is also resolved positionally,
+            // and the arguments are attached to the declaring-type segments that own them
             case GenericInstanceType genericInstanceType:
-                var args = string.Join(",", genericInstanceType.GenericArguments.Select(ToXmlDocTypeName));
-                return $"{ToXmlDocTypeName(genericInstanceType.ElementType.FullName)}{{{args}}}";
+                return BuildGenericInstanceXmlDocName(genericInstanceType);
 
             // Array: recurse into the element type so a generic parameter used as an array
             // element (e.g. T[] in a method of a generic type, or an array nested inside a
@@ -931,6 +934,88 @@ internal sealed class DotNetEmitter : IApiEmitter
             default:
                 return ToXmlDocTypeName(typeRef.FullName);
         }
+    }
+
+    /// <summary>
+    ///     Converts a Mono.Cecil generic instantiation to the XML doc member ID encoding, attaching
+    ///     each type argument to the declaring-type segment that owns it.
+    /// </summary>
+    /// <remarks>
+    ///     Cecil lists every type argument of a constructed nested type in one flattened list on
+    ///     the innermost type (<c>Outer`1/Inner`1&lt;A,B&gt;</c>), but the compiler writes each
+    ///     type's own arguments after its own name (<c>Ns.Outer{A}.Inner{B}</c>, and
+    ///     <c>Ns.Outer{A}.Plain</c> for a non-generic type nested in a generic one); a member ID
+    ///     built from the flattened form would never match the documentation file. The arguments
+    ///     are therefore handed out outermost type first, each segment taking as many as the
+    ///     <c>`N</c> arity of its own name, and segments of arity zero get no braces. A
+    ///     non-nested instantiation (<c>List`1&lt;T&gt;</c>) has one segment and yields
+    ///     <c>System.Collections.Generic.List{T}</c>. When the segment arities do not add up to the
+    ///     argument count (metadata the compiler would not produce), the flattened form is returned
+    ///     instead so the conversion never fails. Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="genericInstanceType">The generic instantiation to convert; must not be <see langword="null"/>.</param>
+    /// <returns>The XML doc type encoding, for example <c>Ns.Outer{`0}.Inner{`1}</c>.</returns>
+    private static string BuildGenericInstanceXmlDocName(GenericInstanceType genericInstanceType)
+    {
+        var arguments = genericInstanceType.GenericArguments.Select(ToXmlDocTypeName).ToList();
+
+        // Collect the declaring-type chain, outermost type first, with each type's own arity
+        // taken from the backtick suffix of its name (Inner`1 owns one argument, Plain none)
+        var chain = new List<TypeReference>();
+        for (var type = genericInstanceType.ElementType; type != null; type = type.DeclaringType)
+        {
+            chain.Insert(0, type);
+        }
+
+        var arities = chain.Select(t => GetOwnTypeArity(t.Name)).ToList();
+        if (arities.Sum() != arguments.Count)
+        {
+            // Unexpected metadata: keep the flattened form rather than misattribute arguments
+            return $"{ToXmlDocTypeName(genericInstanceType.ElementType.FullName)}{{{string.Join(",", arguments)}}}";
+        }
+
+        // Write the namespace once, then every segment with the arguments it owns
+        var builder = new StringBuilder();
+        if (!string.IsNullOrEmpty(chain[0].Namespace))
+        {
+            builder.Append(chain[0].Namespace).Append('.');
+        }
+
+        var next = 0;
+        for (var i = 0; i < chain.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append('.');
+            }
+
+            builder.Append(StripArity(chain[i].Name));
+            if (arities[i] > 0)
+            {
+                builder.Append('{').AppendJoin(",", arguments.Skip(next).Take(arities[i])).Append('}');
+                next += arities[i];
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Returns the number of type parameters a type declares itself, read from the <c>`N</c>
+    ///     suffix of its metadata name (for example 1 for <c>Inner`1</c> and 0 for <c>Plain</c>).
+    /// </summary>
+    /// <remarks>
+    ///     A nested type's <see cref="IGenericParameterProvider.GenericParameters"/> also include
+    ///     the copies of every enclosing type's parameters, so they cannot tell which arguments of
+    ///     a constructed nested type belong to which segment; the name suffix, which the compiler
+    ///     writes as the type's own arity, can. A missing or non-numeric suffix counts as zero.
+    /// </remarks>
+    /// <param name="name">The metadata name of a single type (no namespace or declaring types).</param>
+    /// <returns>The type's own generic arity; zero for a non-generic type.</returns>
+    private static int GetOwnTypeArity(string name)
+    {
+        var tick = name.IndexOf('`');
+        return tick >= 0 && int.TryParse(name[(tick + 1)..], out var arity) && arity > 0 ? arity : 0;
     }
 
     /// <summary>Builds the XML doc member identifier for an arbitrary member.</summary>
@@ -965,6 +1050,11 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>Builds the XML doc member identifier for a method, including parameter type list when present.</summary>
+    /// <remarks>
+    ///     A conversion operator (<c>op_Implicit</c>, <c>op_Explicit</c>, or the checked
+    ///     <c>op_CheckedExplicit</c>; see <see cref="IsConversionOperatorName"/>) also carries a
+    ///     <c>~TargetType</c> suffix, as the compiler writes it, so its documentation is found.
+    /// </remarks>
     /// <param name="method">The method definition.</param>
     /// <returns>The XML doc member identifier string.</returns>
     internal static string BuildMethodId(MethodDefinition method)
@@ -995,10 +1085,10 @@ internal sealed class DotNetEmitter : IApiEmitter
         // T Identity(T value)) resolves to its XML doc positional notation (``0).
         var paramList = string.Join(",", method.Parameters.Select(p => ToXmlDocTypeName(p.ParameterType)));
 
-        // Conversion operators carry a ~ReturnType suffix in the XML doc member ID
-        // (e.g. M:Type.op_Implicit(SourceType)~TargetType) that distinguishes overloads
-        // with the same source type but different target types
-        if (method.Name is "op_Implicit" or "op_Explicit")
+        // Conversion operators (including the checked explicit conversion) carry a ~ReturnType
+        // suffix in the XML doc member ID (e.g. M:Type.op_Implicit(SourceType)~TargetType) that
+        // distinguishes overloads with the same source type but different target types
+        if (IsConversionOperatorName(method.Name))
         {
             // Normalize nested-type separators: Cecil uses '/' in FullName (e.g. OuterClass/Inner)
             // but XML doc IDs always use '.' (e.g. OuterClass.Inner)
@@ -1110,9 +1200,23 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <summary>
     ///     Returns the summary to show for <paramref name="member"/>, replacing the type summary
     ///     that the C# compiler copies onto a record's primary constructor with a constructor-specific
-    ///     sentence, and otherwise delegating to <see cref="XmlDocReader"/> (including the
+    ///     sentence, describing an undocumented compiler-generated parameterless constructor with a
+    ///     standard sentence, and otherwise delegating to <see cref="XmlDocReader"/> (including the
     ///     unresolved-<c>&lt;inheritdoc /&gt;</c> placeholder).
     /// </summary>
+    /// <remarks>
+    ///     C# offers no place to attach a <c>&lt;summary&gt;</c> to the parameterless constructor the
+    ///     compiler adds to a class or record that declares none, so without help it would always show
+    ///     the no-description placeholder. When the member has no summary of its own and
+    ///     <see cref="IsImplicitDefaultConstructor"/> identifies it from the debug symbols, the result is
+    ///     "Initializes a new instance of the <c>Type</c> class with default values." (<c>record</c>
+    ///     for a record). That predicate is the same one that exempts the constructor from
+    ///     <c>--enforce-docs</c>, so the two can never disagree; without symbols it returns
+    ///     <see langword="false"/>, and an implicit constructor keeps the placeholder because its IL
+    ///     cannot be told apart from an empty hand-written constructor. A hand-written undocumented
+    ///     constructor keeps the placeholder (see <see cref="IsImplicitDefaultConstructor"/> for the
+    ///     one <c>#line hidden</c> exception). Pure apart from reading the documentation index.
+    /// </remarks>
     /// <param name="member">The member whose summary to produce.</param>
     /// <param name="xmlDocs">The XML documentation index.</param>
     /// <param name="linkContext">Optional cref link context.</param>
@@ -1134,9 +1238,38 @@ internal sealed class DotNetEmitter : IApiEmitter
             }
         }
 
-        return multiLine
+        var summary = multiLine
             ? xmlDocs.GetEffectiveSummaryMarkdown(memberId, linkContext)
             : xmlDocs.GetEffectiveSummary(memberId, linkContext);
+
+        // A compiler-generated parameterless constructor has no source to document; describe it
+        // rather than show the placeholder (documented summaries always win)
+        if (string.IsNullOrEmpty(summary) && member is MethodDefinition ctor && IsImplicitDefaultConstructor(ctor))
+        {
+            return BuildImplicitConstructorSummary(ctor.DeclaringType);
+        }
+
+        return summary;
+    }
+
+    /// <summary>
+    ///     Builds the standard description of a compiler-generated parameterless constructor, for
+    ///     example "Initializes a new instance of the <c>Options</c> class with default values.".
+    /// </summary>
+    /// <remarks>
+    ///     The keyword follows the declared kind of the type: <c>record</c> for a record class and
+    ///     <c>class</c> otherwise (including abstract, sealed, nested, and generic classes).
+    ///     <see cref="IsImplicitDefaultConstructor"/> never accepts a struct or record struct
+    ///     constructor, so no struct keyword is needed. The type name comes from
+    ///     <see cref="BuildTypeDisplayName"/> (for example <c>Cache&lt;T&gt;</c>), inside a code span
+    ///     so its angle brackets need no escaping.
+    /// </remarks>
+    /// <param name="type">The type that declares the constructor. Must not be <see langword="null"/>.</param>
+    /// <returns>The one-sentence description.</returns>
+    private static string BuildImplicitConstructorSummary(TypeDefinition type)
+    {
+        var keyword = IsRecordType(type) ? "record" : "class";
+        return $"Initializes a new instance of the `{BuildTypeDisplayName(type)}` {keyword} with default values.";
     }
 
     /// <summary>Determines whether an interface reference is <c>IEquatable&lt;T&gt;</c> over the declaring type itself.</summary>
@@ -2338,6 +2471,12 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     Builds the full display name for a method overload, including the simplified parameter
     ///     type list in parentheses (e.g. <c>Process(int, string)</c> or <c>TryGet(string, out int)</c>).
     /// </summary>
+    /// <remarks>
+    ///     This is the overload heading. <c>XmlDocReader</c> also uses it, after the declaring
+    ///     type's display name, for the label of a <c>&lt;see cref&gt;</c> that resolves to a method
+    ///     of the documented assembly, so a cross-reference label can never spell an operator name
+    ///     or a parameter differently from the heading it points at.
+    /// </remarks>
     /// <param name="method">The method definition to build a display name for.</param>
     /// <returns>A human-readable method name including parenthesized parameter types.</returns>
     internal static string BuildMethodDisplayName(MethodDefinition method)
@@ -2348,10 +2487,29 @@ internal sealed class DotNetEmitter : IApiEmitter
             baseName = $"{baseName}<{string.Join(", ", method.GenericParameters.Select(p => p.Name))}>";
         }
 
-        var parameters = string.Join(", ", method.Parameters.Select(p =>
-            FormatParameter(p, method, method.DeclaringType.Namespace, includeName: false, includeDefault: false)));
-        return $"{baseName}({parameters})";
+        return $"{baseName}({BuildParameterTypeList(method)})";
     }
+
+    /// <summary>
+    ///     Builds the comma-separated parameter type list of a method exactly as its overload heading
+    ///     shows it (for example <c>out SampleClass?, in Event, params int[], int?</c>), without the
+    ///     surrounding parentheses.
+    /// </summary>
+    /// <remarks>
+    ///     Used by <see cref="BuildMethodDisplayName"/>, the overload heading that <c>XmlDocReader</c>
+    ///     also uses for the label of a <c>&lt;see cref&gt;</c> that resolves to a method of the
+    ///     documented assembly, so a cross-reference label can never spell a parameter differently
+    ///     from the heading it points at. Each parameter goes through <see cref="FormatParameter"/> without
+    ///     its name or default value: reference-kind keyword (<c>out</c>, <c>ref</c>, <c>in</c>,
+    ///     <c>ref readonly</c>), <c>params</c>, and nullable value and reference annotations. An
+    ///     extension method's receiver carries no <c>this</c>, matching the heading. Pure and
+    ///     thread-safe; the result contains raw angle brackets.
+    /// </remarks>
+    /// <param name="method">The method whose parameters to format. Must not be <see langword="null"/>.</param>
+    /// <returns>The parameter types separated by <c>", "</c>; empty for a parameterless method.</returns>
+    internal static string BuildParameterTypeList(MethodDefinition method) =>
+        string.Join(", ", method.Parameters.Select(p =>
+            FormatParameter(p, method, method.DeclaringType.Namespace, includeName: false, includeDefault: false)));
 
     /// <summary>
     ///     Builds the overview-row label for a method: the accessibility marker for non-public members
@@ -2441,39 +2599,85 @@ internal sealed class DotNetEmitter : IApiEmitter
 
     /// <summary>
     ///     Returns the C# source-level name for an operator method, suitable for use as a heading
-    ///     and display name in documentation (e.g. <c>operator +</c> or <c>implicit operator double</c>).
+    ///     and display name in documentation (e.g. <c>operator +</c>, <c>operator checked +</c>, or
+    ///     <c>implicit operator double</c>).
     /// </summary>
     /// <param name="method">The operator method. Must satisfy <see cref="IsOperator"/>.</param>
     /// <returns>
-    ///     For conversion operators, returns <c>implicit operator {ReturnType}</c> or
-    ///     <c>explicit operator {ReturnType}</c>. For all others, returns <c>operator {symbol}</c>.
+    ///     For conversion operators, returns <c>implicit operator {ReturnType}</c>,
+    ///     <c>explicit operator {ReturnType}</c>, or <c>explicit operator checked {ReturnType}</c>
+    ///     (see <see cref="GetConversionOperatorKeywords"/>). For all others, returns
+    ///     <c>operator {symbol}</c> (see <see cref="GetOperatorSymbol"/>).
     /// </returns>
     internal static string GetOperatorCSharpName(MethodDefinition method)
     {
-        var conversionKeyword = method.Name switch
-        {
-            "op_Implicit" => "implicit",
-            "op_Explicit" => "explicit",
-            _ => null,
-        };
-
-        if (conversionKeyword != null)
+        // Conversion operators are named by their target type, like their declarations
+        var conversionKeywords = GetConversionOperatorKeywords(method.Name);
+        if (conversionKeywords != null)
         {
             var returnType = TypeNameSimplifier.Simplify(method.ReturnType, method.DeclaringType.Namespace);
-            return $"{conversionKeyword} operator {returnType}";
+            return $"{conversionKeywords} {returnType}";
         }
 
         return $"operator {GetOperatorSymbol(method.Name)}";
     }
 
     /// <summary>
+    ///     Returns the C# keywords that introduce a conversion operator's declaration
+    ///     (<c>implicit operator</c>, <c>explicit operator</c>, or <c>explicit operator checked</c>),
+    ///     or <see langword="null"/> when <paramref name="ilName"/> does not name a conversion operator.
+    /// </summary>
+    /// <remarks>
+    ///     The single source of conversion-operator naming shared by headings
+    ///     (<see cref="GetOperatorCSharpName"/>), signatures (<see cref="BuildOperatorSignature"/>),
+    ///     and the identifier-based labels of crefs that cannot be resolved, so a checked conversion
+    ///     (C# 11 <c>op_CheckedExplicit</c>) reads the same everywhere and never collides with its
+    ///     unchecked counterpart. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="ilName">The IL method name (for example <c>op_Explicit</c>). Must not be null.</param>
+    /// <returns>The conversion keywords, or <see langword="null"/> for every other name.</returns>
+    internal static string? GetConversionOperatorKeywords(string ilName) => ilName switch
+    {
+        "op_Implicit" => "implicit operator",
+        "op_Explicit" => "explicit operator",
+        "op_CheckedExplicit" => "explicit operator checked",
+        _ => null,
+    };
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="name"/> is the IL name of a conversion
+    ///     operator (<c>op_Implicit</c>, <c>op_Explicit</c>, or <c>op_CheckedExplicit</c>).
+    /// </summary>
+    /// <remarks>
+    ///     Conversion operators are the only methods whose XML doc member ID carries a
+    ///     <c>~TargetType</c> suffix; both ID builders (<see cref="BuildMethodId"/>, which
+    ///     <see cref="BuildMemberId"/> delegates to for methods, and
+    ///     <c>DotNetGenerator.BuildMethodIdFromReference</c>) use this test so their IDs always agree.
+    ///     Pure and thread-safe.
+    /// </remarks>
+    /// <param name="name">The IL method name. Must not be null.</param>
+    /// <returns><see langword="true"/> for a conversion operator name; otherwise <see langword="false"/>.</returns>
+    internal static bool IsConversionOperatorName(string name) => GetConversionOperatorKeywords(name) != null;
+
+    /// <summary>
     ///     Maps an IL operator method name (e.g. <c>op_Addition</c>) to its C# source-level
     ///     symbol (e.g. <c>+</c>). Returns the IL name unchanged when no mapping is defined.
     /// </summary>
+    /// <remarks>
+    ///     Covers every C# operator name: the classic operators, the C# 11 checked operators
+    ///     (rendered with the <c>checked</c> keyword, e.g. <c>checked +</c>) and unsigned right shift
+    ///     (<c>&gt;&gt;&gt;</c>), and the C# 14 instance compound-assignment, increment, and decrement
+    ///     operators (e.g. <c>+=</c>, <c>checked ++</c>). Conversion operators are named by
+    ///     <see cref="GetConversionOperatorKeywords"/> instead. Names with no C# syntax (the
+    ///     Visual Basic-only <c>op_Concatenate</c>, <c>op_Exponent</c>, <c>op_IntegerDivision</c>,
+    ///     <c>op_Like</c>, and similar) are deliberately left unmapped, so callers can tell them apart
+    ///     from C# operators. Pure and thread-safe.
+    /// </remarks>
     /// <param name="ilName">The IL operator method name.</param>
     /// <returns>The C# symbol string, or <paramref name="ilName"/> when unmapped.</returns>
     internal static string GetOperatorSymbol(string ilName) => ilName switch
     {
+        // Classic static operators
         "op_Addition" => "+",
         "op_Subtraction" => "-",
         "op_Multiply" => "*",
@@ -2498,15 +2702,55 @@ internal sealed class DotNetEmitter : IApiEmitter
         "op_LogicalNot" => "!",
         "op_True" => "true",
         "op_False" => "false",
+
+        // C# 11 unsigned right shift and checked static operators
+        "op_UnsignedRightShift" => ">>>",
+        "op_CheckedAddition" => "checked +",
+        "op_CheckedSubtraction" => "checked -",
+        "op_CheckedMultiply" => "checked *",
+        "op_CheckedDivision" => "checked /",
+        "op_CheckedUnaryNegation" => "checked -",
+        "op_CheckedIncrement" => "checked ++",
+        "op_CheckedDecrement" => "checked --",
+
+        // C# 14 instance compound-assignment, increment, and decrement operators
+        "op_AdditionAssignment" => "+=",
+        "op_SubtractionAssignment" => "-=",
+        "op_MultiplicationAssignment" => "*=",
+        "op_DivisionAssignment" => "/=",
+        "op_ModulusAssignment" => "%=",
+        "op_BitwiseAndAssignment" => "&=",
+        "op_BitwiseOrAssignment" => "|=",
+        "op_ExclusiveOrAssignment" => "^=",
+        "op_LeftShiftAssignment" => "<<=",
+        "op_RightShiftAssignment" => ">>=",
+        "op_UnsignedRightShiftAssignment" => ">>>=",
+        "op_IncrementAssignment" => "++",
+        "op_DecrementAssignment" => "--",
+        "op_CheckedAdditionAssignment" => "checked +=",
+        "op_CheckedSubtractionAssignment" => "checked -=",
+        "op_CheckedMultiplicationAssignment" => "checked *=",
+        "op_CheckedDivisionAssignment" => "checked /=",
+        "op_CheckedIncrementAssignment" => "checked ++",
+        "op_CheckedDecrementAssignment" => "checked --",
+
         _ => ilName,
     };
 
     /// <summary>Builds a C# operator declaration signature for an operator method.</summary>
+    /// <remarks>
+    ///     Static operators render the <c>static</c> modifier. The C# 14 instance operators
+    ///     (compound assignment such as <c>+=</c>, and instance <c>++</c>/<c>--</c>) are instance
+    ///     methods, so they render no <c>static</c> but the method's inheritance modifiers
+    ///     (<see cref="GetInheritanceModifiers"/>), exactly as the declaration spells them.
+    /// </remarks>
     /// <param name="method">The operator method. Must satisfy <see cref="IsOperator"/>.</param>
     /// <param name="contextNamespace">Used to simplify type names in parameters and return type.</param>
     /// <returns>
-    ///     For conversion operators: <c>public static implicit operator T(U v)</c>.
-    ///     For all others: <c>public static T operator +(T left, T right)</c>.
+    ///     For conversion operators: <c>public static implicit operator T(U v)</c> (or
+    ///     <c>explicit operator</c>, <c>explicit operator checked</c>).
+    ///     For static operators: <c>public static T operator +(T left, T right)</c>.
+    ///     For instance operators: <c>public void operator +=(T value)</c>.
     /// </returns>
     internal static string BuildOperatorSignature(MethodDefinition method, string contextNamespace)
     {
@@ -2518,12 +2762,16 @@ internal sealed class DotNetEmitter : IApiEmitter
         var parameters = string.Join(", ", method.Parameters.Select(p =>
             FormatParameter(p, method, contextNamespace, includeName: true, includeDefault: true)));
 
-        return method.Name switch
+        // Conversion operators put the target type where the operator symbol would go
+        var conversionKeywords = GetConversionOperatorKeywords(method.Name);
+        if (conversionKeywords != null)
         {
-            "op_Implicit" => $"{accessibility} static implicit operator {returnType}({parameters})",
-            "op_Explicit" => $"{accessibility} static explicit operator {returnType}({parameters})",
-            _ => $"{accessibility} static {returnType} operator {GetOperatorSymbol(method.Name)}({parameters})",
-        };
+            return $"{accessibility} static {conversionKeywords} {returnType}({parameters})";
+        }
+
+        // Instance operators (C# 14) carry inheritance modifiers instead of static
+        var modifiers = method.IsStatic ? " static" : GetInheritanceModifiers(method);
+        return $"{accessibility}{modifiers} {returnType} operator {GetOperatorSymbol(method.Name)}({parameters})";
     }
 
     // =========================================================================
@@ -2725,44 +2973,95 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     <c>CompilerGeneratedAttribute</c>, and its IL body can be identical to an explicit, empty
     ///     parameterless constructor, so neither
     ///     <see cref="IsCompilerGenerated(ICustomAttributeProvider)"/> nor a plain IL-shape check can
-    ///     distinguish the two. The available signal is debug-symbol sequence points, with one
-    ///     complication: field and auto-property initializers (e.g. <c>public string Host { get; }
-    ///     = "x";</c>) run inside every constructor — implicit or explicit — and each contributes its
-    ///     own sequence point mapped to the initializer's source location, not the constructor's.
-    ///     Each initializer's sequence point covers exactly one instance-field store (<c>stfld</c>
-    ///     targeting a field of the declaring type): the implicit constructor (which has no body of
-    ///     its own) consists entirely of such one-store ranges, in every case tested — top-level,
-    ///     generic, and nested types, with or without initializers — while any explicit constructor
-    ///     always has at least one sequence-point range that does not fit this pattern: a
-    ///     conventional <c>{ }</c> body contributes ranges with zero stores (its opening/closing
-    ///     braces), and a single source statement that stores more than one field in one expression
-    ///     (e.g. a tuple-deconstruction assignment such as <c>(A, B) = (1, 2);</c>) contributes a
-    ///     range with more than one store. Comparing aggregate sequence-point and store counts (as
-    ///     an earlier version of this method did) cannot distinguish that second case, since the
-    ///     counts can coincidentally match; requiring every individual range to contain exactly one
-    ///     store avoids that false negative. This requires portable-PDB debug information to have
-    ///     been loaded for the module (see <c>DotNetGenerator</c>'s use of
-    ///     <c>ReaderParameters.ReadSymbols</c>); when no symbols are available,
-    ///     <see cref="ModuleDefinition.HasSymbols"/> is <see langword="false"/> and this method
-    ///     conservatively returns <see langword="false"/> rather than guessing, since every method in
-    ///     an unsymbolized module reports zero sequence points. A compiler-synthesized implicit
-    ///     default constructor always emits an IL body (at minimum, a call to the base class
-    ///     constructor), so a bodyless method — e.g. a metadata-only/reference-assembly stub, or an
-    ///     <c>extern</c>/P/Invoke-declared constructor — is never classified as implicit regardless
-    ///     of its (necessarily empty) sequence-point data. Even an explicit expression-bodied
-    ///     constructor whose entire body is a single field assignment (e.g. <c>public Foo() => Bar =
-    ///     1;</c>) is correctly classified as explicit: the assignment itself contributes a sequence
-    ///     point whose range has zero stores, distinct from the range covering the <c>stfld</c>.
+    ///     distinguish the two. The available signal is debug-symbol sequence points. Field and
+    ///     auto-property initializers (e.g. <c>public string Host { get; } = "x";</c>) run inside
+    ///     every constructor, implicit or explicit, and each contributes one sequence point spanning
+    ///     the whole initializer, at the initializer's source location. Whatever the initializer
+    ///     expression is (a <c>switch</c> expression, a lambda, <c>?:</c>, <c>??</c>, a collection
+    ///     expression), every extra point it emits lies inside that span in the same document, and
+    ///     lambda bodies move to separate methods. So the outermost visible points of an implicit
+    ///     constructor are its visible initializers, and the IL between one outermost point and the
+    ///     next contains at least one store to a field of the declaring type (<c>stfld</c>, or
+    ///     <c>ldflda</c> for the <c>initobj</c> a Debug build emits for <c>= default</c>): its own
+    ///     store, plus the store of any initializer under <c>#line hidden</c> next to it, and any
+    ///     store an object initializer makes to another instance of the same type. A
+    ///     hand-written class constructor with a visible signature adds an outermost point of its
+    ///     own for its signature and base or <c>this</c> call, and its body's braces or expression
+    ///     add more after that call. The call's range stores no field of the type unless an
+    ///     argument's object initializer sets one on another instance (the arguments cannot
+    ///     reference <c>this</c>), and even then the body's points follow that store. The method
+    ///     therefore partitions the IL at the outermost visible points (the first range starting
+    ///     at offset 0) and accepts the constructor only when every range holds at least one store
+    ///     and no sequence point follows the last store.
+    ///     That last condition rejects a constructor wholly under <c>#line hidden</c> in a type
+    ///     with visible initializers, whose hidden base-call and brace points follow the last
+    ///     store; hidden points between initializers (such as the closure allocation for a pattern
+    ///     variable that a lambda captures) are allowed. A constructor with no visible point is
+    ///     accepted only when it has no sequence points at all, which is the case for the implicit
+    ///     constructor of a type whose instance initializers are all under <c>#line hidden</c>.
+    ///     <para>
+    ///     Before any of the sequence-point checks, the IL must call a constructor of the base
+    ///     class, and every own-field store must come before that call: C# runs field initializers
+    ///     before the base call and a constructor body after it, and the implicit constructor has
+    ///     no body. This rejects a constructor that chains with <c>: this(...)</c> (it never calls
+    ///     the base constructor) and a hand-written body that stores a field even when
+    ///     <c>#line hidden</c> hides the signature and base call, where the hidden base-call point
+    ///     would otherwise join the previous initializer's range. It is also why a range may hold
+    ///     several stores: a hand-written statement that stores several fields runs after the base
+    ///     call.
+    ///     </para>
+    ///     <para>
+    ///     A struct or record struct is always rejected: C# never synthesizes its parameterless
+    ///     constructor, and a struct constructor makes no base call, so a hand-written
+    ///     <c>public S() => X = 1;</c> would otherwise look like one initializer. This requires debug
+    ///     information (a portable, embedded, or Windows PDB) to have been loaded for the module
+    ///     (see <c>DotNetGenerator</c>'s use of <c>ReaderParameters.ReadSymbols</c>); when no symbols
+    ///     are available, <see cref="ModuleDefinition.HasSymbols"/> is <see langword="false"/> and
+    ///     this method conservatively returns <see langword="false"/>, since every method in an
+    ///     unsymbolized module reports zero sequence points. A bodyless method (a reference-assembly
+    ///     stub or an <c>extern</c> constructor) is never classified as implicit, because the
+    ///     compiler-synthesized constructor always has an IL body.
+    ///     </para>
+    ///     <para>
+    ///     Known limitation: a hand-written constructor is accepted only when it is entirely under
+    ///     <c>#line hidden</c> in a class or record with no visible instance field or property
+    ///     initializers, calls a base class constructor (implicitly or with <c>: base(...)</c>),
+    ///     and its body directly writes, or takes the address of, no instance field declared by
+    ///     its own type (taking an address includes calling a method on a struct-typed field or
+    ///     passing the field by <c>ref</c>; writes to static or inherited fields, or made through a
+    ///     property setter, a called method or a lambda, do not count). In IL terms, no
+    ///     <c>stfld</c> or <c>ldflda</c> of an instance field of the declaring type follows the
+    ///     base call; a static field store is not counted, and the separate methods of lambdas and
+    ///     called methods are not scanned. Such a constructor has no sequence points, exactly like
+    ///     an implicit constructor. A parameterless primary constructor (<c>class Foo()</c>) is
+    ///     written in source and is classified as hand-written.
+    ///     </para>
+    ///     <para>
+    ///     Consumed by <c>DocumentationCoverageChecker</c> (to exempt the constructor from
+    ///     <c>--enforce-docs</c>) and by <see cref="GetMemberSummary"/> (to describe it with a
+    ///     standard sentence instead of the no-description placeholder); sharing one predicate keeps
+    ///     the two decisions identical. Pure apart from resolving field declaring types; never
+    ///     throws for an unresolvable external field.
+    ///     </para>
     /// </remarks>
     /// <param name="method">The constructor method definition to inspect.</param>
     /// <returns>
-    ///     <c>true</c> when <paramref name="method"/> is an instance, parameterless constructor
-    ///     believed to be the compiler-synthesized implicit default constructor.
+    ///     <c>true</c> when <paramref name="method"/> is an instance, parameterless constructor of a
+    ///     class or record believed to be the compiler-synthesized implicit default constructor.
     /// </returns>
     internal static bool IsImplicitDefaultConstructor(MethodDefinition method)
     {
         if (method.Name != ConstructorMethodName || method.IsStatic || method.HasParameters)
         {
+            return false;
+        }
+
+        if (method.DeclaringType.IsValueType)
+        {
+            // C# never synthesizes a parameterless constructor for a struct or record struct
+            // (one in metadata was always written in source), and a struct constructor makes no
+            // base call, so it lacks the zero-store base-call sequence point that rejects a
+            // hand-written class constructor below
             return false;
         }
 
@@ -2780,47 +3079,198 @@ internal sealed class DotNetEmitter : IApiEmitter
             return false;
         }
 
-        var sequencePoints = method.DebugInformation?.SequencePoints
+        // Collect every sequence point in IL order, and the offsets of the instructions that
+        // initialize a field of the declaring type
+        var allPoints = method.DebugInformation?.SequencePoints
             .OrderBy(point => point.Offset)
             .ToList() ?? [];
+        var visiblePoints = allPoints.Where(point => !point.IsHidden).ToList();
+        var initializationOffsets = GetFieldInitializationOffsets(method);
 
-        var fieldStoreOffsets = method.Body.Instructions
-            .Where(instruction =>
-                instruction.OpCode.Code == Code.Stfld &&
-                instruction.Operand is FieldReference field &&
-                IsFieldOfDeclaringType(field, method.DeclaringType))
-            .Select(instruction => instruction.Offset)
-            .ToList();
-
-        if (sequencePoints.Count == 0)
+        // The implicit constructor runs every field initializer and then calls the base class
+        // constructor, and nothing else. A constructor that never calls the base constructor
+        // (one chaining with `: this(...)`) is hand-written, and so is one that stores an own
+        // field after that call, which only a hand-written body can do. This holds whatever
+        // `#line` directives hide
+        var baseCallOffset = GetBaseConstructorCallOffset(method);
+        if (baseCallOffset is not int callOffset ||
+            initializationOffsets.Exists(offset => offset > callOffset))
         {
-            return fieldStoreOffsets.Count == 0;
+            return false;
         }
 
-        // An implicit default constructor's only sequence points are the field/property
-        // initializers folded into it by the compiler, and each one maps to exactly one
-        // field store. A hand-written constructor always has at least one sequence-point
-        // range that stores zero fields (its signature, braces, or a non-assignment
-        // statement) or more than one field (e.g. a tuple-deconstruction assignment such
-        // as `(A, B) = (1, 2);`, where a single sequence point covers multiple `stfld`
-        // instructions). Requiring a strict one-store-per-sequence-point mapping across
-        // every range distinguishes the two reliably, rather than comparing aggregate
-        // counts which both cases can satisfy coincidentally.
-        for (var index = 0; index < sequencePoints.Count; index++)
+        // With no visible point there is nothing to map to initializers. A constructor with no
+        // sequence points at all is the implicit one of a type whose initializers (if any) are
+        // all under `#line hidden`; the base-call rule above has already rejected one that
+        // stores an own field after the base call
+        if (visiblePoints.Count == 0)
         {
-            var rangeStart = sequencePoints[index].Offset;
-            var rangeEnd = index + 1 < sequencePoints.Count
-                ? sequencePoints[index + 1].Offset
+            return allPoints.Count == 0;
+        }
+
+        // Every extra point an initializer emits (switch arms, the switch itself, join
+        // duplicates) lies inside the initializer's own span, so the outermost visible points
+        // are the initializers of an implicit constructor; a hand-written class constructor with
+        // a visible signature adds an outermost point for its base or this call, followed by
+        // the points of its body
+        var outermostPoints = visiblePoints
+            .Where(point => !visiblePoints.Exists(other => !ReferenceEquals(point, other) && IsNestedIn(point, other)))
+            .ToList();
+
+        // Partition the IL at the outermost points (the first range starting at offset 0, so
+        // leading hidden code belongs to the first initializer) and require each range to hold
+        // at least one own-field store. A range can hold several: the store of an initializer
+        // under `#line hidden` joins the neighboring visible initializer's range, and an object
+        // initializer can set a field of another instance of the type. Several stores cannot
+        // be a hand-written body, because the base-call rule above puts every store before the
+        // base call
+        for (var index = 0; index < outermostPoints.Count; index++)
+        {
+            var rangeStart = index == 0 ? 0 : outermostPoints[index].Offset;
+            var rangeEnd = index + 1 < outermostPoints.Count
+                ? outermostPoints[index + 1].Offset
                 : int.MaxValue;
 
-            var storesInRange = fieldStoreOffsets.Count(offset => offset >= rangeStart && offset < rangeEnd);
-            if (storesInRange != 1)
+            if (!HasInitializationInRange(rangeStart, rangeEnd, initializationOffsets))
             {
                 return false;
             }
         }
 
-        return true;
+        // No sequence point may follow the last initializer: a hand-written constructor under
+        // `#line hidden` leaves only hidden base-call and brace points there. Hidden points
+        // between initializers are allowed, because one initializer's setup (such as allocating
+        // the closure for a pattern variable a lambda captures) can come before the next
+        // initializer's own point. Every range above holds a store, so the list is not empty
+        var lastInitializationOffset = initializationOffsets[^1];
+        return !allPoints.Exists(point => point.Offset > lastInitializationOffset);
+    }
+
+    /// <summary>
+    ///     Returns the IL offsets of the instructions in <paramref name="method"/> that initialize a
+    ///     field declared by the method's own type: a <c>stfld</c>, or a <c>ldflda</c> (the address
+    ///     load that precedes the <c>initobj</c> of a <c>= default</c> initializer).
+    /// </summary>
+    /// <remarks>
+    ///     Exists for <see cref="IsImplicitDefaultConstructor"/>, which must find the store of every
+    ///     field or property initializer. A Debug build compiles <c>= default</c> on a generic or
+    ///     struct-typed field to <c>ldarg.0; ldflda F; initobj T</c>, with no <c>stfld</c>, so
+    ///     counting only <c>stfld</c> would miss it. An initializer cannot reference <c>this</c>, so in
+    ///     an implicit constructor a <c>ldflda</c> of an own field only appears as such a write. A
+    ///     <c>ldflda</c> in a hand-written body (for example, to call a method on a struct-typed
+    ///     field) is counted too, so the caller's base-call rule rejects that body. Only instance
+    ///     fields are seen, because a static field is written with a different opcode. Fields of a
+    ///     generic type are referenced through the generic instance, so they are compared by
+    ///     resolved definition (see <see cref="IsFieldOfDeclaringType"/>). Pure; never throws.
+    /// </remarks>
+    /// <param name="method">The constructor to scan. Must have an IL body.</param>
+    /// <returns>The offsets in IL order; empty when the method initializes no own field.</returns>
+    private static List<int> GetFieldInitializationOffsets(MethodDefinition method) =>
+        method.Body.Instructions
+            .Where(instruction =>
+                (instruction.OpCode.Code == Code.Stfld || instruction.OpCode.Code == Code.Ldflda) &&
+                instruction.Operand is FieldReference field &&
+                IsFieldOfDeclaringType(field, method.DeclaringType))
+            .Select(instruction => instruction.Offset)
+            .ToList();
+
+    /// <summary>
+    ///     Returns the IL offset of the first <c>call</c> in <paramref name="method"/> to a
+    ///     constructor of the declaring type's base class, or <see langword="null"/> when there is
+    ///     none.
+    /// </summary>
+    /// <remarks>
+    ///     Exists for <see cref="IsImplicitDefaultConstructor"/>, which requires every own-field
+    ///     store to come before this call. In a class constructor, a <c>call</c> (rather than an
+    ///     object creation) of a base class constructor only appears as the base-constructor call on
+    ///     <c>this</c>, because the base of a class is never a value type. A <c>: this(...)</c>
+    ///     call targets the declaring type itself, so it does not match. The callee's declaring
+    ///     type is compared by the full name of its generic type definition (a generic base such as
+    ///     <c>Base&lt;T&gt;</c> is referenced through a generic instance on both sides). The names
+    ///     are compared instead of resolving the references, so an external base type that was not
+    ///     supplied through <c>ReferencePaths</c> cannot make this method throw. Pure; never throws.
+    /// </remarks>
+    /// <param name="method">The constructor to scan. Must have an IL body.</param>
+    /// <returns>The offset of the base-constructor call; <see langword="null"/> when there is none.</returns>
+    private static int? GetBaseConstructorCallOffset(MethodDefinition method)
+    {
+        // System.Object, interfaces, and the <Module> type have no base type, so no constructor
+        // of theirs is the implicit one of a class
+        if (method.DeclaringType.BaseType is not { } baseType)
+        {
+            return null;
+        }
+
+        var baseTypeName = baseType.GetElementType().FullName;
+        return method.Body.Instructions
+            .FirstOrDefault(instruction =>
+                instruction.OpCode.Code == Code.Call &&
+                instruction.Operand is MethodReference { Name: ConstructorMethodName } callee &&
+                string.Equals(callee.DeclaringType?.GetElementType().FullName, baseTypeName, StringComparison.Ordinal))
+            ?.Offset;
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when the IL range from <paramref name="rangeStart"/>
+    ///     (inclusive) to <paramref name="rangeEnd"/> (exclusive) holds at least one own-field
+    ///     initialization.
+    /// </summary>
+    /// <remarks>
+    ///     Exists for <see cref="IsImplicitDefaultConstructor"/>: each range there starts at an
+    ///     outermost sequence point, and the range of a field or property initializer holds its
+    ///     store. A range with no store is a hand-written constructor's base call, body, or brace.
+    ///     A range can hold more than one store: the store of an initializer under
+    ///     <c>#line hidden</c> joins the range of the neighboring visible initializer, and an
+    ///     object initializer can set a field of another instance of the same type. A hand-written
+    ///     statement that stores several fields (for example <c>(A, B) = (1, 2);</c>) runs after
+    ///     the base call and is rejected by the caller's base-call rule. Pure.
+    /// </remarks>
+    /// <param name="rangeStart">The first IL offset of the range.</param>
+    /// <param name="rangeEnd">The IL offset just past the range; <see cref="int.MaxValue"/> for the last range.</param>
+    /// <param name="initializationOffsets">The offsets from <see cref="GetFieldInitializationOffsets"/>.</param>
+    /// <returns><see langword="true"/> when the range holds at least one store.</returns>
+    private static bool HasInitializationInRange(int rangeStart, int rangeEnd, List<int> initializationOffsets) =>
+        initializationOffsets.Exists(offset => offset >= rangeStart && offset < rangeEnd);
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when the source span of <paramref name="inner"/> lies
+    ///     inside the source span of <paramref name="outer"/> in the same document.
+    /// </summary>
+    /// <remarks>
+    ///     Exists for <see cref="IsImplicitDefaultConstructor"/>, to drop the extra points that a
+    ///     field initializer emits inside its own span (for example one per <c>switch</c> arm).
+    ///     Documents are compared by URL, because the parts of a partial class live in different
+    ///     files whose spans must never be compared with each other. Spans are compared by line,
+    ///     then column, at both ends. When two points have the same span (a Debug build repeats a
+    ///     <c>switch</c> expression's point at its join), the one at the later IL offset counts as
+    ///     nested, so exactly one of them stays outermost. Both points must be visible (not
+    ///     hidden). Pure.
+    /// </remarks>
+    /// <param name="inner">The candidate nested point.</param>
+    /// <param name="outer">The candidate enclosing point.</param>
+    /// <returns><see langword="true"/> when <paramref name="inner"/> is nested in <paramref name="outer"/>.</returns>
+    private static bool IsNestedIn(SequencePoint inner, SequencePoint outer)
+    {
+        // Spans in different documents never nest
+        if (!string.Equals(inner.Document?.Url, outer.Document?.Url, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // The outer span must start at or before, and end at or after, the inner span
+        var startsWithin = outer.StartLine < inner.StartLine ||
+            (outer.StartLine == inner.StartLine && outer.StartColumn <= inner.StartColumn);
+        var endsWithin = outer.EndLine > inner.EndLine ||
+            (outer.EndLine == inner.EndLine && outer.EndColumn >= inner.EndColumn);
+        if (!startsWithin || !endsWithin)
+        {
+            return false;
+        }
+
+        // Identical spans: the later point is the nested duplicate
+        var sameSpan = outer.StartLine == inner.StartLine && outer.StartColumn == inner.StartColumn &&
+            outer.EndLine == inner.EndLine && outer.EndColumn == inner.EndColumn;
+        return !sameSpan || outer.Offset < inner.Offset;
     }
 
     /// <summary>
@@ -2838,7 +3288,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     as "not a field of <paramref name="declaringType"/>" rather than allowed to propagate and
     ///     abort documentation-coverage checking.
     /// </remarks>
-    /// <param name="field">The field reference targeted by a <c>stfld</c> instruction.</param>
+    /// <param name="field">The field reference targeted by a <c>stfld</c> or <c>ldflda</c> instruction.</param>
     /// <param name="declaringType">The constructor's declaring type.</param>
     /// <returns>
     ///     <c>true</c> when <paramref name="field"/> is declared by <paramref name="declaringType"/>.

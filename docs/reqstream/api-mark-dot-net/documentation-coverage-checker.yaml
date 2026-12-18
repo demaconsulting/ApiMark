@@ -18,6 +18,8 @@ sections:
               - Check_FullyDocumentedScope_ReportsZeroViolations
               - Check_RealFixtureDoc_ReportsUndocumentedMethod
               - Check_PublicAndProtectedTier_IncludesProtectedMembersNotSeenAtPublicTier
+              - Check_DocumentedCheckedOperators_ReportsZeroViolations
+              - Check_DocumentedNestedGenericMembers_ReportsZeroViolations
           - id: ApiMarkDotNet-DocumentationCoverageChecker-DetectMissingSummaryByKind
             title: DocumentationCoverageChecker shall classify each undocumented item it finds by kind (type, method, property, field, or event) and report its fully-qualified display name.
             justification: |
@@ -111,3 +113,24 @@ sections:
               --enforce-docs for a correctly documented API.
             tests:
               - Check_UnresolvedInheritDoc_CountsAsDocumented
+          - id: ApiMarkDotNet-DocumentationCoverageChecker-ExemptImplicitDefaultConstructor
+            title: DocumentationCoverageChecker shall not check a compiler-generated parameterless constructor identified by the assembly's debug symbols, also when the type's field and property initializers use switch expressions, lambdas, conditional or null-coalescing operators, or collection expressions, shall report an undocumented hand-written parameterless constructor, including a struct's, and, when debug symbols are absent, shall check every parameterless constructor like any other member.
+            justification: |
+              C# offers no place to document the constructor the compiler adds to a class or
+              record that declares none, and the compiler's own CS1591 warning does not flag
+              it, so reporting it would make --enforce-docs unfixable. A hand-written empty
+              constructor compiles to the same IL and must still be documented, so only the
+              debug symbols can tell the two apart; without them the check cannot prove a
+              constructor was generated and reports it, the safe direction for a quality
+              gate. The same rule decides which constructors the generated Markdown
+              describes with the standard sentence, so the two never disagree. Review of
+              PR #145 found that a field initializer containing a switch expression made the
+              check report the compiler-generated constructor, so the exemption must hold for
+              the common initializer expressions. C# never generates a struct's parameterless
+              constructor, so one in a struct was always written in source and is checked.
+            tests:
+              - Check_ImplicitConstructorWithPropertyInitializers_IsNotFlagged
+              - Check_ExplicitParameterlessConstructorWithoutSummary_IsFlagged
+              - Check_ImplicitConstructorWithoutSymbols_IsFlagged
+              - Check_ImplicitConstructorWithSwitchInitializers_IsNotFlagged
+              - Check_StructParameterlessConstructorWithoutSummary_IsFlagged

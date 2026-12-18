@@ -163,10 +163,14 @@ sections:
               NamespaceDescription's GetSummary/GetRemarks/GetExampleParts
               accessors — so the optional CrefLinkContext parameter always defaults
               to or is passed as null; this is simpler and safer than adding an
-              explicit opt-out branch.
+              explicit opt-out branch. The reader may still use the documented
+              assembly's metadata for the label text (so a method reference shows the
+              same parameter list as in gradual-disclosure output), but never links.
             tests:
               - CrefLinking_SingleFileMode_SeeCrefToVisibleType_RemainsCodeSpanOnly
               - CrefLinking_SingleFileMode_NamespaceDocRemarksSeeCref_RemainsCodeSpanOnly
+              - DotNetEmitterSingleFile_Emit_CrefToByRefMethod_RendersKeywordsWithoutLink
+              - DotNetEmitterSingleFile_Emit_CheckedOperators_UseCheckedOperatorHeadings
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-ShowParameterDefaults
             title: DotNetEmitterSingleFile shall show each optional parameter's default value in the parameter table, rendered in C# source form for every supported constant kind.
             justification: |

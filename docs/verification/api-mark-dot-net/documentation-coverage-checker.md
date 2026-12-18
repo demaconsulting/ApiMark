@@ -62,6 +62,13 @@ is needed.
 - A delegate type's synthesized members are never reported, at any tier and for generic and
   non-generic delegates; only the delegate type itself is checked (`CheckedCount` is 1 with no
   XML docs, and a documented delegate reports zero violations).
+- With debug symbols loaded, a compiler-generated parameterless constructor is neither checked
+  nor reported, also when its type's initializers use `switch` expressions, while an undocumented
+  hand-written parameterless constructor, including a struct's, is reported. The hand-written
+  cases that the detection rejects, including the `#line hidden` and `: this(...)` cases, are
+  verified at the predicate in the DotNetEmitter verification, which this check shares.
+- Without debug symbols, a compiler-generated parameterless constructor is checked and reported
+  when undocumented.
 
 ### Test Scenarios
 
@@ -72,6 +79,58 @@ equal to the number of items scanned (including the compiler-generated
 implicit parameterless constructor, which is hand-documented in this test's
 XML fixture so it does not itself appear as a violation). This scenario is
 tested by `Check_FullyDocumentedScope_ReportsZeroViolations`.
+
+**Documented checked operators report zero violations**: Arrange the fixture assembly scoped to
+`CheckedOperatorsStruct` and its compiled XML documentation, whose checked explicit conversion is
+documented under an ID ending in `~System.Byte`. Act by calling `Check` at the `Public` tier.
+Expected: 16 items checked (the type, its property, its constructor, and its 13 operators) and no
+undocumented item. This scenario is tested by
+`Check_DocumentedCheckedOperators_ReportsZeroViolations`.
+
+**Documented nested generic members report zero violations**: Arrange the fixture assembly scoped to
+`CrefNestedHost<TOuter>` and its compiled XML documentation, whose nested `Slot<TInner>`,
+`Slot<TInner>.Cell<TLeaf>`, and `Slot<TInner>.Rack` members include conversion operators, an indexer, methods taking
+constructed nested types, and methods taking an array and a reference of one, documented under IDs such as
+``CrefNestedHost{`0}.Slot{`1}`` and ``CrefNestedHost{`0}.Slot{`1}[]``. Act by calling `Check` at the
+`Public` tier. Expected: 16 items checked (the five types and the eleven members of `Slot`, `Cell`, and `Rack`) and no
+undocumented item. This scenario is tested by
+`Check_DocumentedNestedGenericMembers_ReportsZeroViolations`.
+
+**Implicit default constructor with symbols is not checked**: Arrange the
+fixture assembly loaded with its debug symbols and an XML doc that documents
+`ImplicitDefaultConstructorClass` and its two properties but not its
+compiler-generated constructor. Expected: `CheckedCount` is 3 and nothing is
+reported. Tested by
+`Check_ImplicitConstructorWithPropertyInitializers_IsNotFlagged`.
+
+**Undocumented hand-written parameterless constructor is reported**: Arrange
+the fixture assembly loaded with its debug symbols and an XML doc that
+documents `ExplicitEmptyConstructorClass` but not its explicit empty
+constructor, whose IL matches a compiler-generated one. Expected:
+`CheckedCount` is 2 and the constructor is the single reported `Method`.
+Tested by `Check_ExplicitParameterlessConstructorWithoutSummary_IsFlagged`.
+
+**Implicit default constructor with switch initializers is not checked**:
+Arrange the fixture assembly loaded with its debug symbols and an XML doc that
+documents `ImplicitDefaultConstructorSwitchClass`, its `switch`-initialized
+field `Retries`, and its `switch`-initialized property `Mode`, but not its
+compiler-generated constructor. Expected: `CheckedCount` is 3 and nothing is
+reported. Tested by `Check_ImplicitConstructorWithSwitchInitializers_IsNotFlagged`.
+
+**Undocumented struct parameterless constructor is reported**: Arrange the
+fixture assembly loaded with its debug symbols and an XML doc that documents
+`ExpressionBodiedConstructorStruct` and its fields `Initial` and `Value` but
+not its expression-bodied constructor, whose only sequence point covers one
+field store. Expected: `CheckedCount` is 4 and the constructor is the single
+reported `Method`. Tested by
+`Check_StructParameterlessConstructorWithoutSummary_IsFlagged`.
+
+**Implicit default constructor without symbols is reported**: Arrange the
+fixture assembly loaded without debug symbols and the same XML doc as the
+first implicit-constructor scenario. Expected: `CheckedCount` is 4 and the
+compiler-generated constructor is the single reported item, because without
+symbols it cannot be told apart from a hand-written one. Tested by
+`Check_ImplicitConstructorWithoutSymbols_IsFlagged`.
 
 **Real fixture XML doc reports the expected undocumented method**: Verifies
 that scanning the real, compiler-generated XML documentation for

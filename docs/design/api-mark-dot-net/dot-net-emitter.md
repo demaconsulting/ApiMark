@@ -174,24 +174,91 @@ These helpers are grouped by concern:
   generated members; besides its use by `IsToolGeneratedEntryPoint` it is consumed by
   `DocumentationCoverageChecker` to accept a `<remarks>` as documentation for such
   members. `IsImplicitDefaultConstructor` is
-  consumed only by `DocumentationCoverageChecker` (to exempt the compiler-synthesized
-  implicit parameterless constructor from `--enforce-docs`), not by either sub-emitter —
-  the generated Markdown still lists the constructor like any other member. Its algorithm:
-  an instance, parameterless constructor is classified as implicit only when the module has
-  loaded debug symbols and every one of its sequence-point ranges (the IL span from one
-  sequence point up to the next, or the end of the method body) contains exactly one `stfld`
-  instruction against an instance field of its own declaring type — each field/property
-  initializer folded into the implicit constructor contributes exactly one such range. Any
-  explicit constructor fails this check: a conventional `{ }` body contributes ranges with
-  zero stores (its braces/statements), and a single source statement that stores more than
-  one field (e.g. a tuple-deconstruction assignment) contributes a range with more than one
-  store — both of which a simpler aggregate-count comparison could miss. Without loaded
-  symbols (`ModuleDefinition.HasSymbols` is `false`) it conservatively returns `false`
-  rather than guessing. A qualifying `stfld` is one whose field belongs to the
+  consumed by `DocumentationCoverageChecker` (to exempt the compiler-synthesized
+  implicit parameterless constructor from `--enforce-docs`) and by `GetMemberSummary`
+  (to describe that constructor with a standard sentence instead of the no-description
+  placeholder; see below), so the Markdown and the coverage check always agree. Its algorithm:
+  an instance, parameterless constructor is classified as implicit only when its type is not a
+  value type, the module has loaded debug symbols, and its sequence points map onto field and
+  property initializers. Each visible initializer folded into a constructor contributes one
+  sequence point spanning the whole initializer; every extra point the initializer emits (one
+  per `switch` arm, the `switch` expression itself, a duplicate at the `switch` join in Debug
+  builds) lies inside that span in the same document, hidden points appear at branch joins,
+  and lambda, query, and anonymous-type bodies compile to separate methods. The method keeps
+  the *outermost* visible points (those whose span no other visible point's span contains;
+  spans are compared by document URL, then line and column at both ends, and of two identical
+  spans the one at the later IL offset counts as nested). It then partitions the IL at those
+  points, the first range starting at offset 0, and requires every range to contain at least
+  one store to an instance field of its own declaring type, and no sequence point (hidden or
+  not) after the last of those stores. A store is a `stfld`, or a `ldflda` (a Debug build
+  compiles `= default` on a generic or struct-typed field to `ldflda` then `initobj`). A range
+  can hold more than one store: an initializer under `#line hidden` has no visible point, so
+  its store joins the range of the neighboring visible initializer, and an object initializer
+  can set a field of another instance of the same type (`Next = new Node { Value = 1 }`).
+  Every hand-written class constructor with a visible signature fails this check: its
+  signature and base or `this` call carry an outermost sequence point, and its body's
+  braces or expression carry more after that call. The call's range stores no field of the
+  type unless an argument's object initializer sets one on another instance
+  (`: base(new Foo { V = 1 }.V)`), since the arguments cannot reference `this`; even then
+  the body's points follow that store, so a store-free range or the
+  no-point-after-the-last-store condition rejects the constructor (a `: this(...)` call is
+  also rejected by the base-call rule below). The no-point-after-the-last-store condition
+  rejects a hand-written constructor wholly under `#line hidden` in a type with visible
+  initializers, whose hidden base-call and brace points follow the last store. Hidden points
+  between initializers are allowed, because one initializer's setup (such as allocating the
+  closure for a pattern variable that a lambda captures) can come after the previous
+  initializer's store and before the next initializer's own point. A constructor with no
+  visible sequence point is implicit only when it has no sequence points at all: the
+  implicit constructor of a type whose instance initializers are all under `#line hidden`
+  (or that has none) stores its fields without any point. Before any of the sequence-point
+  checks, the constructor's IL must contain a `call` to a constructor of its base class, and
+  every own-field store must come before that call: C# runs field initializers before the
+  base call and a constructor body after it, and the implicit constructor has no body. The
+  private helper `GetBaseConstructorCallOffset` finds the first such `call`, comparing the
+  callee's declaring type with the declaring type's `BaseType` by the full name of the generic
+  type definition (`GetElementType()`, so a generic base such as `Base<T>` matches through its
+  generic instance) without resolving either reference, so an external base type that was
+  not supplied cannot make it throw. A `call` (rather than an object creation) of a base
+  class constructor can only be the base call on `this`, because the base of a class is
+  never a value type. This rule rejects a constructor that chains with `: this(...)` (it
+  calls its own type's constructor, never the base one) and a hand-written body that stores
+  a field even when `#line hidden` hides the signature and base call (for example
+  `#line hidden` before `public Foo()` and `#line default` before `=> X = 1;`), where the
+  hidden base-call point would otherwise join the previous initializer's range or the body's
+  store would look like one initializer. It also rejects a single statement that stores more
+  than one field (e.g. a tuple-deconstruction assignment), which is why a range may hold
+  several stores. A struct or record struct is rejected before any of this: C# never
+  synthesizes its parameterless constructor (one in metadata was always written in source),
+  and a struct constructor makes no base call, so a hand-written `public S() => X = 1;` would
+  otherwise look like one initializer. Without loaded symbols (`ModuleDefinition.HasSymbols`
+  is `false`) the method conservatively returns `false` rather than guessing: in a Release
+  build the implicit constructor and a hand-written `public Foo() { }` compile to
+  byte-identical IL (`ldarg.0; call base .ctor; ret`), so no IL-only rule can tell them apart.
+  Portable, embedded, and Windows PDBs all provide the sequence points. Static classes have no
+  instance constructor, and a type with a primary constructor that takes parameters has no
+  parameterless one. A parameterless primary constructor (`class Foo()`) is written in source
+  and is classified as hand-written by its own sequence point. A record's compiler-generated
+  copy constructor carries `CompilerGeneratedAttribute` and is filtered out before this check.
+  One inherent limitation remains: a hand-written parameterless constructor can be classified
+  as implicit only when it is entirely under `#line hidden` in a class or record with no
+  visible instance field or property initializers, calls a base class constructor (implicitly
+  or with `: base(...)`), and its body directly writes, or takes the address of, no instance
+  field declared by its own type (taking an address includes calling a method on a
+  struct-typed field or passing the field by `ref`; writes to static or inherited fields, or
+  made through a property setter, a called method or a lambda, do not count). In IL terms, no
+  `stfld` or `ldflda` of an instance field of the declaring type follows the base call;
+  a static field store is not counted, and the separate methods of lambdas and called methods
+  are not scanned. Such a constructor has no sequence points, and any own-field store it
+  makes comes before the base call (from a hidden initializer or a base-call argument),
+  exactly like the implicit constructor. The private helpers are
+  `GetFieldInitializationOffsets` (the store offsets), `GetBaseConstructorCallOffset` (the
+  base-call offset), `IsNestedIn` (span containment), and `HasInitializationInRange` (the
+  at-least-one-store-per-range check). A qualifying store is one whose field belongs to the
   constructor's own declaring type, as determined by the private helper
   `IsFieldOfDeclaringType(FieldReference, TypeDefinition)`: it compares `field.DeclaringType`
   to the constructor's declaring type by reference first, then falls back to resolving
-  `field.DeclaringType` and comparing the resolved definition — mirroring how
+  `field.DeclaringType` and comparing the resolved definition (fields of a generic type are
+  referenced through the generic instance, so they match only after resolution) — mirroring how
   `DotNetGenerator`'s base-type inheritance walk treats type resolution. That resolution
   is wrapped in a try/catch for `Mono.Cecil.AssemblyResolutionException`, because a field
   inherited from a base type in an assembly that isn't supplied via `ReferencePaths` (e.g.
@@ -209,15 +276,33 @@ These helpers are grouped by concern:
   `BuildPropertyId`, `BuildMethodId`, `GetSanitizedMemberFileName`, `BuildMethodDisplayName`,
   `BuildMethodFileName`, `GetMethodGroupDisplayName`, `GetMethodGroupName`: produce
   the XML-doc member IDs, display names, and sanitized file-name segments used by
-  both emitters.
+  both emitters. `BuildParameterTypeList` produces the comma-separated parameter
+  types of a method exactly as its overload heading shows them (`FormatParameter`
+  without names or defaults: `out`/`ref`/`in`/`ref readonly`, `params`, `int?`,
+  `string?`); `BuildMethodDisplayName` (the overload heading) wraps it in
+  parentheses after `GetMethodGroupName` (operator names such as
+  `implicit operator double`) and the type parameters. `XmlDocReader` labels a
+  `<see cref>` to a method of the documented assembly with the declaring type's
+  display name followed by `BuildMethodDisplayName` (dropping the empty `()` of a
+  parameterless method), so a cross-reference label and the heading it points at
+  can never spell an operator name or a parameter differently. `BuildMethodId` appends
+  the `~TargetType` suffix the compiler writes for every conversion operator, including
+  the checked explicit conversion `op_CheckedExplicit`, as decided by
+  `IsConversionOperatorName`, so the documentation of a checked conversion is found.
 - *Signature builders* — `BuildTypeSignature`, `BuildDelegateSignature`,
   `BuildMemberSignature`, `BuildMethodSignature`, `BuildPropertySignature`,
   `BuildPropertyAccessors`, `BuildFieldSignature`, `BuildEventSignature`,
   `BuildOperatorSignature`: produce the human-readable C# declaration strings
   written into code-fence blocks. Conversion operators produce signatures of the form
-  `public static implicit operator TargetType(SourceType)` or
-  `public static explicit operator TargetType(SourceType)`, with the return type
-  appearing after the `operator` keyword rather than before the method name.
+  `public static implicit operator TargetType(SourceType)`,
+  `public static explicit operator TargetType(SourceType)`, or, for a C# 11 checked
+  conversion, `public static explicit operator checked TargetType(SourceType)`, with the
+  return type appearing after the `operator` keyword rather than before the method name.
+  Other static operators produce `public static ReturnType operator symbol(...)`. The C# 14
+  compound-assignment operators and instance increment and decrement operators are instance
+  methods, so `BuildOperatorSignature` writes no `static` for them and instead the method's
+  inheritance modifiers from `GetInheritanceModifiers`
+  (`public void operator checked +=(int value)`, `public virtual void operator +=(int value)`).
   `BuildFieldSignature` appends `" = " + FormatConstantValue(field.Constant)` to the
   signature when `field.HasConstant` is `true`; this also covers enum member fields,
   because Mono.Cecil stores enum member constants using the enum's underlying
@@ -246,10 +331,23 @@ These helpers are grouped by concern:
   byte is ever embedded in generated documentation text, and otherwise
   returns the character unchanged.
 - *Accessibility helpers* — `GetAccessibilityKeyword(MethodDefinition)`,
-  `GetAccessibilityKeyword(FieldDefinition)`, `GetAccessibilityKeyword(EventDefinition)`,
-  `GetOperatorCSharpName`, `GetOperatorSymbol`: map Mono.Cecil access flags to C#
-  keywords; property accessibility is determined directly from get/set accessor
-  visibility rather than a dedicated overload.
+  `GetAccessibilityKeyword(FieldDefinition)`, `GetAccessibilityKeyword(EventDefinition)`:
+  map Mono.Cecil access flags to C# keywords; property accessibility is determined
+  directly from get/set accessor visibility rather than a dedicated overload.
+- *Operator name helpers* — `GetOperatorCSharpName`, `GetOperatorSymbol`,
+  `GetConversionOperatorKeywords`, `IsConversionOperatorName`: the single source of C#
+  operator naming for headings, display names, signatures, member IDs, and the labels of
+  crefs that cannot be resolved. `GetOperatorSymbol` maps every C# operator metadata name to
+  its C# syntax: the classic operators, the C# 11 checked operators with the `checked`
+  keyword (`op_CheckedAddition` reads `checked +`) and unsigned right shift (`>>>`), and the
+  C# 14 compound-assignment, increment, and decrement operators (`+=`, `>>>=`, `checked ++`).
+  Names with no C# syntax (the Visual Basic-only `op_Concatenate`, `op_Exponent`, and
+  similar) are returned unchanged, so callers can tell them apart from C# operators.
+  `GetConversionOperatorKeywords` names the conversion operators (`implicit operator`,
+  `explicit operator`, and `explicit operator checked` for `op_CheckedExplicit`), and
+  `IsConversionOperatorName` is the test both member-ID builders use for the `~TargetType`
+  suffix. A checked operator's heading therefore always differs from its unchecked
+  counterpart's, and so does its heading anchor.
 - *Nullable/annotation helpers* — `GetMemberTypeRef` extracts a member's primary type
   reference; `CreateNullability`, `CreateMemberTypeNullability`, and `ResolveNullableContext`
   build `NullabilityCursor` instances from Mono.Cecil custom attribute data (see the Key Methods
@@ -411,17 +509,32 @@ type reference to an XML documentation ID string suitable for member-key lookup 
   `ByReferenceType` (recurses into the element type, appends `@`),
   `GenericParameter` (emits XML-doc positional notation — `` `N `` for a type's own
   generic parameter at position `N`, `` ``N `` for a generic method's own parameter),
-  `GenericInstanceType` (recurses into each generic argument so a generic
-  parameter nested inside one, e.g. the `T` in `List<T>`, is also resolved
-  positionally), and `ArrayType` (recurses into the element type so a generic
+  `GenericInstanceType` (converted by the private `BuildGenericInstanceXmlDocName`: recurses
+  into each generic argument so a generic parameter nested inside one, e.g. the `T` in
+  `List<T>`, is also resolved positionally, then attaches the arguments to the
+  declaring-type segments that own them, as the compiler writes them — Cecil lists every
+  argument of a constructed nested type in one flattened list on the innermost type
+  (``Outer`1/Inner`1<A,B>``), while the XML-doc ID is ``Ns.Outer{A}.Inner{B}``; the chain
+  is walked from `ElementType` through `DeclaringType` to the outermost type, its namespace
+  written once, and each segment takes as many arguments as the `` `N `` arity suffix of its
+  own name (`GetOwnTypeArity`), a segment of arity zero getting no braces
+  (``Ns.Outer{A}.Plain``); a non-nested instantiation yields the same
+  ``System.Collections.Generic.List{T}`` form as before, and when the segment arities do not
+  add up to the argument count — metadata the compiler would not produce — the flattened
+  ``Ns.Odd{A}`` form is returned instead of misattributing arguments), and `ArrayType`
+  (recurses into the element type so a generic
   parameter used as an array element, e.g. `T[]`, is also resolved positionally;
   appends `[]` for a single-dimension array or `[0:,0:,...]`, one `0:` per
   dimension, for a multi-dimensional array); falls back to the string overload for
-  the element type name itself and for any other type reference kind. Preferred
+  any other type reference kind (and for the flattened generic-instance fallback). Preferred
   whenever the Cecil `TypeReference` is available (i.e. everywhere except the
   dedicated unit test exercising the string overload directly).
 - *Used by*: `BuildMethodId`, `BuildPropertyId`, and `DotNetGenerator.BuildMethodIdFromReference`
-  when constructing XML-doc member IDs for method/property lookups in `XmlDocReader`.
+  when constructing XML-doc member IDs for method/property lookups in `XmlDocReader`; every
+  member-ID consumer (`CrefTargetResolver`, `DocumentationCoverageChecker`, the member page index,
+  and inheritdoc chains) therefore matches the compiler's ID for a member whose parameter or
+  conversion target is a constructed nested generic type, including every conversion operator
+  of a type nested in a generic type.
 
 #### Parameter, modifier, and accessor rendering
 
@@ -458,7 +571,14 @@ documentation coverage, and the declaring type's link never adds to the External
 `IsRecordPrimaryConstructor` identifies a record's parameterized, non-copy constructor whose parameters all
 match properties; `GetMemberSummary` replaces its summary, when identical to the type summary, with
 "Initializes a new instance of the `{Type}` record." (`record struct` for structs). Other constructor
-summaries are kept. `GetEffectiveSummary`/`GetEffectiveSummaryMarkdown` of `XmlDocReader` supply the text
+summaries are kept. When a member has no summary of its own and `IsImplicitDefaultConstructor` is `true`,
+`GetMemberSummary` returns "Initializes a new instance of the `{Type}` class with default values." (`record`
+for a record class), built by the private `BuildImplicitConstructorSummary` from `BuildTypeDisplayName` (so a
+generic type reads `Cache<T>`). Abstract classes, whose generated constructor is `protected`, use the same
+sentence. Every overview row, member page, and single-file section takes constructor summaries from
+`GetMemberSummary`, so both emitters show the sentence. Without symbols, and for an undocumented hand-written
+constructor, the summary stays empty and the emitters show the no-description placeholder.
+`GetEffectiveSummary`/`GetEffectiveSummaryMarkdown` of `XmlDocReader` supply the text
 "Inherits documentation from base member." for a member with an unresolved bare `<inheritdoc/>`.
 
 ### Error Handling

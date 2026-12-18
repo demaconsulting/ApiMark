@@ -338,6 +338,16 @@ sections:
             tests:
               - DotNetEmitterGradualDisclosure_Emit_OverloadCref_LinksToOverloadHeadingAnchor
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
+              - DotNetEmitterGradualDisclosure_Emit_CrefToByRefAndNullableParameters_LinkTextMatchesHeading
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-CheckedOperatorCrefAnchors
+            title: DotNetEmitterGradualDisclosure shall link a cref to a checked operator or checked explicit conversion to the type's operators page, at an anchor different from the anchor of its unchecked counterpart.
+            justification: |
+              A type can declare a checked operator next to its unchecked counterpart (C# 11), and
+              both live on the same operators page. A reference to the checked one must not land on
+              the unchecked one's section, so the reader does not read the documentation of the other one.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_CheckedOperatorCref_LinksToCheckedOperatorAnchor
+              - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
             title: DotNetEmitterGradualDisclosure shall render parameter, type-parameter, and language keyword references as inline code in every prose location of a member page.
             justification: |

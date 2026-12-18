@@ -191,6 +191,162 @@ public class DocumentationCoverageCheckerTests
     }
 
     /// <summary>
+    ///     Validates that an undocumented hand-written parameterless constructor is still reported,
+    ///     even though its IL matches a compiler-generated one: only the debug symbols tell the two
+    ///     apart, and they identify it as written in source.
+    /// </summary>
+    [Fact]
+    public void Check_ExplicitParameterlessConstructorWithoutSummary_IsFlagged()
+    {
+        // Arrange — the type is documented but its explicit empty constructor has no entry
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.ExplicitEmptyConstructorClass">
+              <summary>A class with an explicit constructor.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ExplicitEmptyConstructorClass");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — type + constructor are checked, and the constructor is reported
+            Assert.Equal(2, result.CheckedCount);
+            var item = Assert.Single(result.UndocumentedItems);
+            Assert.Equal("Method", item.Kind);
+            Assert.Equal("ApiMark.DotNet.Fixtures.ExplicitEmptyConstructorClass.ExplicitEmptyConstructorClass()", item.DisplayName);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that, without debug symbols, a compiler-generated parameterless constructor is
+    ///     checked like any other constructor and reported when undocumented: the IL alone cannot
+    ///     prove it was not written in source, and reporting is the safe direction for a quality gate.
+    /// </summary>
+    [Fact]
+    public void Check_ImplicitConstructorWithoutSymbols_IsFlagged()
+    {
+        // Arrange — load the fixture without symbols; the XML documents the type and properties only
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorClass">
+              <summary>A class with no explicit constructor.</summary>
+            </member>
+            <member name="P:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorClass.Host">
+              <summary>Gets or sets the host URL.</summary>
+            </member>
+            <member name="P:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorClass.Port">
+              <summary>Gets or sets the port.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorClass");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — type + Host + Port + constructor; only the constructor is reported
+            Assert.False(assembly.MainModule.HasSymbols);
+            Assert.Equal(4, result.CheckedCount);
+            var item = Assert.Single(result.UndocumentedItems);
+            Assert.Equal("ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorClass.ImplicitDefaultConstructorClass()", item.DisplayName);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a class with no explicit constructor whose initializers use <c>switch</c>
+    ///     expressions (the shape reported in review of PR #145) is not flagged for its implicit
+    ///     constructor, even though every switch arm adds a sequence point inside the constructor.
+    /// </summary>
+    [Fact]
+    public void Check_ImplicitConstructorWithSwitchInitializers_IsNotFlagged()
+    {
+        // Arrange — the XML documents the type, the field, and the property, but not the constructor
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorSwitchClass">
+              <summary>A class with switch initializers.</summary>
+            </member>
+            <member name="F:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorSwitchClass.Retries">
+              <summary>The retry count.</summary>
+            </member>
+            <member name="P:ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorSwitchClass.Mode">
+              <summary>Gets the processing mode.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ImplicitDefaultConstructorSwitchClass");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — type + Retries + Mode; the implicit constructor is never checked
+            Assert.Equal(3, result.CheckedCount);
+            Assert.Equal(0, result.UndocumentedCount);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an undocumented parameterless constructor of a struct is reported: C# never
+    ///     generates one, so it was written in source, even when its only sequence point covers a
+    ///     single field store.
+    /// </summary>
+    [Fact]
+    public void Check_StructParameterlessConstructorWithoutSummary_IsFlagged()
+    {
+        // Arrange — the XML documents the struct and both fields, but not the constructor
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.ExpressionBodiedConstructorStruct">
+              <summary>A struct with an explicit constructor.</summary>
+            </member>
+            <member name="F:ApiMark.DotNet.Fixtures.ExpressionBodiedConstructorStruct.Initial">
+              <summary>The initial value.</summary>
+            </member>
+            <member name="F:ApiMark.DotNet.Fixtures.ExpressionBodiedConstructorStruct.Value">
+              <summary>The value.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ExpressionBodiedConstructorStruct");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — type + Initial + Value + constructor; only the constructor is reported
+            Assert.Equal(4, result.CheckedCount);
+            var item = Assert.Single(result.UndocumentedItems);
+            Assert.Equal("Method", item.Kind);
+            Assert.Equal("ApiMark.DotNet.Fixtures.ExpressionBodiedConstructorStruct.ExpressionBodiedConstructorStruct()", item.DisplayName);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a sealed record's compiler-synthesized <c>EqualityContract</c> property
     ///     (declared <see langword="private"/> by the compiler) is not reported as undocumented
     ///     even at the <see cref="ApiVisibility.All"/> enforcement tier, where it would otherwise
@@ -994,6 +1150,51 @@ public class DocumentationCoverageCheckerTests
         // DotNetEmitter.IsImplicitDefaultConstructor). Both remaining items are documented, so
         // zero violations are expected.
         Assert.Equal(2, result.CheckedCount);
+        Assert.Empty(result.UndocumentedItems);
+    }
+
+    /// <summary>
+    ///     Validates that documented checked operators, including a checked explicit conversion whose
+    ///     XML documentation ID carries a <c>~TargetType</c> suffix, are all counted as documented.
+    /// </summary>
+    [Fact]
+    public void Check_DocumentedCheckedOperators_ReportsZeroViolations()
+    {
+        // Arrange — scope the scan to the checked-operators fixture and its real XML documentation
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.CheckedOperatorsStruct");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: true, excludePatterns);
+
+        // Assert — the type, Value, the constructor, and all 13 operators are checked and documented
+        Assert.Equal(16, result.CheckedCount);
+        Assert.Empty(result.UndocumentedItems);
+    }
+
+    /// <summary>
+    ///     Validates that documented members of generic types nested in generic types — including
+    ///     conversion operators, an indexer, and methods taking constructed nested types, whose XML
+    ///     documentation IDs attach each type's own arguments to its own name — are all counted as
+    ///     documented.
+    /// </summary>
+    [Fact]
+    public void Check_DocumentedNestedGenericMembers_ReportsZeroViolations()
+    {
+        // Arrange — scope the scan to the nested generic host and its real XML documentation
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.CrefNestedHost`1");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: true, excludePatterns);
+
+        // Assert — the five types (host, Tag, Slot, Cell, Rack) and the eleven members of Slot, Cell,
+        // and Rack (Put, Map, CopyFrom, Attach, the indexer, both Slot conversions, Fill, the Cell
+        // conversion, and Rack's Store of an array and Swap of a reference of the nested type) are
+        // checked and documented; the implicit constructors are not checked
+        Assert.Equal(16, result.CheckedCount);
         Assert.Empty(result.UndocumentedItems);
     }
 }

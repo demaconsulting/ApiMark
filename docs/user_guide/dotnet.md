@@ -95,7 +95,14 @@ visible types is controlled by `--visibility`:
 
 Methods, properties, fields, events, and constructors are documented on the type page.
 Operator overloads are grouped together on a dedicated `operators.md` page within the
-type folder. `const` fields and enum members render their compile-time value in the
+type folder. Operators are named in C# syntax: `operator +`, `operator >>>`, `implicit operator double`,
+and C# 11 checked operators with the `checked` keyword (`operator checked +`,
+`explicit operator checked byte`), so a checked operator and its unchecked counterpart get separate
+headings and anchors. Anchors drop the operator symbol, so operators that differ only in their symbol
+(`operator +(V, V)` and `operator *(V, V)`) share an anchor and a link to the later one opens the first one's
+section. The C# 14 compound-assignment and instance increment and decrement operators
+(`operator +=`, `operator checked ++`) are shown as instance members, without `static`, in their signatures.
+`const` fields and enum members render their compile-time value in the
 signature (e.g. `public const string DefaultName = "default"`, `Active = 0`).
 
 A type that derives from other types also gets an **Inherited Members** section (gradual disclosure and
@@ -112,6 +119,21 @@ base type's assembly cannot be resolved, a note says so; supply the assembly wit
 The primary constructor of a positional `record` or `record struct` is described as "Initializes a new
 instance of the `Type` record." instead of repeating the type summary the compiler copies onto it;
 explicitly documented constructors keep their own text.
+
+The parameterless constructor that the compiler adds to a class or record that declares no constructor cannot carry a
+doc comment, so it is described as "Initializes a new instance of the `Type` class with default values." (`record` for a
+record). Field and property initializers that use `switch` expressions, lambdas, collection expressions, or object
+initializers, or that are under `#line hidden`, do not affect this. Telling it apart from a hand-written
+`public Type() { }` needs the debug symbols: a PDB file (portable or Windows) next to the assembly or a portable PDB
+embedded in it. SDK builds and the MSBuild integration have them by default. Without symbols, and for a hand-written
+constructor that has no `<summary>` (including a struct's parameterless constructor), the constructor shows
+*No description provided.* instead. A parameterless primary constructor (`class Type()`) is written in source and is
+treated as hand-written. In one rare case the symbols cannot decide: a hand-written constructor can look added by the
+compiler only when it is entirely under `#line hidden` in a class or record with no visible instance field or property
+initializers, calls a base class constructor (implicitly or with `: base(...)`), and its body directly writes, or takes
+the address of, no instance field declared by its own type (taking an address includes calling a method on a
+struct-typed field or passing the field by `ref`; writes to static or inherited fields, or made through a property
+setter, a called method or a lambda, do not count).
 
 ### Signature Details
 
@@ -155,9 +177,19 @@ distinct return type (including `void`); the row shows the summary only when eve
 they differ, or any overload has none, it shows `Overloaded; see the member page.` instead of one overload's summary.
 Cross-reference links to an overload include the signature in the link text (`UndoHistory.Transact(string, Action)`) and
 end with an anchor to that overload's heading on the shared page. `<paramref>`, `<typeparamref>`, and `<see langword>`
-render as code spans. In cref link text a single type parameter is shown as `T` and several as `T1`..`Tn`, because the
-real names are not in the cref. A text-only `<example>` is shown as prose. Namespace pages start with a breadcrumb back
-to `api.md`, and `api.md` has a Start here link and a Key Types column.
+render as code spans. A cref to a method of the documented assembly is labeled with its type and then exactly that
+method's heading: operator names, `out`, `ref`, `in`, `ref readonly`, `params`, `int?`, `string?`, and the real
+type-parameter names, for example `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` or
+`Money.implicit operator double(Money)`. A parameterless method has no empty `()` (`Factory.Create<TResult>`). A cref
+that cannot be resolved (a framework or other external method) is labeled from the cref text alone: a by-reference
+parameter shows as `ref T` because the exact keyword is not in the cref, `Nullable<T>` shows as `T?`, an operator by its
+C# name (`implicit operator double`, `operator checked +`), and type parameters, whose real names are not in the cref,
+are numbered across the enclosing types (outermost first) and then the method: a single type parameter is shown as `T`
+and several as `T1`..`Tn`, so each name means one parameter throughout the label (`Box<T1>.Map<T2>(T1, T2)`, and
+`Inner<T2>.implicit operator T2(Outer<T1>.Inner<T2>)` for a conversion of the nested `Outer<T>.Inner<U>` to `U`).
+Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A
+text-only `<example>` is shown as prose. Namespace pages start with a breadcrumb back to `api.md`, and `api.md` has a
+Start here link and a Key Types column.
 
 ### Legal File Names
 
@@ -316,7 +348,8 @@ the default), where each type and member has its own page to link to. In
 single-file output (`--format single-file`), every `<see cref>`/`<seealso
 cref>` reference always renders as code-span-only text, since relative links
 are meaningless inside a single flat document — the same reason parameter
-type cells are also rendered as plain text in that mode.
+type cells are also rendered as plain text in that mode. The text of the
+reference is the same in both formats.
 
 ## Documentation Coverage Enforcement
 
@@ -361,6 +394,25 @@ is also specified, and `--exclude` patterns apply identically. A type/member
 is considered "documented" when it has a non-empty `<summary>` element;
 completeness of `<param>`, `<returns>`, or `<exception>` tags is not checked.
 
+A parameterless constructor that the compiler adds to a class or record
+without a constructor of its own is not checked, also when its field and
+property initializers use `switch` expressions, lambdas, object
+initializers, or other complex expressions, or are under `#line hidden`,
+because it has no source line to document (the compiler's CS1591 warning
+ignores it too). Detecting it needs the assembly's debug symbols (a PDB file
+next to the DLL or embedded in it); without symbols every parameterless
+constructor is checked, and an undocumented one is reported. A hand-written
+parameterless constructor, including a struct's and a parameterless primary
+constructor, is checked, unless the symbols leave nothing to tell it apart
+by, which can happen only when it is entirely under `#line hidden` in a
+class or record with no visible instance field or property initializers,
+calls a base class constructor, and its body directly writes, or takes the
+address of, no instance field declared by its own type (taking an address
+includes calling a method on a struct-typed field or passing the field by
+`ref`; writes to static or inherited fields, or made through a property
+setter, a called method or a lambda, do not count). The same rule decides
+which constructors get the standard description in the generated Markdown.
+
 `--enforce-docs` and `--enforce-docs-severity` are also available for the
 `cpp` and `vhdl` subcommands (see the C++ and VHDL user guides), each with a
 scan scoped to what that language's parser understands as a documentable
@@ -392,7 +444,8 @@ Tag details:
 - `<code>`: the `lang` attribute (or `language` alias) selects the fence language using letters, digits, and `+#-_`;
   without it, or with an invalid value, the fence uses `csharp`.
 
-Missing `<summary>` tags render as *No description provided.* in the output. Missing
+Missing `<summary>` tags render as *No description provided.* in the output, except for a
+compiler-generated parameterless constructor, which gets a standard description (see *Members*). Missing
 `<param>` descriptions render as *No description provided.* in parameter tables.
 
 ## Output Structure

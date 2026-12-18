@@ -155,7 +155,10 @@ internal static class DocumentationCoverageChecker
         // Methods: exclude special-name accessors, compiler-generated methods, and the
         // compiler-synthesized implicit default constructor — it has no source line to attach a
         // <summary> to, and the C# compiler's own CS1591 missing-documentation warning does not
-        // flag it either.
+        // flag it either. The same predicate makes DotNetEmitter.GetMemberSummary describe that
+        // constructor with a standard sentence, so the generated Markdown never shows a
+        // placeholder for a constructor this check exempts. Without debug symbols the predicate
+        // is false, so the constructor is checked (and reported when undocumented) like any other.
         foreach (var method in type.Methods
             .Where(m => !DotNetEmitter.IsSpecialNameNonConstructor(m) && !DotNetEmitter.IsCompilerGenerated(m) && !DotNetEmitter.IsImplicitDefaultConstructor(m) && IsVisible(m)))
         {

@@ -303,4 +303,27 @@ public class CrefTargetResolverTests : IDisposable
         Assert.True(resolved);
         Assert.Same(method, resolvedMember);
     }
+
+    /// <summary>
+    ///     Validates that a conversion operator of a generic type nested in a generic type resolves
+    ///     by the member ID the compiler writes for it, whose source type carries each nested type's
+    ///     own arguments (<c>CrefNestedHost{`0}.Slot{`1}</c>).
+    /// </summary>
+    [Fact]
+    public void CrefTargetResolver_TryResolveMember_NestedGenericConversionCompilerId_ResolvesOperator()
+    {
+        // Arrange
+        var expected = _assembly.MainModule.GetTypes()
+            .Single(t => t.FullName == "ApiMark.DotNet.Fixtures.CrefNestedHost`1/Slot`1")
+            .Methods.Single(m => m.Name == "op_Implicit");
+        const string compilerId =
+            "M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.op_Implicit(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1})~`1";
+
+        // Act
+        var resolved = _resolver.TryResolveMember(compilerId, out var member);
+
+        // Assert
+        Assert.True(resolved);
+        Assert.Same(expected, member);
+    }
 }

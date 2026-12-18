@@ -308,6 +308,122 @@ public class DotNetEmitterInheritanceDocsTests
         Assert.Contains(Paragraphs(writer).Concat(Rows(writer).SelectMany(r => r)), t => t == "Initializes a new instance of the `PositionalRecord` record.");
     }
 
+    /// <summary>
+    ///     Validates that a compiler-generated parameterless constructor of a class, record, generic
+    ///     class, or abstract class (whose generated constructor is protected) is described with the
+    ///     standard sentence in the overview row and on its member page, also when the type's
+    ///     initializers use <c>switch</c> expressions.
+    /// </summary>
+    /// <param name="page">The type page name.</param>
+    /// <param name="expected">The expected constructor summary.</param>
+    [Theory]
+    [InlineData("ImplicitDefaultConstructorClass", "Initializes a new instance of the `ImplicitDefaultConstructorClass` class with default values.")]
+    [InlineData("ImplicitDefaultConstructorRecord", "Initializes a new instance of the `ImplicitDefaultConstructorRecord` record with default values.")]
+    [InlineData("ImplicitDefaultConstructorGeneric{1}", "Initializes a new instance of the `ImplicitDefaultConstructorGeneric<T>` class with default values.")]
+    [InlineData("ImplicitDefaultConstructorBase", "Initializes a new instance of the `ImplicitDefaultConstructorBase` class with default values.")]
+    [InlineData("ImplicitDefaultConstructorSwitchClass", "Initializes a new instance of the `ImplicitDefaultConstructorSwitchClass` class with default values.")]
+    [InlineData("ImplicitDefaultConstructorSwitchRecord", "Initializes a new instance of the `ImplicitDefaultConstructorSwitchRecord` record with default values.")]
+    [InlineData("ImplicitDefaultConstructorSwitchBase{1}", "Initializes a new instance of the `ImplicitDefaultConstructorSwitchBase<T>` class with default values.")]
+    public void DotNetEmitterGradualDisclosure_Emit_ImplicitDefaultConstructor_UsesStandardSummary(string page, string expected)
+    {
+        // Arrange
+        var options = Options();
+        options.Visibility = ApiVisibility.PublicAndProtected;
+
+        // Act
+        var factory = EmitGradual(options);
+
+        // Assert: the overview row and the constructor's own page both carry the sentence
+        Assert.Contains(Rows(factory.Writers[$"{Ns}/{page}"]), r => r.Contains(expected));
+        Assert.Contains(
+            factory.Writers.Where(w => w.Key.StartsWith($"{Ns}/{page}/", StringComparison.Ordinal)),
+            w => Paragraphs(w.Value).Contains(expected));
+    }
+
+    /// <summary>Validates that single-file output describes a compiler-generated parameterless constructor.</summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_ImplicitDefaultConstructor_UsesStandardSummary()
+    {
+        // Arrange / Act
+        var writer = EmitSingle(Options());
+
+        // Assert
+        Assert.Contains(
+            Paragraphs(writer).Concat(Rows(writer).SelectMany(r => r)),
+            t => t.Contains("Initializes a new instance of the `ImplicitDefaultConstructorClass` class with default values.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that an undocumented hand-written parameterless constructor keeps the
+    ///     no-description placeholder: its IL matches a compiler-generated one, but the debug
+    ///     symbols show it was written in source, where it should have been documented.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_UndocumentedExplicitConstructor_KeepsPlaceholder()
+    {
+        // Arrange: remove the explicit constructor's documentation from the fixture XML
+        var doc = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc());
+        doc.Descendants("member")
+            .Single(m => (string?)m.Attribute("name") == $"M:{Ns}.ExplicitEmptyConstructorClass.#ctor")
+            .Remove();
+        var xmlPath = Path.Join(Path.GetTempPath(), $"apimark-{Guid.NewGuid():N}.xml");
+        try
+        {
+            doc.Save(xmlPath);
+            var options = Options();
+            options.XmlDocPath = xmlPath;
+
+            // Act
+            var factory = EmitGradual(options);
+
+            // Assert
+            var row = Assert.Single(
+                Rows(factory.Writers[$"{Ns}/ExplicitEmptyConstructorClass"]),
+                r => r[0].Contains("ExplicitEmptyConstructorClass()", StringComparison.Ordinal));
+            Assert.Contains(DotNetEmitter.NoDescriptionPlaceholder, row);
+            Assert.DoesNotContain(row, c => c.Contains("with default values", StringComparison.Ordinal));
+        }
+        finally
+        {
+            File.Delete(xmlPath);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that, without debug symbols beside the assembly, a compiler-generated
+    ///     parameterless constructor keeps the no-description placeholder, because its IL cannot be
+    ///     told apart from a hand-written empty constructor.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_ImplicitDefaultConstructorWithoutSymbols_KeepsPlaceholder()
+    {
+        // Arrange: copy the fixture DLL and XML, but not its PDB, into an isolated directory
+        var tempDir = Directory.CreateTempSubdirectory("ApiMarkNoPdbTest");
+        try
+        {
+            var dllPath = Path.Join(tempDir.FullName, "Fixture.dll");
+            var xmlPath = Path.Join(tempDir.FullName, "Fixture.xml");
+            File.Copy(FixturePaths.GetFixtureDll(), dllPath);
+            File.Copy(FixturePaths.GetFixtureXmlDoc(), xmlPath);
+            var options = Options();
+            options.AssemblyPath = dllPath;
+            options.XmlDocPath = xmlPath;
+
+            // Act
+            var factory = EmitGradual(options);
+
+            // Assert
+            var row = Assert.Single(
+                Rows(factory.Writers[$"{Ns}/ImplicitDefaultConstructorClass"]),
+                r => r[0].Contains("ImplicitDefaultConstructorClass()", StringComparison.Ordinal));
+            Assert.Contains(DotNetEmitter.NoDescriptionPlaceholder, row);
+        }
+        finally
+        {
+            Directory.Delete(tempDir.FullName, recursive: true);
+        }
+    }
+
     /// <summary>Validates an external cref is linked to the mapped documentation using a relative path.</summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_ExternalCref_MappedAssemblyLinksType()
