@@ -431,3 +431,11 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_UnderscoreNamespace_NameEscapedEverywhere
               - DotNetEmitter_EscapeMarkdownHeading_PointerOperatorName_EscapesAsterisks
               - DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-SortNamesInOrdinalOrder
+            title: DotNetEmitterGradualDisclosure shall list child namespaces, and the members of each type page with constructors first, in an ordinal order of their names, independent of the machine's culture.
+            justification: |
+              Generated pages are committed and compared between builds; a culture-aware order of
+              names such as alpha and Beta changes from machine to machine without any change to
+              the API, producing spurious differences.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_MixedCaseNamesUnderSwedishCulture_UseOrdinalOrder

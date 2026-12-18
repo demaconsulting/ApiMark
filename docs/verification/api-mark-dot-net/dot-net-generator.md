@@ -526,3 +526,11 @@ pages exist for the explicit implementations of the public, protected, and prote
 `ExplicitVisibilityHost.Implementer` (including the explicit property), none for the private protected, private, and
 internal ones, and the cref in the implementer's remarks links to `Implementer/IPublicHook.Hook.md`. Tested by
 `DotNetGenerator_Generate_DefaultTier_DocumentsExplicitImplementationsOfVisibleInterfaces`.
+
+**Names sort in ordinal order on every culture**: Under the `sv-SE` culture, compute the root namespaces of `alpha`,
+`Beta`, `Beta.Inner`, and `_Gamma`, and parse the fixture assembly, whose `OrdinalSort` namespace holds the types
+`SortedMembers`, `Zulu`, and `alphaShape` and the child namespaces `Beta` and `alpha`. Expected: the roots
+`Beta`, `_Gamma`, `alpha`; the child namespaces `OrdinalSort.Beta` before `OrdinalSort.alpha`; the types
+`SortedMembers`, `Zulu`, `alphaShape`; and every namespace in ordinal order, where a culture-aware comparison puts
+`alpha` first. Tested by `DotNetGenerator_ComputeRootNamespaces_MixedCaseUnderSwedishCulture_UsesOrdinalOrder` and
+`DotNetGenerator_Parse_MixedCaseNamesUnderSwedishCulture_ListsNamespacesAndTypesInOrdinalOrder`.

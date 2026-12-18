@@ -328,3 +328,8 @@ with compact members each entry keeps the escapes of its heading text without es
 internal, protected, or protected-member implementations, and type declarations that list only public interfaces
 (`public class ContractImplementer : IGenericContract<string>`, `public class Implementer : IPublicHook`). Tested by
 `DotNetEmitterSingleFile_Emit_PublicTier_ListsExplicitImplementations`.
+
+**Members sort in ordinal order on every culture**: Emit the single file under the `sv-SE` culture. Expected: the member
+bullets of `SortedMembers` list the constructor, then `Beta()` before `alpha()`, the ordinal order, where a
+culture-aware comparison puts `alpha()` first. Tested by
+`DotNetEmitterSingleFile_Emit_MixedCaseMemberNamesUnderSwedishCulture_UseOrdinalOrder`.

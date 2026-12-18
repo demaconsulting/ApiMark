@@ -291,6 +291,16 @@ sections:
               output and external link targets include them instead of nesting or dropping them.
             tests:
               - DotNetGenerator_ComputeRootNamespaces_GlobalNamespaceAmongNamespaces_TreatedAsSiblingRoot
+          - id: ApiMarkDotNet-DotNetGenerator-SortNamesInOrdinalOrder
+            title: DotNetGenerator shall order the namespaces, the root namespaces, and the types of each namespace by an ordinal comparison of their names, so the order does not depend on the culture of the machine that generates the documentation.
+            justification: |
+              Generated documentation is committed and compared between builds; a culture-aware
+              comparison orders names such as alpha and Beta, or a name starting with an underscore,
+              differently on machines with different cultures, which changes the output without any
+              change to the API.
+            tests:
+              - DotNetGenerator_ComputeRootNamespaces_MixedCaseUnderSwedishCulture_UsesOrdinalOrder
+              - DotNetGenerator_Parse_MixedCaseNamesUnderSwedishCulture_ListsNamespacesAndTypesInOrdinalOrder
           - id: ApiMarkDotNet-DotNetGenerator-ExcludeGeneratedTypes
             title: DotNetGenerator shall omit compiler-generated types and tool-generated program entry-point types from all generated output at every visibility tier, without requiring an exclude pattern.
             justification: |

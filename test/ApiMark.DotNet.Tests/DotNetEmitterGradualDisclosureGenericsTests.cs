@@ -418,6 +418,48 @@ public class DotNetEmitterGradualDisclosureGenericsTests
     /// <returns>The text without its code spans.</returns>
     private static string WithoutCodeSpans(string text) => Regex.Replace(text, "`[^`]*`", string.Empty);
 
+    /// <summary>
+    ///     Validates that the namespace page lists child namespaces and types, and the type page lists
+    ///     methods, in ordinal order under a culture whose comparison orders the mixed-case fixture
+    ///     names differently (<c>Beta</c> before <c>alpha</c>).
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_MixedCaseNamesUnderSwedishCulture_UseOrdinalOrder()
+    {
+        // Arrange / Act
+        var factory = CultureScope.Run("sv-SE", EmitGradual);
+
+        // Assert: first cells of the namespace page tables and of the type page Methods table
+        var namespaceCells = Page(factory, "ApiMark.DotNet.Fixtures/OrdinalSort").Operations.OfType<TableOperation>()
+            .SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Equal(
+            ["[ApiMark.DotNet.Fixtures.OrdinalSort.Beta]", "[ApiMark.DotNet.Fixtures.OrdinalSort.alpha]"],
+            namespaceCells.Where(c => c.StartsWith("[ApiMark.", StringComparison.Ordinal)).Select(c => c[..c.IndexOf(']')] + "]"));
+        Assert.Equal(
+            ["[SortedMembers]", "[Zulu]", "[alphaShape]"],
+            namespaceCells.Where(c => !c.StartsWith("[ApiMark.", StringComparison.Ordinal)).Select(c => c[..c.IndexOf(']')] + "]"));
+        var methodCells = Page(factory, "ApiMark.DotNet.Fixtures/OrdinalSort/SortedMembers").Operations.OfType<TableOperation>()
+            .Single(t => t.Headers[1] == "Returns").Rows.Select(r => r[0]);
+        Assert.Equal(["[Beta()](SortedMembers/Beta.md)", "[alpha()](SortedMembers/alpha.md)"], methodCells);
+    }
+
+    /// <summary>
+    ///     Validates that the single-file member list is in ordinal order under a culture whose
+    ///     comparison orders the mixed-case fixture method names differently.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_MixedCaseMemberNamesUnderSwedishCulture_UseOrdinalOrder()
+    {
+        // Arrange / Act
+        var factory = CultureScope.Run("sv-SE", EmitSingle);
+
+        // Assert: the member bullets under the SortedMembers heading
+        var ops = factory.GetWriter("", "api").Operations.ToList();
+        var heading = ops.FindIndex(o => o is HeadingOperation { Text: "SortedMembers" });
+        var bullets = ops.Skip(heading).OfType<ParagraphOperation>().First(p => p.Text.StartsWith("- **", StringComparison.Ordinal)).Text;
+        Assert.Equal(["- **SortedMembers()**", "- **Beta()**", "- **alpha()**"], bullets.Split('\n').Select(b => b[..(b.IndexOf("**:", StringComparison.Ordinal) + 2)]));
+    }
+
     /// <summary>Validates the single-file emitter escapes generic headings and emits type-parameter tables.</summary>
     [Fact]
     public void DotNetEmitterSingleFile_Emit_GenericType_EscapesHeadingsAndListsTypeParameters()

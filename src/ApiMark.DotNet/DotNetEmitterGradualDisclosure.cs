@@ -215,7 +215,7 @@ internal sealed class DotNetEmitterGradualDisclosure
 
     /// <summary>
     ///     Writes the "Start here" paragraph of <c>api.md</c>, linking to the namespace that declares
-    ///     the most types (the first alphabetically on ties) so readers and agents have one obvious
+    ///     the most types (the first in ordinal order on ties) so readers and agents have one obvious
     ///     entry point. Nothing is written when no namespace declares a type.
     /// </summary>
     /// <param name="apiWriter">The writer for <c>api.md</c>.</param>
@@ -377,9 +377,9 @@ internal sealed class DotNetEmitterGradualDisclosure
             WriteExampleParts(nsWriter, nsDescription.GetExampleParts(ctx.XmlDocs, namespacePageLinkContext));
         }
 
-        // List immediate child namespaces (gradual disclosure — one level at a time)
+        // List immediate child namespaces (gradual disclosure — one level at a time), in ordinal order
         var children = GetImmediateChildNamespaces(namespaceName, ctx.AllNamespaces)
-            .OrderBy(n => n)
+            .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
 
         if (children.Count > 0)
@@ -628,17 +628,18 @@ internal sealed class DotNetEmitterGradualDisclosure
 
     /// <summary>
     ///     Collects the visible members of <paramref name="type"/> ordered with constructors
-    ///     first then alphabetically, separating operator overload methods (which share a
+    ///     first then by ordinal name, separating operator overload methods (which share a
     ///     single <c>operators.md</c> page) from the remaining members.
     /// </summary>
     /// <param name="type">The type whose members to collect.</param>
     /// <returns>The non-operator members and the operator methods, each deterministically ordered.</returns>
     private (List<IMemberDefinition> Members, List<MethodDefinition> OperatorMethods) CollectTypePageMembers(TypeDefinition type)
     {
-        // Collect visible members: constructors first, then alphabetically
+        // Collect visible members: constructors first, then by name, compared by ordinal value so the
+        // order never depends on the machine's culture
         var allMembers = _emitter.GetVisibleMembers(type)
             .OrderBy(m => m.Name == DotNetEmitter.ConstructorMethodName ? 0 : 1)
-            .ThenBy(m => m.Name)
+            .ThenBy(m => m.Name, StringComparer.Ordinal)
             .ToList();
 
         // Separate operator overloads: all operators share a single operators.md page
@@ -1222,12 +1223,12 @@ internal sealed class DotNetEmitterGradualDisclosure
 
         var typeFolder = $"{namespaceFolderPath}/{GetTypeFileName(type)}";
 
-        // Mirror CollectTypePageMembers: constructors first, then alphabetically; operators
+        // Mirror CollectTypePageMembers: constructors first, then by ordinal name; operators
         // segregated onto their own shared "operators" page.
         var allMembers = DotNetEmitter.GetCandidateMembers(type)
             .Where(isMemberEmitted)
             .OrderBy(m => m.Name == DotNetEmitter.ConstructorMethodName ? 0 : 1)
-            .ThenBy(m => m.Name)
+            .ThenBy(m => m.Name, StringComparer.Ordinal)
             .ToList();
 
         var operatorMethods = OrderOperators(allMembers.OfType<MethodDefinition>().Where(IsOperator));

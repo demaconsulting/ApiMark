@@ -133,7 +133,10 @@ memory and returns a `DotNetEmitter` ready to emit.
 - *Postconditions*: The returned emitter holds the parsed `AssemblyDefinition`,
   namespace index, an XML documentation reader, and the inheritance-chain map built
   from Mono.Cecil metadata and passed to `XmlDocReader` for bare `<inheritdoc />`
-  resolution. No output files have been written.
+  resolution. No output files have been written. The namespaces, the root namespaces
+  (`ComputeRootNamespaces`), and the types of each namespace are sorted with `StringComparer.Ordinal`,
+  so the output never depends on the culture of the machine (a culture-aware comparison puts
+  `alpha` before `Beta` and an `_` name first; ordinal order puts `Beta`, then `_Gamma`, then `alpha`).
  If `BuildInheritanceChain` or `XmlDocReader` construction throws, the
  `AssemblyDefinition` is disposed before the exception propagates (resource leak
  prevention via try/catch).

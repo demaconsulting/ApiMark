@@ -225,13 +225,13 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                     .Where(t => !IsExcluded(t, excludePatterns))
                     .ToList();
 
-                // Group by namespace and sort for deterministic output
+                // Group by namespace and sort by ordinal comparison, so no machine culture changes the order
                 var byNamespace = visibleTypes
                     .GroupBy(t => t.Namespace)
-                    .OrderBy(g => g.Key)
-                    .ToDictionary(g => g.Key, g => (IReadOnlyList<TypeDefinition>)g.OrderBy(t => t.Name).ToList());
+                    .OrderBy(g => g.Key, StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => (IReadOnlyList<TypeDefinition>)g.OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
 
-                var allNamespaces = byNamespace.Keys.OrderBy(n => n).ToList();
+                var allNamespaces = byNamespace.Keys.OrderBy(n => n, StringComparer.Ordinal).ToList();
                 context.WriteLine($"Found {visibleTypes.Count} types across {allNamespaces.Count} namespace(s).");
 
                 // Root namespaces: those not prefixed by any other namespace present in the assembly
@@ -364,14 +364,14 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     ///     so both derive namespace folders identically.
     /// </summary>
     /// <param name="namespaces">The distinct namespaces of an assembly.</param>
-    /// <returns>The root namespaces, sorted.</returns>
+    /// <returns>The root namespaces, in ordinal order.</returns>
     internal static List<string> ComputeRootNamespaces(IReadOnlyList<string> namespaces) =>
         namespaces
             .Where(n => !namespaces.Any(
                 other => other.Length > 0 &&
                          !string.Equals(other, n, StringComparison.Ordinal) &&
                          n.StartsWith(other + ".", StringComparison.Ordinal)))
-            .OrderBy(n => n)
+            .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
 
     /// <summary>

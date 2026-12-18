@@ -64,7 +64,7 @@ single namespace.
   remarks paragraph (when present) and the structured example blocks (each code block fenced with its own
   language, prose blocks as paragraphs), mirroring the type-level rendering;
   writes a table of
-  immediate child namespaces with links when any exist; writes a table of all
+  immediate child namespaces (in ordinal order) with links when any exist; writes a table of all
   visible types in the namespace (columns: Type, Description), with each type
   name linked to its type page; calls `WriteTypePage` for each type.
 
@@ -87,7 +87,9 @@ single namespace.
   `ctx.XmlDocs.GetExampleBlocks(typeMemberId, linkContext)`; groups all
   visible members by kind (Constructors, Properties, Fields, Events, Methods,
   Operators, Nested Types) and writes one table row per member (or one representative row
-  per method overload group) with a link to the member's dedicated page; calls per-kind
+  per method overload group), constructors first and then in ordinal order of the member names
+  (`CollectTypePageMembers`, mirrored by `BuildMemberPageIndex`, so the order does not depend on the
+  machine's culture), with a link to the member's dedicated page; calls per-kind
   page writers for each member or member group.
   The Nested Types section is written unconditionally via `WriteNestedTypesSection`,
   even when the containing type has no own members/operators, since a type can be a
@@ -553,5 +555,5 @@ N/A — this is an internal class with no external interfaces exposed beyond its
 - Namespace pages begin with `[API Reference](api.md) › ancestors › This`; only ancestors that have
   pages are linked and the current namespace is plain text.
 - `api.md` starts with a `**Start here:**` link to the namespace with the most types (first
-  alphabetically on ties) and a Key Types column of up to three types, documented first.
+  in ordinal order on ties) and a Key Types column of up to three types, documented first.
 - A text-only `<example>` is rendered as prose; only `<code>` produces a fenced block.

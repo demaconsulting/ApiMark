@@ -485,3 +485,9 @@ synthetic type for the allocator alone. Expected: `operator-plus-negate-s` and `
 `DotNetEmitterGradualDisclosure_Emit_OperatorCrefToClashingAnchor_LandsOnOwnSection`,
 `DotNetEmitterGradualDisclosure_BuildOperatorAnchors_AnchorEqualsAnotherHeadingSlug_NumberedPastHeading`, and
 `DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings`.
+
+**Names sort in ordinal order on every culture**: Emit gradual disclosure under the `sv-SE` culture. Expected: the
+`OrdinalSort` namespace page lists the child namespaces `OrdinalSort.Beta`, then `OrdinalSort.alpha`, and the types
+`SortedMembers`, `Zulu`, then `alphaShape`, and the `SortedMembers` Methods table lists `Beta()` before `alpha()`:
+the ordinal order, where a culture-aware comparison puts the lower-case names first. Tested by
+`DotNetEmitterGradualDisclosure_Emit_MixedCaseNamesUnderSwedishCulture_UseOrdinalOrder`.

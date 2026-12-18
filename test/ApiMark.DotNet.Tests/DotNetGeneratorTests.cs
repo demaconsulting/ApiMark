@@ -3257,6 +3257,39 @@ public partial class DotNetGeneratorTests
     }
 
     /// <summary>
+    ///     Verifies that <see cref="DotNetGenerator.ComputeRootNamespaces"/> sorts the roots by ordinal value
+    ///     under a culture whose comparison orders them differently (<c>Beta</c> before <c>alpha</c>).
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_ComputeRootNamespaces_MixedCaseUnderSwedishCulture_UsesOrdinalOrder()
+    {
+        // Act
+        var roots = CultureScope.Run("sv-SE", () => DotNetGenerator.ComputeRootNamespaces(["alpha", "Beta", "Beta.Inner", "_Gamma"]));
+
+        // Assert
+        Assert.Equal(["Beta", "_Gamma", "alpha"], roots);
+    }
+
+    /// <summary>
+    ///     Verifies that the parsed model lists namespaces and each namespace's types in ordinal order
+    ///     under a culture whose comparison orders the mixed-case fixture names differently.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Parse_MixedCaseNamesUnderSwedishCulture_ListsNamespacesAndTypesInOrdinalOrder()
+    {
+        // Act
+        var model = CultureScope.Run("sv-SE", () => ((DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext())).Model);
+
+        // Assert: the upper-case child namespace and type names come first, as ordinal order puts them
+        const string parent = "ApiMark.DotNet.Fixtures.OrdinalSort";
+        Assert.Equal(
+            [$"{parent}.Beta", $"{parent}.alpha"],
+            model.AllNamespaces.Where(n => n.StartsWith(parent + ".", StringComparison.Ordinal)));
+        Assert.Equal(["SortedMembers", "Zulu", "alphaShape"], model.ByNamespace[parent].Select(t => t.Name));
+        Assert.Equal(model.AllNamespaces.OrderBy(n => n, StringComparer.Ordinal), model.AllNamespaces);
+    }
+
+    /// <summary>
     ///     Validates that a virtual method with an <c>in</c> parameter is listed on its type page with the
     ///     <c>in</c> keyword (never the raw <c>modreq(InAttribute)</c> IL text) and with the summary from
     ///     its XML doc comment, whose member ID uses the standard <c>@</c> by-reference marker

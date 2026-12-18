@@ -129,7 +129,7 @@ internal sealed record NamespaceDescription(
 ///     Bundles the per-assembly namespace documentation context that is constant
 ///     across all namespace page writes in a single generation run.
 /// </summary>
-/// <param name="AllNamespaces">All namespace names present in the assembly, ordered alphabetically.</param>
+/// <param name="AllNamespaces">All namespace names present in the assembly, in ordinal order.</param>
 /// <param name="ByNamespace">Visible types grouped by their namespace name.</param>
 /// <param name="RootNamespaces">Root namespaces identified during parse.</param>
 /// <param name="NamespaceDescriptions">Optional namespace descriptions sourced from NamespaceDoc carriers.</param>
@@ -155,7 +155,7 @@ internal sealed record NamespaceDocContext(
 ///     so it can be disposed together with <paramref name="Assembly"/> once emit completes.
 /// </param>
 /// <param name="XmlDocs">Pre-built XML documentation reader.</param>
-/// <param name="AllNamespaces">All namespace names in alphabetical order.</param>
+/// <param name="AllNamespaces">All namespace names in ordinal order.</param>
 /// <param name="ByNamespace">Visible types grouped by namespace.</param>
 /// <param name="RootNamespaces">Root namespaces identified during parse.</param>
 /// <param name="NamespaceDescriptions">Namespace descriptions from NamespaceDoc carriers.</param>
@@ -221,7 +221,7 @@ internal sealed class DotNetAstModel
     /// <summary>Gets the XML documentation reader for member-level lookups.</summary>
     internal XmlDocReader XmlDocs { get; }
 
-    /// <summary>Gets all namespace names present in the assembly, ordered alphabetically.</summary>
+    /// <summary>Gets all namespace names present in the assembly, in ordinal order.</summary>
     internal IReadOnlyList<string> AllNamespaces { get; }
 
     /// <summary>Gets the visible types grouped by their namespace name.</summary>

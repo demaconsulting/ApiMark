@@ -114,7 +114,8 @@ contains nested types.
   example sections; compiler-injected Invoke/BeginInvoke/EndInvoke members are
   not emitted as they are not meaningful API content.
 - Visible members are ordered with constructors first (by name `.ctor`), then
-  all remaining members alphabetically by name.
+  all remaining members by name, compared by ordinal value so the order does not depend on the
+  machine's culture.
 
 **WriteSingleFileMemberSection** (private): Writes the full per-member block for
 one member — member heading, signature code block, summary, parameter table

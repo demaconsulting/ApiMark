@@ -45,9 +45,9 @@ boundary between parse and emit.
 - *XmlDocs* (`XmlDocReader`): Pre-built XML documentation reader for O(1)
   per-member lookups by XML doc identifier string.
 - *AllNamespaces* (`IReadOnlyList<string>`): All namespace names present in the assembly,
-  ordered alphabetically (ordinal).
+  in ordinal order (independent of the machine's culture).
 - *ByNamespace* (`IReadOnlyDictionary<string, IReadOnlyList<TypeDefinition>>`): Visible types
-  grouped by their namespace name.
+  grouped by their namespace name, each list in ordinal order of the type names.
 - *RootNamespaces* (`IReadOnlyList<string>`): Root namespace names identified during
   parse. Used by `DotNetEmitter.GetNamespaceFolderPath` to compute file-system
   paths.
@@ -109,7 +109,7 @@ callers do not need to thread six constant parameters through each call site.
 namespace documentation context that is constant across all namespace page
 writes in a single generation run.
 
-- *AllNamespaces* (`IReadOnlyList<string>`): All namespaces in alphabetical order.
+- *AllNamespaces* (`IReadOnlyList<string>`): All namespaces in ordinal order.
 - *ByNamespace* (`IReadOnlyDictionary<string, IReadOnlyList<TypeDefinition>>`): Types grouped by namespace.
 - *RootNamespaces* (`IReadOnlyList<string>`): Root namespaces for path computation.
 - *NamespaceDescriptions* (`IReadOnlyDictionary<string, NamespaceDescription>`): Optional per-namespace documentation.

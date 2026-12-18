@@ -301,10 +301,11 @@ internal sealed class DotNetEmitterSingleFile
             return;
         }
 
-        // Collect visible members: constructors first, then alphabetically
+        // Collect visible members: constructors first, then by name, compared by ordinal value so the
+        // order never depends on the machine's culture
         var allMembers = _emitter.GetVisibleMembers(type)
             .OrderBy(m => m.Name == DotNetEmitter.ConstructorMethodName ? 0 : 1)
-            .ThenBy(m => m.Name)
+            .ThenBy(m => m.Name, StringComparer.Ordinal)
             .ToList();
 
         if (allMembers.Count > 0)

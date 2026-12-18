@@ -260,7 +260,9 @@ Property, indexer, field, and event crefs show `Type.Name` without parameters, l
 generic type is written with each type's own type arguments, as in C#: a parameter of type `Outer<int>.Inner<string>`
 shows exactly that (not `Inner<int, string>`), and its link leads to the `Inner` page. A generic type nested only in
 non-generic types keeps its short name (`Inner<string>`). A text-only `<example>` is shown as prose. Namespace pages
-start with a breadcrumb back to `api.md`, and `api.md` has a Start here link and a Key Types column.
+start with a breadcrumb back to `api.md`, and `api.md` has a Start here link and a Key Types column. Namespaces, types,
+and members (after the constructors) are listed in ordinal order of their names, so upper-case names come before
+lower-case ones (`Beta` before `alpha`) and the output is the same on every machine culture.
 
 Names are escaped wherever they appear as Markdown text (headings, breadcrumbs, link labels, and table cells), so
 they render exactly as declared: `*`, `` ` ``, `~`, `<`, `>`, and `\` always get a backslash

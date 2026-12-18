@@ -38,6 +38,7 @@ sections:
           - ApiMarkDotNet-DotNetGenerator-FallBackToExternalTypesTableForUnusableMapping
           - ApiMarkDotNet-DotNetGenerator-RejectUnsafeExternalLinkValues
           - ApiMarkDotNet-DotNetGenerator-TreatGlobalNamespaceAsRoot
+          - ApiMarkDotNet-DotNetGenerator-SortNamesInOrdinalOrder
           - ApiMarkDotNet-DotNetGenerator-ExcludeGeneratedTypes
           - ApiMarkDotNet-DotNetGenerator-InheritDocForExplicitAndIndexerImplementations
           - ApiMarkDotNet-DotNetAstModel-HoldParsedAssemblyData
@@ -128,6 +129,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LegalFileNames
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EscapeMarkdownInNames
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-SortNamesInOrdinalOrder
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexUsesConfiguredTitle
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-CompleteEveryPage
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitAllApiIntoSingleFile
