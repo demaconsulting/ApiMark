@@ -487,6 +487,33 @@ brackets or parentheses, which garbled these signatures and names. Tested by
 `literal_take_char(decltype(')'))`, `LiteralBox<'>'>`, `LiteralBox<')'>`, and `operator LiteralBox<'<'>()`. Tested by
 `CppGenerator_SingleFile_LiteralTemplateArguments_ShownAsDeclared`.
 
+**Comparison template arguments shown as declared**: Verifies that the pages of the
+`ComparisonTemplateArgumentFixtures.h` declarations show the array fields `ComparisonBox<(1 > 2)> greater_row[2];`,
+`ComparisonBox<(1 < 2)> less_row[2];`, `ComparisonNumberBox<(comparison_shift >> 1)> shift_row[2];`,
+`ComparisonPairBox<int, (3 > 2)> pair_row[2];`, `ComparisonTypeBox<ComparisonBox<(1 > 2)>> nested_row[2];`,
+`ComparisonBox<1 < 2> unparenthesized_row[2];`, `ComparisonNumberBox<1 << 2> shifted_row[2];`,
+`ComparisonBox<comparison_low <= comparison_high> less_equal_row[2];`, and
+`ComparisonTypeBox<int[N > 1 ? 1 : 2]> greater_row[2];`, the variable
+`inline ComparisonBox<(1 > 2)> comparison_values[2];`, the function pointers `(*greater_callback)(int)` and
+`ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*less_callback)(int);`, the methods `take_less`, `less_handler`,
+`greater_method`, `take_unparenthesized`, and `configure` (with its defaults `(comparison_low < comparison_high)` and
+`(comparison_low > comparison_high)`), and the free functions `comparison_unparenthesized_handler`, `comparison_row`,
+and `comparison_take` (with its default `(comparison_low < comparison_high) ? 1 : 2`) with the names inside their
+declarators; that the four `ComparisonSelector` specialization pages are headed with their arguments as written; and
+that the parameter table of `take_less` shows `ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)` without a link.
+Regression test for the single depth counter that put names after array bounds, and for brackets and unparenthesized `<`
+that hid declarator groups, linked declarator types, and cut specialization names. Tested by
+`CppGenerator_Generate_ComparisonTemplateArguments_ShownAsDeclared`.
+
+**Single-file comparison template arguments**: Verifies that single-file output shows the fields `greater_row`,
+`unparenthesized_row`, and `less_callback` and the variable `comparison_values` with their names at the declarator
+position, `ComparisonBox<1 < 2> (*fixtures::comparison_unparenthesized_handler(int id))(double)`,
+`ComparisonBox<(1 > 2)> (&fixtures::comparison_row())[2]`, `comparison_take` with its default as written, and the
+methods `less_handler` and `greater_method` with the names inside their declarators, and the specialization headings
+`ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>`, `ComparisonSelector<ComparisonBox<bool{2 > 1}>>`, and
+`ComparisonSelector<ComparisonNumberBox<1 << 2>>`. Tested by
+`CppGenerator_SingleFile_ComparisonTemplateArguments_ShownAsDeclared`.
+
 **String template arguments shown as declared**: Verifies that the C++20 pages end with
 `TextBox<"a)b"> (*text_close_handler(int id))(double)`, `TextBox<"x\"(y"> (*text_escaped_handler(int id))(double)`,
 `TextBox<","> (*text_comma_handler(int id))(double)`, `Utf8LiteralBox<u8'('> (*utf8_open_handler(int id))(double)`,

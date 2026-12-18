@@ -2301,51 +2301,55 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <remarks>
     ///     clang reports the arguments of a partial specialization in canonical form
-    ///     (<c>type-parameter-0-0 *</c>), so the source text is used. Nested angle brackets are
-    ///     counted, anything inside parentheses (such as <c>(a &gt; b)</c>) is skipped, and comments and character
-    ///     and string literals are stepped over whole (see
+    ///     (<c>type-parameter-0-0 *</c>), so the source text is used. The list is scanned by the shared nesting rules
+    ///     (see <see cref="CppSpellingScanner.Nesting"/>), with the opening <c>&lt;</c> taken as an opener whatever
+    ///     surrounds it: a <c>&gt;</c> inside <c>(a &gt; b)</c>, <c>int[2 &gt; 1]</c>, or <c>bool{2 &gt; 1}</c> does
+    ///     not close the list, <c>1 &lt;&lt; 2</c> and a spaced <c>a &lt; b</c> open none, and each <c>&gt;</c> of
+    ///     <c>&gt;&gt;</c> closes one. Comments and character and string literals are stepped over whole (see
     ///     <see cref="CppSpellingScanner.SkipLiteral(ReadOnlySpan{byte}, int)"/>), so <c>&lt;'&gt;'&gt;</c> and
     ///     <c>&lt;')'&gt;</c> are read whole and an apostrophe in a comment opens no literal. Each comment becomes
     ///     one space, so a line comment cannot comment out the closing <c>&gt;</c> of the returned name; whitespace
     ///     runs outside literals are then collapsed (see <see cref="CppSpellingScanner.CollapseWhitespaceOutsideLiterals"/>),
     ///     so <c>"a  b"</c> keeps its value, and whitespace just inside the outer brackets is removed:
     ///     <c>&lt;'y' // isn't a digit</c> with <c>&gt;</c> on the next line is read as <c>&lt;'y'&gt;</c>.
+    ///     <para>
+    ///         The nesting rules are made for clang's spellings, so header text that is spelled differently can close
+    ///         the list at the wrong <c>&gt;</c>: a template-id written with spaces around its <c>&lt;</c>
+    ///         (<c>&lt;V &lt; int &gt; &gt;</c>) reads as a less-than and closes at its own <c>&gt;</c>, and one
+    ///         written without spaces after a name (<c>&lt;Box&lt;N&lt;2&gt;&gt;</c>) reads like nested template-ids and
+    ///         does not close. The closing <c>&gt;</c> is therefore accepted only when the text after it, past
+    ///         whitespace and comments, continues the declaration (see <see cref="ContinuesSpecializationDeclaration"/>):
+    ///         a class head goes on with <c>{</c>, <c>:</c>, <c>;</c>, or <c>final</c>, and a variable with <c>=</c>,
+    ///         <c>{</c>, <c>(</c>, <c>[</c>, <c>;</c>, <c>__attribute__</c>, or <c>alignas</c>. A misread list is
+    ///         followed by the rest of the arguments instead (<c>&gt;</c>, <c>,</c>, or <c>::</c>), so it, and a list that
+    ///         does not close, are not read, and the caller falls back to clang's arguments. A misread list that a
+    ///         follower of the declaration happens to continue, such as <c>&lt;F &lt; int &gt;{}&gt;</c>, still gives
+    ///         a wrong name.
+    ///     </para>
     /// </remarks>
     /// <param name="node">The specialization JSON node.</param>
     /// <returns>The argument list such as <c>&lt;T *&gt;</c>, or <see langword="null"/> when it cannot be read.</returns>
     private string? ReadTemplateArgumentText(JsonElement node)
     {
-        if (!node.TryGetProperty("loc", out var loc) ||
-            !TryGetEndpoint(loc, out var nameOffset, out var nameLength, out var fromMacro) ||
-            fromMacro ||
-            ReadSourceBytes(_currentFile) is not { } source)
+        var index = FindTemplateArgumentOpen(node, out var source);
+        if (index < 0)
         {
             return null;
         }
 
-        var index = nameOffset + nameLength;
-        while (index < source.Length && source[index] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-        {
-            index++;
-        }
-
-        if (index >= source.Length || source[index] != (byte)'<')
-        {
-            return null;
-        }
-
-        // Walk to the matching '>' while counting nested angle brackets outside parentheses, comments, and literals;
-        // the text is gathered in segments between comments, each comment written as one space
+        // Walk to the matching '>' by the shared nesting rules, outside comments; the text is gathered in segments
+        // between comments, each comment written as one space
         var text = new StringBuilder();
         var segmentStart = index;
-        var angleDepth = 0;
-        var parenDepth = 0;
+        var nesting = default(CppSpellingScanner.Nesting);
+        nesting.OpenTemplate();
+        index++;
         while (index < source.Length)
         {
             var current = source[index];
             var next = index + 1 < source.Length ? source[index + 1] : (byte)0;
 
-            // A comment may hold an apostrophe, and a literal any bracket or parenthesis: step over them whole
+            // A comment may hold an apostrophe or a bracket: step over it whole (a literal is stepped over by Advance)
             if (current == (byte)'/' && next is (byte)'/' or (byte)'*')
             {
                 text.Append(Encoding.UTF8.GetString(source, segmentStart, index - segmentStart)).Append(' ');
@@ -2354,41 +2358,122 @@ internal sealed partial class ClangAstParser
                 continue;
             }
 
-            if (current is (byte)'"' or (byte)'\'' &&
-                CppSpellingScanner.SkipLiteral(source, index) is var literalEnd and >= 0)
+            var tokenEnd = nesting.Advance(source, index);
+            if (nesting.TemplateDepth == 0)
             {
-                index = literalEnd;
-                continue;
+                // A closer of an enclosing group ended the list, or the list closed early because a template-id was
+                // read as a less-than: the text is not the whole template argument list
+                if (current != (byte)'>' || !ContinuesSpecializationDeclaration(source, tokenEnd, IsVariableSpecialization(node)))
+                {
+                    return null;
+                }
+
+                // The outer brackets are outside any literal, so the whitespace just inside them is too
+                text.Append(Encoding.UTF8.GetString(source, segmentStart, index + 1 - segmentStart));
+                var collapsed = CppSpellingScanner.CollapseWhitespaceOutsideLiterals(text.ToString());
+                return $"<{collapsed[1..^1].Trim()}>";
             }
 
-            switch (current)
-            {
-                case (byte)'(':
-                    parenDepth++;
-                    break;
-                case (byte)')':
-                    parenDepth--;
-                    break;
-                case (byte)'<' when parenDepth == 0:
-                    angleDepth++;
-                    break;
-                case (byte)'>' when parenDepth == 0:
-                    angleDepth--;
-                    if (angleDepth == 0)
-                    {
-                        // The outer brackets are outside any literal, so the whitespace just inside them is too
-                        text.Append(Encoding.UTF8.GetString(source, segmentStart, index + 1 - segmentStart));
-                        var collapsed = CppSpellingScanner.CollapseWhitespaceOutsideLiterals(text.ToString());
-                        return $"<{collapsed[1..^1].Trim()}>";
-                    }
-
-                    break;
-            }
-
-            index++;
+            index = tokenEnd;
         }
 
         return null;
+    }
+
+    /// <summary>
+    ///     Finds the <c>&lt;</c> that opens the template argument list written after a specialization's name in the
+    ///     header.
+    /// </summary>
+    /// <param name="node">The specialization JSON node.</param>
+    /// <param name="source">The header bytes, or an empty array when they cannot be read.</param>
+    /// <returns>
+    ///     The offset of the <c>&lt;</c>, or -1 when the name comes from a macro, the header cannot be read, or the
+    ///     name is not followed by <c>&lt;</c> (the <c>loc</c> of an instantiation is the primary template's name).
+    /// </returns>
+    private int FindTemplateArgumentOpen(JsonElement node, out byte[] source)
+    {
+        source = [];
+        if (!node.TryGetProperty("loc", out var loc) ||
+            !TryGetEndpoint(loc, out var nameOffset, out var nameLength, out var fromMacro) ||
+            fromMacro ||
+            ReadSourceBytes(_currentFile) is not { } bytes)
+        {
+            return -1;
+        }
+
+        source = bytes;
+        var index = SkipSourceWhitespace(source, nameOffset + nameLength);
+        return index < source.Length && source[index] == (byte)'<' ? index : -1;
+    }
+
+    /// <summary>Returns whether a specialization node declares a variable rather than a class.</summary>
+    /// <param name="node">The specialization JSON node.</param>
+    /// <returns><see langword="true"/> for a <c>VarTemplateSpecializationDecl</c> or <c>VarTemplatePartialSpecializationDecl</c>.</returns>
+    private static bool IsVariableSpecialization(JsonElement node) =>
+        GetKind(node).StartsWith("VarTemplate", StringComparison.Ordinal);
+
+    /// <summary>
+    ///     Returns whether the header text after the closing <c>&gt;</c> of a specialization's template argument list
+    ///     continues the declaration, so that <c>&gt;</c> closed the whole list.
+    /// </summary>
+    /// <remarks>
+    ///     Whitespace and comments are skipped first. In a class head only <c>final</c>, the base clause
+    ///     (<c>:</c>, but not <c>::</c>), the body (<c>{</c>), or the end of a declaration (<c>;</c>) can follow the
+    ///     name; attributes go before the name (<c>struct [[deprecated]] S&lt;int&gt;</c>). After a variable's name
+    ///     come its initializer (<c>=</c>, <c>{</c>, or <c>(</c>), an array bound or an attribute (<c>[</c>), a GNU or
+    ///     alignment attribute (<c>__attribute__</c>, <c>alignas</c>), or <c>;</c>. A template argument list closed
+    ///     too early is followed by the rest of the arguments, such as <c>&gt;</c>, <c>,</c>, or <c>::</c>, which
+    ///     never continue a declaration.
+    /// </remarks>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="index">The offset just after the closing <c>&gt;</c>.</param>
+    /// <param name="isVariable">Whether the specialization declares a variable rather than a class.</param>
+    /// <returns><see langword="true"/> when the text continues the declaration.</returns>
+    private static bool ContinuesSpecializationDeclaration(byte[] source, int index, bool isVariable)
+    {
+        // Skip the whitespace and comments after the '>'
+        while (true)
+        {
+            index = SkipSourceWhitespace(source, index);
+            if (index + 1 >= source.Length || source[index] != (byte)'/' || source[index + 1] is not ((byte)'/' or (byte)'*'))
+            {
+                break;
+            }
+
+            index = SkipPast(source, index + 2, source[index + 1] == (byte)'/' ? "\n"u8 : "*/"u8);
+        }
+
+        if (index >= source.Length)
+        {
+            return false;
+        }
+
+        var current = source[index];
+        var next = index + 1 < source.Length ? source[index + 1] : (byte)0;
+        if (current is (byte)'{' or (byte)';')
+        {
+            return true;
+        }
+
+        return isVariable
+            ? (current == (byte)'=' && next != (byte)'=') ||
+              current is (byte)'(' or (byte)'[' ||
+              StartsWithKeyword(source, index, "__attribute__"u8) ||
+              StartsWithKeyword(source, index, "alignas"u8)
+            : (current == (byte)':' && next != (byte)':') ||
+              StartsWithKeyword(source, index, "final"u8);
+    }
+
+    /// <summary>Returns whether a keyword is written at an offset of the header and is not the start of a longer identifier.</summary>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="index">The offset to compare at.</param>
+    /// <param name="keyword">The keyword's ASCII bytes.</param>
+    /// <returns><see langword="true"/> when the keyword is there.</returns>
+    private static bool StartsWithKeyword(byte[] source, int index, ReadOnlySpan<byte> keyword)
+    {
+        var end = index + keyword.Length;
+        return source.AsSpan(index).StartsWith(keyword) &&
+               (end >= source.Length || !(char.IsAsciiLetterOrDigit((char)source[end]) || source[end] == (byte)'_'));
     }
 
     /// <summary>
@@ -4097,7 +4182,9 @@ internal sealed partial class ClangAstParser
     ///     its arguments is recognized by its source (<see cref="IsExplicitInstantiation"/>). An instantiation
     ///     of a partial specialization instead takes the <c>loc</c> and range of that partial specialization,
     ///     so it is recognized as a non-partial node whose source starts with a non-empty template parameter
-    ///     list, which only a partial specialization has (<see cref="StartsWithTemplateParameters"/>).
+    ///     list, which only a partial specialization has (<see cref="StartsWithTemplateParameters"/>). When the
+    ///     name is followed by an argument list that cannot be read (see <see cref="ReadTemplateArgumentText"/>),
+    ///     clang's arguments are used instead, as for a class specialization.
     /// </remarks>
     /// <param name="node">The <c>VarTemplateSpecializationDecl</c> or <c>VarTemplatePartialSpecializationDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
@@ -4107,7 +4194,7 @@ internal sealed partial class ClangAstParser
             node.TryGetProperty("TemplateInstantiationPattern", out _) ||
             IsExplicitInstantiation(node) ||
             (GetKind(node) == "VarTemplateSpecializationDecl" && StartsWithTemplateParameters(node)) ||
-            ReadTemplateArgumentText(node) is not { } arguments)
+            FindTemplateArgumentOpen(node, out _) < 0)
         {
             return;
         }
@@ -4116,6 +4203,8 @@ internal sealed partial class ClangAstParser
         var templateParams = node.TryGetProperty(InnerProperty, out var inner)
             ? CollectTemplateParams(inner)
             : [];
+        var arguments = ReadTemplateArgumentText(node) ??
+            BuildTemplateArgumentFallback(node, [.. _enclosingTemplateParams, templateParams]);
         if (BuildVariable(node, templateParams, null) is { } variable)
         {
             GetNsBuilder(nsQualName).Variables.Add(variable with { Name = variable.Name + arguments, IsSpecialization = true });
@@ -6383,7 +6472,9 @@ internal sealed partial class ClangAstParser
     ///       <item>Any other <c>(</c> opens the function's own parameter list.</item>
     ///     </list>
     ///     The qualifiers run from the end of the parameter list to the end of the enclosing group, to a
-    ///     top-level <c>-&gt;</c>, or to the end of the spelling, without <c>__attribute__((...))</c> spellings, and
+    ///     top-level <c>-&gt;</c>, or to the end of the spelling (scanned by the shared nesting rules, see
+    ///     <see cref="CppSpellingScanner.Nesting"/>, so an exception specification is stepped over whole), without
+    ///     <c>__attribute__((...))</c> spellings, and
     ///     with whitespace runs collapsed outside literals only (see
     ///     <see cref="CppSpellingScanner.CollapseWhitespaceOutsideLiterals"/>), so <c>noexcept(sizeof(TextBox&lt;"a  b"&gt;) &gt; 0)</c>
     ///     keeps its string as written.
@@ -6411,33 +6502,22 @@ internal sealed partial class ClangAstParser
             return new FunctionTypeParts(qualType, string.Empty, false);
         }
 
-        // The qualifiers end at the close of the enclosing declarator group, at "->", or at the end
-        var depth = 0;
+        // The qualifiers end at the close of the enclosing declarator group, at "->", or at the end; an exception
+        // specification such as noexcept(sizeof(Box<(1 > 2)>) > 0) is stepped over whole by the shared nesting rules
+        var nesting = default(CppSpellingScanner.Nesting);
         var qualifiersEnd = scan.Length;
         var isTrailing = false;
-        for (var i = parametersClose + 1; i < scan.Length; i++)
+        var i = parametersClose + 1;
+        while (i < scan.Length)
         {
-            var c = scan[i];
-            if (c == '(')
-            {
-                depth++;
-            }
-            else if (c == ')')
-            {
-                if (depth == 0)
-                {
-                    qualifiersEnd = i;
-                    break;
-                }
-
-                depth--;
-            }
-            else if (depth == 0 && c == '-' && i + 1 < scan.Length && scan[i + 1] == '>')
+            if (nesting.IsTopLevel && (scan[i] == ')' || (scan[i] == '-' && i + 1 < scan.Length && scan[i + 1] == '>')))
             {
                 qualifiersEnd = i;
-                isTrailing = true;
+                isTrailing = scan[i] == '-';
                 break;
             }
+
+            i = nesting.Advance(scan, i);
         }
 
         var qualifiers = CppSpellingScanner.CollapseWhitespaceOutsideLiterals(
@@ -6455,6 +6535,11 @@ internal sealed partial class ClangAstParser
     ///     Returns the offset of the <c>(</c> that opens the parameter list of a function type spelling: the first
     ///     parenthesis outside template arguments that neither belongs to a type specifier nor opens a declarator group.
     /// </summary>
+    /// <remarks>
+    ///     Template arguments are stepped over whole by <see cref="CppSpellingScanner.SkipTemplateArguments"/>, so
+    ///     comparisons inside them, parenthesized or not (<c>Box&lt;(1 &gt; 2)&gt;</c>, <c>Box&lt;1 &lt; 2&gt;</c>,
+    ///     <c>TBox&lt;int[N &lt; 2 ? 1 : 2]&gt;</c>), never end the arguments early or late.
+    /// </remarks>
     /// <param name="qualType">
     ///     The function type spelling with its literals masked (see <see cref="CppSpellingScanner.MaskLiterals"/>),
     ///     so a parenthesis inside a literal such as <c>Box&lt;'('&gt;</c> is never taken for a parameter list.
@@ -6565,8 +6650,8 @@ internal sealed partial class ClangAstParser
     ///     <see cref="FindParameterListOpen"/> uses it to tell a declarator group, which it descends into, from the
     ///     parameter list it looks for. The class qualifier is scanned with its template arguments stepped over whole
     ///     (see <see cref="CppSpellingScanner.SkipTemplateArguments"/>), so a member pointer into
-    ///     <c>Box&lt;(1 &gt; 2)&gt;</c> or <c>Box&lt;'('&gt;</c>, whose argument holds a parenthesis or a <c>&gt;</c>,
-    ///     is still recognized. Pure and never throws.
+    ///     <c>Box&lt;(1 &gt; 2)&gt;</c>, <c>Box&lt;'('&gt;</c>, or <c>TBox&lt;int[N &gt; 1 ? 1 : 2]&gt;</c>, whose argument
+    ///     holds a parenthesis, a bracket, or a <c>&gt;</c>, is still recognized. Pure and never throws.
     /// </remarks>
     /// <param name="qualType">The function type spelling with its literals masked (see <see cref="CppSpellingScanner.MaskLiterals"/>).</param>
     /// <param name="start">The offset just after the <c>(</c> that may open a declarator group.</param>

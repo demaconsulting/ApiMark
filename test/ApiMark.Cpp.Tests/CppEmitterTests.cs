@@ -311,6 +311,98 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that comparisons and shifts inside template arguments, parenthesized or not, inside array bounds,
+    ///     or nested, neither hide nor fake a declarator group or array bounds, so the name goes before the bounds
+    ///     that follow the template arguments, or inside the group that follows them, and that the parentheses of a
+    ///     type specifier such as <c>_Atomic(...)</c> are not taken for a group of the declarator.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: one depth counter for angle brackets and parentheses put the name after the whole array
+    ///     type (<c>Box&lt;(1 &gt; 2)&gt;[2] values</c>), and an unparenthesized <c>&lt;</c> or a bracket hid the group.
+    ///     The <c>_Atomic</c> row is an intentional change: the name was written inside the specifier's operand.
+    /// </remarks>
+    /// <param name="typeName">The type spelling as clang prints it.</param>
+    /// <param name="name">The declared name.</param>
+    /// <param name="expected">The declarator.</param>
+    [Theory]
+    [InlineData("Box<(1 > 2)>[2]", "values", "Box<(1 > 2)> values[2]")]
+    [InlineData("Box<(1 < 2)>[2]", "values", "Box<(1 < 2)> values[2]")]
+    [InlineData("Box<(a >> 1)>[2]", "values", "Box<(a >> 1)> values[2]")]
+    [InlineData("std::array<int, (3 > 2)>[2]", "values", "std::array<int, (3 > 2)> values[2]")]
+    [InlineData("Box<Inner<(1 > 2)>>[2]", "values", "Box<Inner<(1 > 2)>> values[2]")]
+    [InlineData("TBox<int[N > 1 ? 1 : 2]>[2]", "values", "TBox<int[N > 1 ? 1 : 2]> values[2]")]
+    [InlineData("Box<1 < 2>[2]", "values", "Box<1 < 2> values[2]")]
+    [InlineData("IBox<1 << 2>[2]", "values", "IBox<1 << 2> values[2]")]
+    [InlineData("decltype(a < b)[2]", "values", "decltype(a < b) values[2]")]
+    [InlineData("TBox<int[N < 2 ? 1 : 2]> (*)(int)", "cb", "TBox<int[N < 2 ? 1 : 2]> (*cb)(int)")]
+    [InlineData("Box<1 < 2> (*)(int)", "cb", "Box<1 < 2> (*cb)(int)")]
+    [InlineData("void (TBox<int[N > 1 ? 1 : 2]>::*)(int)", "mp", "void (TBox<int[N > 1 ? 1 : 2]>::*mp)(int)")]
+    [InlineData("Box<(1 > 2)> (*)(int)", "cb", "Box<(1 > 2)> (*cb)(int)")]
+    [InlineData("Box<(1 < 2)> (*)(int)", "cb", "Box<(1 < 2)> (*cb)(int)")]
+    [InlineData("Box<(1 > 2)> (&)[2]", "row", "Box<(1 > 2)> (&row)[2]")]
+    [InlineData("_Atomic(void (*)(int))", "handler", "_Atomic(void (*)(int)) handler")]
+    public void CppEmitter_BuildDeclarator_ComparisonTemplateArguments_NameAtDeclaratorPosition(string typeName, string name, string expected)
+    {
+        // Act / Assert
+        Assert.Equal(expected, CppEmitter.BuildDeclarator(typeName, name));
+    }
+
+    /// <summary>
+    ///     Validates that a field and a variable whose array element type has a comparison inside its template
+    ///     arguments are declared with the name before the array bounds.
+    /// </summary>
+    /// <remarks>Regression test: the name was written after the bounds (<c>Box&lt;(1 &gt; 2)&gt;[2] values;</c>).</remarks>
+    [Fact]
+    public void CppEmitter_BuildFieldDeclaration_ComparisonTemplateArgumentArrays_NameBeforeBounds()
+    {
+        // Arrange: a field and an inline variable typed as clang reports them
+        var field = new CppField("values", "Box<(1 > 2)>[2]", CppAccessibility.Public, false, false, null, null, null);
+        var variable = new CppVariable("values", "Box<1 < 2>[2]", [], false, true, null, null, false, null, null);
+
+        // Act / Assert
+        Assert.Equal("Box<(1 > 2)> values[2];", CppEmitter.BuildFieldDeclaration(field));
+        Assert.Equal("inline Box<1 < 2> values[2];", CppEmitter.BuildVariableDeclaration(variable));
+    }
+
+    /// <summary>
+    ///     Validates that the qualified name and parameters of a function returning an array reference, a function
+    ///     pointer, or a member pointer whose template arguments hold a comparison go inside the return declarator.
+    /// </summary>
+    /// <remarks>Regression test: a comparison inside array bounds of the class qualifier hid the member-pointer group.</remarks>
+    [Fact]
+    public void CppEmitter_BuildFunctionDeclaration_ComparisonTemplateArgumentReturns_NameInsideReturnDeclarator()
+    {
+        // Arrange: return types as clang spells them
+        var row = MakeFunction("f", "Box<(1 > 2)> (&)[2]");
+        var handler = MakeFunction("f", "Box<(1 > 2)> (*)(int)", new CppParameter("id", "int"));
+        var method = MakeFunction("f", "void (TBox<int[N > 1 ? 1 : 2]>::*)(int)");
+
+        // Act / Assert
+        Assert.Equal("Box<(1 > 2)> (&ns::f())[2]", CppEmitter.BuildFunctionDeclaration(row, "ns::f"));
+        Assert.Equal("Box<(1 > 2)> (*ns::f(int id))(int)", CppEmitter.BuildFunctionDeclaration(handler, "ns::f"));
+        Assert.Equal("void (TBox<int[N > 1 ? 1 : 2]>::*ns::f())(int)", CppEmitter.BuildFunctionDeclaration(method, "ns::f"));
+    }
+
+    /// <summary>
+    ///     Validates that a parameter whose type has a parenthesized comparison inside its template arguments is
+    ///     named inside its declarator group, and that a default value holding a less-than comparison is written as
+    ///     given.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_ComparisonParametersAndDefaults_WrittenAsDeclared()
+    {
+        // Arrange
+        var fn = MakeFunction(
+            "f",
+            "void",
+            new CppParameter("cb", "Box<(1 > 2)> (*)(int)"),
+            new CppParameter("x", "int", "(a < b)"));
+
+        // Act / Assert
+        Assert.Equal("void f(Box<(1 > 2)> (*cb)(int), int x = (a < b))", CppEmitter.BuildMethodSignature(fn));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildFieldDeclaration"/> puts the field name inside the
     ///     declarator of a function-pointer, array, member-pointer, and pointer-to-array type, keeps the
     ///     <c>const</c> of a constexpr pointer field, appends a literal value, and writes the name after a

@@ -104,3 +104,13 @@ template arguments of the literal fixture (`'('`, `')'`, `'<'`, `'>'`, `','`, `'
 balanced, escaped literals, so ClangAstParser splits each return type and parameter list at the declarator's own
 parentheses. Tested by `ClangAstParser_Parse_LiteralTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator` and
 `ClangAstParser_Parse_StringTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator`.
+
+**Expression template arguments are spelled as written**: Verifies that clang spells the template arguments of the
+comparison fixture as written in the header: `ComparisonBox<(1 > 2)>[2]` and `ComparisonPairBox<int, (3 > 2)>[2]` with
+the `>` comparison in its parentheses, `ComparisonBox<1 < 2>[2]`, `ComparisonNumberBox<1 << 2>[2]`, and
+`ComparisonBox<comparison_low <= comparison_high>[2]` without parentheses and with spaces around the operator,
+`ComparisonTypeBox<int[N > 1 ? 1 : 2]>[2]` with the comparison inside the dependent array bound, and
+`ComparisonTypeBox<ComparisonBox<(1 > 2)>>[2]` with no space before each `<` and nested lists closed by `>>`; and that
+the function types built from them split at the declarator's own parentheses. Tested by
+`ClangAstParser_Parse_ComparisonTemplateArgumentTypes_SpelledAsWritten` and
+`ClangAstParser_Parse_ComparisonTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator`.

@@ -113,6 +113,15 @@ users to control the exact compiler version used for parsing.
   steps over them whole when it looks for the parameter list and declarator groups of a function type; the
   conversion `operator LiteralBox<'('>` is named only `operator LiteralBox` in `"name"` in both versions, so its name
   is rebuilt from `qualType`.
+- **Expression spelling of template arguments** — clang spells an expression template argument in
+  `"type"."qualType"` as written in the header, byte-identically in clang 18 and 22: a `>` comparison in its parentheses
+  (`ComparisonBox<(1 > 2)>[2]`, `ComparisonPairBox<int, (3 > 2)>[2]`), a `<`, `<<`, or `<=` comparison written
+  without parentheses printed without them and with a space on each side of the operator (`ComparisonBox<1 < 2>[2]`,
+  `ComparisonNumberBox<1 << 2>[2]`, `ComparisonBox<comparison_low <= comparison_high>[2]`), a dependent comparison
+  inside array bounds kept there (`ComparisonTypeBox<int[N > 1 ? 1 : 2]>[2]`; a non-dependent bound is folded, as
+  in `ComparisonTypeBox<int[1]>`), and every template-id with no space before its `<` and nested lists closed by `>>`
+  (`ComparisonTypeBox<ComparisonBox<(1 > 2)>>[2]`). `CppSpellingScanner.Nesting` relies on these spellings to tell a
+  template-argument list from a comparison.
 - **Clang discovery** — the parser locates the clang executable using this priority order:
   (1) `CppGeneratorOptions.ClangPath` when explicitly set;
   (2) the `APIMARK_CLANG_PATH` environment variable when set (allows project-wide or CI-wide

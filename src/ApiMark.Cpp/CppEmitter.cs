@@ -816,8 +816,10 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     (<c>void (*[4])(int)</c> declares <c>void (*handlers[4])(int)</c>); otherwise before the array bounds;
     ///     otherwise after the type. Pointer and reference punctuation binds to the name without a space. A bracket or
     ///     parenthesis inside a character or string literal, as in <c>Box&lt;')'&gt; (*)(int)</c> (which declares
-    ///     <c>Box&lt;')'&gt; (*cb)(int)</c>) or <c>Box&lt;')'&gt;[2]</c>, is never counted (see
-    ///     <see cref="CppSpellingScanner"/>).
+    ///     <c>Box&lt;')'&gt; (*cb)(int)</c>) or <c>Box&lt;')'&gt;[2]</c>, is never counted, and a comparison inside
+    ///     template arguments neither opens nor closes them, so <c>Box&lt;(1 &gt; 2)&gt;[2]</c> declares
+    ///     <c>Box&lt;(1 &gt; 2)&gt; values[2]</c> and <c>Box&lt;1 &lt; 2&gt; (*)(int)</c> declares
+    ///     <c>Box&lt;1 &lt; 2&gt; (*cb)(int)</c> (see <see cref="CppSpellingScanner"/>).
     /// </remarks>
     /// <param name="typeName">The type spelling, such as <c>const char *</c> or <c>void (*)(int)</c>.</param>
     /// <param name="name">The declared name.</param>
@@ -857,31 +859,28 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// </summary>
     /// <remarks>
     ///     A group inside template arguments belongs to the argument type, not to the declarator, so it is
-    ///     skipped: <c>box&lt;void (*)(int)&gt;</c> declares <c>box&lt;void (*)(int)&gt; name</c>. Character and string
-    ///     literals are masked first (see <see cref="CppSpellingScanner.MaskLiterals"/>), so a bracket or parenthesis
-    ///     inside one is never paired: <c>Box&lt;')'&gt; (*)(int)</c> declares <c>Box&lt;')'&gt; (*cb)(int)</c>. A
-    ///     parenthesized expression inside template arguments is masked next (see
-    ///     <see cref="MaskTemplateArgumentParentheses"/>), so the member-pointer group <c>(Box&lt;(1 &gt; 2)&gt;::*)</c>
-    ///     is still found.
+    ///     skipped: <c>box&lt;void (*)(int)&gt;</c> declares <c>box&lt;void (*)(int)&gt; name</c>. The group is
+    ///     searched in a copy of the spelling with the same offsets in which the literals, the content of every
+    ///     template-argument list, and the content of every expression are masked (see
+    ///     <see cref="CppSpellingScanner.MaskNestedText"/>), so a bracket or parenthesis inside a literal is never
+    ///     paired (<c>Box&lt;')'&gt; (*)(int)</c> declares <c>Box&lt;')'&gt; (*cb)(int)</c>), a comparison inside a
+    ///     template argument never opens or closes one (<c>Box&lt;1 &lt; 2&gt; (*)(int)</c> declares
+    ///     <c>Box&lt;1 &lt; 2&gt; (*cb)(int)</c>), the member-pointer group <c>(TBox&lt;int[N &gt; 1 ? 1 : 2]&gt;::*)</c> is
+    ///     still found, and the parentheses inside a type specifier such as <c>_Atomic(void (*)(int))</c> are not taken
+    ///     for a group of the declarator.
     /// </remarks>
     /// <param name="typeName">The type spelling.</param>
     /// <returns>The offset of the name position, or -1 when the type has no such group.</returns>
     private static int FindDeclaratorGroupEnd(string typeName)
     {
-        // Search a copy with the same offsets in which no literal or template argument holds a parenthesis or comparison
-        var masked = MaskTemplateArgumentParentheses(CppSpellingScanner.MaskLiterals(typeName));
+        // Search a copy with the same offsets in which no literal, template argument, or expression holds a parenthesis
+        var masked = CppSpellingScanner.MaskNestedText(typeName);
         for (var close = masked.IndexOf(')'); close >= 0; close = masked.IndexOf(')', close + 1))
         {
             var open = masked.LastIndexOf('(', close);
             if (open < 0)
             {
                 return -1;
-            }
-
-            // A group nested inside template arguments is part of an argument type
-            if (AngleDepthAt(masked, open) > 0)
-            {
-                continue;
             }
 
             var match = DeclaratorGroupPattern().Match(masked[(open + 1)..close]);
@@ -894,70 +893,6 @@ internal sealed partial class CppEmitter : IApiEmitter
 
         return -1;
     }
-
-    /// <summary>
-    ///     Returns a type spelling in which every parenthesized text inside template arguments, such as the
-    ///     <c>(1 &gt; 2)</c> of <c>Box&lt;(1 &gt; 2)&gt;</c> or the <c>(*)</c> and <c>(int)</c> of
-    ///     <c>box&lt;void (*)(int)&gt;</c>, is replaced by underscores of the same length.
-    /// </summary>
-    /// <remarks>
-    ///     The offsets stay the same, so <see cref="FindDeclaratorGroupEnd"/> searches the masked text and applies
-    ///     its offsets to the original. Masking keeps a parenthesis inside a template argument from being paired
-    ///     with a declarator group's parenthesis, and a <c>&gt;</c> comparison inside it from closing the template
-    ///     arguments. A <c>(</c> outside template arguments, such as a declarator group or a parameter list, is kept,
-    ///     and template arguments inside it are masked the same way. The input must already have its literals masked
-    ///     (see <see cref="CppSpellingScanner.MaskLiterals"/>), so a <c>'('</c> or <c>'&lt;'</c> is not taken for a
-    ///     bracket. Pure and never throws.
-    /// </remarks>
-    /// <param name="typeName">The type spelling with its literals masked.</param>
-    /// <returns>The masked spelling, the same length as <paramref name="typeName"/>.</returns>
-    private static string MaskTemplateArgumentParentheses(string typeName)
-    {
-        var chars = typeName.ToCharArray();
-        var angleDepth = 0;
-        var maskDepth = 0;
-        for (var i = 0; i < chars.Length; i++)
-        {
-            var c = chars[i];
-            if (maskDepth > 0 || (c == '(' && angleDepth > 0))
-            {
-                // Inside a parenthesized template argument: count its parentheses and mask every character
-                maskDepth += c switch
-                {
-                    '(' => 1,
-                    ')' => -1,
-                    _ => 0,
-                };
-                chars[i] = '_';
-            }
-            else if (c == '<')
-            {
-                angleDepth++;
-            }
-            else if (c == '>' && angleDepth > 0)
-            {
-                angleDepth--;
-            }
-        }
-
-        return new string(chars);
-    }
-
-    /// <summary>Returns the number of template-argument lists that are open at an offset of a type spelling.</summary>
-    /// <remarks>
-    ///     Angle brackets inside a closed group, such as the parameter list of <c>void (*)(box&lt;int&gt;)</c>,
-    ///     are balanced and cancel out. The text must have its literals masked, so a <c>'&lt;'</c> does not count.
-    /// </remarks>
-    /// <param name="text">The type spelling, masked as <see cref="FindDeclaratorGroupEnd"/> masks it.</param>
-    /// <param name="offset">The offset to measure the depth at.</param>
-    /// <returns>The number of unclosed <c>&lt;</c> before <paramref name="offset"/>.</returns>
-    private static int AngleDepthAt(string text, int offset) =>
-        text.Take(offset).Sum(c => c switch
-        {
-            '<' => 1,
-            '>' => -1,
-            _ => 0,
-        });
 
     /// <summary>
     ///     Matches the content of a parenthesized declarator group: an optional class qualifier for a

@@ -2808,6 +2808,101 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates that field, variable, method, and specialization pages show declarations whose template arguments
+    ///     hold comparisons and shifts, parenthesized or not, inside array bounds or braces, or nested, as declared:
+    ///     arrays with the name before the bounds, function and member pointers with the name inside the group, and
+    ///     specializations named as written; and that the parameter table shows such a declarator type unlinked.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: one depth counter for angle brackets and parentheses put the name after array bounds
+    ///     (<c>ComparisonBox&lt;(1 &gt; 2)&gt;[2] greater_row;</c>), and a bracket or an unparenthesized <c>&lt;</c>
+    ///     kept template arguments open, which hid declarator groups, linked declarator types, and cut
+    ///     specialization names.
+    /// </remarks>
+    [Fact]
+    public void CppGenerator_Generate_ComparisonTemplateArguments_ShownAsDeclared()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+        string Signature(string page) => GetSignature(factory, $"fixtures/{page}");
+
+        // Assert: array fields and a variable, with the name before the bounds
+        Assert.EndsWith("\nComparisonBox<(1 > 2)> greater_row[2];", Signature("ComparisonHolder/greater_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<(1 < 2)> less_row[2];", Signature("ComparisonHolder/less_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonNumberBox<(comparison_shift >> 1)> shift_row[2];", Signature("ComparisonHolder/shift_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonPairBox<int, (3 > 2)> pair_row[2];", Signature("ComparisonHolder/pair_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonTypeBox<ComparisonBox<(1 > 2)>> nested_row[2];", Signature("ComparisonHolder/nested_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<1 < 2> unparenthesized_row[2];", Signature("ComparisonHolder/unparenthesized_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonNumberBox<1 << 2> shifted_row[2];", Signature("ComparisonHolder/shifted_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<comparison_low <= comparison_high> less_equal_row[2];", Signature("ComparisonHolder/less_equal_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonTypeBox<int[N > 1 ? 1 : 2]> greater_row[2];", Signature("ComparisonBounds/greater_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\ninline ComparisonBox<(1 > 2)> comparison_values[2];", Signature("comparison_values"), StringComparison.Ordinal);
+
+        // Assert: function pointers, a member pointer, and functions with comparisons in their types and defaults
+        Assert.EndsWith("\nComparisonBox<(1 > 2)> (*greater_callback)(int);", Signature("ComparisonHolder/greater_callback"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonTypeBox<int[N < 2 ? 1 : 2]> (*less_callback)(int);", Signature("ComparisonBounds/less_callback"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid take_less(ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*callback)(int))", Signature("ComparisonBounds/take_less"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<N < 2> (*less_handler(int id))(double)", Signature("ComparisonBounds/less_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*greater_method())(int)", Signature("ComparisonBounds/greater_method"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid take_unparenthesized(ComparisonBox<1 < 2> (*callback)(int))", Signature("ComparisonHolder/take_unparenthesized"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<1 < 2> (*comparison_unparenthesized_handler(int id))(double)", Signature("comparison_unparenthesized_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<(1 > 2)> (&comparison_row())[2]", Signature("comparison_row"), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\nvoid configure(bool less = (comparison_low < comparison_high), bool greater = (comparison_low > comparison_high))",
+            Signature("ComparisonHolder/configure"),
+            StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\nvoid comparison_take(ComparisonBox<(1 > 2)> (*callback)(int), int count = (comparison_low < comparison_high) ? 1 : 2)",
+            Signature("comparison_take"),
+            StringComparison.Ordinal);
+
+        // Assert: specializations named as written
+        var headings = factory.Writers.Values.Select(w => w.Operations.OfType<HeadingOperation>().FirstOrDefault()?.Text).ToList();
+        Assert.Contains("ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>", headings);
+        Assert.Contains("ComparisonSelector<ComparisonBox<bool{2 > 1}>>", headings);
+        Assert.Contains("ComparisonSelector<ComparisonBox<(1 > 2)>>", headings);
+        Assert.Contains("ComparisonSelector<ComparisonNumberBox<1 << 2>>", headings);
+
+        // Assert: the parameter table shows a declarator type as written, without links
+        var cells = factory.Writers["fixtures/ComparisonBounds/take_less"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r).ToList();
+        Assert.Contains("ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)", cells);
+        Assert.DoesNotContain(cells, c => c.Contains("[ComparisonTypeBox]", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows declarations whose template arguments hold comparisons and shifts,
+    ///     parenthesized or not or inside array bounds, as declared, with qualified names inside the declarators, and
+    ///     specializations named as written.
+    /// </summary>
+    /// <remarks>Regression test: one depth counter for angle brackets and parentheses misplaced the names.</remarks>
+    [Fact]
+    public void CppGenerator_SingleFile_ComparisonTemplateArguments_ShownAsDeclared()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+
+        // Assert: signatures
+        Assert.Contains("// fixtures::ComparisonHolder::greater_row\nComparisonBox<(1 > 2)> greater_row[2];", signatures);
+        Assert.Contains("// fixtures::ComparisonHolder::unparenthesized_row\nComparisonBox<1 < 2> unparenthesized_row[2];", signatures);
+        Assert.Contains("// fixtures::ComparisonBounds::less_callback\nComparisonTypeBox<int[N < 2 ? 1 : 2]> (*less_callback)(int);", signatures);
+        Assert.Contains(signatures, s => s.EndsWith("\ninline ComparisonBox<(1 > 2)> comparison_values[2];", StringComparison.Ordinal));
+        Assert.Contains("ComparisonBox<1 < 2> (*fixtures::comparison_unparenthesized_handler(int id))(double)", signatures);
+        Assert.Contains("ComparisonBox<(1 > 2)> (&fixtures::comparison_row())[2]", signatures);
+        Assert.Contains(
+            "void fixtures::comparison_take(ComparisonBox<(1 > 2)> (*callback)(int), int count = (comparison_low < comparison_high) ? 1 : 2)",
+            signatures);
+        Assert.Contains(signatures, s => s.EndsWith("\nComparisonBox<N < 2> (*less_handler(int id))(double)", StringComparison.Ordinal));
+        Assert.Contains(signatures, s => s.EndsWith("ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*greater_method())(int)", StringComparison.Ordinal));
+
+        // Assert: headings
+        Assert.Contains("ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>", headings);
+        Assert.Contains("ComparisonSelector<ComparisonBox<bool{2 > 1}>>", headings);
+        Assert.Contains("ComparisonSelector<ComparisonNumberBox<1 << 2>>", headings);
+    }
+
+    /// <summary>
     ///     Validates that the C++20 function pages show declarations whose class-type template arguments are string
     ///     literals holding a parenthesis, an escaped quote, or a comma, or whose argument is a UTF-8 character
     ///     literal, as declared, including default arguments that hold such specializations.

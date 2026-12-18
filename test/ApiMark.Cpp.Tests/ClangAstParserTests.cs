@@ -3239,6 +3239,207 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that clang spells the field types whose template arguments hold comparisons and shifts as written:
+    ///     a parenthesized comparison kept in parentheses, an unparenthesized less-than, shift, or less-or-equal
+    ///     comparison, a greater-than or less-than comparison inside array bounds, and nested lists closed by
+    ///     <c>&gt;&gt;</c>.
+    /// </summary>
+    /// <remarks>
+    ///     OTS evidence for the spellings the scanners rely on; clang 18 and 22 print them identically.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ComparisonTemplateArgumentTypes_SpelledAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("ComparisonTemplateArgumentFixtures.h").Classes;
+        var holder = classes.Single(c => c.Name == "ComparisonHolder").Fields.ToDictionary(f => f.Name, f => f.TypeName);
+        var bounds = classes.Single(c => c.Name == "ComparisonBounds").Fields.ToDictionary(f => f.Name, f => f.TypeName);
+
+        // Assert: fields of a class
+        Assert.Equal("ComparisonBox<(1 > 2)>[2]", holder["greater_row"]);
+        Assert.Equal("ComparisonBox<(1 < 2)>[2]", holder["less_row"]);
+        Assert.Equal("ComparisonNumberBox<(comparison_shift >> 1)>[2]", holder["shift_row"]);
+        Assert.Equal("ComparisonPairBox<int, (3 > 2)>[2]", holder["pair_row"]);
+        Assert.Equal("ComparisonTypeBox<ComparisonBox<(1 > 2)>>[2]", holder["nested_row"]);
+        Assert.Equal("ComparisonBox<1 < 2>[2]", holder["unparenthesized_row"]);
+        Assert.Equal("ComparisonNumberBox<1 << 2>[2]", holder["shifted_row"]);
+        Assert.Equal("ComparisonBox<comparison_low <= comparison_high>[2]", holder["less_equal_row"]);
+        Assert.Equal("ComparisonBox<(1 > 2)> (*)(int)", holder["greater_callback"]);
+
+        // Assert: fields of a class template, whose bounds depend on its parameter
+        Assert.Equal("ComparisonTypeBox<int[N > 1 ? 1 : 2]>[2]", bounds["greater_row"]);
+        Assert.Equal("ComparisonTypeBox<int[N < 2 ? 1 : 2]>[2]", bounds["less_row"]);
+        Assert.Equal("ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)", bounds["less_callback"]);
+    }
+
+    /// <summary>
+    ///     Validates that the return type of a function returning an array reference, a function pointer, or a
+    ///     member-function pointer whose template arguments hold a comparison is returned as an abstract declarator
+    ///     with the parameters and qualifiers split off, and that parameters of such types are kept.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: an unparenthesized <c>&lt;</c> kept the template arguments open, so the parameter list
+    ///     was not found, and a comparison inside array bounds hid a member-pointer group.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ComparisonTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("ComparisonTemplateArgumentFixtures.h");
+        CppFunction Function(string name) => fixturesNs.FreeFunctions.Single(f => f.Name == name);
+        var bounds = fixturesNs.Classes.Single(c => c.Name == "ComparisonBounds").Members;
+        var holder = fixturesNs.Classes.Single(c => c.Name == "ComparisonHolder").Members;
+
+        // Assert: free functions returning an array reference and function pointers
+        var row = Function("comparison_row");
+        Assert.Equal("ComparisonBox<(1 > 2)> (&)[2]", row.ReturnTypeName);
+        Assert.Empty(row.Parameters);
+        var expected = new Dictionary<string, string>
+        {
+            ["comparison_less_handler"] = "ComparisonBox<(1 < 2)> (*)(double)",
+            ["comparison_unparenthesized_handler"] = "ComparisonBox<1 < 2> (*)(double)",
+        };
+        foreach (var (name, returnType) in expected)
+        {
+            var function = Function(name);
+            Assert.Equal(returnType, function.ReturnTypeName);
+            Assert.Equal("int", Assert.Single(function.Parameters).TypeName);
+            Assert.Equal(string.Empty, function.Qualifiers);
+        }
+
+        // Assert: members of a class template returning a function pointer and a member-function pointer
+        var lessHandler = bounds.Single(m => m.Name == "less_handler");
+        Assert.Equal("ComparisonBox<N < 2> (*)(double)", lessHandler.ReturnTypeName);
+        Assert.Equal("int", Assert.Single(lessHandler.Parameters).TypeName);
+        var greaterMethod = bounds.Single(m => m.Name == "greater_method");
+        Assert.StartsWith("void (", greaterMethod.ReturnTypeName, StringComparison.Ordinal);
+        Assert.EndsWith("ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*)(int)", greaterMethod.ReturnTypeName, StringComparison.Ordinal);
+        Assert.Empty(greaterMethod.Parameters);
+        Assert.Equal(string.Empty, greaterMethod.Qualifiers);
+
+        // Assert: parameters of such types
+        Assert.Equal(
+            "ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)",
+            Assert.Single(bounds.Single(m => m.Name == "take_less").Parameters).TypeName);
+        Assert.Equal(
+            "ComparisonBox<1 < 2> (*)(int)",
+            Assert.Single(holder.Single(m => m.Name == "take_unparenthesized").Parameters).TypeName);
+        Assert.Equal(
+            "ComparisonBox<(1 < 2)> (&)[2]",
+            Assert.Single(holder.Single(m => m.Name == "take_less_row").Parameters).TypeName);
+    }
+
+    /// <summary>
+    ///     Validates that explicit specializations whose template argument holds a greater-than comparison inside
+    ///     array bounds, braces, or parentheses, or an unparenthesized shift, are named with the argument as written,
+    ///     and that explicit and partial specializations whose argument is a template-id written with spaces around
+    ///     its angle brackets fall back to clang's arguments instead of a name cut short.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: they lost their last <c>&gt;</c>, or fell back to clang's canonical argument
+    ///     (<c>ComparisonSelector&lt;fixtures::ComparisonNumberBox&lt;4&gt;&gt;</c>); the spaced template-ids
+    ///     (<c>ComparisonSelector&lt;ComparisonTypeBox &lt; int &gt; &gt;</c>) were named
+    ///     <c>ComparisonSelector&lt;ComparisonTypeBox &lt; int&gt;</c>. clang 18 spells the partial specialization's
+    ///     argument without its namespace.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ComparisonTemplateArgumentSpecializations_NamedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("ComparisonTemplateArgumentFixtures.h").Classes;
+        var names = classes.Where(c => c.IsSpecialization).Select(c => c.Name).ToList();
+
+        // Assert
+        Assert.Contains("ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>", names);
+        Assert.Contains("ComparisonSelector<ComparisonBox<bool{2 > 1}>>", names);
+        Assert.Contains("ComparisonSelector<ComparisonBox<(1 > 2)>>", names);
+        Assert.Contains("ComparisonSelector<ComparisonNumberBox<1 << 2>>", names);
+        Assert.Contains("ComparisonSelector<fixtures::ComparisonTypeBox<int>>", names);
+        Assert.Contains(
+            names,
+            name => name is "ComparisonSelector<fixtures::ComparisonTypeBox<T *>>" or "ComparisonSelector<ComparisonTypeBox<T *>>");
+        Assert.Equal(6, names.Count);
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial variable template specializations are named with their template
+    ///     argument as written, and fall back to clang's arguments when the argument is a template-id written with
+    ///     spaces around its angle brackets.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the spaced template-ids (<c>comparison_selected&lt;ComparisonTypeBox &lt; int &gt; &gt;</c>)
+    ///     were named <c>comparison_selected&lt;ComparisonTypeBox &lt; int&gt;</c>. clang 18 spells the partial
+    ///     specialization's argument without its namespace.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ComparisonTemplateArgumentVariableSpecializations_NamedAsWrittenOrByClang()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var variables = ParseFixtureHeader("ComparisonTemplateArgumentFixtures.h").Variables;
+        var names = variables.Where(v => v.IsSpecialization).Select(v => v.Name).ToList();
+
+        // Assert
+        Assert.Contains("comparison_selected<ComparisonBox<(1 > 2)>>", names);
+        Assert.Contains("comparison_selected<fixtures::ComparisonTypeBox<int>>", names);
+        Assert.Contains(
+            names,
+            name => name is "comparison_selected<fixtures::ComparisonTypeBox<T *>>" or "comparison_selected<ComparisonTypeBox<T *>>");
+        Assert.Equal(3, names.Count);
+    }
+
+    /// <summary>
+    ///     Validates that default arguments holding parenthesized less-than and greater-than comparisons, and a
+    ///     conditional on such a comparison, are returned as written.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ComparisonDefaultArguments_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("ComparisonTemplateArgumentFixtures.h");
+        var configure = fixturesNs.Classes.Single(c => c.Name == "ComparisonHolder").Members.Single(m => m.Name == "configure");
+        var take = fixturesNs.FreeFunctions.Single(f => f.Name == "comparison_take");
+
+        // Assert
+        Assert.Equal(
+            ["(comparison_low < comparison_high)", "(comparison_low > comparison_high)"],
+            configure.Parameters.Select(p => p.DefaultValue));
+        Assert.Equal(
+            new string?[] { null, "(comparison_low < comparison_high) ? 1 : 2" },
+            take.Parameters.Select(p => p.DefaultValue));
+        Assert.Equal("ComparisonBox<(1 > 2)> (*)(int)", take.Parameters[0].TypeName);
+    }
+
+    /// <summary>
     ///     Validates that a comment holding an apostrophe inside the template arguments of an explicit specialization
     ///     opens no character literal, so the arguments are still read up to their closing <c>&gt;</c>, and that each
     ///     comment is dropped from the name, so a line comment cannot comment out the closing <c>&gt;</c>.

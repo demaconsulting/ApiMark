@@ -353,6 +353,70 @@ public class CppTypeLinkResolverTests
         Assert.Empty(externalTypes);
     }
 
+    /// <summary>
+    ///     Validates that a declarator type whose template arguments hold a comparison, inside array bounds,
+    ///     unparenthesized, or parenthesized, is returned as written and never linked or tracked as an external type.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: a bracket or an unparenthesized <c>&lt;</c> kept a template-argument list open, so the
+    ///     declarator group was taken for part of an argument and the base type was linked.
+    /// </remarks>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_ComparisonTemplateArgumentDeclaratorType_ReturnsUnchangedWithoutTracking()
+    {
+        // Arrange: Box and TBox are known types, so a base type stripped from a declarator would be linked
+        var knownTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "acme::Box", "acme/Box" },
+            { "acme::TBox", "acme/TBox" },
+        };
+        var resolver = new CppTypeLinkResolver(knownTypes);
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var boundPointer = resolver.Linkify("TBox<int[N < 2 ? 1 : 2]> (*)(int)", "acme", externalTypes);
+        var lessPointer = resolver.Linkify("acme::Box<1 < 2> (*)(int)", "acme", externalTypes);
+        var parenthesizedPointer = resolver.Linkify("Box<(1 < 2)> (*)(int)", "acme", externalTypes);
+        var externalPointer = resolver.Linkify("other::Bag<1 < 2> (*)(int)", string.Empty, externalTypes);
+
+        // Assert
+        Assert.Equal("TBox<int[N < 2 ? 1 : 2]> (*)(int)", boundPointer);
+        Assert.Equal("acme::Box<1 < 2> (*)(int)", lessPointer);
+        Assert.Equal("Box<(1 < 2)> (*)(int)", parenthesizedPointer);
+        Assert.Equal("other::Bag<1 < 2> (*)(int)", externalPointer);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>
+    ///     Validates that a comparison inside template arguments, parenthesized, nested, unparenthesized, or inside
+    ///     array bounds, does not make a type a declarator type, so the base type is still linked.
+    /// </summary>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_ComparisonTemplateArgument_LinksBaseType()
+    {
+        // Arrange
+        var knownTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "acme::Box", "acme/Box" },
+            { "acme::TBox", "acme/TBox" },
+        };
+        var resolver = new CppTypeLinkResolver(knownTypes);
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var parenthesized = resolver.Linkify("acme::Box<(1 < 2)>", "acme", externalTypes);
+        var nested = resolver.Linkify("acme::Box<Inner<(1 > 2)>>", "acme", externalTypes);
+        var unparenthesized = resolver.Linkify("acme::Box<1 < 2>", "acme", externalTypes);
+        var bound = resolver.Linkify("TBox<int[N > 1 ? 1 : 2]>", "acme", externalTypes);
+
+        // Assert
+        Assert.Equal("acme::[Box](Box.md)<(1 < 2)>", parenthesized);
+        Assert.Equal("acme::[Box](Box.md)<Inner<(1 > 2)>>", nested);
+        Assert.Equal("acme::[Box](Box.md)<1 < 2>", unparenthesized);
+        Assert.Equal("[TBox](TBox.md)<int[N > 1 ? 1 : 2]>", bound);
+        Assert.Empty(externalTypes);
+    }
+
     /// <summary>Validates that leading qualifiers are removed repeatedly before lookup so qualified types still resolve.</summary>
     [Fact]
     public void CppTypeLinkResolver_Linkify_QualifiedType_StripsQualifiersBeforeLookup()

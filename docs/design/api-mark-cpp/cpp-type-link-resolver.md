@@ -44,8 +44,10 @@ private `_knownTypes` field.
   because stripping cuts at the first `<`): a type written with a declarator group, such as a function pointer
   (`void (*)(int)`, `acme::Box<int> (*)(int)`), a member pointer (`void (acme::Target::*)(int)`), or an array
   reference (`int (&)[3]`), has no single base name, and splitting it at the last `::` gave a garbled External Types
-  entry. A `(` inside template arguments (`std::function<void (int)>`, `Box<(3 > 2)>`) does not count, and inside
-  such a parenthesized argument `<` and `>` are comparisons, so those types are still linked by their base name.
+  entry. A `(` inside template arguments (`std::function<void (int)>`, `Box<(3 > 2)>`) does not count, and a
+  comparison inside an argument, parenthesized or not or inside array bounds, neither opens nor closes template
+  arguments, so those types are still linked by their base name (`Box<1 < 2>`) while `Box<1 < 2> (*)(int)` and
+  `TBox<int[N < 2 ? 1 : 2]> (*)(int)` have a declarator group and are left unlinked.
   Character and string literals do not count either way: `Box<'('> (*)(int)` has a declarator group and is left
   unlinked, while `Box<')'>` has none and is linked;
   resolves exact
@@ -65,10 +67,11 @@ private `_knownTypes` field.
   `knownTypes` values stay raw page keys.
 - **FindPageKey** — performs exact qualified lookup first, then a short-name scan
   that returns null when the short name is ambiguous.
-- **HasDeclaratorGroup** — returns whether a type spelling holds a `(` outside template arguments, counting the open
-  `<` brackets and the parentheses open inside them, and ignoring `<` and `>` inside those parentheses. It scans a
-  copy with the character and string literals masked (`CppSpellingScanner.MaskLiterals`), so a bracket or parenthesis
-  inside a literal such as `'('` or `"a)b"` is never counted.
+- **HasDeclaratorGroup** — returns whether a type spelling holds a `(` outside template arguments: whether a `(` is
+  left in the copy `CppSpellingScanner.MaskNestedText` returns, in which the literals, the content of every
+  template-argument list, and the content of every expression are masked by the shared nesting rules (template-argument
+  depth tracked apart from parenthesis, bracket, and brace depth). So a bracket or parenthesis inside a literal such as
+  `'('` or `"a)b"` is never counted, and a type specifier such as `decltype(x)` keeps its `(` and counts.
 - **StripQualifiers** — repeatedly removes leading and trailing `const`,
   `volatile`, reference, pointer, and template-argument syntax until the base name
   stabilizes.
@@ -90,7 +93,7 @@ N/A - in-process utility class only.
 
 - **System.IO.Path** — computes relative Markdown paths.
 - **System.Collections.Generic** — stores known types and external-type sets.
-- **CppAstModel** — `CppSpellingScanner` masks the literals of a type spelling before `HasDeclaratorGroup` scans it.
+- **CppAstModel** — `CppSpellingScanner.MaskNestedText` masks a type spelling before `HasDeclaratorGroup` searches it.
 
 ### Callers
 

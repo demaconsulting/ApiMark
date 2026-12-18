@@ -149,6 +149,21 @@ sections:
             tests:
               - ClangAstParser_Parse_LiteralTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator
               - ClangAstParser_Parse_StringTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator
+          - id: Clang-AstDump-SpellsTemplateArgumentExpressionsAsWritten
+            title: >-
+              Clang shall spell an expression template argument in a type of the JSON AST as written in the
+              header: a > comparison kept in its parentheses (ComparisonBox<(1 > 2)>[2]), a <, <<, or <=
+              comparison written without parentheses printed without them and with spaces around the operator
+              (ComparisonBox<1 < 2>[2], ComparisonNumberBox<1 << 2>[2]), a comparison inside array bounds kept
+              there (ComparisonTypeBox<int[N > 1 ? 1 : 2]>[2]), and a template-id printed with no space before its
+              < and with nested lists closed by >>.
+            justification: |
+              ClangAstParser, CppEmitter, and CppTypeLinkResolver tell a template-argument list from a comparison
+              by these spellings: a < directly after a name opens a list, a spaced < is a comparison, and < or >
+              inside parentheses, brackets, or braces belongs to an expression.
+            tests:
+              - ClangAstParser_Parse_ComparisonTemplateArgumentTypes_SpelledAsWritten
+              - ClangAstParser_Parse_ComparisonTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator
           - id: Clang-AstDump-ExposesDeclarationReferences
             title: >-
               Clang shall identify in the JSON AST, by node id, the previous declaration of each

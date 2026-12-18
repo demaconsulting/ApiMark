@@ -716,4 +716,203 @@ public class CppAstModelTests
         // Act / Assert
         Assert.Equal(expected, CppSpellingScanner.CollapseWhitespaceOutsideLiterals(text));
     }
+
+    /// <summary>
+    ///     Validates that the nesting state tracks template-argument depth apart from expression and declarator-group
+    ///     depth: a comparison inside parentheses, brackets, or braces neither opens nor closes a list, each <c>&gt;</c>
+    ///     of <c>&gt;&gt;</c> closes one list, <c>-&gt;</c> closes none, <c>&lt;&lt;</c>, <c>&lt;=</c>, a spaced
+    ///     <c>&lt;</c>, and a <c>&lt;</c> after a number, <c>)</c>, or <c>]</c> open none, a misread list is dropped at
+    ///     the closer of its group or at a closer with no group open, a closer with nothing open changes nothing, and
+    ///     the UTF-8 byte overload follows the same rules.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_Nesting_TemplateAndBracketDepths_TrackedSeparately()
+    {
+        // Arrange: advance over a whole text and report the template, expression, and group depths
+        static (int Template, int Expression, int Group) Depths(string text)
+        {
+            var nesting = default(CppSpellingScanner.Nesting);
+            var i = 0;
+            while (i < text.Length)
+            {
+                i = nesting.Advance(text, i);
+            }
+
+            return (nesting.TemplateDepth, nesting.ExpressionDepth, nesting.GroupDepth);
+        }
+
+        static (int Template, int Expression, int Group) ByteDepths(string text)
+        {
+            var source = System.Text.Encoding.UTF8.GetBytes(text);
+            var nesting = default(CppSpellingScanner.Nesting);
+            var i = 0;
+            while (i < source.Length)
+            {
+                i = nesting.Advance(source, i);
+            }
+
+            return (nesting.TemplateDepth, nesting.ExpressionDepth, nesting.GroupDepth);
+        }
+
+        // Act / Assert: a parenthesized comparison is an expression inside the lists, and >> closes two lists
+        Assert.Equal((2, 1, 0), Depths("Box<Inner<(1 > 2"));
+        Assert.Equal((1, 0, 0), Depths("Box<Inner<(1 > 2)>"));
+        Assert.Equal((0, 0, 0), Depths("Box<Inner<(1 > 2)>>"));
+
+        // Act / Assert: brackets and braces are expressions, so a comparison inside them closes nothing
+        Assert.Equal((1, 1, 0), Depths("TBox<int[N > 1"));
+        Assert.Equal((1, 1, 0), Depths("Box<bool{2 > 1"));
+        Assert.Equal((0, 0, 0), Depths("TBox<int[N > 1 ? 1 : 2]>"));
+
+        // Act / Assert: operators spelled with '<' or '>' open and close nothing
+        Assert.Equal((1, 0, 0), Depths("Box<p->x"));
+        Assert.Equal((1, 0, 0), Depths("IBox<1 << 2"));
+        Assert.Equal((1, 0, 0), Depths("IBox<1 <<= 2"));
+        Assert.Equal((1, 0, 0), Depths("Box<a <= b"));
+        Assert.Equal((1, 0, 0), Depths("Box<a <=> b"));
+        Assert.Equal((1, 0, 0), Depths("Box<1 < 2"));
+        Assert.Equal((1, 0, 0), Depths("Box<1<2"));
+        Assert.Equal((1, 0, 0), Depths("Box<sizeof(int)<4"));
+        Assert.Equal((1, 0, 0), Depths("Box<a[1]<2"));
+        Assert.Equal((0, 0, 0), Depths("auto (int) -> Box<(1 > 2)>"));
+
+        // Act / Assert: a parenthesis after a name is an expression; any other in a type is a group
+        Assert.Equal((0, 1, 0), Depths("decltype(a < b"));
+        Assert.Equal((0, 0, 1), Depths("void (*"));
+        Assert.Equal((1, 0, 1), Depths("void (*)(Box<int"));
+
+        // Act / Assert: a list misread inside a group is dropped at the group's closer
+        Assert.Equal((0, 0, 0), Depths("(a<b)"));
+        Assert.Equal(5, CppSpellingScanner.FindTopLevel("(a<b)[2]", '['));
+
+        // Act / Assert: a closer with nothing open changes nothing, and one with only a list open drops the list
+        Assert.Equal((0, 0, 0), Depths(")]}>"));
+        Assert.Equal((0, 0, 0), Depths("a<b)"));
+        Assert.Equal((0, 0, 0), Depths("a<b}"));
+        Assert.Equal((1, 0, 0), Depths("a<b]c<d"));
+
+        // Act / Assert: header bytes follow the same rules
+        Assert.Equal((0, 0, 0), ByteDepths("Box<Inner<(1 > 2)>>"));
+        Assert.Equal((1, 1, 0), ByteDepths("TBox<int[N > 1"));
+        Assert.Equal((1, 0, 0), ByteDepths("IBox<1 << 2"));
+        Assert.Equal((1, 0, 0), ByteDepths("Box<\u00e9 < 2"));
+    }
+
+    /// <summary>
+    ///     Validates that a template-argument list whose arguments hold parenthesized comparisons and shifts, a
+    ///     comparison inside array bounds or braces, an unparenthesized less-than, shift, or less-or-equal comparison,
+    ///     nested lists closed by <c>&gt;&gt;</c>, or an arrow is skipped whole, up to its last <c>&gt;</c>.
+    /// </summary>
+    /// <remarks>Regression test: a bracket, a brace, or an unparenthesized <c>&lt;</c> ended the list early or never.</remarks>
+    /// <param name="type">The type whose template-argument list is skipped; a declarator group follows it.</param>
+    [Theory]
+    [InlineData("Box<(1 > 2)>")]
+    [InlineData("Box<(1 < 2)>")]
+    [InlineData("IBox<(a >> 1)>")]
+    [InlineData("std::array<int, (3 > 2)>")]
+    [InlineData("Box<Inner<(1 > 2)>>")]
+    [InlineData("TBox<int[N > 1 ? 1 : 2]>")]
+    [InlineData("TBox<int[N < 2 ? 1 : 2]>")]
+    [InlineData("Box<bool{2 > 1}>")]
+    [InlineData("Box<1 < 2>")]
+    [InlineData("IBox<1 << 2>")]
+    [InlineData("Box<a <= b>")]
+    [InlineData("TBox<Box<N < 2>>")]
+    [InlineData("Box<p->x>")]
+    public void CppSpellingScanner_SkipTemplateArguments_ComparisonArguments_SkippedWhole(string type)
+    {
+        // Arrange
+        var text = $"{type} (*)(int)";
+
+        // Act
+        var end = CppSpellingScanner.SkipTemplateArguments(text, type.IndexOf('<'));
+
+        // Assert
+        Assert.Equal(type.Length, end);
+    }
+
+    /// <summary>
+    ///     Validates that the array bounds after template arguments holding comparisons and shifts, parenthesized or
+    ///     not, inside brackets, or nested, and after a <c>decltype</c> operand holding a comparison, are found at the
+    ///     top level, while a type with no bounds outside its template arguments has none.
+    /// </summary>
+    /// <remarks>Regression test: one depth counter for angle brackets and parentheses missed the bounds.</remarks>
+    /// <param name="text">The type spelling.</param>
+    /// <param name="hasBounds">Whether the type ends with top-level bounds <c>[2]</c>.</param>
+    [Theory]
+    [InlineData("Box<(1 > 2)>[2]", true)]
+    [InlineData("Box<(1 < 2)>[2]", true)]
+    [InlineData("IBox<(a >> 1)>[2]", true)]
+    [InlineData("std::array<int, (3 > 2)>[2]", true)]
+    [InlineData("Box<Inner<(1 > 2)>>[2]", true)]
+    [InlineData("TBox<int[N > 1 ? 1 : 2]>[2]", true)]
+    [InlineData("TBox<int[N < 2 ? 1 : 2]>[2]", true)]
+    [InlineData("Box<1 < 2>[2]", true)]
+    [InlineData("IBox<1 << 2>[2]", true)]
+    [InlineData("Box<a <= b>[2]", true)]
+    [InlineData("decltype(a < b)[2]", true)]
+    [InlineData("Box<(1 > 2)>", false)]
+    [InlineData("std::unique_ptr<int[]>", false)]
+    [InlineData("TBox<int[N > 1 ? 1 : 2]>", false)]
+    public void CppSpellingScanner_FindTopLevel_ComparisonArguments_FindsArrayBounds(string text, bool hasBounds)
+    {
+        // Act
+        var bounds = CppSpellingScanner.FindTopLevel(text, '[');
+
+        // Assert
+        Assert.Equal(hasBounds ? text.Length - "[2]".Length : -1, bounds);
+    }
+
+    /// <summary>
+    ///     Validates that the literals, the content of template-argument lists, and the content of expressions are
+    ///     masked with the same offsets while their outer delimiters and the declarator text around them are kept.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_MaskNestedText_TemplateArgumentsAndExpressions_Masked()
+    {
+        // Arrange
+        string[] spellings =
+        [
+            "Box<(1 > 2)> (*)(int)",
+            "Box<1 < 2> (*)(int)",
+            "TBox<Box<(1 > 2)>> (*)(Box<int>)",
+            "decltype(a < b)[2]",
+            "Box<'('> (*)(int)",
+            "_Atomic(void (*)(int))",
+            "void (*[4])(int)",
+            "auto (int) -> Box<int>",
+        ];
+
+        // Act
+        var masked = spellings.Select(CppSpellingScanner.MaskNestedText).ToList();
+
+        // Assert
+        Assert.Equal(
+            [
+                "Box<_______> (*)(int)",
+                "Box<_____> (*)(int)",
+                "TBox<____________> (*)(Box<___>)",
+                "decltype(_____)[_]",
+                "Box<___> (*)(int)",
+                "_Atomic(_____________)",
+                "void (*[_])(int)",
+                "auto (int) -> Box<___>",
+            ],
+            masked);
+        Assert.All(spellings.Zip(masked), pair => Assert.Equal(pair.First.Length, pair.Second.Length));
+    }
+
+    /// <summary>
+    ///     Validates that the matching parenthesis is found when the parentheses hold template arguments with
+    ///     comparisons, a less-than comparison, or a misread template-argument list.
+    /// </summary>
+    [Fact]
+    public void CppSpellingScanner_FindMatchingParenthesis_ComparisonsInside_Paired()
+    {
+        // Act / Assert
+        Assert.Equal(18, CppSpellingScanner.FindMatchingParenthesis("(Box<(1 > 2)>, int) const", 0));
+        Assert.Equal(6, CppSpellingScanner.FindMatchingParenthesis("(a < b)[2]", 0));
+        Assert.Equal(9, CppSpellingScanner.FindMatchingParenthesis("(a<b, (c))", 0));
+        Assert.Equal(22, CppSpellingScanner.FindMatchingParenthesis("noexcept(sizeof(a) > 0) -> int", 8));
+    }
 }

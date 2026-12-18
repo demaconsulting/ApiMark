@@ -267,53 +267,21 @@ internal sealed class CppTypeLinkResolver
     ///     reference (<c>int (&amp;)[3]</c>), or a type specifier such as <c>decltype(x)</c>.
     /// </summary>
     /// <remarks>
-    ///     Such a type has no single base name to link or track, so <see cref="Linkify"/> shows it as written. A
+    ///     Such a type has no single base name to link or track, so <see cref="Linkify"/> shows it as written. The
+    ///     spelling is searched in a copy in which the literals, the content of every template-argument list, and the
+    ///     content of every expression are masked (see <see cref="CppSpellingScanner.MaskNestedText"/>), so a
     ///     <c>(</c> inside template arguments, as in <c>std::function&lt;void (int)&gt;</c> or
-    ///     <c>Box&lt;(3 &gt; 2)&gt;</c>, belongs to an argument and does not count, so those types are still linked by
-    ///     their base name. Inside such a parenthesized argument, <c>&lt;</c> and <c>&gt;</c> are comparisons, so they
-    ///     neither open nor close template arguments. Character and string literals are masked before the scan (see
-    ///     <see cref="CppSpellingScanner.MaskLiterals"/>), so <c>Box&lt;'('&gt; (*)(int)</c> has a declarator group and
-    ///     <c>Box&lt;')'&gt;</c> has none. Pure and thread-safe.
+    ///     <c>Box&lt;(3 &gt; 2)&gt;</c>, belongs to an argument and does not count, and those types are still linked by
+    ///     their base name. Template-argument depth is tracked apart from parenthesis, bracket, and brace depth, so a
+    ///     comparison inside an argument, parenthesized or not (<c>Box&lt;1 &lt; 2&gt; (*)(int)</c>,
+    ///     <c>TBox&lt;int[N &lt; 2 ? 1 : 2]&gt; (*)(int)</c>), neither opens nor closes template arguments, and
+    ///     <c>Box&lt;'('&gt; (*)(int)</c> has a declarator group while <c>Box&lt;')'&gt;</c> has none. Pure and
+    ///     thread-safe.
     /// </remarks>
     /// <param name="typeString">The C++ type spelling. Must not be null.</param>
     /// <returns><see langword="true"/> when a <c>(</c> appears outside template arguments.</returns>
-    internal static bool HasDeclaratorGroup(string typeString)
-    {
-        // Scan a copy without literals, so a bracket inside 'x' or "x" never counts
-        var scan = CppSpellingScanner.MaskLiterals(typeString);
-
-        // Count the open template-argument brackets, and the parentheses open inside them
-        var angleDepth = 0;
-        var parenDepth = 0;
-        for (var i = 0; i < scan.Length; i++)
-        {
-            var c = scan[i];
-            if (c == '(')
-            {
-                // A parenthesis outside template arguments opens a declarator group
-                if (angleDepth == 0)
-                {
-                    return true;
-                }
-
-                parenDepth++;
-            }
-            else if (c == ')' && parenDepth > 0)
-            {
-                parenDepth--;
-            }
-            else if (c == '<' && parenDepth == 0)
-            {
-                angleDepth++;
-            }
-            else if (c == '>' && parenDepth == 0 && angleDepth > 0)
-            {
-                angleDepth--;
-            }
-        }
-
-        return false;
-    }
+    internal static bool HasDeclaratorGroup(string typeString) =>
+        CppSpellingScanner.MaskNestedText(typeString).Contains('(');
 
     /// <summary>
     ///     Removes C++ cv-qualifiers (<c>const</c>, <c>volatile</c>), reference qualifiers

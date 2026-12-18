@@ -665,6 +665,51 @@ test for the name `operator LiteralBox`, which clang reports in both versions. T
 Regression test for the names `LiteralBox<'>` and `LiteralBox<...>`. Tested by
 `ClangAstParser_Parse_LiteralTemplateArgumentSpecializations_NamedAsWritten`.
 
+**Comparison template-argument types spelled as written**: Verifies that in `ComparisonTemplateArgumentFixtures.h` the
+fields of `ComparisonHolder` have the types `ComparisonBox<(1 > 2)>[2]`, `ComparisonBox<(1 < 2)>[2]`,
+`ComparisonNumberBox<(comparison_shift >> 1)>[2]`, `ComparisonPairBox<int, (3 > 2)>[2]`,
+`ComparisonTypeBox<ComparisonBox<(1 > 2)>>[2]`, `ComparisonBox<1 < 2>[2]`, `ComparisonNumberBox<1 << 2>[2]`,
+`ComparisonBox<comparison_low <= comparison_high>[2]`, and `ComparisonBox<(1 > 2)> (*)(int)`, and the fields of the
+class template `ComparisonBounds` the types `ComparisonTypeBox<int[N > 1 ? 1 : 2]>[2]`,
+`ComparisonTypeBox<int[N < 2 ? 1 : 2]>[2]`, and `ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)`. Tested by
+`ClangAstParser_Parse_ComparisonTemplateArgumentTypes_SpelledAsWritten`.
+
+**Comparison template-argument returns**: Verifies that `comparison_row` returns `ComparisonBox<(1 > 2)> (&)[2]`
+with no parameters; that `comparison_less_handler`, `comparison_unparenthesized_handler`, and
+`ComparisonBounds::less_handler` return `ComparisonBox<(1 < 2)> (*)(double)`, `ComparisonBox<1 < 2> (*)(double)`, and
+`ComparisonBox<N < 2> (*)(double)` with one `int` parameter; that `ComparisonBounds::greater_method` returns a member
+pointer ending in `ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*)(int)` with no parameters and no qualifiers; and that the
+parameters of `take_less`, `take_unparenthesized`, and `take_less_row` keep their declarator types. Regression test
+for the unparenthesized `<` that kept the template arguments open, so the parameter list was not found, and for the
+bracketed `>` that hid the member-pointer group. Tested by
+`ClangAstParser_Parse_ComparisonTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator`.
+
+**Comparison template-argument specializations**: Verifies that the four explicit specializations of
+`ComparisonSelector` are named `ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>`,
+`ComparisonSelector<ComparisonBox<bool{2 > 1}>>`, `ComparisonSelector<ComparisonBox<(1 > 2)>>`, and
+`ComparisonSelector<ComparisonNumberBox<1 << 2>>`, and that the explicit specialization
+`ComparisonSelector<ComparisonTypeBox < int > >` and the partial specialization
+`ComparisonSelector<ComparisonTypeBox < T * > >`, whose template-ids are written with spaces around their angle
+brackets, fall back to clang's arguments: `ComparisonSelector<fixtures::ComparisonTypeBox<int>>`, and
+`ComparisonSelector<fixtures::ComparisonTypeBox<T *>>` (clang 22) or `ComparisonSelector<ComparisonTypeBox<T *>>`
+(clang 18). Regression test for names that lost their last `>` or fell back to the canonical
+`ComparisonSelector<fixtures::ComparisonNumberBox<4>>`, and for the spaced template-ids that were named
+`ComparisonSelector<ComparisonTypeBox < int>`. Tested by
+`ClangAstParser_Parse_ComparisonTemplateArgumentSpecializations_NamedAsWritten`.
+
+**Comparison template-argument variable specializations**: Verifies that the variable template `comparison_selected`
+has three specializations: `comparison_selected<ComparisonBox<(1 > 2)>>`, named as written, and the explicit and
+partial specializations whose template-ids are written with spaces around their angle brackets, which fall back to
+clang's arguments: `comparison_selected<fixtures::ComparisonTypeBox<int>>`, and
+`comparison_selected<fixtures::ComparisonTypeBox<T *>>` (clang 22) or `comparison_selected<ComparisonTypeBox<T *>>`
+(clang 18). Regression test for the spaced template-ids that were named `comparison_selected<ComparisonTypeBox < int>`.
+Tested by `ClangAstParser_Parse_ComparisonTemplateArgumentVariableSpecializations_NamedAsWrittenOrByClang`.
+
+**Comparison default arguments**: Verifies that the defaults of `ComparisonHolder::configure` are
+`(comparison_low < comparison_high)` and `(comparison_low > comparison_high)`, and that `comparison_take` keeps its
+callback type `ComparisonBox<(1 > 2)> (*)(int)` and the default `(comparison_low < comparison_high) ? 1 : 2`. Tested
+by `ClangAstParser_Parse_ComparisonDefaultArguments_ReturnedAsWritten`.
+
 **Apostrophes in comments inside specialization arguments**: Verifies that in an inline header the explicit
 specializations `Box<'>' /* it's the last */>` and `Box<'y' // isn't a digit` (with the closing `>` on the next line)
 are named `Box<'>'>` and `Box<'y'>`: the apostrophe in a comment opens no character literal, and each comment is

@@ -213,3 +213,36 @@ whitespace run outside literals with one space and removes the runs at the ends,
 string `"a  b"`, the character literal `'\t'`, an escaped string, and a raw string is kept, a digit separator opens no
 literal, and a text of only whitespace becomes empty. Tested by
 `CppSpellingScanner_CollapseWhitespaceOutsideLiterals_LiteralWhitespace_Kept`.
+
+**Template-argument depth is tracked apart from bracket depth**: Verifies that the `Nesting` state reports two open
+lists and one expression inside `Box<Inner<(1 > 2`, one list after `Box<Inner<(1 > 2)>`, and none after
+`Box<Inner<(1 > 2)>>` (each `>` of `>>` closes one list); that `[` and `{` open expressions in which a `>` closes
+nothing (`TBox<int[N > 1`, `Box<bool{2 > 1`); that `->`, `<<`, `<<=`, `<=`, `<=>`, a spaced `<`, and a `<` after a
+number, `)`, or `]` (`Box<sizeof(int)<4`, `Box<a[1]<2`) open or close no list; that a `(` after a name opens an
+expression and any other `(` a group, inside which template arguments are tracked again; that a list misread inside a
+group is dropped at the group's closer, so the bounds of `(a<b)[2]` are at the top level, and a list open with no
+group is dropped at any closer (`a<b)`, `a<b}`, and `a<b]c<d`, which leaves only the second list open); that closers
+with nothing open (`)]}>`) change nothing; and that the UTF-8 byte overload gives the same depths, also after a
+non-ASCII character. Tested by `CppSpellingScanner_Nesting_TemplateAndBracketDepths_TrackedSeparately`.
+
+**Comparison template arguments are skipped whole**: Verifies that `SkipTemplateArguments` ends each of
+`Box<(1 > 2)>`, `Box<(1 < 2)>`, `IBox<(a >> 1)>`, `std::array<int, (3 > 2)>`, `Box<Inner<(1 > 2)>>`,
+`TBox<int[N > 1 ? 1 : 2]>`, `TBox<int[N < 2 ? 1 : 2]>`, `Box<bool{2 > 1}>`, `Box<1 < 2>`, `IBox<1 << 2>`,
+`Box<a <= b>`, `TBox<Box<N < 2>>`, and `Box<p->x>` at its last `>`, before the declarator group that follows.
+Regression test for lists that ended early at a bracketed `>` or never closed after an unparenthesized `<`. Tested by
+`CppSpellingScanner_SkipTemplateArguments_ComparisonArguments_SkippedWhole`.
+
+**Array bounds after comparison template arguments**: Verifies that `FindTopLevel` finds the `[2]` after the same
+kinds of template arguments and after `decltype(a < b)`, and finds no bounds in `Box<(1 > 2)>`,
+`std::unique_ptr<int[]>`, or `TBox<int[N > 1 ? 1 : 2]>`. Regression test for the single depth counter that missed
+the bounds of `Box<(1 > 2)>[2]`. Tested by `CppSpellingScanner_FindTopLevel_ComparisonArguments_FindsArrayBounds`.
+
+**Nested text is masked with the same offsets**: Verifies that `MaskNestedText` masks the content of template-argument
+lists (`Box<_______> (*)(int)`, `Box<_____> (*)(int)`, `TBox<____________> (*)(Box<___>)`), of expressions
+(`decltype(_____)[_]`, `_Atomic(_____________)`, `void (*[_])(int)`), and of literals (`Box<___> (*)(int)`), keeps
+the outer delimiters, the declarator text, and a trailing `->`, and returns a copy of the same length. Tested by
+`CppSpellingScanner_MaskNestedText_TemplateArgumentsAndExpressions_Masked`.
+
+**Parentheses holding comparisons are paired**: Verifies that `FindMatchingParenthesis` pairs the parentheses of
+`(Box<(1 > 2)>, int)`, `(a < b)`, `(a<b, (c))`, and `noexcept(sizeof(a) > 0)`. Tested by
+`CppSpellingScanner_FindMatchingParenthesis_ComparisonsInside_Paired`.

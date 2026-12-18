@@ -295,9 +295,13 @@ sections:
               class, as a class marked as a specialization, named with its template arguments as written
               (or, when they cannot be read, as clang reports them with each canonical template parameter
               named after the parameter in scope at its depth), including character literal arguments that hold
-              a bracket or parenthesis (LiteralBox<'>'>), with each comment in the arguments dropped and
-              whitespace collapsed outside literals only (TextBox<"a  b">), with a partial specialization's own
-              template parameters, and shall not return implicit or explicit instantiations.
+              a bracket or parenthesis (LiteralBox<'>'>) and arguments holding comparisons or shifts inside
+              parentheses, array bounds, or braces or without parentheses (Selector<TBox<int[2 > 1]>>,
+              Selector<NumberBox<1 << 2>>), with each comment in the arguments dropped and
+              whitespace collapsed outside literals only (TextBox<"a  b">), naming a specialization whose written
+              arguments do not end where its declaration continues (a template-id written with spaces around its
+              angle brackets, Selector<Box < int > >) as clang reports it rather than cut short, with a partial
+              specialization's own template parameters, and shall not return implicit or explicit instantiations.
             justification: |
               The generator documents specializations from the parse result. clang reports a partial
               specialization's arguments in canonical form (type-parameter-0-0), which readers cannot
@@ -310,6 +314,7 @@ sections:
               - ClangAstParser_Parse_LiteralTemplateArgumentSpecializations_NamedAsWritten
               - ClangAstParser_Parse_SpecializationArgumentsWithCommentApostrophes_NamedAsWritten
               - ClangAstParser_Parse_StringTemplateArgumentSpecialization_LiteralWhitespaceKept
+              - ClangAstParser_Parse_ComparisonTemplateArgumentSpecializations_NamedAsWritten
           - id: ApiMarkCpp-ClangAstParser-ParseUsingDeclarations
             title: >-
               ClangAstParser shall return the base-class methods (including member function templates) and
@@ -411,6 +416,7 @@ sections:
               - ClangAstParser_Parse_MultiLineDefaultsWithSlashes_ReturnedAsWrittenUnlessLineComment
               - ClangAstParser_Parse_VariadicAndPackParameters_ReturnedAsDeclared
               - ClangAstParser_Parse_LiteralDefaultArguments_ReturnedAsWritten
+              - ClangAstParser_Parse_ComparisonDefaultArguments_ReturnedAsWritten
           - id: ApiMarkCpp-ClangAstParser-SplitFunctionTypes
             title: >-
               ClangAstParser shall return the return type of a function, method, operator, or conversion function as
@@ -418,7 +424,8 @@ sections:
               exception specification written after its parameter list, and whether it was declared with a
               trailing return type, with the trailing type as the return type, also when a template argument,
               decltype operand, or exception-specification expression holds a character or string literal, whose
-              whitespace is kept as written.
+              whitespace is kept as written, or a template argument holds a comparison or shift, parenthesized or
+              not or inside array bounds (Box<1 < 2> (*(int))(double), void (TBox<int[N > 1 ? 1 : 2]>::*())(int)).
             justification: |
               clang spells a function type with the parameter list at the position of the name, so reading the
               return type from the last parenthesis broke every function returning a function pointer, array
@@ -428,6 +435,7 @@ sections:
             children:
               - Clang-AstDump-SpellsFunctionTypesAsDeclarators
               - Clang-AstDump-SpellsCharacterAndStringTemplateArgumentsAsLiterals
+              - Clang-AstDump-SpellsTemplateArgumentExpressionsAsWritten
             tests:
               - ClangAstParser_Parse_DeclaratorReturnTypes_ReturnTypeIsAbstractDeclarator
               - ClangAstParser_Parse_MemberPointerIntoParenthesizedTemplate_ReturnTypeIsAbstractDeclarator
@@ -441,6 +449,7 @@ sections:
               - ClangAstParser_Parse_LiteralInExceptionSpecification_QualifiersKept
               - ClangAstParser_Parse_StringTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator
               - ClangAstParser_Parse_StringTemplateArgumentInExceptionSpecification_LiteralWhitespaceKept
+              - ClangAstParser_Parse_ComparisonTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator
           - id: ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers
             title: >-
               ClangAstParser shall return whether a member function is declared virtual, pure virtual (= 0),
@@ -548,14 +557,17 @@ sections:
             title: >-
               ClangAstParser shall return each owned explicit and partial specialization of a
               namespace-scope variable template as a variable marked as a specialization, named with its
-              template arguments as written, with a partial specialization's own template parameters, its
-              value, and its doc comment, and shall not return implicit or explicit instantiations.
+              template arguments as written (or, when they cannot be read, such as a template-id written with
+              spaces around its angle brackets, as clang reports them), with a partial specialization's own
+              template parameters, its value, and its doc comment, and shall not return implicit or explicit
+              instantiations.
             justification: |
               A variable template specialization such as size_v<int> is a separate definition with its own
               value and documentation. Instantiations add no declaration of their own, and older clang
               versions do not mark them, so they must be told apart from specializations reliably.
             tests:
               - ClangAstParser_Parse_VariableTemplateSpecializations_ReturnsExplicitAndPartialOnly
+              - ClangAstParser_Parse_ComparisonTemplateArgumentVariableSpecializations_NamedAsWrittenOrByClang
           - id: ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations
             title: >-
               ClangAstParser shall return a using-declaration in a class that names a base-class type

@@ -249,6 +249,30 @@ and that `BuildParameterDeclarator` writes the pack `Box<'('> (*...cbs)(int)`. R
 after the whole return type. Tested by
 `CppEmitter_BuildMethodSignature_LiteralTemplateArgumentReturn_NameInsideReturnDeclarator`.
 
+**Comparison template arguments in declarators**: Verifies that `BuildDeclarator` puts the name before the bounds of the
+arrays `Box<(1 > 2)>[2]`, `Box<(1 < 2)>[2]`, `Box<(a >> 1)>[2]`, `std::array<int, (3 > 2)>[2]`,
+`Box<Inner<(1 > 2)>>[2]`, `TBox<int[N > 1 ? 1 : 2]>[2]`, `Box<1 < 2>[2]`, `IBox<1 << 2>[2]`, and `decltype(a < b)[2]`
+(`Box<(1 > 2)> values[2]`); inside the group of `TBox<int[N < 2 ? 1 : 2]> (*)(int)`, `Box<1 < 2> (*)(int)`,
+`void (TBox<int[N > 1 ? 1 : 2]>::*)(int)`, `Box<(1 > 2)> (*)(int)`, `Box<(1 < 2)> (*)(int)`, and `Box<(1 > 2)> (&)[2]`;
+and after `_Atomic(void (*)(int))`, whose parentheses belong to the type specifier (`_Atomic(void (*)(int)) handler`, an
+intentional change from the invalid `_Atomic(void (*handler)(int))`). Regression test for the single depth counter that
+put the name after the whole array type, and for the unparenthesized `<` or bracketed `>` that hid a group. Tested by
+`CppEmitter_BuildDeclarator_ComparisonTemplateArguments_NameAtDeclaratorPosition`.
+
+**Comparison template-argument arrays in fields and variables**: Verifies that `BuildFieldDeclaration` writes
+`Box<(1 > 2)> values[2];` and `BuildVariableDeclaration` writes `inline Box<1 < 2> values[2];`. Regression test for
+`Box<(1 > 2)>[2] values;`. Tested by
+`CppEmitter_BuildFieldDeclaration_ComparisonTemplateArgumentArrays_NameBeforeBounds`.
+
+**Comparison template arguments in return declarators**: Verifies that `BuildFunctionDeclaration` writes
+`Box<(1 > 2)> (&ns::f())[2]`, `Box<(1 > 2)> (*ns::f(int id))(int)`, and
+`void (TBox<int[N > 1 ? 1 : 2]>::*ns::f())(int)`. Regression test for the bracketed `>` that hid the member-pointer
+group. Tested by `CppEmitter_BuildFunctionDeclaration_ComparisonTemplateArgumentReturns_NameInsideReturnDeclarator`.
+
+**Comparison parameters and defaults**: Verifies that `BuildMethodSignature` writes
+`void f(Box<(1 > 2)> (*cb)(int), int x = (a < b))`. Tested by
+`CppEmitter_BuildMethodSignature_ComparisonParametersAndDefaults_WrittenAsDeclared`.
+
 **Specializations ordered after their primary**: Verifies that `OrderClasses` orders `alpha`, `traits`,
 `traits<T *>`, `traits<int>`, `traits2`. Tested by `CppEmitter_OrderClasses_Specializations_FollowTheirPrimary`.
 

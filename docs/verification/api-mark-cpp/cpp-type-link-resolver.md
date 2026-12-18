@@ -70,6 +70,17 @@ Tested by `CppTypeLinkResolver_Linkify_LiteralTemplateArgumentDeclaratorType_Ret
 `acme::Box<"a)b">` link `Box` and keep the rest as written, and that no external type is tracked. Tested by
 `CppTypeLinkResolver_Linkify_LiteralTemplateArgument_LinksBaseType`.
 
+**Declarator types with comparison template arguments left unlinked**: Verifies that, with `acme::Box` and
+`acme::TBox` known types, `TBox<int[N < 2 ? 1 : 2]> (*)(int)`, `acme::Box<1 < 2> (*)(int)`, `Box<(1 < 2)> (*)(int)`,
+and the external `other::Bag<1 < 2> (*)(int)` are returned unchanged and that no external type is tracked. Regression
+test for a bracket or an unparenthesized `<` that kept the template arguments open, so the declarator group was taken
+for part of an argument. Tested by
+`CppTypeLinkResolver_Linkify_ComparisonTemplateArgumentDeclaratorType_ReturnsUnchangedWithoutTracking`.
+
+**Comparisons inside template arguments**: Verifies that `acme::Box<(1 < 2)>`, `acme::Box<Inner<(1 > 2)>>`,
+`acme::Box<1 < 2>`, and `TBox<int[N > 1 ? 1 : 2]>` link their base type and keep the rest as written, and that no
+external type is tracked. Tested by `CppTypeLinkResolver_Linkify_ComparisonTemplateArgument_LinksBaseType`.
+
 **Illegal page keys are linked with sanitized paths**: Verifies that `Linkify` sanitizes each
 segment of the target page key and uses the current folder as already sanitized (never sanitizing
 it a second time), so links match the legal files written. Tested by

@@ -494,6 +494,31 @@ sections:
               - CppGenerator_Generate_LiteralTemplateArguments_ShownAsDeclared
               - CppGenerator_SingleFile_LiteralTemplateArguments_ShownAsDeclared
               - CppGenerator_Generate_StringTemplateArguments_ShownAsDeclared
+          - id: ApiMarkCpp-CppGenerator-RenderComparisonTemplateArgumentsAsDeclared
+            title: >-
+              CppGenerator shall show fields, variables, parameters, functions, and class template specializations
+              whose template arguments hold comparisons or shifts, parenthesized or not or inside array bounds or
+              braces (such as ComparisonBox<(1 > 2)> values[2], ComparisonBox<1 < 2> (*callback)(int),
+              TBox<int[N < 2 ? 1 : 2]> (*callback)(int), or Selector<TBox<int[2 > 1]>>), and default arguments
+              holding comparisons, as declared, in signatures, headings, names, and Type columns, in both output
+              formats.
+            justification: |
+              clang spells such template arguments as written, and a > or < inside them was taken for the end or
+              the start of a template-argument list: array declarations read ComparisonBox<(1 > 2)>[2] values,
+              function pointers lost their name position or were linked as plain class types, parameter lists
+              were not found, and specializations lost their closing >.
+            children:
+              - ApiMarkCpp-CppAstModel-ScanTemplateArgumentsByNesting
+              - ApiMarkCpp-ClangAstParser-SplitFunctionTypes
+              - ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten
+              - ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations
+              - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
+              - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+              - ApiMarkCpp-CppTypeLinkResolver-LeaveDeclaratorTypesUnlinked
+            tests:
+              - CppGenerator_Generate_ComparisonTemplateArguments_ShownAsDeclared
+              - CppGenerator_SingleFile_ComparisonTemplateArguments_ShownAsDeclared
           - id: ApiMarkCpp-CppGenerator-RenderFunctionQualifiersAndSpecifiers
             title: >-
               CppGenerator shall show the cv-qualifiers, ref-qualifier, and exception specification of a function

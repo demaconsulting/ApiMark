@@ -19,6 +19,7 @@ sections:
               - ApiMarkCpp-CppAstModel-ConstructionAndValidation
               - ApiMarkCpp-CppAstModel-SetsCoreProperties
               - ApiMarkCpp-CppAstModel-ScanSpellingsOutsideLiterals
+              - ApiMarkCpp-CppAstModel-ScanTemplateArgumentsByNesting
             tests: [CppDocComment_Construction_SetsSummaryAndDetails]
           - id: ApiMarkCpp-CppAstModel-ConstructionAndValidation
             title: >-
@@ -95,3 +96,24 @@ sections:
               - CppSpellingScanner_SkipTemplateArguments_LiteralBrackets_Skipped
               - CppSpellingScanner_FindTopLevel_LiteralBrackets_Skipped
               - CppSpellingScanner_CollapseWhitespaceOutsideLiterals_LiteralWhitespace_Kept
+          - id: ApiMarkCpp-CppAstModel-ScanTemplateArgumentsByNesting
+            title: >-
+              CppAstModel shall track the template-argument nesting of a C++ type or expression spelling apart from
+              its parenthesis, bracket, and brace nesting, so that a < or > inside parentheses, brackets, or braces
+              (Box<(1 > 2)>, TBox<int[N > 1 ? 1 : 2]>, Box<bool{2 > 1}>) neither opens nor closes template
+              arguments, each > of >> closes one template-argument list, -> closes none, the operators <<, <<=,
+              <=, and <=> open none, and a < with whitespace on both sides, after a number, or after ) or ]
+              (Box<1 < 2>, Box<sizeof(int)<4>) is a comparison.
+            justification: |
+              clang prints template arguments as written: a > comparison inside parentheses (Box<(1 > 2)>[2]),
+              brackets, or braces, and a <, <<, or <= comparison without parentheses (Box<1 < 2>[2],
+              IBox<1 << 2>[2], Box<a <= b>[2]). A single depth counter for angle brackets and parentheses, or one
+              that counts every <, misses the array bounds and declarator groups after such arguments, so the
+              emitter writes the declared name in the wrong place, the parser misses the parameter list, and
+              specializations lose their closing >. Every unit that scans spellings must apply the same rules.
+            tests:
+              - CppSpellingScanner_Nesting_TemplateAndBracketDepths_TrackedSeparately
+              - CppSpellingScanner_SkipTemplateArguments_ComparisonArguments_SkippedWhole
+              - CppSpellingScanner_FindTopLevel_ComparisonArguments_FindsArrayBounds
+              - CppSpellingScanner_MaskNestedText_TemplateArgumentsAndExpressions_Masked
+              - CppSpellingScanner_FindMatchingParenthesis_ComparisonsInside_Paired

@@ -343,11 +343,13 @@ to a member function a macro declares together with a hidden helper (for example
   clang 22 marks them with `TemplateInstantiationPattern` and clang 18 does not, but in both their `loc` is the name of
   the primary template, which no template argument list follows. So a node is skipped when it carries
   `TemplateInstantiationPattern`, is an explicit instantiation by its source (`IsExplicitInstantiation`), or has no
-  argument text after its name (`ReadTemplateArgumentText`). An instantiation of a partial specialization instead takes
+  template argument list after its name (`FindTemplateArgumentOpen`: the name comes from a macro, or no `<` follows it).
+  An instantiation of a partial specialization instead takes
   the `loc` and range of that partial specialization, so a non-partial node whose source starts with a non-empty
   template parameter list (`StartsWithTemplateParameters`) is skipped too. A partial specialization's own parameters
   come from `CollectTemplateParams`. The variable is built by `BuildVariable` (shared with `ParseVariable`) and named
-  `Name + arguments` with `IsSpecialization = true`.
+  `Name + arguments` with `IsSpecialization = true`. The arguments are read and fall back as for a class
+  specialization (see `ParseClassSpecialization`).
 - **TrackRedeclaration** — records the node in `_canonicalIds` and returns the id of the first
   declaration of its entity: the first-declaration id of its `previousDecl` when that is known,
   else the `previousDecl` itself, else the node's own id. clang sets `previousDecl` on every
@@ -362,10 +364,24 @@ to a member function a macro declares together with a hidden helper (for example
   the name ends in `::`, as in `template <> struct std::hash<W>` written outside `std`, which clang lists in the lexical
   scope). A partial specialization's own parameters come from `CollectTemplateParams`. The class is built by
   `BuildClass` and named `Name + arguments` with `IsSpecialization = true`. The arguments come from
-  `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`, counting nested
-  `<>`, skipping `(...)`, and stepping over comments and character and string literals whole
+  `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`, scanned by the
+  shared nesting rules (`CppSpellingScanner.Nesting` over the header bytes, with the opening `<` forced open), so a `>`
+  inside `(a > b)`, `int[2 > 1]`, or `bool{2 > 1}` does not close the list, `1 << 2` and a spaced `a < b` open none,
+  and each `>` of `>>` closes one list, and stepping over comments and character and string literals whole
   (`CppSpellingScanner.SkipLiteral`, so `LiteralBox<'>'>` and `LiteralBox<')'>` keep their arguments, and an apostrophe
-  in a comment opens no literal). Each comment is replaced by one space, so a line comment cannot comment out the
+  in a comment opens no literal). The nesting rules are made for clang's spellings, so header text spelled differently
+  can close the list at the wrong `>`: a template-id written with spaces around its `<` (`Selector<Box < int > >`)
+  reads as a less-than and closes the list at its own `>`, and one written without spaces after a name
+  (`Selector<Box<N<2>>`) reads like nested template-ids and does not close. So the closing `>` is accepted only when
+  the text after it, past whitespace and comments, continues the declaration (`ContinuesSpecializationDeclaration`): a
+  class head goes on only with `final`, a base clause (`:` but not `::`), `{`, or `;` (attributes go before the name),
+  and a variable with `=`, `{`, `(`, `[`, `;`, `__attribute__`, or `alignas`. A list closed too early is followed by
+  the rest of the arguments (`>`, `,`, or `::`), so it, like a list that does not close, is not read and falls back as
+  described below: `Selector<Box < int > >` is named `Selector<ns::Box<int>>`, and the partial specialization
+  `Selector<Box < T * > >` is named `Selector<ns::Box<T *>>` (clang 18 drops the namespace of a partial
+  specialization's argument). A misread list that a follower of the declaration happens to continue, such as
+  `Selector<Box < int >{}>`, still gives a wrong name. Each comment is replaced by one space,
+  so a line comment cannot comment out the
   closing `>` of the name; whitespace runs are then collapsed outside literals only
   (`CppSpellingScanner.CollapseWhitespaceOutsideLiterals`, so `TextBox<"a  b">` keeps its string), and the whitespace
   just inside the outer brackets is removed: `Box<'y' // isn't a digit` with `>` on the next line is named
@@ -724,17 +740,20 @@ to a member function a macro declares together with a hidden helper (for example
   `decltype` operand, or an exception-specification operand as a literal that may hold any parenthesis or bracket
   (`LiteralBox<'('> (*(int))(double)`, `void (decltype(')'))`, `void () noexcept(sizeof(LiteralBox<')'>) > 0)`);
   the parts are sliced from the original spelling at the same offsets. `FindParameterListOpen` scans left to right,
-  skipping template arguments whole (`CppSpellingScanner.SkipTemplateArguments`, which steps over parenthesized
-  expressions so `(N > 2)` does not close them, and over literals): a `(` right after an identifier character belongs
+  skipping template arguments whole (`CppSpellingScanner.SkipTemplateArguments`, which follows the shared nesting rules
+  so `(N > 2)`, `int[N > 1 ? 1 : 2]`, and the unparenthesized `1 < 2` of `Box<1 < 2> (*(int))(double)` neither close
+  nor keep open the arguments, and steps over literals): a `(` right after an identifier character belongs
   to a type specifier (`decltype(`, `typeof(`, `_Atomic(`,
   `__attribute__((`) and is skipped to its match (`CppSpellingScanner.FindMatchingParenthesis`); a `(` followed by
   pointer, reference, or member-pointer operators
   and another `(` opens a declarator group (`FindDeclaratorGroupNestedOpen`, which scans an optional member-pointer
   class qualifier with its template arguments stepped over by `CppSpellingScanner.SkipTemplateArguments`, so the class
-  `Box<(1 > 2)>` of `void (Box<(1 > 2)>::*())(int)` is recognized, then the operators with their cv-qualifiers),
+  `Box<(1 > 2)>` of `void (Box<(1 > 2)>::*())(int)` and the class `TBox<int[N > 1 ? 1 : 2]>` are recognized, then the
+  operators with their cv-qualifiers),
   and the scan descends into it; any other
   `(` opens the function's parameter list. The qualifiers run from its matching `)` to the close of the enclosing
-  group, to a top-level `->`, or to the end, with `__attribute__((...))` spellings removed (`RemoveAttributeSpellings`,
+  group, to a top-level `->`, or to the end (found by advancing a `CppSpellingScanner.Nesting`, so an exception
+  specification is stepped over whole), with `__attribute__((...))` spellings removed (`RemoveAttributeSpellings`,
   which also searches a literal-masked copy)
   and whitespace collapsed outside literals (`CppSpellingScanner.CollapseWhitespaceOutsideLiterals`, so
   `noexcept(sizeof(TextBox<"a  b">) > 0)` keeps its string): `const`, `const noexcept`, `&&`,
