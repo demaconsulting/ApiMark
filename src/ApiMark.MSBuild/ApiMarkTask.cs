@@ -1,8 +1,12 @@
 namespace ApiMark.MSBuild;
 
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
+using Microsoft.Win32.SafeHandles;
 
 /// <summary>
 ///     MSBuild task that integrates ApiMark documentation generation into any build pipeline.
@@ -47,6 +51,40 @@ public class ApiMarkTask : Task
     ///     always accepts it.
     /// </summary>
     private const int MaxManifestKeyLength = 64;
+    /// <summary>
+    ///     Most symbolic links <see cref="ResolveLinkComponents"/> follows for one path before it gives up
+    ///     and the path is compared as written (the Linux limit).
+    /// </summary>
+    private const int MaxLinksFollowed = 40;
+    /// <summary>First buffer size, in characters, for <see cref="GetFinalPathNameByHandleW"/> (Win32 <c>MAX_PATH</c>).</summary>
+    private const int MaxPathLength = 260;
+    /// <summary>Win32 <c>FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE</c>: do not block others.</summary>
+    private const uint FileShareReadWriteDelete = 0x00000007;
+    /// <summary>Win32 <c>OPEN_EXISTING</c>: open only an existing file or folder.</summary>
+    private const uint OpenExisting = 3;
+    /// <summary>Win32 <c>FILE_FLAG_BACKUP_SEMANTICS</c>: needed to open a folder.</summary>
+    private const uint FileFlagBackupSemantics = 0x02000000;
+    /// <summary>
+    ///     <c>FileSystemInfo.ResolveLinkTarget(bool)</c> of .NET 6 and later, which netstandard2.0 cannot
+    ///     call directly; <c>null</c> on .NET Framework and Mono. Used on Linux and macOS only (see
+    ///     <see cref="GetPhysicalFolder"/>). Created once; delegates are thread-safe.
+    /// </summary>
+    private static readonly Func<FileSystemInfo, bool, FileSystemInfo?>? ResolveLinkTarget = CreateResolveLinkTarget();
+
+    /// <summary>
+    ///     Gets the comparer for physical output folders: ignoring case on Windows and macOS, whose
+    ///     default file systems (NTFS, APFS) ignore case, and exact elsewhere.
+    /// </summary>
+    /// <remarks>
+    ///     A folder that respects case on Windows or macOS can only give a false conflict between items
+    ///     that already share a list name; a mount that ignores case on Linux (such as a FAT drive) can miss
+    ///     one, as two different names are taken for two folders.
+    /// </remarks>
+    internal static StringComparer FolderComparer { get; } =
+        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
+
     /// <summary>
     ///     Gets or sets a value indicating whether documentation generation is suppressed.
     /// </summary>
@@ -838,22 +876,26 @@ public class ApiMarkTask : Task
     ///     The folder of an item is its <c>OutputDir</c> metadata, otherwise <see cref="ApiMarkOutputDir"/>;
     ///     a relative folder is resolved against <see cref="GetBaseDirectory"/>, the directory the tool
     ///     process starts in, so it is compared as the tool will write it (<c>api</c> and
-    ///     <c>$(MSBuildProjectDirectory)\api</c> are the same folder). Folders are compared as full paths
-    ///     ignoring case, which may report a false conflict on a file system that respects case but never
-    ///     misses a real one. Two folders whose paths differ may still be one folder when a symbolic link
-    ///     or junction below their common parent leads from one to the other, so items with the same list
-    ///     in such folders are also rejected (see <see cref="MayBeSameFolder"/>). Page list names are
+    ///     <c>$(MSBuildProjectDirectory)\api</c> are the same folder). Folders are compared by their
+    ///     physical paths, after following symbolic links and junctions, and on Windows also short 8.3
+    ///     names and substituted or mapped drives (see <see cref="GetPhysicalFolder"/>), so items are
+    ///     rejected exactly when they write to one folder:
+    ///     two paths that an alias makes one folder are rejected, also when the rest of the paths does not
+    ///     exist yet, while two different folders reached through one shared link (for example below
+    ///     <c>/var</c>, a link to <c>/private/var</c> on macOS) both run. Physical paths are compared
+    ///     with <see cref="FolderComparer"/>, ignoring case on Windows and macOS. Page list names are
     ///     always lower case (see <see cref="GetManifestKey"/>), so comparing them exactly is the same as
     ///     ignoring case. An item without a folder writes no pages (the tool reports the missing
-    ///     folder), so it is not compared. A folder whose path is invalid, too long or missing is not
-    ///     a link (see <see cref="MayBeLink"/>), so it never gives a false conflict that would hide the
-    ///     tool's own error for that path.
+    ///     folder), so it is not compared. A folder whose path cannot be resolved (invalid, too long,
+    ///     protected, or a link loop) is compared as written, so a failure never gives a false conflict
+    ///     that would hide the tool's own error for that path. The error names the folders as written,
+    ///     not their physical paths.
     /// </remarks>
     /// <returns><c>true</c> when every item has its own page list; otherwise <c>false</c>.</returns>
     private bool HaveDistinctPageLists()
     {
         var baseDirectory = GetBaseDirectory();
-        var owners = new Dictionary<string, List<(string ItemSpec, string Folder)>>(StringComparer.Ordinal);
+        var owners = new Dictionary<string, List<(string ItemSpec, string Folder, string Physical)>>(StringComparer.Ordinal);
         foreach (var item in ApiMarkOutputs!)
         {
             // Resolve the folder the same way BuildArgumentsForOutput does
@@ -864,6 +906,9 @@ public class ApiMarkTask : Task
                 continue;
             }
 
+            // Compare physical paths, so a link cannot hide a shared folder nor invent one
+            var physical = GetPhysicalFolder(folder);
+
             // Page list names are lower case already, so only items with the same name are compared
             var key = GetManifestKey(item.ItemSpec);
             var pageList = key == null ? PageListFileName : PageListFileName + "-" + key;
@@ -873,16 +918,16 @@ public class ApiMarkTask : Task
                 owners[pageList] = earlier;
             }
 
-            foreach (var (ownerSpec, ownerFolder) in earlier)
+            foreach (var (ownerSpec, ownerFolder, ownerPhysical) in earlier)
             {
-                if (!MayBeSameFolder(ownerFolder, folder))
+                if (!FolderComparer.Equals(ownerPhysical, physical))
                 {
                     continue;
                 }
 
-                var folderPhrase = string.Equals(ownerFolder, folder, StringComparison.OrdinalIgnoreCase)
+                var folderPhrase = FolderComparer.Equals(ownerFolder, folder)
                     ? $"write to the same folder '{folder}'"
-                    : $"write to the folders '{ownerFolder}' and '{folder}', which may be one folder through a symbolic link or junction,";
+                    : $"write to the folders '{ownerFolder}' and '{folder}', which are one folder through a symbolic link, junction, or other alias,";
                 Log.LogError(
                     $"ApiMark: the ApiMarkOutput items '{ownerSpec}' and '{item.ItemSpec}' {folderPhrase} " +
                     $"and would share the page list '{pageList}', so each would delete the other's pages. " +
@@ -892,162 +937,273 @@ public class ApiMarkTask : Task
                 return false;
             }
 
-            earlier.Add((item.ItemSpec, folder));
+            earlier.Add((item.ItemSpec, folder, physical));
         }
 
         return true;
     }
 
     /// <summary>
-    ///     Determines whether two normalized output folders may be one folder on disk.
+    ///     Gets the physical path of an output folder: its full path after following every symbolic link
+    ///     and junction on the way, for comparing output folders.
     /// </summary>
     /// <remarks>
-    ///     Equal paths (ignoring case) are one folder. Otherwise the paths share a leading run of whole
-    ///     folder names (see <see cref="CommonFolderPrefixLength"/>) that names the same folder for both,
-    ///     so a link inside it cannot make the rest of the two paths meet; only a symbolic link or
-    ///     junction below that common part, on either side, can. So a project below a linked parent
-    ///     folder (for example <c>/var</c> on macOS) is not a conflict by itself. Aliases that are not
-    ///     links, such as substituted drives, a mapped drive and its network path, bind mounts or
-    ///     short 8.3 names, are not detected. Stateless and thread-safe.
+    ///     On Windows, under every runtime (<c>dotnet build</c> on .NET and Visual Studio
+    ///     <c>MSBuild.exe</c> on .NET Framework), Windows itself gives the final path of the deepest
+    ///     existing folder (see <see cref="GetFinalPathOnWindows"/>), in one form for every alias:
+    ///     symbolic links, junctions, short 8.3 names, substituted and mapped drives, and the case
+    ///     stored on disk. .NET's own link resolution is not used there, because it returns a link
+    ///     target in long names while a plain folder keeps the short 8.3 names it was written with
+    ///     (such as <c>C:\Users\RUNNER~1</c>), so a folder and a link to it could compare different. On
+    ///     Linux and macOS, where the runtime has <c>FileSystemInfo.ResolveLinkTarget</c> (.NET 6 and
+    ///     later), the path is resolved one folder at a time with it (see
+    ///     <see cref="ResolveLinkComponents"/>); elsewhere (Mono) the path is used as is. The part of
+    ///     the path that does not exist yet is kept as written below the resolved part, so a folder the
+    ///     tool will create is compared where it will be. Any failure to resolve (an invalid, too long
+    ///     or protected path, a link loop) gives the path as is: a failure never makes two paths equal,
+    ///     so it never reports a conflict and the tool reports its own error for the path. Bind mounts
+    ///     on Linux and macOS are not resolved. Thread-safe.
     /// </remarks>
-    /// <param name="first">Full path of the first folder, as <see cref="NormalizeFolder"/> returns it.</param>
-    /// <param name="second">Full path of the second folder, as <see cref="NormalizeFolder"/> returns it.</param>
-    /// <returns>
-    ///     <c>true</c> when the paths are equal ignoring case, or a folder below their common part may be a
-    ///     link; otherwise <c>false</c>.
-    /// </returns>
-    private static bool MayBeSameFolder(string first, string second)
+    /// <param name="fullPath">Full path of the folder, as <see cref="NormalizeFolder"/> returns it.</param>
+    /// <returns>The physical path; <paramref name="fullPath"/> when it cannot be resolved.</returns>
+    internal static string GetPhysicalFolder(string fullPath)
     {
-        if (string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
+        try
         {
-            return true;
-        }
+            if (!Path.IsPathRooted(fullPath))
+            {
+                // NormalizeFolder keeps an invalid path as written; the tool reports it
+                return fullPath;
+            }
 
-        var prefixLength = CommonFolderPrefixLength(first, second);
-        return HasLinkBelow(first, prefixLength) || HasLinkBelow(second, prefixLength);
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                // One canonical form from Windows for links, junctions, 8.3 names and drive aliases
+                return GetFinalPathOnWindows(fullPath);
+            }
+
+            if (ResolveLinkTarget != null)
+            {
+                var linksFollowed = 0;
+                return ResolveLinkComponents(fullPath, ResolveLinkTarget, ref linksFollowed);
+            }
+
+            return fullPath;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                                       or NotSupportedException or SecurityException)
+        {
+            // Never a conflict from a failure: compare the path as written
+            return fullPath;
+        }
     }
 
     /// <summary>
-    ///     Gets the length of the longest leading run of whole folder names two paths share.
+    ///     Creates a delegate for <c>FileSystemInfo.ResolveLinkTarget(bool)</c>, which netstandard2.0
+    ///     cannot call directly.
+    /// </summary>
+    /// <returns>The delegate; <c>null</c> when the runtime has no such method (.NET Framework).</returns>
+    private static Func<FileSystemInfo, bool, FileSystemInfo?>? CreateResolveLinkTarget()
+    {
+        try
+        {
+            var method = typeof(FileSystemInfo).GetMethod(
+                "ResolveLinkTarget",
+                BindingFlags.Public | BindingFlags.Instance,
+                null,
+                [typeof(bool)],
+                null);
+            if (method == null || !typeof(FileSystemInfo).IsAssignableFrom(method.ReturnType))
+            {
+                return null;
+            }
+
+            // An open-instance delegate: the FileSystemInfo is its first argument
+            return (Func<FileSystemInfo, bool, FileSystemInfo?>)Delegate.CreateDelegate(
+                typeof(Func<FileSystemInfo, bool, FileSystemInfo?>),
+                null,
+                method);
+        }
+        catch (Exception ex) when (ex is ArgumentException or MemberAccessException or AmbiguousMatchException)
+        {
+            // Use the fallback rather than fail every build
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     Resolves a full path one folder at a time, replacing each existing folder that is a symbolic
+    ///     link with its final target. Used on Linux and macOS.
     /// </summary>
     /// <remarks>
-    ///     Names are compared exactly, so the common part names the same folder for both paths on every
-    ///     file system, whether it respects case or not; a part that differs only in case is checked for
-    ///     links like any other differing part, which can only report a conflict, never miss one.
-    ///     <c>\</c> and <c>/</c> count as the same separator where both are separators. Stateless and
-    ///     thread-safe.
+    ///     The target of a link is resolved again from its root, because on Linux and macOS the
+    ///     runtime returns the target as stored, whose parent folders may themselves be links. The
+    ///     first folder that does not exist (also a file or a broken link) and everything below it are
+    ///     kept as written. At most <see cref="MaxLinksFollowed"/> links are followed for one path. A
+    ///     relative target is made full by the runtime, which applies <c>..</c> to the text of the
+    ///     path, not by the POSIX rule of going to the parent of the folder a link points to; a target
+    ///     such as <c>sub/lnk/../x</c>, where <c>lnk</c> is itself a link, is rare.
     /// </remarks>
-    /// <param name="first">The first full path.</param>
-    /// <param name="second">The second full path.</param>
-    /// <returns>
-    ///     The number of leading characters, the same in both paths, that make up their common folder
-    ///     (including its trailing separator, if any); the length of the shorter path when the other path
-    ///     continues it with a separator; 0 when they share nothing.
-    /// </returns>
-    private static int CommonFolderPrefixLength(string first, string second)
+    /// <param name="fullPath">The rooted path to resolve.</param>
+    /// <param name="resolve">The <c>FileSystemInfo.ResolveLinkTarget(bool)</c> delegate.</param>
+    /// <param name="linksFollowed">Number of links followed so far for this path.</param>
+    /// <returns>The physical path.</returns>
+    /// <exception cref="IOException">More than <see cref="MaxLinksFollowed"/> links are followed.</exception>
+    private static string ResolveLinkComponents(
+        string fullPath,
+        Func<FileSystemInfo, bool, FileSystemInfo?> resolve,
+        ref int linksFollowed)
     {
-        var shorter = Math.Min(first.Length, second.Length);
-        var boundary = 0;
-        for (var index = 0; index < shorter; index++)
+        var root = Path.GetPathRoot(fullPath) ?? string.Empty;
+        var names = fullPath.Substring(root.Length).Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries);
+        var current = root;
+        for (var index = 0; index < names.Length; index++)
         {
-            var a = first[index];
-            var b = second[index];
-            if (IsDirectorySeparator(a) && IsDirectorySeparator(b))
+            var next = JoinUnder(current, names[index]);
+            if (!Directory.Exists(next))
             {
-                boundary = index + 1;
+                // Missing, a file, or a broken link: the tool creates the rest where it is written
+                var tail = string.Join(Path.DirectorySeparatorChar.ToString(), names, index, names.Length - index);
+                return JoinUnder(current, tail);
+            }
+
+            var target = resolve(new DirectoryInfo(next), true);
+            if (target == null)
+            {
+                // A plain folder
+                current = next;
                 continue;
             }
 
-            if (a != b)
+            linksFollowed++;
+            if (linksFollowed > MaxLinksFollowed)
             {
-                return boundary;
+                throw new IOException($"More than {MaxLinksFollowed} symbolic links in '{fullPath}'.");
             }
+
+            current = ResolveLinkComponents(target.FullName, resolve, ref linksFollowed);
         }
 
-        // One path is the start of the other: the whole shorter path is common only when the longer
-        // one continues with a separator (so "C:\api" is common to "C:\api\v2" but not to "C:\api2")
-        var longer = first.Length > second.Length ? first : second;
-        return longer.Length == shorter || IsDirectorySeparator(longer[shorter]) ? shorter : boundary;
-    }
-
-    /// <summary>Determines whether a character is a directory separator on this platform.</summary>
-    /// <param name="c">The character to check.</param>
-    /// <returns><c>true</c> for <see cref="Path.DirectorySeparatorChar"/> or <see cref="Path.AltDirectorySeparatorChar"/>.</returns>
-    private static bool IsDirectorySeparator(char c) =>
-        c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar;
-
-    /// <summary>
-    ///     Determines whether a folder, or any of its parents longer than a given common part, may be a
-    ///     symbolic link or junction.
-    /// </summary>
-    /// <param name="folder">Full path of the folder.</param>
-    /// <param name="prefixLength">Length of the common part (see <see cref="CommonFolderPrefixLength"/>), which is not checked.</param>
-    /// <returns>
-    ///     <c>true</c> as soon as one folder on the way may be a link; otherwise <c>false</c>, also when the
-    ///     path cannot be walked because it is invalid (the tool reports it when the item runs).
-    /// </returns>
-    private static bool HasLinkBelow(string folder, int prefixLength)
-    {
-        try
-        {
-            var current = folder;
-            while (current != null && current.Length > prefixLength)
-            {
-                if (MayBeLink(current))
-                {
-                    return true;
-                }
-
-                current = Path.GetDirectoryName(current);
-            }
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            // An invalid path cannot be walked; the tool reports it when the item runs
-            return false;
-        }
-
-        return false;
+        return current;
     }
 
     /// <summary>
-    ///     Determines whether a path may be a symbolic link or junction.
+    ///     Gets the physical path of a folder from Windows: the final path of its deepest existing
+    ///     folder, with the rest of the path kept as written.
     /// </summary>
     /// <remarks>
-    ///     netstandard2.0 has no link API, so any reparse point counts: on Windows that flag marks
-    ///     junctions and symbolic links (and also, for example, cloud-storage placeholders, which can
-    ///     only give a false conflict between items that already share a list name); on .NET for Linux
-    ///     and macOS, where <c>dotnet build</c> runs the task, it marks symbolic links. Only a path
-    ///     whose attributes may not be read (access denied) may be a link: it exists but is protected,
-    ///     so the check fails safe. Any other failure to read the attributes (an
-    ///     <see cref="IOException"/> such as a missing, invalid, too long or unreachable path, or an
-    ///     <see cref="ArgumentException"/> or <see cref="NotSupportedException"/> for a path the
-    ///     runtime rejects; the exact type differs between .NET Framework and .NET) means the tool
-    ///     cannot write there either and reports that error itself when the item runs, so the path is
-    ///     not a link and no false conflict hides the tool's message.
+    ///     Opens the deepest existing folder (following links) and asks Windows for its final path,
+    ///     with the <c>\\?\</c> or <c>\\?\UNC\</c> prefix removed; the final path has long names and
+    ///     the case stored on disk, whatever aliases the written path uses. Windows only.
     /// </remarks>
-    /// <param name="path">Full path of a folder.</param>
-    /// <returns>
-    ///     <c>true</c> when the path is a reparse point or its attributes may not be read; <c>false</c>
-    ///     when it is a plain folder, or when it does not exist or cannot be inspected for another reason.
-    /// </returns>
-    private static bool MayBeLink(string path)
+    /// <param name="fullPath">Full path of the folder.</param>
+    /// <returns>The physical path; <paramref name="fullPath"/> when Windows cannot give it.</returns>
+    internal static string GetFinalPathOnWindows(string fullPath)
     {
-        try
+        // Climb to the deepest existing folder, keeping the missing names below it
+        var existing = fullPath;
+        var tail = new List<string>();
+        while (!Directory.Exists(existing))
         {
-            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+            var parent = Path.GetDirectoryName(existing);
+            if (parent == null)
+            {
+                return fullPath;
+            }
+
+            var name = Path.GetFileName(existing);
+            if (name.Length > 0)
+            {
+                tail.Insert(0, name);
+            }
+
+            existing = parent;
         }
-        catch (UnauthorizedAccessException)
+
+        string physical;
+        using (var handle = CreateFileW(
+            existing,
+            0,
+            FileShareReadWriteDelete,
+            IntPtr.Zero,
+            OpenExisting,
+            FileFlagBackupSemantics,
+            IntPtr.Zero))
         {
-            // Fail safe: a folder that exists but is protected may be a link
-            return true;
+            if (handle.IsInvalid)
+            {
+                return fullPath;
+            }
+
+            var buffer = new char[MaxPathLength];
+            var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
+            if (length >= buffer.Length)
+            {
+                // Too small: the result is the size needed, including the terminating null
+                buffer = new char[length];
+                length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
+            }
+
+            if (length == 0 || length >= buffer.Length)
+            {
+                return fullPath;
+            }
+
+            physical = new string(buffer, 0, (int)length);
         }
-        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException)
+
+        if (physical.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
         {
-            // Missing, invalid, too long or unreachable: not a link; the tool reports the path itself
-            return false;
+            physical = @"\\" + physical.Substring(8);
         }
+        else if (physical.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            physical = physical.Substring(4);
+        }
+
+        return tail.Count == 0
+            ? physical
+            : JoinUnder(physical, string.Join(Path.DirectorySeparatorChar.ToString(), tail));
     }
+
+    /// <summary>Opens a file or folder (Win32 <c>CreateFileW</c>).</summary>
+    /// <param name="fileName">Path to open.</param>
+    /// <param name="desiredAccess">Access rights; 0 to query only.</param>
+    /// <param name="shareMode">Sharing mode.</param>
+    /// <param name="securityAttributes">Security attributes; <see cref="IntPtr.Zero"/>.</param>
+    /// <param name="creationDisposition">Action to take; <see cref="OpenExisting"/>.</param>
+    /// <param name="flagsAndAttributes">Flags; <see cref="FileFlagBackupSemantics"/> to open a folder.</param>
+    /// <param name="templateFile">Template file; <see cref="IntPtr.Zero"/>.</param>
+    /// <returns>The handle, invalid on failure.</returns>
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern SafeFileHandle CreateFileW(
+        string fileName,
+        uint desiredAccess,
+        uint shareMode,
+        IntPtr securityAttributes,
+        uint creationDisposition,
+        uint flagsAndAttributes,
+        IntPtr templateFile);
+
+    /// <summary>Gets the final path of an open file or folder (Win32 <c>GetFinalPathNameByHandleW</c>).</summary>
+    /// <param name="file">Handle of the open file or folder.</param>
+    /// <param name="filePath">Buffer that receives the path.</param>
+    /// <param name="filePathLength">Size of the buffer in characters.</param>
+    /// <param name="flags">0 for the normalized path with a drive letter.</param>
+    /// <returns>
+    ///     The length of the path without the terminating null; the size needed, including it, when the
+    ///     buffer is too small; 0 on failure.
+    /// </returns>
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint GetFinalPathNameByHandleW(
+        SafeFileHandle file,
+        [Out] char[] filePath,
+        uint filePathLength,
+        uint flags);
 
     /// <summary>
     ///     Gets the directory against which relative paths are resolved: the one the tool process starts
@@ -1083,8 +1239,9 @@ public class ApiMarkTask : Task
     ///     Converts an output folder to a full path without a trailing separator, for comparison.
     /// </summary>
     /// <remarks>
-    ///     Only the text of the path is normalized; links are not resolved (netstandard2.0 cannot), so
-    ///     <see cref="MayBeSameFolder"/> adds a link check to the text comparison.
+    ///     Only the text of the path is normalized; links are not resolved here, so
+    ///     <see cref="HaveDistinctPageLists"/> compares the physical path <see cref="GetPhysicalFolder"/>
+    ///     makes of it, and keeps this one for its messages.
     /// </remarks>
     /// <param name="folder">The folder as configured; may be null, empty, relative, or invalid.</param>
     /// <param name="baseDirectory">The full path a relative <paramref name="folder"/> is resolved against.</param>
@@ -1125,8 +1282,12 @@ public class ApiMarkTask : Task
     ///     Joins a relative path under a base directory, adding a separator only when the base does not
     ///     already end with one (the two-argument rule of <see cref="Path.Combine(string, string)"/>).
     /// </summary>
+    /// <remarks>
+    ///     Unlike <see cref="Path.Combine(string, string)"/>, the relative path is always appended as
+    ///     text: a name that looks rooted, such as <c>C:b</c>, never discards the base.
+    /// </remarks>
     /// <param name="baseDirectory">The directory to join under.</param>
-    /// <param name="relativePath">The relative path to append; must not be rooted.</param>
+    /// <param name="relativePath">The relative path to append.</param>
     /// <returns>The joined path.</returns>
     private static string JoinUnder(string baseDirectory, string relativePath)
     {

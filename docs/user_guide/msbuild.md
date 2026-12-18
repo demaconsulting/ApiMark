@@ -53,10 +53,13 @@ rebuilds (see *Stale Pages*). Because the list follows the name only, changing a
 `OutputDir` keeps its list.
 
 - Two items whose names give the same list in the same folder, such as `Docs` and `docs`, fail the build with an
-  error before any item runs, because they would delete each other's pages, also when one `OutputDir` reaches the
-  other's folder through a symbolic link or junction. A relative `OutputDir` is relative to
-  the project folder, so `api` and `$(MSBuildProjectDirectory)\api` are the same folder. Rename one item so the list
-  names differ, or give the items different `OutputDir` values.
+  error before any item runs, because they would delete each other's pages. A relative `OutputDir` is relative to
+  the project folder, so `api` and `$(MSBuildProjectDirectory)\api` are the same folder. Folders are compared after
+  following symbolic links and junctions (on Windows also short 8.3 names such as `RUNNER~1` and substituted or
+  mapped drives), ignoring case on Windows and macOS: two paths that a link or other alias makes one folder
+  fail, also when the folder does not exist yet, while two different folders reached through one link (for example
+  below `/var`, which is a link to `/private/var` on macOS) both run. Rename one item so the list names differ, or
+  give the items different `OutputDir` values.
 - A page that several items write holds the version of the item that ran last (items run in the order they are
   listed). Every item writes `api.md`, so in a shared folder `api.md` is the index of the last item. Use separate
   folders when each tree must be complete, as in the example above.

@@ -199,24 +199,46 @@ sections:
               - ApiMarkTask_BuildArgumentsForOutput_ForwardsManifestKeyFromItemSpec
               - ApiMarkTask_BuildArguments_WithoutOutputItems_PassesNoManifestKey
           - id: ApiMarkMsbuild-ApiMarkTask-RejectSharedPageList
-            title: ApiMarkTask shall fail the build with an error, before running any item, when two ApiMarkOutput items would use the same page list in the same output folder, resolving a relative folder against the project directory, and treating two folders as the same when a symbolic link or junction below their common parent may make them one folder, and shall not report a conflict for an output folder whose path cannot be inspected because it is invalid, too long or missing, leaving that error to the tool.
+            title: ApiMarkTask shall fail the build with an error, before running any item, when two ApiMarkOutput items would use the same page list in the same output folder, resolving a relative folder against the project directory and comparing the folders' physical paths after following symbolic links, junctions and, on Windows, other aliases such as short 8.3 names (ignoring case on Windows and macOS), and shall not report a conflict for an output folder whose path cannot be resolved, leaving that error to the tool.
             justification: |
               Two items that shared a page list would delete each other's pages on every build
               without any message. A build error that names both items and the folder lets the
               user fix it with a rename. A relative and an absolute spelling of one folder are the
-              same folder to the tool, so the check must resolve them the same way. A link can make
-              two different paths name one folder; only a link below the part the two paths share
-              can do that, so a project below a linked parent folder is not a conflict by itself.
-              A folder path that cannot be inspected because it is invalid or too long cannot be
-              written by the tool either; a false link conflict would hide the tool's own error for
-              that path, so the item runs and the tool reports it.
+              same folder to the tool, so the check must resolve them the same way. A link or
+              another alias (on Windows a short 8.3 name, such as the C:\Users\RUNNER~1 temporary
+              folder of GitHub runners, or a substituted drive) can make two different paths name
+              one folder, also before the rest of the path exists, while
+              two different folders reached through one shared link (such as a project below /var,
+              a link to /private/var on macOS) are different folders; comparing the physical paths
+              rejects exactly the first case and lets the second run. Case is ignored where the
+              default file system ignores it (NTFS, APFS). A folder path that cannot be resolved,
+              for example because it is invalid or too long, cannot be written by the tool either;
+              a false conflict would hide the tool's own error for that path, so the item runs and
+              the tool reports it.
             tests:
               - ApiMarkTask_Execute_ItemsWithSamePageListInSameFolder_LogsErrorAndRunsNothing
               - ApiMarkTask_Execute_RelativeAndAbsoluteOutputDirOfSameFolder_LogsErrorAndRunsNothing
               - ApiMarkTask_Execute_ItemsWithSameNameInDifferentFolders_RunsEach
               - ApiMarkTask_Execute_SameNameWithInvalidOrOverlongOutputDir_RunsEachWithoutConflictError
+              - ApiMarkTask_Execute_SamePageListInFoldersDifferingOnlyInCase_FollowsPlatformCaseRule
+              - ApiMarkTask_GetPhysicalFolder_MissingNameThatLooksRooted_KeepsFolderAbove
+              - windows@ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_LogsErrorAndRunsNothing
               - ubuntu@ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_LogsErrorAndRunsNothing
+              - macos@ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_LogsErrorAndRunsNothing
+              - windows@ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach
               - ubuntu@ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach
+              - macos@ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach
+              - windows@ApiMarkTask_Execute_SameNameBelowLinkAndBelowItsTarget_RunsEach
+              - ubuntu@ApiMarkTask_Execute_SameNameBelowLinkAndBelowItsTarget_RunsEach
+              - macos@ApiMarkTask_Execute_SameNameBelowLinkAndBelowItsTarget_RunsEach
+              - windows@ApiMarkTask_Execute_SamePageListBelowLinkAndItsTargetWithMissingTail_LogsErrorAndRunsNothing
+              - ubuntu@ApiMarkTask_Execute_SamePageListBelowLinkAndItsTargetWithMissingTail_LogsErrorAndRunsNothing
+              - macos@ApiMarkTask_Execute_SamePageListBelowLinkAndItsTargetWithMissingTail_LogsErrorAndRunsNothing
+              - windows@ApiMarkTask_GetPhysicalFolder_LinkWithMissingTail_ResolvesLinkAndKeepsTail
+              - ubuntu@ApiMarkTask_GetPhysicalFolder_LinkWithMissingTail_ResolvesLinkAndKeepsTail
+              - macos@ApiMarkTask_GetPhysicalFolder_LinkWithMissingTail_ResolvesLinkAndKeepsTail
+              - windows@ApiMarkTask_GetFinalPathOnWindows_LinkWithMissingTail_ResolvesLinkAndKeepsTail
+              - windows@ApiMarkTask_Execute_SamePageListInFolderAndLinkThroughShortName_LogsErrorAndRunsNothing
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardCppLibraryName
             title: ApiMarkTask shall forward the ApiMarkLibraryName property to the tool as the --library-name argument for C++ builds.
             justification: |
