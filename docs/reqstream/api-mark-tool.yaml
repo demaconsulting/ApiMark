@@ -113,6 +113,7 @@ sections:
           - ApiMarkCore-OutputManifest-KeepPageRenamedByCase
           - ApiMarkCore-OutputManifest-RetryUndeletablePages
           - ApiMarkCore-OutputManifest-KeepUnreadableList
+          - ApiMarkCore-OutputManifest-TreatUncheckablePathsAsPresent
           - ApiMarkCore-OutputManifest-PublishListBeforeDeleting
           - ApiMarkCore-OutputManifest-RemoveLeftoverTemporaryLists
           - ApiMarkCore-OutputManifest-KeepModeKeepsOwnership

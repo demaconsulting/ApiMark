@@ -99,6 +99,29 @@ removeStale, IContext context)**: the same as the overload below with no key (th
 for callers that use one output per folder.
 
 **OutputManifest.Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles,
+bool removeStale, IContext context, Func<string, PathState> probe)** (internal): the body of the public
+overload below, which calls it with `GetPathState`. `probe` (not null) decides what is at a full path at
+every existence check of the run. It is a test seam: a test passes a probe that answers `Inaccessible` for
+chosen paths, which simulates access denied on every platform without access-control setups. Production
+code always passes `GetPathState`.
+
+**OutputManifest.GetPathState(string path)** (internal): returns a `PathState` (`Missing`, `File`,
+`Directory` or `Inaccessible`) for a full path. `File.Exists` and `Directory.Exists` return `false` both
+for a missing path and for one that cannot be accessed, so they would make a protected list or page look
+absent. `GetPathState` reads the attributes with `File.GetAttributes` instead: a folder gives `Directory`,
+anything else `File`. When that throws `IOException` (including `FileNotFoundException`,
+`DirectoryNotFoundException` and `PathTooLongException`), `UnauthorizedAccessException`,
+`SecurityException`, `ArgumentException` or `NotSupportedException`, the exception is mapped by
+`ClassifyProbeFailure`.
+
+**OutputManifest.ClassifyProbeFailure(Exception ex)** (internal): returns `Missing` only for a proven
+absence, `FileNotFoundException` or `DirectoryNotFoundException` (a missing file, a missing folder on the
+way, or a file used as a folder on the way); every other exception gives `Inaccessible`, the fail-safe
+answer. Each existence check of a run then decides what `Inaccessible` means, always in the safe
+direction: it counts as present, so nothing is deleted through it, no stale page is forgotten, and an own
+list is never replaced.
+
+**OutputManifest.Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles,
 bool removeStale, IContext context)**: records the pages of a run in this output's page list and deletes
 this output's stale pages.
 
@@ -114,8 +137,12 @@ this output's stale pages.
   1. Validate the arguments, including the key, and compute the list name with `GetFileName`. Resolve
      `root` with `Path.GetFullPath`. Reject a written path that is not a valid entry with
      `ArgumentException`, before anything is deleted or written.
-  2. If nothing was written and `root` does not exist, return: there is nothing to record.
-  3. Delete leftover temporary lists (`DeleteLeftoverTemporaryFiles`): files in `root` itself (not in
+  2. If nothing was written, check `root` with the probe: when it is missing or a file, return: there is
+     nothing to record. When it cannot be checked, warn `Warning: could not check the output folder
+     '<root>', so no stale pages were deleted and the page list was left unchanged.` and return: the
+     folder may hold an earlier list, which keeps the ownership of its pages.
+  3. Delete leftover temporary lists (`DeleteLeftoverTemporaryFiles`, only when the probe says `root` is
+     a folder): files in `root` itself (not in
      subfolders) whose name is exactly a temporary page list name that `WriteManifest` uses (exact-case
      `.apimark-manifest` prefix, a lower-case key if any), of any output that shares the folder, and whose
      last write time is more than `LeftoverTemporaryFileAge` (ten minutes) ago. A run that stopped between
@@ -123,16 +150,25 @@ this output's stale pages.
      of an output that was removed or renamed. A younger file may be the in-flight temporary list of
      another run that uses the folder at the same moment, between its write and its move, so it is kept
      and a later run removes it; ten minutes is far longer than that moment and leaves a wide margin for
-     clock differences with a network share. This is best effort: a file that cannot be deleted is left
-     for a later run, and no error is reported.
-  4. Read this output's earlier list (`TryReadPreviousEntries`):
-     - No list file: this is the first run of this output in the folder, or the first after an upgrade.
+     clock differences with a network share. This is best effort: each candidate is probed on its own and
+     deleted only when it is a file; a candidate that cannot be checked, or whose age cannot be read, is
+     skipped without stopping the sweep, a file that cannot be deleted is left for a later run, and no
+     error is reported.
+  4. Read this output's earlier list (`TryReadPreviousEntries`), after probing its path:
+     - No list file (proven missing): this is the first run of this output in the folder, or the first
+       after an upgrade.
+     - A list whose existence cannot be checked (the probe says `Inaccessible`, for example access denied
+       on the folder): warn `Warning: could not read the ApiMark page list '<path>', so no stale pages
+       were deleted and the list was left unchanged: its access could not be checked.`, and return, as
+       for an unreadable list below. It is never taken for a first run, so no first-run warning is given.
      - A list that exists but cannot be read (`IOException` or `UnauthorizedAccessException`, for example
-       a locked or protected file): warn `Warning: could not read the ApiMark page list '<path>', so no
+       a locked or protected file, or a folder at the list's path): warn `Warning: could not read the
+       ApiMark page list '<path>', so no
        stale pages were deleted and the list was left unchanged: <message>`, and return. Nothing is
        deleted and the list is not rewritten, so it keeps the ownership of the earlier pages, and a later
        run that can read it still removes them. The pages of this run are not recorded by this run; they
-       are never deleted unless a later list names them.
+       are never deleted unless a later list names them. A list that disappears between the probe and the
+       read also ends here, which is safe.
      - Otherwise: the distinct valid entries, each path with its recorded content or none
        (`TryParseEntry`; the first entry of a path wins). Each invalid entry, including a line with a
        space that is not exactly `<16 lower-case hex digits> <path>`, gives the warning
@@ -150,7 +186,8 @@ this output's stale pages.
      deleted: <message>` (or the matching folder message) and switch this run to keep mode: nothing is
      deleted, and this output's list still names its earlier pages that exist, so a later run can still
      remove them.
-  6. First run: delete no page. When `removeStale` is `true`, count the `.md` files under `root` that
+  6. First run (only when the own list is proven missing; a list that cannot be checked returned in step
+     4): delete no page. When `removeStale` is `true`, count the `.md` files under `root` that
      neither this run wrote nor another list names (`WarnAboutUnlistedPages`; the walk skips the same
      linked folders as `IsLink`, so it never follows a link, while other reparse points such as
      cloud-storage placeholder folders are searched; case is ignored in the comparison). When the count is
@@ -158,22 +195,37 @@ this output's stale pages.
      Markdown file(s) that this run did not write were left in place. Delete any stale pages by hand
      once.`
   7. Keep mode, for every earlier entry that this run did not write (ordinal): carry it over, with the
-     content it records (or none), when its file still exists. No stale page is read in keep mode.
+     content it records (or none), when the probe says its path is a file or cannot be checked (a page
+     that cannot be checked may still be there, so it stays listed for a later run, without a warning).
+     An entry whose path is proven missing, or is a folder (no page there), is dropped. No stale page is
+     read in keep mode.
   8. Remove mode, for every earlier entry `e` that this run did not write (ordinal), decide without
      deleting anything yet:
      1. *Other lists*: when another list names `e` (ignoring case), do not delete it and do not carry it
-        over; when its file exists, count it and remember the other list's name. This hands the page over
+        over; when the probe says its path is a file or cannot be checked (it may still be there), count
+        it and remember the other list's name. This hands the page over
         to the other output, which deletes it once it stops writing it. Carrying it over instead would let
         two lists protect a page that neither output writes any more from each other for good.
      2. Otherwise `ClassifyStalePage` returns `Drop`, `Carry` or `Delete` (`StalePageAction`):
         1. *Case guard*: when a written path `w` equals `e` ignoring case, `e` may be deleted only when both
            `e` and `w` are found with exactly their own spelling in the folder listings
-           (`ExistsWithExactCase`). That happens only on a file system that tells case apart. Otherwise
-           `e` and `w` are the same file: keep it, and do not carry `e` over (`Drop`).
-        2. When the file does not exist, drop the entry (`Drop`).
+           (`ExistsWithExactCase`). That happens only on a file system that tells case apart. When either
+           spelling is proven missing, `e` and `w` are the same file: keep it, and do not carry `e` over
+           (`Drop`). When neither is missing but either cannot be checked, warn `Warning: could not check
+           stale page '<e>', so it was not deleted; it stays listed for a later run.` and carry `e` over
+           (`Carry`). `ExistsWithExactCase` returns a `PathState`: it probes each folder on the way and
+           lists it with `IgnoreInaccessible = false`, because an inaccessible folder would otherwise give
+           an empty listing, which would wrongly prove absence; a folder that is not found gives `Missing`,
+           one that cannot be checked or listed gives `Inaccessible`.
+        2. Probe the file. When it is proven missing, or is a folder (no page there; the folder is the
+           user's), drop the entry (`Drop`). When it cannot be checked, warn `Warning: could not check
+           stale page '<e>', so it was not deleted; it stays listed for a later run.` and carry `e` over
+           with its recorded content (`Carry`), so a later run retries.
         3. *Link guard*: when a folder between `root` (exclusive) and the file is a symbolic link or
-           junction (`IsLink`: `DirectoryInfo.LinkTarget` is not null), do not delete. Warn
-           `Warning: did not delete stale page '<e>': it is inside a linked folder.` and carry `e` over
+           junction (`IsLink`: `DirectoryInfo.LinkTarget` is not null), or cannot be checked by the probe,
+           do not delete. Warn
+           `Warning: did not delete stale page '<e>': it is inside a linked folder or one that cannot be checked.`
+           and carry `e` over
            (`Carry`). Other reparse points, such as cloud-storage placeholder folders, are not links, so
            their stale pages are still deleted. A folder whose link state cannot be read counts as a link.
            This check comes before the page is read, so nothing is read through a link.
@@ -211,8 +263,9 @@ this output's stale pages.
       `UnauthorizedAccessException` (a read-only or locked file), warn `Warning: could not delete stale
       page '<e>': <message>` and carry `e` over, so a later run retries. Read-only attributes are not
       cleared. After a delete, remove the folders of the page from the innermost outward while each is
-      empty and not a link (`RemoveEmptyFolders`). Stop at the first folder that is not empty, is a link,
-      or cannot be removed. The output folder itself is never removed.
+      empty, is a plain folder by the probe, and is not a link (`RemoveEmptyFolders`). Stop at the first
+      folder that is not empty, cannot be checked, is a link, or cannot be removed. The output folder
+      itself is never removed.
   12. *Publish again*: when at least one page was deleted, write the list once more with the written paths
       and the carried entries, so the deleted pages are no longer named. This is best effort and silent:
       the list from step 10 is already consistent. It names each deleted page with the content ApiMark
@@ -222,8 +275,8 @@ this output's stale pages.
   earlier page that is still there and was kept, with the content recorded when ApiMark wrote it; in
   remove mode no other earlier, unchanged page of this output is left, except pages that another list
   names. No page that another list names, and no page whose content changed since ApiMark wrote it, was
-  deleted. When the earlier list could not be
-  read, or the new list could not be written, the list is unchanged and nothing was deleted. When the run
+  deleted. When the earlier list or, with nothing written, the output folder could not be read or
+  checked, or the new list could not be written, the list is unchanged and nothing was deleted. When the run
   stops at any moment after step 10, the list names every page this run wrote and every earlier page still
   on disk, so the next run deletes those that it does not write again and that are unchanged.
 
@@ -244,13 +297,14 @@ can fail.
   before any file is touched.
 - Problems with the lists, single entries, or pages never fail the run. They are `Warning:` lines on the
   normal output channel (`IContext.WriteLine`), in the same style as the tool's other warnings:
-  - an unreadable own list;
+  - an unreadable own list, or one whose existence cannot be checked;
+  - an output folder that cannot be checked when nothing was written;
   - an own list that cannot be written (nothing is deleted, the earlier list is kept);
   - an unreadable other list, or a folder whose lists cannot be listed;
   - an invalid entry;
-  - a page in a linked folder;
-  - a stale page without a recorded content, one that changed since ApiMark wrote it, or one that cannot
-    be read to check it;
+  - a page in a linked folder, or in a folder that cannot be checked;
+  - a stale page without a recorded content, one that changed since ApiMark wrote it, one that cannot
+    be read to check it, or one whose existence cannot be checked;
   - a written page that cannot be read to record its content;
   - a page that cannot be deleted;
   - unlisted Markdown files on the first run.
@@ -292,6 +346,11 @@ can fail.
   removes only the link.
 - An earlier list that cannot be read is never replaced, so a passing lock or permission problem never
   loses the ownership of a page.
+- Only a proven absence (`FileNotFoundException`/`DirectoryNotFoundException`) counts as missing; a path
+  that cannot be checked counts as present, so it is never forgotten or replaced. Every existence check
+  uses `GetPathState`, never `File.Exists` or `Directory.Exists`, which answer `false` for a path that
+  cannot be accessed: an own list that cannot be checked is left unchanged, a stale page that cannot be
+  checked stays listed, and nothing is deleted through a folder that cannot be checked.
 - The new list is in place before any page is deleted, and it still names the pages about to be deleted.
   A list that cannot be written deletes nothing, and a run that stops at any moment leaves a list that
   owns every page still on disk.

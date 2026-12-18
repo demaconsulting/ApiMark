@@ -12,6 +12,14 @@ be checked too, and deletes it afterward. The warning lines are captured with th
 test double (`InMemoryContext`). Page list contents are read back from the file the unit wrote. No other
 dependency is replaced: `PathHelpers` and `FileNameRules` are documented dependencies used as they are.
 
+A path that cannot be checked (for example access denied) is simulated through the internal probe seam:
+the internal `Update` overload takes the existence probe, and the tests pass one that answers
+`Inaccessible` for chosen full paths and uses the real `GetPathState` for every other path. This is
+deterministic on every platform and needs no access-control setup, which would depend on the operating
+system and on whether the tests run as an administrator or root. The real mapping from file-system
+exceptions to path states is checked directly, through `GetPathState` on real files and folders and
+`ClassifyProbeFailure` on each exception type.
+
 ### Test Environment
 
 The tests need a writable temporary folder. Several scenarios depend on the platform:
@@ -76,6 +84,19 @@ apart and adds the case-sensitive assertion only there.
 - When another page list cannot be read, nothing is deleted, one warning names it, and the own list still
   names the earlier pages.
 - Old leftover temporary lists of any key are deleted; fresh ones and names ApiMark never writes are kept.
+- The existence probe gives `File`, `Directory` or `Missing` for real paths, including a missing parent
+  folder and a file used as a parent folder; only `FileNotFoundException` and `DirectoryNotFoundException`
+  map to `Missing`, every other probe failure to `Inaccessible`.
+- An own list that cannot be checked is reported once as unreadable (no first-run warning), left byte for
+  byte, and no page is deleted; a later run that can check it deletes the stale page.
+- A stale page that cannot be checked is kept and still listed with its recorded content: silently in keep
+  mode, with one warning in remove mode; a later run that can check it deletes it.
+- A case-only rename whose folder cannot be checked keeps the earlier entry listed with a warning and
+  deletes nothing; a stale page in a folder that cannot be checked is treated as inside a linked folder.
+- A run that writes nothing into an output folder that cannot be checked warns once and changes nothing.
+- An old temporary list that cannot be checked is kept and does not stop the sweep from deleting another.
+- A stale page that another list names and that cannot be checked is dropped from the own list, kept, and
+  counted in the note.
 
 ### Test Scenarios
 
@@ -223,3 +244,47 @@ and their temporary names with 32 lower-case hex digits are recognized; `.apimar
 non-hex digit, `.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`, `api.md`, `.apimark-manifest-`,
 `.apimark-manifest.bak`, `.apimark-manifest-a.b`, `sub/.apimark-manifest`, and
 `.apimark-manifest-docs.notes.tmp` are not.
+
+**OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths**: a page gives `File`, the output folder
+`Directory`, and a missing page, a page in a missing folder, and a path under the page `page.md/x.md` (a
+file used as a folder) give `Missing`. On the Linux and macOS legs this also checks that a file used as a
+folder counts as missing there.
+
+**OutputManifest_ClassifyProbeFailure_MapsExceptions**: `FileNotFoundException` and
+`DirectoryNotFoundException` give `Missing`; `UnauthorizedAccessException`, `IOException`,
+`PathTooLongException`, `SecurityException`, `ArgumentException`, and `NotSupportedException` give
+`Inaccessible`.
+
+**OutputManifest_Update_InaccessiblePageList_DeletesNothingAndKeepsList**: an earlier list names `api.md`
+and `Old.md`; a run that writes `api.md` and `New.md` while the probe cannot check the list keeps `Old.md`,
+leaves the list byte for byte, and gives exactly one "could not read the ApiMark page list" warning and no
+first-run warning. A later normal run deletes `Old.md` and lists `New.md` and `api.md`.
+
+**OutputManifest_Update_RemoveStaleFalse_InaccessibleStalePage_IsCarriedWithRecordedContent**: a keep-mode
+run that no longer writes `Old.md`, while the probe cannot check it, keeps the page, leaves its entry byte
+for byte with the recorded content, and writes no line.
+
+**OutputManifest_Update_InaccessibleStalePage_IsKeptAndStillListed**: a remove-mode run that no longer
+writes `Ns/Old.md`, while the probe cannot check it, keeps the page, gives one "could not check stale page
+'Ns/Old.md'" warning, and leaves the list byte for byte; the next run without the denial deletes the page
+and its folder.
+
+**OutputManifest_Update_CaseTwinFolderInaccessible_KeepsEntryListed**: an earlier run lists `Ns/old.md`;
+this run writes `Ns/Old.md` while the probe cannot check the folder `Ns`. No file in `Ns` is deleted, the
+list names both spellings, and one "could not check stale page 'Ns/old.md'" warning is given.
+
+**OutputManifest_Update_StalePageInUncheckableFolder_IsNotDeleted**: a run that no longer writes
+`Ns/Old.md`, while the probe cannot check only the folder `Ns` (the page itself is found), keeps the page,
+gives one "inside a linked folder" warning, and still lists it.
+
+**OutputManifest_Update_NothingWrittenAndFolderInaccessible_WarnsAndChangesNothing**: an earlier list names
+`api.md` and `Old.md`; a run that writes nothing while the probe cannot check the output folder keeps both
+pages, leaves the list byte for byte, and gives one "could not check the output folder" warning.
+
+**OutputManifest_Update_InaccessibleLeftoverTemporaryList_IsKeptOthersDeleted**: two hour-old
+`.apimark-manifest.<guid>.tmp` files; while the probe cannot check the first, the run keeps the first,
+deletes the second, and writes its own list.
+
+**OutputManifest_Update_InaccessibleStalePageOfOtherList_IsCountedInNote**: list `b` names `Shared.md`;
+list `a` wrote it and then stops writing it while the probe cannot check it. The page stays, list `a` no
+longer names it, and the one `Note:` line counts `1` stale page.

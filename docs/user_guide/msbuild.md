@@ -128,8 +128,9 @@ that an interrupted build left in the root of the folder.
 - **Other page lists that cannot be read**: when another page list in the folder cannot be read, the build deletes no
   page, with a `Warning:` line, and a later build removes the stale pages.
 - **Linked folders and locked files**: pages behind a symbolic link or junction inside the output folder, and pages
-  that cannot be deleted (for example read-only files on Windows), are kept with a `Warning:` line and retried on the
-  next build. When the page list itself cannot be read, no page is deleted and the list is left unchanged, with a
+  that cannot be checked or deleted (for example read-only files on Windows, or files in a folder the build may not
+  access), are kept with a `Warning:` line and retried on the next build. When the page list itself cannot be read or
+  accessed, no page is deleted and the list is left unchanged, with a
   `Warning:` line, so a later build still removes the stale pages. The pages written by that build are not added to
   the list either: if a later build no longer writes one of them, delete it by hand. The new page list is written
   before any page is deleted; when it cannot be written, no page is deleted and the earlier list is kept, with a

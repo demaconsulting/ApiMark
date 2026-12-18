@@ -1151,6 +1151,261 @@ public sealed class OutputManifestTests : IDisposable
         Assert.Equal(expected, OutputManifest.IsPageListFile(fileName));
     }
 
+    /// <summary>
+    ///     Verifies that the existence probe tells a file, a folder and a proven absence apart, including
+    ///     a missing parent folder and a file used as a parent folder.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths()
+    {
+        // Arrange: one page in the output folder
+        WritePages("page.md");
+
+        // Act / Assert: each kind of path gets its state
+        Assert.Equal(OutputManifest.PathState.File, OutputManifest.GetPathState(Path.Join(_outputDirectory, "page.md")));
+        Assert.Equal(OutputManifest.PathState.Directory, OutputManifest.GetPathState(_outputDirectory));
+        Assert.Equal(OutputManifest.PathState.Missing, OutputManifest.GetPathState(Path.Join(_outputDirectory, "none.md")));
+        Assert.Equal(OutputManifest.PathState.Missing, OutputManifest.GetPathState(Path.Join(_outputDirectory, "None", "x.md")));
+        Assert.Equal(OutputManifest.PathState.Missing, OutputManifest.GetPathState(Path.Join(_outputDirectory, "page.md", "x.md")));
+    }
+
+    /// <summary>
+    ///     Verifies that only a proven absence counts as missing when a probe fails, and every other
+    ///     failure counts as a path that cannot be checked.
+    /// </summary>
+    /// <param name="exceptionType">Type of the exception the probe threw.</param>
+    /// <param name="missing">Whether the failure must count as missing.</param>
+    [Theory]
+    [InlineData(typeof(FileNotFoundException), true)]
+    [InlineData(typeof(DirectoryNotFoundException), true)]
+    [InlineData(typeof(UnauthorizedAccessException), false)]
+    [InlineData(typeof(IOException), false)]
+    [InlineData(typeof(PathTooLongException), false)]
+    [InlineData(typeof(System.Security.SecurityException), false)]
+    [InlineData(typeof(ArgumentException), false)]
+    [InlineData(typeof(NotSupportedException), false)]
+    public void OutputManifest_ClassifyProbeFailure_MapsExceptions(Type exceptionType, bool missing)
+    {
+        // Arrange: an instance of the exception
+        var exception = (Exception)Activator.CreateInstance(exceptionType)!;
+
+        // Act
+        var state = OutputManifest.ClassifyProbeFailure(exception);
+
+        // Assert: missing only for a proven absence
+        Assert.Equal(missing ? OutputManifest.PathState.Missing : OutputManifest.PathState.Inaccessible, state);
+    }
+
+    /// <summary>
+    ///     Verifies that an own page list whose existence cannot be checked makes the run delete nothing,
+    ///     leave the list byte for byte, and warn once (not as a first run), so a later run still
+    ///     deletes the stale page.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_InaccessiblePageList_DeletesNothingAndKeepsList()
+    {
+        // Arrange: an earlier run listed a page that this run no longer writes
+        WritePages("api.md", "Old.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "Old.md"], removeStale: true, new InMemoryContext());
+        WritePages("New.md");
+        var oldPage = Path.Join(_outputDirectory, "Old.md");
+        var listBefore = File.ReadAllBytes(ManifestPath);
+        var context = new InMemoryContext();
+
+        // Act: run while the list cannot be checked
+        OutputManifest.Update(_outputDirectory, null, ["api.md", "New.md"], removeStale: true, context, DenyProbe(ManifestPath));
+
+        // Assert: nothing deleted, the list unchanged, one warning and no first-run warning
+        Assert.True(File.Exists(oldPage));
+        Assert.Equal(listBefore, File.ReadAllBytes(ManifestPath));
+        var warning = Assert.Single(context.Lines);
+        Assert.StartsWith("Warning: could not read the ApiMark page list", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("no ApiMark page list from an earlier run", warning, StringComparison.Ordinal);
+
+        // Act: once the list can be checked, the next run deletes the stale page
+        OutputManifest.Update(_outputDirectory, ["api.md", "New.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: ownership was kept, so the stale page is gone
+        Assert.False(File.Exists(oldPage));
+        Assert.Equal(["New.md", "api.md"], ReadEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that keep mode carries a stale page whose existence cannot be checked, with the
+    ///     content recorded when ApiMark wrote it, and without a warning.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_RemoveStaleFalse_InaccessibleStalePage_IsCarriedWithRecordedContent()
+    {
+        // Arrange: an earlier run wrote two pages
+        WritePages("api.md", "Old.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "Old.md"], removeStale: true, new InMemoryContext());
+        var linesBefore = ReadLines(null);
+        var oldPage = Path.Join(_outputDirectory, "Old.md");
+        var context = new InMemoryContext();
+
+        // Act: a keep-mode run that no longer writes Old.md, while Old.md cannot be checked
+        OutputManifest.Update(_outputDirectory, null, ["api.md"], removeStale: false, context, DenyProbe(oldPage));
+
+        // Assert: the entry is carried byte for byte, the page is kept, and nothing is reported
+        Assert.Equal(linesBefore, ReadLines(null));
+        Assert.True(File.Exists(oldPage));
+        Assert.Empty(context.Lines);
+    }
+
+    /// <summary>
+    ///     Verifies that a stale page whose existence cannot be checked is not deleted, is warned about,
+    ///     and stays listed with its recorded content, so a later run deletes it.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_InaccessibleStalePage_IsKeptAndStillListed()
+    {
+        // Arrange: an earlier run listed a page that this run no longer writes
+        WritePages("api.md", "Ns/Old.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "Ns/Old.md"], removeStale: true, new InMemoryContext());
+        var linesBefore = ReadLines(null);
+        var oldPage = Path.Join(_outputDirectory, "Ns", "Old.md");
+        var context = new InMemoryContext();
+
+        // Act: run while the stale page cannot be checked
+        OutputManifest.Update(_outputDirectory, null, ["api.md"], removeStale: true, context, DenyProbe(oldPage));
+
+        // Assert: the page is kept, one warning names it, and the list still records its content
+        Assert.True(File.Exists(oldPage));
+        var warning = Assert.Single(context.Lines);
+        Assert.StartsWith("Warning: could not check stale page 'Ns/Old.md'", warning, StringComparison.Ordinal);
+        Assert.Equal(linesBefore, ReadLines(null));
+
+        // Act: once it can be checked, the next run deletes it
+        OutputManifest.Update(_outputDirectory, ["api.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: the unchanged page and its folder are gone
+        Assert.False(File.Exists(oldPage));
+        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
+        Assert.Equal(["api.md"], ReadEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that a page renamed only in case, whose folder cannot be checked, keeps its earlier
+    ///     entry listed with a warning and deletes nothing.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_CaseTwinFolderInaccessible_KeepsEntryListed()
+    {
+        // Arrange: an earlier run wrote Ns/old.md, this run writes Ns/Old.md
+        WritePages("Ns/old.md");
+        OutputManifest.Update(_outputDirectory, ["Ns/old.md"], removeStale: true, new InMemoryContext());
+        WritePages("Ns/Old.md");
+        var folder = Path.Join(_outputDirectory, "Ns");
+        var filesBefore = Directory.GetFiles(folder).Order(StringComparer.Ordinal).ToArray();
+        var context = new InMemoryContext();
+
+        // Act: run while the folder cannot be checked
+        OutputManifest.Update(_outputDirectory, null, ["Ns/Old.md"], removeStale: true, context, DenyProbe(folder));
+
+        // Assert: nothing deleted, the earlier entry is still listed, and one warning names it
+        Assert.Equal(filesBefore, Directory.GetFiles(folder).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["Ns/Old.md", "Ns/old.md"], ReadEntries());
+        var warning = Assert.Single(context.Lines);
+        Assert.StartsWith("Warning: could not check stale page 'Ns/old.md'", warning, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a stale page inside a folder that cannot be checked is not deleted, is reported
+    ///     like a page in a linked folder, and stays listed.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_StalePageInUncheckableFolder_IsNotDeleted()
+    {
+        // Arrange: an earlier run listed a page in a subfolder that this run no longer writes
+        WritePages("api.md", "Ns/Old.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "Ns/Old.md"], removeStale: true, new InMemoryContext());
+        var oldPage = Path.Join(_outputDirectory, "Ns", "Old.md");
+        var context = new InMemoryContext();
+
+        // Act: run while only the folder cannot be checked
+        OutputManifest.Update(_outputDirectory, null, ["api.md"], removeStale: true, context, DenyProbe(Path.Join(_outputDirectory, "Ns")));
+
+        // Assert: the page stays, is reported, and stays listed
+        Assert.True(File.Exists(oldPage));
+        var warning = Assert.Single(context.Lines);
+        Assert.Contains("linked folder", warning, StringComparison.Ordinal);
+        Assert.Equal(["Ns/Old.md", "api.md"], ReadEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that a run that wrote nothing, in an output folder that cannot be checked, warns
+    ///     once and changes nothing.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_NothingWrittenAndFolderInaccessible_WarnsAndChangesNothing()
+    {
+        // Arrange: an earlier run listed two pages
+        WritePages("api.md", "Old.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "Old.md"], removeStale: true, new InMemoryContext());
+        var listBefore = File.ReadAllBytes(ManifestPath);
+        var context = new InMemoryContext();
+
+        // Act: a run that writes nothing while the folder cannot be checked
+        OutputManifest.Update(_outputDirectory, null, [], removeStale: true, context, DenyProbe(_outputDirectory));
+
+        // Assert: nothing deleted, the list unchanged, one warning
+        Assert.True(PageExists("Old.md"));
+        Assert.True(PageExists("api.md"));
+        Assert.Equal(listBefore, File.ReadAllBytes(ManifestPath));
+        var warning = Assert.Single(context.Lines);
+        Assert.StartsWith("Warning: could not check the output folder", warning, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that an old temporary page list that cannot be checked is kept, and that it does not
+    ///     stop the sweep from deleting another old temporary page list.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_InaccessibleLeftoverTemporaryList_IsKeptOthersDeleted()
+    {
+        // Arrange: two old leftover temporary lists
+        WritePages("api.md");
+        var first = Path.Join(_outputDirectory, $"{OutputManifest.FileName}.{Guid.NewGuid():N}.tmp");
+        var second = Path.Join(_outputDirectory, $"{OutputManifest.FileName}.{Guid.NewGuid():N}.tmp");
+        File.WriteAllText(first, "api.md\n");
+        File.WriteAllText(second, "api.md\n");
+        var longAgo = DateTime.UtcNow.AddHours(-1);
+        File.SetLastWriteTimeUtc(first, longAgo);
+        File.SetLastWriteTimeUtc(second, longAgo);
+
+        // Act: a normal run while the first cannot be checked
+        OutputManifest.Update(_outputDirectory, null, ["api.md"], removeStale: true, new InMemoryContext(), DenyProbe(first));
+
+        // Assert: the first is kept, the second is gone, and the run's own list was written
+        Assert.True(File.Exists(first));
+        Assert.False(File.Exists(second));
+        Assert.Equal(["api.md"], ReadEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that a stale page another page list also names, and that cannot be checked, is
+    ///     dropped from this list, kept on disk, and counted in the note, since it may still be there.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_InaccessibleStalePageOfOtherList_IsCountedInNote()
+    {
+        // Arrange: list b names the shared page; list a wrote it and api.md
+        WritePages("api.md", "Shared.md");
+        OutputManifest.Update(_outputDirectory, "b", ["Shared.md"], removeStale: true, new InMemoryContext());
+        OutputManifest.Update(_outputDirectory, "a", ["api.md", "Shared.md"], removeStale: true, new InMemoryContext());
+        var context = new InMemoryContext();
+
+        // Act: list a stops writing the shared page while it cannot be checked
+        OutputManifest.Update(_outputDirectory, "a", ["api.md"], removeStale: true, context, DenyProbe(Path.Join(_outputDirectory, "Shared.md")));
+
+        // Assert: the page stays, list a no longer names it, and the note counts it
+        Assert.True(PageExists("Shared.md"));
+        Assert.Equal(["api.md"], ReadEntries("a"));
+        var note = Assert.Single(context.Lines);
+        Assert.StartsWith("Note: kept 1 stale page(s)", note, StringComparison.Ordinal);
+    }
+
     /// <summary>Gets the path of the page list in the output folder under test.</summary>
     private string ManifestPath => Path.Join(_outputDirectory, OutputManifest.FileName);
 
@@ -1168,6 +1423,21 @@ public sealed class OutputManifestTests : IDisposable
         {
             return false;
         }
+    }
+
+    /// <summary>
+    ///     Creates an existence probe that answers <see cref="OutputManifest.PathState.Inaccessible"/> for
+    ///     the given paths and probes every other path on disk, to simulate access denied on every
+    ///     platform without access-control setups.
+    /// </summary>
+    /// <param name="fullPaths">Paths that cannot be checked; compared as full paths, with the ordinal comparer.</param>
+    /// <returns>The probe.</returns>
+    private static Func<string, OutputManifest.PathState> DenyProbe(params string[] fullPaths)
+    {
+        var denied = new HashSet<string>(fullPaths.Select(Path.GetFullPath), StringComparer.Ordinal);
+        return path => denied.Contains(Path.GetFullPath(path))
+            ? OutputManifest.PathState.Inaccessible
+            : OutputManifest.GetPathState(path);
     }
 
     /// <summary>Determines whether a new file can be created in a folder right now.</summary>

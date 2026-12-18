@@ -37,7 +37,11 @@ namespace ApiMark.Core;
 ///         a page whose name changed only in case is kept when it is the file just written; a file
 ///         that cannot be deleted stays listed so a later run retries it; a page list of this output
 ///         that exists but cannot be read is left unchanged and nothing is deleted; when another page
-///         list cannot be read, nothing is deleted. The new list is in place before any page is
+///         list cannot be read, nothing is deleted. Only a proven absence counts as missing: a page
+///         list, output folder, stale page or folder whose existence cannot be checked (for example
+///         access denied) counts as present, so nothing is deleted through it, a stale page stays
+///         listed for a later run, and an own list that cannot be checked is left unchanged. The new
+///         list is in place before any page is
 ///         deleted, still naming the pages about to be deleted, so a run that stops at any moment
 ///         never loses the ownership of a page; a list that cannot be written deletes nothing. One run
 ///         at a time may use an output folder; each list is replaced atomically so a concurrent reader
@@ -130,6 +134,63 @@ public static class OutputManifest
         /// <summary>Delete the page, but only once the new list that still names it is in place.</summary>
         Delete,
     }
+
+    /// <summary>What a path on disk is, as far as it can be determined (see <see cref="GetPathState"/>).</summary>
+    internal enum PathState
+    {
+        /// <summary>Nothing is at the path, and that is proven (the file or a folder on the way is not found).</summary>
+        Missing,
+
+        /// <summary>A file is at the path.</summary>
+        File,
+
+        /// <summary>A folder is at the path.</summary>
+        Directory,
+
+        /// <summary>
+        ///     It cannot be determined what is at the path (for example access denied, a sharing violation,
+        ///     or an unreachable network path); it is treated as present, so nothing is forgotten or deleted.
+        /// </summary>
+        Inaccessible,
+    }
+
+    /// <summary>
+    ///     Determines what is at a path without mistaking a path that cannot be checked for a missing one.
+    /// </summary>
+    /// <remarks>
+    ///     <c>File.Exists</c> and <c>Directory.Exists</c> answer <see langword="false"/> both for a
+    ///     missing path and for one that cannot be accessed, so a page list or a stale page behind a
+    ///     denied folder would look absent and be forgotten. This probe reads the attributes instead and
+    ///     classifies a failure with <see cref="ClassifyProbeFailure"/>. Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="path">Full path to probe.</param>
+    /// <returns>The state of the path.</returns>
+    internal static PathState GetPathState(string path)
+    {
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            return (attributes & FileAttributes.Directory) != 0 ? PathState.Directory : PathState.File;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                                   System.Security.SecurityException or ArgumentException or NotSupportedException)
+        {
+            return ClassifyProbeFailure(ex);
+        }
+    }
+
+    /// <summary>
+    ///     Maps the exception of a failed existence probe to a <see cref="PathState"/>.
+    /// </summary>
+    /// <remarks>
+    ///     Only a proven absence (<see cref="FileNotFoundException"/> or
+    ///     <see cref="DirectoryNotFoundException"/>) is <see cref="PathState.Missing"/>; every other
+    ///     failure is <see cref="PathState.Inaccessible"/>, the fail-safe answer. Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="ex">The exception the probe threw.</param>
+    /// <returns><see cref="PathState.Missing"/> or <see cref="PathState.Inaccessible"/>.</returns>
+    internal static PathState ClassifyProbeFailure(Exception ex) =>
+        ex is FileNotFoundException or DirectoryNotFoundException ? PathState.Missing : PathState.Inaccessible;
 
     /// <summary>
     ///     Determines whether a value can be used as a page list key.
@@ -276,7 +337,12 @@ public static class OutputManifest
     ///         deleted, and pages kept for another list. When this output's earlier page list exists but
     ///         cannot be read, nothing is deleted and the list is left unchanged, with a warning; when
     ///         another page list cannot be read, nothing is deleted, with a warning, and this output's
-    ///         list keeps naming its earlier pages that still exist. Warnings never fail the run.
+    ///         list keeps naming its earlier pages that still exist. A page list, output folder, stale
+    ///         page or folder whose existence cannot be checked (for example access denied) counts as
+    ///         present: nothing is deleted through it, such a stale page stays listed with a warning so
+    ///         a later run retries it, and when this output's own page list or the output folder cannot
+    ///         be checked, nothing is deleted and the list is left unchanged, with a warning. Warnings
+    ///         never fail the run.
     ///     </para>
     ///     <para>
     ///         Replaces the page list before it deletes any page, naming the pages it is about to
@@ -314,12 +380,45 @@ public static class OutputManifest
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="writtenFiles"/> or <paramref name="context"/> is null.
     /// </exception>
-    public static void Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext context)
+    public static void Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext context) =>
+        Update(outputDirectory, key, writtenFiles, removeStale, context, GetPathState);
+
+    /// <summary>
+    ///     Same as <see cref="Update(string, string?, IReadOnlyCollection{string}, bool, IContext)"/>, with
+    ///     the existence probe passed in.
+    /// </summary>
+    /// <remarks>
+    ///     Test seam: a test passes a probe that answers <see cref="PathState.Inaccessible"/> for chosen
+    ///     paths, to check on every platform, without access-control setups, that a path that cannot be
+    ///     checked is treated as present. Production code always passes <see cref="GetPathState"/>.
+    /// </remarks>
+    /// <param name="outputDirectory">Output folder, absolute or relative. Must not be null, empty, or white space.</param>
+    /// <param name="key">Key that names this output's page list, or <see langword="null"/> for the plain list.</param>
+    /// <param name="writtenFiles">Paths of the files written by this run, relative to <paramref name="outputDirectory"/>.</param>
+    /// <param name="removeStale"><see langword="true"/> to delete stale pages; <see langword="false"/> for keep mode.</param>
+    /// <param name="context">Receives the warning and note lines. Must not be null.</param>
+    /// <param name="probe">Determines what is at a full path. Must not be null.</param>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when <paramref name="outputDirectory"/> is null, empty, or white space, when
+    ///     <paramref name="key"/> is not null and not valid, or when an entry of
+    ///     <paramref name="writtenFiles"/> is not a legal relative <c>.md</c> path inside the folder.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">
+    ///     Thrown when <paramref name="writtenFiles"/>, <paramref name="context"/> or <paramref name="probe"/> is null.
+    /// </exception>
+    internal static void Update(
+        string outputDirectory,
+        string? key,
+        IReadOnlyCollection<string> writtenFiles,
+        bool removeStale,
+        IContext context,
+        Func<string, PathState> probe)
     {
         // Validate the arguments before touching the disk
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         ArgumentNullException.ThrowIfNull(writtenFiles);
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(probe);
         var manifestName = GetFileName(key);
 
         var root = Path.GetFullPath(outputDirectory);
@@ -329,19 +428,30 @@ public static class OutputManifest
             throw new ArgumentException($"Written file '{invalid}' is not a relative Markdown page path inside the output folder.", nameof(writtenFiles));
         }
 
-        // Nothing was written and there is no folder: there is nothing to record or clean up
+        // Nothing was written and there is no folder: there is nothing to record or clean up. A folder
+        // that cannot be checked may hold an earlier list, so it is left exactly as it is
         var written = new HashSet<string>(writtenFiles, StringComparer.Ordinal);
-        if (written.Count == 0 && !Directory.Exists(root))
+        if (written.Count == 0)
         {
-            return;
+            var rootState = probe(root);
+            if (rootState == PathState.Inaccessible)
+            {
+                context.WriteLine($"Warning: could not check the output folder '{root}', so no stale pages were deleted and the page list was left unchanged.");
+                return;
+            }
+
+            if (rootState != PathState.Directory)
+            {
+                return;
+            }
         }
 
         // Clear temporary lists left by a run that stopped between writing and replacing a list
-        DeleteLeftoverTemporaryFiles(root);
+        DeleteLeftoverTemporaryFiles(root, probe);
 
-        // An earlier list that exists but cannot be read still owns its pages: delete nothing and
-        // leave it in place, so a later run that can read it still removes those pages
-        if (!TryReadPreviousEntries(root, manifestName, context, out var previous))
+        // An earlier list that exists but cannot be read or checked still owns its pages: delete
+        // nothing and leave it in place, so a later run that can read it still removes those pages
+        if (!TryReadPreviousEntries(root, manifestName, context, probe, out var previous))
         {
             return;
         }
@@ -378,8 +488,9 @@ public static class OutputManifest
                 var entry = earlier.Key;
                 if (removeStale && otherEntries.TryGetValue(entry, out var otherList))
                 {
-                    // Hand the page over: keep it on disk, drop it from this list
-                    if (File.Exists(ToFullPath(root, entry)))
+                    // Hand the page over: keep it on disk, drop it from this list. A page that cannot
+                    // be checked may still be there, so it is counted as kept
+                    if (probe(ToFullPath(root, entry)) is PathState.File or PathState.Inaccessible)
                     {
                         keptForOthers++;
                         keepingLists.Add(otherList);
@@ -389,13 +500,13 @@ public static class OutputManifest
                 }
 
                 // Keep mode deletes nothing and reads no stale page: every earlier page still on
-                // disk stays listed with its recorded content
+                // disk, or that cannot be checked, stays listed with its recorded content
                 var action = StalePageAction.Drop;
                 if (removeStale)
                 {
-                    action = ClassifyStalePage(root, entry, earlier.Value, written, context);
+                    action = ClassifyStalePage(root, entry, earlier.Value, written, context, probe);
                 }
-                else if (File.Exists(ToFullPath(root, entry)))
+                else if (probe(ToFullPath(root, entry)) is PathState.File or PathState.Inaccessible)
                 {
                     action = StalePageAction.Carry;
                 }
@@ -443,7 +554,7 @@ public static class OutputManifest
         var deletedAny = false;
         foreach (var earlier in pending)
         {
-            if (TryDeleteStalePage(root, earlier.Key, context))
+            if (TryDeleteStalePage(root, earlier.Key, context, probe))
             {
                 deletedAny = true;
             }
@@ -613,30 +724,45 @@ public static class OutputManifest
     /// <param name="root">Full path of the output folder.</param>
     /// <param name="manifestName">Name of this output's page list.</param>
     /// <param name="context">Receives a warning for every ignored entry and for an unreadable list.</param>
+    /// <param name="probe">Determines what is at a full path (see <see cref="GetPathState"/>).</param>
     /// <param name="entries">
-    ///     <see langword="null"/> when there is no page list or it cannot be read; otherwise the distinct
+    ///     <see langword="null"/> when there is no page list or it cannot be read or checked; otherwise the distinct
     ///     valid entries, each path mapped to its recorded content, or to <see langword="null"/> when
     ///     the entry records none (the first occurrence of a path wins; invalid entries are dropped
     ///     with a warning).
     /// </param>
     /// <returns>
     ///     <see langword="false"/> when the page list exists but cannot be read (a file-system or
-    ///     permission error), so the caller must delete nothing and leave the list as it is;
-    ///     otherwise <see langword="true"/>.
+    ///     permission error), or when whether it exists cannot be checked, so the caller must delete
+    ///     nothing and leave the list as it is; otherwise <see langword="true"/>.
     /// </returns>
     /// <remarks>
     ///     An entry is either <c>&lt;16 lower-case hex digits&gt; &lt;path&gt;</c> or a path alone (no
     ///     recorded content). A valid path never holds a space, so any other line with a space is
-    ///     invalid.
+    ///     invalid. Only a list proven missing means a first run; a folder at the list's path falls
+    ///     through to the read, which fails and is reported as an unreadable list.
     /// </remarks>
-    private static bool TryReadPreviousEntries(string root, string manifestName, IContext context, out Dictionary<string, string?>? entries)
+    private static bool TryReadPreviousEntries(
+        string root,
+        string manifestName,
+        IContext context,
+        Func<string, PathState> probe,
+        out Dictionary<string, string?>? entries)
     {
-        // No list means no earlier run in this folder (or one from before page lists existed)
+        // No list means no earlier run in this folder (or one from before page lists existed); a
+        // list that cannot be checked may exist and own pages, so it is never taken for a first run
         entries = null;
         var manifestPath = Path.Join(root, manifestName);
-        if (!File.Exists(manifestPath))
+        var manifestState = probe(manifestPath);
+        if (manifestState == PathState.Missing)
         {
             return true;
+        }
+
+        if (manifestState == PathState.Inaccessible)
+        {
+            context.WriteLine($"Warning: could not read the ApiMark page list '{manifestPath}', so no stale pages were deleted and the list was left unchanged: its access could not be checked.");
+            return false;
         }
 
         string[] lines;
@@ -759,36 +885,70 @@ public static class OutputManifest
     /// </param>
     /// <param name="written">The entries written by this run.</param>
     /// <param name="context">Receives a warning when the page is kept on disk.</param>
+    /// <param name="probe">Determines what is at a full path (see <see cref="GetPathState"/>).</param>
     /// <returns>
     ///     <see cref="StalePageAction.Drop"/> when the page is gone, may be the file just written, has
     ///     no recorded content, or changed since ApiMark wrote it;
-    ///     <see cref="StalePageAction.Carry"/> when a safety rule keeps it for a later run;
+    ///     <see cref="StalePageAction.Carry"/> when a safety rule keeps it for a later run (including a
+    ///     page or folder that cannot be checked);
     ///     otherwise (the page is unchanged) <see cref="StalePageAction.Delete"/>.
     /// </returns>
     /// <remarks>
-    ///     The link check comes before the page is read, so nothing is ever read through a link.
+    ///     The link check comes before the page is read, so nothing is ever read through a link. Only a
+    ///     page proven missing is dropped as gone; one that cannot be checked stays listed.
     /// </remarks>
-    private static StalePageAction ClassifyStalePage(string root, string entry, string? recordedHash, HashSet<string> written, IContext context)
+    private static StalePageAction ClassifyStalePage(
+        string root,
+        string entry,
+        string? recordedHash,
+        HashSet<string> written,
+        IContext context,
+        Func<string, PathState> probe)
     {
         // A name that changed only in case may be the very file just written, on a file system that
-        // ignores case; delete only when both spellings exist as separate entries on disk
+        // ignores case; delete only when both spellings exist as separate entries on disk. A spelling
+        // that cannot be checked proves nothing, so the entry is kept listed for a later run
         var twin = written.FirstOrDefault(w => string.Equals(w, entry, StringComparison.OrdinalIgnoreCase));
-        if (twin != null && !(ExistsWithExactCase(root, entry) && ExistsWithExactCase(root, twin)))
+        if (twin != null)
         {
-            return StalePageAction.Drop;
+            var entryState = ExistsWithExactCase(root, entry, probe);
+            if (entryState == PathState.Missing)
+            {
+                return StalePageAction.Drop;
+            }
+
+            var twinState = ExistsWithExactCase(root, twin, probe);
+            if (twinState == PathState.Missing)
+            {
+                return StalePageAction.Drop;
+            }
+
+            if (entryState == PathState.Inaccessible || twinState == PathState.Inaccessible)
+            {
+                WarnUncheckableStalePage(entry, context);
+                return StalePageAction.Carry;
+            }
         }
 
-        // A page that is already gone needs nothing more
+        // A page that is already gone (or a folder the user put at its path) needs nothing more; one
+        // that cannot be checked may still be there, so it stays listed for a later run
         var fullPath = ToFullPath(root, entry);
-        if (!File.Exists(fullPath))
+        var pageState = probe(fullPath);
+        if (pageState == PathState.Inaccessible)
+        {
+            WarnUncheckableStalePage(entry, context);
+            return StalePageAction.Carry;
+        }
+
+        if (pageState != PathState.File)
         {
             return StalePageAction.Drop;
         }
 
-        // Never delete through a linked folder: it may point outside the output folder
-        if (IsInsideLinkedFolder(root, entry))
+        // Never delete through a linked folder, or one that cannot be checked: it may point outside
+        if (IsInsideLinkedFolder(root, entry, probe))
         {
-            context.WriteLine($"Warning: did not delete stale page '{entry}': it is inside a linked folder.");
+            context.WriteLine($"Warning: did not delete stale page '{entry}': it is inside a linked folder or one that cannot be checked.");
             return StalePageAction.Carry;
         }
 
@@ -820,6 +980,15 @@ public static class OutputManifest
 
         return StalePageAction.Delete;
     }
+
+    /// <summary>
+    ///     Writes the warning for a stale page that is kept listed because it, or its spelling on disk,
+    ///     cannot be checked.
+    /// </summary>
+    /// <param name="entry">The stale entry.</param>
+    /// <param name="context">Receives the warning.</param>
+    private static void WarnUncheckableStalePage(string entry, IContext context) =>
+        context.WriteLine($"Warning: could not check stale page '{entry}', so it was not deleted; it stays listed for a later run.");
 
     /// <summary>
     ///     Records the content of one page written by this run.
@@ -864,11 +1033,12 @@ public static class OutputManifest
     /// <param name="root">Full path of the output folder.</param>
     /// <param name="entry">An entry that <see cref="ClassifyStalePage"/> marked for deletion.</param>
     /// <param name="context">Receives a warning when the page cannot be deleted.</param>
+    /// <param name="probe">Determines what is at a full path (see <see cref="GetPathState"/>).</param>
     /// <returns>
     ///     <see langword="true"/> when the page was deleted or is gone; <see langword="false"/> when it
     ///     could not be deleted and must stay listed so a later run retries it.
     /// </returns>
-    private static bool TryDeleteStalePage(string root, string entry, IContext context)
+    private static bool TryDeleteStalePage(string root, string entry, IContext context, Func<string, PathState> probe)
     {
         // A read-only or locked page stays listed so a later run retries it
         try
@@ -881,7 +1051,7 @@ public static class OutputManifest
             return false;
         }
 
-        RemoveEmptyFolders(root, entry);
+        RemoveEmptyFolders(root, entry, probe);
         return true;
     }
 
@@ -890,11 +1060,13 @@ public static class OutputManifest
     /// </summary>
     /// <param name="root">Full path of the output folder, which is never removed.</param>
     /// <param name="entry">The entry of the deleted page.</param>
+    /// <param name="probe">Determines what is at a full path (see <see cref="GetPathState"/>).</param>
     /// <remarks>
-    ///     Stops at the first folder that is not empty, is a link, or cannot be removed; a folder that
-    ///     gains a file at the same time simply fails to delete and is kept.
+    ///     Stops at the first folder that is not empty, is not a plain folder, cannot be checked, is a
+    ///     link, or cannot be removed; a folder that gains a file at the same time simply fails to
+    ///     delete and is kept.
     /// </remarks>
-    private static void RemoveEmptyFolders(string root, string entry)
+    private static void RemoveEmptyFolders(string root, string entry, Func<string, PathState> probe)
     {
         var segments = entry.Split(EntrySeparator);
         for (var depth = segments.Length - 1; depth > 0; depth--)
@@ -902,7 +1074,7 @@ public static class OutputManifest
             var folder = Path.Join(root, string.Join(Path.DirectorySeparatorChar, segments[..depth]));
             try
             {
-                if (!Directory.Exists(folder) || IsLink(folder) || Directory.EnumerateFileSystemEntries(folder).Any())
+                if (probe(folder) != PathState.Directory || IsLink(folder) || Directory.EnumerateFileSystemEntries(folder).Any())
                 {
                     return;
                 }
@@ -918,18 +1090,24 @@ public static class OutputManifest
     }
 
     /// <summary>
-    ///     Determines whether any folder between the output folder and an entry's file is a link.
+    ///     Determines whether any folder between the output folder and an entry's file is a link, or
+    ///     cannot be checked.
     /// </summary>
     /// <param name="root">Full path of the output folder (itself not checked; the user chose it).</param>
     /// <param name="entry">A valid entry.</param>
-    /// <returns><see langword="true"/> when a folder on the way is a symbolic link or junction.</returns>
-    private static bool IsInsideLinkedFolder(string root, string entry)
+    /// <param name="probe">Determines what is at a full path (see <see cref="GetPathState"/>).</param>
+    /// <returns>
+    ///     <see langword="true"/> when a folder on the way is a symbolic link or junction, or cannot be
+    ///     checked (the same fail-safe policy as <see cref="IsLink"/>).
+    /// </returns>
+    private static bool IsInsideLinkedFolder(string root, string entry, Func<string, PathState> probe)
     {
         var segments = entry.Split(EntrySeparator);
         for (var depth = 1; depth < segments.Length; depth++)
         {
             var folder = Path.Join(root, string.Join(Path.DirectorySeparatorChar, segments[..depth]));
-            if (Directory.Exists(folder) && IsLink(folder))
+            var state = probe(folder);
+            if (state == PathState.Inaccessible || (state == PathState.Directory && IsLink(folder)))
             {
                 return true;
             }
@@ -968,22 +1146,27 @@ public static class OutputManifest
     /// </summary>
     /// <param name="root">Full path of the output folder.</param>
     /// <param name="entry">A valid entry.</param>
+    /// <param name="probe">Determines what is at a full path (see <see cref="GetPathState"/>).</param>
     /// <returns>
-    ///     <see langword="true"/> when each folder and the file are listed by their parent with exactly
-    ///     this spelling; on a file system that ignores case, only the stored spelling matches.
+    ///     <see cref="PathState.File"/> when each folder and the file are listed by their parent with
+    ///     exactly this spelling (on a file system that ignores case, only the stored spelling matches);
+    ///     <see cref="PathState.Missing"/> when a folder on the way is proven missing or a parent does
+    ///     not list the spelling; <see cref="PathState.Inaccessible"/> when a folder on the way cannot be
+    ///     checked or listed.
     /// </returns>
     /// <remarks>
     ///     The operating system says nothing reliable about case sensitivity (see
-    ///     <see cref="PathHelpers.Comparer"/>), so the folder listings are the source of truth.
+    ///     <see cref="PathHelpers.Comparer"/>), so the folder listings are the source of truth. A folder
+    ///     that cannot be listed is reported, not skipped: an empty listing would wrongly prove absence.
     /// </remarks>
-    private static bool ExistsWithExactCase(string root, string entry)
+    private static PathState ExistsWithExactCase(string root, string entry, Func<string, PathState> probe)
     {
         // Legal segments hold no wildcard characters, so each one is a literal search pattern
         var options = new EnumerationOptions
         {
             MatchCasing = MatchCasing.CaseInsensitive,
             MatchType = MatchType.Simple,
-            IgnoreInaccessible = true,
+            IgnoreInaccessible = false,
             AttributesToSkip = 0,
         };
 
@@ -992,11 +1175,16 @@ public static class OutputManifest
         {
             foreach (var segment in entry.Split(EntrySeparator))
             {
-                if (!Directory.Exists(parent) ||
-                    !Directory.EnumerateFileSystemEntries(parent, segment, options)
+                var parentState = probe(parent);
+                if (parentState != PathState.Directory)
+                {
+                    return parentState == PathState.Inaccessible ? PathState.Inaccessible : PathState.Missing;
+                }
+
+                if (!Directory.EnumerateFileSystemEntries(parent, segment, options)
                         .Any(path => string.Equals(Path.GetFileName(path), segment, StringComparison.Ordinal)))
                 {
-                    return false;
+                    return PathState.Missing;
                 }
 
                 parent = Path.Join(parent, segment);
@@ -1004,11 +1192,11 @@ public static class OutputManifest
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A folder that cannot be listed proves nothing, so the safe answer keeps the page
-            return false;
+            // A folder that vanished proves absence; one that cannot be listed proves nothing
+            return ClassifyProbeFailure(ex);
         }
 
-        return true;
+        return PathState.File;
     }
 
     /// <summary>
@@ -1121,6 +1309,7 @@ public static class OutputManifest
     ///     a list left in the root of the output folder, for every output that shares the folder.
     /// </summary>
     /// <param name="root">Full path of the output folder.</param>
+    /// <param name="probe">Determines what is at a full path (see <see cref="GetPathState"/>).</param>
     /// <remarks>
     ///     Best effort and never throws: only files in the root itself whose name is exactly a name
     ///     <see cref="WriteManifest"/> uses (<c>.apimark-manifest.&lt;32 hex digits&gt;.tmp</c> or
@@ -1128,14 +1317,15 @@ public static class OutputManifest
     ///     hex digits) and that were last written more than <see cref="LeftoverTemporaryFileAge"/> ago are
     ///     deleted, so the in-flight
     ///     temporary file of another run on the same folder is never touched; a file that cannot be
-    ///     deleted is left for a later run. Sweeping the temporary files of every output also clears the
-    ///     leftovers of an output that was removed or renamed.
+    ///     checked or deleted is left for a later run, and the sweep goes on with the next one.
+    ///     Sweeping the temporary files of every output also clears the leftovers of an output that
+    ///     was removed or renamed.
     /// </remarks>
-    private static void DeleteLeftoverTemporaryFiles(string root)
+    private static void DeleteLeftoverTemporaryFiles(string root, Func<string, PathState> probe)
     {
         try
         {
-            if (!Directory.Exists(root))
+            if (probe(root) != PathState.Directory)
             {
                 return;
             }
@@ -1143,12 +1333,23 @@ public static class OutputManifest
             var cutoff = DateTime.UtcNow - LeftoverTemporaryFileAge;
             var options = new EnumerationOptions { MatchType = MatchType.Simple, IgnoreInaccessible = true, AttributesToSkip = 0 };
             // The pattern also matches names a user may have chosen, so only exact names count
-            var leftovers = Directory.EnumerateFiles(root, FileName + "*" + TemporaryExtension, options)
-                .Where(path => IsTemporaryPageListName(Path.GetFileName(path)) &&
-                               File.GetLastWriteTimeUtc(path) < cutoff);
-            foreach (var path in leftovers)
+            var candidates = Directory.EnumerateFiles(root, FileName + "*" + TemporaryExtension, options)
+                .Where(path => IsTemporaryPageListName(Path.GetFileName(path)));
+            foreach (var path in candidates)
             {
-                DeleteTemporaryFile(path);
+                // One file that cannot be checked is skipped; it does not stop the sweep
+                try
+                {
+                    if (probe(path) == PathState.File && File.GetLastWriteTimeUtc(path) < cutoff)
+                    {
+                        DeleteTemporaryFile(path);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Best effort only: a leftover temporary file is harmless and never packed
+                    _ = ex;
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

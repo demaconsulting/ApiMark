@@ -65,20 +65,42 @@ sections:
             tests:
               - OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage
           - id: ApiMarkCore-OutputManifest-RetryUndeletablePages
-            title: OutputManifest shall warn about a stale page that it cannot delete and keep it in the list, so that a later run deletes it.
+            title: OutputManifest shall warn about a stale page that it cannot check or delete and keep it in the list, so that a later run deletes it.
             justification: |
-              A read-only or locked page must not fail the build, and must not be forgotten either,
-              or it would stay in the folder for good.
+              A read-only, locked or protected page must not fail the build, and must not be
+              forgotten either, or it would stay in the folder for good.
             tests:
               - windows@OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt
+              - OutputManifest_Update_InaccessibleStalePage_IsKeptAndStillListed
           - id: ApiMarkCore-OutputManifest-KeepUnreadableList
-            title: OutputManifest shall, when the earlier list exists but cannot be read, warn, delete no page, and leave the list unchanged.
+            title: OutputManifest shall, when the earlier list exists but cannot be read or accessed, warn, delete no page, and leave the list unchanged.
             justification: |
               A list that is locked or protected for a moment still names the pages an earlier
               run owns. Replacing it with only the current pages would make those pages unowned,
-              so no later run could ever remove them.
+              so no later run could ever remove them. A list whose existence cannot be checked
+              may exist, so it is treated the same way and never taken for a first run.
             tests:
               - windows@OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList
+              - OutputManifest_Update_InaccessiblePageList_DeletesNothingAndKeepsList
+              - OutputManifest_Update_NothingWrittenAndFolderInaccessible_WarnsAndChangesNothing
+          - id: ApiMarkCore-OutputManifest-TreatUncheckablePathsAsPresent
+            title: OutputManifest shall treat a page list, output folder, stale page or folder whose existence cannot be determined (for example access denied) as present, delete nothing through it, keep listing such a stale page in remove and keep mode, and leave its own list unchanged with a warning when that list or the output folder cannot be checked.
+            justification: |
+              The usual existence checks answer "missing" both for a missing path and for one that
+              cannot be accessed. Taking an inaccessible list for a missing one would replace it and
+              lose the ownership of the earlier pages, and dropping an inaccessible stale page from
+              the list would leave it in the folder for good. Only a proven absence may count as
+              missing; anything else is kept for a later run.
+            tests:
+              - OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths
+              - OutputManifest_ClassifyProbeFailure_MapsExceptions
+              - OutputManifest_Update_InaccessibleStalePage_IsKeptAndStillListed
+              - OutputManifest_Update_CaseTwinFolderInaccessible_KeepsEntryListed
+              - OutputManifest_Update_StalePageInUncheckableFolder_IsNotDeleted
+              - OutputManifest_Update_NothingWrittenAndFolderInaccessible_WarnsAndChangesNothing
+              - OutputManifest_Update_InaccessibleLeftoverTemporaryList_IsKeptOthersDeleted
+              - OutputManifest_Update_RemoveStaleFalse_InaccessibleStalePage_IsCarriedWithRecordedContent
+              - OutputManifest_Update_InaccessiblePageList_DeletesNothingAndKeepsList
           - id: ApiMarkCore-OutputManifest-PublishListBeforeDeleting
             title: OutputManifest shall replace its page list, naming the stale pages it is about to delete, before it deletes any page, and shall, when the list cannot be written, warn, delete no page, and leave the earlier list unchanged.
             justification: |
@@ -104,6 +126,7 @@ sections:
               - OutputManifest_Update_FreshTemporaryList_IsKept
               - OutputManifest_Update_LeftoverKeyedTemporaryList_IsDeleted
               - OutputManifest_Update_TemporaryListWithUpperCaseHex_IsKept
+              - OutputManifest_Update_InaccessibleLeftoverTemporaryList_IsKeptOthersDeleted
           - id: ApiMarkCore-OutputManifest-KeepModeKeepsOwnership
             title: OutputManifest shall, when asked to keep stale pages, delete no page and list both the earlier and the new pages, so that a later run can still delete the stale ones.
             justification: |
@@ -112,6 +135,7 @@ sections:
               entries in the list means the pages are still removed once they are stale.
             tests:
               - OutputManifest_Update_RemoveStaleFalse_KeepsPagesAndStillListsThem
+              - OutputManifest_Update_RemoveStaleFalse_InaccessibleStalePage_IsCarriedWithRecordedContent
           - id: ApiMarkCore-OutputManifest-SeparatePageListPerKey
             title: OutputManifest shall keep a separate page list for each key, treat keys that differ only in case as the same key, and reject a key that is not 1 to 64 ASCII letters, digits, '-' or '_' starting with a letter or digit before changing anything on disk.
             justification: |
@@ -139,6 +163,7 @@ sections:
               - OutputManifest_Update_StalePageListedByOtherPageList_IsKeptAndNoted
               - OutputManifest_Update_SharedPageNoLongerWrittenByEither_IsDeletedByLaterRun
               - OutputManifest_Update_NoPreviousManifest_IgnoresPagesOfOtherPageLists
+              - OutputManifest_Update_InaccessibleStalePageOfOtherList_IsCountedInNote
           - id: ApiMarkCore-OutputManifest-KeepPagesWhenOtherListUnreadable
             title: OutputManifest shall, when another page list in the output folder cannot be read, warn, delete no page, and still list the earlier and the new pages of its own list.
             justification: |

@@ -59,8 +59,9 @@ removes old temporary copies of page lists (`.apimark-manifest.<hex>.tmp` or `.a
 of a list in a folder deletes no pages and prints one `Warning:` line when the folder holds Markdown files that it did
 not write and that no other page list names; delete stale pages from an earlier version by hand once. A run that fails
 while writing pages deletes no pages. Pages behind a symbolic link or junction inside the output folder, pages that
-cannot be deleted, and all pages when the run's own list cannot be read, are kept with a `Warning:` line, so a later
-run can still remove them. When the own list cannot be read, it is left unchanged, so the pages that run writes are
+cannot be checked or deleted, and all pages when the run's own list cannot be read or accessed, are kept with a
+`Warning:` line, so a later run can still remove them. When the own list cannot be read or accessed, it is left
+unchanged, so the pages that run writes are
 not added to it: if a later run no longer writes one of them, delete it by hand. The new page list is written before
 any page is deleted; when it cannot be written, no page is deleted and the earlier list is kept, with a `Warning:`
 line, and the exit code does not change.
