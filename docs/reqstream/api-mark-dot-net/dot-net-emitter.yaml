@@ -466,3 +466,17 @@ sections:
             tests:
               - DotNetEmitter_BuildMemberSignature_FunctionPointerMembers_RenderCSharp
               - DotNetEmitter_GetMemberDisplayName_FunctionPointerParameters_RenderCSharp
+          - id: ApiMarkDotNet-DotNetEmitter-RenderInterfaceAndBaseTypeNullability
+            title: DotNetEmitter shall show the nullable annotations of the type arguments of a type's base class and implemented interfaces as declared (Base<string?> and IEquatable<Foo?>), in the type declaration and in the name, heading, overview row, signature, and cref label of every explicit implementation of such an interface (IEquatable<Foo?>.Equals(Foo?)), and none in code compiled without nullable annotations.
+            justification: |
+              IEquatable<Foo?> and IEquatable<Foo> are different contracts for a nullable-aware caller.
+              The compiler keeps these annotations only on the type and on its interface implementation
+              entries, not in an explicit member's name or member ID, so a name built from those alone
+              silently drops them while the member's own parameters show theirs.
+            tests:
+              - DotNetEmitter_GetMemberDisplayName_ExplicitNullableInterfaceArguments_ShowAnnotations
+              - DotNetEmitter_BuildMemberSignature_ExplicitNullableInterface_ShowsAnnotation
+              - DotNetEmitter_BuildTypeSignature_NullableInterfaceAndBaseArguments_ShowAnnotations
+              - DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds
+              - DotNetEmitterGradualDisclosure_Emit_ExplicitNullableInterfaceMembers_RowsAndHeadingsShowAnnotations
+              - XmlDocReader_GetSummary_ExplicitNullableInterfaceCref_ShowsAnnotation

@@ -1102,6 +1102,58 @@ public class DotNetEmitterGradualDisclosureTests
         Assert.Equal(expectedType, row[1]);
     }
 
+    /// <summary>
+    ///     Validates that the overview rows and page headings of explicit implementations of an interface
+    ///     with nullable type arguments show the annotations as declared, while the page names, built
+    ///     from metadata names, stay without them.
+    /// </summary>
+    /// <param name="typeName">The fixture type name.</param>
+    /// <param name="linkTextPrefix">The start of the row's link label.</param>
+    /// <param name="expectedMember">The exact expected Member cell.</param>
+    /// <param name="pageKey">The key of the member page the row links to.</param>
+    /// <param name="expectedHeading">The exact expected H1 of that page.</param>
+    [Theory]
+    [InlineData(
+        "NullableEquatable",
+        "IEquatable",
+        "[IEquatable\\<NullableEquatable?\\>.Equals(NullableEquatable? other)](NullableEquatable/IEquatable{NullableEquatable}.Equals.md)",
+        "NullableEquatable/IEquatable{NullableEquatable}.Equals",
+        "IEquatable\\<NullableEquatable?\\>.Equals(NullableEquatable?)")]
+    [InlineData(
+        "NullableEquatable",
+        "IComparable",
+        "[IComparable\\<NullableEquatable\\>.CompareTo(NullableEquatable? other)](NullableEquatable/IComparable{NullableEquatable}.CompareTo.md)",
+        "NullableEquatable/IComparable{NullableEquatable}.CompareTo",
+        "IComparable\\<NullableEquatable\\>.CompareTo(NullableEquatable?)")]
+    [InlineData(
+        "NullableListHost",
+        "IReadOnlyList",
+        "[IReadOnlyList\\<string?\\>.Item](NullableListHost/IReadOnlyList{string}.Item.md)",
+        "NullableListHost/IReadOnlyList{string}.Item",
+        "IReadOnlyList\\<string?\\>.Item")]
+    [InlineData(
+        "ObliviousEquatable",
+        "IEquatable",
+        "[IEquatable\\<ObliviousEquatable\\>.Equals(ObliviousEquatable other)](ObliviousEquatable/IEquatable{ObliviousEquatable}.Equals.md)",
+        "ObliviousEquatable/IEquatable{ObliviousEquatable}.Equals",
+        "IEquatable\\<ObliviousEquatable\\>.Equals(ObliviousEquatable)")]
+    public void DotNetEmitterGradualDisclosure_Emit_ExplicitNullableInterfaceMembers_RowsAndHeadingsShowAnnotations(
+        string typeName,
+        string linkTextPrefix,
+        string expectedMember,
+        string pageKey,
+        string expectedHeading)
+    {
+        // Arrange / Act
+        var factory = EmitFixture(ApiVisibility.All);
+
+        // Assert: the row shows the annotation, the page name does not, and the heading does
+        var row = FindOverviewRow(factory, typeName, linkTextPrefix);
+        Assert.Equal(expectedMember, row[0]);
+        var heading = factory.Writers[$"ApiMark.DotNet.Fixtures/{pageKey}"].Operations.OfType<HeadingOperation>().First();
+        Assert.Equal(expectedHeading, heading.Text);
+    }
+
     /// <summary>Validates the exact constructor row of the params fixture.</summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_ParamsConstructor_OverviewRowShowsParams()

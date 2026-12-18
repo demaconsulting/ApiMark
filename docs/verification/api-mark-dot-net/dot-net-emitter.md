@@ -723,3 +723,20 @@ and `DotNetEmitter_ToXmlDocTypeName_FunctionPointerDecorations_WritesEmptyType`.
 `explicit operator delegate*<int, void>(FunctionPointerShapes)`. Tested by
 `DotNetEmitter_BuildMemberSignature_FunctionPointerMembers_RenderCSharp` and
 `DotNetEmitter_GetMemberDisplayName_FunctionPointerParameters_RenderCSharp`.
+
+**Nullable annotations on base and interface type arguments**: Arrange `NullableEquatable`
+(`NullableBase<string?>`, `IEquatable<NullableEquatable?>`, `IComparable<NullableEquatable>`), `NullableListHost`
+(`IReadOnlyList<string?>`), and the oblivious `ObliviousEquatable`. Expected: the declaration
+`public sealed class NullableEquatable : NullableBase<string?>, IEquatable<NullableEquatable?>,
+IComparable<NullableEquatable>`; explicit member names `IEquatable<NullableEquatable?>.Equals(NullableEquatable?)`,
+`IComparable<NullableEquatable>.CompareTo(NullableEquatable?)`, `IReadOnlyList<string?>.Item`, and
+`IEnumerable<string?>.GetEnumerator()`; the signatures `bool IEquatable<NullableEquatable?>.Equals(NullableEquatable?
+other)` and `string? IReadOnlyList<string?>.this[int index] { get; }`; overview rows, page headings, and a cref label
+that show the same annotations while page names stay `IEquatable{NullableEquatable}.Equals.md`; the member IDs are the
+compiler's; and no `?` at all for `ObliviousEquatable`. Tested by
+`DotNetEmitter_GetMemberDisplayName_ExplicitNullableInterfaceArguments_ShowAnnotations`,
+`DotNetEmitter_BuildMemberSignature_ExplicitNullableInterface_ShowsAnnotation`,
+`DotNetEmitter_BuildTypeSignature_NullableInterfaceAndBaseArguments_ShowAnnotations`,
+`DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds`,
+`DotNetEmitterGradualDisclosure_Emit_ExplicitNullableInterfaceMembers_RowsAndHeadingsShowAnnotations`, and
+`XmlDocReader_GetSummary_ExplicitNullableInterfaceCref_ShowsAnnotation`.

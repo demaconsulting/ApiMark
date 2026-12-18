@@ -3862,6 +3862,28 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that a cref to an explicit implementation of an interface with a nullable type
+    ///     argument is labeled with the annotation the type declares, like the member's heading.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ExplicitNullableInterfaceCref_ShowsAnnotation()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var equals = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.NullableEquatable").Methods
+                .Single(m => m.Name.EndsWith(".Equals", StringComparison.Ordinal));
+
+            // Act
+            var summary = RenderCrefSummary(DotNetEmitter.BuildMemberId(equals), context);
+
+            // Assert
+            Assert.Equal("See `NullableEquatable.IEquatable<NullableEquatable?>.Equals(NullableEquatable?)`.", summary);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a constructor cref, written as prose, escapes every Markdown syntax
     ///     character of its type name, not only the angle brackets.
     /// </summary>

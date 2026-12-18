@@ -115,6 +115,9 @@ anchor. The C# 14 compound-assignment and instance increment and decrement opera
 Explicit interface implementations (documented with `--visibility All`) are named and declared as in C#, with the
 interface before the member name and without `private`: `IGenericSource<int>.GetItem()` with the signature
 `int IGenericSource<int>.GetItem()`, and `IIndexerSource.Item` with `int IIndexerSource.this[int index] { get; set; }`.
+The interface keeps the nullable annotations of its type arguments as the type declares them in headings, rows,
+signatures, and cref labels (`IEquatable<Foo?>.Equals(Foo?)`); page names do not show them
+(`IEquatable{Foo}.Equals.md`), because the compiler's member names and IDs do not either.
 Explicitly implemented interface operators, such as generic-math operators, are listed on the operators page
 (`IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)`, signature
 `static Vector IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector left, Vector right)`). Indexers
@@ -157,7 +160,9 @@ setter, a called method or a lambda, do not count).
 ### Signature Details
 
 Signatures follow C# source syntax: parameter default values (`int count = 5`), per-type
-nullability (`Func<Wire, WireStyle?>?`, `Point?`), `record`, `record struct`, `readonly struct`,
+nullability (`Func<Wire, WireStyle?>?`, `Point?`, and the type arguments of base classes and interfaces, as in
+`class Foo : Base<string?>, IEquatable<Foo?>` and the explicit implementation `IEquatable<Foo?>.Equals(Foo?)`),
+`record`, `record struct`, `readonly struct`,
 `ref struct` and `readonly ref struct` type kinds, `init` accessors, and generic method type
 parameters with `where` constraints (`Map<T>(...) where T : class, new()`). Display names used for
 file names and overload grouping include type parameters but never default values.

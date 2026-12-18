@@ -86,6 +86,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-RenderIndexerSignatures
           - ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
           - ApiMarkDotNet-DotNetEmitter-RenderFunctionPointerSignatures
+          - ApiMarkDotNet-DotNetEmitter-RenderInterfaceAndBaseTypeNullability
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitApiIndexPage
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespacePages
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespaceDocRemarksAndExamples

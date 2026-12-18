@@ -774,12 +774,24 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     the declaring type's namespace (<c>IAdditionOperators&lt;Vector, Vector, Vector&gt;</c>), or
     ///     <see langword="null"/> when <paramref name="member"/> is not an explicit implementation.
     /// </summary>
+    /// <remarks>
+    ///     The interface reference an explicit implementation names carries no nullable annotations
+    ///     (neither its metadata name nor its override does), so the annotations are read from the
+    ///     declaring type's own implementation entry for that interface (see
+    ///     <see cref="CreateInterfaceNullability"/>), giving <c>IEquatable&lt;Foo?&gt;</c> as declared.
+    ///     Every heading, row, signature, and cref label of an explicit member uses this name.
+    /// </remarks>
     /// <param name="member">The member to inspect.</param>
     /// <returns>The interface display name, or <see langword="null"/>.</returns>
     internal static string? GetExplicitInterfaceDisplayName(IMemberDefinition member)
     {
         var explicitInterface = GetExplicitInterface(member);
-        return explicitInterface == null ? null : TypeNameSimplifier.Simplify(explicitInterface, member.DeclaringType.Namespace);
+        return explicitInterface == null
+            ? null
+            : TypeNameSimplifier.Simplify(
+                explicitInterface,
+                member.DeclaringType.Namespace,
+                CreateInterfaceNullability(member.DeclaringType, explicitInterface));
     }
 
     /// <summary>
@@ -1593,7 +1605,13 @@ internal sealed class DotNetEmitter : IApiEmitter
         return type.IsSealed ? "sealed " : string.Empty;
     }
 
-    /// <summary>Collects the simplified direct base class and directly declared interfaces of a type.</summary>
+    /// <summary>Collects the simplified direct base class and the implemented interfaces of a type.</summary>
+    /// <remarks>
+    ///     Each name keeps the nullable annotations of its type arguments as declared
+    ///     (<c>NullableBase&lt;string?&gt;</c>, <c>IEquatable&lt;Foo?&gt;</c>): the compiler writes the base
+    ///     class's flags on the type itself and each interface's flags on its implementation entry
+    ///     (see <see cref="CreateBaseTypeNullability"/> and <see cref="CreateInterfaceNullability"/>).
+    /// </remarks>
     /// <param name="type">The type definition to inspect.</param>
     /// <param name="isRecord">Whether the type is a record (hides the implicit self <c>IEquatable</c>).</param>
     /// <param name="contextNamespace">Used to simplify type names.</param>
@@ -1610,18 +1628,61 @@ internal sealed class DotNetEmitter : IApiEmitter
             // Skip the standard implicit base types that carry no information for readers
             if (baseName is not ("System.Object" or "System.ValueType" or "System.Enum" or "System.MulticastDelegate"))
             {
-                bases.Add(TypeNameSimplifier.Simplify(type.BaseType, contextNamespace));
+                bases.Add(TypeNameSimplifier.Simplify(type.BaseType, contextNamespace, CreateBaseTypeNullability(type)));
             }
         }
 
-        // Include all directly declared interfaces — transitive inheritance is omitted.
+        // Include every interface of the type's interface table (the compiler also lists the
+        // interfaces they inherit there, and metadata cannot tell which ones source spelled out).
         // A record implicitly implements IEquatable<Self>; hide it because source never spells it out.
+        var context = ResolveNullableContext(type);
         bases.AddRange(type.Interfaces
-            .Select(i => i.InterfaceType)
-            .Where(i => !(isRecord && IsSelfEquatable(i, type)))
-            .Select(i => TypeNameSimplifier.Simplify(i, contextNamespace)));
+            .Where(i => !(isRecord && IsSelfEquatable(i.InterfaceType, type)))
+            .Select(i => TypeNameSimplifier.Simplify(
+                i.InterfaceType,
+                contextNamespace,
+                NullabilityCursor.ForAttributes(i.CustomAttributes, context))));
 
         return bases;
+    }
+
+    /// <summary>
+    ///     Creates the nullable flag cursor for the base class of <paramref name="type"/>.
+    /// </summary>
+    /// <remarks>
+    ///     The compiler writes the flags of a type's base class (<c>Base&lt;string?&gt;</c>) in the
+    ///     <c>NullableAttribute</c> on the type definition itself, and its tuple element names in the
+    ///     type's <c>TupleElementNamesAttribute</c>; positions without one inherit the type's own
+    ///     <c>NullableContext</c> (see <see cref="ResolveNullableContext"/>). The base class position
+    ///     itself is never annotated (its flag is 0). Reads only metadata; thread-safe.
+    /// </remarks>
+    /// <param name="type">The type whose base class is rendered.</param>
+    /// <returns>A new cursor positioned at the base class.</returns>
+    internal static NullabilityCursor CreateBaseTypeNullability(TypeDefinition type) =>
+        NullabilityCursor.ForAttributes(type.CustomAttributes, ResolveNullableContext(type));
+
+    /// <summary>
+    ///     Creates the nullable flag cursor for an interface that <paramref name="type"/> implements, read
+    ///     from the type's implementation entry for that interface, or <see langword="null"/> when the
+    ///     type declares no such entry.
+    /// </summary>
+    /// <remarks>
+    ///     The compiler writes every implemented interface in the type's interface table, each with its
+    ///     own <c>NullableAttribute</c> (<c>IEquatable&lt;Foo?&gt;</c> has flags 0, 2). A reference to the
+    ///     interface found elsewhere (the override of an explicit implementation) carries no flags, so
+    ///     the entry is matched by full name, which ignores annotations. Positions without a flag
+    ///     inherit the type's own <c>NullableContext</c>. Without a matching entry the name is shown
+    ///     without annotations, as before. Reads only metadata; thread-safe.
+    /// </remarks>
+    /// <param name="type">The implementing type.</param>
+    /// <param name="implementedInterface">The interface, possibly a constructed generic type.</param>
+    /// <returns>A new cursor positioned at the interface, or <see langword="null"/>.</returns>
+    internal static NullabilityCursor? CreateInterfaceNullability(TypeDefinition type, TypeReference implementedInterface)
+    {
+        var implementation = type.Interfaces.FirstOrDefault(i => i.InterfaceType.FullName == implementedInterface.FullName);
+        return implementation == null
+            ? null
+            : NullabilityCursor.ForAttributes(implementation.CustomAttributes, ResolveNullableContext(type));
     }
 
     /// <summary>Dispatches to the appropriate signature builder based on the runtime member type.</summary>

@@ -108,12 +108,16 @@ C# declaration signature for a type definition.
      receive the struct modifiers (`public readonly record struct`).
   4. The name is the arity-stripped type name plus `<T, ...>` for generic parameters.
   5. The base list holds the direct base type (omitting `System.Object`, `System.ValueType`,
-     `System.Enum`, and `System.MulticastDelegate`) followed by directly declared interfaces.
-     For a record, the interface `IEquatable<Self>` (checked by `IsSelfEquatable`) is skipped
-     because the compiler implies it and source never spells it out; hand-written classes and
-     other interfaces on a record are kept. Base types are simplified without nullability
-     metadata, because base-type and interface references carry no nullable annotations that
-     affect the rendered declaration.
+     `System.Enum`, and `System.MulticastDelegate`) followed by the interfaces of the type's
+     interface table (which also lists the interfaces they inherit; metadata cannot tell which
+     ones source spelled out). For a record, the interface `IEquatable<Self>` (checked by
+     `IsSelfEquatable`) is skipped because the compiler implies it and source never spells it out;
+     hand-written classes and other interfaces on a record are kept. Each name keeps the nullable
+     annotations of its type arguments (`Base<string?>`, `IEquatable<Foo?>`): the compiler writes the
+     base class's flags (and tuple names) on the type definition itself, read by
+     `CreateBaseTypeNullability`, and each interface's flags on its implementation entry, read by
+     `CreateInterfaceNullability`; both fall back to the type's own `NullableContext`
+     (`ResolveNullableContext`), and the base or interface position itself is never annotated.
   6. The result is `public {modifiers}{keyword} {name}[ : {bases}]`.
 
 **Shared Helper Methods** (internal static): DotNetEmitter exposes shared helper
@@ -325,7 +329,11 @@ These helpers are grouped by concern:
   override and keeps its plain name. It and `GetSimpleMemberName` reuse
   `DotNetNames.ExplicitInterface` and `DotNetNames.LastTopLevelDot`, so the display and the page
   names split a name the same way. `GetExplicitInterfaceDisplayName` simplifies the interface
-  relative to the declaring namespace (`IAdditionOperators<Vector, Vector, Vector>`).
+  relative to the declaring namespace (`IAdditionOperators<Vector, Vector, Vector>`), with the
+  nullable flags of the declaring type's own interface implementation entry for it
+  (`CreateInterfaceNullability`, matched by full name, which carries no annotations), because the
+  override reference and the metadata name carry none: `IEquatable<Foo?>.Equals(Foo?)`. Without a
+  matching entry the name has no annotations.
   `GetMemberDisplayName`, `GetMethodGroupName`, and `GetOperatorCSharpName` name an explicit
   member as declared in C#: `IGenericSource<int>.GetItem`, `IIndexerSource.Item`,
   `IAdditionOperators<V, V, V>.operator checked +`, and, for a conversion, the interface between

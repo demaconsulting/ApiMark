@@ -2538,6 +2538,9 @@ public class DotNetEmitterTests
     [InlineData("ApiMark.DotNet.Fixtures.ExplicitValueImpl")]
     [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector")]
     [InlineData("ApiMark.DotNet.Fixtures.ConvertibleShape")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableListHost")]
+    [InlineData("ApiMark.DotNet.Fixtures.ObliviousEquatable")]
     public void DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds(string typeFullName)
     {
         // Arrange: the compiler's IDs from the fixture XML documentation file
@@ -3001,5 +3004,82 @@ public class DotNetEmitterTests
         // Assert
         Assert.Equal("Invoke(delegate*<int, void>, delegate* unmanaged[Cdecl]<int, int>, delegate*<ref int, out string?, in int, void>)", invokeName);
         Assert.Equal("explicit operator delegate*<int, void>(FunctionPointerShapes)", conversionName);
+    }
+
+    // =========================================================================
+    // Nullable annotations on base and interface type arguments
+    // =========================================================================
+
+    /// <summary>
+    ///     Validates that the display name of an explicit implementation shows the nullable annotations
+    ///     of the interface's type arguments as the type declares them, and invents none in an
+    ///     oblivious context.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <param name="expected">The exact expected display name.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable", ".Equals", "IEquatable<NullableEquatable?>.Equals(NullableEquatable?)")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable", ".CompareTo", "IComparable<NullableEquatable>.CompareTo(NullableEquatable?)")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableListHost", ".Item", "IReadOnlyList<string?>.Item")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableListHost", "<System.String>.GetEnumerator", "IEnumerable<string?>.GetEnumerator()")]
+    [InlineData("ApiMark.DotNet.Fixtures.ObliviousEquatable", ".Equals", "IEquatable<ObliviousEquatable>.Equals(ObliviousEquatable)")]
+    public void DotNetEmitter_GetMemberDisplayName_ExplicitNullableInterfaceArguments_ShowAnnotations(string typeFullName, string nameSuffix, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindExplicitMember(assembly, typeFullName, nameSuffix);
+
+        // Act
+        var name = DotNetEmitter.GetMemberDisplayName(member);
+
+        // Assert
+        Assert.Equal(expected, name);
+    }
+
+    /// <summary>
+    ///     Validates that the signature of an explicit implementation declares the interface with the
+    ///     nullable annotations of its type arguments.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable", ".Equals", "bool IEquatable<NullableEquatable?>.Equals(NullableEquatable? other)")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableListHost", ".Item", "string? IReadOnlyList<string?>.this[int index] { get; }")]
+    [InlineData("ApiMark.DotNet.Fixtures.ObliviousEquatable", ".Equals", "bool IEquatable<ObliviousEquatable>.Equals(ObliviousEquatable other)")]
+    public void DotNetEmitter_BuildMemberSignature_ExplicitNullableInterface_ShowsAnnotation(string typeFullName, string nameSuffix, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindExplicitMember(assembly, typeFullName, nameSuffix);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(member, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that a type declaration shows the nullable annotations of the base class's and each
+    ///     interface's type arguments as declared, and none in an oblivious context.
+    /// </summary>
+    /// <param name="typeName">The fixture type name.</param>
+    /// <param name="expected">The exact expected declaration.</param>
+    [Theory]
+    [InlineData("NullableEquatable", "public sealed class NullableEquatable : NullableBase<string?>, IEquatable<NullableEquatable?>, IComparable<NullableEquatable>")]
+    [InlineData("ObliviousEquatable", "public sealed class ObliviousEquatable : NullableBase<string>, IEquatable<ObliviousEquatable>")]
+    public void DotNetEmitter_BuildTypeSignature_NullableInterfaceAndBaseArguments_ShowAnnotations(string typeName, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == typeName);
+
+        // Act
+        var signature = DotNetEmitter.BuildTypeSignature(type, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
     }
 }
