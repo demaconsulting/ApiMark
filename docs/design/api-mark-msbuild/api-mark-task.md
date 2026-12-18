@@ -14,6 +14,25 @@ responsibility is to translate MSBuild properties into a `dotnet ApiMark.Tool.dl
 back to the MSBuild build log. ApiMarkTask never loads language-generator code into
 the MSBuild host process.
 
+ApiMarkTask is a thin trampoline (a design constraint of ApiMarkMsbuild): it only maps MSBuild
+properties and `ApiMarkOutput` items to ApiMark.Tool arguments, launches the `net10.0`/`net11.0` tool
+out of process, and relays its output and exit code. This `netstandard2.0` task also runs inside the
+.NET Framework `MSBuild.exe` of Visual Studio, where it cannot follow links or ask FileScope for real
+paths, so it contains no file-system inspection, no link or real-path handling, and no documentation
+logic; anything that needs those belongs in the tool. `GetManifestKey` and `GetPageListPeers` are
+string logic on the configured values only. The only file-system calls left serve to locate and launch
+the tool:
+
+- `Execute` checks `File.Exists(ToolDllPath)` and reports a missing tool as a clear build error.
+- `ResolveDotNetExe` checks `File.Exists` on `DOTNET_HOST_PATH` and on each `PATH` candidate to find the
+  `dotnet` host.
+- `GetBaseDirectory` uses `Path.GetFullPath`, `Directory.Exists`, and `Directory.GetCurrentDirectory()`
+  to choose the working directory of the tool process, because a process cannot start in a folder that
+  does not exist; the tool resolves every relative path against that directory itself.
+- `CreateResponseFile` and `RunToolProcessWithResponseFile` create a uniquely named temporary response
+  file for `--reference-paths` and delete it after the run, so a long list of referenced assemblies does
+  not exceed the command-line length limit; the task never reads the files it names.
+
 ### Data Model
 
 **ApiMarkTask**: MSBuild `Task`-derived class — the single public entry point of
@@ -459,8 +478,9 @@ found, the task logs a clear error identifying the problem and returns false. If
 attempting to spawn the process. When `DisableApiMark` is true, `ApiMarkXmlDocPath`
 is not set (dotnet language), or `ApiMarkIncludePaths` is not set (cpp language),
 the task returns true silently with no side effects. When two `ApiMarkOutput` items would
-share one page list in one folder, the task logs an error and returns false before it starts
-any process.
+share one page list in one folder, the task itself detects nothing: each of the two tool runs
+fails before it writes anything, and the task relays their errors and exit codes, so it
+returns false while the other items still run.
 
 ### Dependencies
 

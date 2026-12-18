@@ -5,6 +5,7 @@ package ApiMarkMsbuild {
     doc
     /*
      * ApiMarkMsbuild is a single-unit system containing the ApiMarkTask unit; it wraps ApiMarkTool as an MSBuild task.
+     * The task is a thin trampoline: all file-system inspection and documentation logic belongs in ApiMarkTool.
      */
 
     part def ApiMarkMsbuildSystem {

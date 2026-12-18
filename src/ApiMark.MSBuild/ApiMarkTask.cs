@@ -17,6 +17,15 @@ using Microsoft.Build.Utilities;
 ///     MSBuild (Visual Studio) and .NET SDK MSBuild (<c>dotnet build</c>). Language generators are
 ///     intentionally kept out-of-process in <c>ApiMark.Tool</c>, which targets <c>net10.0</c> and may
 ///     use libraries that do not support <c>netstandard2.0</c>.
+///
+///     The task is a thin trampoline: it only maps MSBuild properties and items to tool arguments,
+///     launches the tool, and relays its output and exit code. It contains no file-system inspection,
+///     link handling, or documentation logic; anything that needs those belongs in <c>ApiMark.Tool</c>.
+///     The only file-system calls are the ones that locate and launch the tool: the
+///     <see cref="ToolDllPath"/> existence check, the <c>dotnet</c> host search
+///     (<see cref="ResolveDotNetExe"/>), the choice of the working directory
+///     (<see cref="GetBaseDirectory"/>), and the temporary <c>--reference-paths</c> response file
+///     (<see cref="CreateResponseFile"/>).
 /// </remarks>
 public class ApiMarkTask : Task
 {
