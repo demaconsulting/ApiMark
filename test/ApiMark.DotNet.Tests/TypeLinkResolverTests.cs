@@ -969,4 +969,55 @@ public class TypeLinkResolverTests : IDisposable
         Assert.Equal("\\_Hidden", externalName);
         Assert.Equal("\\_Hidden", Assert.Single(externalTypes).SimplifiedName);
     }
+
+    /// <summary>
+    ///     Validates that a function pointer renders in C# syntax with escaped punctuation, its parts
+    ///     linkified in turn (a type of the assembly linked, nullable annotations kept), and that the
+    ///     function pointer itself is never tracked as an external type.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_FunctionPointerType_LinksPartsAndEscapes()
+    {
+        // Arrange
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: true);
+        var type = _assembly.MainModule.Types.First(t => t.Name == "FunctionPointerShapes");
+        var cdecl = type.Fields.Single(f => f.Name == "Cdecl");
+        var annotated = type.Fields.Single(f => f.Name == "Annotated");
+        var pointer = type.Fields.Single(f => f.Name == "PointerToCallback");
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+
+        // Act
+        var cdeclText = resolver.Linkify(cdecl.FieldType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes, DotNetEmitter.CreateNullability(cdecl.CustomAttributes, cdecl));
+        var annotatedText = resolver.Linkify(annotated.FieldType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes, DotNetEmitter.CreateNullability(annotated.CustomAttributes, annotated));
+        var pointerText = resolver.Linkify(pointer.FieldType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes, DotNetEmitter.CreateNullability(pointer.CustomAttributes, pointer));
+
+        // Assert
+        Assert.Equal("delegate\\* unmanaged[Cdecl]\\<[FunctionPointerHandle](FunctionPointerHandle.md), int\\>", cdeclText);
+        Assert.Equal("delegate\\*\\<List\\<string?\\>, string?[]?\\>", annotatedText);
+        Assert.Equal("delegate\\*\\<int, void\\>\\*", pointerText);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>
+    ///     Validates that a type from another assembly inside a function pointer is tracked as an
+    ///     external type by its own name, like any other part of a signature.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_FunctionPointerWithExternalPart_TracksPartOnly()
+    {
+        // Arrange: a synthesized delegate*<Widget, void> over an external Acme.Widgets type
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"]);
+        var module = _assembly.MainModule;
+        var widget = new TypeReference("Acme.Widgets", "Widget", module, new AssemblyNameReference("Acme.Widgets", new Version(1, 0)));
+        var functionPointer = new FunctionPointerType { ReturnType = module.TypeSystem.Void };
+        functionPointer.Parameters.Add(new ParameterDefinition(widget));
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+
+        // Act
+        var result = resolver.Linkify(functionPointer, "", "ApiMark.DotNet.Fixtures", externalTypes);
+
+        // Assert
+        Assert.Equal("delegate\\*\\<Widget, void\\>", result);
+        Assert.Equal(new ExternalTypeInfo("Widget", "Acme.Widgets"), Assert.Single(externalTypes));
+    }
 }

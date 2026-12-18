@@ -169,6 +169,35 @@ public partial class DotNetGeneratorTests
             "Expected type page for SampleClass");
     }
 
+    /// <summary>
+    ///     Validates that members with function pointer types find their XML documentation (the
+    ///     compiler writes a function pointer as nothing in the member ID) and show the types in C#
+    ///     syntax rather than the metadata name <c>method</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_FunctionPointerMembers_ShowDocumentationAndCSharpTypes()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the type page and the overload page carry the summaries and the C# types
+        var typeText = string.Join('\n', factory.Writers["ApiMark.DotNet.Fixtures/FunctionPointerShapes"].Operations.Select(OperationText));
+        var invokeWriter = factory.Writers["ApiMark.DotNet.Fixtures/FunctionPointerShapes/Invoke"];
+        var invokeText = string.Join('\n', invokeWriter.Operations.Select(OperationText));
+        Assert.DoesNotContain("method ", typeText, StringComparison.Ordinal);
+        Assert.DoesNotContain(DotNetEmitter.NoDescriptionPlaceholder, typeText, StringComparison.Ordinal);
+        Assert.Contains("Invokes nothing; takes three function pointers.", invokeText, StringComparison.Ordinal);
+        Assert.Contains("Stores nothing; takes function pointers as an array, by reference, and as a pointer.", typeText, StringComparison.Ordinal);
+        Assert.Contains("Converts a value to its callback.", string.Join('\n', factory.Writers["ApiMark.DotNet.Fixtures/FunctionPointerShapes/operators"].Operations.Select(OperationText)), StringComparison.Ordinal);
+        Assert.Equal(
+            @"Invoke(delegate\*\<int, void\>, delegate\* unmanaged[Cdecl]\<int, int\>, delegate\*\<ref int, out string?, in int, void\>)",
+            invokeWriter.Operations.OfType<HeadingOperation>().First().Text);
+    }
+
     /// <summary>Validates that obsolete types are excluded when <see cref="DotNetGeneratorOptions.IncludeObsolete"/> is false.</summary>
     [Fact]
     public void DotNetGenerator_Generate_IncludeObsoleteFalse_ExcludesObsoleteClass()

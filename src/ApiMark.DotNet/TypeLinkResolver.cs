@@ -48,6 +48,9 @@ namespace ApiMark.DotNet;
 ///         </description>
 ///       </item>
 ///     </list>
+///     A function pointer is written in C# syntax (<c>delegate\* unmanaged[Cdecl]\&lt;…\&gt;</c>), its
+///     return and parameter types each resolved by these rules, so a type of this assembly inside
+///     it is linked and an external one is tracked; the function pointer itself is never tracked.
 ///     Every name the resolver writes is Markdown-escaped (see
 ///     <see cref="DotNetEmitter.EscapeMarkdownHeading"/>), and the punctuation it adds is written
 ///     escaped (<c>\&lt;</c>, <c>\&gt;</c>, and <c>\*</c> for pointers), so the text renders
@@ -339,6 +342,16 @@ internal sealed class TypeLinkResolver
         if (typeRef is GenericParameter genericParam)
         {
             return LinkifyGenericParameter(genericParam, annotated);
+        }
+
+        // Function pointers render in C# syntax with escaped punctuation; each part type is
+        // linkified in turn (consuming its own flags), and the pointer itself is never tracked
+        if (typeRef is FunctionPointerType functionPointer)
+        {
+            return TypeNameSimplifier.BuildFunctionPointer(
+                functionPointer,
+                t => Linkify(t, currentFolder, contextNamespace, externalTypes, nullability),
+                Escape);
         }
 
         // C# tuples render as (A a, B b), with each element linkified in turn

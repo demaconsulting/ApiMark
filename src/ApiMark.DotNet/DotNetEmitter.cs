@@ -1013,7 +1013,10 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     A generic instantiation is written with each declaring-type segment's own arguments
     ///     after its own name (<c>Ns.Outer{`0}.Inner{`1}</c>), as the compiler writes it, rather
     ///     than Cecil's flattened list on the innermost type (see
-    ///     <see cref="BuildGenericInstanceXmlDocName"/>).
+    ///     <see cref="BuildGenericInstanceXmlDocName"/>). A function pointer type is written as
+    ///     nothing, exactly as the C# compiler writes it into the XML documentation file (Roslyn's
+    ///     <c>=FUNC:</c> form is an IDE API format, never used there); the array, by-reference, and
+    ///     pointer decorations around it are kept (<c>[]</c>, <c>@</c>, <c>*</c>).
     /// </remarks>
     /// <param name="typeRef">The Cecil type reference to convert.</param>
     /// <returns>The XML doc parameter type encoding.</returns>
@@ -1061,6 +1064,13 @@ internal sealed class DotNetEmitter : IApiEmitter
             // written positionally (`0*), as the compiler writes it, rather than by name (T*)
             case PointerType pointerType:
                 return $"{ToXmlDocTypeName(pointerType.ElementType)}*";
+
+            // Function pointer: the C# compiler writes nothing at all for a function pointer type
+            // (M:T.M(,,), and M:T.Store([],@,*) for an array, by-reference, and pointer of one); the
+            // "=FUNC:" form belongs to Roslyn's IDE API and never appears in a documentation file.
+            // Overloads that differ only in their function pointer types therefore share one ID
+            case FunctionPointerType:
+                return string.Empty;
 
             default:
                 return ToXmlDocTypeName(typeRef.FullName);
@@ -1176,7 +1186,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     check uses the full metadata name, so an explicit implementation of an interface conversion
     ///     (<c>Ns.IConv&lt;Ns.C&gt;.op_Implicit</c>) gets no suffix — exactly as the compiler writes its ID.
     ///     The method name is escaped by <see cref="EscapeMetadataMemberName"/> for explicit
-    ///     implementations.
+    ///     implementations. A function pointer parameter or conversion target is written as nothing
+    ///     (<c>M:T.Invoke(,,)</c>, <c>M:T.op_Explicit(T)~</c>), as the compiler writes it (see
+    ///     <see cref="ToXmlDocTypeName(TypeReference)"/>).
     /// </remarks>
     /// <param name="method">The method definition.</param>
     /// <returns>The XML doc member identifier string.</returns>

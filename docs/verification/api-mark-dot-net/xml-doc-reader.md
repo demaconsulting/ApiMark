@@ -942,3 +942,10 @@ exception table type cells of ``T:Foo._Fault`1`` and `!:Native*Error` read `\_Fa
 Tested by `XmlDocReader_GetSummary_UnresolvedBangCref_EscapesMarkdown`,
 `XmlDocReader_GetSummary_ConstructorCrefWithUnderscoreName_EscapesName`, and
 `XmlDocReader_GetExceptionDetails_UnderscoreAndUnresolvedCrefs_EscapesTypes`.
+
+**Function pointer cref labels**: Reference `FunctionPointerShapes.Store([],@,*,System.Int32)` through a fixture
+link context, and the external IDs `M:Other.Native.Invoke(,System.Int32)` and
+`M:Other.Native.op_Explicit(Other.Native)~` through a reader without cref targets. Expected:
+``FunctionPointerShapes.Store(delegate*<int, void>[], ref delegate*<int, void>, delegate*<int, void>*, int)``,
+``Native.Invoke(delegate*, int)``, and ``Native.explicit operator delegate*(Native)``. Tested by
+`XmlDocReader_GetSummary_FunctionPointerMethodCrefs_RenderCSharpSyntax`.

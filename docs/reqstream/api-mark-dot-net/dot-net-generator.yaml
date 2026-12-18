@@ -39,6 +39,7 @@ sections:
               - DotNetGenerator_Generate_MethodWithExample_EmitsCodeBlockOnMemberPage
               - DotNetGenerator_TypePage_VirtualInParameter_RendersInKeywordAndXmlSummary
               - DotNetGenerator_MemberPage_VirtualInParameter_ShowsParameterDescription
+              - DotNetGenerator_Generate_FunctionPointerMembers_ShowDocumentationAndCSharpTypes
           - id: ApiMarkDotNet-DotNetGenerator-FilterByVisibility
             title: DotNetGenerator shall support ApiVisibility filtering for Public, PublicAndProtected, and All.
             justification: |

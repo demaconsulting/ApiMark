@@ -73,6 +73,16 @@ public sealed partial class XmlDocReader
     /// </remarks>
     private const int MaxCrefArity = 64;
 
+    /// <summary>
+    ///     The label of a function pointer parameter or conversion target in an unresolved
+    ///     <c>cref</c>, whose identifier writes such a type as nothing (<c>M:T.Invoke(,)</c>).
+    /// </summary>
+    /// <remarks>
+    ///     The compiler keeps no part of a function pointer's signature in the identifier, so the
+    ///     label names the kind of type rather than leaving an empty slot such as <c>Invoke(, )</c>.
+    /// </remarks>
+    private const string FunctionPointerCrefLabel = "delegate*";
+
     /// <summary>Index of documentation members keyed by their XML doc identifier.</summary>
     private readonly Dictionary<string, XElement> _members;
 
@@ -1895,8 +1905,8 @@ public sealed partial class XmlDocReader
         // A conversion operator's identifier appends its return type after the parameter list
         // (M:T.op_Implicit(T)~System.Double). It is not a parameter, so it is split off here; it
         // names the operator instead (implicit operator double), which is what keeps two
-        // conversions from the same source type apart
-        var returnType = string.Empty;
+        // conversions from the same source type apart. An empty suffix is a function pointer target
+        string? returnType = null;
         var returnSuffix = parameters.IndexOf('~');
         if (returnSuffix >= 0)
         {
@@ -1966,7 +1976,8 @@ public sealed partial class XmlDocReader
     /// </param>
     /// <param name="returnType">
     ///     The raw return type after a conversion operator identifier's <c>~</c> (e.g.
-    ///     <c>System.Double</c>), or empty when the identifier has no return suffix.
+    ///     <c>System.Double</c>, or empty for a function pointer target), or <see langword="null"/>
+    ///     when the identifier has no return suffix.
     /// </param>
     /// <param name="resolvedMember">
     ///     The method, or explicitly implementing property or event, of the documented assembly that
@@ -1988,7 +1999,7 @@ public sealed partial class XmlDocReader
         char kind,
         string target,
         string parameters,
-        string returnType,
+        string? returnType,
         IMemberDefinition? resolvedMember,
         bool forCodeSpan = false)
     {
@@ -2041,7 +2052,7 @@ public sealed partial class XmlDocReader
         var formattedMemberName = PrefixExplicitInterface(
             explicitInterface,
             (kind == 'M' ? FormatCrefOperatorName(simpleMemberName, returnType, typeArity, methodArity, forCodeSpan) : null) ?? StripArity(simpleMemberName),
-            kind == 'M' && DotNetEmitter.GetConversionOperatorKeywords(simpleMemberName) != null && returnType.Length > 0);
+            kind == 'M' && DotNetEmitter.GetConversionOperatorKeywords(simpleMemberName) != null && returnType != null);
         if (methodArity > 0)
         {
             formattedMemberName += FormatGenericArguments(
@@ -2152,7 +2163,10 @@ public sealed partial class XmlDocReader
     ///     keeps its IL name.
     /// </remarks>
     /// <param name="memberName">The raw member name from the cref (for example <c>op_Addition</c>).</param>
-    /// <param name="returnType">The raw <c>~</c> return type of the identifier, or empty.</param>
+    /// <param name="returnType">
+    ///     The raw <c>~</c> return type of the identifier (empty for a function pointer target), or
+    ///     <see langword="null"/> when the identifier has no <c>~</c> suffix.
+    /// </param>
     /// <param name="typeArity">
     ///     The total generic arity of every type in the declaring-type chain (see
     ///     <see cref="GetTypeArity"/>); names <c>`N</c> references.
@@ -2163,13 +2177,13 @@ public sealed partial class XmlDocReader
     /// </param>
     /// <param name="forCodeSpan">See <see cref="FormatCref"/>.</param>
     /// <returns>The operator's C# name, or <see langword="null"/> for any other method.</returns>
-    private static string? FormatCrefOperatorName(string memberName, string returnType, int typeArity, int methodArity, bool forCodeSpan)
+    private static string? FormatCrefOperatorName(string memberName, string? returnType, int typeArity, int methodArity, bool forCodeSpan)
     {
         // Conversion operators are named by their target type, like their headings
         var conversionKeywords = DotNetEmitter.GetConversionOperatorKeywords(memberName);
         if (conversionKeywords != null)
         {
-            return returnType.Length > 0
+            return returnType != null
                 ? $"{conversionKeywords} {FormatCrefParameterType(returnType, typeArity, methodArity, forCodeSpan)}"
                 : null;
         }
@@ -2402,7 +2416,8 @@ public sealed partial class XmlDocReader
     ///     A constructed nested type, which the
     ///     identifier writes with each type's own arguments (<c>Ns.Outer{`0}.Inner{`1}</c>), is
     ///     shown from its first generic type onward with every type's arguments in place
-    ///     (<c>Outer&lt;T1&gt;.Inner&lt;T2&gt;</c>).
+    ///     (<c>Outer&lt;T1&gt;.Inner&lt;T2&gt;</c>). An empty type, which is how the compiler writes a
+    ///     function pointer, is labeled <c>delegate*</c> (see <see cref="FunctionPointerCrefLabel"/>).
     /// </remarks>
     /// <param name="type">The raw type text (for example <c>System.Func{``0}</c> or <c>System.Int32[]</c>).</param>
     /// <param name="typeArity">The total generic arity of every type in the declaring-type chain.</param>
@@ -2447,7 +2462,13 @@ public sealed partial class XmlDocReader
         var segments = SplitTopLevel(type, '.');
         var firstGenericSegment = segments.FindIndex(s => s.Contains('{'));
         var open = type.IndexOf('{');
-        if (firstGenericSegment >= 0 && firstGenericSegment < segments.Count - 1)
+        if (type.Length == 0)
+        {
+            // The compiler writes nothing for a function pointer type, so its signature is not
+            // recoverable from the identifier; name the kind of type, as the reader would see it
+            name = forCodeSpan ? FunctionPointerCrefLabel : FunctionPointerCrefLabel.Replace("*", "\\*", StringComparison.Ordinal);
+        }
+        else if (firstGenericSegment >= 0 && firstGenericSegment < segments.Count - 1)
         {
             // A constructed nested type carries each type's own arguments on its own segment
             // (Ns.Outer{`0}.Inner{`1}, Ns.Outer{`0}.Plain); show it from the first generic type

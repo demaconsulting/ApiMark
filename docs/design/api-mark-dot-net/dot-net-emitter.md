@@ -609,10 +609,17 @@ type reference to an XML documentation ID string suitable for member-key lookup 
   (recurses into the element type so a generic
   parameter used as an array element, e.g. `T[]`, is also resolved positionally;
   appends `[]` for a single-dimension array or `[0:,0:,...]`, one `0:` per
-  dimension, for a multi-dimensional array); falls back to the string overload for
+  dimension, for a multi-dimensional array); a `FunctionPointerType` is written as nothing at all,
+  exactly as the C# compiler writes it to the XML documentation file (`M:T.Invoke(,,)`,
+  `M:T.Store([],@,*,System.Int32)`, `M:T.op_Explicit(T)~`; the `=FUNC:` form belongs to Roslyn's IDE
+  `DocumentationCommentId` API and never appears in the file), while the array, by-reference, and pointer
+  decorations around it are kept; falls back to the string overload for
   any other type reference kind (and for the flattened generic-instance fallback). Preferred
   whenever the Cecil `TypeReference` is available (i.e. everywhere except the
-  dedicated unit test exercising the string overload directly).
+  dedicated unit test exercising the string overload directly). Because the compiler keeps no part of a
+  function pointer's signature, overloads that differ only in their function pointer types share one ID;
+  `XmlDocReader` keeps the first entry for an ID, so both read the same documentation, as they do in the
+  compiler's own file.
 - *Used by*: `BuildMethodId`, `BuildPropertyId`, and `DotNetGenerator.BuildMethodIdFromReference`
   when constructing XML-doc member IDs for method/property lookups in `XmlDocReader`; every
   member-ID consumer (`CrefTargetResolver`, `DocumentationCoverageChecker`, the member page index,
@@ -625,7 +632,8 @@ type reference to an XML documentation ID string suitable for member-key lookup 
 - `FormatParameter` is the single formatter for parameters (ref kind, `params`, nullability, name,
   default, extension `this`); signatures, delegate signatures, row names, and heading names all
   use it so they cannot drift apart. Headings use the type-only form; rows and signatures use
-  names and defaults.
+  names and defaults. A function pointer type in any position (field, property, parameter, return,
+  conversion target) is rendered by `TypeNameSimplifier` in C# syntax (`delegate* unmanaged[Cdecl]<int, int>`).
 - `GetInheritanceModifiers` derives `virtual`, `override`, `sealed override`, and `abstract` from
   the IL flags; interface members, static members, constructors, and final newslot virtuals
   (interface implementations) get none.

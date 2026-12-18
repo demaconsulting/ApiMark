@@ -191,3 +191,14 @@ and metadata without arity markers keeps the flattened form. Tested by
 
 **Pointer types**: Expected `int*`, `int*[]`, and `List<int>*`. Tested by
 `TypeNameSimplifier_Simplify_PointerTypes_RenderAsterisk`.
+
+**Function pointer types**: Arrange the `FunctionPointerShapes` fixture fields (managed, `unmanaged`,
+`unmanaged[Cdecl]`, `unmanaged[Stdcall]`, `unmanaged[Cdecl, SuppressGCTransition]`, `ref`, `out`, `in`, and
+`ref readonly` parameters and returns, nested, array, pointer, and nullable shapes) and synthesized function
+pointers with the `Default`, `ThisCall`, `FastCall`, and `VarArg` conventions. Expected: the exact C# text,
+for example `delegate*<string?, ref int, out int, in int, string>`,
+`delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int>`, and `delegate*<List<string?>, string?[]?>`; the
+`out string?` parameter after a `void` return keeps its annotation; `managed` is never shown; `VarArg` reads
+`unmanaged[VarArg]`. Tested by `TypeNameSimplifier_Simplify_FunctionPointerTypes_RenderCSharpSyntax`,
+`TypeNameSimplifier_Simplify_FunctionPointerNullability_ConsumesReturnFirst`, and
+`TypeNameSimplifier_Simplify_FunctionPointerCallingConventions_RenderUnmanagedList`.

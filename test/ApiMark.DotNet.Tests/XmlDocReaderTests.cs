@@ -3837,6 +3837,31 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that a cref to a method with function pointer parameters reads in C# syntax: from
+    ///     the method's metadata when it resolves, and with a <c>delegate*</c> placeholder for each
+    ///     empty slot of the identifier when it does not, instead of empty slots or the IL name of a
+    ///     conversion to a function pointer.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_FunctionPointerMethodCrefs_RenderCSharpSyntax()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            // Act
+            var resolved = RenderCrefSummary("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.Store([],@,*,System.Int32)", context);
+            var unresolved = RenderCrefSummary("M:Other.Native.Invoke(,System.Int32)", context: null);
+            var conversion = RenderCrefSummary("M:Other.Native.op_Explicit(Other.Native)~", context: null);
+
+            // Assert
+            Assert.Equal("See `FunctionPointerShapes.Store(delegate*<int, void>[], ref delegate*<int, void>, delegate*<int, void>*, int)`.", resolved);
+            Assert.Equal("See `Native.Invoke(delegate*, int)`.", unresolved);
+            Assert.Equal("See `Native.explicit operator delegate*(Native)`.", conversion);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a constructor cref, written as prose, escapes every Markdown syntax
     ///     character of its type name, not only the angle brackets.
     /// </summary>

@@ -181,3 +181,14 @@ sections:
               Pointer parameters and returns of unsafe APIs must read as C# source.
             tests:
               - TypeNameSimplifier_Simplify_PointerTypes_RenderAsterisk
+          - id: ApiMarkDotNet-TypeNameSimplifier-FunctionPointerTypes
+            title: TypeNameSimplifier shall render a function pointer type in C# syntax (delegate*<int, void>), with its calling convention (unmanaged, unmanaged[Cdecl], unmanaged[Cdecl, SuppressGCTransition]), the ref, out, in, and ref readonly keywords of its parameters and return, and the nullable annotations of its parameter and return types, including when it is nested, in an array, or behind a pointer.
+            justification: |
+              Function pointers appear in interop and high-performance APIs; their metadata name is
+              "method", which tells a reader nothing about the signature a caller must supply. A
+              managed function pointer is shown without the managed keyword, because metadata
+              cannot tell delegate* managed<...> from delegate*<...>.
+            tests:
+              - TypeNameSimplifier_Simplify_FunctionPointerTypes_RenderCSharpSyntax
+              - TypeNameSimplifier_Simplify_FunctionPointerNullability_ConsumesReturnFirst
+              - TypeNameSimplifier_Simplify_FunctionPointerCallingConventions_RenderUnmanagedList

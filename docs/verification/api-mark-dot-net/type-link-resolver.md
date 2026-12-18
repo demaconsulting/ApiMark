@@ -361,3 +361,11 @@ text unlinked; `[SampleClass](SampleClass.md)\*`; and `List\<int\>\*[]`, with ea
 External Types entry `\_Hidden`, so no name can open emphasis; a tuple element name `_id` in a Returns cell reads
 `(int \_id, string name)`. Tested by `TypeLinkResolver_Linkify_UnderscoreNamedTypes_EscapesNames` and
 `DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped`.
+
+**Function pointer types**: Arrange the `Cdecl`, `Annotated`, and `PointerToCallback` fields of
+`FunctionPointerShapes` and a synthetic `delegate*<Widget, void>` over an external type. Expected:
+`delegate\* unmanaged[Cdecl]\<[FunctionPointerHandle](FunctionPointerHandle.md), int\>`,
+`delegate\*\<List\<string?\>, string?[]?\>`, and `delegate\*\<int, void\>\*`, with no external type tracked for
+them; the external part is tracked as `Widget` alone. Tested by
+`TypeLinkResolver_Linkify_FunctionPointerType_LinksPartsAndEscapes` and
+`TypeLinkResolver_Linkify_FunctionPointerWithExternalPart_TracksPartOnly`.

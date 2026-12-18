@@ -171,6 +171,16 @@ Additional details rendered in signatures:
   (`(int Id, string? Name)?`).
 - Unsafe pointer types read as in C#, with the pointed-at type simplified like any other type (`int*`, `int*[]`,
   `ref T* cursor`), never by their metadata name (`Int32*`).
+- Function pointer types read as in C#, never by their metadata name (`method`): `delegate*<int, void>`,
+  `delegate* unmanaged<void>`, `delegate* unmanaged[Cdecl]<Handle, int>`, and
+  `delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int>`, with `ref`, `out`, `in`, and `ref readonly` on their
+  parameters and returns (`delegate*<ref int, out string?, in int, void>`), per-type nullability, and nesting
+  (`delegate*<delegate*<int, void>, void>`, `delegate*<int, void>[]`). A type of the documented assembly inside one is
+  linked in table cells. A `delegate* managed<...>` is shown as `delegate*<...>`, because the two are identical in
+  compiled metadata. The compiler writes a function pointer type as nothing in a member's documentation ID
+  (`M:Ns.T.Invoke(,,)`), so overloads that differ only in their function pointer types share one ID and therefore one
+  documentation entry. A `cref` cannot name a function pointer type itself, and a cref written as a raw ID to a method
+  outside the documented assembly shows `delegate*` for each of them (`Native.Invoke(delegate*, int)`).
 - `virtual`, `override`, `sealed override` and `abstract` modifiers on methods, properties and
   events; interface members and interface implementations carry no modifier.
 - Property accessors that are not visible at the selected `--visibility` tier are omitted

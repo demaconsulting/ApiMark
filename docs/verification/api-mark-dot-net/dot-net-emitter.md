@@ -707,3 +707,19 @@ stays `Item`. Tested by `DotNetEmitter_BuildPropertySignature_Indexer_RendersThi
 `operator *(V, V)`, `List<int>`, `Load(int _count)`) to equal the anchor of its raw text. Tested by
 `DotNetEmitter_EscapeMarkdownHeading_PointerOperatorName_EscapesAsterisks` and
 `DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor`.
+
+**Function pointer member IDs match the compiler**: Arrange the `FunctionPointerShapes` fixture and the compiler's
+XML documentation file. Expected: every member's ID is one the compiler wrote, with nothing for a function pointer
+type (`M:…FunctionPointerShapes.Invoke(,,)`, ``M:…Map``1()``, `M:…Store([],@,*,System.Int32)`,
+`M:…op_Addition(…FunctionPointerShapes,)`, `M:…op_Explicit(…FunctionPointerShapes)~`), and a synthetic function
+pointer gives an empty string, `[]`, `@`, `*`, and `[0:,0:]` for itself, an array, a by-reference, a pointer, and a
+two-dimensional array of it. Tested by `DotNetEmitter_BuildMemberId_FunctionPointerMembers_MatchCompilerXmlDocIds`
+and `DotNetEmitter_ToXmlDocTypeName_FunctionPointerDecorations_WritesEmptyType`.
+
+**Function pointer signatures**: Arrange the `FunctionPointerShapes` fixture. Expected exact signatures such as
+`public void Store(delegate*<int, void>[] a, ref delegate*<int, void> r, delegate*<int, void>* p, int x)`,
+`public ref delegate*<int, void> GetCallbackRef()`, and
+`public static explicit operator delegate*<int, void>(FunctionPointerShapes value)`, and headings such as
+`explicit operator delegate*<int, void>(FunctionPointerShapes)`. Tested by
+`DotNetEmitter_BuildMemberSignature_FunctionPointerMembers_RenderCSharp` and
+`DotNetEmitter_GetMemberDisplayName_FunctionPointerParameters_RenderCSharp`.

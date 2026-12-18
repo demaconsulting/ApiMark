@@ -252,3 +252,12 @@ sections:
               - TypeLinkResolver_Linkify_UnderscoreNamedTypes_EscapesNames
               - TypeLinkResolver_Linkify_PointerType_LinksElementAndAppendsAsterisk
               - DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped
+          - id: ApiMarkDotNet-TypeLinkResolver-FunctionPointerTypes
+            title: TypeLinkResolver shall write a function pointer type in C# syntax with its punctuation escaped, linking or tracking each of its return and parameter types like any other type, and shall never track the function pointer itself as an external type.
+            justification: |
+              A function pointer in a table cell must read like its signature, and a type of the
+              documented assembly inside it must stay navigable; an asterisk or angle bracket left
+              unescaped would become emphasis or an HTML tag.
+            tests:
+              - TypeLinkResolver_Linkify_FunctionPointerType_LinksPartsAndEscapes
+              - TypeLinkResolver_Linkify_FunctionPointerWithExternalPart_TracksPartOnly

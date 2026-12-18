@@ -789,6 +789,95 @@ public class TypeNameSimplifierTests
         Assert.Equal("List<int>*", TypeNameSimplifier.Simplify(listPointer, "Ns"));
     }
 
+    // =========================================================================
+    // Function pointer types (Rule 10)
+    // =========================================================================
+
+    /// <summary>
+    ///     Validates that every function pointer shape of the fixture renders in C# syntax: calling
+    ///     conventions, reference kinds of parameters and returns, nested function pointers, arrays
+    ///     and pointers of them, and nullable annotations inside them.
+    /// </summary>
+    /// <param name="fieldName">The fixture field of <c>FunctionPointerShapes</c>.</param>
+    /// <param name="expected">The exact expected type text.</param>
+    [Theory]
+    [InlineData("Callback", "delegate*<int, void>")]
+    [InlineData("Full", "delegate*<string?, ref int, out int, in int, string>")]
+    [InlineData("RefReturn", "delegate*<ref int>")]
+    [InlineData("RefReadonlyReturn", "delegate*<ref readonly int>")]
+    [InlineData("RefReadonlyParameter", "delegate*<ref readonly int, void>")]
+    [InlineData("Cdecl", "delegate* unmanaged[Cdecl]<FunctionPointerHandle, int>")]
+    [InlineData("Stdcall", "delegate* unmanaged[Stdcall]<void>")]
+    [InlineData("Bare", "delegate* unmanaged<void>")]
+    [InlineData("Multi", "delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int>")]
+    [InlineData("Callbacks", "delegate*<int, void>[]")]
+    [InlineData("Nested", "delegate*<delegate*<int, void>, void>")]
+    [InlineData("PointerToCallback", "delegate*<int, void>*")]
+    [InlineData("Annotated", "delegate*<List<string?>, string?[]?>")]
+    public void TypeNameSimplifier_Simplify_FunctionPointerTypes_RenderCSharpSyntax(string fieldName, string expected)
+    {
+        // Arrange: the field and the nullable flags the compiler wrote for it
+        var field = GetType("FunctionPointerShapes").Fields.Single(f => f.Name == fieldName);
+        var nullability = DotNetEmitter.CreateNullability(field.CustomAttributes, field);
+
+        // Act
+        var result = TypeNameSimplifier.Simplify(field.FieldType, "ApiMark.DotNet.Fixtures", nullability);
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
+
+    /// <summary>
+    ///     Validates that a function pointer's nullable flags are read in the compiler's order (the
+    ///     pointer, then the return type, then each parameter), so a <c>void</c> return takes no flag
+    ///     and the annotations of the later parameters stay on the right positions.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_FunctionPointerNullability_ConsumesReturnFirst()
+    {
+        // Arrange: Invoke(..., delegate*<ref int, out string?, in int, void> h) and the converter property
+        var type = GetType("FunctionPointerShapes");
+        var invoke = type.Methods.Single(m => m.Name == "Invoke");
+        var h = invoke.Parameters.Single(p => p.Name == "h");
+        var converter = type.Properties.Single(p => p.Name == "Converter");
+
+        // Act
+        var parameterText = TypeNameSimplifier.Simplify(h.ParameterType, "ApiMark.DotNet.Fixtures", DotNetEmitter.CreateNullability(h.CustomAttributes, invoke));
+        var propertyText = TypeNameSimplifier.Simplify(converter.PropertyType, "ApiMark.DotNet.Fixtures", DotNetEmitter.CreateNullability(converter.CustomAttributes, converter));
+
+        // Assert: the out parameter keeps its annotation, the return type of the property too
+        Assert.Equal("delegate*<ref int, out string?, in int, void>", parameterText);
+        Assert.Equal("delegate*<int, string?>", propertyText);
+    }
+
+    /// <summary>
+    ///     Validates the calling conventions C# can only write in brackets, and the best-effort name
+    ///     of a calling convention C# cannot write at all (from IL or C++/CLI).
+    /// </summary>
+    /// <param name="convention">The function pointer's calling convention.</param>
+    /// <param name="expected">The exact expected type text.</param>
+    [Theory]
+    [InlineData(MethodCallingConvention.Default, "delegate*<int, void>")]
+    [InlineData(MethodCallingConvention.ThisCall, "delegate* unmanaged[Thiscall]<int, void>")]
+    [InlineData(MethodCallingConvention.FastCall, "delegate* unmanaged[Fastcall]<int, void>")]
+    [InlineData(MethodCallingConvention.VarArg, "delegate* unmanaged[VarArg]<int, void>")]
+    public void TypeNameSimplifier_Simplify_FunctionPointerCallingConventions_RenderUnmanagedList(MethodCallingConvention convention, string expected)
+    {
+        // Arrange: a synthesized delegate*<int, void> with the calling convention under test
+        var functionPointer = new FunctionPointerType
+        {
+            ReturnType = SynthModule.TypeSystem.Void,
+            CallingConvention = convention,
+        };
+        functionPointer.Parameters.Add(new ParameterDefinition(SynthModule.TypeSystem.Int32));
+
+        // Act
+        var result = TypeNameSimplifier.Simplify(functionPointer, "Ns");
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
+
     /// <summary>Creates a generic instance of <paramref name="open"/> with the given arguments.</summary>
     /// <param name="open">The open generic type.</param>
     /// <param name="arguments">The type arguments, flattened as metadata lists them.</param>

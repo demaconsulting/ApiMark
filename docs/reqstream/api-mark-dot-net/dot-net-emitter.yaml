@@ -371,7 +371,7 @@ sections:
               - DotNetEmitter_BuildMethodSignature_VirtualRefReadonlyReturn_RendersRefReadonlyKeyword
               - DotNetEmitter_BuildMethodDisplayName_InterfaceInParameter_RendersInKeywordWithoutModifier
           - id: ApiMarkDotNet-DotNetEmitter-MatchCompilerXmlDocIds
-            title: DotNetEmitter shall identify a member with by-reference, custom-modified, or pointer parameters, with parameters or a conversion target of a constructed nested generic type, or that explicitly implements an interface member (method, property, indexer, event, operator, or conversion of any generic or nested generic interface), by the same member ID the C# compiler writes to the XML documentation file.
+            title: DotNetEmitter shall identify a member with by-reference, custom-modified, pointer, or function pointer parameters, with parameters or a conversion target of a constructed nested generic type, or that explicitly implements an interface member (method, property, indexer, event, operator, or conversion of any generic or nested generic interface), by the same member ID the C# compiler writes to the XML documentation file.
             justification: |
               Documentation is looked up by member ID; an ID that differs from the compiler's (for
               example by including a custom modifier on an in parameter, or by listing all type
@@ -380,9 +380,13 @@ sections:
               Every conversion operator of a generic type nested in a generic type takes such a
               parameter. An explicit interface implementation's ID names the interface as the compiler
               writes it (M:Ns.C.Ns#IFoo{System#Int32}#Bar); any other form leaves every explicit member
-              without its documentation and reported as undocumented.
+              without its documentation and reported as undocumented. The compiler writes a function
+              pointer type as nothing (M:T.Invoke(,,)), so overloads that differ only in their function
+              pointer types share one ID and one entry, exactly as in the compiler's file.
             tests:
               - DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds
+              - DotNetEmitter_BuildMemberId_FunctionPointerMembers_MatchCompilerXmlDocIds
+              - DotNetEmitter_ToXmlDocTypeName_FunctionPointerDecorations_WritesEmptyType
               - DotNetEmitter_EscapeMetadataMemberName_ExplicitAndOrdinaryNames_MatchesCompilerEscaping
               - DotNetEmitter_ToXmlDocTypeName_PointerTypes_UsePositionalNotation
               - DotNetEmitter_BuildMethodId_VirtualInParameter_MatchesCompilerXmlDocId
@@ -454,3 +458,11 @@ sections:
             tests:
               - DotNetEmitter_GetOperatorAnchorToken_OperatorName_ReturnsReadableToken
               - DotNetEmitter_GetOperatorAnchorToken_EveryCSharpOperatorName_IsUnique
+          - id: ApiMarkDotNet-DotNetEmitter-RenderFunctionPointerSignatures
+            title: DotNetEmitter shall show function pointer types in C# syntax in the signatures and headings of fields, properties, methods, and operators, including function pointers taken by reference, in arrays, behind pointers, returned by reference, and as a conversion target.
+            justification: |
+              A signature that names a function pointer by its metadata name ("method") cannot be
+              called correctly, and a heading that does cannot be told apart from its overloads.
+            tests:
+              - DotNetEmitter_BuildMemberSignature_FunctionPointerMembers_RenderCSharp
+              - DotNetEmitter_GetMemberDisplayName_FunctionPointerParameters_RenderCSharp

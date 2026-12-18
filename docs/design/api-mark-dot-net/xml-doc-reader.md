@@ -502,17 +502,22 @@ tuple.
   and method type-parameter indices such as ``` ``0 ```). A by-reference parameter (trailing `@`) renders as `ref T`
   (`ref int[]`, `ref byte*`): the identifier cannot tell `out`, `in`, `ref readonly`, and `ref` apart, and `ref` is the
   general by-reference spelling. `System.Nullable{X}` renders as `X?` at any nesting depth (`List<double?>`, `long?[]`).
-  The `~Return` suffix that a conversion operator identifier carries (`op_Implicit(T)~System.Double`) is split off by
-  `FormatCref` before parsing, so it is never shown as a parameter; `FormatCrefOperatorName` instead uses it to name the
-  operator as its heading does (`Lib.implicit operator double(Lib)`, `Lib.explicit operator checked byte(Lib)`), which
-  keeps two conversions from the same source type apart; the conversion keywords come from the shared
-  `DotNetEmitter.GetConversionOperatorKeywords`. Other operator names that `DotNetEmitter.GetOperatorSymbol` maps read
-  as their headings do (`operator +`, `operator checked +`, `operator >>>`, `operator +=`); a method whose name only
-  starts with `op_` keeps its name. A cref to an explicit interface implementation keeps the compiler's escaped
-  interface in its member name (`Ext.Impl.Ext#IG{System#Int32,System#String}#Run`); `SplitCrefExplicitInterface` splits
-  it at the last `#`, turns the remaining `#` back into `.`, and formats the interface like a parameter type
-  (`IG<int, string>`, `Outer<string>.Inner<int>.INested<long>`), and `PrefixExplicitInterface` puts it before the member
-  name as C# declares it (`Impl.IG<int, string>.Run(int)`,
+  An empty parameter type is how the compiler writes a function pointer (`M:T.Invoke(,System.Int32)`); its signature is
+  not in the identifier, so it is labeled `delegate*` (`FunctionPointerCrefLabel`, escaped as `delegate\*` in prose),
+  giving `T.Invoke(delegate*, int)`. A resolved cref to such a method is labeled from metadata like any other method, so
+  it shows the full C# function pointer types. The `~Return` suffix that a conversion operator identifier carries
+  (`op_Implicit(T)~System.Double`) is split off by `FormatCref` before parsing (`null` when there is no `~`, empty for a
+  function pointer target, which then reads `explicit operator delegate*`), so it is never shown as a parameter;
+  `FormatCrefOperatorName` instead uses it to name the operator as its heading does
+  (`Lib.implicit operator double(Lib)`, `Lib.explicit operator checked byte(Lib)`), which keeps two conversions from the
+  same source type apart; the conversion keywords come from the shared `DotNetEmitter.GetConversionOperatorKeywords`.
+  Other operator names that `DotNetEmitter.GetOperatorSymbol` maps read as their headings do (`operator +`,
+  `operator checked +`, `operator >>>`, `operator +=`); a method whose name only starts with `op_` keeps its name. A
+  cref to an explicit interface implementation keeps the compiler's escaped interface in its member name
+  (`Ext.Impl.Ext#IG{System#Int32,System#String}#Run`); `SplitCrefExplicitInterface` splits it at the last `#`, turns the
+  remaining `#` back into `.`, and formats the interface like a parameter type (`IG<int, string>`,
+  `Outer<string>.Inner<int>.INested<long>`), and `PrefixExplicitInterface` puts it before the member name as C# declares
+  it (`Impl.IG<int, string>.Run(int)`,
   `Vector.IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)`), or after the direction
   keyword of a conversion (`Shape.implicit IConv<Shape>.operator Shape(int)`). The same applies to explicitly
   implemented properties, indexers, and events of other assemblies. The real type-parameter names are not in the cref,

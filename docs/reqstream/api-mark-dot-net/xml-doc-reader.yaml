@@ -425,3 +425,11 @@ sections:
               - XmlDocReader_GetSummary_UnresolvedBangCref_EscapesMarkdown
               - XmlDocReader_GetSummary_ConstructorCrefWithUnderscoreName_EscapesName
               - XmlDocReader_GetExceptionDetails_UnderscoreAndUnresolvedCrefs_EscapesTypes
+          - id: ApiMarkDotNet-XmlDocReader-FunctionPointerCrefLabels
+            title: XmlDocReader shall label a cref to a method with function pointer parameters or a function pointer conversion target in C# syntax, from the method's metadata when it resolves and with delegate* for each function pointer when it does not.
+            justification: |
+              The compiler writes a function pointer as nothing in a member ID (M:T.Invoke(,)), so a
+              label built from the ID alone would show empty parameter slots or the IL name
+              op_Explicit instead of a readable reference.
+            tests:
+              - XmlDocReader_GetSummary_FunctionPointerMethodCrefs_RenderCSharpSyntax

@@ -132,7 +132,12 @@ and generic arguments. This is the overload the emitters call.
      a value type (and a generic parameter constrained to `struct`) is **never**
      annotated, so `int` never receives `?` even when flag 2 is supplied or the
      legacy `isNullableAnnotated: true` is passed.
-  4. `GenericParameter` → return the parameter name (plus `?` if annotated).
+  4. `GenericParameter` → return the parameter name (plus `?` if annotated). A
+     `FunctionPointerType` (its own flag, always `0`, consumed in step 3) →
+     `TypeNameSimplifier.BuildFunctionPointer` with `Linkify` as the part renderer and `Escape` as the
+     escaping function, giving `delegate\* unmanaged[Cdecl]\<[Handle](Handle.md), int\>`: the return
+     and parameter types are linked or tracked like any other type, in the compiler's flag order (return
+     first), and the function pointer itself is never tracked as an external type.
   5. `Nullable<T>` generic instance → the wrapper's flag is consumed in step 3;
      recurse on the inner type (which consumes its own, ignored, flag) and append `?`.
   6. `ArrayType` → recurse on the element type, append the rank suffix (`[]`, `[,]`),

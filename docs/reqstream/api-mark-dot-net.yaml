@@ -85,6 +85,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-NameExplicitInterfaceMembers
           - ApiMarkDotNet-DotNetEmitter-RenderIndexerSignatures
           - ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
+          - ApiMarkDotNet-DotNetEmitter-RenderFunctionPointerSignatures
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitApiIndexPage
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespacePages
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespaceDocRemarksAndExamples
@@ -180,6 +181,7 @@ sections:
           - ApiMarkDotNet-TypeLinkResolver-ForeignModuleTypesAreExternal
           - ApiMarkDotNet-TypeLinkResolver-NestedGenericTypeLinks
           - ApiMarkDotNet-TypeLinkResolver-EscapeMarkdownInTypeText
+          - ApiMarkDotNet-TypeLinkResolver-FunctionPointerTypes
           - ApiMarkDotNet-CrefTargetResolver-DeclareOwnAssemblyCrefTypes
           - ApiMarkDotNet-CrefTargetResolver-IndexAssemblyTypesAndMembersByXmlDocId
           - ApiMarkDotNet-CrefTargetResolver-ResolveWithoutVisibilityFiltering
@@ -213,6 +215,7 @@ sections:
           - ApiMarkDotNet-XmlDocReader-RenderEmphasis
           - ApiMarkDotNet-XmlDocReader-CodeBlockLanguage
           - ApiMarkDotNet-XmlDocReader-EscapeProseCrefLabels
+          - ApiMarkDotNet-XmlDocReader-FunctionPointerCrefLabels
           - ApiMarkDotNet-ExternalXmlDocResolver-LocateAndCacheReferencedAssemblyDocs
           - ApiMarkDotNet-ExternalXmlDocResolver-RejectNullReferencePaths
           - ApiMarkDotNet-ExternalXmlDocResolver-ProbeHintedAssemblyBeforeFullScan
@@ -247,6 +250,7 @@ sections:
           - ApiMarkDotNet-TypeNameSimplifier-GenericArityFileNames
           - ApiMarkDotNet-TypeNameSimplifier-NestedGenericTypeNames
           - ApiMarkDotNet-TypeNameSimplifier-PointerTypes
+          - ApiMarkDotNet-TypeNameSimplifier-FunctionPointerTypes
         tests: [ApiMarkDotNet_TypeNames_CommonSignatures_RenderReadably]
       - id: ApiMarkDotNet-EnforceDocumentationCoverage
         title: ApiMarkDotNet shall optionally check parsed assemblies for missing XML doc summaries at a caller-selected visibility tier, independent of Markdown emission.

@@ -2898,4 +2898,108 @@ public class DotNetEmitterTests
     private static IMemberDefinition FindExplicitMember(AssemblyDefinition assembly, string typeFullName, string nameSuffix) =>
         DotNetEmitter.GetCandidateMembers(assembly.MainModule.GetType(typeFullName))
             .Single(m => m.Name.EndsWith(nameSuffix, StringComparison.Ordinal));
+
+    // =========================================================================
+    // Function pointer types
+    // =========================================================================
+
+    /// <summary>
+    ///     Validates that every member of the function pointer fixture gets the member ID the compiler
+    ///     writes, which has nothing at all for a function pointer type, so its documentation is found.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMemberId_FunctionPointerMembers_MatchCompilerXmlDocIds()
+    {
+        // Arrange: the compiler's IDs from the fixture XML documentation file
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var compilerIds = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc())
+            .Descendants("member")
+            .Select(m => (string?)m.Attribute("name"))
+            .ToHashSet(StringComparer.Ordinal);
+        var members = DotNetEmitter.GetCandidateMembers(assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.FunctionPointerShapes"))
+            .Where(m => m.Name != DotNetEmitter.ConstructorMethodName)
+            .ToList();
+
+        // Act
+        var ids = members.Select(DotNetEmitter.BuildMemberId).ToList();
+
+        // Assert: every ID is the compiler's, including these exact shapes
+        Assert.All(ids, id => Assert.Contains(id, compilerIds));
+        Assert.Contains("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.Invoke(,,)", ids);
+        Assert.Contains("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.Map``1()", ids);
+        Assert.Contains("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.Store([],@,*,System.Int32)", ids);
+        Assert.Contains("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.op_Addition(ApiMark.DotNet.Fixtures.FunctionPointerShapes,)", ids);
+        Assert.Contains("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.op_Explicit(ApiMark.DotNet.Fixtures.FunctionPointerShapes)~", ids);
+    }
+
+    /// <summary>
+    ///     Validates that a function pointer type is written as nothing in a documentation ID, with the
+    ///     array, by-reference, and pointer decorations around it kept.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_ToXmlDocTypeName_FunctionPointerDecorations_WritesEmptyType()
+    {
+        // Arrange
+        var module = ModuleDefinition.CreateModule("FunctionPointerIds", ModuleKind.Dll);
+        var functionPointer = new FunctionPointerType { ReturnType = module.TypeSystem.Void };
+        functionPointer.Parameters.Add(new ParameterDefinition(module.TypeSystem.Int32));
+
+        // Act / Assert
+        Assert.Equal(string.Empty, DotNetEmitter.ToXmlDocTypeName(functionPointer));
+        Assert.Equal("[]", DotNetEmitter.ToXmlDocTypeName(new ArrayType(functionPointer)));
+        Assert.Equal("@", DotNetEmitter.ToXmlDocTypeName(new ByReferenceType(functionPointer)));
+        Assert.Equal("*", DotNetEmitter.ToXmlDocTypeName(new PointerType(functionPointer)));
+        Assert.Equal("[0:,0:]", DotNetEmitter.ToXmlDocTypeName(new ArrayType(functionPointer, 2)));
+    }
+
+    /// <summary>
+    ///     Validates the C# signatures of fields, a property, methods (with a by-reference return and
+    ///     parameters that are arrays, references, and pointers of function pointers), and operators
+    ///     that use function pointer types.
+    /// </summary>
+    /// <param name="memberName">The member name in <c>FunctionPointerShapes</c>.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("Callback", "public delegate*<int, void> Callback")]
+    [InlineData("Converter", "public delegate*<int, string?> Converter { get; set; }")]
+    [InlineData("Invoke", "public void Invoke(delegate*<int, void> f, delegate* unmanaged[Cdecl]<int, int> g, delegate*<ref int, out string?, in int, void> h)")]
+    [InlineData("Map", "public void Map<T>(delegate*<T, T[], List<T>, void> f)")]
+    [InlineData("Store", "public void Store(delegate*<int, void>[] a, ref delegate*<int, void> r, delegate*<int, void>* p, int x)")]
+    [InlineData("Get", "public delegate*<int, void> Get()")]
+    [InlineData("GetCallbackRef", "public ref delegate*<int, void> GetCallbackRef()")]
+    [InlineData("op_Addition", "public static FunctionPointerShapes operator +(FunctionPointerShapes left, delegate*<int, void> right)")]
+    [InlineData("op_Explicit", "public static explicit operator delegate*<int, void>(FunctionPointerShapes value)")]
+    public void DotNetEmitter_BuildMemberSignature_FunctionPointerMembers_RenderCSharp(string memberName, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindFixtureMember(assembly, "FunctionPointerShapes", memberName);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(member, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that an overload heading names a function pointer parameter and a conversion
+    ///     target in C# syntax instead of the metadata name <c>method</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_GetMemberDisplayName_FunctionPointerParameters_RenderCSharp()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var invoke = FindFixtureMember(assembly, "FunctionPointerShapes", "Invoke");
+        var conversion = FindFixtureMember(assembly, "FunctionPointerShapes", "op_Explicit");
+
+        // Act
+        var invokeName = DotNetEmitter.GetMemberDisplayName(invoke);
+        var conversionName = DotNetEmitter.GetMemberDisplayName(conversion);
+
+        // Assert
+        Assert.Equal("Invoke(delegate*<int, void>, delegate* unmanaged[Cdecl]<int, int>, delegate*<ref int, out string?, in int, void>)", invokeName);
+        Assert.Equal("explicit operator delegate*<int, void>(FunctionPointerShapes)", conversionName);
+    }
 }

@@ -1,3 +1,5 @@
+// cspell:ignore Conv
+
 using Mono.Cecil;
 
 namespace ApiMark.DotNet;
@@ -34,20 +36,29 @@ public static class TypeNameSimplifier
     };
 
     /// <summary>
+    ///     The name prefix of the calling convention types (<c>CallConvCdecl</c>,
+    ///     <c>CallConvSuppressGCTransition</c>) that a function pointer's return type carries as
+    ///     modifiers; the rest of the name is the convention C# writes (<c>Cdecl</c>).
+    /// </summary>
+    private const string CallingConventionPrefix = "CallConv";
+
+    /// <summary>
     ///     Converts <paramref name="typeRef"/> to a human-readable C# type name, stripping well-known
     ///     namespaces and the <paramref name="contextNamespace"/> prefix where applicable.
     /// </summary>
     /// <remarks>
     ///     Exists to make generated Markdown signatures readable to C# developers — raw Mono.Cecil type
     ///     names include CLR full names and generic arity suffixes that are unfamiliar in documentation.
-    ///     Ten simplification rules (numbered 0 through 9) are applied: (0) byref parameter type
+    ///     Eleven simplification rules (numbered 0 through 10) are applied: (0) byref parameter type
     ///     unwrapping (the <c>ref</c>/<c>out</c>/<c>in</c> keyword itself is the caller's responsibility —
     ///     see <see cref="DotNetEmitter.GetRefKindKeyword"/>), (1) C# primitive aliases, (2) array bracket
     ///     notation, (3) Nullable&lt;T&gt; → T?, (4) well-known namespace stripping, (5) context namespace
     ///     prefix stripping, (6) recursive generic argument simplification, (7) a per-position nullable
     ///     reference <c>?</c> suffix driven by a <see cref="NullabilityCursor"/>, (8) each type's own
     ///     arguments on a constructed type nested in a generic type (<c>Outer&lt;int&gt;.Inner&lt;string&gt;</c>),
-    ///     and (9) <c>*</c> after the pointed-at type of a pointer. This overload builds a
+    ///     (9) <c>*</c> after the pointed-at type of a pointer, and (10) a function pointer type in
+    ///     C# syntax (<c>delegate* unmanaged[Cdecl]&lt;int, void&gt;</c>; see
+    ///     <see cref="BuildFunctionPointer"/>). This overload builds a
     ///     cursor that annotates only the outermost position. Stateless and thread-safe; no shared mutable
     ///     state is modified during the call.
     /// </remarks>
@@ -88,6 +99,7 @@ public static class TypeNameSimplifier
     ///     Value types (including <see langword="struct"/>-constrained type parameters) never render
     ///     the reference-type <c>?</c> suffix: a nullable value type is expressed as
     ///     <c>Nullable&lt;T&gt;</c> instead, and a context-inherited flag of 2 must not leak onto them.
+    ///     A function pointer is never annotated either: C# has no nullable function pointer type.
     /// </remarks>
     /// <param name="typeRef">The type at this position.</param>
     /// <param name="flag">The nullable flag consumed for the position (2 means annotated).</param>
@@ -95,6 +107,7 @@ public static class TypeNameSimplifier
     internal static bool IsAnnotated(TypeReference typeRef, byte flag) =>
         flag == 2 &&
         !typeRef.IsValueType &&
+        typeRef is not FunctionPointerType &&
         typeRef.FullName != "System.Void" &&
         !(typeRef is GenericParameter { HasNotNullableValueTypeConstraint: true });
 
@@ -114,18 +127,22 @@ public static class TypeNameSimplifier
     ///     Returns <see langword="true"/> when the compiler encodes a nullable flag for the type position.
     /// </summary>
     /// <remarks>
-    ///     Roslyn omits flags for non-generic value types (<c>int</c>, enums, plain structs) and for
-    ///     <c>Nullable&lt;T&gt;</c> itself; reference types, type parameters and generic value types
-    ///     (such as <c>ValueTuple&lt;,&gt;</c>) each take one flag.
+    ///     Roslyn omits flags for non-generic value types (<c>int</c>, enums, plain structs, and
+    ///     <c>void</c>, which Mono.Cecil does not mark as a value type) and for
+    ///     <c>Nullable&lt;T&gt;</c> itself; reference types, type parameters, generic value types
+    ///     (such as <c>ValueTuple&lt;,&gt;</c>), and function pointers each take one flag. A function
+    ///     pointer's flag is always 0 and is followed by the flags of its return type and then of
+    ///     each parameter (see <see cref="BuildFunctionPointer"/>), so a <c>void</c> return there
+    ///     must take none, or every later flag would be read one position early.
     /// </remarks>
     /// <param name="typeRef">The type at this position.</param>
     /// <returns><see langword="true"/> when the position consumes a flag.</returns>
     internal static bool ConsumesNullableFlag(TypeReference typeRef) =>
         typeRef switch
         {
-            GenericParameter => true,
+            GenericParameter or FunctionPointerType => true,
             GenericInstanceType git => !git.ElementType.FullName.StartsWith("System.Nullable`1", StringComparison.Ordinal),
-            _ => !typeRef.IsValueType,
+            _ => !typeRef.IsValueType && typeRef.FullName != "System.Void",
         };
 
     /// <summary>
@@ -202,7 +219,186 @@ public static class TypeNameSimplifier
         }
     }
 
-    /// <summary>Applies Rules 0–9 to produce a simplified type name.</summary>
+    /// <summary>
+    ///     Renders a function pointer type in C# syntax, for example <c>delegate*&lt;int, void&gt;</c>,
+    ///     <c>delegate* unmanaged[Cdecl, SuppressGCTransition]&lt;int, int&gt;</c>, or
+    ///     <c>delegate*&lt;ref int, out string?, ref readonly int&gt;</c>.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by the display name (this class) and the link text (<see cref="TypeLinkResolver"/>),
+    ///     which differ only in how each part type is rendered and whether the punctuation is
+    ///     Markdown-escaped. The function pointer itself must already have consumed its own nullable
+    ///     flag. The compiler encodes the flags of the return type before those of the parameters,
+    ///     so the return type is rendered first and the parameters next, in order, through
+    ///     <paramref name="renderType"/>; the text is then assembled with the return type last, as
+    ///     C# writes it. Reference kinds are read from the custom modifiers metadata uses for them,
+    ///     since a function pointer's parameters have no parameter rows (see
+    ///     <see cref="PeelFunctionPointerSlot"/>), and the calling convention from
+    ///     <see cref="FormatCallingConvention"/>. The <c>managed</c> keyword is never shown: metadata
+    ///     cannot tell <c>delegate* managed&lt;…&gt;</c> from <c>delegate*&lt;…&gt;</c>. Stateless apart
+    ///     from the flags <paramref name="renderType"/> consumes; thread-safe for distinct cursors.
+    /// </remarks>
+    /// <param name="functionPointer">The function pointer type to render.</param>
+    /// <param name="renderType">
+    ///     Renders one return or parameter type, after its reference-kind and calling-convention
+    ///     modifiers have been removed (consuming its nullable flags from the caller's cursor).
+    /// </param>
+    /// <param name="escapeMarkdown">
+    ///     <see langword="null"/> for plain text; for Markdown, the escaping function applied to the
+    ///     calling convention names, and the punctuation is then written escaped (<c>\*</c>,
+    ///     <c>\&lt;</c>, <c>\&gt;</c>) so the text renders literally.
+    /// </param>
+    /// <returns>The function pointer text.</returns>
+    internal static string BuildFunctionPointer(
+        FunctionPointerType functionPointer,
+        Func<TypeReference, string> renderType,
+        Func<string, string>? escapeMarkdown = null)
+    {
+        // The return type first: its flags precede the parameters' in the compiler encoding
+        var returnSlot = PeelFunctionPointerSlot(functionPointer.ReturnType, isReturn: true);
+        var returnText = returnSlot.Prefix + renderType(returnSlot.Type);
+
+        // Then every parameter, in order
+        var parts = functionPointer.Parameters
+            .Select(p => PeelFunctionPointerSlot(p.ParameterType, isReturn: false))
+            .Select(slot => slot.Prefix + renderType(slot.Type))
+            .ToList();
+        parts.Add(returnText);
+
+        // Assemble delegate*{convention}<parameters..., return>
+        var convention = FormatCallingConvention(functionPointer.CallingConvention, returnSlot.CallingConventions, escapeMarkdown);
+        return escapeMarkdown == null
+            ? $"delegate*{convention}<{string.Join(", ", parts)}>"
+            : $"delegate\\*{convention}\\<{string.Join(", ", parts)}\\>";
+    }
+
+    /// <summary>
+    ///     Separates the return or one parameter of a function pointer into its C# reference-kind
+    ///     prefix, the calling convention modifiers it carries, and the type to render.
+    /// </summary>
+    /// <remarks>
+    ///     A function pointer has no parameter rows, so metadata encodes everything as custom
+    ///     modifiers around a by-reference type: <c>out</c> is <c>modreq(OutAttribute)</c>, <c>in</c>
+    ///     is <c>modreq(InAttribute)</c>, a <c>ref readonly</c> parameter is
+    ///     <c>modopt(RequiresLocationAttribute)</c>, and a <c>ref readonly</c> return is
+    ///     <c>modreq(InAttribute)</c>. The calling conventions of <c>unmanaged[A, B]</c> are
+    ///     <c>modopt(CallConvA)</c> and <c>modopt(CallConvB)</c> on the return type, outermost first.
+    ///     Modifiers are read in any order until the by-reference type (or the plain type) is reached;
+    ///     any other modifier is dropped, as everywhere else in a signature. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="type">The return or parameter type, with its modifiers.</param>
+    /// <param name="isReturn">Whether <paramref name="type"/> is the return type (<c>in</c> then means <c>ref readonly</c>).</param>
+    /// <returns>
+    ///     The prefix (<c>"ref "</c>, <c>"out "</c>, <c>"in "</c>, <c>"ref readonly "</c>, or empty), the
+    ///     calling convention names in source order without the <c>CallConv</c> prefix, and the type
+    ///     to render (the by-reference element type for a by-reference slot).
+    /// </returns>
+    private static (string Prefix, IReadOnlyList<string> CallingConventions, TypeReference Type) PeelFunctionPointerSlot(TypeReference type, bool isReturn)
+    {
+        // Read the modifiers outermost first until the by-reference or plain type is reached
+        var conventions = new List<string>();
+        var modifiers = new HashSet<string>(StringComparer.Ordinal);
+        while (type is IModifierType modified)
+        {
+            var modifier = modified.ModifierType;
+            if (modified is OptionalModifierType && IsCallingConventionModifier(modifier))
+            {
+                conventions.Add(modifier.Name[CallingConventionPrefix.Length..]);
+            }
+            else
+            {
+                modifiers.Add(modifier.FullName);
+            }
+
+            type = modified.ElementType;
+        }
+
+        // A by-value slot has no prefix; a by-reference one is named by the modifiers it carried
+        return type is ByReferenceType byReference
+            ? (GetFunctionPointerRefPrefix(modifiers, isReturn), conventions, byReference.ElementType)
+            : (string.Empty, conventions, type);
+    }
+
+    /// <summary>
+    ///     Returns the C# reference-kind keyword of a by-reference function pointer slot from the
+    ///     full names of the custom modifiers around it.
+    /// </summary>
+    /// <param name="modifiers">The full names of the slot's non-calling-convention modifiers.</param>
+    /// <param name="isReturn">Whether the slot is the return type (<c>InAttribute</c> then means <c>ref readonly</c>).</param>
+    /// <returns><c>"out "</c>, <c>"in "</c>, <c>"ref readonly "</c>, or <c>"ref "</c>.</returns>
+    private static string GetFunctionPointerRefPrefix(HashSet<string> modifiers, bool isReturn)
+    {
+        if (modifiers.Contains("System.Runtime.InteropServices.OutAttribute"))
+        {
+            return "out ";
+        }
+
+        if (modifiers.Contains("System.Runtime.InteropServices.InAttribute"))
+        {
+            return isReturn ? "ref readonly " : "in ";
+        }
+
+        return modifiers.Contains("System.Runtime.CompilerServices.RequiresLocationAttribute") ? "ref readonly " : "ref ";
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="modifier"/> is one of the
+    ///     <c>System.Runtime.CompilerServices.CallConv*</c> types that name an unmanaged calling convention.
+    /// </summary>
+    /// <param name="modifier">The type of a custom modifier.</param>
+    /// <returns><see langword="true"/> for a calling convention type.</returns>
+    private static bool IsCallingConventionModifier(TypeReference modifier) =>
+        modifier.Namespace == "System.Runtime.CompilerServices" &&
+        modifier.Name.Length > CallingConventionPrefix.Length &&
+        modifier.Name.StartsWith(CallingConventionPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    ///     Returns the calling convention text of a function pointer, with a leading space: empty for
+    ///     a managed function pointer, <c>" unmanaged"</c>, or <c>" unmanaged[Cdecl, …]"</c>.
+    /// </summary>
+    /// <remarks>
+    ///     <c>Default</c> is a managed function pointer, written with or without <c>managed</c> in
+    ///     source; nothing is shown. A single <c>Cdecl</c>, <c>Stdcall</c>, <c>Thiscall</c>, or
+    ///     <c>Fastcall</c> convention is stored in the calling convention itself; bare
+    ///     <c>unmanaged</c> and any list of conventions are stored as <c>Unmanaged</c> plus the
+    ///     <c>CallConv*</c> modifiers of the return type, which are listed after any convention the
+    ///     calling convention itself names. Any other value, which only IL or C++/CLI can produce
+    ///     (<c>VarArg</c>), is shown best effort as <c>unmanaged[VarArg]</c>.
+    /// </remarks>
+    /// <param name="callingConvention">The function pointer's calling convention.</param>
+    /// <param name="modifierConventions">The calling convention names read from the return type's modifiers.</param>
+    /// <param name="escapeMarkdown">The Markdown escaping function for the names, or <see langword="null"/> for plain text.</param>
+    /// <returns>The calling convention text, with a leading space when not empty.</returns>
+    private static string FormatCallingConvention(
+        MethodCallingConvention callingConvention,
+        IReadOnlyList<string> modifierConventions,
+        Func<string, string>? escapeMarkdown)
+    {
+        // A managed function pointer shows no calling convention
+        if (callingConvention == MethodCallingConvention.Default)
+        {
+            return string.Empty;
+        }
+
+        // The convention stored in the calling convention itself comes before the modifier list
+        string[] stored = callingConvention switch
+        {
+            MethodCallingConvention.C => ["Cdecl"],
+            MethodCallingConvention.StdCall => ["Stdcall"],
+            MethodCallingConvention.ThisCall => ["Thiscall"],
+            MethodCallingConvention.FastCall => ["Fastcall"],
+            MethodCallingConvention.Unmanaged => [],
+            _ => [callingConvention.ToString()],
+        };
+
+        var names = stored
+            .Concat(modifierConventions)
+            .Select(n => escapeMarkdown == null ? n : escapeMarkdown(n))
+            .ToList();
+        return names.Count == 0 ? " unmanaged" : $" unmanaged[{string.Join(", ", names)}]";
+    }
+
+    /// <summary>Applies Rules 0–10 to produce a simplified type name.</summary>
     /// <remarks>
     ///     Shared implementation behind both public/internal <c>Simplify</c> overloads. It recurses
     ///     through the type tree; every position other than a by-reference, custom-modifier, or pointer
@@ -257,6 +453,11 @@ public static class TypeNameSimplifier
             // Rule 3a: C# tuples render as (A a, B b) rather than ValueTuple<A, B>
             GenericInstanceType tuple when IsTupleType(tuple)
                 => BuildTuple(tuple, nullability, e => SimplifyCore(e, contextNamespace, nullability)) + suffix,
+
+            // Rule 10: function pointers render in C# syntax, delegate*<int, void>; the return type
+            // and the parameters consume their own flags (never annotated itself, so no suffix)
+            FunctionPointerType functionPointer
+                => BuildFunctionPointer(functionPointer, t => SimplifyCore(t, contextNamespace, nullability)),
 
             // Rule 3: Nullable<T> is represented as T?
             GenericInstanceType { GenericArguments.Count: 1 } git
