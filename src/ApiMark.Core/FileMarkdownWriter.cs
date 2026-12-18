@@ -309,6 +309,10 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
     ///     Thrown when the operating system denies the replacement (for example a read-only page on
     ///     Windows); the temporary file is removed and the earlier page is left as it was.
     /// </exception>
+    /// <exception cref="PathException">
+    ///     Thrown with <see cref="PathFault.Changed"/> when another writer of the folder replaced the page
+    ///     during the commit (Linux and macOS); the page does not hold this content and is not listed.
+    /// </exception>
     public void Complete()
     {
         // A page is completed at most once, and never after it was discarded

@@ -43,7 +43,9 @@ public sealed class InMemoryMarkdownWriterFactory : IMarkdownWriterFactory
     /// <param name="name">File name without extension. Must not be null, empty, or whitespace.</param>
     /// <returns>
     ///     A new <see cref="InMemoryMarkdownWriter"/> ready for write calls. The caller
-    ///     is responsible for disposing the returned writer.
+    ///     calls <see cref="IMarkdownWriter.Complete"/> when the page is finished (recorded in
+    ///     <see cref="InMemoryMarkdownWriter.IsCompleted"/>) and is responsible for disposing
+    ///     the returned writer.
     /// </returns>
     /// <exception cref="ArgumentException">
     ///     Thrown when <paramref name="name"/> is null, empty, or whitespace.

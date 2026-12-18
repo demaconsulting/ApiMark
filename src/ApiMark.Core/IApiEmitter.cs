@@ -20,6 +20,9 @@ public interface IApiEmitter
     ///     For <see cref="OutputFormat.GradualDisclosure"/>, the generator creates one file
     ///     per namespace, type, and member. For <see cref="OutputFormat.SingleFile"/>,
     ///     only <c>api.md</c> is created via <c>factory.CreateMarkdown("", "api")</c>.
+    ///     The emitter calls <see cref="IMarkdownWriter.Complete"/> on every path that finishes
+    ///     a page and disposes each writer it creates; a page whose writer is disposed without
+    ///     <see cref="IMarkdownWriter.Complete"/> is not published.
     /// </param>
     /// <param name="config">
     ///     Emit configuration controlling the output format and heading depth offset.
