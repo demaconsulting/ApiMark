@@ -2137,6 +2137,53 @@ public class DotNetEmitterTests
         Assert.Equal(["", "A"], roots);
     }
 
+    /// <summary>
+    ///     Validates that the signature of a property that returns by reference keeps its <c>ref</c> or
+    ///     <c>ref readonly</c> keyword, like the signature of a ref-returning method.
+    /// </summary>
+    /// <param name="memberName">The fixture member name.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("Value", "public ref int Value { get; }")]
+    [InlineData("ReadOnlyValue", "public ref readonly int ReadOnlyValue { get; }")]
+    [InlineData("GetReadOnlyRef", "public ref readonly int GetReadOnlyRef()")]
+    public void DotNetEmitter_BuildMemberSignature_RefReturningMembers_KeepRefKeyword(string memberName, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindFixtureMember(assembly, "RefReturnShapes", memberName);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(member, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that the signature of a <c>ref</c> field keeps its <c>ref</c> or <c>ref readonly</c>
+    ///     keyword after the <c>readonly</c> modifier of a field that cannot be reassigned.
+    /// </summary>
+    /// <param name="fieldName">The fixture field name.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("Value", "public ref int Value")]
+    [InlineData("ReadOnlyValue", "public ref readonly int ReadOnlyValue")]
+    [InlineData("FixedValue", "public readonly ref int FixedValue")]
+    [InlineData("FixedReadOnlyValue", "public readonly ref readonly int FixedReadOnlyValue")]
+    public void DotNetEmitter_BuildMemberSignature_RefFields_KeepRefKeyword(string fieldName, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var field = FindFixtureMember(assembly, "RefFieldShapes", fieldName);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(field, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
     /// <summary>Finds a member of a fixture type by name across all member kinds.</summary>
     /// <param name="assembly">The loaded fixture assembly.</param>
     /// <param name="typeName">The CLR type name.</param>

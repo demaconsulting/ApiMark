@@ -27,10 +27,18 @@ public class DotNetEmitterGradualDisclosureGenericsTests
     private static readonly string[] NamespaceTableHeaders = ["Namespace", "Types", "Key Types", "Description"];
     /// <summary>Emits the fixture assembly in gradual-disclosure format.</summary>
     /// <returns>The populated factory.</returns>
-    private static InMemoryMarkdownWriterFactory EmitGradual()
+    private static InMemoryMarkdownWriterFactory EmitGradual() => EmitGradualFrom(BuildEmitter());
+
+    /// <summary>Emits the fixture assembly in gradual-disclosure format, with obsolete types and members documented.</summary>
+    /// <returns>The populated factory.</returns>
+    private static InMemoryMarkdownWriterFactory EmitGradualIncludingObsolete() => EmitGradualFrom(BuildEmitter(includeObsolete: true));
+
+    /// <summary>Emits a parsed assembly in gradual-disclosure format.</summary>
+    /// <param name="emitter">The emitter of the parsed assembly.</param>
+    /// <returns>The populated factory.</returns>
+    private static InMemoryMarkdownWriterFactory EmitGradualFrom(DotNetEmitter emitter)
     {
         var factory = new InMemoryMarkdownWriterFactory();
-        var emitter = BuildEmitter();
         new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig(), new InMemoryContext());
         return factory;
     }
@@ -46,13 +54,15 @@ public class DotNetEmitterGradualDisclosureGenericsTests
     }
 
     /// <summary>Parses the fixture assembly.</summary>
+    /// <param name="includeObsolete">Whether obsolete types and members are documented.</param>
     /// <returns>The emitter.</returns>
-    private static DotNetEmitter BuildEmitter() =>
+    private static DotNetEmitter BuildEmitter(bool includeObsolete = false) =>
         (DotNetEmitter)new DotNetGenerator(new DotNetGeneratorOptions
         {
             AssemblyPath = FixturePaths.GetFixtureDll(),
             XmlDocPath = FixturePaths.GetFixtureXmlDoc(),
             Visibility = ApiVisibility.Public,
+            IncludeObsolete = includeObsolete,
         }).Parse(new InMemoryContext());
 
     /// <summary>Returns the page with the given key.</summary>
@@ -411,6 +421,54 @@ public class DotNetEmitterGradualDisclosureGenericsTests
             $"[{escaped}](../Markdown_.md)",
             Paragraphs(factory, "ApiMark.DotNet.Fixtures/Markdown_/UnderscoreNamespaceMember")[0],
             StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the Type and Returns cells of members that return by reference keep the
+    ///     <c>ref</c> or <c>ref readonly</c> keyword: single properties and methods, an overload group
+    ///     whose overloads differ in their ref kind, two members whose names differ only in case, and a
+    ///     method returning a function pointer by reference.
+    /// </summary>
+    /// <param name="typeKey">The page key of the type.</param>
+    /// <param name="prefix">The start of the Member cell.</param>
+    /// <param name="expectedType">The exact expected Type or Returns cell.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[Value]", "ref int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[ReadOnlyValue]", "ref readonly int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[GetValueRef()]", "ref int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[GetReadOnlyRef()]", "ref readonly int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[Pick", "ref int, ref readonly int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[Slot]", "ref int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[slot()]", "ref readonly int")]
+    [InlineData("ApiMark.DotNet.Fixtures/FunctionPointerShapes", "[GetCallbackRef()]", @"ref delegate\*\<int, void\>")]
+    public void DotNetEmitterGradualDisclosure_Emit_RefReturningMembers_TypeCellKeepsRefKeyword(string typeKey, string prefix, string expectedType)
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        Assert.Equal(expectedType, Row(factory, typeKey, prefix)[1]);
+    }
+
+    /// <summary>
+    ///     Validates that the Type cells of the fields of a <c>ref struct</c> keep the <c>ref</c> or
+    ///     <c>ref readonly</c> keyword of a field that holds a reference.
+    /// </summary>
+    /// <param name="prefix">The start of the Member cell.</param>
+    /// <param name="expectedType">The exact expected Type cell.</param>
+    [Theory]
+    [InlineData("[Value]", "ref int")]
+    [InlineData("[ReadOnlyValue]", "ref readonly int")]
+    [InlineData("[FixedValue]", "ref int")]
+    [InlineData("[FixedReadOnlyValue]", "ref readonly int")]
+    public void DotNetEmitterGradualDisclosure_Emit_RefFields_TypeCellKeepsRefKeyword(string prefix, string expectedType)
+    {
+        // Arrange / Act: the compiler marks every ref struct with an Obsolete attribute for older
+        // compilers, so include obsolete types to give the fixture ref struct a page
+        var factory = EmitGradualIncludingObsolete();
+
+        // Assert
+        Assert.Equal(expectedType, Row(factory, "ApiMark.DotNet.Fixtures/RefFieldShapes", prefix)[1]);
     }
 
     /// <summary>Removes the inline code spans of a Markdown text, whose content is literal.</summary>

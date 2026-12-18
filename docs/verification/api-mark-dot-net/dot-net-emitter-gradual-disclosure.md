@@ -491,3 +491,13 @@ synthetic type for the allocator alone. Expected: `operator-plus-negate-s` and `
 `SortedMembers`, `Zulu`, then `alphaShape`, and the `SortedMembers` Methods table lists `Beta()` before `alpha()`:
 the ordinal order, where a culture-aware comparison puts the lower-case names first. Tested by
 `DotNetEmitterGradualDisclosure_Emit_MixedCaseNamesUnderSwedishCulture_UseOrdinalOrder`.
+
+**By-reference returns keep their keyword in Type and Returns cells**: Emit gradual disclosure. Expected: the
+`RefReturnShapes` rows show `ref int` for `Value`, `GetValueRef()`, and `Slot` (which shares a combined page with
+`slot()`), `ref readonly int` for `ReadOnlyValue`, `GetReadOnlyRef()`, and `slot()`, and `ref int, ref readonly int`
+for the `Pick` overload group, and `FunctionPointerShapes.GetCallbackRef()` shows `ref delegate\*\<int, void\>`.
+Tested by `DotNetEmitterGradualDisclosure_Emit_RefReturningMembers_TypeCellKeepsRefKeyword`.
+
+**Ref fields keep their keyword in Type cells**: Emit gradual disclosure with obsolete types included. Expected: the
+`RefFieldShapes` rows show `ref int` for `Value` and `FixedValue`, and `ref readonly int` for `ReadOnlyValue` and
+`FixedReadOnlyValue`. Tested by `DotNetEmitterGradualDisclosure_Emit_RefFields_TypeCellKeepsRefKeyword`.

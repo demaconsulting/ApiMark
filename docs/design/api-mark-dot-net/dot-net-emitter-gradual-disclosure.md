@@ -526,6 +526,11 @@ N/A — this is an internal class with no external interfaces exposed beyond its
   simplified name in a code span (`` `InternalBase<int>` ``), not escaped text, because a backslash is literal
   inside a code span.
 - Overload group rows list the distinct linkified return types in overload order (`void` included).
+- A Type or Returns cell of a member that returns by reference, or of a `ref` field, starts with
+  `DotNetEmitter.GetMemberTypeRefKeyword` (`ref int`, `ref readonly int`, and `ref int, ref readonly int` for an
+  overload group whose overloads differ), in
+  `ProcessSingleMember`, `ProcessOverloadGroup`, and `ProcessCollisionMember` alike, because the link resolver
+  unwraps the by-reference type to its element type.
 - Overload group rows use the shared summary only when every overload has the same non-empty summary;
   otherwise (including when any overload has no summary) the
   neutral text `Overloaded; see the member page.` replaces the first overload's summary.

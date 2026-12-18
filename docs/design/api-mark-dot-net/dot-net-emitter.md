@@ -602,6 +602,15 @@ returns `"out "` when `IsOut`, `"ref readonly "` when the parameter carries
 `GetRefKindKeyword` and render the type through `TypeNameSimplifier`/`TypeLinkResolver` (which also
 unwrap custom modifiers), the raw modifier text never reaches the output, and the display name that
 drives headings and anchors reads `BeginContent(in ScopeEvent)` rather than `BeginContent(ScopeEvent& modreq(...))`.
+`GetMemberTypeRefKeyword(IMemberDefinition)` applies `GetReturnRefKeyword` to the type that `GetMemberTypeRef`
+returns: a method's return value, or a property's getter return value (a `ref` property has only a getter). For a
+field it applies `GetFieldRefKeyword`: a C# 11 `ref` field of a `ref struct` has a `ByReferenceType` field type, and
+the compiler marks a `ref readonly` field with `IsReadOnlyAttribute` on the field itself. It is empty for
+constructors, events, and setter-only properties. `BuildPropertySignature`, `BuildFieldSignature` (after the other
+field modifiers, so `readonly ref readonly int X` reads as in C#, where the first `readonly` is the field's
+`IsInitOnly` flag), and the Type and Returns cells of the gradual-disclosure overview tables prefix it, because the type
+renderers unwrap the by-reference type, so `public ref readonly int Value { get; }` and a `ref int` cell never read as
+a plain `int`.
 
 **DotNetEmitter.IsExtensionMethod** (internal static): Returns `true` for a static method that
 carries `System.Runtime.CompilerServices.ExtensionAttribute`; signature builders use it to prefix

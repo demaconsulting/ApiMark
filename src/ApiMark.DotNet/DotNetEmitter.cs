@@ -1018,6 +1018,30 @@ internal sealed class DotNetEmitter : IApiEmitter
     };
 
     /// <summary>
+    ///     Returns the C# <c>ref </c> or <c>ref readonly </c> keyword that precedes the type of
+    ///     <paramref name="member"/> (the type of <see cref="GetMemberTypeRef"/>) when the member
+    ///     returns or holds a reference, or an empty string otherwise.
+    /// </summary>
+    /// <remarks>
+    ///     The member's type reference is a by-reference type for a <c>ref</c> return or a <c>ref</c>
+    ///     field, which the type name renderers unwrap to its element type, so the keyword must be
+    ///     written separately or a <c>ref int</c> member reads as a plain <c>int</c>. A method's keyword
+    ///     comes from its return value and a property's from its getter (a <c>ref</c> property has only
+    ///     a getter), both through <see cref="GetReturnRefKeyword"/>; a field's comes from the field
+    ///     itself through <see cref="GetFieldRefKeyword"/>. Constructors, events, and properties without
+    ///     a getter have none. Reads only metadata; thread-safe.
+    /// </remarks>
+    /// <param name="member">The member whose type is being rendered.</param>
+    /// <returns>The literal <c>"ref "</c> or <c>"ref readonly "</c>, or <see cref="string.Empty"/>.</returns>
+    internal static string GetMemberTypeRefKeyword(IMemberDefinition member) => member switch
+    {
+        MethodDefinition m when m.Name != ConstructorMethodName => GetReturnRefKeyword(m.MethodReturnType),
+        PropertyDefinition { GetMethod: { } getter } => GetReturnRefKeyword(getter.MethodReturnType),
+        FieldDefinition f => GetFieldRefKeyword(f),
+        _ => string.Empty,
+    };
+
+    /// <summary>
     ///     Returns the file-system-safe name used to form the member page path.
     ///     Constructors use the declaring type name; all others use the member name directly.
     /// </summary>
@@ -2204,6 +2228,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <returns>The modifier-free full type name.</returns>
     internal static string GetSignatureTypeName(TypeReference parameterType) =>
         StripCustomModifiers(parameterType).FullName;
+
     /// <summary>
     ///     Returns the C# <c>ref </c> or <c>ref readonly </c> keyword when a method or delegate returns
     ///     by reference, or an empty string for an ordinary by-value return.
@@ -2228,6 +2253,30 @@ internal sealed class DotNetEmitter : IApiEmitter
         }
 
         return HasAttribute(returnType, IsReadOnlyAttributeName) ? "ref readonly " : "ref ";
+    }
+
+    /// <summary>
+    ///     Returns the C# <c>ref </c> or <c>ref readonly </c> keyword when a field of a <c>ref struct</c>
+    ///     holds a reference (C# 11), or an empty string for an ordinary field.
+    /// </summary>
+    /// <remarks>
+    ///     A <c>ref</c> field has a <see cref="Mono.Cecil.ByReferenceType"/> field type, like a
+    ///     <c>ref</c> return, and the compiler marks a <c>ref readonly</c> field with
+    ///     <c>IsReadOnlyAttribute</c> on the field itself. The other <c>readonly</c> (a reference that
+    ///     cannot be reassigned, as in <c>readonly ref int</c>) is the field's <c>IsInitOnly</c> flag and is
+    ///     written with the other field modifiers by <see cref="BuildFieldSignature"/>, so it is not part
+    ///     of this keyword. Reads only metadata; thread-safe.
+    /// </remarks>
+    /// <param name="field">The field definition to inspect.</param>
+    /// <returns>The literal <c>"ref "</c> or <c>"ref readonly "</c>, or <see cref="string.Empty"/>.</returns>
+    internal static string GetFieldRefKeyword(FieldDefinition field)
+    {
+        if (StripCustomModifiers(field.FieldType) is not ByReferenceType)
+        {
+            return string.Empty;
+        }
+
+        return HasAttribute(field, IsReadOnlyAttributeName) ? "ref readonly " : "ref ";
     }
 
     /// <summary>
@@ -2509,7 +2558,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <returns>The property signature string.</returns>
     internal static string BuildPropertySignature(PropertyDefinition prop, string contextNamespace, ApiVisibility visibility = ApiVisibility.All)
     {
-        var typeName = TypeNameSimplifier.Simplify(
+        // A ref property's type is a by-reference type that the simplifier unwraps, so its keyword is written here
+        var typeName = GetMemberTypeRefKeyword(prop) + TypeNameSimplifier.Simplify(
             prop.PropertyType,
             contextNamespace,
             CreateNullability(prop.CustomAttributes, prop));
@@ -2647,12 +2697,17 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>Builds a human-readable C# field declaration signature.</summary>
+    /// <remarks>
+    ///     A <c>ref</c> field of a <c>ref struct</c> keeps its <c>ref</c> or <c>ref readonly</c> keyword
+    ///     (see <see cref="GetFieldRefKeyword"/>) after the other modifiers, so a reference that cannot be
+    ///     reassigned and points to read-only data reads <c>readonly ref readonly int X</c>, as in C#.
+    /// </remarks>
     /// <param name="field">The field definition.</param>
     /// <param name="contextNamespace">Used to simplify the field type name.</param>
     /// <returns>The field signature string.</returns>
     internal static string BuildFieldSignature(FieldDefinition field, string contextNamespace)
     {
-        var typeName = TypeNameSimplifier.Simplify(
+        var typeName = GetFieldRefKeyword(field) + TypeNameSimplifier.Simplify(
             field.FieldType,
             contextNamespace,
             CreateNullability(field.CustomAttributes, field));

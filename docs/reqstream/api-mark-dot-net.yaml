@@ -130,6 +130,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LegalFileNames
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EscapeMarkdownInNames
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-SortNamesInOrdinalOrder
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-ShowRefReturnsInTypeCells
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexUsesConfiguredTitle
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-CompleteEveryPage
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitAllApiIntoSingleFile

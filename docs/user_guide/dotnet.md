@@ -226,7 +226,9 @@ Additional details rendered in signatures:
   inventing one.
 - Overview rows list parameter names, defaults, nullability and `params`, and prefix non-public
   members with their accessibility (for example `protected OnResized()`) so overloads are
-  distinguishable; page headings use the type-only form.
+  distinguishable; page headings use the type-only form. The Type and Returns cells of a member that
+  returns by reference, and of a `ref` field, start with `ref` or `ref readonly` (`ref readonly int`), as its
+  signature does (`public readonly ref readonly int Value` for a field).
 
 ### Generic types and navigation
 

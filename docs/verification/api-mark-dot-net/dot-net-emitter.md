@@ -145,6 +145,16 @@ scenario is tested by `DotNetEmitter_BuildMethodSignature_OutParameter_RendersOu
 `DotNetEmitter_BuildMethodSignature_VirtualRefReadonlyReturn_RendersRefReadonlyKeyword`, and
 `DotNetEmitter_BuildMethodDisplayName_InterfaceInParameter_RendersInKeywordWithoutModifier`.
 
+**By-reference properties keep their keyword**: Verifies that `BuildMemberSignature` renders the `RefReturnShapes`
+properties as `public ref int Value { get; }` and `public ref readonly int ReadOnlyValue { get; }`, and the method
+as `public ref readonly int GetReadOnlyRef()`. Tested by
+`DotNetEmitter_BuildMemberSignature_RefReturningMembers_KeepRefKeyword`.
+
+**Ref fields keep their keyword**: Verifies that `BuildMemberSignature` renders the `RefFieldShapes` fields as
+`public ref int Value`, `public ref readonly int ReadOnlyValue`, `public readonly ref int FixedValue`, and
+`public readonly ref readonly int FixedReadOnlyValue`. Tested by
+`DotNetEmitter_BuildMemberSignature_RefFields_KeepRefKeyword`.
+
 **Member IDs of in parameters match the compiler's XML doc IDs**: Verifies that `BuildMethodId`
 for the virtual `InParameterDevice.BeginContent(in InParameterEvent)` returns
 `M:ApiMark.DotNet.Fixtures.InParameterDevice.BeginContent(ApiMark.DotNet.Fixtures.InParameterEvent@)`,

@@ -431,6 +431,16 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_UnderscoreNamespace_NameEscapedEverywhere
               - DotNetEmitter_EscapeMarkdownHeading_PointerOperatorName_EscapesAsterisks
               - DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-ShowRefReturnsInTypeCells
+            title: DotNetEmitterGradualDisclosure shall begin the Type or Returns cell of a property or method that returns by reference, or of a field that holds a reference, with ref or ref readonly, including each return type of an overload group and the rows of members that share a combined page.
+            justification: |
+              A by-reference return is part of the member's contract: a caller can write through a
+              ref return and must not through a ref readonly one. Without the keyword the overview
+              table shows a ref int member as returning a plain int, contradicting its signature. The
+              same holds for a ref field of a ref struct, which is an alias of another variable.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_RefReturningMembers_TypeCellKeepsRefKeyword
+              - DotNetEmitterGradualDisclosure_Emit_RefFields_TypeCellKeepsRefKeyword
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-SortNamesInOrdinalOrder
             title: DotNetEmitterGradualDisclosure shall list child namespaces, and the members of each type page with constructors first, in an ordinal order of their names, independent of the machine's culture.
             justification: |

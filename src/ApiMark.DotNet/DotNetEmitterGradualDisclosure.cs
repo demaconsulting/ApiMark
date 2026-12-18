@@ -1419,7 +1419,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         var memberSummary = GetMemberSummary(member, ctx.XmlDocs, ctx.LinkContext, multiLine: false) ?? DotNetEmitter.NoDescriptionPlaceholder;
         var memberTypeRef = GetMemberTypeRef(member);
         var memberTypeName = memberTypeRef != null
-            ? ctx.Resolver.Linkify(memberTypeRef, ctx.NamespaceFolderPath, ctx.NamespaceName, buckets.ExternalTypes, CreateMemberTypeNullability(member))
+            ? GetMemberTypeRefKeyword(member) + ctx.Resolver.Linkify(memberTypeRef, ctx.NamespaceFolderPath, ctx.NamespaceName, buckets.ExternalTypes, CreateMemberTypeNullability(member))
             : string.Empty;
         var memberDisplayName = EscapeMarkdownHeading(GetMemberRowName(member));
         var sanitizedName = GetSanitizedMemberFileName(member, ctx.Type);
@@ -1507,7 +1507,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         var returnTypeTexts = orderedOverloads
             .Select(o => (Overload: o, TypeRef: GetMemberTypeRef(o)))
             .Where(x => x.TypeRef != null)
-            .Select(x => ctx.Resolver.Linkify(x.TypeRef!, ctx.NamespaceFolderPath, ctx.NamespaceName, externalTypes, CreateMemberTypeNullability(x.Overload)))
+            .Select(x => GetMemberTypeRefKeyword(x.Overload) + ctx.Resolver.Linkify(x.TypeRef!, ctx.NamespaceFolderPath, ctx.NamespaceName, externalTypes, CreateMemberTypeNullability(x.Overload)))
             .Distinct(StringComparer.Ordinal);
         var representativeTypeName = string.Join(", ", returnTypeTexts);
         var overloadDisplayName = EscapeMarkdownHeading(GetAccessibilityPrefix(representative) + GetMethodGroupDisplayName(representative, orderedOverloads.Count));
@@ -1563,7 +1563,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         var memberSummary = GetMemberSummary(member, ctx.XmlDocs, ctx.LinkContext, multiLine: false) ?? DotNetEmitter.NoDescriptionPlaceholder;
         var memberTypeRef = GetMemberTypeRef(member);
         var memberTypeName = memberTypeRef != null
-            ? ctx.Resolver.Linkify(memberTypeRef, ctx.NamespaceFolderPath, ctx.NamespaceName, buckets.ExternalTypes, CreateMemberTypeNullability(member))
+            ? GetMemberTypeRefKeyword(member) + ctx.Resolver.Linkify(memberTypeRef, ctx.NamespaceFolderPath, ctx.NamespaceName, buckets.ExternalTypes, CreateMemberTypeNullability(member))
             : string.Empty;
         var memberDisplayName = EscapeMarkdownHeading(GetMemberRowName(member));
 
