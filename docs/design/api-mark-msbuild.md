@@ -58,8 +58,8 @@ is packed:
   each passes `--manifest-key` with a key derived from its name (its `Include`), so items may share a folder and keep
   each other's pages. The key depends on the name only, so editing an item's `Format`, `Visibility`, or `OutputDir`
   keeps its list. Two items whose names give the same key (for example `Docs` and `docs`) in the same folder, also when
-  a symbolic link, junction, or other alias (on Windows also a short 8.3 name or a substituted or mapped drive) makes
-  two different paths one folder (the task compares the folders' physical paths),
+  a symbolic link, junction, or other alias (on Windows also a short 8.3 name; links are followed when the build runs
+  on .NET) makes two different paths one folder (the task compares the folders' physical paths),
   would share a list and delete each other's pages, so the task fails the build before any item runs. A page that
   several items write, such as `api.md`, holds the version of the item that ran last. The single-invocation path passes
   no key and uses the plain list. Several **projects** that share one folder still need their own folders or

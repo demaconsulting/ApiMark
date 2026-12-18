@@ -174,14 +174,15 @@ this output's stale pages.
        space that is not exactly `<16 lower-case hex digits> <path>`, gives the warning
        `Warning: ignored page list entry '<entry>' in '<path>': it is not a valid entry for a Markdown
        page inside the output folder.` and is neither deleted nor carried over.
-  5. In remove mode only, read the other page lists (`TryReadOtherPageLists`): every file in `root` (not
-     in subfolders) whose name is a page list name in any case, except this output's own list, compared
+  5. In remove mode only, read the other page lists (`TryReadOtherPageLists`): every file-system entry in
+     `root` (not in subfolders) whose name is a page list name in any case, except this output's own list, compared
      ignoring case so that on a file system that ignores case the own list is never read as another one.
      The path of every non-comment line of every other list (the text after the first space, or the whole
      line when it has none) is collected, ignoring case, together with the name of the first list that
      names it. Protection is by path, whatever content the other list records. The lines are not
-     validated: an invalid line never equals a valid own entry. When the folder cannot be listed or
-     another list cannot be read, warn
+     validated: an invalid line never equals a valid own entry. An entry with a page list name that is not a
+     file (a folder, or an entry that cannot be checked) is a list that cannot be read, with the message
+     `it is not a file or cannot be checked.`. When the folder cannot be listed or another list cannot be read, warn
      `Warning: could not read the ApiMark page list '<path>' of another output, so no stale pages were
      deleted: <message>` (or the matching folder message) and switch this run to keep mode: nothing is
      deleted, and this output's list still names its earlier pages that exist, so a later run can still

@@ -83,6 +83,8 @@ apart and adds the case-sensitive assertion only there.
 - The first run of a list does not count other lists' pages as unlisted.
 - When another page list cannot be read, nothing is deleted, one warning names it, and the own list still
   names the earlier pages.
+- A folder with a page list name counts as another list that cannot be read: nothing is deleted and one
+  warning names it; a folder with an old temporary list name is neither deleted nor read as a list.
 - Old leftover temporary lists of any key are deleted; fresh ones and names ApiMark never writes are kept.
 - The existence probe gives `File`, `Directory` or `Missing` for real paths, including a missing parent
   folder and a file used as a parent folder; only `FileNotFoundException` and `DirectoryNotFoundException`
@@ -217,6 +219,11 @@ run of list `a` warns about ` 1 Markdown file(s)`, the user's file only, and del
 **OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages**: while list `b` is held
 open without sharing, list `a` stops writing `old.md`; `old.md` stays, one warning names list `b`, and list
 `a` names `old.md` with the new pages. Once list `b` is released, the next run deletes `old.md`.
+
+**OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns**: a folder `.apimark-manifest-other`
+and an hour-old folder `.apimark-manifest-a.<guid>.tmp` exist while list `a` stops writing `old.md`;
+`old.md` stays, one warning names `.apimark-manifest-other`, list `a` names `old.md` with the new pages, and
+both folders stay. Once the `.apimark-manifest-other` folder is deleted, the next run deletes `old.md`.
 
 **OutputManifest_Update_LeftoverKeyedTemporaryList_IsDeleted**: an hour-old
 `.apimark-manifest-a.<guid>.tmp` and an hour-old `.apimark-manifest-zz.<guid>.tmp` of another output are

@@ -24,21 +24,21 @@ The link tests (`ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_Lo
 `ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach`,
 `ApiMarkTask_Execute_SameNameBelowLinkAndBelowItsTarget_RunsEach`,
 `ApiMarkTask_Execute_SamePageListBelowLinkAndItsTargetWithMissingTail_LogsErrorAndRunsNothing`,
-`ApiMarkTask_GetPhysicalFolder_LinkWithMissingTail_ResolvesLinkAndKeepsTail`,
-`ApiMarkTask_GetFinalPathOnWindows_LinkWithMissingTail_ResolvesLinkAndKeepsTail` and
+`ApiMarkTask_GetPhysicalFolder_LinkWithMissingTail_ResolvesLinkAndKeepsTail` and
 `ApiMarkTask_Execute_SamePageListInFolderAndLinkThroughShortName_LogsErrorAndRunsNothing`) create a symbolic link to
 a temporary folder. On Windows without the symbolic link privilege they create a junction instead, and they are
 skipped when neither can be created. The tests that run on every platform are traced to the Windows, Ubuntu and
-macOS runs: Windows, where the task resolves paths with `GetFinalPathOnWindows` (and the GitHub runner's temporary
-folder `C:\Users\RUNNER~1\...` holds a short 8.3 name), Linux, where it walks the path with `ResolveLinkTarget`, and
-macOS, whose temporary folder below `/var` is itself reached through the link `/var` → `/private/var`.
-`ApiMarkTask_GetFinalPathOnWindows_LinkWithMissingTail_ResolvesLinkAndKeepsTail` calls the Windows resolver
-directly and `ApiMarkTask_Execute_SamePageListInFolderAndLinkThroughShortName_LogsErrorAndRunsNothing` writes both
-folders through the short 8.3 form of the test folder path (from Win32 `GetShortPathNameW`); both are skipped off
-Windows, the latter also when no part of that path has an 8.3 name, and they are traced to the Windows run. The task
-uses the same Windows resolver under .NET and .NET Framework (Visual Studio `MSBuild.exe`); the package tests that
-run the task on .NET Framework (`msbuild.exe` with the `.vcxproj` fixture) use no `ApiMarkOutput` items, so the
-resolver is covered by these unit tests, which run on .NET.
+macOS runs: Windows, where the task expands short 8.3 names with `Path.GetFullPath` (the GitHub runner's temporary
+folder `C:\Users\RUNNER~1\...` holds a short 8.3 name) and walks the path with `ResolveLinkTarget`, Linux, where it
+walks the path with `ResolveLinkTarget`, and macOS, whose temporary folder below `/var` is itself reached through the
+link `/var` → `/private/var`.
+`ApiMarkTask_Execute_SamePageListInFolderAndLinkThroughShortName_LogsErrorAndRunsNothing` writes both folders through
+the short 8.3 name `LONGNA~1` that Windows gives the only child `LongNameFolder` of a fresh test folder, with no
+native call; it is skipped off Windows and when the volume makes no 8.3 names (`LONGNA~1` does not exist), and it is
+traced to the Windows run. The task resolves paths with managed APIs only; under .NET Framework (Visual Studio
+`MSBuild.exe`) `ResolveLinkTarget` does not exist, so only 8.3 names are expanded there. The package tests that run
+the task on .NET Framework (`msbuild.exe` with the `.vcxproj` fixture) use no `ApiMarkOutput` items, so the resolver
+is covered by these unit tests, which run on .NET.
 
 ### Acceptance Criteria
 
@@ -584,19 +584,15 @@ does not exist, make `Execute` return false with one error that names both items
 `new/out`, and gives a physical folder unchanged. Tested by
 `ApiMarkTask_GetPhysicalFolder_LinkWithMissingTail_ResolvesLinkAndKeepsTail`.
 
-**The Windows resolver follows links and keeps the missing tail**: On Windows, with a link `alias` to a
-folder `real`, `GetFinalPathOnWindows` gives for `real` a fully qualified path that ends in `real` and has no `\\?\`
-prefix, and gives `alias/new/out` and `real/new/out` both as that path followed by `new/out`. Tested by
-`ApiMarkTask_GetFinalPathOnWindows_LinkWithMissingTail_ResolvesLinkAndKeepsTail`.
-
-**A folder and a link to it written through a short 8.3 name are one folder**: On Windows, in a temporary folder
-with a long name that has a short 8.3 name and holds a folder `real` and a link `alias` to it, items `Docs`
+**A folder and a link to it written through a short 8.3 name are one folder**: On Windows, in a fresh temporary
+folder whose only child `LongNameFolder` has the short 8.3 name `LONGNA~1` (`<short>`) and holds a folder `real` and
+a link `alias` to it, items `Docs`
 (`OutputDir` = `<short>/real`) and `docs` (`OutputDir` = `<short>/alias`) make `Execute` return false with one error
 that names both items, `.apimark-manifest-docs`, and "symbolic link, junction, or other alias", and no tool process
 runs; `GetPhysicalFolder` gives `<short>/real`, `<short>/alias` and `<long>/real` as one physical folder (the
 task's `Path.GetFullPath` already expands the short names of existing folders, so these direct calls are the ones
-that fail when a link and a plain folder resolve to different forms). Skipped when no part of the
-test folder path has a short 8.3 name. Tested by
+that fail when a link and a plain folder resolve to different forms). Skipped when the volume makes no short 8.3
+names. Tested by
 `ApiMarkTask_Execute_SamePageListInFolderAndLinkThroughShortName_LogsErrorAndRunsNothing`.
 
 **A missing name that looks rooted stays below its folder**: `GetPhysicalFolder` of `<temp>/new/C:b`, where `new`

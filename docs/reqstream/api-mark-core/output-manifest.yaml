@@ -165,10 +165,11 @@ sections:
               - OutputManifest_Update_NoPreviousManifest_IgnoresPagesOfOtherPageLists
               - OutputManifest_Update_InaccessibleStalePageOfOtherList_IsCountedInNote
           - id: ApiMarkCore-OutputManifest-KeepPagesWhenOtherListUnreadable
-            title: OutputManifest shall, when another page list in the output folder cannot be read, warn, delete no page, and still list the earlier and the new pages of its own list.
+            title: OutputManifest shall, when another page list in the output folder cannot be read, or an entry with a page list name is not a file, warn, delete no page, and still list the earlier and the new pages of its own list.
             justification: |
               A page list that cannot be read for a moment still names pages of another output.
               Deleting without knowing them could delete that output's pages; keeping the own
               earlier entries listed means a later run still removes the stale ones.
             tests:
               - windows@OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages
+              - OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns

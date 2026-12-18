@@ -6,7 +6,6 @@ using System.Runtime.InteropServices;
 using System.Security;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
-using Microsoft.Win32.SafeHandles;
 
 /// <summary>
 ///     MSBuild task that integrates ApiMark documentation generation into any build pipeline.
@@ -56,17 +55,9 @@ public class ApiMarkTask : Task
     ///     and the path is compared as written (the Linux limit).
     /// </summary>
     private const int MaxLinksFollowed = 40;
-    /// <summary>First buffer size, in characters, for <see cref="GetFinalPathNameByHandleW"/> (Win32 <c>MAX_PATH</c>).</summary>
-    private const int MaxPathLength = 260;
-    /// <summary>Win32 <c>FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE</c>: do not block others.</summary>
-    private const uint FileShareReadWriteDelete = 0x00000007;
-    /// <summary>Win32 <c>OPEN_EXISTING</c>: open only an existing file or folder.</summary>
-    private const uint OpenExisting = 3;
-    /// <summary>Win32 <c>FILE_FLAG_BACKUP_SEMANTICS</c>: needed to open a folder.</summary>
-    private const uint FileFlagBackupSemantics = 0x02000000;
     /// <summary>
     ///     <c>FileSystemInfo.ResolveLinkTarget(bool)</c> of .NET 6 and later, which netstandard2.0 cannot
-    ///     call directly; <c>null</c> on .NET Framework and Mono. Used on Linux and macOS only (see
+    ///     call directly; <c>null</c> on .NET Framework and Mono. Used on every OS (see
     ///     <see cref="GetPhysicalFolder"/>). Created once; delegates are thread-safe.
     /// </summary>
     private static readonly Func<FileSystemInfo, bool, FileSystemInfo?>? ResolveLinkTarget = CreateResolveLinkTarget();
@@ -877,8 +868,8 @@ public class ApiMarkTask : Task
     ///     a relative folder is resolved against <see cref="GetBaseDirectory"/>, the directory the tool
     ///     process starts in, so it is compared as the tool will write it (<c>api</c> and
     ///     <c>$(MSBuildProjectDirectory)\api</c> are the same folder). Folders are compared by their
-    ///     physical paths, after following symbolic links and junctions, and on Windows also short 8.3
-    ///     names and substituted or mapped drives (see <see cref="GetPhysicalFolder"/>), so items are
+    ///     physical paths, after following symbolic links and junctions, and on Windows short 8.3 names;
+    ///     on .NET Framework links are not followed (see <see cref="GetPhysicalFolder"/>), so items are
     ///     rejected exactly when they write to one folder:
     ///     two paths that an alias makes one folder are rejected, also when the rest of the paths does not
     ///     exist yet, while two different folders reached through one shared link (for example below
@@ -948,21 +939,18 @@ public class ApiMarkTask : Task
     ///     and junction on the way, for comparing output folders.
     /// </summary>
     /// <remarks>
-    ///     On Windows, under every runtime (<c>dotnet build</c> on .NET and Visual Studio
-    ///     <c>MSBuild.exe</c> on .NET Framework), Windows itself gives the final path of the deepest
-    ///     existing folder (see <see cref="GetFinalPathOnWindows"/>), in one form for every alias:
-    ///     symbolic links, junctions, short 8.3 names, substituted and mapped drives, and the case
-    ///     stored on disk. .NET's own link resolution is not used there, because it returns a link
-    ///     target in long names while a plain folder keeps the short 8.3 names it was written with
-    ///     (such as <c>C:\Users\RUNNER~1</c>), so a folder and a link to it could compare different. On
-    ///     Linux and macOS, where the runtime has <c>FileSystemInfo.ResolveLinkTarget</c> (.NET 6 and
-    ///     later), the path is resolved one folder at a time with it (see
-    ///     <see cref="ResolveLinkComponents"/>); elsewhere (Mono) the path is used as is. The part of
-    ///     the path that does not exist yet is kept as written below the resolved part, so a folder the
-    ///     tool will create is compared where it will be. Any failure to resolve (an invalid, too long
-    ///     or protected path, a link loop) gives the path as is: a failure never makes two paths equal,
-    ///     so it never reports a conflict and the tool reports its own error for the path. Bind mounts
-    ///     on Linux and macOS are not resolved. Thread-safe.
+    ///     On Windows, short 8.3 names (such as <c>C:\Users\RUNNER~1</c>) in the existing part of the
+    ///     path are first expanded to long names with <c>Path.GetFullPath</c>. Then, where the runtime
+    ///     has <c>FileSystemInfo.ResolveLinkTarget</c> (.NET 6 and later, on every OS), the path is
+    ///     resolved one folder at a time with it (see <see cref="ResolveLinkComponents"/>), following
+    ///     symbolic links and junctions. On .NET Framework (Visual Studio <c>MSBuild.exe</c>) and Mono,
+    ///     links are not followed: only 8.3 names are expanded. Substituted and mapped drives on Windows
+    ///     and bind mounts on Linux and macOS are not resolved; case is compared by
+    ///     <see cref="FolderComparer"/>. The part of the path that does not exist yet is kept as written
+    ///     below the resolved part, so a folder the tool will create is compared where it will be. Any
+    ///     failure to resolve (an invalid, too long or protected path, a link loop) gives the path as
+    ///     is: a failure never makes two paths equal, so it never reports a conflict and the tool
+    ///     reports its own error for the path. Uses managed APIs only. Thread-safe.
     /// </remarks>
     /// <param name="fullPath">Full path of the folder, as <see cref="NormalizeFolder"/> returns it.</param>
     /// <returns>The physical path; <paramref name="fullPath"/> when it cannot be resolved.</returns>
@@ -976,19 +964,16 @@ public class ApiMarkTask : Task
                 return fullPath;
             }
 
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            // On Windows the runtime expands short 8.3 names of the existing part of the path
+            var expanded = Path.GetFullPath(fullPath);
+            if (ResolveLinkTarget == null)
             {
-                // One canonical form from Windows for links, junctions, 8.3 names and drive aliases
-                return GetFinalPathOnWindows(fullPath);
+                // .NET Framework (MSBuild.exe) and Mono: links are not followed
+                return expanded;
             }
 
-            if (ResolveLinkTarget != null)
-            {
-                var linksFollowed = 0;
-                return ResolveLinkComponents(fullPath, ResolveLinkTarget, ref linksFollowed);
-            }
-
-            return fullPath;
+            var linksFollowed = 0;
+            return ResolveLinkComponents(expanded, ResolveLinkTarget, ref linksFollowed);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
                                        or NotSupportedException or SecurityException)
@@ -1033,13 +1018,15 @@ public class ApiMarkTask : Task
 
     /// <summary>
     ///     Resolves a full path one folder at a time, replacing each existing folder that is a symbolic
-    ///     link with its final target. Used on Linux and macOS.
+    ///     link with its final target. Used on every OS where the runtime has it.
     /// </summary>
     /// <remarks>
-    ///     The target of a link is resolved again from its root, because on Linux and macOS the
-    ///     runtime returns the target as stored, whose parent folders may themselves be links. The
-    ///     first folder that does not exist (also a file or a broken link) and everything below it are
-    ///     kept as written. At most <see cref="MaxLinksFollowed"/> links are followed for one path. A
+    ///     The target of a link is expanded again with <c>Path.GetFullPath</c> and resolved again from
+    ///     its root, because on Linux and macOS the runtime returns the target as stored, whose parent
+    ///     folders may themselves be links, so every folder is in its long form before it is checked
+    ///     for a link. The first folder that does not exist (also a file or a broken link) and everything
+    ///     below it are kept as written. At most <see cref="MaxLinksFollowed"/> links are followed for one
+    ///     path. A
     ///     relative target is made full by the runtime, which applies <c>..</c> to the text of the
     ///     path, not by the POSIX rule of going to the parent of the folder a link points to; a target
     ///     such as <c>sub/lnk/../x</c>, where <c>lnk</c> is itself a link, is rare.
@@ -1083,127 +1070,11 @@ public class ApiMarkTask : Task
                 throw new IOException($"More than {MaxLinksFollowed} symbolic links in '{fullPath}'.");
             }
 
-            current = ResolveLinkComponents(target.FullName, resolve, ref linksFollowed);
+            current = ResolveLinkComponents(Path.GetFullPath(target.FullName), resolve, ref linksFollowed);
         }
 
         return current;
     }
-
-    /// <summary>
-    ///     Gets the physical path of a folder from Windows: the final path of its deepest existing
-    ///     folder, with the rest of the path kept as written.
-    /// </summary>
-    /// <remarks>
-    ///     Opens the deepest existing folder (following links) and asks Windows for its final path,
-    ///     with the <c>\\?\</c> or <c>\\?\UNC\</c> prefix removed; the final path has long names and
-    ///     the case stored on disk, whatever aliases the written path uses. Windows only.
-    /// </remarks>
-    /// <param name="fullPath">Full path of the folder.</param>
-    /// <returns>The physical path; <paramref name="fullPath"/> when Windows cannot give it.</returns>
-    internal static string GetFinalPathOnWindows(string fullPath)
-    {
-        // Climb to the deepest existing folder, keeping the missing names below it
-        var existing = fullPath;
-        var tail = new List<string>();
-        while (!Directory.Exists(existing))
-        {
-            var parent = Path.GetDirectoryName(existing);
-            if (parent == null)
-            {
-                return fullPath;
-            }
-
-            var name = Path.GetFileName(existing);
-            if (name.Length > 0)
-            {
-                tail.Insert(0, name);
-            }
-
-            existing = parent;
-        }
-
-        string physical;
-        using (var handle = CreateFileW(
-            existing,
-            0,
-            FileShareReadWriteDelete,
-            IntPtr.Zero,
-            OpenExisting,
-            FileFlagBackupSemantics,
-            IntPtr.Zero))
-        {
-            if (handle.IsInvalid)
-            {
-                return fullPath;
-            }
-
-            var buffer = new char[MaxPathLength];
-            var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
-            if (length >= buffer.Length)
-            {
-                // Too small: the result is the size needed, including the terminating null
-                buffer = new char[length];
-                length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
-            }
-
-            if (length == 0 || length >= buffer.Length)
-            {
-                return fullPath;
-            }
-
-            physical = new string(buffer, 0, (int)length);
-        }
-
-        if (physical.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
-        {
-            physical = @"\\" + physical.Substring(8);
-        }
-        else if (physical.StartsWith(@"\\?\", StringComparison.Ordinal))
-        {
-            physical = physical.Substring(4);
-        }
-
-        return tail.Count == 0
-            ? physical
-            : JoinUnder(physical, string.Join(Path.DirectorySeparatorChar.ToString(), tail));
-    }
-
-    /// <summary>Opens a file or folder (Win32 <c>CreateFileW</c>).</summary>
-    /// <param name="fileName">Path to open.</param>
-    /// <param name="desiredAccess">Access rights; 0 to query only.</param>
-    /// <param name="shareMode">Sharing mode.</param>
-    /// <param name="securityAttributes">Security attributes; <see cref="IntPtr.Zero"/>.</param>
-    /// <param name="creationDisposition">Action to take; <see cref="OpenExisting"/>.</param>
-    /// <param name="flagsAndAttributes">Flags; <see cref="FileFlagBackupSemantics"/> to open a folder.</param>
-    /// <param name="templateFile">Template file; <see cref="IntPtr.Zero"/>.</param>
-    /// <returns>The handle, invalid on failure.</returns>
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern SafeFileHandle CreateFileW(
-        string fileName,
-        uint desiredAccess,
-        uint shareMode,
-        IntPtr securityAttributes,
-        uint creationDisposition,
-        uint flagsAndAttributes,
-        IntPtr templateFile);
-
-    /// <summary>Gets the final path of an open file or folder (Win32 <c>GetFinalPathNameByHandleW</c>).</summary>
-    /// <param name="file">Handle of the open file or folder.</param>
-    /// <param name="filePath">Buffer that receives the path.</param>
-    /// <param name="filePathLength">Size of the buffer in characters.</param>
-    /// <param name="flags">0 for the normalized path with a drive letter.</param>
-    /// <returns>
-    ///     The length of the path without the terminating null; the size needed, including it, when the
-    ///     buffer is too small; 0 on failure.
-    /// </returns>
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern uint GetFinalPathNameByHandleW(
-        SafeFileHandle file,
-        [Out] char[] filePath,
-        uint filePathLength,
-        uint flags);
 
     /// <summary>
     ///     Gets the directory against which relative paths are resolved: the one the tool process starts

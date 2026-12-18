@@ -980,6 +980,47 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies that a folder with a page list name counts as another page list that cannot be read,
+    ///     so the run deletes nothing and warns once, and that a folder with an old temporary list name
+    ///     is neither deleted nor read as a list.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns()
+    {
+        // Arrange: list a wrote old.md, which it will not write again; folders with a page list name and
+        // with an old temporary list name
+        WritePages("api.md", "old.md", "new.md");
+        OutputManifest.Update(_outputDirectory, "a", ["api.md", "old.md"], removeStale: true, new InMemoryContext());
+        var otherFolder = Path.Join(_outputDirectory, OutputManifest.FileName + "-other");
+        var temporaryFolder = Path.Join(_outputDirectory, $"{OutputManifest.FileName}-a.{Guid.NewGuid():N}.tmp");
+        Directory.CreateDirectory(otherFolder);
+        Directory.CreateDirectory(temporaryFolder);
+        Directory.SetLastWriteTimeUtc(temporaryFolder, DateTime.UtcNow.AddHours(-1));
+        var context = new InMemoryContext();
+
+        // Act
+        OutputManifest.Update(_outputDirectory, "a", ["api.md", "new.md"], removeStale: true, context);
+
+        // Assert: nothing deleted, one warning names the folder, list a names all its pages, and both
+        // folders are kept
+        Assert.True(PageExists("old.md"));
+        var warning = Assert.Single(context.Lines);
+        Assert.StartsWith("Warning: could not read the ApiMark page list", warning, StringComparison.Ordinal);
+        Assert.Contains(OutputManifest.FileName + "-other", warning, StringComparison.Ordinal);
+        Assert.Equal(["api.md", "new.md", "old.md"], ReadEntries("a"));
+        Assert.True(Directory.Exists(otherFolder));
+        Assert.True(Directory.Exists(temporaryFolder));
+
+        // Act: once the folder is gone, the next run deletes the stale page
+        Directory.Delete(otherFolder);
+        OutputManifest.Update(_outputDirectory, "a", ["api.md", "new.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: the stale page is gone
+        Assert.False(PageExists("old.md"));
+        Assert.Equal(["api.md", "new.md"], ReadEntries("a"));
+    }
+
+    /// <summary>
     ///     Verifies that old leftover temporary lists of keyed page lists, including another output's, are
     ///     deleted, while a fresh one, names ApiMark never writes, and the page list itself are kept.
     /// </summary>

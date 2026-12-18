@@ -459,7 +459,7 @@ public static class OutputManifest
         // The pages of other outputs that share the folder are never deleted; when one of their
         // lists cannot be read, its pages are unknown, so nothing at all is deleted this run
         var otherEntries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (removeStale && !TryReadOtherPageLists(root, manifestName, context, otherEntries))
+        if (removeStale && !TryReadOtherPageLists(root, manifestName, context, otherEntries, probe))
         {
             removeStale = false;
         }
@@ -582,7 +582,8 @@ public static class OutputManifest
     }
 
     /// <summary>
-    ///     Reads the entries of every other page list in the root of the output folder.
+    ///     Reads the entries of every other page list in the root of the output folder: every file-system
+    ///     entry with a page list name.
     /// </summary>
     /// <param name="root">Full path of the output folder.</param>
     /// <param name="manifestName">Name of this output's own page list, which is skipped (in any case).</param>
@@ -592,6 +593,7 @@ public static class OutputManifest
     ///     not needed), mapped to the name of the first list that names it. Entries are not validated:
     ///     an invalid entry never equals a valid own entry.
     /// </param>
+    /// <param name="probe">Determines what is at a full path (see <see cref="GetPathState"/>).</param>
     /// <returns>
     ///     <see langword="false"/> when the folder cannot be listed or another list cannot be read, so the
     ///     caller must delete nothing; otherwise <see langword="true"/>.
@@ -599,9 +601,16 @@ public static class OutputManifest
     /// <remarks>
     ///     Names are matched leniently (any case of the prefix and key), so a list that might be another
     ///     output's always protects its pages; the own list is compared ignoring case, so on a file system
-    ///     that ignores case it is never read as another list.
+    ///     that ignores case it is never read as another list. An entry with a page list name that is not
+    ///     a file (such as a folder, or an entry that cannot be checked) counts as a list that cannot be
+    ///     read, so nothing is deleted.
     /// </remarks>
-    private static bool TryReadOtherPageLists(string root, string manifestName, IContext context, Dictionary<string, string> entries)
+    private static bool TryReadOtherPageLists(
+        string root,
+        string manifestName,
+        IContext context,
+        Dictionary<string, string> entries,
+        Func<string, PathState> probe)
     {
         // List the root only: page lists are never written to subfolders
         var options = new EnumerationOptions
@@ -617,7 +626,7 @@ public static class OutputManifest
         {
             // Lenient on case on purpose: a list in another case may still own pages, and treating it
             // as another output's list can only keep pages, never delete them
-            names = Directory.EnumerateFiles(root, FileName + "*", options)
+            names = Directory.EnumerateFileSystemEntries(root, FileName + "*", options)
                 .Select(path => Path.GetFileName(path))
                 .Where(name => IsPageListName(name, strict: false) &&
                                !string.Equals(name, manifestName, StringComparison.OrdinalIgnoreCase))
@@ -634,6 +643,13 @@ public static class OutputManifest
         foreach (var name in names)
         {
             var path = Path.Join(root, name);
+            if (probe(path) != PathState.File)
+            {
+                // A folder, an entry that cannot be checked, or one that has just vanished
+                context.WriteLine($"Warning: could not read the ApiMark page list '{path}' of another output, so no stale pages were deleted: it is not a file or cannot be checked.");
+                return false;
+            }
+
             string[] lines;
             try
             {

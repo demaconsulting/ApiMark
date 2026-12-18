@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Microsoft.Build.Framework;
 using NSubstitute;
 using Xunit;
@@ -1878,52 +1877,6 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
-    ///     Validates that <see cref="ApiMarkTask.GetFinalPathOnWindows"/>, the resolver used on Windows
-    ///     under every runtime, follows a link, keeps the part of the path that does not exist yet as
-    ///     written, and removes the <c>\\?\</c> prefix. Skipped off Windows and where links cannot be
-    ///     created.
-    /// </summary>
-    [Fact]
-    public void ApiMarkTask_GetFinalPathOnWindows_LinkWithMissingTail_ResolvesLinkAndKeepsTail()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            Assert.Skip("The Windows resolver only runs on Windows.");
-        }
-
-        // Arrange: a link to a folder
-        var root = Path.Join(Path.GetTempPath(), "ApiMarkLinkTests_" + Guid.NewGuid().ToString("N"));
-        var real = Path.Join(root, "real");
-        var alias = Path.Join(root, "alias");
-        Directory.CreateDirectory(real);
-        try
-        {
-            if (!TryCreateFolderLink(alias, real))
-            {
-                Assert.Skip("Symbolic links and junctions cannot be created here.");
-            }
-
-            // Act
-            var physicalReal = ApiMarkTask.GetFinalPathOnWindows(real);
-            var throughLink = ApiMarkTask.GetFinalPathOnWindows(Path.Join(alias, "new", "out"));
-            var throughTarget = ApiMarkTask.GetFinalPathOnWindows(Path.Join(real, "new", "out"));
-
-            // Assert: a plain drive path without the \\?\ prefix, and both paths give the target's
-            // final path with the missing tail as written
-            Assert.False(physicalReal.StartsWith(@"\\?\", StringComparison.Ordinal));
-            Assert.True(Path.IsPathFullyQualified(physicalReal));
-            Assert.EndsWith(Path.DirectorySeparatorChar + "real", physicalReal, StringComparison.OrdinalIgnoreCase);
-            var expected = Path.Join(physicalReal, "new", "out");
-            Assert.Equal(expected, throughLink, ApiMarkTask.FolderComparer);
-            Assert.Equal(expected, throughTarget, ApiMarkTask.FolderComparer);
-        }
-        finally
-        {
-            DeleteLinkTestFolder(root, alias);
-        }
-    }
-
-    /// <summary>
     ///     Validates that two <c>ApiMarkOutput</c> items whose names give the same page list fail the build
     ///     before any tool process runs when one <c>OutputDir</c> is a folder and the other a link to it,
     ///     both written through a short 8.3 name (as the <c>C:\Users\RUNNER~1</c> temporary folder of
@@ -1939,20 +1892,21 @@ public class ApiMarkTaskTests
             Assert.Skip("Short 8.3 names only exist on Windows.");
         }
 
-        // Arrange: a folder with a long name, which gets a short 8.3 name where the volume makes them,
-        // holding a folder and a link to it
+        // Arrange: a fresh folder whose only child has a long name, which gets the short 8.3 name
+        // LONGNA~1 where the volume makes them, holding a folder and a link to it
         var root = Path.Join(Path.GetTempPath(), "ApiMarkShortNameTests_" + Guid.NewGuid().ToString("N"));
-        var real = Path.Join(root, "real");
-        var alias = Path.Join(root, "alias");
+        var longFolder = Path.Join(root, "LongNameFolder");
+        var real = Path.Join(longFolder, "real");
+        var alias = Path.Join(longFolder, "alias");
+        var shortRoot = Path.Join(root, "LONGNA~1");
         Directory.CreateDirectory(real);
         try
         {
-            // Only a path whose short form differs anywhere (for example the runner's RUNNER~1 profile
-            // folder) exercises the short-name mismatch
-            var shortRoot = GetShortPath(root);
-            if (shortRoot == null || string.Equals(shortRoot, root, StringComparison.OrdinalIgnoreCase))
+            // The folder is fresh, so LONGNA~1 can only be LongNameFolder; checked by the file system,
+            // not by GetPhysicalFolder, so the skip does not depend on the code under test
+            if (!Directory.Exists(Path.Join(shortRoot, "real")))
             {
-                Assert.Skip("The temporary folder path has no short 8.3 form.");
+                Assert.Skip("Short 8.3 names are not made on this volume.");
             }
 
             if (!TryCreateFolderLink(alias, real))
@@ -2549,30 +2503,6 @@ public class ApiMarkTaskTests
             // Ignore: cleanup failure should not fail the test run
         }
     }
-
-    /// <summary>
-    ///     Gets the short 8.3 form of an existing path on Windows.
-    /// </summary>
-    /// <param name="path">The existing path.</param>
-    /// <returns>The short path; <see langword="null"/> when Windows cannot give it.</returns>
-    private static string? GetShortPath(string path)
-    {
-        var buffer = new char[1024];
-        var length = GetShortPathNameW(path, buffer, (uint)buffer.Length);
-        return length == 0 || length >= buffer.Length ? null : new string(buffer, 0, (int)length);
-    }
-
-    /// <summary>Gets the short 8.3 form of a path (Win32 <c>GetShortPathNameW</c>).</summary>
-    /// <param name="longPath">The existing path.</param>
-    /// <param name="shortPath">Buffer that receives the short path.</param>
-    /// <param name="bufferLength">Size of the buffer in characters.</param>
-    /// <returns>
-    ///     The length of the short path without the terminating null; the size needed when the buffer is
-    ///     too small; 0 on failure.
-    /// </returns>
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern uint GetShortPathNameW(string longPath, [Out] char[] shortPath, uint bufferLength);
 
     /// <summary>
     ///     Subclass of <see cref="ApiMarkTask"/> that overrides <c>RunToolProcess</c> to capture

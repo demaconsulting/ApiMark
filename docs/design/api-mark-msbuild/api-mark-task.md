@@ -459,28 +459,28 @@ written, so a failure never gives a conflict error; both items run, and the tool
 error for that path.
 
 **ApiMarkTask.GetPhysicalFolder** (internal static): Returns the physical path of a normalized
-output folder: its full path after following every symbolic link and junction on the way. A path
-that is not rooted (`NormalizeFolder` keeps an invalid path as written) is returned as is. On Windows
-(`RuntimeInformation.IsOSPlatform`), under every runtime (`dotnet build` on .NET and Visual Studio
-`MSBuild.exe` on .NET Framework, the usual host of `.vcxproj` builds), it calls
-`GetFinalPathOnWindows`, so Windows gives one form for every alias of the deepest existing folder:
-symbolic links, junctions, short 8.3 names, substituted and mapped drives, and the case stored on
-disk. .NET's `ResolveLinkTarget` is not used on Windows: it returns a link target in long names,
-while a plain folder keeps the 8.3 names it was written with (the `C:\Users\RUNNER~1` temporary
-folder of GitHub runners), so a folder and a link to it could give different paths and the conflict
-could be missed. On Linux and macOS, where the runtime has `FileSystemInfo.ResolveLinkTarget(bool)`
-(.NET 6 and later, which runs `dotnet build`), it calls `ResolveLinkComponents`. netstandard2.0
-cannot call that method directly, so it is bound once, in a static initializer, by reflection
-(`Type.GetMethod("ResolveLinkTarget", Public | Instance, [bool])`) to an open-instance
-`Func<FileSystemInfo, bool, FileSystemInfo?>` delegate; the delegate is immutable, so calls from
-parallel builds are thread-safe, and a binding failure leaves it null. On a runtime without it
-(Mono) the path is used as is. Any `IOException`, `UnauthorizedAccessException`,
+output folder: its full path after expanding short 8.3 names and following every symbolic link and
+junction on the way. A path that is not rooted (`NormalizeFolder` keeps an invalid path as written)
+is returned as is. It uses managed APIs only, the same on every OS. First, `Path.GetFullPath` is
+called: on Windows the runtime expands the short 8.3 names (such as the `C:\Users\RUNNER~1`
+temporary folder of GitHub runners) of the existing part of the path to long names, keeps the
+missing tail as written, and keeps junctions as they are. Then, where the runtime has
+`FileSystemInfo.ResolveLinkTarget(bool)` (.NET 6 and later, which runs `dotnet build`), on every OS,
+it calls `ResolveLinkComponents`. netstandard2.0 cannot call that method directly, so it is bound
+once, in a static initializer, by reflection (`Type.GetMethod("ResolveLinkTarget", Public |
+Instance, [bool])`) to an open-instance `Func<FileSystemInfo, bool, FileSystemInfo?>` delegate; the
+delegate is immutable, so calls from parallel builds are thread-safe, and a binding failure leaves
+it null. On a runtime without it (.NET Framework, which runs Visual Studio `MSBuild.exe`, the usual
+host of `.vcxproj` builds, and Mono) links are not followed: the `Path.GetFullPath` result, with
+its 8.3 names expanded, is used. Any `IOException`, `UnauthorizedAccessException`,
 `ArgumentException`, `NotSupportedException` or `SecurityException` (an invalid, too long,
 unreachable or protected path, a link loop) gives the path as is: a failure never makes two
 different paths equal, so it never reports a conflict, and the tool reports its own error when the
-item runs. Bind mounts on Linux and macOS are not resolved.
+item runs. Substituted and mapped drives on Windows and bind mounts on Linux and macOS are not
+resolved; case is compared by `FolderComparer`.
 
-**ApiMarkTask.ResolveLinkComponents** (private static): The Linux and macOS resolver. Splits a
+**ApiMarkTask.ResolveLinkComponents** (private static): The link resolver, used on every OS where
+the runtime has `ResolveLinkTarget`. Splits a
 rooted path after its root (`Path.GetPathRoot`) into folder names and walks them from the root. For
 each name it checks that the folder exists with `Directory.Exists`. File attributes cannot be used
 for this check: the attributes of a missing path are reported as -1, with every flag set, so they
@@ -489,29 +489,15 @@ remaining names are appended as written, so a folder the tool will create is com
 be. Names are appended with `JoinUnder`, which adds a separator as text, never with `Path.Combine`,
 which would discard the folder above a name that looks rooted. An existing folder is passed to
 `ResolveLinkTarget(returnFinalTarget: true)`: null means a plain folder, which is kept; otherwise
-the final target's full path is resolved again from its root, because on Linux and macOS the
-runtime returns the target as stored, whose parent folders may themselves be links. At most
+the final target's full path is expanded again with `Path.GetFullPath` and resolved again from its
+root, because on Linux and macOS the runtime returns the target as stored, whose parent folders may
+themselves be links, so every folder is in its long form before it is checked for a link. At most
 `MaxLinksFollowed` (40, the Linux limit) links are followed for one path; one more throws an
 `IOException`, so a link loop gives the path as is (the runtime also throws an `IOException` for
 loops it detects itself). The runtime makes a relative link target full by applying `..` to the
 text of the path, not by the POSIX rule of going to the parent of the folder a link points to. A
 target such as `sub/lnk/../x`, where `lnk` is itself a link, is therefore resolved by its text; such
 a target is rare.
-
-**ApiMarkTask.GetFinalPathOnWindows** (internal static): The Windows resolver, used under every
-runtime. Climbs from the path with `Path.GetDirectoryName` to the deepest existing folder, collecting
-the missing names below it (a path with no existing folder is returned as is). It opens that folder
-with Win32 `CreateFileW` (no access rights, all sharing, `OPEN_EXISTING`, `FILE_FLAG_BACKUP_SEMANTICS`
-to open a folder; following links) into a `SafeFileHandle`, and asks `GetFinalPathNameByHandleW`
-(flags 0: the normalized path with a drive letter) for its final path, which has long names and the
-case stored on disk, starting with a `MAX_PATH` buffer and retrying once with the size the first
-call reports as needed. An invalid handle, a zero result, or a buffer that is still too small gives
-the path as is. The `\\?\UNC\` prefix becomes `\\` and the `\\?\` prefix is removed, and the missing
-names are appended with `JoinUnder`, so a name that looks rooted (`C:b`) cannot discard the final
-path. Both functions are declared `private static extern` with `CharSet.Unicode` and
-`DefaultDllImportSearchPaths(DllImportSearchPath.System32)`; they are only called on Windows, and a
-failure is handled by returning the path as is, so the Win32 error code is not read. It is internal
-so the unit tests can exercise it directly on Windows.
 
 **ApiMarkTask.FolderComparer** (internal static): The comparer for physical folders:
 `StringComparer.OrdinalIgnoreCase` on Windows and macOS (`RuntimeInformation.IsOSPlatform`), whose
