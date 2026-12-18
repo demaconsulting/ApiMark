@@ -262,7 +262,10 @@ this output's stale pages.
            longer lists it.`, keep it, and drop `e` (`Drop`). Other reparse points, such as cloud-storage
            placeholder folders, are not links, so their stale pages are still deleted. The block scope
            decides on the handles it opened from the held output folder, so a link that appears on the way
-           after this check is still refused when the page is read or deleted.
+           after this check is still refused when the page is read or deleted. `PathFault.LinkRefused` does
+           not say which name on the way is the link, which is why the folders above a refused page are
+           probed one by one (FileScope reporting the refused component is requested in
+           demaconsulting/FileScope#34).
         4. When the file is proven missing, or is a folder or another kind of entry (no page there; it is
            the user's), drop the entry (`Drop`).
         5. *No recorded content*: when `e` records no content (a version 1 line, or a page ApiMark could

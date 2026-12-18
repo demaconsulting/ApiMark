@@ -157,7 +157,8 @@ never fails the run:
 - **Temporary file name.** An atomic write that a killed process interrupts leaves a temporary file named
   `.fs-<hex>.tmp` next to its destination. The name is observed behavior of the release in use, not an
   advertised contract; the MSBuild package's pack exclusion relies on it, and ApiMark never deletes such a
-  file (FileScope offers no way to find the leftovers of its own writes).
+  file (FileScope offers no way to find the leftovers of its own writes). An advertised temporary-name
+  pattern is requested in demaconsulting/FileScope#32.
 - **No non-recursive folder deletion.** FileScope has no deletion of an empty folder: `TryDelete`
   refuses a folder and `TryDeleteTree` is recursive. A name-based `Directory.Delete(path, recursive:
   false)` after the block scope's check would leave a window in which a link swapped in on the way could
@@ -181,9 +182,10 @@ never fails the run:
 - **Durability cost.** `AtomicWriteStream.Commit` flushes each page to storage before it replaces the
   page, and FileScope offers no way to skip the flush for bulk output. Measured on a Windows development
   machine under load, generating the 1,039 gradual-disclosure pages of a large .NET library took about 4.1 s
-  instead of 2.2 s on a fresh folder and about 3.8 s instead of 1.6 s on a rerun.
+  instead of 2.2 s on a fresh folder and about 3.8 s instead of 1.6 s on a rerun. An option to skip the
+  flush is requested in demaconsulting/FileScope#33.
 - **Log sharing on Windows.** The log stream holds delete access while it is open, so another process can
   read the log during the run only when it shares deletion as well as reading and writing.
 - **Link segment.** `PathFault.LinkRefused` does not say which name on the way is the link, so
   `OutputManifest` probes the folders above a refused page to tell "inside a linked folder" from "the page
-  itself is a link".
+  itself is a link". Reporting the refused component is requested in demaconsulting/FileScope#34.
