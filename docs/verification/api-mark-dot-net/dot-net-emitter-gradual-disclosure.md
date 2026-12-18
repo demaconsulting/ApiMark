@@ -407,3 +407,7 @@ H1 heading of the `api.md` index page. Tested by
 **Every page is completed**: Emits the fixture assembly and verifies that it produces many pages and
 that every page writer was completed, so that each page is published by the file-system writer. Tested
 by `DotNetEmitterGradualDisclosure_Emit_FixtureAssembly_CompletesEveryPage`.
+
+**Nested generic arguments in a type signature**: Verifies that the type signature of `ExplicitGenericImpl`
+lists `IGenericSource<GenericOuter<int>.GenericInner<string>>` and never `GenericInner<int, string>`. Tested by
+`DotNetEmitterGradualDisclosure_Emit_ExplicitGenericImpl_TypeSignatureShowsNestedGenericArguments`.

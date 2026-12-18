@@ -1239,4 +1239,32 @@ public class DocumentationCoverageCheckerTests
             File.Delete(docPath);
         }
     }
+
+    /// <summary>
+    ///     Validates that documented explicit interface implementations — of nested generic, closed
+    ///     generic, and own-type-parameter interfaces, including explicit operators and a conversion —
+    ///     are found by the compiler's member IDs and not reported, even at the All tier.
+    /// </summary>
+    [Fact]
+    public void Check_DocumentedExplicitInterfaceMembers_ReportsNoViolation()
+    {
+        // Arrange — scope the scan to the explicit-implementation fixtures and their real XML documentation
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(
+            assembly,
+            "ApiMark.DotNet.Fixtures.ExplicitNestedImpl",
+            "ApiMark.DotNet.Fixtures.ExplicitShapeImpl",
+            "ApiMark.DotNet.Fixtures.ExplicitGenericHost`1",
+            "ApiMark.DotNet.Fixtures.ExplicitValueImpl",
+            "ApiMark.DotNet.Fixtures.GenericMathVector",
+            "ApiMark.DotNet.Fixtures.ConvertibleShape");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.All, includeObsolete: false, excludePatterns);
+
+        // Assert
+        Assert.True(result.CheckedCount > 20, $"Expected the explicit members to be checked, got {result.CheckedCount}");
+        Assert.Empty(result.UndocumentedItems);
+    }
 }

@@ -3361,4 +3361,95 @@ public partial class DotNetGeneratorTests
             ? []
             : operations.Skip(ctorIndex + 1).OfType<TableOperation>().First().Rows.Select(r => r[0]).ToList();
     }
+
+    /// <summary>
+    ///     Validates that the inheritance target of every explicit implementation of a closed or own-parameter
+    ///     generic interface member — method, generic method, property, indexer, and event — equals the
+    ///     interface member's own ID, which names the open interface type.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitNestedImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitGenericHost`1")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitValueImpl")]
+    public void DotNetGenerator_BuildMethodIdFromReference_ClosedGenericInterfaceOverride_MatchesInterfaceMemberId(string typeFullName)
+    {
+        // Arrange: every explicit method, property accessor, and event accessor override
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType(typeFullName);
+        var methods = type.Methods.Where(m => !m.IsSpecialName && m.HasOverrides).SelectMany(m => m.Overrides).ToList();
+        var properties = type.Properties.Select(p => (p.GetMethod ?? p.SetMethod!).Overrides.Single()).ToList();
+        var events = type.Events.Select(e => e.AddMethod.Overrides.Single()).ToList();
+        Assert.NotEmpty(methods);
+
+        // Act
+        var methodPairs = methods.Select(o => (Actual: (string?)DotNetGenerator.BuildMethodIdFromReference(o), Expected: DotNetEmitter.BuildMemberId(o.Resolve()))).ToList();
+        var propertyPairs = properties.Select(o => (
+            Actual: DotNetGenerator.MapAccessorReferenceToPropertyId(o, "get_") ?? DotNetGenerator.MapAccessorReferenceToPropertyId(o, "set_"),
+            Expected: DotNetEmitter.BuildMemberId(o.Resolve().DeclaringType.Properties.Single(p => p.GetMethod == o.Resolve() || p.SetMethod == o.Resolve())))).ToList();
+        var eventPairs = events.Select(o => (
+            Actual: DotNetGenerator.MapAccessorReferenceToEventId(o, "add_"),
+            Expected: DotNetEmitter.BuildMemberId(o.Resolve().DeclaringType.Events.Single(e => e.AddMethod == o.Resolve())))).ToList();
+
+        // Assert: each target names the open interface type, like the interface member's own ID
+        Assert.All(methodPairs.Concat(propertyPairs).Concat(eventPairs), pair => Assert.Equal(pair.Expected, pair.Actual));
+        Assert.All(methodPairs, pair => Assert.DoesNotContain("<", pair.Actual!, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that explicit interface members are documented from their own XML documentation or,
+    ///     for a bare <c>&lt;inheritdoc/&gt;</c>, from the closed generic interface member they implement,
+    ///     instead of the no-description placeholder.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_ExplicitInterfaceMembers_ShowDocumentation()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions(ApiVisibility.All));
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: own documentation of an explicit member of a nested generic interface
+        Assert.Contains(PageText(factory, "ExplicitNestedImpl/", ".Combine"), t => t.Contains("Combines a name and a count into a total.", StringComparison.Ordinal));
+
+        // Assert: inherited documentation of explicit members of a closed generic interface
+        Assert.Contains(PageText(factory, "ExplicitGenericImpl/", "IGenericSource{int}.GetItem"), t => t.Contains("Gets an item.", StringComparison.Ordinal));
+        Assert.Contains(PageText(factory, "ExplicitGenericImpl/", "IGenericSource{int}.Current"), t => t.Contains("Gets or sets the current value.", StringComparison.Ordinal));
+        Assert.Contains(PageText(factory, "ExplicitGenericImpl/", "IGenericSource{int}.Changed"), t => t.Contains("Raised when the source changes.", StringComparison.Ordinal));
+        Assert.DoesNotContain(PageText(factory, "ExplicitGenericImpl/", "IGenericSource{int}.GetItem"), t => t.Contains(DotNetEmitter.NoDescriptionPlaceholder, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that an implicitly implemented interface indexer with a bare <c>&lt;inheritdoc/&gt;</c>
+    ///     inherits the interface indexer's documentation, whose ID carries the index parameter list.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_ImplicitIndexerImplementation_InheritsDocumentation()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Contains(
+            PageText(factory, "ImplicitIndexerClass/", "Item"),
+            t => t.Contains("An indexer whose explicit-interface-implementation override ID must carry the index parameter.", StringComparison.Ordinal));
+    }
+
+    /// <summary>Returns the paragraph texts of the single page whose key contains <paramref name="folder"/> and ends with <paramref name="suffix"/>.</summary>
+    /// <param name="factory">The factory that recorded the emitted pages.</param>
+    /// <param name="folder">A key fragment naming the type folder, for example <c>Widget/</c>.</param>
+    /// <param name="suffix">The end of the page key.</param>
+    /// <returns>The texts of every paragraph on the page.</returns>
+    private static List<string> PageText(InMemoryMarkdownWriterFactory factory, string folder, string suffix) =>
+        factory.Writers
+            .Single(w => w.Key.Contains(folder, StringComparison.Ordinal) && w.Key.EndsWith(suffix, StringComparison.Ordinal))
+            .Value.Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
 }

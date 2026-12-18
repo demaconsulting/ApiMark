@@ -2,9 +2,10 @@
 
 ### Verification Approach
 
-`TypeNameSimplifier` applies eight simplification rules (numbered 0 through 7: by-reference
+`TypeNameSimplifier` applies ten simplification rules (numbered 0 through 9: by-reference
 unwrapping, primitive aliases, arrays, `Nullable<T>`, well-known namespaces, context namespace,
-generic arguments, and per-position nullable reference suffix) to convert Mono.Cecil type
+generic arguments, per-position nullable reference suffix, nested generic type chains, and
+pointer types) to convert Mono.Cecil type
 references into compact, C#-friendly display text. Each rule is unit-testable because a given
 `TypeReference` (plus namespace context and nullable flags) produces a deterministic string. Tests
 obtain type references from two sources: members of the compiled fixture assembly read with
@@ -24,7 +25,7 @@ process dependencies are required.
 ### Acceptance Criteria
 
 - All `TypeNameSimplifier` unit tests pass with zero failures.
-- Each of the eight simplification rules (0 through 7) produces the expected simplified name
+- Each of the ten simplification rules (0 through 9) produces the expected simplified name
   when exercised individually.
 - All 16 C# primitive aliases (`bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`,
   `long`, `ulong`, `float`, `double`, `decimal`, `char`, `string`, `object`, `void`) are
@@ -177,3 +178,16 @@ tests in `DotNetSyntheticNamingTests` (`DotNetSyntheticNaming_HostileTypeNames_G
 `..._NamespaceAndTypeSamePath_NamespaceWinsTypeIsSuffixedAndLinksResolve`, `..._CaseTwins_GetSeparatePaths`,
 `..._TypeLinks_UseApprovedNamesWithoutDoubleEscaping`, and
 `..._AllVisibilities_PathsAreLegalAndLinksAndBreadcrumbsResolve`) assert the exact names and links.
+
+**Nested generic types name each type's own arguments**: Arrange synthetic `Ns.Outer<T>.Mid<U>` and
+`Ns.Outer<T>.Mid<U>.Leaf<V>` instances, `Ns.Outer<T>.Plain`, and the fixture parameter
+`NestedInterfaceHost<string>.Inner<int>`. Expected: `Outer<int>.Mid<string>`, `Outer<int>.Mid<string>.Leaf<long>`,
+`Outer<int>.Plain`, and `NestedInterfaceHost<string>.Inner<int>`; a nullable enclosing argument renders
+`NestedInterfaceHost<string?>.Inner<string>`; a generic type nested in a non-generic type keeps `Inner<string>`
+and metadata without arity markers keeps the flattened form. Tested by
+`TypeNameSimplifier_Simplify_NestedGenericInstance_PlacesArgumentsOnOwningTypes`,
+`TypeNameSimplifier_Simplify_NestedGenericInstance_KeepsNullableFlagOrder`, and
+`TypeNameSimplifier_Simplify_GenericNestedInNonGenericType_KeepsShortName`.
+
+**Pointer types**: Expected `int*`, `int*[]`, and `List<int>*`. Tested by
+`TypeNameSimplifier_Simplify_PointerTypes_RenderAsterisk`.

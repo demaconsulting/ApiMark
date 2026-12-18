@@ -348,3 +348,10 @@ mapped, both link into the external documentation; and every relative link on ev
 Tested by `DotNetEmitterGradualDisclosure_Emit_ExternalBaseChain_Unmapped_RendersPlainTextHeadings`,
 `DotNetEmitterGradualDisclosure_Emit_ExternalBaseChain_Mapped_LinksEveryHeadingIntoExternalDocs`, and
 `DotNetEmitterGradualDisclosure_Emit_WithReferences_AllRelativeLinksResolveToEmittedPages`.
+
+**Nested generic link text and pointers**: Arrange the fixture parameter `NestedInterfaceHost<string>.Inner<int>`,
+a pointer to `SampleClass`, and an array of `List<int>*`. Expected: with links,
+`NestedInterfaceHost\<string\>.[Inner](NestedInterfaceHost{1}/Inner{1}.md)\<int\>`; without links the same
+text unlinked; `[SampleClass](SampleClass.md)*`; and `List\<int\>*[]`. Tested by
+`TypeLinkResolver_Linkify_NestedGenericInstance_LinksInnermostTypeWithOwnArguments` and
+`TypeLinkResolver_Linkify_PointerType_LinksElementAndAppendsAsterisk`.

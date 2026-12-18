@@ -150,6 +150,8 @@ Additional details rendered in signatures:
   with `[SetsRequiredMembers]` on the line before the declaration.
 - Tuples use tuple syntax with element names and per-element nullability
   (`(int Id, string? Name)?`).
+- Unsafe pointer types read as in C#, with the pointed-at type simplified like any other type (`int*`, `int*[]`,
+  `ref T* cursor`), never by their metadata name (`Int32*`).
 - `virtual`, `override`, `sealed override` and `abstract` modifiers on methods, properties and
   events; interface members and interface implementations carry no modifier.
 - Property accessors that are not visible at the selected `--visibility` tier are omitted
@@ -190,6 +192,9 @@ are numbered across the enclosing types (outermost first) and then the method: a
 and several as `T1`..`Tn`, so each name means one parameter throughout the label (`Box<T1>.Map<T2>(T1, T2)`, and
 `Inner<T2>.implicit operator T2(Outer<T1>.Inner<T2>)` for a conversion of the nested `Outer<T>.Inner<U>` to `U`).
 Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A
+type nested in a generic type is written with each type's own type arguments, as in C#: a parameter of type
+`Outer<int>.Inner<string>` shows exactly that (not `Inner<int, string>`), and its link leads to the `Inner` page.
+A generic type nested only in non-generic types keeps its short name (`Inner<string>`). A
 text-only `<example>` is shown as prose. Namespace pages start with a breadcrumb back to `api.md`, and `api.md` has a
 Start here link and a Key Types column.
 
@@ -203,7 +208,9 @@ complete numbered rules are in `docs/design/api-mark-core/file-naming-rules.md`.
 - Generic types use brace arity: `Foo<T>` is `Foo{1}.md` and `Foo<T1,T2>` is `Foo{2}.md`. Generic methods
   get no arity.
 - Explicit interface members keep their type arguments: `IFoo<int>.Get` is `IFoo{int}.Get.md`, and several
-  arguments are joined with `-` (`IPair{int-string}.Get.md`).
+  arguments are joined with `-` (`IPair{int-string}.Get.md`). A type argument nested in a generic type is
+  flattened in the file name (`IFoo<Outer<int>.Inner<string>>.Get` is `IFoo{Inner{int-string}}.Get.md`), so
+  existing file names and links stay the same; type names in signatures and link text show the C# form.
 - Illegal or link-hostile characters (`: " | ? * \ /`, control characters, spaces, brackets) become `_`.
   Reserved Windows names (`CON`, `NUL`, `PRN`, `AUX`, `COM1`, `LPT1`, and so on) get a `_` suffix
   (`CON_.md`).

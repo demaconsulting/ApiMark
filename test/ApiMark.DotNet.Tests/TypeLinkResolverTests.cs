@@ -902,4 +902,44 @@ public class TypeLinkResolverTests : IDisposable
         // Assert
         Assert.Equal("[GlobalNamespaceClass](global-namespace/GlobalNamespaceClass.md)", result);
     }
+
+    /// <summary>
+    ///     Validates that a constructed type nested in a generic type is written as the C# chain, with the
+    ///     enclosing type as plain text with its own argument and the innermost type linked with its own.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_NestedGenericInstance_LinksInnermostTypeWithOwnArguments()
+    {
+        // Arrange: ExplicitNestedImpl.Use(NestedInterfaceHost<string>.Inner<int>)
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: true);
+        var use = _assembly.MainModule.Types.First(t => t.Name == "ExplicitNestedImpl").Methods.Single(m => m.Name == "Use");
+        var plainResolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: false);
+
+        // Act
+        var linked = resolver.Linkify(use.Parameters[0].ParameterType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
+        var plain = plainResolver.Linkify(use.Parameters[0].ParameterType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
+
+        // Assert
+        Assert.Equal("NestedInterfaceHost\\<string\\>.[Inner](NestedInterfaceHost{1}/Inner{1}.md)\\<int\\>", linked);
+        Assert.Equal("NestedInterfaceHost\\<string\\>.Inner\\<int\\>", plain);
+    }
+
+    /// <summary>Validates that a pointer type links its pointed-at type and appends <c>*</c>, also inside an array.</summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_PointerType_LinksElementAndAppendsAsterisk()
+    {
+        // Arrange
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: true);
+        var sample = _assembly.MainModule.Types.First(t => t.Name == "SampleClass");
+        var list = new GenericInstanceType(new TypeReference("System.Collections.Generic", "List`1", _assembly.MainModule, _assembly.MainModule.TypeSystem.CoreLibrary));
+        list.GenericArguments.Add(_assembly.MainModule.TypeSystem.Int32);
+
+        // Act
+        var samplePointer = resolver.Linkify(new PointerType(sample), "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
+        var listPointerArray = resolver.Linkify(new ArrayType(new PointerType(list)), "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
+
+        // Assert
+        Assert.Equal("[SampleClass](SampleClass.md)*", samplePointer);
+        Assert.Equal("List\\<int\\>*[]", listPointerArray);
+    }
 }

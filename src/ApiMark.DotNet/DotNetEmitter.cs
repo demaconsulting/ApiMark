@@ -953,6 +953,11 @@ internal sealed class DotNetEmitter : IApiEmitter
                     : string.Join(",", Enumerable.Repeat("0:", arrayType.Rank));
                 return $"{ToXmlDocTypeName(arrayType.ElementType)}[{dimensions}]";
 
+            // Pointer: recurse into the pointed-at type so a pointer to a generic parameter is
+            // written positionally (`0*), as the compiler writes it, rather than by name (T*)
+            case PointerType pointerType:
+                return $"{ToXmlDocTypeName(pointerType.ElementType)}*";
+
             default:
                 return ToXmlDocTypeName(typeRef.FullName);
         }
@@ -973,74 +978,35 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     non-nested instantiation (<c>List`1&lt;T&gt;</c>) has one segment and yields
     ///     <c>System.Collections.Generic.List{T}</c>. When the segment arities do not add up to the
     ///     argument count (metadata the compiler would not produce), the flattened form is returned
-    ///     instead so the conversion never fails. Stateless and thread-safe.
+    ///     instead so the conversion never fails. The split is
+    ///     <see cref="TypeNameSimplifier.SplitNestedGenericArguments"/>, shared with the display and
+    ///     link text so all three agree. Stateless and thread-safe.
     /// </remarks>
     /// <param name="genericInstanceType">The generic instantiation to convert; must not be <see langword="null"/>.</param>
     /// <returns>The XML doc type encoding, for example <c>Ns.Outer{`0}.Inner{`1}</c>.</returns>
     private static string BuildGenericInstanceXmlDocName(GenericInstanceType genericInstanceType)
     {
         var arguments = genericInstanceType.GenericArguments.Select(ToXmlDocTypeName).ToList();
-
-        // Collect the declaring-type chain, outermost type first, with each type's own arity
-        // taken from the backtick suffix of its name (Inner`1 owns one argument, Plain none)
-        var chain = new List<TypeReference>();
-        for (var type = genericInstanceType.ElementType; type != null; type = type.DeclaringType)
-        {
-            chain.Insert(0, type);
-        }
-
-        var arities = chain.Select(t => GetOwnTypeArity(t.Name)).ToList();
-        if (arities.Sum() != arguments.Count)
+        var segments = TypeNameSimplifier.SplitNestedGenericArguments(genericInstanceType);
+        if (segments == null)
         {
             // Unexpected metadata: keep the flattened form rather than misattribute arguments
             return $"{ToXmlDocTypeName(genericInstanceType.ElementType.FullName)}{{{string.Join(",", arguments)}}}";
         }
 
         // Write the namespace once, then every segment with the arguments it owns
-        var builder = new StringBuilder();
-        if (!string.IsNullOrEmpty(chain[0].Namespace))
-        {
-            builder.Append(chain[0].Namespace).Append('.');
-        }
-
-        var next = 0;
-        for (var i = 0; i < chain.Count; i++)
-        {
-            if (i > 0)
-            {
-                builder.Append('.');
-            }
-
-            builder.Append(StripArity(chain[i].Name));
-            if (arities[i] > 0)
-            {
-                builder.Append('{').AppendJoin(",", arguments.Skip(next).Take(arities[i])).Append('}');
-                next += arities[i];
-            }
-        }
-
-        return builder.ToString();
-    }
-
-    /// <summary>
-    ///     Returns the number of type parameters a type declares itself, read from the <c>`N</c>
-    ///     suffix of its metadata name (for example 1 for <c>Inner`1</c> and 0 for <c>Plain</c>).
-    /// </summary>
-    /// <remarks>
-    ///     A nested type's <see cref="IGenericParameterProvider.GenericParameters"/> also include
-    ///     the copies of every enclosing type's parameters, so they cannot tell which arguments of
-    ///     a constructed nested type belong to which segment; the name suffix, which the compiler
-    ///     writes as the type's own arity, can. A missing or non-numeric suffix counts as zero.
-    /// </remarks>
-    /// <param name="name">The metadata name of a single type (no namespace or declaring types).</param>
-    /// <returns>The type's own generic arity; zero for a non-generic type.</returns>
-    private static int GetOwnTypeArity(string name)
-    {
-        var tick = name.IndexOf('`');
-        return tick >= 0 && int.TryParse(name[(tick + 1)..], out var arity) && arity > 0 ? arity : 0;
+        var outermostNamespace = segments[0].Segment.Namespace;
+        var prefix = string.IsNullOrEmpty(outermostNamespace) ? string.Empty : outermostNamespace + ".";
+        return prefix + string.Join(".", segments.Select(s =>
+            TypeNameSimplifier.FormatSegment(StripArity(s.Segment.Name), arguments.GetRange(s.Start, s.Count), "{", ",", "}")));
     }
 
     /// <summary>Builds the XML doc member identifier for an arbitrary member.</summary>
+    /// <remarks>
+    ///     The member name part of a method, property, or event goes through
+    ///     <see cref="EscapeMetadataMemberName"/>, so an explicit interface implementation gets the
+    ///     compiler's ID (<c>M:Ns.C.Ns#IFoo#Bar</c>); an ordinary name is unchanged.
+    /// </remarks>
     /// <param name="member">The member definition.</param>
     /// <returns>The XML doc member identifier string.</returns>
     internal static string BuildMemberId(IMemberDefinition member) => member switch
@@ -1048,9 +1014,35 @@ internal sealed class DotNetEmitter : IApiEmitter
         MethodDefinition m => BuildMethodId(m),
         PropertyDefinition p => BuildPropertyId(p),
         FieldDefinition f => $"F:{f.DeclaringType.FullName.Replace('/', '.')}.{f.Name}",
-        EventDefinition e => $"E:{e.DeclaringType.FullName.Replace('/', '.')}.{e.Name}",
+        EventDefinition e => $"E:{e.DeclaringType.FullName.Replace('/', '.')}.{EscapeMetadataMemberName(e.Name)}",
         _ => string.Empty,
     };
+
+    /// <summary>
+    ///     Escapes a member's metadata name the way the C# compiler does in XML documentation IDs.
+    /// </summary>
+    /// <remarks>
+    ///     An explicit interface implementation's metadata name is the interface's display name
+    ///     followed by the member name (<c>Ns.IG&lt;System.Int32,System.String&gt;.M</c>). The compiler
+    ///     writes it into the ID with any <c>alias::</c> qualifier dropped and <c>.</c>, <c>&lt;</c>,
+    ///     and <c>&gt;</c> replaced by <c>#</c>, <c>{</c>, and <c>}</c>
+    ///     (<c>Ns#IG{System#Int32,System#String}#M</c>); everything else (commas, <c>?</c>, array ranks,
+    ///     <c>nint</c>, type-parameter names) is kept as the compiler wrote it. The ID is therefore built
+    ///     from the metadata name, never rebuilt from the implemented interface, whose reference would
+    ///     read differently (<c>System.IntPtr</c> for <c>nint</c>, positional <c>`0</c> for <c>T</c>).
+    ///     A name without those characters, which covers every member that is not an explicit
+    ///     implementation, is returned unchanged. Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="metadataName">The member's metadata name.</param>
+    /// <returns>The escaped name for the member ID.</returns>
+    internal static string EscapeMetadataMemberName(string metadataName)
+    {
+        // Drop everything up to the first "::", as the compiler does: only a leading alias
+        // qualifier (global::, extern alias) can contain it
+        var aliasEnd = metadataName.IndexOf("::", StringComparison.Ordinal);
+        var name = aliasEnd >= 0 ? metadataName[(aliasEnd + 2)..] : metadataName;
+        return name.Replace('.', '#').Replace('<', '{').Replace('>', '}');
+    }
 
     /// <summary>
     ///     Builds the XML doc member identifier for a property, including an indexer's
@@ -1061,21 +1053,26 @@ internal sealed class DotNetEmitter : IApiEmitter
     private static string BuildPropertyId(PropertyDefinition property)
     {
         var typeName = property.DeclaringType.FullName.Replace('/', '.');
+        var propertyName = EscapeMetadataMemberName(property.Name);
 
         if (!property.HasParameters)
         {
-            return $"P:{typeName}.{property.Name}";
+            return $"P:{typeName}.{propertyName}";
         }
 
         var paramList = string.Join(",", property.Parameters.Select(p => ToXmlDocTypeName(p.ParameterType)));
-        return $"P:{typeName}.{property.Name}({paramList})";
+        return $"P:{typeName}.{propertyName}({paramList})";
     }
 
     /// <summary>Builds the XML doc member identifier for a method, including parameter type list when present.</summary>
     /// <remarks>
     ///     A conversion operator (<c>op_Implicit</c>, <c>op_Explicit</c>, or the checked
     ///     <c>op_CheckedExplicit</c>; see <see cref="IsConversionOperatorName"/>) also carries a
-    ///     <c>~TargetType</c> suffix, as the compiler writes it, so its documentation is found.
+    ///     <c>~TargetType</c> suffix, as the compiler writes it, so its documentation is found. The
+    ///     check uses the full metadata name, so an explicit implementation of an interface conversion
+    ///     (<c>Ns.IConv&lt;Ns.C&gt;.op_Implicit</c>) gets no suffix — exactly as the compiler writes its ID.
+    ///     The method name is escaped by <see cref="EscapeMetadataMemberName"/> for explicit
+    ///     implementations.
     /// </remarks>
     /// <param name="method">The method definition.</param>
     /// <returns>The XML doc member identifier string.</returns>
@@ -1084,7 +1081,7 @@ internal sealed class DotNetEmitter : IApiEmitter
         var typeName = method.DeclaringType.FullName.Replace('/', '.');
 
         // XML doc format uses #ctor for constructors; IL metadata uses .ctor
-        var methodName = method.Name == ConstructorMethodName ? "#ctor" : method.Name;
+        var methodName = method.Name == ConstructorMethodName ? "#ctor" : EscapeMetadataMemberName(method.Name);
 
         // XML doc IDs encode a generic method's own type-parameter count as a double-backtick
         // arity suffix on the method name (e.g. M:Type.Method``1(...)) — distinct from the

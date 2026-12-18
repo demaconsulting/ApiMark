@@ -321,4 +321,21 @@ public class DotNetEmitterGradualDisclosureGenericsTests
             },
             table.Rows.ToArray());
     }
+
+    /// <summary>
+    ///     Validates that a type signature writes a constructed type nested in a generic type with each
+    ///     type's own arguments (<c>GenericOuter&lt;int&gt;.GenericInner&lt;string&gt;</c>), not as
+    ///     <c>GenericInner&lt;int, string&gt;</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_ExplicitGenericImpl_TypeSignatureShowsNestedGenericArguments()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        var signature = Page(factory, "ApiMark.DotNet.Fixtures/LegalNames/ExplicitGenericImpl").Operations.OfType<SignatureOperation>().First().Code;
+        Assert.Contains("IGenericSource<GenericOuter<int>.GenericInner<string>>", signature, StringComparison.Ordinal);
+        Assert.DoesNotContain("GenericInner<int, string>", signature, StringComparison.Ordinal);
+    }
 }

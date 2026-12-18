@@ -166,3 +166,18 @@ sections:
               - DotNetSyntheticNaming_TypeLinks_UseApprovedNamesWithoutDoubleEscaping
               - DotNetSyntheticNaming_AllVisibilities_PathsAreLegalAndLinksAndBreadcrumbsResolve
               - DotNetGenerator_Emit_Fixtures_NamesAreIndependentOfVisibility
+          - id: ApiMarkDotNet-TypeNameSimplifier-NestedGenericTypeNames
+            title: TypeNameSimplifier shall render a constructed type nested in a generic type with each type's own type arguments after its own name (Outer<int>.Inner<string>, Outer<int>.Plain), and a generic type nested only in non-generic types by its short name (Inner<string>).
+            justification: |
+              Metadata lists every type argument on the innermost type; showing them all there
+              (Inner<int, string>) names a type that does not exist and hides the enclosing type.
+            tests:
+              - TypeNameSimplifier_Simplify_NestedGenericInstance_PlacesArgumentsOnOwningTypes
+              - TypeNameSimplifier_Simplify_NestedGenericInstance_KeepsNullableFlagOrder
+              - TypeNameSimplifier_Simplify_GenericNestedInNonGenericType_KeepsShortName
+          - id: ApiMarkDotNet-TypeNameSimplifier-PointerTypes
+            title: TypeNameSimplifier shall render an unsafe pointer type as its pointed-at type followed by an asterisk (int*, int*[]).
+            justification: |
+              Pointer parameters and returns of unsafe APIs must read as C# source.
+            tests:
+              - TypeNameSimplifier_Simplify_PointerTypes_RenderAsterisk

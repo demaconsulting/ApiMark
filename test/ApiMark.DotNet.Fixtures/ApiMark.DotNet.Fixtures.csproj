@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>ApiMark.DotNet.Fixtures</AssemblyName>
     <RootNamespace>ApiMark.DotNet.Fixtures</RootNamespace>
     <IsPackable>false</IsPackable>

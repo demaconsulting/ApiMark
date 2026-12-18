@@ -4591,6 +4591,7 @@ public class XmlDocReaderTests
 
             // Assert: the conversion reads like its own heading, with the declared names
             Assert.Equal($"See `Slot<TInner>.{DotNetEmitter.BuildMethodDisplayName(toInner)}`.", toInnerSummary);
+            Assert.Equal("See `Slot<TInner>.implicit operator TInner(CrefNestedHost<TOuter>.Slot<TInner>)`.", toInnerSummary);
             Assert.Contains("`Slot<TInner>.implicit operator TInner(", toInnerSummary, StringComparison.Ordinal);
             Assert.Contains("`Cell<TLeaf>.implicit operator TLeaf(", toLeafSummary, StringComparison.Ordinal);
             Assert.Equal("See `Slot<TInner>.Put(TOuter, TInner)`.", putSummary);

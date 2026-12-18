@@ -2517,4 +2517,93 @@ public class DotNetEmitterTests
 
         return attribute;
     }
+
+    /// <summary>
+    ///     Validates that every explicit interface implementation — methods, properties, indexers, events,
+    ///     operators, and a conversion, of closed, nested generic, and own-type-parameter interfaces, with
+    ///     by-reference, array, pointer, and generic-method parameters and interface arguments such as <c>int?</c>,
+    ///     <c>nint</c>, jagged arrays, and tuples — gets the member ID the compiler writes to the XML
+    ///     documentation file.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericOverrideClass")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitIndexerClass")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitNestedImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitGenericHost`1")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitPointerImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitPointerHost`1")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitValueImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector")]
+    [InlineData("ApiMark.DotNet.Fixtures.ConvertibleShape")]
+    public void DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds(string typeFullName)
+    {
+        // Arrange: the compiler's IDs from the fixture XML documentation file
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var compilerIds = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc())
+            .Descendants("member")
+            .Select(m => (string?)m.Attribute("name"))
+            .ToHashSet(StringComparer.Ordinal);
+        var explicitMembers = DotNetEmitter.GetCandidateMembers(assembly.MainModule.GetType(typeFullName))
+            .Where(m => m.Name.Contains('.', StringComparison.Ordinal) && m.Name != DotNetEmitter.ConstructorMethodName)
+            .ToList();
+        Assert.NotEmpty(explicitMembers);
+
+        // Act
+        var ids = explicitMembers.Select(DotNetEmitter.BuildMemberId).ToList();
+
+        // Assert
+        Assert.All(ids, id => Assert.Contains(id, compilerIds));
+    }
+
+    /// <summary>
+    ///     Validates that a member's metadata name is escaped for its ID as the compiler does: an
+    ///     <c>alias::</c> qualifier is dropped and <c>.</c>, <c>&lt;</c>, <c>&gt;</c> become <c>#</c>,
+    ///     <c>{</c>, <c>}</c>, while ordinary names are unchanged.
+    /// </summary>
+    /// <param name="metadataName">The member's metadata name.</param>
+    /// <param name="expected">The escaped name.</param>
+    [Theory]
+    [InlineData("Bar", "Bar")]
+    [InlineData("op_Addition", "op_Addition")]
+    [InlineData("Ns.IFoo.Bar", "Ns#IFoo#Bar")]
+    [InlineData("global::Ns.IFoo.Bar", "Ns#IFoo#Bar")]
+    [InlineData("Alias::Ns.IG<System.Int32,System.String>.M", "Ns#IG{System#Int32,System#String}#M")]
+    [InlineData("Ns.IX<System.Int32[,][]>.M", "Ns#IX{System#Int32[,][]}#M")]
+    public void DotNetEmitter_EscapeMetadataMemberName_ExplicitAndOrdinaryNames_MatchesCompilerEscaping(string metadataName, string expected)
+    {
+        // Act
+        var escaped = DotNetEmitter.EscapeMetadataMemberName(metadataName);
+
+        // Assert
+        Assert.Equal(expected, escaped);
+    }
+
+    /// <summary>
+    ///     Validates that a pointer type is written to an ID as its pointed-at type followed by <c>*</c>,
+    ///     with a pointer to a type or method type parameter in positional notation (<c>`0*</c>, <c>``0*</c>).
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_ToXmlDocTypeName_PointerTypes_UsePositionalNotation()
+    {
+        // Arrange: a generic type with a generic method, and pointers to each parameter and to int
+        using var module = ModuleDefinition.CreateModule("PointerProbe", ModuleKind.Dll);
+        var type = new TypeDefinition("Ns", "Box`1", TypeAttributes.Public);
+        type.GenericParameters.Add(new GenericParameter("T", type));
+        var method = new MethodDefinition("Go", MethodAttributes.Public, module.TypeSystem.Void);
+        method.GenericParameters.Add(new GenericParameter("U", method));
+        type.Methods.Add(method);
+
+        // Act
+        var typeParameterPointer = DotNetEmitter.ToXmlDocTypeName(new PointerType(type.GenericParameters[0]));
+        var methodParameterPointer = DotNetEmitter.ToXmlDocTypeName(new PointerType(method.GenericParameters[0]));
+        var intPointerArray = DotNetEmitter.ToXmlDocTypeName(new ArrayType(new PointerType(module.TypeSystem.Int32)));
+
+        // Assert
+        Assert.Equal("`0*", typeParameterPointer);
+        Assert.Equal("``0*", methodParameterPointer);
+        Assert.Equal("System.Int32*[]", intPointerArray);
+    }
 }

@@ -273,3 +273,9 @@ Expected: `CheckedCount` is 2 and no violation is reported. Tested by
 **Unresolved inheritdoc counts as documented**: Arrange hand-written XML where
 `InnerNamespaceClass.Compute(int)` carries only a bare `<inheritdoc/>`. Act by calling `Check`.
 Expected: the method is not reported. Tested by `Check_UnresolvedInheritDoc_CountsAsDocumented`.
+
+**Documented explicit interface members report zero violations**: Arrange the explicit-implementation fixtures
+(`ExplicitNestedImpl`, `ExplicitShapeImpl`, `ExplicitGenericHost<T>`, `ExplicitValueImpl`, `GenericMathVector`,
+and `ConvertibleShape`) with the real XML documentation. Act by calling `Check` at `All`. Expected: more than
+twenty items are checked and none is reported, because the explicit members are found by the compiler's IDs.
+Tested by `Check_DocumentedExplicitInterfaceMembers_ReportsNoViolation`.

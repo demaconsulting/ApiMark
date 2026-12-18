@@ -306,6 +306,7 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_MultiParameterGenericType_ShowsPlaceholderAndConstraints
               - DotNetEmitterGradualDisclosure_Emit_GenericMethodPage_ShowsConstraintAndTypeParameters
               - DotNetEmitterGradualDisclosure_Emit_NestedTypeOfGenericHost_HasNoOwnTypeParameters
+              - DotNetEmitterGradualDisclosure_Emit_ExplicitGenericImpl_TypeSignatureShowsNestedGenericArguments
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-NamespaceNavigation
             title: DotNetEmitterGradualDisclosure shall render a breadcrumb on namespace pages, and a Start here link and Key Types column on api.md.
             justification: |

@@ -89,7 +89,7 @@ value type and not a generic parameter with the `struct` (not-nullable value typ
 constraint. A flag of `2` inherited from `NullableContext` therefore never leaks
 onto value types or struct-constrained parameters.
 
-Simplification rules, numbered 0 through 7 (eight rules), applied in this order:
+Simplification rules, numbered 0 through 9 (ten rules), applied in this order:
 
 0. **By-reference unwrapping** — a Mono.Cecil `ByReferenceType` (used for `ref`,
    `out` and `in` parameters) is unwrapped to its element type, which is then
@@ -138,6 +138,20 @@ Simplification rules, numbered 0 through 7 (eight rules), applied in this order:
    `Nullable<T>` position itself and one for its type argument `T` — so any following
    positions stay aligned with the compiler's pre-order encoding. An empty (global) context
    namespace strips no namespace prefix and does not throw.
+8. **Nested generic types** — a constructed type nested in a generic type renders as the C#
+   chain with each type's own arguments after its own name: `Outer<int>.Inner<string>`,
+   `Outer<T>.Plain`, `Host<T1>.Mid<T2>.Leaf<T3>`. Metadata lists every argument on the
+   innermost type, so `SplitNestedGenericArguments` hands the flattened arguments out to the
+   declaring-type chain, outermost first, each segment taking the `` `N `` arity of its own
+   metadata name; it returns `null` when the arities do not add up. `TryGetEnclosingGenericSegments`
+   applies the chain form only when an enclosing segment owns an argument, so a generic type
+   nested only in non-generic types keeps its short form (`Inner<string>`). `BuildGenericName`
+   renders all arguments first in flattened order, so the nullable flags are consumed in the
+   compiler's order, and then distributes them (`FormatSegment`); namespace stripping applies to
+   the outermost segment only.
+9. **Pointer types** — an unsafe pointer renders as its pointed-at type followed by `*`
+   (`int*`, `int*[]`). The compiler encodes no nullable flag for the pointer itself, so the
+   pointer arm, like the by-reference arm, consumes none; the pointed-at type consumes its own.
 
 **TypeNameSimplifier.StripArity** (internal static): Removes the generic arity
 suffix from a type name.

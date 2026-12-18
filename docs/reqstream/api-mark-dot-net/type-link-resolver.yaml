@@ -234,3 +234,11 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_ExternalBaseChain_Unmapped_RendersPlainTextHeadings
               - DotNetEmitterGradualDisclosure_Emit_ExternalBaseChain_Mapped_LinksEveryHeadingIntoExternalDocs
               - DotNetEmitterGradualDisclosure_Emit_WithReferences_AllRelativeLinksResolveToEmittedPages
+          - id: ApiMarkDotNet-TypeLinkResolver-NestedGenericTypeLinks
+            title: TypeLinkResolver shall write a constructed type nested in a generic type with each type's own type arguments after its own name, linking the innermost type to its page, and shall write a pointer type as its linked pointed-at type followed by an asterisk.
+            justification: |
+              Link text must name the same type as the signature (Outer<int>.Inner<string>, int*);
+              the link itself leads to the nested type's page.
+            tests:
+              - TypeLinkResolver_Linkify_NestedGenericInstance_LinksInnermostTypeWithOwnArguments
+              - TypeLinkResolver_Linkify_PointerType_LinksElementAndAppendsAsterisk

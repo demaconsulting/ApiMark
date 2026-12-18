@@ -699,4 +699,108 @@ public class TypeNameSimplifierTests
         // Act / Assert
         Assert.Equal("(int, int, int, int, int, int, int, string, bool)", TypeNameSimplifier.Simplify(big, ""));
     }
+
+    /// <summary>
+    ///     Validates that a constructed type nested in generic types renders as the C# chain with each
+    ///     type's own arguments (<c>Outer&lt;int&gt;.Inner&lt;string&gt;</c>), for two and three levels,
+    ///     a non-generic type nested in a generic one, and a fixture signature.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_NestedGenericInstance_PlacesArgumentsOnOwningTypes()
+    {
+        // Arrange: Ns.Outer<T>.Mid<U>.Leaf<V> and Ns.Outer<T>.Plain as metadata lists them (flattened)
+        var outer = new TypeReference("Ns", "Outer`1", SynthModule, SynthModule);
+        var mid = new TypeReference(string.Empty, "Mid`1", SynthModule, SynthModule) { DeclaringType = outer };
+        var leaf = new TypeReference(string.Empty, "Leaf`1", SynthModule, SynthModule) { DeclaringType = mid };
+        var plain = new TypeReference(string.Empty, "Plain", SynthModule, SynthModule) { DeclaringType = outer };
+        var types = SynthModule.TypeSystem;
+        var closedMid = MakeGeneric(mid, types.Int32, types.String);
+        var closedLeaf = MakeGeneric(leaf, types.Int32, types.String, types.Int64);
+        var closedPlain = MakeGeneric(plain, types.Int32);
+        var use = GetType("ExplicitNestedImpl").Methods.Single(m => m.Name == "Use");
+
+        // Act
+        var midText = TypeNameSimplifier.Simplify(closedMid, "Ns");
+        var leafText = TypeNameSimplifier.Simplify(closedLeaf, "Other");
+        var plainText = TypeNameSimplifier.Simplify(closedPlain, "Ns");
+        var fixtureText = TypeNameSimplifier.Simplify(use.Parameters[0].ParameterType, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("Outer<int>.Mid<string>", midText);
+        Assert.Equal("Outer<int>.Mid<string>.Leaf<long>", leafText);
+        Assert.Equal("Outer<int>.Plain", plainText);
+        Assert.Equal("NestedInterfaceHost<string>.Inner<int>", fixtureText);
+    }
+
+    /// <summary>
+    ///     Validates that the nullable flags of a constructed nested generic type are applied in the
+    ///     compiler's order, so the <c>?</c> lands on the enclosing type's argument.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_NestedGenericInstance_KeepsNullableFlagOrder()
+    {
+        // Arrange: NestedInterfaceHost<string?>.Inner<string> Pick(...)
+        var pick = GetType("ExplicitNestedImpl").Methods.Single(m => m.Name == "Pick");
+        var nullability = DotNetEmitter.CreateNullability(pick.MethodReturnType.CustomAttributes, pick);
+
+        // Act
+        var text = TypeNameSimplifier.Simplify(pick.ReturnType, "ApiMark.DotNet.Fixtures", nullability);
+
+        // Assert
+        Assert.Equal("NestedInterfaceHost<string?>.Inner<string>", text);
+    }
+
+    /// <summary>
+    ///     Validates that a generic type nested only in a non-generic type keeps its short form
+    ///     (<c>Inner&lt;string&gt;</c>), and that metadata without arity markers keeps the flattened form.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_GenericNestedInNonGenericType_KeepsShortName()
+    {
+        // Arrange
+        var host = new TypeReference("Ns", "Host", SynthModule, SynthModule);
+        var inner = new TypeReference(string.Empty, "Inner`1", SynthModule, SynthModule) { DeclaringType = host };
+        var odd = new TypeReference(string.Empty, "Odd", SynthModule, SynthModule) { DeclaringType = host };
+        var closedInner = MakeGeneric(inner, SynthModule.TypeSystem.String);
+        var closedOdd = MakeGeneric(odd, SynthModule.TypeSystem.String);
+
+        // Act
+        var innerText = TypeNameSimplifier.Simplify(closedInner, "Ns");
+        var oddText = TypeNameSimplifier.Simplify(closedOdd, "Ns");
+
+        // Assert
+        Assert.Equal("Inner<string>", innerText);
+        Assert.Equal("Odd<string>", oddText);
+    }
+
+    /// <summary>Validates that pointer types render as the pointed-at type followed by <c>*</c>.</summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_PointerTypes_RenderAsterisk()
+    {
+        // Arrange
+        var types = SynthModule.TypeSystem;
+        var intPointer = new PointerType(types.Int32);
+        var pointerArray = new ArrayType(new PointerType(types.Int32));
+        var listPointer = new PointerType(MakeGeneric(new TypeReference("System.Collections.Generic", "List`1", SynthModule, types.CoreLibrary), types.Int32));
+
+        // Act / Assert
+        Assert.Equal("int*", TypeNameSimplifier.Simplify(intPointer, "Ns"));
+        Assert.Equal("int*[]", TypeNameSimplifier.Simplify(pointerArray, "Ns"));
+        Assert.Equal("List<int>*", TypeNameSimplifier.Simplify(listPointer, "Ns"));
+    }
+
+    /// <summary>Creates a generic instance of <paramref name="open"/> with the given arguments.</summary>
+    /// <param name="open">The open generic type.</param>
+    /// <param name="arguments">The type arguments, flattened as metadata lists them.</param>
+    /// <returns>The generic instance.</returns>
+    private static GenericInstanceType MakeGeneric(TypeReference open, params TypeReference[] arguments)
+    {
+        var instance = new GenericInstanceType(open);
+        foreach (var argument in arguments)
+        {
+            instance.GenericArguments.Add(argument);
+        }
+
+        return instance;
+    }
 }

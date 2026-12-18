@@ -379,6 +379,16 @@ lookups.
   - Property accessor→property mapping uses `MapAccessorReferenceToPropertyId` (includes
     an indexer's own index parameter type list, excluding the setter's trailing `value`
     parameter); event accessor→event mapping uses `MapAccessorReferenceToEventId`.
+  - `BuildMethodIdFromReference`, `MapAccessorReferenceToPropertyId`, and
+    `MapAccessorReferenceToEventId` name the **open** declaring type of the override reference
+    (private helper `GetOpenTypeIdName`): the override of an explicit implementation of a closed
+    generic interface (`IGenericSource<int>.GetItem`) is declared on the constructed interface
+    `IGenericSource`1<System.Int32>`, whose parameters already refer to the type parameters
+    positionally, while the interface member's own ID is `M:Ns.IGenericSource`1.GetItem`.
+  - `AddInterfacePropertyImplementation` matches an implicit implementation by name, type, and
+    index parameter types, and `AddInterfacePropertyImplementation` and
+    `AddInterfaceEventImplementation` build the target with `DotNetEmitter.BuildMemberId`, so an
+    indexer target keeps its parameter list (`P:Ns.IIndexerSource.Item(System.Int32)`).
   - The ordering rule places the direct base-class override first, followed by each
     explicit or implicit interface target in declaration order.
 - *Known limitation*: Complex generic signatures may not always map perfectly to XML-doc

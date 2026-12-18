@@ -121,7 +121,9 @@ and generic arguments. This is the overload the emitters call.
      keyword is the caller's responsibility; the wrapper consumes **no** flag. A
      custom modifier wrapper (`IModifierType`: `modreq`/`modopt`, e.g. the
      `modreq(InAttribute)` around an `in` parameter of a virtual member) is unwrapped
-     the same way, consumes no flag, and is never recorded as an external type.
+     the same way, consumes no flag, and is never recorded as an external type. A
+     `PointerType` is linkified as its pointed-at type followed by `*` and also consumes
+     no flag of its own.
   3. Every other position consumes exactly one flag from the cursor, in pre-order
      (outer type first, then array element or generic arguments left to right).
      When the cursor is null or its flags are exhausted, the cursor's default
@@ -138,7 +140,12 @@ and generic arguments. This is the overload the emitters call.
   7. `GenericInstanceType` → `LinkifyGenericType`: links the container when
      intra-assembly; otherwise tries `TryLinkExternalType` and falls back to tracking
      the container as external. Arguments are linkified recursively, then the
-     angle-bracketed list and any `?` are appended.
+     angle-bracketed list and any `?` are appended. A constructed type nested in a generic
+     type is written as the C# chain, using `TypeNameSimplifier.TryGetEnclosingGenericSegments`:
+     the enclosing segments are plain text with their own linkified arguments and only the
+     innermost type is linked with its own
+     (`GenericOuter\<int\>.[GenericInner](GenericOuter{1}/GenericInner{1}.md)\<string\>`).
+     All arguments are linkified first in flattened order so the nullable flags stay aligned.
   8. Primitive or `System.Nullable<>` open type → `TypeNameSimplifier.Simplify`,
      append `?` if annotated.
   9. Intra-assembly (scope is the documented `ModuleDefinition`) → relative Markdown link when

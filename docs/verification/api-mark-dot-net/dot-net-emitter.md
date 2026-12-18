@@ -654,3 +654,22 @@ the member obsolete. Tested by `DotNetEmitter_IsObsolete_RequiredMembersConstruc
 `public RequiredConstructorsClass(string name)` and the other constructors show no attribute. Tested by
 `DotNetEmitter_BuildMemberSignature_RequiredMembers_RendersRequiredModifier` and
 `DotNetEmitter_BuildMethodSignature_SetsRequiredMembersConstructor_RendersAttribute`.
+
+**Explicit interface member IDs match the compiler**: Arrange the explicit-implementation fixtures
+(`ExplicitGenericImpl`, `GenericOverrideClass`, `ExplicitIndexerClass`, `ExplicitNestedImpl` of an interface
+nested in two generic types, `ExplicitShapeImpl` and `ExplicitGenericHost<T>` with `ref`/`out`/`in`, array,
+two-dimensional array, and generic-method parameters, `ExplicitPointerImpl` and `ExplicitPointerHost<T>` with
+pointer (`int*`, `T*`), pointer-array (`int*[]`), and by-reference pointer parameters, `ExplicitValueImpl` over
+`int?`, `nint`, `int[][,]`, and a
+tuple, `GenericMathVector` with explicit generic-math operators, and `ConvertibleShape` with an explicit
+conversion) and the compiler's XML documentation file. Expected: the ID of every explicit member is one the
+compiler wrote. Tested by `DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds`.
+
+**Explicit member names are escaped as the compiler does**: Expected: `Ns.IFoo.Bar` gives `Ns#IFoo#Bar`, an
+`alias::` qualifier is dropped, generic arguments use braces with commas and array ranks kept, and ordinary names
+such as `op_Addition` are unchanged. Tested by
+`DotNetEmitter_EscapeMetadataMemberName_ExplicitAndOrdinaryNames_MatchesCompilerEscaping`.
+
+**Pointer types in IDs**: Arrange synthetic pointers to a type parameter, a method type parameter, and an array
+of `int*`. Expected: `` `0* ``, ``` ``0* ```, and `System.Int32*[]`. Tested by
+`DotNetEmitter_ToXmlDocTypeName_PointerTypes_UsePositionalNotation`.

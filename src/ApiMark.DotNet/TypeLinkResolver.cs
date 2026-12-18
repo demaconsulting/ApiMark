@@ -305,6 +305,13 @@ internal sealed class TypeLinkResolver
             return Linkify(modifiedType.ElementType, currentFolder, contextNamespace, externalTypes, nullability);
         }
 
+        // Unsafe pointer types: linkify the pointed-at type and append '*'; the pointer itself
+        // consumes no nullable flag (see TypeNameSimplifier)
+        if (typeRef is PointerType pointerType)
+        {
+            return Linkify(pointerType.ElementType, currentFolder, contextNamespace, externalTypes, nullability) + "*";
+        }
+
         // Every other type position (except non-generic value types and Nullable<T>, which the
         // compiler does not encode) consumes exactly one nullable flag, in pre-order
         var flag = TypeNameSimplifier.ConsumesNullableFlag(typeRef) ? (nullability?.Next() ?? (byte)0) : (byte)0;
@@ -622,6 +629,13 @@ internal sealed class TypeLinkResolver
     ///     Resolves a generic instance type to a Markdown cell value, linking the container
     ///     when it is intra-assembly and tracking it as external otherwise.
     /// </summary>
+    /// <remarks>
+    ///     A constructed type nested in a generic type is written as the C# chain
+    ///     <c>Outer\&lt;int\&gt;.[Inner](...)\&lt;string\&gt;</c>: the enclosing segments are plain text
+    ///     with their own (linkified) arguments and only the innermost type is linked, using the same
+    ///     argument split as <see cref="TypeNameSimplifier"/>. The arguments are linkified first in
+    ///     their flattened metadata order so the nullable flags are consumed as the compiler encodes them.
+    /// </remarks>
     /// <param name="genericType">The generic instance type to resolve.</param>
     /// <param name="currentFolder">Folder path of the containing Markdown file.</param>
     /// <param name="contextNamespace">Namespace context for name simplification.</param>
@@ -641,7 +655,15 @@ internal sealed class TypeLinkResolver
         var argTexts = genericType.GenericArguments
             .Select(arg => Linkify(arg, currentFolder, contextNamespace, externalTypes, nullability))
             .ToList();
-        var argsText = string.Join(", ", argTexts);
+
+        // Split the arguments between the enclosing segments (plain text) and the innermost type
+        var segments = TypeNameSimplifier.TryGetEnclosingGenericSegments(genericType);
+        var enclosingText = segments == null
+            ? string.Empty
+            : string.Concat(segments.Take(segments.Count - 1).Select(s =>
+                TypeNameSimplifier.FormatSegment(TypeNameSimplifier.StripArity(s.Segment.Name), argTexts.GetRange(s.Start, s.Count), "\\<", ", ", "\\>") + "."));
+        var ownArgs = segments == null ? argTexts : argTexts.GetRange(segments[^1].Start, segments[^1].Count);
+        var argsText = ownArgs.Count == 0 ? string.Empty : $"\\<{string.Join(", ", ownArgs)}\\>";
         var suffix = isNullableAnnotated ? "?" : string.Empty;
 
         if (IsIntraAssembly(genericType))
@@ -651,20 +673,20 @@ internal sealed class TypeLinkResolver
                 var pageKey = GetTypePageKey(genericType);
                 var relativePath = ComputeRelativePath(currentFolder, pageKey);
                 var containerLink = $"[{containerName}]({relativePath})";
-                return $"{containerLink}\\<{argsText}\\>{suffix}";
+                return $"{enclosingText}{containerLink}{argsText}{suffix}";
             }
 
-            return $"{containerName}\\<{argsText}\\>{suffix}";
+            return $"{enclosingText}{containerName}{argsText}{suffix}";
         }
 
         var mappedContainer = TryLinkExternalType(genericType.ElementType, currentFolder, containerName);
         if (mappedContainer != null)
         {
-            return $"{mappedContainer}\\<{argsText}\\>{suffix}";
+            return $"{enclosingText}{mappedContainer}{argsText}{suffix}";
         }
 
         TrackExternalType(genericType, externalTypes);
-        return $"{containerName}\\<{argsText}\\>{suffix}";
+        return $"{enclosingText}{containerName}{argsText}{suffix}";
     }
 
     /// <summary>

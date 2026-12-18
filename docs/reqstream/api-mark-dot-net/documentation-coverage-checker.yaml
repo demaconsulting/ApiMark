@@ -32,6 +32,7 @@ sections:
               - Check_PropertyMissingSummary_ReportsPropertyViolation
               - Check_FieldMissingSummary_ReportsFieldViolation
               - Check_EventMissingSummary_ReportsEventViolation
+              - Check_DocumentedExplicitInterfaceMembers_ReportsNoViolation
           - id: ApiMarkDotNet-DocumentationCoverageChecker-RecurseNestedTypes
             title: DocumentationCoverageChecker shall recurse into nested types visible at the same enforcement tier and check their members as well.
             justification: |

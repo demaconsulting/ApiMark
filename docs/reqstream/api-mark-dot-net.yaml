@@ -39,6 +39,7 @@ sections:
           - ApiMarkDotNet-DotNetGenerator-RejectUnsafeExternalLinkValues
           - ApiMarkDotNet-DotNetGenerator-TreatGlobalNamespaceAsRoot
           - ApiMarkDotNet-DotNetGenerator-ExcludeGeneratedTypes
+          - ApiMarkDotNet-DotNetGenerator-InheritDocForExplicitAndIndexerImplementations
           - ApiMarkDotNet-DotNetAstModel-HoldParsedAssemblyData
           - ApiMarkDotNet-DotNetEmitter-DispatchToFormatSpecificEmitter
           - ApiMarkDotNet-DotNetEmitter-RejectNullArguments
@@ -168,6 +169,7 @@ sections:
           - ApiMarkDotNet-TypeLinkResolver-OverloadAnchorLinks
           - ApiMarkDotNet-TypeLinkResolver-ExternalNestedCrefs
           - ApiMarkDotNet-TypeLinkResolver-ForeignModuleTypesAreExternal
+          - ApiMarkDotNet-TypeLinkResolver-NestedGenericTypeLinks
           - ApiMarkDotNet-CrefTargetResolver-DeclareOwnAssemblyCrefTypes
           - ApiMarkDotNet-CrefTargetResolver-IndexAssemblyTypesAndMembersByXmlDocId
           - ApiMarkDotNet-CrefTargetResolver-ResolveWithoutVisibilityFiltering
@@ -231,6 +233,8 @@ sections:
           - ApiMarkDotNet-TypeNameSimplifier-RenderTuples
           - ApiMarkDotNet-TypeNameSimplifier-ExternalTypesShortNames
           - ApiMarkDotNet-TypeNameSimplifier-GenericArityFileNames
+          - ApiMarkDotNet-TypeNameSimplifier-NestedGenericTypeNames
+          - ApiMarkDotNet-TypeNameSimplifier-PointerTypes
         tests: [ApiMarkDotNet_TypeNames_CommonSignatures_RenderReadably]
       - id: ApiMarkDotNet-EnforceDocumentationCoverage
         title: ApiMarkDotNet shall optionally check parsed assemblies for missing XML doc summaries at a caller-selected visibility tier, independent of Markdown emission.

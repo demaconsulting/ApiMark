@@ -1046,7 +1046,7 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
 
     /// <summary>
     ///     Appends the implicit interface property implementation ID to <paramref name="targets"/> where
-    ///     <paramref name="property"/>'s name and type match an interface property.
+    ///     <paramref name="property"/>'s name, type, and index parameter types match an interface property.
     /// </summary>
     /// <param name="property">The property to inspect.</param>
     /// <param name="type">The declaring type.</param>
@@ -1069,11 +1069,14 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                     string.Equals(
                         p.PropertyType.FullName,
                         property.PropertyType.FullName,
-                        StringComparison.Ordinal));
+                        StringComparison.Ordinal) &&
+                    p.Parameters.Select(q => q.ParameterType.FullName)
+                        .SequenceEqual(property.Parameters.Select(q => q.ParameterType.FullName), StringComparer.Ordinal));
 
                 if (ifaceProp != null)
                 {
-                    var ifacePropId = $"P:{ifaceProp.DeclaringType.FullName.Replace('/', '.')}.{ifaceProp.Name}";
+                    // The shared ID builder keeps an indexer's parameter list (P:Iface.Item(System.Int32))
+                    var ifacePropId = DotNetEmitter.BuildMemberId(ifaceProp);
                     if (!targets.Contains(ifacePropId, StringComparer.Ordinal))
                     {
                         targets.Add(ifacePropId);
@@ -1167,7 +1170,7 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
 
                 if (ifaceEvent != null)
                 {
-                    var ifaceEventId = $"E:{ifaceEvent.DeclaringType.FullName.Replace('/', '.')}.{ifaceEvent.Name}";
+                    var ifaceEventId = DotNetEmitter.BuildMemberId(ifaceEvent);
                     if (!targets.Contains(ifaceEventId, StringComparer.Ordinal))
                     {
                         targets.Add(ifaceEventId);
@@ -1223,7 +1226,7 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     /// <returns>The XML doc member identifier (e.g. <c>M:Namespace.Type.Method(ParamType)</c>).</returns>
     internal static string BuildMethodIdFromReference(MethodReference methodRef)
     {
-        var typeName = methodRef.DeclaringType.FullName.Replace('/', '.');
+        var typeName = GetOpenTypeIdName(methodRef.DeclaringType);
 
         // XML doc format uses #ctor for constructors; IL metadata uses .ctor
         var methodName = string.Equals(methodRef.Name, ".ctor", StringComparison.Ordinal) ? "#ctor" : methodRef.Name;
@@ -1276,7 +1279,7 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
         }
 
         var propertyName = accessorRef.Name[prefix.Length..];
-        var typeName = accessorRef.DeclaringType.FullName.Replace('/', '.');
+        var typeName = GetOpenTypeIdName(accessorRef.DeclaringType);
 
         var isSetter = string.Equals(prefix, "set_", StringComparison.Ordinal);
         var indexParameters = isSetter
@@ -1299,7 +1302,11 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     /// <param name="accessorRef">The accessor method reference.</param>
     /// <param name="prefix">The accessor prefix to strip (<c>add_</c> or <c>remove_</c>).</param>
     /// <returns>The event XML doc ID, or <c>null</c>.</returns>
-    private static string? MapAccessorReferenceToEventId(MethodReference accessorRef, string prefix)
+    /// <remarks>
+    ///     <see langword="internal"/> (rather than <see langword="private"/>) so unit tests can verify the
+    ///     ID of an explicit implementation of a closed generic interface event directly.
+    /// </remarks>
+    internal static string? MapAccessorReferenceToEventId(MethodReference accessorRef, string prefix)
     {
         if (!accessorRef.Name.StartsWith(prefix, StringComparison.Ordinal))
         {
@@ -1307,9 +1314,25 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
         }
 
         var eventName = accessorRef.Name[prefix.Length..];
-        var typeName = accessorRef.DeclaringType.FullName.Replace('/', '.');
+        var typeName = GetOpenTypeIdName(accessorRef.DeclaringType);
         return $"E:{typeName}.{eventName}";
     }
+
+    /// <summary>
+    ///     Returns the type-name part of a member ID for the type that declares an overridden or
+    ///     implemented member, as the compiler writes it for the member's own ID.
+    /// </summary>
+    /// <remarks>
+    ///     The override reference of an explicit implementation of a closed generic interface
+    ///     (<c>IGenericSource&lt;int&gt;.GetItem</c>) is declared on the constructed interface
+    ///     (<c>IGenericSource`1&lt;System.Int32&gt;</c>), but the interface member's own ID names the
+    ///     open type (<c>M:Ns.IGenericSource`1.GetItem</c>); its parameters already refer to the type's
+    ///     parameters positionally. Using the open type makes the inheritance target match that ID.
+    /// </remarks>
+    /// <param name="declaringType">The declaring type of the override reference.</param>
+    /// <returns>The open type's full name with nested-type separators written as <c>.</c>.</returns>
+    private static string GetOpenTypeIdName(TypeReference declaringType) =>
+        ((declaringType as GenericInstanceType)?.ElementType ?? declaringType).FullName.Replace('/', '.');
 
     /// <summary>
     ///     Compiles a list of <c>*</c>-wildcard exclude patterns into anchored, case-sensitive

@@ -371,15 +371,20 @@ sections:
               - DotNetEmitter_BuildMethodSignature_VirtualRefReadonlyReturn_RendersRefReadonlyKeyword
               - DotNetEmitter_BuildMethodDisplayName_InterfaceInParameter_RendersInKeywordWithoutModifier
           - id: ApiMarkDotNet-DotNetEmitter-MatchCompilerXmlDocIds
-            title: DotNetEmitter shall identify a member with by-reference or custom-modified parameters, or with parameters or a conversion target of a constructed nested generic type, by the same member ID the C# compiler writes to the XML documentation file.
+            title: DotNetEmitter shall identify a member with by-reference, custom-modified, or pointer parameters, with parameters or a conversion target of a constructed nested generic type, or that explicitly implements an interface member (method, property, indexer, event, operator, or conversion of any generic or nested generic interface), by the same member ID the C# compiler writes to the XML documentation file.
             justification: |
               Documentation is looked up by member ID; an ID that differs from the compiler's (for
               example by including a custom modifier on an in parameter, or by listing all type
               arguments of Outer<T>.Inner<U> after Inner instead of each after its own type, as in
               Outer{`0}.Inner{`1}) silently loses the member's summary and parameter descriptions.
               Every conversion operator of a generic type nested in a generic type takes such a
-              parameter.
+              parameter. An explicit interface implementation's ID names the interface as the compiler
+              writes it (M:Ns.C.Ns#IFoo{System#Int32}#Bar); any other form leaves every explicit member
+              without its documentation and reported as undocumented.
             tests:
+              - DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds
+              - DotNetEmitter_EscapeMetadataMemberName_ExplicitAndOrdinaryNames_MatchesCompilerEscaping
+              - DotNetEmitter_ToXmlDocTypeName_PointerTypes_UsePositionalNotation
               - DotNetEmitter_BuildMethodId_VirtualInParameter_MatchesCompilerXmlDocId
               - DotNetEmitter_BuildMemberId_NestedGenericMembers_MatchCompilerXmlDocIds
               - DotNetEmitter_BuildMemberId_NestedGenericArrayAndByRefParameters_MatchCompilerXmlDocIds

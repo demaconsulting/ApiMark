@@ -305,6 +305,19 @@ These helpers are grouped by concern:
   the `~TargetType` suffix the compiler writes for every conversion operator, including
   the checked explicit conversion `op_CheckedExplicit`, as decided by
   `IsConversionOperatorName`, so the documentation of a checked conversion is found.
+  The method, property, and event name parts go through `EscapeMetadataMemberName`, which
+  reproduces the compiler's ID for an explicit interface implementation from its metadata name:
+  any `alias::` qualifier is dropped and `.`, `<`, and `>` become `#`, `{`, and `}`
+  (`Ns.IG<System.Int32,System.String>.M` gives `M:Ns.C.Ns#IG{System#Int32,System#String}#M`),
+  keeping everything else as the compiler wrote it (commas, `System#Int32?`, `nint`, `[,][]`
+  array ranks, and type-parameter names such as `IShapeSource{T}`). The ID is never rebuilt from
+  the implemented interface reference, which would read differently. Ordinary names contain none
+  of those characters and are unchanged. The `~TargetType` check uses the full metadata name, so an
+  explicit implementation of an interface conversion (`Ns.IConv<Ns.C>.op_Implicit`) gets no
+  suffix, exactly as the compiler writes it. `ToXmlDocTypeName(TypeReference)` writes a pointer
+  as its converted pointed-at type followed by `*` (`` `0* `` for a pointer to a type parameter),
+  and splits the arguments of a constructed nested generic type among its segments with
+  `TypeNameSimplifier.SplitNestedGenericArguments`, the split the display and link text also use.
 - *Signature builders* — `BuildTypeSignature`, `BuildDelegateSignature`,
   `BuildMemberSignature`, `BuildMethodSignature`, `BuildPropertySignature`,
   `BuildPropertyAccessors`, `BuildFieldSignature`, `BuildEventSignature`,

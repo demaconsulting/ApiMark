@@ -478,7 +478,10 @@ N/A — this is an internal class with no external interfaces exposed beyond its
   `Foo`, `Foo<T>` and `Foo<T1, T2>` map to `Foo.md`, `Foo{1}.md` and `Foo{2}.md`, and a type named `Foo1`
   keeps `Foo1.md`. All names are approved once by the symbol-name registry (`DotNetNames`); the emitters
   and the link resolver only read them, so page keys and links cannot diverge.
-  Readable names appear in headings and link text.
+  Readable names appear in headings and link text. A constructed type nested in a generic type reads
+  `GenericOuter<int>.GenericInner<string>` in signatures, headings, rows, and link text, but page and file
+  names deliberately keep the existing NR-13 form, in which the nested argument is flattened
+  (`IGenericSource{GenericInner{int-string}}.GetItem`), so existing file names and links stay stable.
 - Namespace pages begin with `[API Reference](api.md) › ancestors › This`; only ancestors that have
   pages are linked and the current namespace is plain text.
 - `api.md` starts with a `**Start here:**` link to the namespace with the most types (first

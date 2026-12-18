@@ -148,6 +148,16 @@ sections:
               - DotNetGenerator_BuildMethodIdFromReference_NestedGenericConversion_MatchesCompilerXmlDocId
               - DotNetGenerator_MapAccessorReferenceToPropertyId_ExplicitIndexerGetterOverride_IncludesIndexParameter
               - DotNetGenerator_MapAccessorReferenceToPropertyId_ExplicitIndexerSetterOverride_ExcludesValueParameter
+          - id: ApiMarkDotNet-DotNetGenerator-InheritDocForExplicitAndIndexerImplementations
+            title: DotNetGenerator shall resolve a bare inheritdoc on an explicit implementation of a closed generic interface member and on an implicit implementation of an interface indexer to the implemented interface member's documentation.
+            justification: |
+              Explicit implementations of generic interfaces (IGenericSource<int>.GetItem) and indexer
+              implementations commonly carry only inheritdoc; when the inheritance target does not
+              match the interface member's own ID the member shows no description.
+            tests:
+              - DotNetGenerator_BuildMethodIdFromReference_ClosedGenericInterfaceOverride_MatchesInterfaceMemberId
+              - DotNetGenerator_Generate_ExplicitInterfaceMembers_ShowDocumentation
+              - DotNetGenerator_Generate_ImplicitIndexerImplementation_InheritsDocumentation
           - id: ApiMarkDotNet-DotNetGenerator-ResolveInheritdocAcrossReferencedAssemblies
             title: DotNetGenerator shall resolve `<inheritdoc />` elements that target base types, interfaces, or members defined in externally referenced assemblies when ReferencePaths is configured, and shall leave such references unresolved without error when ReferencePaths is not configured.
             justification: |
