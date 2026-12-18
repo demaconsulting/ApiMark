@@ -158,7 +158,11 @@ and members the type overrides or hides. Inherited members get no pages of their
 by `--enforce-docs`. The visibility tier applies to inherited members too: `Public` lists public members,
 `PublicAndProtected` also lists protected and protected internal members (for example a protected field of an
 external base class), and `All` lists every non-private member. A base type that has a page is linked in the
-"Inherited from" heading, including nested base types; an unmapped external base appears as plain text. If a
+"Inherited from" heading, including nested base types; a base type without a page (generated, obsolete while
+obsolete APIs are left out, or excluded with `--exclude`) is named in a code span, and an unmapped external base
+appears as plain text. The same rule applies to every type reference in a member table (a Type, Returns, or
+parameter cell): a type of the documented assembly is linked only when it has a page, and otherwise it is named
+without a link, so no link points at a page that is never written. If a
 base type's assembly cannot be resolved, a note says so; supply the assembly with
 `--reference-paths` to list its members.
 

@@ -91,6 +91,15 @@ that the no-link mode suppresses markup for single-file output contexts. This
 scenario is tested by
 `TypeLinkResolver_Linkify_GenerateLinksFalse_IntraAssemblyType_ReturnsPlainText`.
 
+**Intra-assembly type without a page produces plain text**: Arrange a resolver whose bound page test reports no
+page for `ObsoleteClass` and for the generic `ObsoleteGenericClass<T>`. Expected: `ObsoleteClass` (nullable) is
+`ObsoleteClass?`, unlinked and not tracked as external; `SampleClass` keeps its link; and
+`ObsoleteGenericClass<SampleClass>` is `ObsoleteGenericClass\<[SampleClass](SampleClass.md)\>`, its argument still
+linked. A null page test and a second binding are rejected. This scenario is tested by
+`TypeLinkResolver_Linkify_IntraAssemblyTypeWithoutPage_RendersNameUnlinked`,
+`TypeLinkResolver_Linkify_GenericContainerWithoutPage_RendersContainerUnlinked`, and
+`TypeLinkResolver_SetDocumentedTypeFilter_NullOrSecondCall_Throws`.
+
 **Nullable generic parameter appends ? suffix**: Verifies that a generic type
 parameter linkified with `isNullableAnnotated: true` produces a `?` suffix. This
 scenario is tested by

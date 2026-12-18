@@ -6,18 +6,23 @@ sections:
       - title: TypeLinkResolver Requirements
         requirements:
           - id: ApiMarkDotNet-TypeLinkResolver-ResolveIntraAssemblyTypesToMarkdownLinks
-            title: TypeLinkResolver shall resolve intra-assembly type references to relative Markdown links when generateLinks is true, and plain text when false.
+            title: TypeLinkResolver shall resolve intra-assembly type references to relative Markdown links when generateLinks is true and the type is written as a page, and to plain text when generateLinks is false or the type has no page (obsolete while obsolete APIs are not included, excluded by a pattern, or not visible).
             justification: |
               Intra-document cross-references improve navigability for both AI agents
               and human readers. Controlling link generation via generateLinks allows
               the single-file emitter to suppress file-relative links that would be
-              invalid in a single-file context.
+              invalid in a single-file context. A link to a type that gets no page
+              would be a broken link, so such a type is named without one.
             tests:
               - TypeLinkResolver_Linkify_NullTypeRef_ReturnsEmptyString
               - TypeLinkResolver_Linkify_GenerateLinksTrue_IntraAssemblyType_ReturnsMarkdownLink
               - TypeLinkResolver_Linkify_GenerateLinksFalse_IntraAssemblyType_ReturnsPlainText
               - TypeLinkResolver_Linkify_NullableGenericParameter_AppendsQuestionMark
+              - TypeLinkResolver_Linkify_IntraAssemblyTypeWithoutPage_RendersNameUnlinked
+              - TypeLinkResolver_Linkify_GenericContainerWithoutPage_RendersContainerUnlinked
+              - TypeLinkResolver_SetDocumentedTypeFilter_NullOrSecondCall_Throws
               - DotNetGenerator_Generate_IntraAssemblyReturnType_EmitsMarkdownLinkInReturnsCell
+              - DotNetGenerator_Generate_MemberTypeWithoutPage_NotLinked
           - id: ApiMarkDotNet-TypeLinkResolver-ResolvePrimitiveAndSystemTypesToPlainText
             title: TypeLinkResolver shall resolve C# primitive types and System-namespace types to their plain simplified names without tracking them as external dependencies.
             justification: |

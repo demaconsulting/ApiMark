@@ -293,6 +293,45 @@ public partial class DotNetEmitterInheritedMembersTests
         Assert.Equal(NestedBaseLines, InheritedLines(factory, "InheritedFromNested"));
     }
 
+    /// <summary>
+    ///     Validates that a base type the generator writes no page for (marked as compiler-generated, or
+    ///     obsolete while obsolete APIs are not included) is named in a code span in the "Inherited from"
+    ///     heading, never linked, even at the All tier.
+    /// </summary>
+    /// <param name="typeName">The derived fixture type.</param>
+    /// <param name="expectedHeading">The exact expected heading.</param>
+    [Theory]
+    [InlineData("CompilerGeneratedMarkedDerived", "### Inherited from `CompilerGeneratedMarkedClass`")]
+    [InlineData("ObsoleteClassDerived", "### Inherited from `ObsoleteClass`")]
+    public void DotNetEmitterGradualDisclosure_Emit_BaseWithoutPage_InheritedHeadingNotLinked(string typeName, string expectedHeading)
+    {
+        // Arrange / Act
+        var factory = Emit(ApiVisibility.All);
+
+        // Assert
+        Assert.Equal(expectedHeading, InheritedLines(factory, typeName)[0]);
+    }
+
+    /// <summary>
+    ///     Validates that a base type matched by an exclude pattern, which gets no page, is named in a
+    ///     code span in the "Inherited from" heading of a derived type that is still documented.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_ExcludedBase_InheritedHeadingNotLinked()
+    {
+        // Arrange
+        var options = BuildOptions(ApiVisibility.Public, withReferences: false, externalLinks: null);
+        options.ExcludePatterns = [$"{Ns}.InheritedTierBase"];
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(options).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.False(factory.Writers.ContainsKey($"{Ns}/InheritedTierBase"));
+        Assert.Equal("### Inherited from `InheritedTierBase`", InheritedLines(factory, "InheritedTierDerived")[0]);
+    }
+
     /// <summary>Validates every "Inherited from" link on every page resolves to an emitted page.</summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_InheritedFromLinks_ResolveToEmittedPages()

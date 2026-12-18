@@ -132,7 +132,7 @@ These helpers are grouped by concern:
 
 - *Namespace path helpers* — `GetNamespaceFolderPath`, `GetImmediateChildNamespaces`,
   `SplitPath`: compute namespace folder paths and enumerate direct child namespaces.
-- *Visibility filters* — `IsTypeVisible`, `GetVisibleNestedTypes`, `IsMemberVisible`,
+- *Visibility filters* — `IsTypeDocumented`, `GetVisibleNestedTypes`, `IsMemberVisible`,
   `IsMemberVisibleAtTier`, `IsTypeVisibleAtTier`,
   `IsMemberPublic`, `IsMemberPublicOrProtected`, `IsPropertyPublicOrProtected`,
   `GetCandidateMembers`, `GetVisibleMembers`, `ShouldIncludeMember`: determine
@@ -812,8 +812,12 @@ See the ApiMarkCore system design for the full `IApiEmitter` contract.
 Inherited members are listed per base type, nearest first, at the configured tier: `Public` lists
 public members, `PublicAndProtected` adds protected and protected internal members, and `All` lists every
 non-private member (private members are never inherited). Overridden or hidden members are listed only at the
-most-derived declaring type. A base page is linked only when `IsTypeDocumented` is true (a visible top-level type,
-or a visible nested type of a documented type); otherwise the heading is a code span.
+most-derived declaring type. A base type of the documented assembly is linked only when `IsTypeDocumented` is true (a
+top-level type the generator listed in `ByNamespace`, or a visible nested type of a documented type); otherwise the
+heading is a code span. Reading the generator's page list, rather than re-deriving a visibility rule, keeps out every
+top-level type without a page: compiler-generated (left out like a nested one), obsolete while obsolete APIs are not
+included, or excluded by a pattern. A base type of another assembly is left to `TypeLinkResolver`, which links it
+only into the mapped documentation of its assembly.
 
 The `new` modifier is recovered from the compiler's hiding rule (CS0108) for fields, constants,
 properties, events, and methods: a method hides base methods with identical parameter types and any base

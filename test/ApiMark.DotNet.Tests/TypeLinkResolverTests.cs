@@ -79,6 +79,66 @@ public class TypeLinkResolverTests : IDisposable
         Assert.StartsWith("[SampleClass](", result, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     Validates that a type of the documented assembly that the bound page test reports as having no
+    ///     page is written as its name, unlinked and not tracked as external, while a documented type
+    ///     keeps its link.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_IntraAssemblyTypeWithoutPage_RendersNameUnlinked()
+    {
+        // Arrange: only ObsoleteClass has no page
+        var obsolete = _assembly.MainModule.Types.First(t => t.Name == "ObsoleteClass");
+        var sample = _assembly.MainModule.Types.First(t => t.Name == "SampleClass");
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], documentedModule: _assembly.MainModule);
+        resolver.SetDocumentedTypeFilter(t => t.Name != "ObsoleteClass");
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+
+        // Act
+        var withoutPage = resolver.Linkify(obsolete, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes, isNullableAnnotated: true);
+        var withPage = resolver.Linkify(sample, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes);
+
+        // Assert
+        Assert.Equal("ObsoleteClass?", withoutPage);
+        Assert.Equal("[SampleClass](SampleClass.md)", withPage);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>
+    ///     Validates that a constructed generic type whose container has no page names the container
+    ///     unlinked, while its type arguments keep their own links.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_GenericContainerWithoutPage_RendersContainerUnlinked()
+    {
+        // Arrange: ObsoleteTypeConsumer.GetObsoleteGeneric returns ObsoleteGenericClass<SampleClass>
+        var consumer = _assembly.MainModule.Types.First(t => t.Name == "ObsoleteTypeConsumer");
+        var returnType = consumer.Methods.First(m => m.Name == "GetObsoleteGeneric").ReturnType;
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], documentedModule: _assembly.MainModule);
+        resolver.SetDocumentedTypeFilter(t => t.Name != "ObsoleteGenericClass`1");
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+
+        // Act
+        var result = resolver.Linkify(returnType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes);
+
+        // Assert
+        Assert.Equal("ObsoleteGenericClass\\<[SampleClass](SampleClass.md)\\>", result);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>Validates that the page test can be bound only once and must not be null.</summary>
+    [Fact]
+    public void TypeLinkResolver_SetDocumentedTypeFilter_NullOrSecondCall_Throws()
+    {
+        // Arrange
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"]);
+
+        // Act / Assert: a null test is rejected, the first test is accepted, and a second one is rejected
+        Assert.Throws<ArgumentNullException>(() => resolver.SetDocumentedTypeFilter(null!));
+        resolver.SetDocumentedTypeFilter(_ => true);
+        Assert.Throws<InvalidOperationException>(() => resolver.SetDocumentedTypeFilter(_ => false));
+    }
+
     /// <summary>Validates that a null type reference returns an empty string.</summary>
     [Fact]
     public void TypeLinkResolver_Linkify_NullTypeRef_ReturnsEmptyString()

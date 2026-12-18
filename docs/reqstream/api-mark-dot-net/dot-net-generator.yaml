@@ -69,6 +69,7 @@ sections:
               - DotNetGenerator_Generate_ExactExcludePattern_RemovesOnlyMatchingType
               - DotNetGenerator_Generate_WildcardExcludePattern_RemovesEntireNamespaceFromIndex
               - DotNetGenerator_Generate_NonMatchingExcludePattern_LeavesOutputUnaffected
+              - DotNetGenerator_Generate_MemberTypeWithoutPage_NotLinked
           - id: ApiMarkDotNet-DotNetGenerator-RecognizeNamespaceDocCarrierClass
             title: DotNetGenerator shall recognize internal static NamespaceDoc classes as namespace documentation carriers.
             justification: |

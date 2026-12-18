@@ -3445,6 +3445,54 @@ public partial class DotNetGeneratorTests
         Assert.Contains(ConstructorRows(obsoleteFactory, "RequiredConstructorsClass"), row => row.Contains("RequiredConstructorsClass (3 overloads)", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    ///     Validates that a member table names a type of the documented assembly that gets no page (obsolete
+    ///     while obsolete APIs are not included, or matched by an exclude pattern) without a link, and links
+    ///     it once it has a page.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_MemberTypeWithoutPage_NotLinked()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var obsoleteFactory = new InMemoryMarkdownWriterFactory();
+        var excludeFactory = new InMemoryMarkdownWriterFactory();
+        var excludeOptions = BuildOptions(
+            includeObsolete: true,
+            excludePatterns: ["ApiMark.DotNet.Fixtures.ObsoleteClass", "ApiMark.DotNet.Fixtures.SampleClass"]);
+
+        // Act
+        new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+        new DotNetGenerator(BuildOptions(includeObsolete: true)).Parse(new InMemoryContext()).Emit(obsoleteFactory, new EmitConfig(), new InMemoryContext());
+        new DotNetGenerator(excludeOptions).Parse(new InMemoryContext()).Emit(excludeFactory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the obsolete types have no page by default, so they are named, not linked
+        Assert.Equal(
+            ["ObsoleteClass?", "ObsoleteGenericClass\\<[SampleClass](SampleClass.md)\\>", "[SampleClass](SampleClass.md)"],
+            ReturnsCells(factory, "ObsoleteTypeConsumer"));
+
+        // Assert: with obsolete APIs included, every type has a page and is linked
+        Assert.Equal(
+            ["[ObsoleteClass](ObsoleteClass.md)?", "[ObsoleteGenericClass](ObsoleteGenericClass{1}.md)\\<[SampleClass](SampleClass.md)\\>", "[SampleClass](SampleClass.md)"],
+            ReturnsCells(obsoleteFactory, "ObsoleteTypeConsumer"));
+
+        // Assert: excluded types have no page, so they are named, not linked
+        Assert.Equal(
+            ["ObsoleteClass?", "[ObsoleteGenericClass](ObsoleteGenericClass{1}.md)\\<SampleClass\\>", "SampleClass"],
+            ReturnsCells(excludeFactory, "ObsoleteTypeConsumer"));
+    }
+
+    /// <summary>Returns the Returns cells of the Methods table on a fixture type page, in row order.</summary>
+    /// <param name="factory">The factory that recorded the emitted pages.</param>
+    /// <param name="typeName">The fixture type name (page name).</param>
+    /// <returns>The Returns cell of every method row.</returns>
+    private static List<string> ReturnsCells(InMemoryMarkdownWriterFactory factory, string typeName) =>
+        factory.Writers[$"ApiMark.DotNet.Fixtures/{typeName}"].Operations
+            .OfType<TableOperation>()
+            .Single(t => t.Headers.SequenceEqual(MethodTableHeaders))
+            .Rows.Select(r => r[1])
+            .ToList();
+
     /// <summary>Returns the Member cells of the Constructors table on a fixture type page, or none when the page has no such table.</summary>
     /// <param name="factory">The factory that recorded the emitted pages.</param>
     /// <param name="typeName">The fixture type name (page name).</param>

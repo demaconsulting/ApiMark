@@ -324,7 +324,7 @@ sections:
               - DotNetEmitter_IsImplicitDefaultConstructor_InitializerStoringThroughFieldAddress_ReturnsTrue
               - DotNetEmitter_IsImplicitDefaultConstructor_OnlyHiddenSequencePoints_ReturnsFalse
           - id: ApiMarkDotNet-DotNetEmitter-InheritedMembersHonorTier
-            title: DotNetEmitter shall list inherited members per declaring base type at the configured visibility tier (public; public and protected; every non-private member), skipping overridden or hidden members, resolve external bases through reference assemblies, and link each "Inherited from" heading only to a page that exists, including nested bases.
+            title: DotNetEmitter shall list inherited members per declaring base type at the configured visibility tier (public; public and protected; every non-private member), skipping overridden or hidden members, resolve external bases through reference assemblies, and link each "Inherited from" heading only to a page that exists, including nested bases, and never to a base type of the documented assembly that gets no page because it is compiler-generated, obsolete while obsolete APIs are not included, or excluded by a pattern.
             justification: |
               Inherited members must match what a consumer can actually use at the selected tier, and
               a heading must never link to a page that was not emitted.
@@ -337,6 +337,8 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_ExternalBase_Mapped_LinksIntoExternalDocs
               - DotNetEmitterGradualDisclosure_Emit_GenericAndNestedBases_RenderExpectedHeadings
               - DotNetEmitterGradualDisclosure_Emit_InheritedFromLinks_ResolveToEmittedPages
+              - DotNetEmitterGradualDisclosure_Emit_BaseWithoutPage_InheritedHeadingNotLinked
+              - DotNetEmitterGradualDisclosure_Emit_ExcludedBase_InheritedHeadingNotLinked
               - DotNetEmitterSingleFile_Emit_InheritedMembers_ProtectedTierListsProtectedMembers
           - id: ApiMarkDotNet-DotNetEmitter-ExternalInheritDocEndToEnd
             title: DotNetEmitter shall resolve bare inheritdoc against the real XML documentation of referenced assemblies across one and two hops in both output formats.

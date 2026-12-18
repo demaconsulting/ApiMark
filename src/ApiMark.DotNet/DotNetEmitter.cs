@@ -280,39 +280,25 @@ internal sealed class DotNetEmitter : IApiEmitter
     // =========================================================================
 
     /// <summary>
-    ///     Returns <c>true</c> when <paramref name="type"/> satisfies the visibility
-    ///     setting in <see cref="DotNetAstModel.Options"/>.
+    ///     Returns <c>true</c> when <paramref name="type"/> has its own documentation page: a top-level
+    ///     type that the generator listed in <see cref="DotNetAstModel.ByNamespace"/>, or a nested type
+    ///     that is visible and whose whole declaring chain is documented.
     /// </summary>
-    /// <param name="type">The type definition to test.</param>
-    /// <returns><c>true</c> when the type is visible under the current visibility setting.</returns>
-    internal bool IsTypeVisible(TypeDefinition type)
-    {
-        // Nested types are not emitted as top-level pages
-        if (type.IsNested)
-        {
-            return false;
-        }
-
-        return Model.Options.Visibility switch
-        {
-            ApiVisibility.Public => type.IsPublic,
-            ApiVisibility.PublicAndProtected => type.IsPublic || type.IsNestedFamily || type.IsNestedFamilyOrAssembly,
-            ApiVisibility.All => true,
-            _ => type.IsPublic,
-        };
-    }
-
-    /// <summary>
-    ///     Returns <c>true</c> when <paramref name="type"/> has its own documentation page: a visible
-    ///     top-level type, or a nested type that is visible and whose whole declaring chain is documented.
-    /// </summary>
+    /// <remarks>
+    ///     The top-level answer reads the generator's own page list rather than re-deriving a rule, so
+    ///     every type the generator leaves out has no page here either, at every tier: a
+    ///     compiler-generated type (left out like a nested one, see <see cref="GetVisibleNestedTypes"/>),
+    ///     a <c>NamespaceDoc</c> carrier, an obsolete type when obsolete APIs are not included, and a type
+    ///     matched by an exclude pattern. A second rule that let any of them through gave the "Inherited
+    ///     from" heading of a derived type a link to a page that is never written.
+    /// </remarks>
     /// <param name="type">The type to test.</param>
     /// <returns><c>true</c> when the type is emitted as a page.</returns>
     internal bool IsTypeDocumented(TypeDefinition type)
     {
         if (!type.IsNested)
         {
-            return IsTypeVisible(type);
+            return Model.ByNamespace.TryGetValue(type.Namespace, out var types) && types.Contains(type);
         }
 
         return GetVisibleNestedTypes(type.DeclaringType).Contains(type) && IsTypeDocumented(type.DeclaringType);

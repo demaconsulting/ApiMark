@@ -271,7 +271,10 @@ memory and returns a `DotNetEmitter` ready to emit.
   existing one-pass `Parse` → `new DotNetEmitter(model)` → `return emitter`
   contract: no second constructor pass over `DotNetAstModel` or `DotNetEmitter`
   is introduced, only a post-construction setup call on the already-returned
-  `model` instance.
+  `model` instance. `Parse` then binds the resolver's page test with
+  `resolver.SetDocumentedTypeFilter`, as membership in the same `emittedTypeIds`, so a member table names a type
+  without a page (obsolete while obsolete APIs are not included, or excluded by a pattern) instead of linking to a
+  page that is never written.
 
 **DotNetGenerator.BuildCrefLinkIndices** (private static): Computes the
 assembly-wide member-to-page index and emitted-type-id set used for `<see

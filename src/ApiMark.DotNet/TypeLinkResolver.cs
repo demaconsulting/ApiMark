@@ -21,7 +21,9 @@ namespace ApiMark.DotNet;
 ///             <see cref="ModuleDefinition"/>, meaning the type is declared inside the
 ///             assembly being documented (any module scope when no documented module is
 ///             supplied). A relative Markdown link to the type's page is
-///             emitted.
+///             emitted, or the escaped name alone when the type has no page (see
+///             <see cref="SetDocumentedTypeFilter"/>), so no link points at a page that is
+///             never written.
 ///         </description>
 ///       </item>
 ///       <item>
@@ -56,7 +58,8 @@ namespace ApiMark.DotNet;
 ///     escaped (<c>\&lt;</c>, <c>\&gt;</c>, and <c>\*</c> for pointers), so the text renders
 ///     literally in a table cell or paragraph.
 ///     Stateless with respect to the type-link resolution itself; mutable state is
-///     carried only via the caller-supplied <see cref="ISet{T}"/> parameter.
+///     carried only via the caller-supplied <see cref="ISet{T}"/> parameter, apart from the
+///     page test bound once before resolution starts.
 ///     Thread-safe for concurrent resolution of different type references when each
 ///     caller supplies its own <see cref="ISet{T}"/> instance.
 /// </remarks>
@@ -113,6 +116,13 @@ internal sealed class TypeLinkResolver
     private readonly ModuleDefinition? _documentedModule;
 
     /// <summary>
+    ///     Late-bound test of whether a type of the documented assembly is written as a page, or
+    ///     <see langword="null"/> until <see cref="SetDocumentedTypeFilter"/> is called (every
+    ///     intra-assembly type is then taken to have a page).
+    /// </summary>
+    private Func<TypeDefinition, bool>? _isTypeDocumented;
+
+    /// <summary>
     ///     Initializes a new instance of <see cref="TypeLinkResolver"/> with the assembly root namespaces.
     /// </summary>
     /// <param name="rootNamespaces">
@@ -155,6 +165,57 @@ internal sealed class TypeLinkResolver
                 _externalLinks[name] = target;
             }
         }
+    }
+
+    /// <summary>
+    ///     Binds the test of whether a type of the documented assembly is written as a page, so a type
+    ///     reference to a type without one is written as plain text instead of a broken link.
+    /// </summary>
+    /// <remarks>
+    ///     The page list depends on the emitter's visibility, obsolete, and exclude filters, and the
+    ///     emitter is built from a model that already holds this resolver, so the test cannot be a
+    ///     constructor argument: <c>DotNetGenerator.Parse</c> binds it once, right after it builds the
+    ///     emitted-type index. Until then, and for resolvers that never get one (unit tests, plain-text
+    ///     resolvers), every type of the documented assembly is taken to have a page. Not thread-safe
+    ///     with concurrent resolution; call it before any type is resolved.
+    /// </remarks>
+    /// <param name="isTypeDocumented">
+    ///     Returns <see langword="true"/> when the given type of the documented assembly has a page.
+    ///     Must not be <see langword="null"/>.
+    /// </param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="isTypeDocumented"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the test was already bound.</exception>
+    internal void SetDocumentedTypeFilter(Func<TypeDefinition, bool> isTypeDocumented)
+    {
+        ArgumentNullException.ThrowIfNull(isTypeDocumented);
+
+        // Enforce the call-once contract so a second call cannot silently replace the page list
+        if (_isTypeDocumented != null)
+        {
+            throw new InvalidOperationException("SetDocumentedTypeFilter has already been called.");
+        }
+
+        _isTypeDocumented = isTypeDocumented;
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when the intra-assembly type <paramref name="typeRef"/> has a
+    ///     page to link to.
+    /// </summary>
+    /// <remarks>
+    ///     A type that cannot be resolved to its definition has no known page, so it is not linked.
+    /// </remarks>
+    /// <param name="typeRef">An intra-assembly type, open or constructed.</param>
+    /// <returns><see langword="true"/> when a link to the type's page resolves.</returns>
+    private bool HasPage(TypeReference typeRef)
+    {
+        if (_isTypeDocumented == null)
+        {
+            return true;
+        }
+
+        var definition = typeRef.GetElementType() as TypeDefinition ?? typeRef.Resolve();
+        return definition != null && _isTypeDocumented(definition);
     }
 
     /// <summary>
@@ -391,7 +452,7 @@ internal sealed class TypeLinkResolver
             return LinkifyPrimitiveType(typeRef, contextNamespace, annotated);
         }
 
-        // Intra-assembly types get a relative Markdown link to their documentation page
+        // Intra-assembly types get a relative Markdown link to their documentation page, when they have one
         if (IsIntraAssembly(typeRef))
         {
             return LinkifyIntraAssemblyType(typeRef, currentFolder, annotated);
@@ -699,7 +760,8 @@ internal sealed class TypeLinkResolver
 
         if (IsIntraAssembly(genericType))
         {
-            if (_generateLinks)
+            // A container without a page (obsolete, excluded, or not visible) is named, not linked
+            if (_generateLinks && HasPage(genericType))
             {
                 var pageKey = GetTypePageKey(genericType);
                 var relativePath = ComputeRelativePath(currentFolder, pageKey);
@@ -721,16 +783,21 @@ internal sealed class TypeLinkResolver
     }
 
     /// <summary>
-    ///     Resolves a simple intra-assembly type reference to a Markdown link cell.
+    ///     Resolves a simple intra-assembly type reference to a Markdown link cell, or to its escaped
+    ///     name when links are off or the type has no page.
     /// </summary>
     /// <param name="typeRef">The intra-assembly type reference.</param>
     /// <param name="currentFolder">Folder path of the containing Markdown file.</param>
     /// <param name="isNullableAnnotated">Whether the nullable-reference annotation is present.</param>
-    /// <returns>A Markdown link of the form <c>[Name](relative/path.md)</c>.</returns>
+    /// <returns>
+    ///     A Markdown link of the form <c>[Name](relative/path.md)</c>, or the escaped name when no page
+    ///     is linked.
+    /// </returns>
     private string LinkifyIntraAssemblyType(TypeReference typeRef, string currentFolder, bool isNullableAnnotated)
     {
+        // A type without a page (obsolete, excluded, or not visible) is named, never linked
         var simpleName = Escape(TypeNameSimplifier.StripArity(typeRef.Name));
-        if (!_generateLinks)
+        if (!_generateLinks || !HasPage(typeRef))
         {
             return isNullableAnnotated ? simpleName + "?" : simpleName;
         }

@@ -920,8 +920,12 @@ internal sealed class DotNetEmitterGradualDisclosure
     /// <returns>Markdown text naming the base type.</returns>
     private string LinkifyInheritedDeclaringType(TypePageWriteContext ctx, TypeReference declaringType)
     {
-        // A base class that is not itself documented (e.g. internal) must not produce a dead link
-        if (declaringType.GetElementType() is TypeDefinition local && !_emitter.IsTypeDocumented(local))
+        // A base class of the documented assembly without a page (internal, generated, obsolete, or
+        // excluded) must not produce a dead link; a base class of another assembly is left to the
+        // resolver, which links it only into the mapped documentation of its assembly
+        if (declaringType.GetElementType() is TypeDefinition local &&
+            local.Module == _model.Assembly.MainModule &&
+            !_emitter.IsTypeDocumented(local))
         {
             return $"`{TypeNameSimplifier.Simplify(declaringType, ctx.NamespaceName)}`";
         }

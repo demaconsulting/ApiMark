@@ -127,6 +127,13 @@ constructor, a positional record's primary constructor, and explicit constructor
 constructor the source marks `[Obsolete]` appears only when IncludeObsolete is true. This scenario is tested by
 `DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors`.
 
+**Member tables do not link types without a page**: Arrange `ObsoleteTypeConsumer`, whose methods return
+`ObsoleteClass?`, `ObsoleteGenericClass<SampleClass>`, and `SampleClass`. Act: generate by default, with
+IncludeObsolete, and with IncludeObsolete plus exclude patterns for `ObsoleteClass` and `SampleClass`. Expected:
+the Returns cells name each type without a page unlinked (`ObsoleteClass?`, `ObsoleteGenericClass\<…\>`,
+`SampleClass`) and link each type with a page, so no cell links to a page that is never written. This scenario is
+tested by `DotNetGenerator_Generate_MemberTypeWithoutPage_NotLinked`.
+
 **Error handling rejects a missing XML documentation file**: Verifies that `Parse` throws
 `FileNotFoundException` when the configured XML documentation path does not exist on disk. This
 scenario is tested by `DotNetGenerator_Generate_XmlDocMissing_ThrowsFileNotFoundException`.

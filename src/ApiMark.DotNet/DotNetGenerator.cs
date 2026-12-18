@@ -277,6 +277,10 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                 var (memberPageIndex, emittedTypeIds) = BuildCrefLinkIndices(emitter, byNamespace, rootNamespaces);
                 model.SetMemberPageIndex(memberPageIndex, emittedTypeIds);
 
+                // Type references in member tables link only to types that get a page, so the
+                // resolver reads the same emitted-type set the cref links use
+                resolver.SetDocumentedTypeFilter(type => emittedTypeIds.Contains(DotNetEmitter.BuildTypeId(type)));
+
                 return emitter;
             }
             catch

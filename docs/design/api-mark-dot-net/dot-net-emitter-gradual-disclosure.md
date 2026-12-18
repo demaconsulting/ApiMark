@@ -365,8 +365,8 @@ emitter's own visibility delegates.
 - *Returns*: `CrefLinkContext` — with `Targets` bound to
   `_model.CrefTargets`, `Resolver` bound to the model's `TypeLinkResolver`,
   `MemberPageIndex` bound to `_model.MemberPageIndex`, `IsTypeEmitted`/
-  `IsMemberEmitted` bound to this emitter's own
-  `IsTypeVisible`/`ShouldIncludeMember`-equivalent visibility methods (so
+  `IsMemberEmitted` bound to membership in `_model.EmittedTypeIds` and
+  `_model.MemberPageIndex` (both built from this emitter's own visibility rules, so
   visibility logic is never duplicated), and `CurrentFolder` set to the
   supplied folder.
 - *Usage pattern*: Built once per type-processing pass at the folder level
