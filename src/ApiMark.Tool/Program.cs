@@ -311,7 +311,7 @@ internal static class Program
             return true;
         }
 
-        var peer = OutputManifest.FindPeerSharingFolder(context.Output!, context.PageListPeers);
+        var peer = OutputManifest.FindPeerSharingFolder(context.Scope, context.Output!, context.PageListPeers);
         if (peer == null)
         {
             return true;
@@ -335,7 +335,8 @@ internal static class Program
     ///     Best effort: the run is already failing, so the original error is always the one the user
     ///     sees. <see cref="OutputManifest"/> reports a page list that cannot be written as a warning
     ///     itself; any other unexpected failure is also reported as a warning here. Listing the
-    ///     partly written pages lets the next successful run delete those that it does not write again.
+    ///     pages published before the failure lets the next successful run delete those that it does
+    ///     not write again; the page whose writing failed was not published and keeps its earlier content.
     /// </remarks>
     private static void TryRecordPagesAfterFailure(Context context, string outputDirectory, FileMarkdownWriterFactory factory)
     {

@@ -133,7 +133,7 @@ sections:
         tests:
           - ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting
       - id: ApiMarkTool-ReplaceOutputsAtomically
-        title: ApiMarkTool shall replace each page, page list, and results file it writes in one step, so that a reader never sees a partly written file, and shall replace a symbolic link, junction, or hard link at the path of a page, page list, log file, or results file instead of writing through it.
+        title: ApiMarkTool shall replace each page, page list, and results file it writes in one step, so that a reader never sees a partly written file, shall never publish a page whose generation failed partway, and shall replace a symbolic link, junction, or hard link at the path of a page, page list, log file, or results file instead of writing through it.
         tags: [system]
         justification: |
           Readers, AI agents, and packing steps may read the output folder while a build runs,
@@ -142,7 +142,8 @@ sections:
           overwrite a file outside the place the user asked for.
         children:
           - ApiMarkCore-FileMarkdownWriterFactory-ReplacePagesAtomically
-          - ApiMarkCore-FileMarkdownWriter-FlushAndCloseOnDispose
+          - ApiMarkCore-FileMarkdownWriter-PublishOnComplete
+          - ApiMarkCore-FileMarkdownWriter-DiscardWithoutComplete
           - ApiMarkCore-OutputManifest-RecordWrittenPages
           - ApiMarkTool-Cli-Context-CreateLogFileFolder
           - ApiMarkTool-SelfTest-Validation-CreateResultsFileFolder

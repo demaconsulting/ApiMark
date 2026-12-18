@@ -196,6 +196,8 @@ internal sealed class DotNetEmitterGradualDisclosure
                     _model.XmlDocs,
                     _model.Resolver));
         }
+
+        apiWriter.Complete();
     }
 
     /// <summary>
@@ -386,6 +388,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         // List types declared directly in this namespace
         if (!ctx.ByNamespace.TryGetValue(namespaceName, out var nsTypes) || nsTypes.Count == 0)
         {
+            nsWriter.Complete();
             return;
         }
 
@@ -405,6 +408,8 @@ internal sealed class DotNetEmitterGradualDisclosure
             var typeCtx = new TypePageWriteContext(factory, namespaceName, folderPath, type, ctx.XmlDocs, ctx.Resolver, BuildCrefLinkContext(folderPath), _model.Options.Visibility);
             WriteTypePage(typeCtx);
         }
+
+        nsWriter.Complete();
     }
 
     // =========================================================================
@@ -555,6 +560,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         // (DotNetGenerator.CollectTypeCrefLinkIndex) recurses into nested types unconditionally
         // and must match this to avoid dangling cref links.
         WriteNestedTypesSection(typeWriter, ctx);
+        typeWriter.Complete();
     }
 
     /// <summary>
@@ -874,10 +880,12 @@ internal sealed class DotNetEmitterGradualDisclosure
             var externalTypes = new SortedSet<ExternalTypeInfo>();
             WriteMethodDocumentation(memberWriter, method, memberId, new MethodDocContext(ctx.NamespaceName, ctx.XmlDocs, ctx.Resolver, memberCurrentFolder, externalTypes, memberLinkContext));
             WriteExternalTypesSection(memberWriter, externalTypes);
+            memberWriter.Complete();
             return;
         }
 
         WriteNonMethodMemberContent(memberWriter, member, memberId, new MethodDocContext(ctx.NamespaceName, ctx.XmlDocs, ctx.Resolver, memberCurrentFolder, new SortedSet<ExternalTypeInfo>(), memberLinkContext, ctx.Visibility));
+        memberWriter.Complete();
     }
 
     /// <summary>
@@ -917,6 +925,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         }
 
         WriteExternalTypesSection(memberWriter, externalTypes);
+        memberWriter.Complete();
     }
 
     /// <summary>
@@ -957,6 +966,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         }
 
         WriteExternalTypesSection(writer, externalTypes);
+        writer.Complete();
     }
 
     /// <summary>
@@ -1016,6 +1026,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         }
 
         WriteExternalTypesSection(writer, externalTypes);
+        writer.Complete();
     }
 
     // =========================================================================

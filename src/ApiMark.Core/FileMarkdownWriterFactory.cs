@@ -10,15 +10,17 @@ namespace ApiMark.Core;
 /// <remarks>
 ///     This is the production implementation of the factory interface. It writes every page
 ///     through a FileScope trusted scope as an atomic write: the content goes to a temporary file
-///     next to the page and replaces the page in one step when the writer is disposed, so a reader
-///     never sees a partly written page, an earlier page stays readable until then, and a symbolic
-///     link, junction, or hard link at the page path is replaced, never written through. Missing
+///     next to the page and replaces the page in one step when the emitter calls
+///     <see cref="IMarkdownWriter.Complete"/>, so a reader never sees a partly written page, an
+///     earlier page stays readable until then, a page whose writer is disposed without completion
+///     (an emitter that throws partway) is never published, and a symbolic link, junction, or hard
+///     link at the page path is replaced, never written through. Missing
 ///     folders are created on demand so that callers do not need to manage the directory structure
 ///     manually; links on the way to a page are followed, as the user's own output folder may use
 ///     them. Language generators should accept an injected
 ///     <see cref="IMarkdownWriterFactory"/> rather than instantiating this class
 ///     directly, enabling test doubles to be substituted without touching the disk.
-///     It also remembers every file it creates (<see cref="WrittenFiles"/>), so the tool can
+///     It also remembers every page it publishes (<see cref="WrittenFiles"/>), so the tool can
 ///     record which pages a run owns and remove the pages an earlier run wrote but this run did
 ///     not (see <see cref="OutputManifest"/>). Not thread-safe: emitters write their pages from a
 ///     single thread, so an instance must not be shared between concurrent writers.
@@ -32,7 +34,7 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
     private readonly string _outputDirectory;
 
     /// <summary>
-    ///     Paths of the files created so far, relative to the output root, with <c>/</c> separators.
+    ///     Paths of the pages published so far, relative to the output root, with <c>/</c> separators.
     ///     Ordinal, because each path is spelled exactly as the emitter asked for it.
     /// </summary>
     private readonly HashSet<string> _writtenFiles = new(StringComparer.Ordinal);
@@ -66,14 +68,15 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
     }
 
     /// <summary>
-    ///     Gets the paths of every file this factory has created, relative to the output root, with
+    ///     Gets the paths of every page this factory has published, relative to the output root, with
     ///     <c>/</c> as the separator (for example <c>api.md</c> or <c>Ns/Type.md</c>).
     /// </summary>
     /// <remarks>
-    ///     Each path appears once, however often the file was created. A file is listed as soon as it
-    ///     has been opened for writing, so a page that a failed run started is still listed (its
-    ///     earlier content, if any, stays on disk until its writer is disposed).
-    ///     The collection is a live view; it changes when <see cref="CreateMarkdown"/> is called.
+    ///     Each path appears once, however often the page was written. A page is listed once
+    ///     <see cref="IMarkdownWriter.Complete"/> has published it, so the list names exactly the pages
+    ///     this run put on disk: a page whose writer was disposed without completion (for example in a
+    ///     failed run) is not listed, and its earlier content, if any, stays on disk unchanged.
+    ///     The collection is a live view; it changes when a writer of this factory completes a page.
     /// </remarks>
     public IReadOnlyCollection<string> WrittenFiles => _writtenFiles;
 
@@ -88,9 +91,10 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
     /// </param>
     /// <param name="name">File name without extension. Must not be null, empty, or whitespace.</param>
     /// <returns>
-    ///     A new <see cref="FileMarkdownWriter"/> ready for write calls. The caller
-    ///     is responsible for disposing the returned writer when finished: disposal publishes the
-    ///     page in one step.
+    ///     A new <see cref="FileMarkdownWriter"/> ready for write calls. The caller calls
+    ///     <see cref="IMarkdownWriter.Complete"/> when the page is finished, which publishes it in one
+    ///     step, and is responsible for disposing the returned writer; disposal without completion
+    ///     discards the page.
     /// </returns>
     /// <exception cref="ArgumentException">
     ///     Thrown when <paramref name="name"/> is null, empty, or whitespace.
@@ -142,10 +146,9 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
             stream = scope.OpenWriteAtomic(filePath);
             var streamWriter = new StreamWriter(stream, PageEncoding, bufferSize: -1, leaveOpen: true);
 
-            // Remember the file only once its write is open, as a '/'-separated path relative to the
-            // root, so the page list names exactly the files this run created
-            _writtenFiles.Add(relativePath);
-            return new FileMarkdownWriter(streamWriter, stream, scope);
+            // Remember the page only once it is published, as a '/'-separated path relative to the
+            // root, so the page list names exactly the pages this run put on disk
+            return new FileMarkdownWriter(streamWriter, stream, scope, () => _writtenFiles.Add(relativePath));
         }
         catch
         {

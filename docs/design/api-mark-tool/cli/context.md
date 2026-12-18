@@ -76,8 +76,9 @@ argument array.
 **Scope** (`DemaConsulting.FileScope.Scope`, read-only property) — the run's trusted scope,
 created with `Scope.Trusted()` when the context is created: its base folder is the working
 directory at that moment, it follows links, and it enforces no roots. The log file, the
-`--results` file, and the `--output` folder are resolved and written through it, so a later
-change of the working directory does not move them. Disposed by `Dispose` (a trusted scope holds
+`--results` file, and the `--output` folder are resolved and written through it, and the
+`--page-list-peer` folders are compared through it (`OutputManifest.FindPeerSharingFolder`), so a
+later change of the working directory does not move them. Disposed by `Dispose` (a trusted scope holds
 no handles).
 
 **Private fields**:

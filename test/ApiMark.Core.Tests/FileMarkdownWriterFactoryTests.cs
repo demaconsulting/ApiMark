@@ -34,26 +34,63 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
 
     /// <summary>
     ///     Verifies that a page being rewritten keeps its earlier content, and no partial new content
-    ///     is visible, until the writer is disposed; then the page holds the whole new content.
+    ///     is visible, until the writer completes the page; then the page holds the whole new content.
     /// </summary>
     [Fact]
-    public void FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilDisposed()
+    public void FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted()
     {
         // Arrange: a page from an earlier run
         var page = _scratch.WriteText("out/api.md", "old page\n");
         var factory = new FileMarkdownWriterFactory(_tempDirectory);
 
-        // Act: write the new page, checking the file before the writer is disposed
+        // Act: write the new page, checking the file before the writer completes it
         string contentWhileWriting;
         using (var writer = factory.CreateMarkdown("", "api"))
         {
             writer.WriteParagraph("new page");
             contentWhileWriting = File.ReadAllText(page);
+            writer.Complete();
         }
 
         // Assert: the earlier content was intact during the write, and the new content replaced it
         Assert.Equal("old page\n", contentWhileWriting);
         Assert.Equal("new page" + Environment.NewLine + Environment.NewLine, File.ReadAllText(page));
+    }
+
+    /// <summary>
+    ///     Verifies that a generator failing partway through a page leaves the earlier page byte for
+    ///     byte, leaves no temporary file behind, and does not report the page as written: the writer
+    ///     is disposed by its <c>using</c> block while the exception unwinds, without completion.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriterFactory_CreateMarkdown_ExceptionBeforeComplete_KeepsEarlierPage()
+    {
+        // Arrange: a page from an earlier run
+        var page = _scratch.WriteText("out/api.md", "old page\n");
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+
+        // Act: a generator writes part of the page and then throws inside the using block
+        var exception = Record.Exception(() => WritePartialPageAndFail(factory));
+
+        // Assert: the failure surfaced unchanged, the earlier page is intact, nothing is left over,
+        // and the page is not listed as written by this run
+        Assert.IsType<InvalidOperationException>(exception);
+        Assert.Equal("old page\n", File.ReadAllText(page));
+        Assert.Equal([page], Directory.GetFiles(_tempDirectory));
+        Assert.Empty(factory.WrittenFiles);
+    }
+
+    /// <summary>
+    ///     Simulates a generator that fails partway through a page: it writes part of the page
+    ///     inside a <c>using</c> block and throws before completing it.
+    /// </summary>
+    /// <param name="factory">The factory to open the page with.</param>
+    /// <exception cref="InvalidOperationException">Always thrown, after part of the page is written.</exception>
+    private static void WritePartialPageAndFail(FileMarkdownWriterFactory factory)
+    {
+        using var writer = factory.CreateMarkdown("", "api");
+        writer.WriteParagraph("partial new page");
+        throw new InvalidOperationException("generator failed");
     }
 
     /// <summary>
@@ -82,6 +119,7 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
         using (var writer = factory.CreateMarkdown("", "api"))
         {
             writer.WriteParagraph("new page");
+            writer.Complete();
         }
 
         // Assert: the page holds the new content and the other name keeps the old one
@@ -173,8 +211,9 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
         var factory = new FileMarkdownWriterFactory(_tempDirectory);
 
         // Act
-        using (factory.CreateMarkdown("Ns.Sub/Type{T}", "IFoo{System.Int32}.Method-1a2b3c4d"))
+        using (var writer = factory.CreateMarkdown("Ns.Sub/Type{T}", "IFoo{System.Int32}.Method-1a2b3c4d"))
         {
+            writer.Complete();
         }
 
         // Assert
@@ -182,8 +221,9 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies that the factory reports every file it created once, as a <c>/</c>-separated path
-    ///     relative to the output folder, for root files, nested folders, and repeated files.
+    ///     Verifies that the factory reports every page it published once, as a <c>/</c>-separated
+    ///     path relative to the output folder, for root files, nested folders, and repeated files, and
+    ///     that a page whose writer is disposed without completion is neither published nor reported.
     /// </summary>
     [Fact]
     public void FileMarkdownWriterFactory_CreateMarkdown_RootAndSubfolderFiles_ReportsWrittenFiles()
@@ -192,28 +232,25 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
         var factory = new FileMarkdownWriterFactory(_tempDirectory);
         Assert.Empty(factory.WrittenFiles);
 
-        // Act: write a root page twice, a page in a nested folder, and one in a slash-padded folder
-        using (factory.CreateMarkdown("", "api"))
+        // Act: write a root page twice, a page in a nested folder, and one in a slash-padded folder,
+        // and start a page that is never completed
+        foreach (var (subFolder, name) in new[] { ("", "api"), ("Ns/Type", "Member"), ("/Ns/", "Type"), (" ", "api") })
+        {
+            using var writer = factory.CreateMarkdown(subFolder, name);
+            writer.Complete();
+        }
+
+        using (factory.CreateMarkdown("Ns", "Unfinished"))
         {
         }
 
-        using (factory.CreateMarkdown("Ns/Type", "Member"))
-        {
-        }
-
-        using (factory.CreateMarkdown("/Ns/", "Type"))
-        {
-        }
-
-        using (factory.CreateMarkdown(" ", "api"))
-        {
-        }
-
-        // Assert: each file appears once with '/' separators, matching the files on disk
+        // Assert: each published file appears once with '/' separators, matching the files on disk,
+        // and the unfinished page is neither listed nor on disk
         Assert.Equal(
             ["Ns/Type.md", "Ns/Type/Member.md", "api.md"],
             factory.WrittenFiles.Order(StringComparer.Ordinal));
         Assert.All(factory.WrittenFiles, path => Assert.True(File.Exists(Path.Join(_tempDirectory, path))));
+        Assert.False(File.Exists(Path.Join(_tempDirectory, "Ns", "Unfinished.md")));
     }
 
     /// <summary>
@@ -282,7 +319,7 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
 
     /// <summary>
     ///     Verifies that passing an empty subfolder writes the file directly under
-    ///     the output root and that the file exists after the writer is disposed.
+    ///     the output root and that the file exists after the writer completes it.
     /// </summary>
     [Fact]
     public void FileMarkdownWriterFactory_CreateMarkdown_RootLevel_CreatesFile()
@@ -290,15 +327,16 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
         // Arrange: create a factory pointing at the temp directory
         var factory = new FileMarkdownWriterFactory(_tempDirectory);
 
-        // Act: create a root-level writer, write content, and dispose it
+        // Act: create a root-level writer, write content, and complete it
         using (var writer = factory.CreateMarkdown("", "api"))
         {
             writer.WriteHeading(1, "API Reference");
+            writer.Complete();
         }
 
         // Assert: the file must exist at the expected root-level path
         var expectedPath = Path.Join(_tempDirectory, "api.md");
-        Assert.True(File.Exists(expectedPath), $"Expected file '{expectedPath}' to exist after dispose.");
+        Assert.True(File.Exists(expectedPath), $"Expected file '{expectedPath}' to exist after completion.");
     }
 
     /// <summary>
@@ -315,6 +353,7 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
         using (var writer = factory.CreateMarkdown("namespaces", "MyNamespace"))
         {
             writer.WriteParagraph("Namespace documentation.");
+            writer.Complete();
         }
 
         // Assert: both the directory and the file must exist
@@ -343,9 +382,10 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
         using (var writer = factory.CreateMarkdown("", "index"))
         {
             writer.WriteParagraph("Created on demand.");
+            writer.Complete();
         }
 
-        // Assert: the directory and file must both exist after the writer is disposed
+        // Assert: the directory and file must both exist after the writer completes the page
         Assert.True(Directory.Exists(nonExistentDir), "Factory must create the output directory if it does not exist.");
         Assert.True(File.Exists(Path.Join(nonExistentDir, "index.md")));
     }
@@ -364,6 +404,7 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
         using (var writer = factory.CreateMarkdown("   ", "ws-root"))
         {
             writer.WriteHeading(1, "Whitespace SubFolder Test");
+            writer.Complete();
         }
 
         // Assert: the file must be written directly at the root — whitespace subFolder

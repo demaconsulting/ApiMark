@@ -202,3 +202,7 @@ and process (one with an empty summary) do not appear. This scenario is tested b
 details follow the entity details and come right before the entity's Tests heading, and that they
 also follow the description of the package declared in the same file. This scenario is tested by
 `VhdlEmitterSingleFile_Emit_FileDoc_ShownWithEntityAndPackage`.
+
+**The api.md page is completed**: Emits a package with subprograms with and without compact members and
+verifies that the single `api.md` writer was completed. Tested by
+`VhdlEmitterSingleFile_Emit_PackageWithSubprograms_CompletesPage`.

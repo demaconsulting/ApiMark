@@ -89,6 +89,13 @@ public sealed class InMemoryMarkdownWriter : IMarkdownWriter
     public bool IsDisposed { get; private set; }
 
     /// <summary>
+    ///     Gets a value indicating whether <see cref="Complete"/> has been called on this writer,
+    ///     that is, whether a file-backed writer would have published the page.
+    /// </summary>
+    /// <value><see langword="true"/> after <see cref="Complete"/>.</value>
+    public bool IsCompleted { get; private set; }
+
+    /// <summary>
     ///     Records a <see cref="HeadingOperation"/> with the supplied arguments.
     /// </summary>
     /// <param name="level">Heading depth 1–6.</param>
@@ -273,6 +280,18 @@ public sealed class InMemoryMarkdownWriter : IMarkdownWriter
         }
 
         _operations.Add(new LinkOperation(text, relativePath));
+    }
+
+    /// <summary>
+    ///     Marks the page as finished and the writer as disposed, matching the production writer,
+    ///     which publishes the page and releases itself.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">Thrown if this writer was already completed or disposed.</exception>
+    public void Complete()
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        IsCompleted = true;
+        IsDisposed = true;
     }
 
     /// <summary>

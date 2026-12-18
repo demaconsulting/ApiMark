@@ -63,6 +63,7 @@ sections:
           language generator.
         children:
           - ApiMarkCore-IMarkdownWriter-ImplementIDisposable
+          - ApiMarkCore-IMarkdownWriter-DefineComplete
           - ApiMarkCore-IMarkdownWriter-DefineWriteHeading
           - ApiMarkCore-IMarkdownWriter-DefineWriteSignature
           - ApiMarkCore-IMarkdownWriter-DefineWriteParagraph
@@ -84,7 +85,8 @@ sections:
           - ApiMarkCore-FileMarkdownWriter-WriteTableAsPipeTable
           - ApiMarkCore-FileMarkdownWriter-WriteCodeBlockAsCodeFence
           - ApiMarkCore-FileMarkdownWriter-WriteLinkAsMarkdownLink
-          - ApiMarkCore-FileMarkdownWriter-FlushAndCloseOnDispose
+          - ApiMarkCore-FileMarkdownWriter-PublishOnComplete
+          - ApiMarkCore-FileMarkdownWriter-DiscardWithoutComplete
           - ApiMarkCore-FileMarkdownWriter-WriteHeadingRejectInvalidLevel
           - ApiMarkCore-FileMarkdownWriter-ThrowObjectDisposedAfterDispose
           - ApiMarkCore-FileMarkdownWriter-RejectNullSignatureLanguage

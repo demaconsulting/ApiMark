@@ -162,6 +162,29 @@ public sealed class IMarkdownWriterTests
     }
 
     /// <summary>
+    ///     Verifies that calling <see cref="IMarkdownWriter.Complete"/> on an
+    ///     <see cref="InMemoryMarkdownWriter"/> marks the page as completed and the writer as
+    ///     released, and that a writer that is only disposed is not completed.
+    /// </summary>
+    [Fact]
+    public void InMemoryMarkdownWriter_Complete_Called_SetsIsCompletedFlag()
+    {
+        // Arrange: one writer that is completed and one that is only disposed
+        using var completed = new InMemoryMarkdownWriter();
+        using var disposed = new InMemoryMarkdownWriter();
+
+        // Act
+        completed.Complete();
+        disposed.Dispose();
+
+        // Assert: only the completed writer reports a finished page; both are released
+        Assert.True(completed.IsCompleted);
+        Assert.True(completed.IsDisposed);
+        Assert.False(disposed.IsCompleted);
+        Assert.Throws<ObjectDisposedException>(completed.Complete);
+    }
+
+    /// <summary>
     ///     Verifies that calling each write method produces the correct
     ///     <see cref="MarkdownOperation"/> in the operations list with the correct
     ///     argument values.
@@ -295,6 +318,7 @@ public sealed class IMarkdownWriterTests
             using (var writer = factory.CreateMarkdown("", "pipe-test"))
             {
                 writer.WriteTable(headers, [row]);
+                writer.Complete();
             }
 
             // Assert: pipe characters in cell content are escaped as \|

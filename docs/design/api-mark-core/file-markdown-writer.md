@@ -9,27 +9,30 @@
 
 FileMarkdownWriter is the production file-system implementation of `IMarkdownWriter`.
 It writes Markdown content to an underlying `StreamWriter` over a FileScope atomic write of
-the page: the content goes to a temporary file next to the page, and disposal publishes it as
-the page in one step, so a reader never sees a partly written page and the earlier page stays
-readable until then. Instances are created exclusively by `FileMarkdownWriterFactory` and are
-not directly constructable by external callers. Each instance owns its `StreamWriter`, the
-atomic stream, and the trusted scope it was opened through, and commits and closes them on
-disposal.
+the page: the content goes to a temporary file next to the page, and `Complete` publishes it
+as the page in one step, so a reader never sees a partly written page and the earlier page
+stays readable until then. A writer disposed without `Complete` (an emitter that threw partway
+through the page) publishes nothing, so a failed run never replaces a page with a truncated
+one. Instances are created exclusively by `FileMarkdownWriterFactory` and are not directly
+constructable by external callers. Each instance owns its `StreamWriter`, the atomic stream,
+and the trusted scope it was opened through, and releases them in `Complete` or `Dispose`.
 
 ### Data Model
 
-`FileMarkdownWriter` is an `internal sealed class` with four private fields:
+`FileMarkdownWriter` is an `internal sealed class` with five private fields:
 
 - `_writer` (`StreamWriter`, private readonly): the underlying stream writer this
   instance writes Markdown content to, created with `leaveOpen: true` over `_stream`.
-  Ownership is transferred at construction; the writer is disposed when this instance
-  is disposed after a successful commit.
+  Ownership is transferred at construction; the writer is disposed by `Complete` after a
+  successful commit.
 - `_stream` (FileScope `AtomicWriteStream`, private readonly): the atomic write of the
-  page; committed on dispose, discarded when not committed.
+  page; committed by `Complete`, discarded when disposed without a commit.
 - `_scope` (FileScope `Scope`, private readonly): the trusted scope `_stream` was opened
   through; disposed last.
-- `_disposed` (`bool`, private): tracks whether `Dispose` has been called, to
-  prevent double-disposal and to enforce the use-after-dispose contract.
+- `_onPublished` (`Action`, private readonly): supplied by the factory and called once the
+  page is published, so the factory lists only published pages.
+- `_disposed` (`bool`, private): tracks whether `Complete` or `Dispose` has been called, to
+  prevent double release and to enforce the use-after-dispose contract.
 
 ### Key Methods
 
@@ -82,24 +85,36 @@ Markdown navigation link.
 - *Algorithm*: Writes `[text](relativePath)` followed by a blank line.
 - *Throws*: `ObjectDisposedException` if disposed.
 
-**FileMarkdownWriter.Dispose()**: Writes pending content, publishes the page in one step,
+**FileMarkdownWriter.Complete()**: Writes pending content, publishes the page in one step,
 and releases the underlying `StreamWriter`, the atomic write, and their file handles.
 
-- *Algorithm*: If `_disposed` is already true, returns immediately (no-op). Otherwise
+- *Algorithm*: Throws `ObjectDisposedException` when `_disposed` is already true. Otherwise
   sets `_disposed = true`, calls `_writer.Flush()` (the text reaches the temporary file),
   and calls `_stream.Commit()`, which flushes the content to storage and replaces the page
   with it in one step. Then, in a `finally` block, it disposes `_writer` (only after a
-  successful commit: after a failed commit the stream is already closed and the writer
-  holds no text, so its final flush would replace the failure with an
-  `ObjectDisposedException`), `_stream` (which discards an uncommitted write), and `_scope`.
+  successful commit: after a failed flush or commit its final flush would replace the
+  failure with a second error or an `ObjectDisposedException`), `_stream` (which discards an
+  uncommitted write), and `_scope`. After a successful commit it calls `_onPublished`.
 - *Postconditions*: the page holds all of the content written; a symbolic link, junction,
-  or hard link at the page path was replaced, never written through. A writer disposed while
-  an exception unwinds still publishes what was written so far, as a truncated file did
-  before atomic writes.
+  or hard link at the page path was replaced, never written through. The writer is released
+  whether or not the commit succeeds, so the following `Dispose` does nothing.
 - *Throws*: `IOException` or `UnauthorizedAccessException` when the content cannot be
   flushed or the page cannot be replaced (for example a full disk, or a read-only page on
-  Windows); the temporary file is removed and the earlier page is left as it was.
-- Safe to call multiple times; subsequent calls after the first are no-ops.
+  Windows); the temporary file is removed, the earlier page is left as it was, and the page
+  is not reported as published.
+
+**FileMarkdownWriter.Dispose()**: Releases the writer; without an earlier `Complete`,
+discards the page.
+
+- *Algorithm*: If `_disposed` is already true (after `Complete` or an earlier `Dispose`),
+  returns immediately. Otherwise sets `_disposed = true` and disposes `_stream`, which removes
+  the temporary file without committing, and `_scope`. `_writer` is not disposed on this
+  path: its final flush would write into a stream that is being discarded, could fail for a
+  full disk while an exception is already unwinding, and the writer holds no handle of its
+  own (`leaveOpen: true`).
+- *Postconditions*: without `Complete`, nothing was published: an earlier page at the path
+  keeps its content byte for byte and no temporary file is left.
+- Never throws for a full disk; safe to call multiple times.
 
 ### Error Handling
 
@@ -114,9 +129,11 @@ and releases the underlying `StreamWriter`, the atomic write, and their file han
   `ArgumentNullException.ThrowIfNull`. Rejecting nulls at the API boundary surfaces
   caller defects with a clear diagnostic rather than a deferred `NullReferenceException`
   buried in rendering logic.
-- `Dispose` guards against double-disposal by checking `_disposed` before touching
-  `_writer`, because `StreamWriter` is not resilient to multiple dispose calls.
+- `Complete` and `Dispose` guard against double release by checking `_disposed` before
+  touching `_writer`, because `StreamWriter` is not resilient to multiple dispose calls.
 - I/O exceptions from `_writer` writes and from the commit propagate to the caller unchanged.
+- An exception thrown by the emitter between opening and completing the page reaches
+  `Dispose` through the `using` block, which discards the page; the earlier page is kept.
 
 ### Dependencies
 
@@ -128,5 +145,7 @@ and releases the underlying `StreamWriter`, the atomic write, and their file han
 
 - **FileMarkdownWriterFactory** — the only creator of `FileMarkdownWriter` instances.
   Opens the atomic write through a trusted scope, constructs a `StreamWriter` over it
-  configured for UTF-8 without BOM, wraps the three in a new `FileMarkdownWriter`, and
-  returns it as `IMarkdownWriter` to the caller.
+  configured for UTF-8 without BOM, wraps the three in a new `FileMarkdownWriter` with a
+  callback that lists the page once it is published, and returns it as `IMarkdownWriter`.
+- **Emitters** (through `IMarkdownWriter`) — call `Complete` at the end of each page and
+  dispose the writer with a `using` declaration.

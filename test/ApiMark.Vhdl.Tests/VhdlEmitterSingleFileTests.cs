@@ -861,4 +861,24 @@ public class VhdlEmitterSingleFileTests
         Assert.Equal(new ParagraphOperation("A package."), operations[pkgFileIndex - 1]);
         Assert.Equal(new ParagraphOperation("File details."), operations[pkgFileIndex + 1]);
     }
+    /// <summary>
+    ///     Validates that the single-file emitter completes its <c>api.md</c> page, with and without
+    ///     compact members, so that the page is published.
+    /// </summary>
+    /// <param name="compactMembers">Whether member headings are written as compact entries.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VhdlEmitterSingleFile_Emit_PackageWithSubprograms_CompletesPage(bool compactMembers)
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildPackageWithSubprogramsData();
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = compactMembers }, new InMemoryContext());
+
+        // Assert
+        Assert.True(Assert.Single(factory.Writers).Value.IsCompleted);
+    }
 }

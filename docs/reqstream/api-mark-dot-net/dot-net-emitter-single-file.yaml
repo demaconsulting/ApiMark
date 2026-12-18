@@ -235,3 +235,12 @@ sections:
               - DotNetEmitterSingleFile_Emit_Overloads_ExampleOnlyUnderGenericSection
               - DotNetEmitterSingleFile_Emit_GenericOverload_HasTypeParameterTable
               - DotNetEmitterSingleFile_Emit_InlineReferences_RenderAsCodeSpansEverywhere
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-CompletePage
+            title: DotNetEmitterSingleFile shall complete the api.md writer once the page is fully written, also when member headings are compacted.
+            justification: |
+              Only a completed page is published: a writer disposed without completion
+              discards its page, so that a generator failing partway never replaces an
+              earlier page with a truncated one. A page the emitter finished but did not
+              complete would therefore be missing from the output.
+            tests:
+              - DotNetEmitterSingleFile_Emit_FixtureAssembly_CompletesPage

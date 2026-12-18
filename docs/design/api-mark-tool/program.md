@@ -86,7 +86,8 @@ the generator, and calls `Parse` then `Emit`.
   (i.e. a pattern not prefixed with `!`) for vhdl; calls `context.WriteError` and `PrintHelp`
   if any are missing.
 - Then calls `RejectPageListPeerInSameFolder`, which, when `--page-list-peer` folders were given,
-  calls `OutputManifest.FindPeerSharingFolder(context.Output, context.PageListPeers)`; when a peer is
+  calls `OutputManifest.FindPeerSharingFolder(context.Scope, context.Output, context.PageListPeers)`, so
+  the peers are resolved against the same working directory as the output folder; when a peer is
   the same folder after links, short names, and case, it writes `Error: the output folder '<output>'
   is also the folder '<peer>' of another output of this build that uses the page list '<list name>',
   so each would delete the other's pages. Give the outputs different keys (in MSBuild, rename one
@@ -144,8 +145,9 @@ the generator, and calls `Parse` then `Emit`.
 `OutputManifest.Update(outputDirectory, context.ManifestKey, ..., removeStale: false, ...)`
 after a failed `Emit`, so the pages are recorded in the same page list a successful run with
 the same `--manifest-key` uses. It lists the
-pages the failed run wrote (so a later successful run can delete those it does not write
-again) and deletes no page, because the earlier pages may be all the user has until the
+pages the failed run published (so a later successful run can delete those it does not write
+again; a page whose writing failed partway was not published and keeps its earlier content)
+and deletes no page, because the earlier pages may be all the user has until the
 error is fixed. A page list that cannot be written is reported by `OutputManifest` itself
 as a `Warning:` line; any other exception while recording, expected or not, is written as a
 `Warning:` line here and not rethrown, so the emit error is always the one the user sees.

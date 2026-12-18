@@ -866,4 +866,24 @@ public partial class VhdlEmitterGradualDisclosureTests
         var apiParagraphs = factory.GetWriter("", "api").Operations.OfType<ParagraphOperation>();
         Assert.DoesNotContain(apiParagraphs, p => p.Equals(fileParagraph));
     }
+    /// <summary>
+    ///     Validates that the gradual-disclosure emitter completes every page it opens (index,
+    ///     entity, package, and subprogram pages), so that each page is published.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_EntitiesAndPackages_CompletesEveryPage()
+    {
+        foreach (var (emitter, fileModels) in new[] { BuildDataWithArchitecture(), BuildDataWithPackageMembers(), BuildDataWithParameterizedSubprogram() })
+        {
+            // Arrange
+            var factory = new InMemoryMarkdownWriterFactory();
+
+            // Act
+            new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+            // Assert
+            Assert.True(factory.Writers.Count > 1, "Each model must produce more than the index page.");
+            Assert.All(factory.Writers, pair => Assert.True(pair.Value.IsCompleted, $"Page '{pair.Key}' was not completed."));
+        }
+    }
 }

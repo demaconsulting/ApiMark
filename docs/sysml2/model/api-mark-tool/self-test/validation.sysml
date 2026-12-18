@@ -6,7 +6,7 @@ package ApiMarkTool_Validation {
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/ApiMark.Tool/SelfTest/Validation.cs", "src/ApiMark.Tool/SelfTest/Validation.DotNet.cs", "src/ApiMark.Tool/SelfTest/Validation.DotNetSample.cs", "src/ApiMark.Tool/SelfTest/Validation.Cpp.cs", "src/ApiMark.Tool/SelfTest/Validation.Vhdl.cs", "src/ApiMark.Tool/SelfTest/Validation.EnforceDocs.DotNet.cs", "src/ApiMark.Tool/SelfTest/Validation.EnforceDocs.Cpp.cs", "src/ApiMark.Tool/SelfTest/Validation.EnforceDocs.Vhdl.cs");
-            testFiles = ("test/ApiMark.Tool.Tests/SelfTest/ValidationTests.cs");
+            testFiles = ("test/ApiMark.Tool.Tests/SelfTest/ValidationTests.cs", "test/ApiMark.Tool.Tests/SelfTest/ValidationWorkspaceTests.cs");
             designFiles = ("docs/design/api-mark-tool/self-test/validation.md");
             verificationFiles = ("docs/verification/api-mark-tool/self-test/validation.md");
             requirementFiles = ("docs/reqstream/api-mark-tool/self-test/validation.yaml");

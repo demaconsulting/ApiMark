@@ -74,10 +74,12 @@ public sealed class IApiEmitterTests
             // Root entrypoint
             using var root = factory.CreateMarkdown("", "api");
             root.WriteHeading(1, "API Reference");
+            root.Complete();
 
             // One extra page — simulates a namespace or type page in GradualDisclosure
             using var page = factory.CreateMarkdown("MyNamespace", "MyNamespace");
             page.WriteHeading(2, "MyNamespace");
+            page.Complete();
         }
     }
 
@@ -99,6 +101,7 @@ public sealed class IApiEmitterTests
             // Only api.md is created — single-file format consolidates everything here
             using var root = factory.CreateMarkdown("", "api");
             root.WriteHeading(config.HeadingDepth, "API Reference");
+            root.Complete();
         }
     }
 
@@ -174,15 +177,18 @@ public sealed class IApiEmitterTests
                 // Multi-file: root api.md plus one additional page
                 using var root = factory.CreateMarkdown("", "api");
                 root.WriteHeading(1, "API Reference");
+                root.Complete();
 
                 using var page = factory.CreateMarkdown("MyNamespace", "MyNamespace");
                 page.WriteHeading(2, "MyNamespace");
+                page.Complete();
             }
             else
             {
                 // Single-file: all content goes into api.md only
                 using var root = factory.CreateMarkdown("", "api");
                 root.WriteHeading(config.HeadingDepth, "API Reference");
+                root.Complete();
             }
         }
     }

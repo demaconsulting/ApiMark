@@ -25,8 +25,9 @@ internal sealed class Context : IContext, IDisposable
     /// </summary>
     /// <remarks>
     ///     This is the one place the tool reads the working directory for its outputs: the log file,
-    ///     the results file, and the output folder are resolved and written through this scope, so a
-    ///     later change of the working directory does not move them. A trusted scope follows links and
+    ///     the results file, and the output folder are resolved and written through this scope, and the
+    ///     <c>--page-list-peer</c> folders are compared through it, so a later change of the working
+    ///     directory does not move them. A trusted scope follows links and
     ///     enforces no roots, as the user's own paths deserve; its writes replace the destination as a
     ///     name, so a link at an output path is replaced, never written through. Disposed with the
     ///     context (a trusted scope holds no handles, so this only marks it as no longer usable).

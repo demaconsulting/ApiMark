@@ -122,20 +122,22 @@ configuration for the emit stage.
 - *Contract*: `IMarkdownWriter CreateMarkdown(string subFolder, string name)` —
   creates and returns a writer for the file at `subFolder/name.md`. Pass an empty
   string for subFolder to create a root-level file.
-- *Constraints*: The caller is responsible for disposing each returned IMarkdownWriter.
-  The factory creates output directories as needed.
+- *Constraints*: The caller completes each returned IMarkdownWriter once its page is
+  finished and is responsible for disposing it. The factory creates output directories as
+  needed.
 
 **IMarkdownWriter (provided)**: Per-file Markdown writing interface.
 
 - *Type*: In-process .NET public API (IDisposable).
 - *Role*: Provider — ApiMarkCore publishes this interface; language generators call
-  its write methods to append structured content; implementations flush and close
-  the underlying file on Dispose.
+  its write methods to append structured content; implementations publish the page
+  on Complete and release the file on Dispose, discarding a page that was not completed.
 - *Contract*: WriteHeading, WriteSignature, WriteParagraph, WriteTable,
-  WriteCodeBlock, WriteLink methods — see IMarkdownWriter Unit Design for full
-  signatures.
+  WriteCodeBlock, WriteLink, and Complete methods — see IMarkdownWriter Unit Design for
+  full signatures.
 - *Constraints*: Each method appends content to the current output file in call
-  order; callers invoke methods in document order and dispose the writer when done.
+  order; callers invoke methods in document order, call Complete when the page is
+  finished, and dispose the writer.
 
 **IDocumentationCoverageCapable (provided)**: Optional capability interface for
 language generators that support documentation-coverage enforcement.
@@ -219,14 +221,13 @@ stale pages.
   has written the pages, with `FileMarkdownWriterFactory.WrittenFiles` and the `--manifest-key`
   value; `Context` and `Validation` use its key and name checks.
 - *Contract*: `const string FileName`; `const int MaxKeyLength`; `bool IsValidKey(string? key)`;
-  `string GetFileName(string? key)`; `bool IsPageListFile(string fileName)`; `string?
-  FindPeerSharingFolder(string outputDirectory, IReadOnlyCollection<string> peerDirectories)` returns the
-  peer folder that is, after links, short names, and case, the output folder; `void Update(string
-  outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext
-  context)` (and the same without `key`, for the plain list) lists the written pages in the key's list
-  and, when `removeStale` is `true`, deletes the pages that list named before that were not written
-  again and that no other page list in the folder names, plus emptied folders. See
-  `docs/design/api-mark-core/output-manifest.md`.
+  `string GetFileName(string? key)`; `bool IsPageListFile(string fileName)`;
+  `string? FindPeerSharingFolder(Scope workingDirectory, string outputDirectory, IReadOnlyCollection<string> peerDirectories)`
+  returns the peer folder that is, after links, short names, and case, the output folder;
+  `void Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext context)`
+  (and the same without `key`, for the plain list) lists the written pages in the key's list and, when `removeStale` is
+  `true`, deletes the pages that list named before that were not written again and that no other page list in the folder
+  names, plus emptied folders. See `docs/design/api-mark-core/output-manifest.md`.
 - *Constraints*: deletes only listed, unchanged `.md` entries that stay inside the output folder and
   are not a link or behind a link inside it (decided by a FileScope block-mode scope on the handles it
   opened, so a link that appears during the check is refused too); never deletes a temporary file;
@@ -290,9 +291,10 @@ flow is:
 3. ApiMarkTool invokes `IApiGenerator.Parse` then `IApiEmitter.Emit` to trigger the
    full two-stage pipeline for a configured component. ApiMarkMsbuild triggers
    generation by spawning ApiMarkTool as a child process.
-4. Each page is published in one step when its writer is disposed. ApiMarkTool passes the files
-   that `FileMarkdownWriterFactory` reports as written to `OutputManifest.Update`, which replaces
-   the page list in one step and then deletes stale pages.
+4. Each page is published in one step when the emitter completes its writer; a writer disposed
+   without completion (an emitter that threw partway) publishes nothing, so the earlier page
+   stays. ApiMarkTool passes the pages that `FileMarkdownWriterFactory` reports as published to
+   `OutputManifest.Update`, which replaces the page list in one step and then deletes stale pages.
 
 ## Design Constraints
 

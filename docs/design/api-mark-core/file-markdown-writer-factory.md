@@ -11,7 +11,7 @@ FileMarkdownWriterFactory is the production file-system implementation of
 `IMarkdownWriterFactory`. It creates Markdown output files under a configured
 root directory, building the required directory tree on demand so that language
 generators never need to manage physical folders themselves. Because every page
-of every emitter is created here, it also remembers which files a run created, so
+of every emitter is created here, it also remembers which pages a run published, so
 the tool can record the pages it owns and delete those of an earlier run that are
 no longer written (see *OutputManifest*).
 
@@ -25,7 +25,7 @@ no longer written (see *OutputManifest*).
   or whitespace.
 - `PageEncoding` (`UTF8Encoding`, private static readonly): UTF-8 without a byte-order mark.
 - `_writtenFiles` (`HashSet<string>` with the ordinal comparer, private readonly):
-  the path of every file created so far, relative to the output root, with `/` as
+  the path of every page published so far, relative to the output root, with `/` as
   the separator (for example `api.md` or `Ns/Type.md`). Each path appears once.
   Exposed read-only as `WrittenFiles`.
 
@@ -51,8 +51,9 @@ Creates a new `FileMarkdownWriter` targeting `{outputDirectory}/{subFolder}/{nam
     Folder names are separated by forward slashes.
   - `string name` — file name without the `.md` extension. Must not be null,
     empty, or whitespace.
-- *Returns*: A new `FileMarkdownWriter` ready for write calls. The caller is
-  responsible for disposing the returned writer.
+- *Returns*: A new `FileMarkdownWriter` ready for write calls. The caller calls
+  `Complete` once the page is finished and is responsible for disposing the returned
+  writer; disposal without `Complete` discards the page.
 - *Preconditions*: `name` is not null, empty, or whitespace.
 - *Algorithm*:
   1. Reject `name` if null or whitespace; throw `ArgumentException`.
@@ -67,22 +68,24 @@ Creates a new `FileMarkdownWriter` targeting `{outputDirectory}/{subFolder}/{nam
      `OpenWriteAtomic`, which creates the missing folders (following links on the way)
      and writes to a temporary file next to the page.
   5. Wrap the atomic stream in a `StreamWriter` (UTF-8 without BOM, `leaveOpen: true`).
-  6. Add the relative path to `_writtenFiles`. A file is recorded only after its write
-     was opened, so a file that could not be opened is never listed, and a page that a
-     failed run started is (its earlier content, if any, stays until the writer is
-     disposed).
-  7. Return a new `FileMarkdownWriter` that owns the stream writer, the atomic stream, and
-     the scope. When a step after the scope was created fails, the stream and the scope are
-     disposed (the write is discarded) and the exception propagates.
-- *Postconditions*: the page itself is unchanged until the returned writer is disposed;
-  disposal replaces it with the whole content in one step, and a symbolic link, junction,
-  or hard link at the page path is replaced, never written through.
+  6. Return a new `FileMarkdownWriter` that owns the stream writer, the atomic stream, and
+     the scope, with a callback that adds the relative path to `_writtenFiles` once
+     `Complete` has published the page. A page is recorded only once it is published, so a
+     page that could not be opened, whose writer was disposed without `Complete` (an emitter
+     that threw partway, in a failed run), or whose commit failed is never listed; its
+     earlier content, if any, stays on disk unchanged. When a step after the scope was
+     created fails, the stream and the scope are disposed (the write is discarded) and the
+     exception propagates.
+- *Postconditions*: the page itself is unchanged until the returned writer completes it;
+  `Complete` replaces it with the whole content in one step, disposal without `Complete`
+  leaves it unchanged, and a symbolic link, junction, or hard link at the page path is
+  replaced, never written through.
 - *Throws*: `ArgumentException` when `name` is null, empty, or whitespace, when `name`
   or a `subFolder` segment is not a legal Windows and Linux name, or when the page path
   would leave the output folder; `IOException` or `UnauthorizedAccessException` when a
   folder cannot be created or the temporary file cannot be opened.
 
-**FileMarkdownWriterFactory.WrittenFiles**: Gets the files created so far.
+**FileMarkdownWriterFactory.WrittenFiles**: Gets the pages published so far.
 
 - *Returns*: `IReadOnlyCollection<string>`, a live read-only view of
   `_writtenFiles`; empty for a new factory.
@@ -110,7 +113,7 @@ Creates a new `FileMarkdownWriter` targeting `{outputDirectory}/{subFolder}/{nam
   write every page.
 - **FileNameRules** — `IsLegalSegment` validates each folder segment and the file name.
 - **FileMarkdownWriter** — the writer returned for each page; it commits the atomic write
-  on disposal.
+  when the page is completed and discards it when disposed without completion.
 
 ### Callers
 

@@ -364,3 +364,12 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_AllVisibilities_FileNamesAreLegalAndLinksResolve
               - DotNetEmitterSingleFile_Emit_AllVisibilities_ProducesSingleLegalFile
               - DotNetEmitterGradualDisclosure_EmitToDisk_AllVisibility_WritesEveryPageToFileSystem
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-CompleteEveryPage
+            title: DotNetEmitterGradualDisclosure shall complete each page writer it opens once the page is fully written, on every path that finishes the page.
+            justification: |
+              Only a completed page is published: a writer disposed without completion
+              discards its page, so that a generator failing partway never replaces an
+              earlier page with a truncated one. A page the emitter finished but did not
+              complete would therefore be missing from the output.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_FixtureAssembly_CompletesEveryPage

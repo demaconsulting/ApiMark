@@ -870,6 +870,7 @@ reviews:
       - src/ApiMark.Tool/SelfTest/Validation.cs
       - src/ApiMark.Tool/SelfTest/Validation.*.cs
       - test/ApiMark.Tool.Tests/SelfTest/ValidationTests.cs
+      - test/ApiMark.Tool.Tests/SelfTest/ValidationWorkspaceTests.cs
 
   # OTS Items
   - id: OTS-MonoCecil

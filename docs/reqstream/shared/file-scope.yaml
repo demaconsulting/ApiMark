@@ -33,9 +33,11 @@ sections:
               ApiMark overwrite a file elsewhere. The atomic replacement gives both guarantees for
               every output without code of ApiMark's own.
             tests:
-              - FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilDisposed
+              - FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted
               - FileMarkdownWriterFactory_CreateMarkdown_HardLinkAtPagePath_LeavesLinkedFileUnchanged
-              - FileMarkdownWriter_Dispose_AfterWrite_FlushesAndClosesFile
+              - FileMarkdownWriter_Complete_AfterWrite_PublishesAndClosesFile
+              - FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage
+              - windows@FileMarkdownWriter_Complete_ReadOnlyPage_ThrowsAndKeepsEarlierPage
               - OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages
               - windows@OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList
               - Validation_Run_WithResultsFileInMissingFolder_WritesFile
@@ -121,8 +123,8 @@ sections:
               fixtures in them; a cleanup that followed a link left in such a folder could delete
               files elsewhere, and a cleanup failure must never hide the result of the run.
             tests:
+              - ValidationWorkspace_Dispose_LinkInside_RemovesFolderAndKeepsLinkTarget
               - Validation_Run_WithValidContext_ExitsZero
-              - Validation_Run_WritesFunctionalGenerationTestResults
           - id: FileScope-Path-RealPath
             title: FileScope shall report the real path of a path, with symbolic links and junctions resolved, short 8.3 names expanded, and every existing name in its on-disk case, also for a path whose last names do not exist yet, and shall compare paths with the rule of the platform.
             justification: |

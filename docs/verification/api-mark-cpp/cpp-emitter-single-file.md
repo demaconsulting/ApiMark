@@ -178,3 +178,7 @@ lists `T` with `The target type.`. Tested by
 a private using-declaration, that the class section has an H4 `Using Declarations` heading followed by a
 `Declaration`/`Description` table listing the two public declarations with the summary and the no-description
 placeholder, and not the private one. Tested by `CppEmitterSingleFile_Emit_UsingDeclarations_ListedInSection`.
+
+**The api.md page is completed**: Emits the synthetic model with and without compact members and verifies
+that the single `api.md` writer was completed. Tested by
+`CppEmitterSingleFile_Emit_ValidModel_CompletesPage`.

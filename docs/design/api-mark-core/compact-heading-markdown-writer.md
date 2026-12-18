@@ -27,7 +27,7 @@ created when the option is off.
 - `MaxHeadingLevelLimit`: `public const int` = 6 — the largest maximum heading level accepted,
   because Markdown has heading levels 1 to 6.
 - `_inner`: `IMarkdownWriter` — the wrapped writer; every call ends up there. Owned: it is
-  disposed with the decorator.
+  completed and disposed with the decorator.
 - `_maxHeadingLevel`: `int` (0–`MaxHeadingLevelLimit`) — the deepest level still written as a
   heading. 0 compacts every heading.
 - `_occurrences`: `Dictionary<string, int>` (ordinal) — the document-wide id table. Each base
@@ -35,7 +35,7 @@ created when the option is off.
   registered so that a later heading whose own id equals it is numbered past it. Invariant:
   no two ids returned for headings are equal, so no two anchors the decorator writes share an
   id. This does not make the ids of the rendered document unique (see Error Handling).
-- `_disposed`: `bool` — set by the first `Dispose`.
+- `_disposed`: `bool` — set by a successful `Complete` or the first `Dispose`.
 
 ### Key Methods
 
@@ -103,7 +103,12 @@ for it.
 **WriteSignature, WriteParagraph, WriteTable, WriteCodeBlock, WriteLink** (public): forward
 to `_inner` unchanged after the disposal check.
 
-**Dispose** (public): disposes `_inner` once; later calls do nothing.
+**Complete** (public): after the disposal check, completes `_inner` (which publishes the page)
+and then sets `_disposed`. When `_inner` fails to complete, `_disposed` stays false, so the
+following `Dispose` still disposes `_inner`.
+
+**Dispose** (public): disposes `_inner` once; later calls, and calls after `Complete`, do nothing.
+Without an earlier `Complete`, the inner writer discards its page.
 
 ### Error Handling
 
@@ -113,7 +118,7 @@ to `_inner` unchanged after the disposal check.
 - `WriteHeading` throws `ArgumentOutOfRangeException` for a level below 1,
   `ArgumentNullException` for null text, and `ArgumentException` for empty text, before any
   output is written. A passed-through heading above 6 is rejected by the inner writer.
-- Every write after disposal throws `ObjectDisposedException`.
+- Every write, and `Complete`, after completion or disposal throws `ObjectDisposedException`.
 - Errors of the inner writer propagate unchanged.
 
 A known limitation is recorded rather than handled: a renderer numbers only the headings

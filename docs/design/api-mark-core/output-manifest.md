@@ -102,21 +102,20 @@ A user's file with a similar name or another case is not a page list, and a name
 never one. Used by `Validation` to leave every list out of its file comparison; the pack exclusion of the
 MSBuild package uses the same grammar.
 
-**OutputManifest.FindPeerSharingFolder(string outputDirectory, IReadOnlyCollection<string>
-peerDirectories)**: returns the first peer folder, as given, that is the same folder as
-`outputDirectory`, or `null`. Two outputs that use the same page list in one physical folder would
-each delete the other's pages, and the MSBuild task cannot see through links on every host, so it
-passes each run the folders of the other outputs with the same list (`--page-list-peer`) and `Program`
-calls this method before it writes anything. Each path (trimmed; a blank one never matches) is
-resolved against the working directory with FileScope's `Scope.TryGetRealPath` through a trusted
-scope: links and junctions are followed, 8.3 short names expanded, existing names given in their
-on-disk case, and missing names kept as written below the nearest existing folder, so a folder about
-to be created is compared where it will be; a trailing separator is removed. The real paths are
-compared with `PathIdentity.Comparer` (ignoring case on Windows and macOS). A path whose real path
-cannot be determined (a refusal, an `IOException`, `UnauthorizedAccessException`, or
-`ArgumentException`) never matches, so a failure never reports a conflict that would hide the tool's
-own error for that path. Reads the file system, writes nothing; stateless and thread-safe. Throws
-`ArgumentNullException` for a null argument.
+**OutputManifest.FindPeerSharingFolder(Scope workingDirectory, string outputDirectory, IReadOnlyCollection<string>
+peerDirectories)**: returns the first peer folder, as given, that is the same folder as `outputDirectory`, or `null`.
+Two outputs that use the same page list in one physical folder would each delete the other's pages, and the MSBuild task
+cannot see through links on every host, so it passes each run the folders of the other outputs with the same list
+(`--page-list-peer`) and `Program` calls this method before it writes anything. Each path (trimmed; a blank one never
+matches) is resolved with FileScope's `Scope.TryGetRealPath` through `workingDirectory`, the run's trusted scope
+(`Context.Scope`), so a relative path is resolved against the working directory captured when the run started, as the
+output folder is: links and junctions are followed, 8.3 short names expanded, existing names given in their on-disk
+case, and missing names kept as written below the nearest existing folder, so a folder about to be created is compared
+where it will be; a trailing separator is removed. The real paths are compared with `PathIdentity.Comparer` (ignoring
+case on Windows and macOS). A path whose real path cannot be determined (a refusal, an `IOException`,
+`UnauthorizedAccessException`, or `ArgumentException`) never matches, so a failure never reports a conflict that would
+hide the tool's own error for that path. Reads the file system, writes nothing; stateless and thread-safe. Throws
+`ArgumentNullException` for a null argument; the scope is not disposed here.
 
 **OutputManifest.Update(string outputDirectory, IReadOnlyCollection<string> writtenFiles, bool
 removeStale, IContext context)**: the same as the overload below with no key (the plain list). It is kept
@@ -437,8 +436,8 @@ closes the held folder handle.
   exit code does not change. When the emitter fails, it calls `Update` with the same key and
   `removeStale: false` (best effort: any other exception from that call becomes a warning) and then
   reports the original error.
-- **Program**: before it creates the generator, `RunToolLogic` calls `FindPeerSharingFolder` with
-  `--output` and the `--page-list-peer` folders, and stops with an error when it returns a peer.
+- **Program**: before it creates the generator, `RunToolLogic` calls `FindPeerSharingFolder` with the run's scope
+  (`Context.Scope`), `--output`, and the `--page-list-peer` folders, and stops with an error when it returns a peer.
 - **Context**: does not call `Update`, but uses `IsValidKey` and `MaxKeyLength` to check `--manifest-key`.
 - **Validation**: does not call `Update`, but uses `IsPageListFile` to leave every page list out when it
   compares the pages of a self-test run.

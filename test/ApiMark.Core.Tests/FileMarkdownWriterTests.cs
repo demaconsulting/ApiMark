@@ -33,19 +33,20 @@ public sealed class FileMarkdownWriterTests : IDisposable
     public void Dispose() => _scratch.Dispose();
     /// <summary>
     ///     Helper: creates a factory targeting the temp directory, creates a writer
-    ///     for the given file name, invokes the write action, disposes the writer,
-    ///     and returns the file content.
+    ///     for the given file name, invokes the write action, completes and disposes
+    ///     the writer, and returns the file content.
     /// </summary>
     /// <param name="fileName">Name (without extension) of the output file.</param>
     /// <param name="writeAction">Action that performs write calls on the writer.</param>
     /// <returns>The full text content of the written file.</returns>
     private string WriteAndReadFile(string fileName, Action<IMarkdownWriter> writeAction)
     {
-        // Create a factory and writer, perform writes, then dispose to flush
+        // Create a factory and writer, perform writes, then complete the page to publish it
         var factory = new FileMarkdownWriterFactory(_tempDirectory);
         using (var writer = factory.CreateMarkdown("", fileName))
         {
             writeAction(writer);
+            writer.Complete();
         }
 
         // Read the file content back for assertion
@@ -163,24 +164,25 @@ public sealed class FileMarkdownWriterTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies that the page appears only when the writer is disposed, with all of its content,
-    ///     and that after <see cref="IMarkdownWriter.Dispose"/> is called the file handle is released
+    ///     Verifies that the page appears only when the writer completes it, with all of its content,
+    ///     and that after <see cref="IMarkdownWriter.Complete"/> is called the file handle is released
     ///     and the file can be opened for reading by another caller.
     /// </summary>
     [Fact]
-    public void FileMarkdownWriter_Dispose_AfterWrite_FlushesAndClosesFile()
+    public void FileMarkdownWriter_Complete_AfterWrite_PublishesAndClosesFile()
     {
-        // Arrange: create and dispose a writer, checking the page before the disposal
+        // Arrange: write and complete a page, checking the page before the completion
         var factory = new FileMarkdownWriterFactory(_tempDirectory);
-        bool existedBeforeDispose;
+        bool existedBeforeComplete;
         using (var writer = factory.CreateMarkdown("", "flush-test"))
         {
             writer.WriteParagraph("Content to flush.");
-            existedBeforeDispose = File.Exists(Path.Join(_tempDirectory, "flush-test.md"));
+            existedBeforeComplete = File.Exists(Path.Join(_tempDirectory, "flush-test.md"));
+            writer.Complete();
         }
 
-        // Assert: nothing was published before the writer was disposed
-        Assert.False(existedBeforeDispose);
+        // Assert: nothing was published before the writer completed the page
+        Assert.False(existedBeforeComplete);
 
         // Act: attempt to open the file for reading — this would fail if the handle
         // were still held by the writer
@@ -193,7 +195,7 @@ public sealed class FileMarkdownWriterTests : IDisposable
                 FileShare.None);
 
             // Assert: the file must not be empty, confirming content was flushed
-            Assert.True(fs.Length > 0, "File must contain content after disposal.");
+            Assert.True(fs.Length > 0, "File must contain content after completion.");
         });
 
         // Assert: no exception means the file handle was released successfully
@@ -574,5 +576,108 @@ public sealed class FileMarkdownWriterTests : IDisposable
 
         // Act / Assert: a null cell within a row must be rejected before any output is written
         Assert.Throws<ArgumentException>(() => writer.WriteTable(headers, rows));
+    }
+
+    /// <summary>
+    ///     Verifies that a writer disposed without <see cref="IMarkdownWriter.Complete"/> publishes
+    ///     nothing: an earlier page keeps its content byte for byte, a new page is not created, and
+    ///     no temporary file is left in the folder.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage()
+    {
+        // Arrange: an earlier page, and a factory writing to the same folder
+        var earlierPage = Path.Join(_tempDirectory, "earlier.md");
+        File.WriteAllText(earlierPage, "earlier content\n");
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+
+        // Act: write both pages and dispose the writers without completing them
+        using (var writer = factory.CreateMarkdown("", "earlier"))
+        {
+            writer.WriteParagraph("unfinished replacement");
+        }
+
+        using (var writer = factory.CreateMarkdown("", "unfinished"))
+        {
+            writer.WriteParagraph("unfinished new page");
+        }
+
+        // Assert: only the earlier page exists, unchanged, and nothing else is in the folder
+        Assert.Equal("earlier content\n", File.ReadAllText(earlierPage));
+        Assert.Equal([earlierPage], Directory.GetFiles(_tempDirectory));
+    }
+
+    /// <summary>
+    ///     Verifies that write methods and a second <see cref="IMarkdownWriter.Complete"/> throw
+    ///     <see cref="ObjectDisposedException"/> after the page is completed, and that disposing a
+    ///     completed writer does nothing.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriter_Complete_Called_ReleasesWriter()
+    {
+        // Arrange: write and complete a page
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+        var writer = factory.CreateMarkdown("", "completed");
+        writer.WriteParagraph("done");
+        writer.Complete();
+
+        // Act / Assert: the writer is released; disposing it keeps the published page
+        Assert.Throws<ObjectDisposedException>(() => writer.WriteParagraph("more"));
+        Assert.Throws<ObjectDisposedException>(writer.Complete);
+        writer.Dispose();
+        Assert.Equal("done" + Environment.NewLine + Environment.NewLine, File.ReadAllText(Path.Join(_tempDirectory, "completed.md")));
+    }
+
+    /// <summary>
+    ///     Verifies the failure path of publishing a page: when the operating system denies the
+    ///     replacement (a read-only page on Windows), <see cref="IMarkdownWriter.Complete"/> throws
+    ///     <see cref="UnauthorizedAccessException"/> rather than an <see cref="ObjectDisposedException"/>
+    ///     from releasing the writer, the following dispose does not throw, the page keeps its earlier
+    ///     content, and no temporary file is left. Skipped where a read-only file can be replaced.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriter_Complete_ReadOnlyPage_ThrowsAndKeepsEarlierPage()
+    {
+        // Arrange: only Windows refuses to replace a read-only file
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("A read-only file can be replaced on this platform.");
+        }
+
+        var page = Path.Join(_tempDirectory, "read-only.md");
+        File.WriteAllText(page, "earlier content\n");
+        File.SetAttributes(page, FileAttributes.ReadOnly);
+        try
+        {
+            var factory = new FileMarkdownWriterFactory(_tempDirectory);
+            Exception? disposeException = null;
+
+            // Act: write the new page and try to publish it
+            var completeException = Record.Exception(() =>
+            {
+                var writer = factory.CreateMarkdown("", "read-only");
+                try
+                {
+                    writer.WriteParagraph("new content");
+                    writer.Complete();
+                }
+                finally
+                {
+                    disposeException = Record.Exception(writer.Dispose);
+                }
+            });
+
+            // Assert: the real failure surfaced, the page is unchanged, and nothing is left over
+            Assert.IsType<UnauthorizedAccessException>(completeException);
+            Assert.Null(disposeException);
+            Assert.Equal("earlier content\n", File.ReadAllText(page));
+            Assert.Equal([page], Directory.GetFiles(_tempDirectory));
+            Assert.Empty(factory.WrittenFiles);
+        }
+        finally
+        {
+            // Let the scratch folder be deleted
+            File.SetAttributes(page, FileAttributes.Normal);
+        }
     }
 }

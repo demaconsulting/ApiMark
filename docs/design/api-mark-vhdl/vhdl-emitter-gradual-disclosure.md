@@ -89,6 +89,12 @@ one `{packageName}/{subprogramName}.md` detail file.
 
 ### Error Handling
 
+Every page writer is completed (`IMarkdownWriter.Complete`) once its page is fully written, on every
+path that finishes the page (including the early returns of a page with nothing more to list), and
+is then disposed by its `using` declaration. When writing a page throws, its writer is disposed
+without completion, so that page is not published and an earlier page at its path is kept; the
+exception propagates.
+
 - Exceptions from `IMarkdownWriterFactory.CreateMarkdown` or from the Markdown writer
   propagate to the caller (`VhdlEmitter.Emit`) without wrapping.
 - Missing or null doc-comment fields produce the `VhdlEmitter.NoDescriptionPlaceholder`

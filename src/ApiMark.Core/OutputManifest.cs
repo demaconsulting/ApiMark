@@ -300,8 +300,9 @@ public static class OutputManifest
     ///         (<c>--page-list-peer</c>), and the tool calls this method before it writes anything.
     ///     </para>
     ///     <para>
-    ///         Each path is resolved against the working directory with the real path FileScope reports
-    ///         (<see cref="Scope.TryGetRealPath"/>): symbolic links and junctions are followed, 8.3 short
+    ///         Each path is resolved through <paramref name="workingDirectory"/>, so a relative path is
+    ///         resolved against the working directory that scope captured, with the real path FileScope
+    ///         reports (<see cref="Scope.TryGetRealPath"/>): symbolic links and junctions are followed, 8.3 short
     ///         names are expanded, every existing name is in its on-disk case, and the names that do not
     ///         exist yet are kept as written below the nearest existing folder, so a folder about to be
     ///         created is compared where it will be. The real paths are compared with
@@ -311,6 +312,10 @@ public static class OutputManifest
     ///     </para>
     ///     <para>Reads the file system, writes nothing. Stateless and thread-safe.</para>
     /// </remarks>
+    /// <param name="workingDirectory">
+    ///     The trusted scope of the run, which resolves relative paths and follows links. Must not be
+    ///     null; it is not disposed here.
+    /// </param>
     /// <param name="outputDirectory">The output folder of this run, absolute or relative. Must not be null.</param>
     /// <param name="peerDirectories">
     ///     The output folders of the other outputs that use the same page list, absolute or relative.
@@ -322,15 +327,16 @@ public static class OutputManifest
     ///     of <paramref name="outputDirectory"/> cannot be determined.
     /// </returns>
     /// <exception cref="ArgumentNullException">
-    ///     Thrown when <paramref name="outputDirectory"/> or <paramref name="peerDirectories"/> is null.
+    ///     Thrown when <paramref name="workingDirectory"/>, <paramref name="outputDirectory"/>, or
+    ///     <paramref name="peerDirectories"/> is null.
     /// </exception>
-    public static string? FindPeerSharingFolder(string outputDirectory, IReadOnlyCollection<string> peerDirectories)
+    public static string? FindPeerSharingFolder(Scope workingDirectory, string outputDirectory, IReadOnlyCollection<string> peerDirectories)
     {
+        ArgumentNullException.ThrowIfNull(workingDirectory);
         ArgumentNullException.ThrowIfNull(outputDirectory);
         ArgumentNullException.ThrowIfNull(peerDirectories);
 
         // Resolve the output folder first; without it there is nothing to compare
-        using var workingDirectory = Scope.Trusted();
         var ownRealPath = TryGetRealFolderPath(workingDirectory, outputDirectory);
         if (ownRealPath == null)
         {

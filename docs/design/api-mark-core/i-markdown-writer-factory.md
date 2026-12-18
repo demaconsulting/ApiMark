@@ -35,8 +35,9 @@ disk; test doubles capture writes in memory.
 - *Preconditions*: `name` must not be null, empty, or whitespace.
 - *Returns*: `IMarkdownWriter` — a new writer positioned at the start of the file.
 - *Postconditions*: The output directory (including any subFolder) is created if
-  it does not exist. The returned writer is ready for write calls. The caller is
-  responsible for disposing the returned writer.
+  it does not exist. The returned writer is ready for write calls. The caller calls
+  `Complete` once the page is finished and is responsible for disposing the returned
+  writer.
 
 **FileMarkdownWriterFactory constructor**: Initializes the file-system factory.
 
@@ -51,7 +52,7 @@ disk; test doubles capture writes in memory.
 `_outputDirectory` with FileScope's `FsPath.ResolveUnder` (path-traversal checked), opens an
 atomic write of the page with `Scope.OpenWriteAtomic` (which creates the missing folders), and
 wraps a UTF-8 `StreamWriter` over it in a `FileMarkdownWriter`, which publishes the page in one
-step when it is disposed.
+step when it is completed and discards it when disposed without completion.
 
 ### Error Handling
 

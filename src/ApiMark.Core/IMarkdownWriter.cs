@@ -6,12 +6,29 @@ namespace ApiMark.Core;
 /// </summary>
 /// <remarks>
 ///     Each instance is scoped to a single output file. Callers write sections
-///     in declaration order and then dispose the writer to flush and close the
-///     file. After disposal the writer MUST NOT be used again; implementations
-///     are free to throw <see cref="ObjectDisposedException"/> on any subsequent call.
+///     in declaration order, call <see cref="Complete"/> once the page is finished,
+///     and dispose the writer (typically with a <c>using</c> declaration). Only a
+///     completed page is published: disposing a writer without <see cref="Complete"/>,
+///     for example while an exception unwinds out of a generator, discards what was
+///     written and leaves any earlier file at that path as it was. After
+///     <see cref="Complete"/> or disposal the writer MUST NOT be used again;
+///     implementations are free to throw <see cref="ObjectDisposedException"/> on any
+///     subsequent call.
 /// </remarks>
 public interface IMarkdownWriter : IDisposable
 {
+    /// <summary>
+    ///     Marks the page as finished and publishes everything written to it.
+    /// </summary>
+    /// <remarks>
+    ///     Call once, after the last write and on every path that finishes the page, including early
+    ///     returns. The writer is released by this call, so later write or <see cref="Complete"/> calls
+    ///     throw <see cref="ObjectDisposedException"/>, and the following <see cref="IDisposable.Dispose"/>
+    ///     does nothing. A writer that is disposed without this call publishes nothing.
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">Thrown if the writer was already completed or disposed.</exception>
+    void Complete();
+
     /// <summary>
     ///     Writes a Markdown heading at the specified depth.
     /// </summary>

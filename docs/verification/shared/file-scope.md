@@ -9,7 +9,8 @@ this Shared Package are defined in the FileScope Shared Package Requirements doc
 FileScope is verified by its own repository. Here, each advertised feature that ApiMark relies on is
 proven through the tests of the ApiMark units that use it, with the real package: the
 `OutputManifestTests`, `FileMarkdownWriterFactoryTests`, and `FileMarkdownWriterTests` of ApiMarkCore,
-and the `ContextTests`, `ValidationTests`, and `IntegrationTests` of ApiMarkTool. The tests prove that
+and the `ContextTests`, `ValidationTests`, `ValidationWorkspaceTests`, and `IntegrationTests` of
+ApiMarkTool. The tests prove that
 ApiMark gets what it needs from the package (an atomic page, a link that is never written or deleted
 through, a proven absence, a contained path); they do not re-verify the internals of the package.
 
@@ -41,13 +42,17 @@ folder reached through a link is used as the user gave it. Tested by
 `OutputManifest_Update_OutputFolderIsLink_DeletesStalePages`.
 
 **Atomic Replace** (`FileScope-Write-AtomicReplace`): an existing page keeps its content until the
-writer is disposed and then holds the whole new content; a page published only on disposal; a hard link
-at a page path is replaced while the other name keeps its content, also end to end through the tool; a
-page list is written whole, and one that cannot be written leaves the earlier list byte for byte and no
-temporary file; a results file is written into a missing folder. Tested by
-`FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilDisposed`,
+writer completes it and then holds the whole new content; a page published only on completion; a writer
+disposed without completion leaves the earlier page byte for byte and no temporary file; a commit that
+the operating system refuses (a read-only page on Windows) throws, leaves the earlier page, and leaves no
+temporary file; a hard link at a page path is replaced while the other name keeps its content, also end
+to end through the tool; a page list is written whole, and one that cannot be written leaves the earlier
+list byte for byte and no temporary file; a results file is written into a missing folder. Tested by
+`FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted`,
 `FileMarkdownWriterFactory_CreateMarkdown_HardLinkAtPagePath_LeavesLinkedFileUnchanged`,
-`FileMarkdownWriter_Dispose_AfterWrite_FlushesAndClosesFile`,
+`FileMarkdownWriter_Complete_AfterWrite_PublishesAndClosesFile`,
+`FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage`,
+`FileMarkdownWriter_Complete_ReadOnlyPage_ThrowsAndKeepsEarlierPage` (Windows),
 `OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages`,
 `OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList` (Windows),
 `Validation_Run_WithResultsFileInMissingFolder_WritesFile`, and
@@ -113,6 +118,9 @@ link to its output folder as a page list peer, fails before writing. Tested by
 `OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer` (Windows), and
 `ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting`.
 
-**Scratch Workspace** (`FileScope-Scratch-Workspace`): the self-validation runs every self-test in a
-scratch folder and passes. Tested by `Validation_Run_WithValidContext_ExitsZero` and
-`Validation_Run_WritesFunctionalGenerationTestResults`.
+**Scratch Workspace** (`FileScope-Scratch-Workspace`): a validation workspace (a scratch folder with the
+prefix the self-validation uses) is removed on disposal with everything in it, and a folder link left
+inside it (a junction on Windows, a symbolic link elsewhere) is removed as the link while the folder it
+points to and the file in it are left alone; the self-validation runs every self-test in such a folder
+and passes. Tested by `ValidationWorkspace_Dispose_LinkInside_RemovesFolderAndKeepsLinkTarget` and
+`Validation_Run_WithValidContext_ExitsZero`.

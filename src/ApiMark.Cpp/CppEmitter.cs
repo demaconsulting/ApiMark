@@ -1074,6 +1074,7 @@ internal sealed partial class CppEmitter : IApiEmitter
         }
 
         WriteExternalTypesSection(writer, externalTypes);
+        writer.Complete();
     }
 
     /// <summary>

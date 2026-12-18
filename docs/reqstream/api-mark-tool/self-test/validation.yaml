@@ -183,3 +183,4 @@ sections:
                 tests:
                   - Validation_Run_WithValidContext_ExitsZero
                   - Validation_Run_WritesFunctionalGenerationTestResults
+                  - ValidationWorkspace_Dispose_LinkInside_RemovesFolderAndKeepsLinkTarget

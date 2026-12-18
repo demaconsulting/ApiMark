@@ -73,9 +73,12 @@ on their current code) and does not claim them.
   `Scope.Resolve`, so the pages and the page list use the same fully qualified folder.
 - **Pages.** `FileMarkdownWriterFactory` resolves its output folder once, checks each page path with
   `FsPath.ResolveUnder` after its own name rules, and opens the page with `OpenWriteAtomic` through a
-  `Scope.Trusted(outputFolder)` that the returned `FileMarkdownWriter` owns. Disposing the writer
-  flushes the text, commits the atomic stream (the page is replaced in one step), and disposes the
-  stream and the scope; after a failed commit the earlier page is unchanged and the error propagates.
+  `Scope.Trusted(outputFolder)` that the returned `FileMarkdownWriter` owns. The emitter's call to
+  `IMarkdownWriter.Complete` flushes the text, commits the atomic stream (the page is replaced in one
+  step), and disposes the stream and the scope; after a failed commit the earlier page is unchanged
+  and the error propagates. Disposing a writer without `Complete` (an emitter that threw partway)
+  disposes the stream without committing, so the temporary file is removed and the earlier page is
+  unchanged.
 - **Page lists and stale pages.** `OutputManifest.Update` resolves the output folder with a trusted scope
   over the working directory, probes the folder itself through it (the user's folder may be reached
   through a link), finds its real path with `TryGetRealPath`, and then creates one contained scope per
@@ -103,7 +106,8 @@ on their current code) and does not claim them.
   volume mounted inside the output folder is still refused (`PathFault.MountCrossing`), so its pages are
   kept, the safe direction.
 - **Same-folder check.** `OutputManifest.FindPeerSharingFolder` resolves the `--output` folder and every
-  `--page-list-peer` folder with `TryGetRealPath` through a trusted scope and compares them with
+  `--page-list-peer` folder with `TryGetRealPath` through the run's trusted scope (`Context.Scope`, passed
+  by `Program`) and compares them with
   `PathIdentity.Comparer`; a path whose real path cannot be determined never matches. `Program` runs it before
   the generator is created, so two outputs that would share a page list in one folder fail before either
   writes anything. The MSBuild task, which targets `netstandard2.0` and cannot use FileScope, only passes the
@@ -111,7 +115,9 @@ on their current code) and does not claim them.
 - **Results file.** `Validation` writes the `--results` file with `Context.Scope.WriteAllText`, which
   creates missing folders and replaces the file atomically.
 - **Self-validation workspaces.** `Validation` runs each self-test in a `ScratchDirectory` (wrapped by its
-  private `TemporaryDirectory` helper), so the cleanup never follows a link.
+  private `TemporaryDirectory` helper), so the cleanup never follows a link. As for every
+  `ScratchDirectory`, setting the environment variable `DEMA_KEEP_TEMP` to `1` keeps the workspaces on
+  disposal, for inspecting what a failed self-test left; the user guide states this.
 
 ### Fault Mapping
 
@@ -145,7 +151,14 @@ never fails the run:
   deletion with `Directory.Delete(path, recursive: false)` (which fails rather than delete a folder that
   is not empty), only after the block scope reported it as a plain folder and listed it as empty. A link
   swapped in on the way between that check and the call could at most remove an empty folder elsewhere,
-  never a file.
+  never a file; a link swapped in at the folder's own name is removed itself on Windows. This is the
+  one deletion decided by name; a handle-relative deletion of an empty folder in FileScope would close
+  the window.
+- **Pages written and read back through links.** Pages are written through a trusted scope, so a link
+  on the way to a page (for example a junction at `out/Ns`) is followed and the page is written where it
+  points; only a link at the page path itself is replaced. The pages this run wrote are read back for
+  their content hash through the same trusted scope (`OutputManifest.HashWrittenPage`). The block-mode
+  guarantees therefore cover the page lists and the stale pages, not the pages of the current run.
 - **No conditional deletion.** A stale page is hashed on the opened handle and then deleted by name; a
   file replaced between the two steps could be deleted. `ScopedFile` exposes no file identity to tie the
   deletion to the handle that was hashed.

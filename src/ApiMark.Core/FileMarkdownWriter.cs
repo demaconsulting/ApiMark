@@ -11,23 +11,27 @@ namespace ApiMark.Core;
 ///     and should not be constructed directly by callers. Each instance owns its
 ///     underlying <see cref="StreamWriter"/>, the FileScope <see cref="AtomicWriteStream"/> below
 ///     it, and the trusted <see cref="Scope"/> the stream was opened through. The content goes to a
-///     temporary file next to the page; disposal publishes it as the page in one step, so a reader
-///     never sees a partly written page and an earlier page stays readable until then. Once
-///     disposed, any subsequent write call will throw <see cref="ObjectDisposedException"/>.
-///     Not thread-safe.
+///     temporary file next to the page; <see cref="Complete"/> publishes it as the page in one step,
+///     so a reader never sees a partly written page and an earlier page stays readable until then.
+///     Disposing without <see cref="Complete"/> discards the content and leaves the page as it was.
+///     Once completed or disposed, any subsequent write call will throw
+///     <see cref="ObjectDisposedException"/>. Not thread-safe.
 /// </remarks>
 internal sealed class FileMarkdownWriter : IMarkdownWriter
 {
     /// <summary>The underlying stream writer this instance writes Markdown to.</summary>
     private readonly StreamWriter _writer;
 
-    /// <summary>The atomic write of the page below <see cref="_writer"/>; committed on dispose.</summary>
+    /// <summary>The atomic write of the page below <see cref="_writer"/>; committed by <see cref="Complete"/>.</summary>
     private readonly AtomicWriteStream _stream;
 
     /// <summary>The trusted scope <see cref="_stream"/> was opened through; disposed last.</summary>
     private readonly Scope _scope;
 
-    /// <summary>Whether this instance has been disposed.</summary>
+    /// <summary>Called once the page is published; the factory lists the page then.</summary>
+    private readonly Action _onPublished;
+
+    /// <summary>Whether this instance has been completed or disposed.</summary>
     private bool _disposed;
 
     /// <summary>
@@ -36,21 +40,25 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
     /// <param name="writer">
     ///     The <see cref="StreamWriter"/> to write Markdown content to, over <paramref name="stream"/>
     ///     and created with <c>leaveOpen: true</c>. Must not be null. Ownership is transferred to this
-    ///     instance; the writer will be disposed when this <see cref="FileMarkdownWriter"/> is disposed.
+    ///     instance; the writer is disposed when <see cref="Complete"/> publishes the page.
     /// </param>
     /// <param name="stream">
     ///     The atomic write of the page. Must not be null. Ownership is transferred to this instance,
-    ///     which commits it on dispose.
+    ///     which commits it in <see cref="Complete"/> and discards it when disposed without completion.
     /// </param>
     /// <param name="scope">
     ///     The scope <paramref name="stream"/> was opened through. Must not be null. Ownership is
     ///     transferred to this instance, which disposes it after the stream.
     /// </param>
-    internal FileMarkdownWriter(StreamWriter writer, AtomicWriteStream stream, Scope scope)
+    /// <param name="onPublished">
+    ///     Called once, after <see cref="Complete"/> has published the page. Must not be null.
+    /// </param>
+    internal FileMarkdownWriter(StreamWriter writer, AtomicWriteStream stream, Scope scope, Action onPublished)
     {
         _writer = writer;
         _stream = stream;
         _scope = scope;
+        _onPublished = onPublished;
     }
 
     /// <summary>
@@ -288,26 +296,23 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
     /// <remarks>
     ///     The commit flushes the content to storage and then replaces the page with it, so the page
     ///     holds either its earlier content or all of the new content, never a part; a symbolic link,
-    ///     junction, or hard link at the page path is replaced and never written through. A writer
-    ///     disposed while an exception unwinds still publishes what was written so far, as a
-    ///     truncated file did before. Safe to call multiple times; subsequent calls are no-ops.
+    ///     junction, or hard link at the page path is replaced and never written through. Once the
+    ///     page is published, the factory is told so it lists the page. The writer is released
+    ///     whether or not the commit succeeds, so the following <see cref="Dispose"/> does nothing.
     /// </remarks>
+    /// <exception cref="ObjectDisposedException">Thrown if this writer was already completed or disposed.</exception>
     /// <exception cref="IOException">
     ///     Thrown when the content cannot be flushed or the page cannot be replaced (for example a full
     ///     disk); the temporary file is removed and the earlier page is left as it was.
     /// </exception>
     /// <exception cref="UnauthorizedAccessException">
     ///     Thrown when the operating system denies the replacement (for example a read-only page on
-    ///     Windows); the earlier page is left as it was.
+    ///     Windows); the temporary file is removed and the earlier page is left as it was.
     /// </exception>
-    public void Dispose()
+    public void Complete()
     {
-        // Avoid double-disposal; the underlying StreamWriter is not resilient to it
-        if (_disposed)
-        {
-            return;
-        }
-
+        // A page is completed at most once, and never after it was discarded
+        ObjectDisposedException.ThrowIf(_disposed, this);
         _disposed = true;
 
         var committed = false;
@@ -320,10 +325,10 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
         }
         finally
         {
-            // Release in reverse order of creation. After a failed commit the stream is already
-            // closed and the writer holds no unwritten text, so the writer's own final flush is
-            // skipped: it would replace the failure with an ObjectDisposedException. A stream that
-            // was not committed is discarded, leaving the earlier page as it was
+            // Release in reverse order of creation. After a failed flush or commit the writer's own
+            // final flush is skipped: it would replace the failure with a second error or an
+            // ObjectDisposedException. A stream that was not committed is discarded, which removes
+            // the temporary file and leaves the earlier page as it was
             if (committed)
             {
                 _writer.Dispose();
@@ -332,5 +337,37 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
             _stream.Dispose();
             _scope.Dispose();
         }
+
+        // Only a published page is reported, so the page list names the pages that are on disk
+        _onPublished();
+    }
+
+    /// <summary>
+    ///     Releases the writer; when <see cref="Complete"/> was not called, discards everything written
+    ///     and leaves the page as it was.
+    /// </summary>
+    /// <remarks>
+    ///     A writer disposed without <see cref="Complete"/>, typically because an exception is
+    ///     unwinding out of the generator that was filling the page, publishes nothing: the temporary
+    ///     file is removed and an earlier page at the path keeps its content, so a failed run never
+    ///     leaves a truncated page. The buffered text is dropped without being flushed, so discarding
+    ///     does no further writes and does not throw for a full disk. Safe to call multiple times, and
+    ///     after <see cref="Complete"/>; subsequent calls are no-ops.
+    /// </remarks>
+    public void Dispose()
+    {
+        // Nothing to do after Complete or an earlier Dispose
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
+        // Discard the unfinished page: disposing the uncommitted stream removes the temporary file.
+        // The StreamWriter is not disposed, because that would flush its buffer into a stream that is
+        // being discarded (or already closed); it holds no handle of its own (leaveOpen: true)
+        _stream.Dispose();
+        _scope.Dispose();
     }
 }

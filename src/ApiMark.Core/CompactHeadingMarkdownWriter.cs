@@ -45,7 +45,8 @@ namespace ApiMark.Core;
 ///         The anchor id is built from the unescaped text, so it is the id of the heading.
 ///     </para>
 ///     <para>
-///         The instance owns <c>inner</c>: disposing the decorator disposes it. Not thread-safe; like
+///         The instance owns <c>inner</c>: completing the decorator completes it, and disposing the
+///         decorator disposes it. Not thread-safe; like
 ///         every <see cref="IMarkdownWriter"/>, an instance is used by one emitter for one file.
 ///     </para>
 /// </remarks>
@@ -214,9 +215,25 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
     }
 
     /// <summary>
-    ///     Disposes the inner writer, which flushes and closes its file.
+    ///     Completes the inner writer, which publishes its page, and releases this decorator.
     /// </summary>
-    /// <remarks>Safe to call multiple times; subsequent calls are no-ops.</remarks>
+    /// <remarks>
+    ///     When the inner writer fails to complete, this decorator stays open, so the following
+    ///     <see cref="Dispose"/> still disposes the inner writer.
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">Thrown if this writer was already completed or disposed.</exception>
+    public void Complete()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _inner.Complete();
+        _disposed = true;
+    }
+
+    /// <summary>
+    ///     Disposes the inner writer; without an earlier <see cref="Complete"/>, the inner writer
+    ///     discards its page.
+    /// </summary>
+    /// <remarks>Safe to call multiple times, and after <see cref="Complete"/>; subsequent calls are no-ops.</remarks>
     public void Dispose()
     {
         if (_disposed)

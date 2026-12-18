@@ -1156,12 +1156,13 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies that only the exact page list and temporary page list names ApiMark writes are
-    ///     recognized (exact-case prefix, lower-case key, lower-case hex digits), and that pages, other
-    ///     case variants, user files with a similar name, and paths in subfolders are not.
+    ///     Verifies that only the exact page list names ApiMark writes are recognized (exact-case prefix,
+    ///     lower-case key), and that temporary file names (the FileScope <c>.fs-*.tmp</c> names and the
+    ///     temporary page list names of earlier versions), pages, other case variants, user files with a
+    ///     similar name, and paths in subfolders are not.
     /// </summary>
     /// <param name="fileName">The file name to check.</param>
-    /// <param name="expected">Whether it is a page list or temporary page list.</param>
+    /// <param name="expected">Whether it is a page list.</param>
     [Theory]
     [InlineData(".apimark-manifest", true)]
     [InlineData(".apimark-manifest-docs", true)]
@@ -1435,6 +1436,19 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
+    ///     Calls <see cref="OutputManifest.FindPeerSharingFolder"/> with a trusted scope over the
+    ///     working directory, as the tool's run scope is.
+    /// </summary>
+    /// <param name="outputDirectory">The output folder of the run.</param>
+    /// <param name="peerDirectories">The peer folders.</param>
+    /// <returns>The peer that is the same folder, or <see langword="null"/>.</returns>
+    private static string? FindPeerSharingFolder(string outputDirectory, IReadOnlyCollection<string> peerDirectories)
+    {
+        using var workingDirectory = Scope.Trusted();
+        return OutputManifest.FindPeerSharingFolder(workingDirectory, outputDirectory, peerDirectories);
+    }
+
+    /// <summary>
     ///     Verifies that folders that are different folders are never reported as sharing one folder, and
     ///     that no peers give no match.
     /// </summary>
@@ -1446,8 +1460,8 @@ public sealed class OutputManifestTests : IDisposable
         var missing = Path.Join(_tempDirectory, "missing", "api");
 
         // Act / Assert
-        Assert.Null(OutputManifest.FindPeerSharingFolder(_outputDirectory, [sibling, missing]));
-        Assert.Null(OutputManifest.FindPeerSharingFolder(_outputDirectory, []));
+        Assert.Null(FindPeerSharingFolder(_outputDirectory, [sibling, missing]));
+        Assert.Null(FindPeerSharingFolder(_outputDirectory, []));
     }
 
     /// <summary>
@@ -1463,7 +1477,7 @@ public sealed class OutputManifestTests : IDisposable
         var peer = Path.Join(relative, ".") + Path.DirectorySeparatorChar;
 
         // Act
-        var found = OutputManifest.FindPeerSharingFolder(_outputDirectory, ["unrelated", peer]);
+        var found = FindPeerSharingFolder(_outputDirectory, ["unrelated", peer]);
 
         // Assert
         Assert.Equal(peer, found);
@@ -1480,8 +1494,8 @@ public sealed class OutputManifestTests : IDisposable
         var link = CreateFolderLink("alias", "api");
 
         // Act / Assert: each is the other's peer
-        Assert.Equal(link, OutputManifest.FindPeerSharingFolder(_outputDirectory, [link]));
-        Assert.Equal(_outputDirectory, OutputManifest.FindPeerSharingFolder(link, [_outputDirectory]));
+        Assert.Equal(link, FindPeerSharingFolder(_outputDirectory, [link]));
+        Assert.Equal(_outputDirectory, FindPeerSharingFolder(link, [_outputDirectory]));
     }
 
     /// <summary>
@@ -1497,7 +1511,7 @@ public sealed class OutputManifestTests : IDisposable
         var throughTarget = Path.Join(_outputDirectory, "new", "out");
 
         // Act / Assert
-        Assert.Equal(throughTarget, OutputManifest.FindPeerSharingFolder(throughLink, [throughTarget]));
+        Assert.Equal(throughTarget, FindPeerSharingFolder(throughLink, [throughTarget]));
     }
 
     /// <summary>
@@ -1513,7 +1527,7 @@ public sealed class OutputManifestTests : IDisposable
         var second = Path.Join(_tempDirectory, "alias", "two");
 
         // Act / Assert
-        Assert.Null(OutputManifest.FindPeerSharingFolder(first, [second]));
+        Assert.Null(FindPeerSharingFolder(first, [second]));
     }
 
     /// <summary>
@@ -1529,14 +1543,14 @@ public sealed class OutputManifestTests : IDisposable
         var lowerTwin = Path.Join(_tempDirectory, "API-NEW");
 
         // Act
-        var found = OutputManifest.FindPeerSharingFolder(lower, [lowerTwin]);
+        var found = FindPeerSharingFolder(lower, [lowerTwin]);
 
         // Assert: one folder where the platform ignores case, two elsewhere; an existing folder in
         // another case is the same folder wherever the file system ignores case
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
         {
             Assert.Equal(lowerTwin, found);
-            Assert.Equal(upper, OutputManifest.FindPeerSharingFolder(_outputDirectory, [upper]));
+            Assert.Equal(upper, FindPeerSharingFolder(_outputDirectory, [upper]));
         }
         else
         {
@@ -1565,7 +1579,7 @@ public sealed class OutputManifestTests : IDisposable
         }
 
         // Act / Assert
-        Assert.Equal(shortReal, OutputManifest.FindPeerSharingFolder(real, [shortReal]));
+        Assert.Equal(shortReal, FindPeerSharingFolder(real, [shortReal]));
     }
 
     /// <summary>
@@ -1590,8 +1604,8 @@ public sealed class OutputManifestTests : IDisposable
         };
 
         // Act / Assert: neither direction reports a conflict
-        Assert.Null(OutputManifest.FindPeerSharingFolder(_outputDirectory, [invalid]));
-        Assert.Null(OutputManifest.FindPeerSharingFolder(invalid, [invalid, _outputDirectory]));
+        Assert.Null(FindPeerSharingFolder(_outputDirectory, [invalid]));
+        Assert.Null(FindPeerSharingFolder(invalid, [invalid, _outputDirectory]));
     }
 
     /// <summary>Gets the path of the page list in the output folder under test.</summary>

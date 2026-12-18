@@ -33,11 +33,13 @@ is set, as in the CI test step, where it fails instead.
   of the call.
 - `CreateMarkdown` throws `ArgumentException` for a file name or sub-folder segment that
   is not legal on Windows and Linux, and accepts legal names.
-- `WrittenFiles` is empty for a new factory and then lists every created file once, as a
-  `/`-separated path relative to the output root.
-- An existing page keeps its earlier content until the writer is disposed and then holds the
-  whole new content; a hard link at a page path is replaced, and the other name keeps its
-  content.
+- `WrittenFiles` is empty for a new factory and then lists every published page once, as a
+  `/`-separated path relative to the output root; a page whose writer is disposed without
+  completion is neither on disk nor listed.
+- An existing page keeps its earlier content until the writer completes it and then holds the
+  whole new content; a generator that throws inside the writer's `using` block before completing
+  the page leaves the earlier page byte for byte and no temporary file; a hard link at a page path
+  is replaced, and the other name keeps its content.
 - A page path whose folder or file name is `..`, escapes through `..` segments, or names a drive
   is rejected with `ArgumentException`; nothing is written and nothing is listed.
 
@@ -72,7 +74,7 @@ attempted, so the misuse is immediately attributable. Tested by
 
 **CreateMarkdown with empty subFolder creates root-level file**: Verifies that passing
 an empty string as `subFolder` places the output file directly under the configured
-output root and that the file exists after the writer is disposed. Tested by
+output root and that the file exists after the writer completes it. Tested by
 `FileMarkdownWriterFactory_CreateMarkdown_RootLevel_CreatesFile`.
 
 **CreateMarkdown with whitespace subFolder creates root-level file**: Verifies that
@@ -108,12 +110,19 @@ sub-folder and name using `{`, `}`, `.`, and `-` are accepted and written. Teste
 **CreateMarkdown reports the written files**: Verifies that `WrittenFiles` starts empty and,
 after a root page is written twice, a page in a nested folder, and a page in a slash-padded
 folder, lists `api.md`, `Ns/Type/Member.md`, and `Ns/Type.md` once each, matching the files
-on disk. Test: `FileMarkdownWriterFactory_CreateMarkdown_RootAndSubfolderFiles_ReportsWrittenFiles`.
+on disk, and that a page whose writer is disposed without completion is neither listed nor on
+disk. Test: `FileMarkdownWriterFactory_CreateMarkdown_RootAndSubfolderFiles_ReportsWrittenFiles`.
 
-**CreateMarkdown keeps an existing page until the writer is disposed**: Verifies that while a
+**CreateMarkdown keeps an existing page until the writer completes it**: Verifies that while a
 page from an earlier run is rewritten, the file still holds the earlier content, and that after
-disposal it holds the whole new content. Tested by
-`FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilDisposed`.
+completion it holds the whole new content. Tested by
+`FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted`.
+
+**A generator failing partway keeps the earlier page**: Verifies that a generator that writes
+part of a page and throws inside the writer's `using` block, before completing it, surfaces its
+own exception, leaves the earlier page byte for byte, leaves no temporary file in the folder, and
+does not report the page as written. Tested by
+`FileMarkdownWriterFactory_CreateMarkdown_ExceptionBeforeComplete_KeepsEarlierPage`.
 
 **CreateMarkdown replaces a hard link at the page path**: Verifies that a page path that is a hard
 link to a file outside the output folder receives the new page while the other name keeps its

@@ -17,6 +17,7 @@ sections:
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderTests
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderArchitectureInternals
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderFileDescription
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-CompleteEveryPage
             tests:
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesEntityPage
@@ -97,3 +98,12 @@ sections:
               per-file page.
             tests:
               - VhdlEmitterGradualDisclosure_Emit_FileDoc_ShownOnEntityPage
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-CompleteEveryPage
+            title: VhdlEmitterGradualDisclosure shall complete each page writer it opens once the page is fully written.
+            justification: |
+              Only a completed page is published: a writer disposed without completion
+              discards its page, so that a generator failing partway never replaces an
+              earlier page with a truncated one. A page the emitter finished but did not
+              complete would therefore be missing from the output.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_EntitiesAndPackages_CompletesEveryPage
