@@ -12,7 +12,8 @@ sections:
               that run wrote, and what it wrote to them. Keeping the list in the output folder makes
               it travel with the pages, and a name that is not a Markdown page keeps it from being
               read as documentation. Replacing the list in one step means a reader never sees a
-              partial list, and a link at the list's name is replaced, never written through.
+              partial list. A symbolic link or junction at the list's name is never read or written
+              through: the run leaves it in place and deletes nothing.
             children:
               - FileScope-Write-AtomicReplace
             tests:

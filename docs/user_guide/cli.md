@@ -57,8 +57,10 @@ content is still what ApiMark wrote: a page you edited, or a file you created at
 `Warning:` line and no longer listed; so is a listed page that you replaced by a symbolic link or junction. Files that
 ApiMark did not write are never deleted, temporary files included. Every page and page list is replaced in one step, so
 a reader never sees a half-written file, a page whose generation fails partway keeps its earlier content, and a link at
-a page or page list path is replaced, never written through (a link on the way to a page, such as a linked folder inside
-the output folder, is followed when the page is written); a run killed in the middle of a write can leave a temporary
+a page path is replaced, never written through (a link on the way to a page, such as a linked folder inside
+the output folder, is followed when the page is written); a symbolic link or junction at a page list path is left in
+place and never read or written through, and the run deletes no pages, with a `Warning:` line; a run killed in the
+middle of a write can leave a temporary
 `.fs-<hex>.tmp` file next to the file it was writing, which you may delete. The first run of a list in a folder deletes
 no pages and prints one `Warning:` line when the folder holds Markdown files that it did not write and that no other
 page list names; delete stale pages from an earlier version by hand once. A run that fails while writing pages deletes

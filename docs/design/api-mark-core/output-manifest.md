@@ -341,8 +341,9 @@ this output's stale pages.
 list, the header lines and one `<content> <path>` line per distinct path (the path alone when no content
 is recorded), sorted by path, each ended by `\n`. `OutputFolder.WriteText` writes it with FileScope's
 `TryWriteAllText` (UTF-8 without a byte-order mark): a temporary file next to the list replaces it in one
-step, so a reader, including another output's run, never sees a partial list, and a link at the list's
-name is replaced, never written through. When the write fails, FileScope removes its temporary file and
+step, so a reader, including another output's run, never sees a partial list. A symbolic link or junction
+at the list's name never gets this far: step 4 finds it, warns, and returns, so the list is never read or
+written through a link and the link is left in place. When the write fails, FileScope removes its temporary file and
 `Update` warns (steps 10 and 12). When the process is killed during the write, FileScope's temporary file
 (`.fs-<hex>.tmp`) is left behind; ApiMark never deletes it, and the MSBuild package never packs it. The
 Hidden attribute is not set on Windows, because replacing a hidden file can fail.

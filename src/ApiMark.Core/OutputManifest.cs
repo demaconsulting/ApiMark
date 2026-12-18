@@ -55,8 +55,8 @@ namespace ApiMark.Core;
 ///         at any moment never loses the ownership of a page; a list that cannot be written deletes
 ///         nothing. One run at a time may use an output folder; each list is replaced atomically by
 ///         FileScope (written to a temporary file next to it and renamed over it), so a concurrent
-///         reader never sees a partial list and a link at the list's name is replaced, not written
-///         through.
+///         reader never sees a partial list. A symbolic link or junction at the list's name is never
+///         read or written through: it is left in place, with a warning, and nothing is deleted.
 ///     </para>
 ///     <para>Stateless and safe to call concurrently for different output folders.</para>
 /// </remarks>

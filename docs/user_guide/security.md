@@ -50,8 +50,10 @@ list name can never leave the output folder; any other key is rejected. Every pa
 written to a temporary file `.fs-<hex>.tmp` next to it and then replaces it in one step (through the
 DemaConsulting.FileScope package), so a reader never sees a partly written file; the temporary file is removed on every
 failure except a killed process, and ApiMark never deletes or packs one that a killed run left behind. The log file is
-replaced when it is opened. A symbolic link, junction, or hard link at the path of a page, page list, log, or results
-file is replaced as a name, never written through. The only files ApiMark ever deletes in the output folder are `.md`
+replaced when it is opened. A symbolic link, junction, or hard link at the path of a page, log, or results file is
+replaced as a name, never written through. A symbolic link or junction at the path of a page list is never read,
+written through, or replaced: ApiMark leaves it in place, warns, and deletes no page. The only files ApiMark ever
+deletes in the output folder are `.md`
 pages that its own list, written by an earlier run with the same key, names and the current run did not write again, and
 whose content still matches the hash recorded in the list when ApiMark wrote them (a page edited or re-created since, or
 replaced by a link, is kept with a warning). It never deletes a folder, so a folder that this leaves empty stays in
