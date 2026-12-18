@@ -39,14 +39,20 @@ sections:
               - DotNetEmitter_GetNamespaceFolderPath_ChildNamespace_ReturnsSlashSeparated
               - DotNetEmitter_GetNamespaceFolderPath_UnknownNamespace_ReturnsFullName
           - id: ApiMarkDotNet-DotNetEmitter-ShowDirectInheritanceInTypeSignature
-            title: DotNetEmitter shall include the direct base class and directly declared interfaces in the type signature, omitting well-known implicit bases such as System.Object, System.ValueType, System.Enum, and System.MulticastDelegate.
+            title: DotNetEmitter shall include in the type signature the direct base class and every interface in the type's own interface table (the interfaces it declares and their base interfaces) that is visible at the documentation tier, omitting interfaces implemented only through a base class and well-known implicit bases such as System.Object, System.ValueType, System.Enum, and System.MulticastDelegate.
             justification: |
-              The direct inheritance list tells AI agents the contract a type satisfies
-              without requiring them to navigate to the source file. Suppressing well-known
-              implicit bases avoids noise that adds no information.
+              The inheritance list tells AI agents the contract a type satisfies without
+              requiring them to navigate to the source file. The type's interface table also lists
+              the base interfaces of the interfaces it declares and cannot tell which ones the source
+              spelled out, so all of them are shown; the interfaces of a base class are shown in the
+              base class's own signature, one link away. An interface hidden at the documentation tier
+              is not part of the documented contract. Suppressing well-known implicit bases avoids
+              noise that adds no information.
             tests:
               - DotNetGenerator_Generate_SampleImplementation_TypeSignatureShowsInterface
               - DotNetGenerator_Generate_EnumTypeSignature_HasNoBaseClass
+              - DotNetEmitter_BuildTypeSignature_InterfacesNotVisibleAtTier_Omitted
+              - DotNetEmitter_BuildTypeSignature_InterfaceTable_ListsDeclaredAndBaseInterfacesOnly
           - id: ApiMarkDotNet-DotNetEmitter-EmitOperatorsPageWithSymbolHeadings
             title: DotNetEmitter shall use C# operator symbols as headings on the operators page.
             justification: |
@@ -243,12 +249,14 @@ sections:
               - DotNetEmitter_BuildMemberSignature_HidingAndStaticEvent_RendersNewAndStatic
               - DotNetEmitter_BuildMethodSignature_HidingVirtualAndOverload_RendersNewOnlyOnHider
           - id: ApiMarkDotNet-DotNetEmitter-HideInvisibleAccessors
-            title: DotNetEmitter shall omit property accessors that are not visible at the selected visibility tier.
+            title: DotNetEmitter shall omit property accessors that are not visible at the selected visibility tier, and shall show every accessor of a documented explicit interface implementation.
             justification: |
               A private or internal setter is not part of the documented surface at the public tier;
-              showing it leaks implementation detail and is incorrect.
+              showing it leaks implementation detail and is incorrect. The accessors of an explicit
+              implementation are private in metadata but callable through the interface.
             tests:
               - DotNetEmitter_BuildMemberSignature_AccessorShapes_HidesNonVisibleAccessors
+              - DotNetEmitter_BuildPropertySignature_ExplicitPropertyAtPublicTier_ShowsAccessors
           - id: ApiMarkDotNet-DotNetEmitter-ConsistentNullableTypeText
             title: DotNetEmitter shall render nullability, defaults, tuples, and params identically in overview rows, page headings, and signature blocks.
             justification: |
@@ -480,3 +488,26 @@ sections:
               - DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds
               - DotNetEmitterGradualDisclosure_Emit_ExplicitNullableInterfaceMembers_RowsAndHeadingsShowAnnotations
               - XmlDocReader_GetSummary_ExplicitNullableInterfaceCref_ShowsAnnotation
+          - id: ApiMarkDotNet-DotNetEmitter-ExplicitImplementationsFollowInterfaceVisibility
+            title: DotNetEmitter shall document an explicit interface implementation at a visibility tier exactly when the interface member it implements is visible at that tier, judging the interface member's own accessibility, the interface, each type the interface is nested in, and the interface's type arguments, and shall treat an interface or interface member that cannot be resolved as visible.
+            justification: |
+              An explicit implementation is private in metadata, but callers reach it through the
+              interface, so it is part of the API exactly when that interface member is. Hiding all of
+              them below the All tier left out members such as IEnumerable<T>.GetEnumerator() that every
+              caller uses, while showing them for internal or non-public interface members would expose
+              implementation detail. An interface of an assembly that is not supplied can normally only
+              be implemented when it is public.
+            tests:
+              - DotNetEmitter_IsMemberVisibleAtTier_ExplicitImplementations_FollowInterfaceVisibility
+              - DotNetEmitter_IsMemberVisibleAtTier_OrdinaryMembers_UseOwnAccessibility
+              - DotNetEmitter_IsTypeVisibleAtTier_SpecialAndUnresolvableTypes_FollowElementOrDefaultVisible
+              - DotNetEmitterSingleFile_Emit_PublicTier_ListsExplicitImplementations
+              - DotNetGenerator_Generate_DefaultTier_DocumentsExplicitImplementationsOfVisibleInterfaces
+          - id: ApiMarkDotNet-DotNetEmitter-OmitInvisibleInterfacesFromTypeSignature
+            title: DotNetEmitter shall list in a type declaration only the interfaces visible at the documentation tier, leaving out internal, private, and private protected interfaces and interfaces built from such types below the All tier.
+            justification: |
+              An interface the reader cannot see has no page and is not part of the documented API;
+              listing it in the declaration leaks implementation detail.
+            tests:
+              - DotNetEmitter_BuildTypeSignature_InterfacesNotVisibleAtTier_Omitted
+              - DotNetEmitterSingleFile_Emit_PublicTier_ListsExplicitImplementations

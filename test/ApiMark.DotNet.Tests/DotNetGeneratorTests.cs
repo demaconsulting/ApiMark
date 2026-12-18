@@ -198,6 +198,40 @@ public partial class DotNetGeneratorTests
             invokeWriter.Operations.OfType<HeadingOperation>().First().Text);
     }
 
+    /// <summary>
+    ///     Validates that at the default tier (PublicAndProtected) explicit implementations of public,
+    ///     protected, and protected internal interfaces get rows and pages and can be linked from a cref,
+    ///     while those of private, private protected, and internal interfaces get none.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_DefaultTier_DocumentsExplicitImplementationsOfVisibleInterfaces()
+    {
+        // Arrange: the default options leave the visibility at its default tier
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(new DotNetGeneratorOptions
+        {
+            AssemblyPath = FixturePaths.GetFixtureDll(),
+            XmlDocPath = FixturePaths.GetFixtureXmlDoc(),
+        });
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: pages exist exactly for the visible interfaces
+        const string implementer = "ApiMark.DotNet.Fixtures/ExplicitVisibilityHost/Implementer";
+        Assert.True(factory.Writers.ContainsKey($"{implementer}/IPublicHook.Hook"), "Expected the public hook page");
+        Assert.True(factory.Writers.ContainsKey($"{implementer}/IPublicHook.Level"), "Expected the public level page");
+        Assert.True(factory.Writers.ContainsKey($"{implementer}/IProtectedHook.Hook"), "Expected the protected hook page");
+        Assert.True(factory.Writers.ContainsKey($"{implementer}/IProtectedInternalHook.Hook"), "Expected the protected internal hook page");
+        Assert.False(factory.Writers.ContainsKey($"{implementer}/IPrivateProtectedHook.Hook"), "Unexpected private protected hook page");
+        Assert.False(factory.Writers.ContainsKey($"{implementer}/IPrivateHook.Hook"), "Unexpected private hook page");
+        Assert.False(factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/ContractImplementer/IInternalContract.Run"), "Unexpected internal contract page");
+
+        // The cref in the remarks of Implementer links to the explicit member's page
+        var typeText = string.Join('\n', factory.Writers[implementer].Operations.Select(OperationText));
+        Assert.Contains("](Implementer/IPublicHook.Hook.md)", typeText, StringComparison.Ordinal);
+    }
+
     /// <summary>Validates that obsolete types are excluded when <see cref="DotNetGeneratorOptions.IncludeObsolete"/> is false.</summary>
     [Fact]
     public void DotNetGenerator_Generate_IncludeObsoleteFalse_ExcludesObsoleteClass()

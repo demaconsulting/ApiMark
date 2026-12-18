@@ -91,7 +91,8 @@ root) and never reports the empty namespace as a child.
 **DotNetEmitter.BuildTypeSignature** (internal static): Builds a human-readable
 C# declaration signature for a type definition.
 
-- *Parameters*: `TypeDefinition type`, `string contextNamespace`.
+- *Parameters*: `TypeDefinition type`, `string contextNamespace`, `ApiVisibility visibility` (optional,
+  default `All`; decides which interfaces are listed).
 - *Returns*: `string` — e.g. `public class Name`, `public abstract class Name`,
   `public interface Name<T>`, or `public class Name : BaseClass, IInterface`.
 - *Algorithm*:
@@ -108,9 +109,10 @@ C# declaration signature for a type definition.
      receive the struct modifiers (`public readonly record struct`).
   4. The name is the arity-stripped type name plus `<T, ...>` for generic parameters.
   5. The base list holds the direct base type (omitting `System.Object`, `System.ValueType`,
-     `System.Enum`, and `System.MulticastDelegate`) followed by the interfaces of the type's
-     interface table (which also lists the interfaces they inherit; metadata cannot tell which
-     ones source spelled out). For a record, the interface `IEquatable<Self>` (checked by
+     `System.Enum`, and `System.MulticastDelegate`) followed by the interfaces of the type's own
+     interface table: the interfaces it declares and their base interfaces (metadata cannot tell
+     which ones source spelled out), but not the interfaces it implements only through its base
+     class, which the base class's own signature lists. For a record, the interface `IEquatable<Self>` (checked by
      `IsSelfEquatable`) is skipped because the compiler implies it and source never spells it out;
      hand-written classes and other interfaces on a record are kept. Each name keeps the nullable
      annotations of its type arguments (`Base<string?>`, `IEquatable<Foo?>`): the compiler writes the
@@ -118,6 +120,10 @@ C# declaration signature for a type definition.
      `CreateBaseTypeNullability`, and each interface's flags on its implementation entry, read by
      `CreateInterfaceNullability`; both fall back to the type's own `NullableContext`
      (`ResolveNullableContext`), and the base or interface position itself is never annotated.
+     The optional `ApiVisibility visibility` parameter (default `All`; the emitters pass their tier)
+     leaves out every interface that `IsTypeVisibleAtTier` rejects — an internal, private, or private
+     protected interface, or one built from such a type, below `All` — as Microsoft Learn does. The
+     base class needs no filter: C# requires it to be at least as accessible as the type (CS0060).
   6. The result is `public {modifiers}{keyword} {name}[ : {bases}]`.
 
 **Shared Helper Methods** (internal static): DotNetEmitter exposes shared helper
@@ -127,10 +133,41 @@ These helpers are grouped by concern:
 - *Namespace path helpers* — `GetNamespaceFolderPath`, `GetImmediateChildNamespaces`,
   `SplitPath`: compute namespace folder paths and enumerate direct child namespaces.
 - *Visibility filters* — `IsTypeVisible`, `GetVisibleNestedTypes`, `IsMemberVisible`,
+  `IsMemberVisibleAtTier`, `IsTypeVisibleAtTier`,
   `IsMemberPublic`, `IsMemberPublicOrProtected`, `IsPropertyPublicOrProtected`,
   `GetCandidateMembers`, `GetVisibleMembers`, `ShouldIncludeMember`: determine
   which types and members are included based on the configured visibility level
-  and `IncludeObsolete` flag. `GetVisibleNestedTypes` always excludes
+  and `IncludeObsolete` flag. `IsMemberVisible` applies the static
+  `IsMemberVisibleAtTier(member, tier)` at the emission tier; `DocumentationCoverageChecker`
+  applies the same method at the enforcement tier, so both use one rule. `All` includes every
+  member; `Public` requires a public member and `PublicAndProtected` also accepts `protected`
+  and `protected internal`. An explicit interface implementation is private in metadata, so
+  instead it is visible when the interface member it implements is (private
+  `IsExplicitImplementationVisibleAtTier`): the interface type must pass `IsTypeVisibleAtTier`
+  and the implemented interface method, resolved from the override of the member (or of its
+  getter, setter, or add accessor), must itself be public (`Public`) or public, `protected`, or
+  `protected internal` (`PublicAndProtected`) — a C# 8 interface can declare non-public
+  members. `IsTypeVisibleAtTier` is recursive: a generic parameter is visible; a generic
+  instance needs its open type and every type argument; arrays, pointers, by-reference types,
+  and modifiers follow their element; a function pointer follows its return and parameter types;
+  any other type is resolved (local or from another assembly) and the type and each type it is
+  nested in must be public, or, at `PublicAndProtected`, nested `protected` or `protected internal`
+  (`IsDeclaringChainVisibleAtTier`). Fallbacks: a type or interface member whose assembly cannot be
+  loaded is treated as visible (only public types of another assembly can normally be implemented;
+  `--reference-paths` supplies the assembly); the missing assembly is looked up only once per parsed
+  module (see `TryResolveReference` under Error Handling). The table below shows the result for the fixture
+  cases:
+
+  | Implemented interface member | Public | PublicAndProtected | All |
+  | --- | --- | --- | --- |
+  | of a public (nested public) interface, or of `IList<string?>` | yes | yes | yes |
+  | of a nested `protected` or `protected internal` interface | no | yes | yes |
+  | of a `private`, `private protected`, or `internal` interface | no | no | yes |
+  | of `IEquatable<Hidden>` with an internal `Hidden` | no | no | yes |
+  | a `protected` member of a public interface | no | yes | yes |
+  | an `internal` member of a public interface | no | no | yes |
+
+  `GetVisibleNestedTypes` always excludes
   compiler-generated nested types (the cached-lambda class, closures/display
   classes, async/iterator state machines, etc.), even at `ApiVisibility.All`:
   they carry no source-level documentation, and several of their names contain
@@ -655,7 +692,9 @@ type reference to an XML documentation ID string suitable for member-key lookup 
 - `GetAccessibilityPrefix` yields a marker such as `protected` for non-public members in
   overview rows. It deliberately omits `virtual`/`override`; those appear in the signature.
 - `BuildMemberSignature` and `BuildPropertyAccessors` take an `ApiVisibility` (default `All`) and
-  omit accessors not visible at that tier (private/internal setters at the public tier).
+  omit accessors not visible at that tier (private/internal setters at the public tier). The accessors of an
+  explicit interface implementation, private in metadata, are always shown, because the implementation is only
+  documented at a tier where its interface member is visible (`int IFoo.Level { get; set; }` at `Public`).
 
 #### Inherited members, record constructors and inheritdoc placeholders
 
@@ -695,7 +734,14 @@ Signature rendering is deliberately tolerant of incomplete metadata and never th
 - `TryResolve` wraps `TypeReference.Resolve()` and returns `null` when Mono.Cecil raises
   `AssemblyResolutionException` (for example an enum or `Nullable<T>` argument type that lives in
   an assembly not supplied via `ReferencePaths`). Default-value rendering then treats the type as
-  a non-enum and renders the raw underlying constant instead of `EnumType.Member`.
+  a non-enum and renders the raw underlying constant instead of `EnumType.Member`. `TryResolve` and
+  `TryResolveImplementedMethod` go through `TryResolveReference`, which records each assembly that
+  failed to load (`UnresolvableAssemblies`, a weak table keyed by the referencing module, holding a
+  thread-safe set of assembly full names) and answers a later reference into that assembly with
+  `null` at once. The visibility rule resolves the interface of every explicit implementation on
+  every call, so without the record a missing interface assembly cost a file-system probe and an
+  exception per member and per call. A type forwarded to a missing assembly is still looked up each
+  time, because only the missing target assembly is recorded, never the forwarding one.
 - A malformed `[DecimalConstant]` attribute (overflowing, wrongly typed, or out-of-range scale
   arguments) renders the default marker `default` rather than throwing.
 - A delegate with no `Invoke` method renders as `public delegate void Name()`.

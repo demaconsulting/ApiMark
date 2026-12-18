@@ -1267,4 +1267,56 @@ public class DocumentationCoverageCheckerTests
         Assert.True(result.CheckedCount > 20, $"Expected the explicit members to be checked, got {result.CheckedCount}");
         Assert.Empty(result.UndocumentedItems);
     }
+
+    /// <summary>
+    ///     Validates that at the Public tier an explicit interface implementation is checked exactly
+    ///     when the interface member it implements is public (here: of a public nested interface, of a
+    ///     public generic interface over a public type argument, and the public member of an interface
+    ///     with non-public members), and that a <c>&lt;summary&gt;</c> or an <c>&lt;inheritdoc/&gt;</c>
+    ///     satisfies the check.
+    /// </summary>
+    [Fact]
+    public void DocumentationCoverageChecker_Check_ExplicitImplementationsAtPublicTier_CheckedWhenInterfaceVisible()
+    {
+        // Arrange — scope the scan to the explicit-visibility fixtures and their real XML documentation
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(
+            assembly,
+            "ApiMark.DotNet.Fixtures.ExplicitVisibilityHost",
+            "ApiMark.DotNet.Fixtures.ContractImplementer",
+            "ApiMark.DotNet.Fixtures.MixedAccessImplementer");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+        // Assert — ExplicitVisibilityHost (1), IPublicHook with Hook and Level (3), Implementer with
+        // IPublicHook.Hook and IPublicHook.Level (3), ContractImplementer with the inheritdoc
+        // IGenericContract<string>.Run (2), and MixedAccessImplementer with IMixedAccessContract.Run (2);
+        // implicit constructors are never checked, and the undocumented IProtectedHook.Hook is not public
+        Assert.Equal(11, result.CheckedCount);
+        Assert.Empty(result.UndocumentedItems);
+    }
+
+    /// <summary>
+    ///     Validates that at the PublicAndProtected tier an undocumented explicit implementation of a
+    ///     protected nested interface is checked and reported under its C# name.
+    /// </summary>
+    [Fact]
+    public void DocumentationCoverageChecker_Check_UndocumentedExplicitImplementationAtPublicAndProtected_Reported()
+    {
+        // Arrange
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ExplicitVisibilityHost");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.PublicAndProtected, includeObsolete: false, excludePatterns);
+
+        // Assert — the protected and protected internal interfaces and their implementations are
+        // checked; only the implementation without documentation is reported
+        var item = Assert.Single(result.UndocumentedItems);
+        Assert.Equal("Method", item.Kind);
+        Assert.Equal("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost.Implementer.IProtectedHook.Hook()", item.DisplayName);
+    }
 }

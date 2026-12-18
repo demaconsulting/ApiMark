@@ -60,7 +60,9 @@ DotNetGenerator throws `FileNotFoundException` if absent.
 **DotNetGeneratorOptions.Visibility**: `ApiVisibility` enum — controls which members
 are included in the output. Values: `Public` (public members only),
 `PublicAndProtected` (public and protected members), `All` (all members regardless
-of access modifier). Defaults to `PublicAndProtected`.
+of access modifier). Defaults to `PublicAndProtected`. An explicit interface implementation is
+included when the interface member it implements is visible at the tier (see the shared
+`DotNetEmitter.IsMemberVisibleAtTier` rule in *DotNetEmitter Design*).
 
 **DotNetGeneratorOptions.ExternalLinks**: `IReadOnlyDictionary<string, string>` — maps an
 external assembly name to the relative path or http(s) URL of its API documentation root.

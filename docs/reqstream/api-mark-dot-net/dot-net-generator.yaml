@@ -48,6 +48,7 @@ sections:
             tests:
               - DotNetGenerator_Visibility_PublicPublicAndProtectedAll_FilterExpectedApis
               - DotNetGenerator_Generate_AllVisibility_IncludesPrivateMembers
+              - DotNetGenerator_Generate_DefaultTier_DocumentsExplicitImplementationsOfVisibleInterfaces
           - id: ApiMarkDotNet-DotNetGenerator-IncludeObsoleteApisWhenRequested
             title: DotNetGenerator shall control obsolete API inclusion via the IncludeObsolete flag, including them when enabled and omitting them when disabled.
             justification: |

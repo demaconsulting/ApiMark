@@ -321,3 +321,10 @@ namespace heading `ApiMark.DotNet.Fixtures.Markdown\_`, the member headings
 with compact members each entry keeps the escapes of its heading text without escaping them twice. Tested by
 `DotNetEmitterSingleFile_Emit_UnderscoreAndPointerNames_EscapedInBulletsAndHeadings` and
 `DotNetEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries`.
+
+**Explicit implementations at the Public tier**: Emit the single file at `Public`. Expected: headings
+`IGenericContract\<string\>.Run(string)`, `IPublicHook.Hook()`, and `IMixedAccessContract.Run()`, signatures
+`void IGenericContract<string>.Run(string payload)` and `int IPublicHook.Level { get; set; }`, no heading for the
+internal, protected, or protected-member implementations, and type declarations that list only public interfaces
+(`public class ContractImplementer : IGenericContract<string>`, `public class Implementer : IPublicHook`). Tested by
+`DotNetEmitterSingleFile_Emit_PublicTier_ListsExplicitImplementations`.

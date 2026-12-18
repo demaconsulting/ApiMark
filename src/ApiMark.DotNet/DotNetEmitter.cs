@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using ApiMark.Core;
@@ -57,6 +58,17 @@ internal sealed class DotNetEmitter : IApiEmitter
 
     /// <summary>Full name of the attribute the compiler places on a <c>required</c> property or field.</summary>
     private const string RequiredMemberAttributeFullName = "System.Runtime.CompilerServices.RequiredMemberAttribute";
+
+    /// <summary>
+    ///     The full names of the assemblies that failed to load, per module whose references name them;
+    ///     see <see cref="TryResolveReference{T}"/>.
+    /// </summary>
+    /// <remarks>
+    ///     Keyed weakly by the referencing module, so a record lives exactly as long as its parsed
+    ///     assembly and the reference paths of one run never affect another. The dictionary is used as a
+    ///     thread-safe set (its values are unused).
+    /// </remarks>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModuleDefinition, ConcurrentDictionary<string, byte>> UnresolvableAssemblies = new();
 
     /// <summary>Full name of the attribute that declares a constructor sets all <c>required</c> members.</summary>
     private const string SetsRequiredMembersAttributeFullName = "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
@@ -343,17 +355,161 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     Returns <c>true</c> when <paramref name="member"/> satisfies the visibility
     ///     setting in <see cref="DotNetAstModel.Options"/>.
     /// </summary>
+    /// <remarks>Applies the shared tier rule of <see cref="IsMemberVisibleAtTier"/> at the emission tier.</remarks>
     /// <param name="member">The member to test.</param>
     /// <returns><c>true</c> when the member is visible under the current visibility setting.</returns>
-    internal bool IsMemberVisible(IMemberDefinition member)
+    internal bool IsMemberVisible(IMemberDefinition member) =>
+        IsMemberVisibleAtTier(member, Model.Options.Visibility);
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="member"/> is part of the API documented at
+    ///     visibility <paramref name="tier"/>.
+    /// </summary>
+    /// <remarks>
+    ///     The single member-visibility rule shared by the emitters (through <see cref="IsMemberVisible"/>)
+    ///     and by <see cref="DocumentationCoverageChecker"/>, so a member is documented exactly when its
+    ///     documentation is required. <see cref="ApiVisibility.All"/> includes every member;
+    ///     <see cref="ApiVisibility.Public"/> requires a public member and
+    ///     <see cref="ApiVisibility.PublicAndProtected"/> also accepts <c>protected</c> and
+    ///     <c>protected internal</c>. An explicit interface implementation is private in metadata, but
+    ///     a caller reaches it through the interface, so its visibility is that of the implemented
+    ///     interface member instead (see <see cref="IsExplicitImplementationVisibleAtTier"/>). Reads only
+    ///     metadata, but may load an interface's assembly through the module's assembly resolver.
+    /// </remarks>
+    /// <param name="member">The member to test.</param>
+    /// <param name="tier">The visibility tier.</param>
+    /// <returns><see langword="true"/> when the member is visible at <paramref name="tier"/>.</returns>
+    internal static bool IsMemberVisibleAtTier(IMemberDefinition member, ApiVisibility tier)
     {
-        return Model.Options.Visibility switch
+        // Every member is part of the All tier
+        if (tier == ApiVisibility.All)
         {
-            ApiVisibility.Public => IsMemberPublic(member),
-            ApiVisibility.PublicAndProtected => IsMemberPublicOrProtected(member),
-            ApiVisibility.All => true,
-            _ => IsMemberPublic(member),
+            return true;
+        }
+
+        // An explicit implementation takes its visibility from the interface member it implements
+        if (GetExplicitInterface(member) is { } explicitInterface)
+        {
+            return IsExplicitImplementationVisibleAtTier(member, explicitInterface, tier);
+        }
+
+        return tier == ApiVisibility.PublicAndProtected ? IsMemberPublicOrProtected(member) : IsMemberPublic(member);
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when the explicit implementation <paramref name="member"/> of
+    ///     <paramref name="explicitInterface"/> is visible at <paramref name="tier"/> (not
+    ///     <see cref="ApiVisibility.All"/>).
+    /// </summary>
+    /// <remarks>
+    ///     The implementation is visible exactly when a caller of the documented API can reach the member
+    ///     it implements: the interface type, its type arguments, and each type it is nested in must be
+    ///     visible at the tier (see <see cref="IsTypeVisibleAtTier"/>), and so must the interface member
+    ///     itself, which a C# 8 interface can declare <c>protected</c>, <c>protected internal</c>,
+    ///     <c>private protected</c>, or <c>internal</c>. When the interface member cannot be resolved
+    ///     (its assembly is not found; supply it with <c>--reference-paths</c>), it is taken to be
+    ///     public, as almost every interface member is.
+    /// </remarks>
+    /// <param name="member">The explicit implementation.</param>
+    /// <param name="explicitInterface">The interface it implements.</param>
+    /// <param name="tier">The visibility tier, <see cref="ApiVisibility.Public"/> or <see cref="ApiVisibility.PublicAndProtected"/>.</param>
+    /// <returns><see langword="true"/> when the implementation is visible at <paramref name="tier"/>.</returns>
+    private static bool IsExplicitImplementationVisibleAtTier(IMemberDefinition member, TypeReference explicitInterface, ApiVisibility tier)
+    {
+        if (!IsTypeVisibleAtTier(explicitInterface, tier))
+        {
+            return false;
+        }
+
+        var implemented = TryResolveImplementedMethod(GetRepresentativeMethod(member));
+        return implemented == null ||
+               (tier == ApiVisibility.PublicAndProtected ? IsMethodPublicOrProtected(implemented) : implemented.IsPublic);
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="type"/> is visible at <paramref name="tier"/>:
+    ///     the type, each type it is nested in, and every type argument it is built from.
+    /// </summary>
+    /// <remarks>
+    ///     <see cref="ApiVisibility.Public"/> requires a public top-level type and a public type at every
+    ///     nesting level; <see cref="ApiVisibility.PublicAndProtected"/> also accepts a nesting level that
+    ///     is <c>protected</c> or <c>protected internal</c>, as the member rule does
+    ///     (<c>private protected</c>, <c>internal</c>, and <c>private</c> never count below
+    ///     <see cref="ApiVisibility.All"/>). A generic instance is visible when its open type and all of its
+    ///     type arguments are (<c>IEquatable&lt;InternalType&gt;</c> is not); arrays, pointers, by-reference
+    ///     types, and modifiers follow their element type; a function pointer follows its return and
+    ///     parameter types; a generic parameter is always visible. A type of another assembly is judged
+    ///     the same way once resolved; a type that cannot be resolved (its assembly is not found) is taken
+    ///     to be visible, because only public types of another assembly can normally be referenced.
+    ///     Reads only metadata, but may load a type's assembly through the module's assembly resolver.
+    /// </remarks>
+    /// <param name="type">The type to test.</param>
+    /// <param name="tier">The visibility tier.</param>
+    /// <returns><see langword="true"/> when the type is visible at <paramref name="tier"/>.</returns>
+    internal static bool IsTypeVisibleAtTier(TypeReference type, ApiVisibility tier) => type switch
+    {
+        _ when tier == ApiVisibility.All => true,
+        GenericParameter => true,
+        GenericInstanceType generic =>
+            IsTypeVisibleAtTier(generic.ElementType, tier) && generic.GenericArguments.All(a => IsTypeVisibleAtTier(a, tier)),
+        FunctionPointerType functionPointer =>
+            IsTypeVisibleAtTier(functionPointer.ReturnType, tier) && functionPointer.Parameters.All(p => IsTypeVisibleAtTier(p.ParameterType, tier)),
+        TypeSpecification specification => IsTypeVisibleAtTier(specification.ElementType, tier),
+        _ => TryResolve(type) is not { } definition || IsDeclaringChainVisibleAtTier(definition, tier),
+    };
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="type"/> and every type it is nested in are
+    ///     accessible at <paramref name="tier"/> (see <see cref="IsTypeVisibleAtTier"/>).
+    /// </summary>
+    /// <param name="type">The resolved type definition.</param>
+    /// <param name="tier">The visibility tier, <see cref="ApiVisibility.Public"/> or <see cref="ApiVisibility.PublicAndProtected"/>.</param>
+    /// <returns><see langword="true"/> when the whole declaring chain is accessible.</returns>
+    private static bool IsDeclaringChainVisibleAtTier(TypeDefinition type, ApiVisibility tier)
+    {
+        var accessible = type switch
+        {
+            { IsNested: false } => type.IsPublic,
+            _ when tier == ApiVisibility.PublicAndProtected => type.IsNestedPublic || type.IsNestedFamily || type.IsNestedFamilyOrAssembly,
+            _ => type.IsNestedPublic,
         };
+
+        return accessible && (type.DeclaringType == null || IsDeclaringChainVisibleAtTier(type.DeclaringType, tier));
+    }
+
+    /// <summary>
+    ///     Returns the method that carries the interface implementation of a member: the method itself,
+    ///     a property's getter (or setter), or an event's add accessor.
+    /// </summary>
+    /// <param name="member">The member.</param>
+    /// <returns>The representative method, or <see langword="null"/> for a member without one.</returns>
+    private static MethodDefinition? GetRepresentativeMethod(IMemberDefinition member) => member switch
+    {
+        MethodDefinition method => method,
+        PropertyDefinition property => property.GetMethod ?? property.SetMethod,
+        EventDefinition evt => evt.AddMethod,
+        _ => null,
+    };
+
+    /// <summary>
+    ///     Resolves the interface method that <paramref name="method"/> explicitly implements, or returns
+    ///     <see langword="null"/> when it implements none or the interface's assembly cannot be loaded.
+    /// </summary>
+    /// <remarks>
+    ///     Goes through <see cref="TryResolveReference{T}"/>, so an interface whose assembly is already
+    ///     known to be missing is not looked up again.
+    /// </remarks>
+    /// <param name="method">The implementing method (an explicit implementation or one of its accessors).</param>
+    /// <returns>The implemented interface method, or <see langword="null"/>.</returns>
+    private static MethodDefinition? TryResolveImplementedMethod(MethodDefinition? method)
+    {
+        if (method is not { HasOverrides: true })
+        {
+            return null;
+        }
+
+        var implemented = method.Overrides[0];
+        return TryResolveReference(implemented, () => implemented.Resolve());
     }
 
     /// <summary>Returns <c>true</c> when <paramref name="member"/> is publicly accessible.</summary>
@@ -724,17 +880,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     <see langword="true"/> when the implemented member is a special-name method or cannot be
     ///     resolved; <see langword="false"/> when it resolves to an ordinary method.
     /// </returns>
-    private static bool ImplementsInterfaceOperator(MethodDefinition method)
-    {
-        try
-        {
-            return method.Overrides[0].Resolve()?.IsSpecialName ?? true;
-        }
-        catch (AssemblyResolutionException)
-        {
-            return true;
-        }
-    }
+    private static bool ImplementsInterfaceOperator(MethodDefinition method) =>
+        TryResolveImplementedMethod(method)?.IsSpecialName ?? true;
 
     /// <summary>
     ///     Returns <see langword="true"/> when <paramref name="ilName"/> is the IL name of an operator C#
@@ -1442,15 +1589,23 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///         before the class/struct/enum/interface switch so the output always shows the
     ///         source-level <c>delegate</c> keyword rather than <c>sealed class</c>.
     ///     </para>
+    ///     <para>
+    ///         Only interfaces visible at <paramref name="visibility"/> are listed (see
+    ///         <see cref="IsTypeVisibleAtTier"/>), as Microsoft Learn lists them: an internal or
+    ///         private interface, or one built from an internal type, is not part of the documented
+    ///         API and has no page to read. The base class needs no such filter, because C# requires
+    ///         it to be at least as accessible as the type (CS0060).
+    ///     </para>
     /// </remarks>
     /// <param name="type">The type definition to represent.</param>
     /// <param name="contextNamespace">Used to simplify base type and interface names in the signature.</param>
+    /// <param name="visibility">The documentation tier that decides which interfaces are listed; <see cref="ApiVisibility.All"/> lists all of them.</param>
     /// <returns>
     ///     A string of the form <c>public class Name</c>, <c>public interface Name&lt;T&gt;</c>,
     ///     <c>public delegate void Name(params)</c>, or
     ///     <c>public class Name : BaseClass, IInterface</c> when direct inheritance is present.
     /// </returns>
-    internal static string BuildTypeSignature(TypeDefinition type, string contextNamespace)
+    internal static string BuildTypeSignature(TypeDefinition type, string contextNamespace, ApiVisibility visibility = ApiVisibility.All)
     {
         // Delegates are compiled to sealed classes deriving from MulticastDelegate.
         // Detect them before the generic class/struct/enum/interface switch so that
@@ -1473,7 +1628,7 @@ internal sealed class DotNetEmitter : IApiEmitter
 
         var name = BuildTypeDisplayName(type);
 
-        var bases = CollectTypeBases(type, isRecord, contextNamespace);
+        var bases = CollectTypeBases(type, isRecord, contextNamespace, visibility);
         if (bases.Count > 0)
         {
             name = $"{name} : {string.Join(", ", bases)}";
@@ -1615,11 +1770,14 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <param name="type">The type definition to inspect.</param>
     /// <param name="isRecord">Whether the type is a record (hides the implicit self <c>IEquatable</c>).</param>
     /// <param name="contextNamespace">Used to simplify type names.</param>
+    /// <param name="visibility">The documentation tier; interfaces not visible at it are left out.</param>
     /// <returns>The base type names in declaration order.</returns>
-    private static List<string> CollectTypeBases(TypeDefinition type, bool isRecord, string contextNamespace)
+    private static List<string> CollectTypeBases(TypeDefinition type, bool isRecord, string contextNamespace, ApiVisibility visibility)
     {
-        // Collect direct base class (excluding well-known root types) and directly declared interfaces
-        // so the signature shows inheritance at a glance without opening the source file
+        // Collect the direct base class (excluding well-known root types) and the interfaces of
+        // the type's own interface table (the interfaces it declares and their base interfaces,
+        // not those implemented only through a base class) visible at the documentation tier, so
+        // the signature shows inheritance at a glance without opening the source file
         var bases = new List<string>();
         if (type.BaseType != null)
         {
@@ -1635,9 +1793,11 @@ internal sealed class DotNetEmitter : IApiEmitter
         // Include every interface of the type's interface table (the compiler also lists the
         // interfaces they inherit there, and metadata cannot tell which ones source spelled out).
         // A record implicitly implements IEquatable<Self>; hide it because source never spells it out.
+        // An interface that is not visible at the documentation tier is not part of the documented API.
         var context = ResolveNullableContext(type);
         bases.AddRange(type.Interfaces
             .Where(i => !(isRecord && IsSelfEquatable(i.InterfaceType, type)))
+            .Where(i => IsTypeVisibleAtTier(i.InterfaceType, visibility))
             .Select(i => TypeNameSimplifier.Simplify(
                 i.InterfaceType,
                 contextNamespace,
@@ -2246,16 +2406,53 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>Resolves a type reference to its definition, returning <see langword="null"/> when resolution fails.</summary>
+    /// <remarks>
+    ///     Goes through <see cref="TryResolveReference{T}"/>, so a type whose assembly is already known to be
+    ///     missing is not looked up again.
+    /// </remarks>
     /// <param name="type">The type reference to resolve.</param>
     /// <returns>The type definition, or <see langword="null"/> when it cannot be resolved.</returns>
-    private static TypeDefinition? TryResolve(TypeReference type)
+    private static TypeDefinition? TryResolve(TypeReference type) =>
+        TryResolveReference(type, () => type.Resolve());
+
+    /// <summary>
+    ///     Resolves <paramref name="reference"/> with <paramref name="resolve"/>, returning
+    ///     <see langword="null"/> when the assembly that defines it cannot be loaded, and remembers that
+    ///     assembly so a later reference into it is answered without asking the resolver again.
+    /// </summary>
+    /// <remarks>
+    ///     The assembly resolver probes the file system and then throws
+    ///     <see cref="AssemblyResolutionException"/> each time it is asked for a missing assembly. The
+    ///     visibility rule (<see cref="IsMemberVisibleAtTier"/>) resolves the interface of every explicit
+    ///     implementation on every call, so without this record an interface from an assembly not
+    ///     supplied with <c>--reference-paths</c> cost a probe and an exception per member and per call.
+    ///     The record is kept per referencing module (see <see cref="UnresolvableAssemblies"/>), and a
+    ///     reference is skipped only when its own assembly failed; a type forwarded to a missing assembly
+    ///     is still looked up each time, which is rare and only slower. Thread-safe.
+    /// </remarks>
+    /// <typeparam name="T">The definition type the reference resolves to.</typeparam>
+    /// <param name="reference">The type or member reference to resolve.</param>
+    /// <param name="resolve">The resolution call, which may throw <see cref="AssemblyResolutionException"/>.</param>
+    /// <returns>The definition, or <see langword="null"/> when its assembly cannot be loaded.</returns>
+    private static T? TryResolveReference<T>(MemberReference reference, Func<T?> resolve)
+        where T : class
     {
+        // Answer at once for a reference into an assembly that already failed to load
+        var failed = reference.Module is { } module ? UnresolvableAssemblies.GetOrCreateValue(module) : null;
+        var scope = (reference as TypeReference ?? reference.DeclaringType)?.Scope as AssemblyNameReference;
+        if (failed != null && scope != null && failed.ContainsKey(scope.FullName))
+        {
+            return null;
+        }
+
         try
         {
-            return type.Resolve();
+            return resolve();
         }
-        catch (AssemblyResolutionException)
+        catch (AssemblyResolutionException ex)
         {
+            // Record the assembly that is missing, which for a forwarded type is not the reference's own
+            failed?.TryAdd(ex.AssemblyReference.FullName, 0);
             return null;
         }
     }
@@ -2391,7 +2588,10 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     both accessors share the same accessibility as the property itself renders without per-accessor
     ///     prefixes (e.g., <c>protected { get; set; }</c>). An accessor that is not visible at the configured
     ///     <paramref name="visibility"/> tier (for example a <c>private set</c> when documenting the public
-    ///     API) is omitted entirely, since it is not part of the documented surface.
+    ///     API) is omitted entirely, since it is not part of the documented surface. The accessors of an
+    ///     explicit interface implementation, private in metadata, are always shown: the implementation is
+    ///     only documented at a tier where its interface member is visible (see
+    ///     <see cref="IsMemberVisibleAtTier"/>), and then so are both of its accessors.
     /// </remarks>
     /// <param name="prop">The property definition.</param>
     /// <param name="visibility">The visibility tier controlling which accessors are rendered.</param>
@@ -2404,14 +2604,18 @@ internal sealed class DotNetEmitter : IApiEmitter
         // a "public … { protected get; set; }" property renders as "public" — not "protected"
         var propertyAccessibility = GetAccessibilityKeyword(MostPermissiveAccessor(prop.GetMethod, prop.SetMethod));
 
-        if (prop.GetMethod != null && IsAccessorVisible(prop.GetMethod, visibility))
+        // The accessors of an explicit implementation are private in metadata, yet they are as
+        // visible as the implementation itself, which is only documented when the tier shows it
+        var isExplicit = GetExplicitInterface(prop) != null;
+
+        if (prop.GetMethod != null && (isExplicit || IsAccessorVisible(prop.GetMethod, visibility)))
         {
             var accessorKeyword = GetAccessibilityKeyword(prop.GetMethod);
             var prefix = accessorKeyword != propertyAccessibility ? $"{accessorKeyword} " : string.Empty;
             parts.Add($"{prefix}get;");
         }
 
-        if (prop.SetMethod != null && IsAccessorVisible(prop.SetMethod, visibility))
+        if (prop.SetMethod != null && (isExplicit || IsAccessorVisible(prop.SetMethod, visibility)))
         {
             var accessorKeyword = GetAccessibilityKeyword(prop.SetMethod);
             var prefix = accessorKeyword != propertyAccessibility ? $"{accessorKeyword} " : string.Empty;

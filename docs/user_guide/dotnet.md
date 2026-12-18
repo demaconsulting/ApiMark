@@ -88,6 +88,12 @@ visible types is controlled by `--visibility`:
 - `PublicAndProtected` — public and protected members (default)
 - `All` — all types including internal
 
+A type's declaration lists its base class and the interfaces it declares, together with their base interfaces
+(`class Widget : IBar, IFoo` when `IBar` extends `IFoo`); an interface implemented only through the base class is
+listed on the base class's page. It lists only the interfaces visible at the tier: below `All`, an internal,
+private, or private protected interface, or one built from such a type (`IEquatable<Hidden>`), is left out, as it has
+no page and is not part of the documented API.
+
 > **Default visibility.** The default for C# is `PublicAndProtected`, so protected members appear in
 > output unless you pass `--visibility Public` (or set `ApiMarkVisibility` to `Public`). C++ and VHDL
 > default to `Public`. This setting is independent of `--enforce-docs`, which has its own tier and
@@ -112,7 +118,7 @@ Cross-reference links to an operator use its
 anchor. The C# 14 compound-assignment and instance increment and decrement operators
 (`operator +=`, `operator checked ++`) are shown as instance members, without `static`, in their signatures.
 
-Explicit interface implementations (documented with `--visibility All`) are named and declared as in C#, with the
+Explicit interface implementations are named and declared as in C#, with the
 interface before the member name and without `private`: `IGenericSource<int>.GetItem()` with the signature
 `int IGenericSource<int>.GetItem()`, and `IIndexerSource.Item` with `int IIndexerSource.this[int index] { get; set; }`.
 The interface keeps the nullable annotations of its type arguments as the type declares them in headings, rows,
@@ -124,6 +130,24 @@ Explicitly implemented interface operators, such as generic-math operators, are 
 keep the name `Item` in headings and tables; their signatures declare `this[int index]`, and their pages list the index
 parameters with their `<param>` descriptions in a Parameters table, as method pages do. An explicit implementation of
 an ordinary interface method that is only named like an operator (`int IFoo.op_Addition(int, int)`) stays a method.
+
+An explicit implementation is private in compiled metadata, but callers reach it through the interface, so it is
+documented at a `--visibility` tier exactly when the interface member it implements is visible at that tier. That
+member's own accessibility counts (a C# 8 interface can declare `protected` or `internal` members), and so do the
+interface itself, each type it is nested in, and its type arguments:
+
+| Implemented interface member | `Public` | `PublicAndProtected` | `All` |
+| --- | --- | --- | --- |
+| A member of a public interface, such as `IEnumerable<string?>` | yes | yes | yes |
+| A member of a nested `protected` or `protected internal` interface | no | yes | yes |
+| A member of a `private`, `private protected`, or `internal` interface | no | no | yes |
+| A member of `IEquatable<Hidden>`, where `Hidden` is internal | no | no | yes |
+| A `protected` member of a public interface | no | yes | yes |
+| An `internal` member of a public interface | no | no | yes |
+
+An explicit property shows all of its accessors (`int IFoo.Level { get; set; }`). When the interface's assembly cannot
+be loaded (pass it with `--reference-paths`), the implementation is treated as visible, because another assembly's
+interface can normally only be implemented when it is public.
 `const` fields and enum members render their compile-time value in the
 signature (e.g. `public const string DefaultName = "default"`, `Active = 0`).
 
@@ -457,6 +481,15 @@ from generated output: obsolete items are skipped unless `--include-obsolete`
 is also specified, and `--exclude` patterns apply identically. A type/member
 is considered "documented" when it has a non-empty `<summary>` element;
 completeness of `<param>`, `<returns>`, or `<exception>` tags is not checked.
+
+An explicit interface implementation is checked when it would be documented at
+the enforcement tier, that is, when the interface member it implements is
+visible at that tier (see *Members* above). A `<summary>` or an
+`<inheritdoc/>` satisfies the check; documentation is not inherited
+implicitly. The C# compiler does not warn about an undocumented explicit
+implementation (CS1591 skips it, because it is private in metadata), so add
+`/// <inheritdoc/>` to the explicit implementations of interfaces such as
+`IEnumerable<T>` that the check reports.
 
 A parameterless constructor that the compiler adds to a class or record
 without a constructor of its own is not checked, also when its field and

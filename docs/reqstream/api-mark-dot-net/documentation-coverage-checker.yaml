@@ -136,3 +136,13 @@ sections:
               - Check_ImplicitConstructorWithoutSymbols_IsFlagged
               - Check_ImplicitConstructorWithSwitchInitializers_IsNotFlagged
               - Check_StructParameterlessConstructorWithoutSummary_IsFlagged
+          - id: ApiMarkDotNet-DocumentationCoverageChecker-CheckExplicitImplementations
+            title: DocumentationCoverageChecker shall check an explicit interface implementation at the enforcement tier exactly when it would be documented at that tier, and shall accept a summary or an inheritdoc as its documentation.
+            justification: |
+              The check must demand documentation for exactly the members the generated reference
+              shows; the C# compiler does not warn about an undocumented explicit implementation
+              (it is private in metadata), so without this check such members would appear in the
+              output with no description.
+            tests:
+              - DocumentationCoverageChecker_Check_ExplicitImplementationsAtPublicTier_CheckedWhenInterfaceVisible
+              - DocumentationCoverageChecker_Check_UndocumentedExplicitImplementationAtPublicAndProtected_Reported

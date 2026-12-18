@@ -2541,6 +2541,8 @@ public class DotNetEmitterTests
     [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable")]
     [InlineData("ApiMark.DotNet.Fixtures.NullableListHost")]
     [InlineData("ApiMark.DotNet.Fixtures.ObliviousEquatable")]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer")]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer")]
     public void DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds(string typeFullName)
     {
         // Arrange: the compiler's IDs from the fixture XML documentation file
@@ -3078,6 +3080,222 @@ public class DotNetEmitterTests
 
         // Act
         var signature = DotNetEmitter.BuildTypeSignature(type, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    // =========================================================================
+    // Visibility of explicit interface implementations
+    // =========================================================================
+
+    /// <summary>
+    ///     Validates that an explicit interface implementation is visible at a tier exactly when the
+    ///     interface member it implements is: the interface's accessibility (public, protected, protected
+    ///     internal, private protected, private, internal), each type it is nested in, its type arguments
+    ///     (a public generic interface over an internal type), and the C# 8 accessibility of the
+    ///     interface member itself (protected, internal), while ordinary members keep their own rule.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <param name="tier">The visibility tier.</param>
+    /// <param name="expected">Whether the member is visible at <paramref name="tier"/>.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPublicHook.Hook", ApiVisibility.Public, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPublicHook.Level", ApiVisibility.Public, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IProtectedHook.Hook", ApiVisibility.Public, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IProtectedHook.Hook", ApiVisibility.PublicAndProtected, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IProtectedInternalHook.Hook", ApiVisibility.Public, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IProtectedInternalHook.Hook", ApiVisibility.PublicAndProtected, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPrivateProtectedHook.Hook", ApiVisibility.PublicAndProtected, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPrivateProtectedHook.Hook", ApiVisibility.All, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPrivateHook.Hook", ApiVisibility.PublicAndProtected, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPrivateHook.Hook", ApiVisibility.All, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.DerivedImplementer/Worker", "IProtectedHook.Hook", ApiVisibility.Public, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.DerivedImplementer/Worker", "IProtectedHook.Hook", ApiVisibility.PublicAndProtected, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", "IInternalContract.Run", ApiVisibility.PublicAndProtected, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", "IInternalContract.Run", ApiVisibility.All, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", "IGenericContract<ApiMark.DotNet.Fixtures.InternalPayload>.Run", ApiVisibility.PublicAndProtected, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", "IGenericContract<System.String>.Run", ApiVisibility.Public, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer", "IMixedAccessContract.Run", ApiVisibility.Public, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer", "IMixedAccessContract.Hook", ApiVisibility.Public, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer", "IMixedAccessContract.Hook", ApiVisibility.PublicAndProtected, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer", "IMixedAccessContract.Track", ApiVisibility.PublicAndProtected, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer", "IMixedAccessContract.Track", ApiVisibility.All, true)]
+    public void DotNetEmitter_IsMemberVisibleAtTier_ExplicitImplementations_FollowInterfaceVisibility(
+        string typeFullName,
+        string nameSuffix,
+        ApiVisibility tier,
+        bool expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindExplicitMember(assembly, typeFullName, nameSuffix);
+
+        // Act
+        var visible = DotNetEmitter.IsMemberVisibleAtTier(member, tier);
+
+        // Assert
+        Assert.Equal(expected, visible);
+    }
+
+    /// <summary>
+    ///     Validates that ordinary members keep their own accessibility rule under the shared tier check:
+    ///     a public method is visible at every tier, a protected one from PublicAndProtected on.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsMemberVisibleAtTier_OrdinaryMembers_UseOwnAccessibility()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var plain = FindFixtureMember(assembly, "ShapeBase", "Plain");
+        var protectedMethod = FindFixtureMember(assembly, "ShapeBase", "OnResized");
+
+        // Act / Assert
+        Assert.True(DotNetEmitter.IsMemberVisibleAtTier(plain, ApiVisibility.Public));
+        Assert.False(DotNetEmitter.IsMemberVisibleAtTier(protectedMethod, ApiVisibility.Public));
+        Assert.True(DotNetEmitter.IsMemberVisibleAtTier(protectedMethod, ApiVisibility.PublicAndProtected));
+    }
+
+    /// <summary>
+    ///     Validates the type rule behind the tier check: a generic parameter is visible, an array
+    ///     follows its element, and a type whose assembly cannot be loaded is taken to be visible.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsTypeVisibleAtTier_SpecialAndUnresolvableTypes_FollowElementOrDefaultVisible()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var module = assembly.MainModule;
+        var internalPayload = module.GetType("ApiMark.DotNet.Fixtures.InternalPayload");
+        var genericParameter = module.GetType("ApiMark.DotNet.Fixtures.IGenericContract`1").GenericParameters[0];
+        var missing = new TypeReference("Missing.Lib", "Gone", module, new AssemblyNameReference("Missing.Lib", new Version(1, 0)));
+
+        // Act / Assert
+        Assert.True(DotNetEmitter.IsTypeVisibleAtTier(genericParameter, ApiVisibility.Public));
+        Assert.False(DotNetEmitter.IsTypeVisibleAtTier(new ArrayType(internalPayload), ApiVisibility.Public));
+        Assert.True(DotNetEmitter.IsTypeVisibleAtTier(new ArrayType(internalPayload), ApiVisibility.All));
+        Assert.True(DotNetEmitter.IsTypeVisibleAtTier(missing, ApiVisibility.Public));
+    }
+
+    /// <summary>
+    ///     Validates that a type whose assembly cannot be loaded is looked up only once: later checks of
+    ///     the same type, and of another type of that assembly, are answered without asking the assembly
+    ///     resolver again, and still treat the type as visible.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsTypeVisibleAtTier_UnresolvableAssemblyCheckedTwice_ResolverAskedOnce()
+    {
+        // Arrange: read the fixture with a resolver that knows no assembly
+        using var resolver = new MissingAssemblyResolver();
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll(), new ReaderParameters { AssemblyResolver = resolver });
+        var module = assembly.MainModule;
+        var scope = new AssemblyNameReference("Missing.Lib", new Version(1, 0));
+        var gone = new TypeReference("Missing.Lib", "Gone", module, scope);
+        var other = new TypeReference("Missing.Lib", "Other", module, scope);
+
+        // Act
+        var first = DotNetEmitter.IsTypeVisibleAtTier(gone, ApiVisibility.Public);
+        var second = DotNetEmitter.IsTypeVisibleAtTier(gone, ApiVisibility.PublicAndProtected);
+        var third = DotNetEmitter.IsTypeVisibleAtTier(other, ApiVisibility.Public);
+
+        // Assert
+        Assert.True(first && second && third);
+        Assert.Equal(1, resolver.Requests);
+    }
+
+    /// <summary>An assembly resolver that knows no assembly and counts how often it is asked.</summary>
+    private sealed class MissingAssemblyResolver : IAssemblyResolver
+    {
+        /// <summary>Gets the number of resolution requests received.</summary>
+        public int Requests { get; private set; }
+
+        /// <summary>Counts the request and fails it, as a resolver does for an assembly it cannot find.</summary>
+        /// <param name="name">The requested assembly.</param>
+        /// <returns>Never returns.</returns>
+        /// <exception cref="AssemblyResolutionException">Always.</exception>
+        public AssemblyDefinition Resolve(AssemblyNameReference name)
+        {
+            Requests++;
+            throw new AssemblyResolutionException(name);
+        }
+
+        /// <summary>Counts the request and fails it, as a resolver does for an assembly it cannot find.</summary>
+        /// <param name="name">The requested assembly.</param>
+        /// <param name="parameters">The reader parameters (unused).</param>
+        /// <returns>Never returns.</returns>
+        /// <exception cref="AssemblyResolutionException">Always.</exception>
+        public AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters) => Resolve(name);
+
+        /// <summary>Releases nothing: the resolver holds no assemblies.</summary>
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an explicit property shows both of its accessors, private in metadata, at a tier
+    ///     where its interface is visible.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildPropertySignature_ExplicitPropertyAtPublicTier_ShowsAccessors()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var level = FindExplicitMember(assembly, "ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPublicHook.Level");
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(level, "ApiMark.DotNet.Fixtures", ApiVisibility.Public);
+
+        // Assert
+        Assert.Equal("int IPublicHook.Level { get; set; }", signature);
+    }
+
+    /// <summary>
+    ///     Validates that a type declaration lists only the interfaces visible at the documentation tier:
+    ///     no internal, private, or private protected interface and none built from an internal type
+    ///     below All, protected and protected internal interfaces from PublicAndProtected on.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the fixture type.</param>
+    /// <param name="tier">The visibility tier.</param>
+    /// <param name="expected">The exact expected declaration.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", ApiVisibility.Public, "public class ContractImplementer : IGenericContract<string>")]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", ApiVisibility.All, "public class ContractImplementer : IInternalContract, IGenericContract<InternalPayload>, IGenericContract<string>")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", ApiVisibility.Public, "public class Implementer : IPublicHook")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", ApiVisibility.PublicAndProtected, "public class Implementer : IPublicHook, IProtectedHook, IProtectedInternalHook")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", ApiVisibility.All, "public class Implementer : IPublicHook, IProtectedHook, IProtectedInternalHook, IPrivateProtectedHook, IPrivateHook")]
+    public void DotNetEmitter_BuildTypeSignature_InterfacesNotVisibleAtTier_Omitted(string typeFullName, ApiVisibility tier, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType(typeFullName);
+
+        // Act
+        var signature = DotNetEmitter.BuildTypeSignature(type, "ApiMark.DotNet.Fixtures", tier);
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that a type declaration lists the interfaces of the type's own interface table, the
+    ///     interfaces it declares followed by their base interfaces, and no interface that it implements
+    ///     only through its base class.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the fixture type.</param>
+    /// <param name="expected">The exact expected declaration.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.InterfaceTableBase", "public class InterfaceTableBase : IInterfaceTableContract, IInterfaceTableBaseContract")]
+    [InlineData("ApiMark.DotNet.Fixtures.InterfaceTableDerived", "public class InterfaceTableDerived : InterfaceTableBase")]
+    public void DotNetEmitter_BuildTypeSignature_InterfaceTable_ListsDeclaredAndBaseInterfacesOnly(string typeFullName, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType(typeFullName);
+
+        // Act
+        var signature = DotNetEmitter.BuildTypeSignature(type, "ApiMark.DotNet.Fixtures", ApiVisibility.Public);
 
         // Assert
         Assert.Equal(expected, signature);

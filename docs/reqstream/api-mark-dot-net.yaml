@@ -87,6 +87,8 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
           - ApiMarkDotNet-DotNetEmitter-RenderFunctionPointerSignatures
           - ApiMarkDotNet-DotNetEmitter-RenderInterfaceAndBaseTypeNullability
+          - ApiMarkDotNet-DotNetEmitter-ExplicitImplementationsFollowInterfaceVisibility
+          - ApiMarkDotNet-DotNetEmitter-OmitInvisibleInterfacesFromTypeSignature
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitApiIndexPage
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespacePages
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespaceDocRemarksAndExamples
@@ -273,6 +275,7 @@ sections:
           - ApiMarkDotNet-DocumentationCoverageChecker-AcceptRemarksForGeneratedCodeMembers
           - ApiMarkDotNet-DocumentationCoverageChecker-InheritDocCountsAsDocumented
           - ApiMarkDotNet-DocumentationCoverageChecker-ExemptImplicitDefaultConstructor
+          - ApiMarkDotNet-DocumentationCoverageChecker-CheckExplicitImplementations
         tests:
           - DotNetGenerator_CheckDocumentationCoverage_AfterParse_ReturnsViolationsAndAllowsSubsequentEmit
           - ApiMark_DotNetEnforceDocs

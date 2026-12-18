@@ -520,3 +520,9 @@ operators of `GenericMathVector` appear on its operators page under C# headings
 signatures and their summaries, that no member page is written for them, and that the overview rows of
 `ExplicitGenericImpl` name its explicit members in C# syntax without `private`. This scenario is tested by
 `DotNetGenerator_Generate_GenericMathExplicitOperators_RenderOnOperatorsPageInCSharp`.
+
+**Explicit implementations at the default tier**: Generate gradual-disclosure output with default options. Expected:
+pages exist for the explicit implementations of the public, protected, and protected internal interfaces of
+`ExplicitVisibilityHost.Implementer` (including the explicit property), none for the private protected, private, and
+internal ones, and the cref in the implementer's remarks links to `Implementer/IPublicHook.Hook.md`. Tested by
+`DotNetGenerator_Generate_DefaultTier_DocumentsExplicitImplementationsOfVisibleInterfaces`.

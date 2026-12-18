@@ -1092,4 +1092,36 @@ public class DotNetEmitterSingleFileTests
         Assert.Contains("int IIndexerSource.this[int index] { get; set; }", signatures);
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Validates that at the Public tier the single file documents an explicit implementation whose
+    ///     interface member is public (heading, signature with both accessors of an explicit property),
+    ///     leaves out those of internal and non-public interfaces, and lists only public interfaces in
+    ///     the type declaration.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_PublicTier_ListsExplicitImplementations()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        Assert.Contains("IGenericContract\\<string\\>.Run(string)", headings);
+        Assert.Contains("IPublicHook.Hook()", headings);
+        Assert.Contains("IMixedAccessContract.Run()", headings);
+        Assert.DoesNotContain(headings, h => h.StartsWith("IInternalContract.", StringComparison.Ordinal));
+        Assert.DoesNotContain(headings, h => h.StartsWith("IProtectedHook.", StringComparison.Ordinal));
+        Assert.DoesNotContain(headings, h => h.StartsWith("IMixedAccessContract.Hook", StringComparison.Ordinal));
+        Assert.Contains("void IGenericContract<string>.Run(string payload)", signatures);
+        Assert.Contains("int IPublicHook.Level { get; set; }", signatures);
+        Assert.Contains("public class ContractImplementer : IGenericContract<string>", signatures);
+        Assert.Contains("public class Implementer : IPublicHook", signatures);
+    }
 }

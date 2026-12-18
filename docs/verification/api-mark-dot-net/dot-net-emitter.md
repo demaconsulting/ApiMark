@@ -740,3 +740,33 @@ compiler's; and no `?` at all for `ObliviousEquatable`. Tested by
 `DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds`,
 `DotNetEmitterGradualDisclosure_Emit_ExplicitNullableInterfaceMembers_RowsAndHeadingsShowAnnotations`, and
 `XmlDocReader_GetSummary_ExplicitNullableInterfaceCref_ShowsAnnotation`.
+
+**Explicit implementations follow interface visibility**: Arrange `ExplicitVisibilityHost.Implementer` (explicit
+implementations of nested public, protected, protected internal, private protected, and private interfaces, and an
+explicit property), `DerivedImplementer.Worker` (a protected interface of a base class), `ContractImplementer` (an
+internal interface and `IGenericContract<T>` over an internal and a public type), and `MixedAccessImplementer` (a
+public interface with public, protected, and internal members). Expected: at `Public` only the implementations of
+public interface members of public interfaces built from public types are visible; at `PublicAndProtected` also
+those of protected and protected internal interfaces and protected interface members; at `All` every one; ordinary
+members keep their own rule; a generic parameter is visible, an array follows its element, and a type whose assembly
+cannot be loaded is visible. The explicit property shows `int IPublicHook.Level { get; set; }` at `Public`, and the
+type declaration lists `IGenericContract<string>` only for `ContractImplementer` at `Public`,
+`IPublicHook, IProtectedHook, IProtectedInternalHook` for `Implementer` at `PublicAndProtected`, and every interface
+at `All`. Tested by `DotNetEmitter_IsMemberVisibleAtTier_ExplicitImplementations_FollowInterfaceVisibility`,
+`DotNetEmitter_IsMemberVisibleAtTier_OrdinaryMembers_UseOwnAccessibility`,
+`DotNetEmitter_IsTypeVisibleAtTier_SpecialAndUnresolvableTypes_FollowElementOrDefaultVisible`,
+`DotNetEmitter_BuildPropertySignature_ExplicitPropertyAtPublicTier_ShowsAccessors`, and
+`DotNetEmitter_BuildTypeSignature_InterfacesNotVisibleAtTier_Omitted`.
+
+**A type declaration lists its own interface table**: Verifies that `BuildTypeSignature` renders
+`public class InterfaceTableBase : IInterfaceTableContract, IInterfaceTableBaseContract` for a class that declares an
+interface with a base interface, and `public class InterfaceTableDerived : InterfaceTableBase` for a class that
+implements those interfaces only through its base class. Tested by
+`DotNetEmitter_BuildTypeSignature_InterfaceTable_ListsDeclaredAndBaseInterfacesOnly`.
+
+**Missing interface assemblies are looked up once**: Arrange the fixture read with an assembly resolver that knows
+no assembly and counts its requests, and two type references into the same missing assembly. Act by checking the
+first type at `Public` and `PublicAndProtected` and the second at `Public`. Expected: all three are visible and the
+resolver was asked once, so a missing assembly costs one probe per parsed module instead of one per check (a
+design property of `TryResolveReference`, kept as a regression test without a requirement). Tested by
+`DotNetEmitter_IsTypeVisibleAtTier_UnresolvableAssemblyCheckedTwice_ResolverAskedOnce`.

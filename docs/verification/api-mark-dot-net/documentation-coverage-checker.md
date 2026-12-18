@@ -279,3 +279,12 @@ Expected: the method is not reported. Tested by `Check_UnresolvedInheritDoc_Coun
 and `ConvertibleShape`) with the real XML documentation. Act by calling `Check` at `All`. Expected: more than
 twenty items are checked and none is reported, because the explicit members are found by the compiler's IDs.
 Tested by `Check_DocumentedExplicitInterfaceMembers_ReportsNoViolation`.
+
+**Explicit implementations are checked like their interface members**: Scope the scan to the explicit-visibility
+fixtures with their compiled XML documentation. Expected: at `Public`, 11 items are checked (the host, its public
+nested interface and its two members, the implementer and its two explicit members of the public interface, the
+`<inheritdoc/>`-documented `IGenericContract<string>.Run` with its type, and `IMixedAccessContract.Run` with its
+type) and none is reported; at `PublicAndProtected` the undocumented explicit implementation of the protected
+interface is reported as `Method: ApiMark.DotNet.Fixtures.ExplicitVisibilityHost.Implementer.IProtectedHook.Hook()`.
+Tested by `DocumentationCoverageChecker_Check_ExplicitImplementationsAtPublicTier_CheckedWhenInterfaceVisible` and
+`DocumentationCoverageChecker_Check_UndocumentedExplicitImplementationAtPublicAndProtected_Reported`.

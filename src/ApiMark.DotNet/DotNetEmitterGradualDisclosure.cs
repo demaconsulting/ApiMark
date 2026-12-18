@@ -585,7 +585,7 @@ internal sealed class DotNetEmitterGradualDisclosure
     private static void WriteTypeHeaderSections(IMarkdownWriter typeWriter, TypePageWriteContext ctx)
     {
         // Emit the C# declaration signature so readers can see the type kind, modifiers, and direct inheritance
-        var typeSignature = BuildTypeSignature(ctx.Type, ctx.NamespaceName);
+        var typeSignature = BuildTypeSignature(ctx.Type, ctx.NamespaceName, ctx.Visibility);
         typeWriter.WriteSignature(CSharpLanguageId, typeSignature);
 
         var typeMemberId = BuildTypeId(ctx.Type);

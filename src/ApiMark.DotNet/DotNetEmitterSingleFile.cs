@@ -259,7 +259,7 @@ internal sealed class DotNetEmitterSingleFile
         }
 
         // Emit the C# declaration signature as a fenced code block
-        var typeSignature = BuildTypeSignature(type, namespaceName);
+        var typeSignature = BuildTypeSignature(type, namespaceName, _model.Options.Visibility);
         writer.WriteSignature(CSharpLanguageId, typeSignature);
 
         var typeMemberId = BuildTypeId(type);
