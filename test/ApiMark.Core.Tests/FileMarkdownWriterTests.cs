@@ -615,9 +615,10 @@ public sealed class FileMarkdownWriterTests : IDisposable
     [Fact]
     public void FileMarkdownWriter_Complete_Called_ReleasesWriter()
     {
-        // Arrange: write and complete a page
+        // Arrange: write and complete a page; the using declaration only guards an early failure,
+        // and disposing twice is harmless
         var factory = new FileMarkdownWriterFactory(_tempDirectory);
-        var writer = factory.CreateMarkdown("", "completed");
+        using var writer = factory.CreateMarkdown("", "completed");
         writer.WriteParagraph("done");
         writer.Complete();
 

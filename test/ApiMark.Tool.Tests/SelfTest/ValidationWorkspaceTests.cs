@@ -45,8 +45,9 @@ public sealed class ValidationWorkspaceTests
         Assert.True(outside.TryCreateLink(kind, "staging/link", "target", out var stagedLink, out var reason), reason);
 
         // Arrange: a validation workspace with that link inside it; the link is moved in as a name,
-        // because a scratch folder creates links only to its own content
-        var workspace = ScratchDirectory.Create("apimark_validation_");
+        // because a scratch folder creates links only to its own content. The using declaration only
+        // guards an early failure; disposing twice is harmless
+        using var workspace = ScratchDirectory.Create("apimark_validation_");
         var workspacePath = workspace.Path;
         var linkInWorkspace = workspace.PathOf("out/link");
         workspace.CreateFolder("out");

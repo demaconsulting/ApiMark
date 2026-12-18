@@ -386,9 +386,9 @@ public sealed class CompactHeadingMarkdownWriterTests
     [Fact]
     public void CompactHeadingMarkdownWriter_Complete_CompletesInnerAndRejectsFurtherWrites()
     {
-        // Arrange
+        // Arrange: the using declaration only guards an early failure; disposing twice is harmless
         var inner = new InMemoryMarkdownWriter();
-        var writer = new CompactHeadingMarkdownWriter(inner, 3);
+        using var writer = new CompactHeadingMarkdownWriter(inner, 3);
         writer.WriteHeading(4, "get()");
 
         // Act: complete, then dispose as a using block would
