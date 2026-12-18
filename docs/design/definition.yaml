@@ -12,6 +12,7 @@ input-files:
   - docs/design/api-mark-core/i-markdown-writer-factory.md
   - docs/design/api-mark-core/i-markdown-writer.md
   - docs/design/api-mark-core/file-markdown-writer-factory.md
+  - docs/design/api-mark-core/output-manifest.md
   - docs/design/api-mark-core/file-markdown-writer.md
   - docs/design/api-mark-core/compact-heading-markdown-writer.md
   - docs/design/api-mark-core/glob-file-collector.md

@@ -94,6 +94,46 @@ sections:
           - ApiMarkTool_OutputFiles_MissingFolder_CreatesFolders
           - ApiMarkTool_LogFlag_FolderCannotBeCreated_ReportsError
           - ApiMarkTool_ResultsFlag_FolderCannotBeCreated_ReportsError
+      - id: ApiMarkTool-RemoveStalePages
+        title: ApiMarkTool shall, when it writes pages to an output folder that it has written to before, delete the pages of its earlier run that it does not write again, and the folders this leaves empty, and shall never delete a file that it did not write.
+        tags: [system]
+        justification: |
+          Pages of removed or renamed API items, or of the other output format after a format
+          switch, mislead readers and AI agents and get shipped when the folder is packed. Users
+          may keep their own files in the output folder, so emptying the folder is not an option.
+        children:
+          - ApiMarkTool-Program-RemoveStalePages
+          - ApiMarkTool-Cli-Context-ParseKeepStalePagesFlag
+          - ApiMarkCore-FileMarkdownWriterFactory-ReportWrittenFiles
+          - ApiMarkCore-OutputManifest-RecordWrittenPages
+          - ApiMarkCore-OutputManifest-DeleteOnlyUnchangedPages
+          - ApiMarkCore-OutputManifest-DeleteStalePages
+          - ApiMarkCore-OutputManifest-KeepUnlistedFiles
+          - ApiMarkCore-OutputManifest-StayInsideOutputFolder
+          - ApiMarkCore-OutputManifest-KeepPageRenamedByCase
+          - ApiMarkCore-OutputManifest-RetryUndeletablePages
+          - ApiMarkCore-OutputManifest-KeepUnreadableList
+          - ApiMarkCore-OutputManifest-TreatUncheckablePathsAsPresent
+          - ApiMarkCore-OutputManifest-PublishListBeforeDeleting
+          - ApiMarkCore-OutputManifest-RemoveLeftoverTemporaryLists
+          - ApiMarkCore-OutputManifest-KeepModeKeepsOwnership
+        tests:
+          - ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote
+      - id: ApiMarkTool-SharedOutputFolder
+        title: ApiMarkTool shall, when runs with different --manifest-key values write to one output folder, delete only the stale pages of the run's own earlier run and never a page that another run's page list names.
+        tags: [system]
+        justification: |
+          Several outputs often belong in one folder, for example a public and a full reference
+          of one library. Without a page list per output, each run would take the other's pages
+          for its own stale pages and delete them, silently destroying real output.
+        children:
+          - ApiMarkTool-Cli-Context-ParseManifestKeyOption
+          - ApiMarkTool-Program-UseManifestKey
+          - ApiMarkCore-OutputManifest-SeparatePageListPerKey
+          - ApiMarkCore-OutputManifest-KeepPagesOfOtherPageLists
+          - ApiMarkCore-OutputManifest-KeepPagesWhenOtherListUnreadable
+        tests:
+          - ApiMarkTool_StalePages_TwoManifestKeysShareFolder_KeepEachOthersPages
       - id: ApiMarkTool-ProvideHelpTopics
         title: ApiMarkTool shall list its help topics when run with the help command.
         tags: [system]

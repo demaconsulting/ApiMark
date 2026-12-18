@@ -24,6 +24,13 @@
     <_ApiMarkPackDocsTargetFramework Condition="'$(_ApiMarkPackDocsTargetFramework)' == ''">$(TargetFramework)</_ApiMarkPackDocsTargetFramework>
   </PropertyGroup>
 
+  <!--
+    Generation runs once per build: in a single-target project, or in the inner build of the
+    first target framework only (the outer build has no TargetFramework). The tool deletes the
+    pages of its previous run that it does not write again, so running it once per build also
+    means stale pages are removed exactly once and no framework can remove another's pages.
+    The target has no Inputs/Outputs, so every build rewrites every current page.
+  -->
   <Target Name="GenerateApiMarkDocumentation"
           AfterTargets="Build"
           Condition="'$(DisableApiMark)' != 'true'
@@ -86,6 +93,7 @@
       DisableApiMark="$(DisableApiMark)"
       ApiMarkLanguage="$(ApiMarkLanguage)"
       ProjectExtension="$(MSBuildProjectExtension)"
+      ProjectDirectory="$(MSBuildProjectDirectory)"
       ApiMarkOutputDir="$(ApiMarkOutputDir)"
       ApiMarkVisibility="$(ApiMarkVisibility)"
       ApiMarkIncludeObsolete="$(ApiMarkIncludeObsolete)"
@@ -93,6 +101,7 @@
       ApiMarkTitle="$(ApiMarkTitle)"
       ApiMarkNoTitle="$(ApiMarkNoTitle)"
       ApiMarkCompactMembers="$(ApiMarkCompactMembers)"
+      ApiMarkKeepStalePages="$(ApiMarkKeepStalePages)"
       ApiMarkAssemblyPath="$(ApiMarkAssemblyPath)"
       ApiMarkXmlDocPath="$(ApiMarkXmlDocPath)"
       ApiMarkExclude="$(ApiMarkExclude)"
@@ -121,8 +130,25 @@
           Condition="Exists('$(ApiMarkOutputDir)')
                      and ('$(TargetFramework)' == '' or '$(TargetFramework)' == '$(_ApiMarkPackDocsTargetFramework)')">
     <ItemGroup>
-      <TfmSpecificPackageFile Include="$(ApiMarkOutputDir)\**\*"
-                              PackagePath="api/%(RecursiveDir)%(Filename)%(Extension)" />
+      <!-- PackagePath is set here, where the item is created from the wildcard, and never
+           recomputed later: metadata batched into a new attribute comes out unescaped, and NuGet
+           would split a PackagePath that holds a ';' from a file name (a;b.md) into two paths -->
+      <_ApiMarkDocsFile Include="$(ApiMarkOutputDir)\**\*"
+                        PackagePath="api/%(RecursiveDir)%(Filename)%(Extension)" />
+      <!-- ApiMark's page lists (.apimark-manifest, .apimark-manifest-<key>) and their temporary
+           copies are bookkeeping for the output folder, not pages. Only the exact names ApiMark
+           writes in the root of the folder are left out (the same grammar as
+           OutputManifest.IsPageListFile); any other file is packed, even one whose name starts
+           with .apimark-manifest. A file or folder name with special characters (' ; % $ @ ( ) or
+           spaces) is safe here: items from a wildcard keep their names escaped (' as %27, ; as %3B), and
+           metadata puts that escaped text into the condition, so a name never changes how the
+           condition is parsed, and none of those escapes can match the regular expression -->
+      <_ApiMarkDocsFile Remove="@(_ApiMarkDocsFile)"
+                        Condition="'%(_ApiMarkDocsFile.RecursiveDir)' == ''
+                                   and $([System.Text.RegularExpressions.Regex]::IsMatch('%(_ApiMarkDocsFile.Filename)%(_ApiMarkDocsFile.Extension)', '^\.apimark-manifest(-[a-z0-9][a-z0-9_-]{0,63})?(\.[0-9a-f]{32}\.tmp)?\z'))" />
+      <!-- Copying the items keeps their PackagePath metadata exactly as it was set above -->
+      <TfmSpecificPackageFile Include="@(_ApiMarkDocsFile)" />
+      <_ApiMarkDocsFile Remove="@(_ApiMarkDocsFile)" />
     </ItemGroup>
   </Target>
 </Project>

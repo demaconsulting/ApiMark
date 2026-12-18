@@ -638,7 +638,7 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
-    ///     Validates that <c>PrepareArgumentsForProcess</c> treats the valueless heading flags as
+    ///     Validates that <c>PrepareArgumentsForProcess</c> treats the valueless flags as
     ///     taking no value: with each flag placed directly before a <c>--reference-paths</c> pair,
     ///     the flags stay on the command line and the response file holds both pairs. A flag
     ///     missing from the zero-arity set would take <c>--reference-paths</c> as its value and
@@ -648,18 +648,18 @@ public class ApiMarkTaskTests
     public void ApiMarkTask_PrepareArgumentsForProcess_ValuelessFlagsBeforeReferencePaths_StayOnCommandLine()
     {
         // Arrange: a hand-ordered list with each valueless flag directly before a pair
-        string[] toolArgs = ["dotnet", "--no-title", "--reference-paths", "/r1", "--compact-members", "--reference-paths", "/r2"];
+        string[] toolArgs = ["dotnet", "--no-title", "--reference-paths", "/r1", "--compact-members", "--reference-paths", "/r2", "--keep-stale-pages", "--reference-paths", "/r3"];
 
         // Act
         var processArgs = ApiMarkTask.PrepareArgumentsForProcess(toolArgs, out var responseFilePath);
 
         try
         {
-            // Assert: both pairs moved to the response file, and the flags stayed on the command line
+            // Assert: every pair moved to the response file, and the flags stayed on the command line
             Assert.NotNull(responseFilePath);
-            string[] expectedLines = ["--reference-paths", "/r1", "--reference-paths", "/r2"];
+            string[] expectedLines = ["--reference-paths", "/r1", "--reference-paths", "/r2", "--reference-paths", "/r3"];
             Assert.Equal(expectedLines, File.ReadAllLines(responseFilePath));
-            string[] expectedArgs = ["dotnet", "--no-title", "--compact-members", $"@{responseFilePath}"];
+            string[] expectedArgs = ["dotnet", "--no-title", "--compact-members", "--keep-stale-pages", $"@{responseFilePath}"];
             Assert.Equal(expectedArgs, processArgs);
         }
         finally
@@ -703,6 +703,41 @@ public class ApiMarkTaskTests
         // Assert: the valueless flag appears exactly once when set and never otherwise
         Assert.Single(argsWith, a => a == "--compact-members");
         Assert.DoesNotContain("--compact-members", argsWithout);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> appends the <c>--keep-stale-pages</c>
+    ///     flag only when <see cref="ApiMarkTask.ApiMarkKeepStalePages"/> is <c>true</c>, which is not
+    ///     the default.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_KeepStalePages_True_ForwardsKeepStalePagesFlag()
+    {
+        // Arrange: one task with the flag and one left at the default
+        var withFlag = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+            ApiMarkKeepStalePages = true,
+        };
+        var withoutFlag = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+        };
+
+        // Act
+        var argsWith = withFlag.BuildArguments("dotnet");
+        var argsWithout = withoutFlag.BuildArguments("dotnet");
+
+        // Assert: the valueless flag appears exactly once when set and never by default
+        Assert.False(withoutFlag.ApiMarkKeepStalePages);
+        Assert.Single(argsWith, a => a == "--keep-stale-pages");
+        Assert.DoesNotContain("--keep-stale-pages", argsWithout);
     }
 
     /// <summary>
@@ -1349,6 +1384,719 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.GetManifestKey"/> turns an item name into a key the
+    ///     tool accepts: ASCII letters in lower case, every other character (including non-ASCII letters
+    ///     such as U+0130 and U+212A, which Unicode case rules would map to <c>i</c> and <c>k</c>) as
+    ///     <c>-</c>, starting with a letter or digit, at most 64 characters, and no key for a name that
+    ///     leaves nothing.
+    /// </summary>
+    /// <param name="itemSpec">The item name.</param>
+    /// <param name="expected">The expected key, or null for no key.</param>
+    [Theory]
+    [InlineData("gradual", "gradual")]
+    [InlineData("Single File", "single-file")]
+    [InlineData("docs/api.v2", "docs-api-v2")]
+    [InlineData("  Public_API  ", "public_api")]
+    [InlineData("--x", "x")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("文档", null)]
+    [InlineData("a\u0130b", "a-b")]
+    [InlineData("x\u212A", "x-")]
+    [InlineData("\u212A1", "1")]
+    [InlineData("\u00C4PI", "pi")]
+    public void ApiMarkTask_GetManifestKey_SanitizesItemSpec(string itemSpec, string? expected)
+    {
+        // Act
+        var key = ApiMarkTask.GetManifestKey(itemSpec);
+
+        // Assert: the expected key, which always follows the tool's key rule
+        Assert.Equal(expected, key);
+        if (key != null)
+        {
+            Assert.Matches("^[a-z0-9][a-z0-9_-]{0,63}$", key);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArgumentsForOutput"/> passes the key derived from
+    ///     the item name as <c>--manifest-key</c>, and that the key stays the same when the item's format
+    ///     and visibility change.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_BuildArgumentsForOutput_ForwardsManifestKeyFromItemSpec()
+    {
+        // Arrange: the same item name with two different sets of metadata
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+            ApiMarkOutputDir = "/base/output",
+        };
+
+        var first = Substitute.For<ITaskItem>();
+        first.ItemSpec.Returns("Gradual Docs");
+        first.GetMetadata("Format").Returns("gradual");
+        first.GetMetadata("Visibility").Returns("Public");
+
+        var second = Substitute.For<ITaskItem>();
+        second.ItemSpec.Returns("Gradual Docs");
+        second.GetMetadata("Format").Returns("single-file");
+        second.GetMetadata("Visibility").Returns("All");
+
+        // Act
+        var firstArgs = task.BuildArgumentsForOutput("dotnet", first).ToList();
+        var secondArgs = task.BuildArgumentsForOutput("dotnet", second).ToList();
+
+        // Assert: both pass the same sanitized key
+        var firstIndex = firstArgs.IndexOf("--manifest-key");
+        var secondIndex = secondArgs.IndexOf("--manifest-key");
+        Assert.True(firstIndex >= 0, "--manifest-key flag must appear");
+        Assert.True(secondIndex >= 0, "--manifest-key flag must appear");
+        Assert.Equal("gradual-docs", firstArgs[firstIndex + 1]);
+        Assert.Equal("gradual-docs", secondArgs[secondIndex + 1]);
+    }
+
+    /// <summary>
+    ///     Validates that the single-invocation path (no <c>ApiMarkOutput</c> items) passes no
+    ///     <c>--manifest-key</c>, so it uses the plain page list like a CLI run without a key.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_BuildArguments_WithoutOutputItems_PassesNoManifestKey()
+    {
+        // Arrange
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/api.dll",
+            ApiMarkXmlDocPath = "/some/api.xml",
+            ApiMarkOutputDir = "/base/output",
+        };
+
+        // Act
+        var args = task.BuildArguments("dotnet");
+
+        // Assert
+        Assert.DoesNotContain("--manifest-key", args);
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items whose names give the same page list in the same
+    ///     folder (one by <c>OutputDir</c>, one by falling back to <c>ApiMarkOutputDir</c>) fail the build
+    ///     with an error before any tool process runs.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_ItemsWithSamePageListInSameFolder_LogsErrorAndRunsNothing()
+    {
+        // Arrange: items "Docs" and "docs" that both write to the scalar output folder
+        var buildEngine = Substitute.For<IBuildEngine>();
+        var folder = Path.Join(Path.GetTempPath(), "apimark-shared-output");
+
+        var first = Substitute.For<ITaskItem>();
+        first.ItemSpec.Returns("Docs");
+        first.GetMetadata("OutputDir").Returns(folder + Path.DirectorySeparatorChar);
+
+        var second = Substitute.For<ITaskItem>();
+        second.ItemSpec.Returns("docs");
+        second.GetMetadata("OutputDir").Returns(string.Empty);
+
+        var task = new RecordingApiMarkTask
+        {
+            BuildEngine = buildEngine,
+            ProjectExtension = ".csproj",
+            ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+            ApiMarkAssemblyPath = "test.dll",
+            ApiMarkXmlDocPath = "test.xml",
+            ApiMarkOutputDir = folder,
+            ApiMarkOutputs = [first, second],
+        };
+
+        // Act
+        var result = task.Execute();
+
+        // Assert: the build fails with an error that names the shared page list, and nothing runs
+        Assert.False(result);
+        Assert.Equal(0, task.RunToolProcessCallCount);
+        buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e =>
+            e.Message != null &&
+            e.Message.Contains(".apimark-manifest-docs", StringComparison.Ordinal) &&
+            e.Message.Contains("'Docs'", StringComparison.Ordinal) &&
+            e.Message.Contains("'docs'", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    ///     Validates that a relative <c>OutputDir</c> is resolved against <see cref="ApiMarkTask.ProjectDirectory"/>,
+    ///     not the current directory, so an item with <c>OutputDir="api"</c> and an item with the same key and
+    ///     <c>OutputDir="&lt;project&gt;\api"</c> are found to share a page list, fail the build, and run nothing.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_RelativeAndAbsoluteOutputDirOfSameFolder_LogsErrorAndRunsNothing()
+    {
+        // Arrange: a project directory that is not the current directory, and items "Docs" and "docs"
+        // naming its api folder once relative and once absolute
+        var buildEngine = Substitute.For<IBuildEngine>();
+        var projectDirectory = Path.GetFullPath(Path.GetTempPath());
+        var apiFolder = Path.Join(projectDirectory, "api");
+
+        var first = Substitute.For<ITaskItem>();
+        first.ItemSpec.Returns("Docs");
+        first.GetMetadata("OutputDir").Returns("api");
+
+        var second = Substitute.For<ITaskItem>();
+        second.ItemSpec.Returns("docs");
+        second.GetMetadata("OutputDir").Returns(apiFolder);
+
+        var task = new RecordingApiMarkTask
+        {
+            BuildEngine = buildEngine,
+            ProjectExtension = ".csproj",
+            ProjectDirectory = projectDirectory,
+            ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+            ApiMarkAssemblyPath = "test.dll",
+            ApiMarkXmlDocPath = "test.xml",
+            ApiMarkOutputs = [first, second],
+        };
+
+        // Act
+        var result = task.Execute();
+
+        // Assert: the build fails with an error that names the project's api folder, and nothing runs
+        Assert.False(result);
+        Assert.Equal(0, task.RunToolProcessCallCount);
+        buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e =>
+            e.Message != null &&
+            e.Message.Contains($"'{apiFolder}'", StringComparison.Ordinal) &&
+            e.Message.Contains(".apimark-manifest-docs", StringComparison.Ordinal) &&
+            e.Message.Contains("different OutputDir values", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items with the same name but different folders each run,
+    ///     because their page lists are in different folders.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_ItemsWithSameNameInDifferentFolders_RunsEach()
+    {
+        // Arrange: the same item name in two folders
+        var buildEngine = Substitute.For<IBuildEngine>();
+
+        var first = Substitute.For<ITaskItem>();
+        first.ItemSpec.Returns("docs");
+        first.GetMetadata("OutputDir").Returns("/output/one");
+
+        var second = Substitute.For<ITaskItem>();
+        second.ItemSpec.Returns("docs");
+        second.GetMetadata("OutputDir").Returns("/output/two");
+
+        var task = new RecordingApiMarkTask
+        {
+            BuildEngine = buildEngine,
+            ProjectExtension = ".csproj",
+            ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+            ApiMarkAssemblyPath = "test.dll",
+            ApiMarkXmlDocPath = "test.xml",
+            ApiMarkOutputs = [first, second],
+        };
+
+        // Act
+        var result = task.Execute();
+
+        // Assert: both run without errors
+        Assert.True(result);
+        Assert.Equal(2, task.RunToolProcessCallCount);
+        buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items whose names give the same page list fail the build
+    ///     before any tool process runs when one <c>OutputDir</c> is a folder and the other is a symbolic
+    ///     link or junction to it, so the paths differ but the folder is one. Skipped where links cannot
+    ///     be created.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_ItemsWithSamePageListInFolderAndLinkToIt_LogsErrorAndRunsNothing()
+    {
+        // Arrange: a folder and a link to it, and items "Docs" and "docs" writing through each
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkLinkTests_" + Guid.NewGuid().ToString("N"));
+        var real = Path.Join(root, "real");
+        var alias = Path.Join(root, "alias");
+        Directory.CreateDirectory(real);
+        try
+        {
+            if (!TryCreateFolderLink(alias, real))
+            {
+                Assert.Skip("Symbolic links and junctions cannot be created here.");
+            }
+
+            var buildEngine = Substitute.For<IBuildEngine>();
+            var first = Substitute.For<ITaskItem>();
+            first.ItemSpec.Returns("Docs");
+            first.GetMetadata("OutputDir").Returns(real);
+
+            var second = Substitute.For<ITaskItem>();
+            second.ItemSpec.Returns("docs");
+            second.GetMetadata("OutputDir").Returns(alias);
+
+            var task = new RecordingApiMarkTask
+            {
+                BuildEngine = buildEngine,
+                ProjectExtension = ".csproj",
+                ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+                ApiMarkAssemblyPath = "test.dll",
+                ApiMarkXmlDocPath = "test.xml",
+                ApiMarkOutputs = [first, second],
+            };
+
+            // Act
+            var result = task.Execute();
+
+            // Assert: the build fails with an error that names both items, the list and the link, and nothing runs
+            Assert.False(result);
+            Assert.Equal(0, task.RunToolProcessCallCount);
+            buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e =>
+                e.Message != null &&
+                e.Message.Contains("'Docs'", StringComparison.Ordinal) &&
+                e.Message.Contains("'docs'", StringComparison.Ordinal) &&
+                e.Message.Contains(".apimark-manifest-docs", StringComparison.Ordinal) &&
+                e.Message.Contains("symbolic link, junction, or other alias", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            DeleteLinkTestFolder(root, alias);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items with the same name in different folders below a
+    ///     linked parent folder each run, because their physical folders differ.
+    ///     Skipped where links cannot be created.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_SameNameInDifferentFoldersBelowLink_RunsEach()
+    {
+        // Arrange: a link to a folder holding two plain folders, and items "docs" writing to each through the link
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkLinkTests_" + Guid.NewGuid().ToString("N"));
+        var real = Path.Join(root, "real");
+        var alias = Path.Join(root, "alias");
+        Directory.CreateDirectory(Path.Join(real, "one"));
+        Directory.CreateDirectory(Path.Join(real, "two"));
+        try
+        {
+            if (!TryCreateFolderLink(alias, real))
+            {
+                Assert.Skip("Symbolic links and junctions cannot be created here.");
+            }
+
+            var buildEngine = Substitute.For<IBuildEngine>();
+            var first = Substitute.For<ITaskItem>();
+            first.ItemSpec.Returns("docs");
+            first.GetMetadata("OutputDir").Returns(Path.Join(alias, "one"));
+
+            var second = Substitute.For<ITaskItem>();
+            second.ItemSpec.Returns("docs");
+            second.GetMetadata("OutputDir").Returns(Path.Join(alias, "two"));
+
+            var task = new RecordingApiMarkTask
+            {
+                BuildEngine = buildEngine,
+                ProjectExtension = ".csproj",
+                ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+                ApiMarkAssemblyPath = "test.dll",
+                ApiMarkXmlDocPath = "test.xml",
+                ApiMarkOutputs = [first, second],
+            };
+
+            // Act
+            var result = task.Execute();
+
+            // Assert: both run without errors
+            Assert.True(result);
+            Assert.Equal(2, task.RunToolProcessCallCount);
+            buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+        }
+        finally
+        {
+            DeleteLinkTestFolder(root, alias);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items with the same name each run when one writes to a
+    ///     new folder below a link and the other to a different new folder below the link's target (as
+    ///     <c>/var/project/out1</c> and <c>/private/var/project/out2</c> on macOS), because their physical
+    ///     folders differ. Skipped where links cannot be created.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_SameNameBelowLinkAndBelowItsTarget_RunsEach()
+    {
+        // Arrange: a link to a folder, and items "docs" writing to "out1" through the link and "out2" in the folder
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkLinkTests_" + Guid.NewGuid().ToString("N"));
+        var real = Path.Join(root, "real");
+        var alias = Path.Join(root, "alias");
+        Directory.CreateDirectory(real);
+        try
+        {
+            if (!TryCreateFolderLink(alias, real))
+            {
+                Assert.Skip("Symbolic links and junctions cannot be created here.");
+            }
+
+            var buildEngine = Substitute.For<IBuildEngine>();
+            var first = Substitute.For<ITaskItem>();
+            first.ItemSpec.Returns("docs");
+            first.GetMetadata("OutputDir").Returns(Path.Join(alias, "out1"));
+
+            var second = Substitute.For<ITaskItem>();
+            second.ItemSpec.Returns("docs");
+            second.GetMetadata("OutputDir").Returns(Path.Join(real, "out2"));
+
+            var task = new RecordingApiMarkTask
+            {
+                BuildEngine = buildEngine,
+                ProjectExtension = ".csproj",
+                ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+                ApiMarkAssemblyPath = "test.dll",
+                ApiMarkXmlDocPath = "test.xml",
+                ApiMarkOutputs = [first, second],
+            };
+
+            // Act
+            var result = task.Execute();
+
+            // Assert: both run without errors
+            Assert.True(result);
+            Assert.Equal(2, task.RunToolProcessCallCount);
+            buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+        }
+        finally
+        {
+            DeleteLinkTestFolder(root, alias);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items whose names give the same page list fail the build
+    ///     before any tool process runs when one writes below a link and the other to the same place below
+    ///     the link's target, also when the rest of the path does not exist yet. Skipped where links cannot
+    ///     be created.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_SamePageListBelowLinkAndItsTargetWithMissingTail_LogsErrorAndRunsNothing()
+    {
+        // Arrange: a link to a folder, and items "Docs" and "docs" writing to "new/out", which does not
+        // exist yet, through the link and in the folder
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkLinkTests_" + Guid.NewGuid().ToString("N"));
+        var real = Path.Join(root, "real");
+        var alias = Path.Join(root, "alias");
+        Directory.CreateDirectory(real);
+        try
+        {
+            if (!TryCreateFolderLink(alias, real))
+            {
+                Assert.Skip("Symbolic links and junctions cannot be created here.");
+            }
+
+            var buildEngine = Substitute.For<IBuildEngine>();
+            var first = Substitute.For<ITaskItem>();
+            first.ItemSpec.Returns("Docs");
+            first.GetMetadata("OutputDir").Returns(Path.Join(alias, "new", "out"));
+
+            var second = Substitute.For<ITaskItem>();
+            second.ItemSpec.Returns("docs");
+            second.GetMetadata("OutputDir").Returns(Path.Join(real, "new", "out"));
+
+            var task = new RecordingApiMarkTask
+            {
+                BuildEngine = buildEngine,
+                ProjectExtension = ".csproj",
+                ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+                ApiMarkAssemblyPath = "test.dll",
+                ApiMarkXmlDocPath = "test.xml",
+                ApiMarkOutputs = [first, second],
+            };
+
+            // Act
+            var result = task.Execute();
+
+            // Assert: the build fails with an error that names both items, the list and the link, and nothing runs
+            Assert.False(result);
+            Assert.Equal(0, task.RunToolProcessCallCount);
+            buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e =>
+                e.Message != null &&
+                e.Message.Contains("'Docs'", StringComparison.Ordinal) &&
+                e.Message.Contains("'docs'", StringComparison.Ordinal) &&
+                e.Message.Contains(".apimark-manifest-docs", StringComparison.Ordinal) &&
+                e.Message.Contains("symbolic link, junction, or other alias", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            DeleteLinkTestFolder(root, alias);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.GetPhysicalFolder"/> follows a link, keeps the part of the
+    ///     path that does not exist yet as written, and returns a physical folder unchanged. Skipped where
+    ///     links cannot be created.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_GetPhysicalFolder_LinkWithMissingTail_ResolvesLinkAndKeepsTail()
+    {
+        // Arrange: a link to a folder
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkLinkTests_" + Guid.NewGuid().ToString("N"));
+        var real = Path.Join(root, "real");
+        var alias = Path.Join(root, "alias");
+        Directory.CreateDirectory(real);
+        try
+        {
+            if (!TryCreateFolderLink(alias, real))
+            {
+                Assert.Skip("Symbolic links and junctions cannot be created here.");
+            }
+
+            // Act
+            var physicalReal = ApiMarkTask.GetPhysicalFolder(real);
+            var throughLink = ApiMarkTask.GetPhysicalFolder(Path.Join(alias, "new", "out"));
+            var throughTarget = ApiMarkTask.GetPhysicalFolder(Path.Join(real, "new", "out"));
+
+            // Assert: both paths give the target's physical folder with the missing tail as written,
+            // and a physical folder is its own physical folder
+            var expected = Path.Join(physicalReal, "new", "out");
+            Assert.Equal(expected, throughLink, ApiMarkTask.FolderComparer);
+            Assert.Equal(expected, throughTarget, ApiMarkTask.FolderComparer);
+            Assert.Equal(physicalReal, ApiMarkTask.GetPhysicalFolder(physicalReal), ApiMarkTask.FolderComparer);
+        }
+        finally
+        {
+            DeleteLinkTestFolder(root, alias);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items whose names give the same page list fail the build
+    ///     before any tool process runs when one <c>OutputDir</c> is a folder and the other a link to it,
+    ///     both written through a short 8.3 name (as the <c>C:\Users\RUNNER~1</c> temporary folder of
+    ///     GitHub runners), and that the folder and the link written through the short name, and the
+    ///     folder written with its long name, are one physical folder. Skipped off Windows, where the
+    ///     volume makes no 8.3 names, and where links cannot be created.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_SamePageListInFolderAndLinkThroughShortName_LogsErrorAndRunsNothing()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Short 8.3 names only exist on Windows.");
+        }
+
+        // Arrange: a fresh folder whose only child has a long name, which gets the short 8.3 name
+        // LONGNA~1 where the volume makes them, holding a folder and a link to it
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkShortNameTests_" + Guid.NewGuid().ToString("N"));
+        var longFolder = Path.Join(root, "LongNameFolder");
+        var real = Path.Join(longFolder, "real");
+        var alias = Path.Join(longFolder, "alias");
+        var shortRoot = Path.Join(root, "LONGNA~1");
+        Directory.CreateDirectory(real);
+        try
+        {
+            // The folder is fresh, so LONGNA~1 can only be LongNameFolder; checked by the file system,
+            // not by GetPhysicalFolder, so the skip does not depend on the code under test
+            if (!Directory.Exists(Path.Join(shortRoot, "real")))
+            {
+                Assert.Skip("Short 8.3 names are not made on this volume.");
+            }
+
+            if (!TryCreateFolderLink(alias, real))
+            {
+                Assert.Skip("Symbolic links and junctions cannot be created here.");
+            }
+
+            var buildEngine = Substitute.For<IBuildEngine>();
+            var first = Substitute.For<ITaskItem>();
+            first.ItemSpec.Returns("Docs");
+            first.GetMetadata("OutputDir").Returns(Path.Join(shortRoot, "real"));
+
+            var second = Substitute.For<ITaskItem>();
+            second.ItemSpec.Returns("docs");
+            second.GetMetadata("OutputDir").Returns(Path.Join(shortRoot, "alias"));
+
+            var task = new RecordingApiMarkTask
+            {
+                BuildEngine = buildEngine,
+                ProjectExtension = ".csproj",
+                ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+                ApiMarkAssemblyPath = "test.dll",
+                ApiMarkXmlDocPath = "test.xml",
+                ApiMarkOutputs = [first, second],
+            };
+
+            // Act
+            var result = task.Execute();
+            var physicalShortAlias = ApiMarkTask.GetPhysicalFolder(Path.Join(shortRoot, "alias"));
+            var physicalShort = ApiMarkTask.GetPhysicalFolder(Path.Join(shortRoot, "real"));
+            var physicalLong = ApiMarkTask.GetPhysicalFolder(real);
+
+            // Assert: the build fails with an error that names both items, the list and the alias, nothing
+            // runs, and the folder and the link written through the short name, and the folder written
+            // with its long name, give one physical folder (Path.GetFullPath already expands the short
+            // names of existing folders before Execute compares them, so the direct calls are the ones
+            // that tell the resolvers' forms apart)
+            Assert.False(result);
+            Assert.Equal(0, task.RunToolProcessCallCount);
+            buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e =>
+                e.Message != null &&
+                e.Message.Contains("'Docs'", StringComparison.Ordinal) &&
+                e.Message.Contains("'docs'", StringComparison.Ordinal) &&
+                e.Message.Contains(".apimark-manifest-docs", StringComparison.Ordinal) &&
+                e.Message.Contains("symbolic link, junction, or other alias", StringComparison.Ordinal)));
+            Assert.Equal(physicalShort, physicalShortAlias, ApiMarkTask.FolderComparer);
+            Assert.Equal(physicalLong, physicalShort, ApiMarkTask.FolderComparer);
+        }
+        finally
+        {
+            DeleteLinkTestFolder(root, alias);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.GetPhysicalFolder"/> appends a missing name that looks
+    ///     rooted on Windows (<c>C:b</c>) below the resolved folder as text, so it never discards the
+    ///     folder the path was written under.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_GetPhysicalFolder_MissingNameThatLooksRooted_KeepsFolderAbove()
+    {
+        // Arrange: an existing folder, with a missing folder and a name that looks rooted below it
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkTailTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            // Act
+            var physicalRoot = ApiMarkTask.GetPhysicalFolder(root);
+            var physical = ApiMarkTask.GetPhysicalFolder(root + Path.DirectorySeparatorChar + "new" + Path.DirectorySeparatorChar + "C:b");
+
+            // Assert: the missing names stay below the physical folder, as written
+            var expected = physicalRoot + Path.DirectorySeparatorChar + "new" + Path.DirectorySeparatorChar + "C:b";
+            Assert.Equal(expected, physical, ApiMarkTask.FolderComparer);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items whose names give the same page list and whose
+    ///     folders differ only in case follow the platform rule: on Windows and macOS, whose file systems
+    ///     ignore case, they are one folder and fail the build; elsewhere they are two folders and each runs.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_SamePageListInFoldersDifferingOnlyInCase_FollowsPlatformCaseRule()
+    {
+        // Arrange: items "Docs" and "docs" writing to "API" and "api" in a folder that does not exist
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkCaseTests_" + Guid.NewGuid().ToString("N"));
+        var buildEngine = Substitute.For<IBuildEngine>();
+        var first = Substitute.For<ITaskItem>();
+        first.ItemSpec.Returns("Docs");
+        first.GetMetadata("OutputDir").Returns(Path.Join(root, "API"));
+
+        var second = Substitute.For<ITaskItem>();
+        second.ItemSpec.Returns("docs");
+        second.GetMetadata("OutputDir").Returns(Path.Join(root, "api"));
+
+        var task = new RecordingApiMarkTask
+        {
+            BuildEngine = buildEngine,
+            ProjectExtension = ".csproj",
+            ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+            ApiMarkAssemblyPath = "test.dll",
+            ApiMarkXmlDocPath = "test.xml",
+            ApiMarkOutputs = [first, second],
+        };
+
+        // Act
+        var result = task.Execute();
+
+        // Assert: one folder on Windows and macOS, two folders elsewhere
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+        {
+            Assert.False(result);
+            Assert.Equal(0, task.RunToolProcessCallCount);
+            buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e =>
+                e.Message != null &&
+                e.Message.Contains("same folder", StringComparison.Ordinal) &&
+                e.Message.Contains(".apimark-manifest-docs", StringComparison.Ordinal)));
+        }
+        else
+        {
+            Assert.True(result);
+            Assert.Equal(2, task.RunToolProcessCallCount);
+            buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+        }
+    }
+
+    /// <summary>
+    ///     Validates that two <c>ApiMarkOutput</c> items with the same name each run without a conflict
+    ///     error when one <c>OutputDir</c> is invalid or too long to resolve, so the tool can report its
+    ///     own error for that path instead of a false conflict.
+    /// </summary>
+    /// <param name="invalidCase">Which kind of folder name the second item uses.</param>
+    [Theory]
+    [InlineData("overlong")]
+    [InlineData("pipe")]
+    [InlineData("nul")]
+    public void ApiMarkTask_Execute_SameNameWithInvalidOrOverlongOutputDir_RunsEachWithoutConflictError(string invalidCase)
+    {
+        // Arrange: a real folder, and a folder name next to it that cannot be inspected
+        var root = Path.Join(Path.GetTempPath(), "ApiMarkInvalidDirTests_" + Guid.NewGuid().ToString("N"));
+        var real = Path.Join(root, "real");
+        Directory.CreateDirectory(real);
+        var invalidName = invalidCase switch
+        {
+            "overlong" => new string('x', 300),
+            "pipe" => "a|b",
+            _ => "a\0b",
+        };
+
+        try
+        {
+            var buildEngine = Substitute.For<IBuildEngine>();
+            var first = Substitute.For<ITaskItem>();
+            first.ItemSpec.Returns("docs");
+            first.GetMetadata("OutputDir").Returns(real);
+
+            var second = Substitute.For<ITaskItem>();
+            second.ItemSpec.Returns("docs");
+            second.GetMetadata("OutputDir").Returns(root + Path.DirectorySeparatorChar + invalidName);
+
+            var task = new RecordingApiMarkTask
+            {
+                BuildEngine = buildEngine,
+                ProjectExtension = ".csproj",
+                ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+                ApiMarkAssemblyPath = "test.dll",
+                ApiMarkXmlDocPath = "test.xml",
+                ApiMarkOutputs = [first, second],
+            };
+
+            // Act
+            var result = task.Execute();
+
+            // Assert: both items run (the tool reports the bad path), and no conflict error is logged
+            Assert.True(result);
+            Assert.Equal(2, task.RunToolProcessCallCount);
+            buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
     ///     Regression test proving that a normal/small <see cref="ApiMarkTask.ApiMarkReferencePaths"/>
     ///     list still succeeds and results in a single <c>@</c>-prefixed response-file invocation
     ///     (the design always uses a response file whenever <c>ApiMarkReferencePaths</c> is
@@ -1674,6 +2422,86 @@ public class ApiMarkTaskTests
         buildEngine.Received().LogMessageEvent(Arg.Any<BuildMessageEventArgs>());
         buildEngine.DidNotReceive().LogWarningEvent(Arg.Any<BuildWarningEventArgs>());
         buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+    }
+
+    /// <summary>
+    ///     Creates a folder link: a symbolic link, or on Windows without the symbolic link privilege a
+    ///     junction made with the PowerShell <c>New-Item -ItemType Junction</c> command.
+    /// </summary>
+    /// <param name="link">Path of the link to create.</param>
+    /// <param name="target">Existing folder the link points to.</param>
+    /// <returns><see langword="true"/> when the link exists afterwards.</returns>
+    private static bool TryCreateFolderLink(string link, string target)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return false;
+            }
+        }
+
+        var startInfo = new System.Diagnostics.ProcessStartInfo("powershell.exe")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        var command = $"New-Item -ItemType Junction -Path '{link.Replace("'", "''", StringComparison.Ordinal)}' -Target '{target.Replace("'", "''", StringComparison.Ordinal)}' | Out-Null";
+        foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command", command })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(startInfo);
+            if (process == null)
+            {
+                return false;
+            }
+
+            process.StandardOutput.ReadToEnd();
+            process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            return process.ExitCode == 0 && Directory.Exists(link);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // PowerShell is not available
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Removes the temporary folder of a link test: the link first, without following it, then the rest.
+    /// </summary>
+    /// <param name="root">The temporary folder of the test.</param>
+    /// <param name="link">The link inside it, which may not exist.</param>
+    private static void DeleteLinkTestFolder(string root, string link)
+    {
+        // Best-effort cleanup; a cleanup failure must not mask the test result
+        try
+        {
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link);
+            }
+
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Ignore: cleanup failure should not fail the test run
+        }
     }
 
     /// <summary>

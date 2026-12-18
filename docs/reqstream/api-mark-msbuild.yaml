@@ -21,6 +21,7 @@ sections:
           - ApiMarkMsbuild-ApiMarkTask-ForwardTitle
           - ApiMarkMsbuild-ApiMarkTask-ForwardNoTitleFlag
           - ApiMarkMsbuild-ApiMarkTask-ForwardCompactMembersFlag
+          - ApiMarkMsbuild-ApiMarkTask-ForwardKeepStalePagesFlag
           - ApiMarkMsbuild-ApiMarkTask-SupportDisableProperty
           - ApiMarkMsbuild-ApiMarkTask-ForwardCppLibraryName
           - ApiMarkMsbuild-ApiMarkTask-ForwardCppDefines
@@ -66,6 +67,38 @@ sections:
         tests:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksDocs_WhenApiMarkPackDocsTrue
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_DoesNotPackDocs_ByDefault
+      - id: ApiMarkMsbuild-PackCurrentPagesOnly
+        title: ApiMarkMsbuild shall, when ApiMarkPackDocs is true, pack the current pages without the pages of removed API items and without ApiMark's page lists and their temporary copies, while still packing every other file in the folder under its own name, whatever characters it holds, also for projects with several target frameworks.
+        tags: [system]
+        justification: |
+          A package that ships pages of types that no longer exist misleads its consumers and
+          their AI agents. The page list is bookkeeping for the output folder, not documentation;
+          only the exact names ApiMark writes are left out, so a user's file whose name merely
+          starts like a page list is still packed. File names may hold characters that MSBuild
+          or NuGet treat specially, such as an apostrophe or a semicolon; such a file must still
+          be packed once, at its own path.
+          Projects with several target frameworks build more than once per build, and no build
+          of one framework may remove the pages that another wrote; a rebuild without changes
+          must keep every current page.
+        children:
+          - ApiMarkTool-RemoveStalePages
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_MultiTarget_RemovedTypePagesDeletedAndNotPacked
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksUserFilesNamedLikePageLists
+      - id: ApiMarkMsbuild-OutputItemsShareFolder
+        title: ApiMarkMsbuild shall, when several ApiMarkOutput items write to one folder, keep every item's pages across rebuilds, delete each item's stale pages, and not pack any page list.
+        tags: [system]
+        justification: |
+          Users put several output trees of one project, such as a full and a public reference,
+          into one folder. An item that deleted another item's pages as its own stale pages
+          would silently destroy real output on every build, and the packed documentation would
+          lack those pages.
+        children:
+          - ApiMarkMsbuild-ApiMarkTask-ForwardOutputItemManifestKey
+          - ApiMarkMsbuild-ApiMarkTask-RejectSharedPageList
+          - ApiMarkTool-SharedOutputFolder
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsShareFolder_KeepEachOthersPagesAndRemoveOwnStalePages
       - id: ApiMarkMsbuild-PackageSbomCompleteness
         title: ApiMarkMsbuild shall embed in its NuGet package an SBOM that lists a package for every third-party assembly the package ships.
         tags: [system]

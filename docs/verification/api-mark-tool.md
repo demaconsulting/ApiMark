@@ -53,6 +53,11 @@ needed.
   no parameter-name suffix, and no file is created.
 - The SBOM embedded in the packed tool package names a package for every third-party assembly the
   package ships.
+- Rerunning the built tool after a type was removed, and again after a switch to single-file output,
+  deletes exactly the pages of its earlier runs that it did not write again, with their emptied
+  folders, and never a file the user put in the output folder.
+- Two runs of the built tool with different `--manifest-key` values into one output folder keep each
+  other's pages across reruns, and each still deletes its own stale pages.
 
 ## Test Scenarios
 
@@ -65,6 +70,21 @@ with valid assembly, XML documentation, and output arguments produces the expect
 for a sample assembly, confirming that CLI argument parsing, generator dispatch, and file emission
 are all wired correctly. This scenario is tested by
 `Program_Main_DotNetCommand_GeneratesExpectedOutput`.
+
+**Stale pages are deleted, user files are kept**: Runs the built tool out of process three times on the
+self-validation sample assembly into an output folder that also holds a user page: gradual output with both
+types, gradual output with `--exclude ApiMarkSample.Thermostat`, and single-file output. Each run exits with
+code 0. After the second run the `Thermostat` page and its folder are gone while the `Reading` page stays;
+after the third run only `api.md` and the user page are left as pages, no folder is left, and the user page is
+unchanged. This scenario is tested by
+`ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote`.
+
+**Runs with different manifest keys share a folder**: Runs the built tool out of process with the `vhdl`
+subcommand on two source files into one output folder that also holds a user page, with `--manifest-key a`
+and `--manifest-key b`, twice; every run exits with code 0 and all pages of both runs are still there. Then
+each source loses one entity and both runs repeat: exactly those two pages are gone, and `api.md`, the
+current pages, and the unchanged user page stay. This scenario is tested by
+`ApiMarkTool_StalePages_TwoManifestKeysShareFolder_KeepEachOthersPages`.
 
 **Invalid visibility values are rejected**: Verifies that unsupported visibility arguments fail fast
 with a non-zero exit code and a clear diagnostic so users can correct the command line quickly

@@ -354,6 +354,105 @@ public sealed class ContextTests
     }
 
     /// <summary>
+    ///     Validates that the --keep-stale-pages flag sets KeepStalePages, which defaults to false, and
+    ///     that it is accepted after the language subcommand.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithKeepStalePagesFlag_SetsKeepStalePages()
+    {
+        // Act: parse with and without --keep-stale-pages, also after a subcommand option
+        using var withFlag = Context.Create(["--keep-stale-pages"]);
+        using var afterSubcommand = Context.Create(["vhdl", "--source", "*.vhd", "--keep-stale-pages", "--output", "api"]);
+        using var withoutFlag = Context.Create([]);
+
+        // Assert: the flag sets KeepStalePages without taking a value; absent means false
+        Assert.True(withFlag.KeepStalePages);
+        Assert.True(afterSubcommand.KeepStalePages);
+        Assert.Equal("api", afterSubcommand.Output);
+        Assert.False(withoutFlag.KeepStalePages);
+    }
+
+    /// <summary>
+    ///     Validates that --keep-stale-pages given in place of the value of another option is reported
+    ///     as a missing value instead of being taken as the value.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFollowedByKeepStalePages_ThrowsMissingValueError()
+    {
+        // Act: give --keep-stale-pages where the log file name belongs
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--log", "--keep-stale-pages"]));
+
+        // Assert: the message names the flag that was given instead of a value
+        Assert.Equal("--log requires a filename argument but got another flag '--keep-stale-pages'", exception.Message);
+    }
+
+    /// <summary>
+    ///     Validates that --manifest-key sets ManifestKey as given, also after the language subcommand.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithManifestKey_SetsManifestKey()
+    {
+        // Act: parse --manifest-key before and after a subcommand option
+        using var beforeSubcommand = Context.Create(["--manifest-key", "Docs_v2"]);
+        using var afterSubcommand = Context.Create(["vhdl", "--source", "*.vhd", "--manifest-key", "counter", "--output", "api"]);
+
+        // Assert: the key is kept as given and the next option is still parsed
+        Assert.Equal("Docs_v2", beforeSubcommand.ManifestKey);
+        Assert.Equal("counter", afterSubcommand.ManifestKey);
+        Assert.Equal("api", afterSubcommand.Output);
+    }
+
+    /// <summary>
+    ///     Validates that ManifestKey is null when --manifest-key is not given, so the plain page list is used.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithoutManifestKey_ManifestKeyIsNull()
+    {
+        // Act: parse without --manifest-key
+        using var context = Context.Create(["vhdl", "--source", "*.vhd", "--output", "api"]);
+
+        // Assert: no key
+        Assert.Null(context.ManifestKey);
+    }
+
+    /// <summary>
+    ///     Validates that a --manifest-key value outside the safe key grammar is rejected with a message
+    ///     that names the option, so a key can never name a file outside the output folder.
+    /// </summary>
+    /// <param name="key">The invalid key.</param>
+    [Theory]
+    [InlineData("a.b")]
+    [InlineData("../x")]
+    [InlineData("a/b")]
+    [InlineData("-a")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public void Context_Create_WithInvalidManifestKey_ThrowsArgumentException(string key)
+    {
+        // Act: parse the invalid key
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--manifest-key", key]));
+
+        // Assert: the message names the option and the rejected value
+        Assert.Contains("--manifest-key", exception.Message, StringComparison.Ordinal);
+        Assert.Contains($"'{key}'", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that --manifest-key given in place of the value of another option is reported as a
+    ///     missing value, and that --manifest-key without a value is an error.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LogFollowedByManifestKey_ThrowsMissingValueError()
+    {
+        // Act: give --manifest-key where the log file name belongs, and --manifest-key with no value
+        var swallowed = Assert.Throws<ArgumentException>(() => Context.Create(["--log", "--manifest-key", "x"]));
+        var missing = Assert.Throws<ArgumentException>(() => Context.Create(["--manifest-key"]));
+
+        // Assert: both are missing-value errors
+        Assert.Equal("--log requires a filename argument but got another flag '--manifest-key'", swallowed.Message);
+        Assert.Contains("--manifest-key requires", missing.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Validates that --depth with a value outside the 1–6 range or a non-integer throws ArgumentException.
     /// </summary>
     [Theory]

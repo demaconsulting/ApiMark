@@ -29,6 +29,8 @@ so they are safe to run in parallel.
   of the call.
 - `CreateMarkdown` throws `ArgumentException` for a file name or sub-folder segment that
   is not legal on Windows and Linux, and accepts legal names.
+- `WrittenFiles` is empty for a new factory and then lists every created file once, as a
+  `/`-separated path relative to the output root.
 
 ### Test Scenarios
 
@@ -93,3 +95,8 @@ directory is created. Tested by
 **CreateMarkdown with legal braces and hyphens creates the file**: Verifies that a
 sub-folder and name using `{`, `}`, `.`, and `-` are accepted and written. Tested by
 `FileMarkdownWriterFactory_CreateMarkdown_LegalNames_CreatesFile`.
+
+**CreateMarkdown reports the written files**: Verifies that `WrittenFiles` starts empty and,
+after a root page is written twice, a page in a nested folder, and a page in a slash-padded
+folder, lists `api.md`, `Ns/Type/Member.md`, and `Ns/Type.md` once each, matching the files
+on disk. Test: `FileMarkdownWriterFactory_CreateMarkdown_RootAndSubfolderFiles_ReportsWrittenFiles`.

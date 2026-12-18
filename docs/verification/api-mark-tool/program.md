@@ -69,6 +69,13 @@ they skip when it is missing.
   member-level heading; with `--no-title` too, `--depth 5` is accepted, and with
   `--compact-members` alone `--depth 5` is rejected with `--depth must be 1-4`.
 - The usage information lists `--title TEXT`, `--no-title`, and `--compact-members`.
+- A rerun after a VHDL entity was removed deletes that entity's page and nothing else; a switch to
+  single-file output leaves only `api.md` and the user's files; `--keep-stale-pages` keeps the stale
+  page until a later run without it; a run that fails while writing pages exits with code 1 and
+  deletes no earlier page; the usage information lists `--keep-stale-pages`.
+- Runs with different `--manifest-key` values into one folder keep each other's pages across reruns and
+  each deletes only its own stale pages; a failed run with a key records its pages in the keyed page list;
+  the usage information lists `--manifest-key KEY`.
 - `apimark dotnet --enforce-docs <tier>` with `--enforce-docs-severity Warning` (the default)
   reports undocumented API items to the console but still returns exit code zero.
 - `apimark dotnet --enforce-docs <tier> --enforce-docs-severity Error` returns a non-zero
@@ -230,6 +237,39 @@ scenario is tested by `Program_Main_WithGradualAndNoTitle_KeepsIndexHeading`.
 **Help lists the heading options**: Verifies that the `--help` output lists `--title TEXT`,
 `--no-title`, and `--compact-members`. This scenario is tested by
 `Program_Main_WithHelpFlag_ListsHeadingOptions`.
+
+**Removed entity page is deleted**: Two entities are documented, a user page is added, and one entity is
+removed from the source; the rerun exits with code 0, the removed entity's page is gone, and the other
+entity's page, `api.md`, and the user page stay. Tested by `Program_Main_VhdlEntityRemoved_DeletesStalePageOnly`.
+
+**Format switch deletes the gradual pages**: Gradual output of two entities and a user page is followed by a
+single-file run of the same source; only `api.md` and the user page are left. Tested by
+`Program_Main_FormatSwitchedToSingleFile_DeletesGradualPages`.
+
+**Keep-stale-pages keeps the stale page**: After an entity is removed, a run with `--keep-stale-pages` keeps its
+page, and the next run without the option deletes it. Tested by `Program_Main_WithKeepStalePages_KeepsStalePages`.
+
+**Failed run deletes nothing**: A folder named like the page of a new entity makes writing the pages fail; the
+run exits with code 1 with an `Error:` message and the page of the removed entity stays. Once the folder is
+removed, the next run deletes the stale page and writes the new one. Tested by
+`Program_Main_WritingPagesFails_KeepsEarlierPages`.
+
+**Help lists the keep-stale-pages option**: Verifies that the `--help` output lists `--keep-stale-pages`.
+Tested by `Program_Main_WithHelpFlag_ListsKeepStalePagesOption`.
+
+**Two manifest keys share a folder**: Two VHDL sources (entities `alpha` and `beta`, and `gamma` and
+`delta`) are documented into one folder with `--manifest-key a` and `--manifest-key b`, twice; every page,
+`api.md`, and a user page stay. Then `beta` and `delta` are removed and both runs repeat: their pages are
+gone, the other pages stay, and only `.apimark-manifest-a` and `.apimark-manifest-b` exist. Tested by
+`Program_Main_TwoManifestKeysShareFolder_KeepEachOthersPages`.
+
+**Failed run with a key records its pages in the keyed list**: As *Failed run deletes nothing*, with
+`--manifest-key k`: the failed run exits with code 1, `.apimark-manifest-k` exists and no plain
+`.apimark-manifest`, and the stale page stays; once the blocking folder is removed, the next run with the key
+deletes it. Tested by `Program_Main_WritingPagesFails_WithManifestKey_RecordsPagesInKeyedList`.
+
+**Help lists the manifest-key option**: Verifies that the `--help` output lists `--manifest-key KEY`. Tested
+by `Program_Main_WithHelpFlag_ListsManifestKeyOption`.
 
 **Compact members end to end**: Verifies that `--format single-file --compact-members` exits
 with code 0 and writes an `api.md` with anchored bold entries and no `####` heading. This

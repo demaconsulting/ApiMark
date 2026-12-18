@@ -32,6 +32,39 @@ so that `dotnet pack` includes the generated `api/` folder in the NuGet package 
 `api/`. This feature defaults to `false` so the package size is unaffected unless the
 project explicitly opts in.
 
+### Stale Pages and Multi-Targeting
+
+ApiMark.Tool itself removes stale pages: every run writes its page list in the output folder
+(`.apimark-manifest`, or `.apimark-manifest-<key>` with `--manifest-key`) and deletes the pages that
+list named before that it did not write again, but never a page another list in the folder names (see
+*OutputManifest*). The MSBuild layer adds no cleanup of its own. It only has to make sure that the
+tool runs once per build, that each `ApiMarkOutput` item has its own page list, and that no page list
+is packed:
+
+- **Once per build.** `GenerateApiMarkDocumentation` runs only when `TargetFrameworks` is empty (a
+  single-target project or a `.vcxproj`) or when `TargetFramework` equals the first framework of
+  `TargetFrameworks` (`_ApiMarkPackDocsTargetFramework`). The outer build of a multi-targeted project
+  has no `TargetFramework`, so it never runs the tool; the inner builds of the other frameworks never
+  run it either, even when they build in parallel. The tool, and with it the cleanup, therefore runs
+  once per project and `ApiMarkOutput` item per build, and no framework can delete pages that another
+  framework wrote. The pages always describe the first framework, which is also the one
+  `_ApiMarkIncludeDocsInPackage` packs.
+- **Every build rewrites every page.** The target has no `Inputs`/`Outputs`, so it runs after every
+  `Build`, including an incremental build with no changes, and rewrites every current page before any
+  stale page is deleted. A build that MSBuild skips entirely (for example the Visual Studio fast
+  up-to-date check) runs nothing and deletes nothing.
+- **`dotnet pack --no-build`** does not run the tool; it packs the pages on disk from the last build.
+- **One page list per output item.** `ApiMarkOutput` items run one after the other, each with its own tool process, and
+  each passes `--manifest-key` with a key derived from its name (its `Include`), so items may share a folder and keep
+  each other's pages. The key depends on the name only, so editing an item's `Format`, `Visibility`, or `OutputDir`
+  keeps its list. Two items whose names give the same key (for example `Docs` and `docs`) in the same folder, also when
+  a symbolic link, junction, or other alias (on Windows also a short 8.3 name; links are followed when the build runs
+  on .NET) makes two different paths one folder (the task compares the folders' physical paths),
+  would share a list and delete each other's pages, so the task fails the build before any item runs. A page that
+  several items write, such as `api.md`, holds the version of the item that ran last. The single-invocation path passes
+  no key and uses the plain list. Several **projects** that share one folder still need their own folders or
+  `ApiMarkKeepStalePages`, because the projects' scalar paths all use the plain list.
+
 ## External Interfaces
 
 **MSBuild task (provided)**: ApiMarkTask is consumed by MSBuild as an in-process
@@ -46,9 +79,13 @@ task.
   (default) and `single-file`; controls the `--format` argument forwarded to
   ApiMark.Tool and therefore the `EmitConfig.Format` used during emit),
   `ProjectExtension` (required; maps to `$(MSBuildProjectExtension)` and is used
-  to infer the language when `ApiMarkLanguage` is not set), `ApiMarkPackDocs`
-  (opt-in; when `true`, causes the generated `api/` folder to be included in the
-  NuGet package via `TargetsForTfmSpecificContentInPackage`), and language-specific
+  to infer the language when `ApiMarkLanguage` is not set), `ProjectDirectory` (maps to
+  `$(MSBuildProjectDirectory)`; the tool process starts there, and relative output folders are
+  resolved against it), `ApiMarkPackDocs`
+  (opt-in; when `true`, causes the generated `api/` folder, without ApiMark's page lists, to be
+  included in the NuGet package via `TargetsForTfmSpecificContentInPackage`),
+  `ApiMarkKeepStalePages` (bool, default `false`; when `true`, forwarded as `--keep-stale-pages` so
+  pages of removed API items are kept instead of deleted), and language-specific
   properties:
   - .NET: `ApiMarkAssemblyPath`, `ApiMarkXmlDocPath`, `ApiMarkExclude`
     (semicolon-delimited wildcard patterns identifying namespaces/types to
@@ -144,9 +181,27 @@ N/A - not a safety-classified software item.
 
 **NuGet packaging flow (when `ApiMarkPackDocs` is `true`)**: The `.targets` file
 hooks `_ApiMarkIncludeDocsInPackage` into `TargetsForTfmSpecificContentInPackage`.
-During `dotnet pack`, this target collects all files under `ApiMarkOutputDir` as
-`TfmSpecificPackageFile` items with `PackagePath="api/..."`, causing them to be
-bundled in the NuGet package.
+During `dotnet pack`, this target collects all files under `ApiMarkOutputDir` in an intermediate
+`_ApiMarkDocsFile` item, with `PackagePath="api/<RecursiveDir><Filename><Extension>"` set on the wildcard
+`Include` itself, removes the page lists, and adds the rest as `TfmSpecificPackageFile` items (a plain copy
+of the items, which keeps that metadata), causing them to be
+bundled in the NuGet package. Only the exact names ApiMark writes in the root of the folder are removed:
+the page lists (`.apimark-manifest`, `.apimark-manifest-<key>` with a lower-case key) and their temporary
+copies (`.<32 lower-case hex digits>.tmp` appended). A batched `Remove` matches each root file name against
+the regular expression `^\.apimark-manifest(-[a-z0-9][a-z0-9_-]{0,63})?(\.[0-9a-f]{32}\.tmp)?\z`, the same
+grammar as `OutputManifest.IsPageListFile`, so any other file, even one whose name starts with
+`.apimark-manifest` (such as `.apimark-manifest.notes.md`), is packed. The package therefore holds the pages
+and the user's own files only. Because the tool has already
+deleted the stale pages, the package holds no pages of removed API items.
+
+User file and folder names with special characters (`'`, `;`, `%`, `$`, `@`, `(`, `)`, spaces) are packed under
+their own names. Items created from a wildcard keep their names escaped (`'` as `%27`, `;` as `%3B`), and batched
+metadata puts that escaped text into the `Remove` condition, so a name never changes how the condition is
+parsed, and no escaped name can match the regular expression. `PackagePath` is set where the item is created
+and never recomputed from batched metadata in a later attribute: batched metadata comes out unescaped there,
+and NuGet would split a `PackagePath` holding a `;` into two paths. A task in `ApiMark.MSBuild.dll` that
+filters the files was not chosen, because the escaped item metadata already makes the filter independent
+of the characters in a file name.
 
 ## Design Constraints
 

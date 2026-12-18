@@ -29,6 +29,9 @@ flowchart TD
     IMarkdownWriterFactory --> |creates| IMarkdownWriter
     FileMarkdownWriterFactory --> |uses| PathHelpers
     FileMarkdownWriterFactory --> |validates with| FileNameRules
+    OutputManifest --> |uses| PathHelpers
+    OutputManifest --> |validates with| FileNameRules
+    OutputManifest --> |warns via| IContext
     IApiEmitter --> |Emit uses| IMarkdownWriterFactory
     IApiEmitter --> |Emit uses| EmitConfig
     IApiEmitter --> |Emit uses| IContext
@@ -45,7 +48,10 @@ ApiMarkCore's own internal `SafePathCombine` use — rather than an internal-onl
 is a public static utility consumed by ApiMarkCpp and ApiMarkVhdl to discover source files using glob patterns.
 `IDocumentationCoverageCapable` is an optional capability interface implemented by `DotNetGenerator`, `CppGenerator`,
 and `VhdlGenerator`; ApiMarkTool tests for it via `generator is IDocumentationCoverageCapable` to keep the
-`--enforce-docs` CLI wiring language-agnostic.
+`--enforce-docs` CLI wiring language-agnostic. `OutputManifest` is a public static utility that ApiMarkTool calls
+after `Emit` with the files `FileMarkdownWriterFactory` reports as written: it keeps the run's page list in the output
+folder and deletes the pages that list named before that this run did not write again, but never a page that another
+output's page list in the folder names.
 
 ## External Interfaces
 
@@ -209,6 +215,28 @@ language emitters for naming and by `FileMarkdownWriterFactory` for validation. 
   for segments that do not exist on disk, and a caller-supplied
   `directoryEntryCache` is not synchronized on the caller's behalf.
 
+**OutputManifest (public)**: Public static utility that keeps one output's page list
+(`.apimark-manifest`, or `.apimark-manifest-<key>`) in an output folder and removes that output's
+stale pages.
+
+- *Type*: In-process .NET public API.
+- *Role*: Shared utility — ApiMarkTool's `Program` calls it once per run, after the emitter
+  has written the pages, with `FileMarkdownWriterFactory.WrittenFiles` and the `--manifest-key`
+  value; `Context` and `Validation` use its key and name checks.
+- *Contract*: `const string FileName`; `const int MaxKeyLength`; `bool IsValidKey(string? key)`;
+  `string GetFileName(string? key)`; `bool IsPageListFile(string fileName)`; `void Update(string
+  outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles, bool removeStale, IContext
+  context)` (and the same without `key`, for the plain list) lists the written pages in the key's list
+  and, when `removeStale` is `true`, deletes the pages that list named before that were not written
+  again and that no other page list in the folder names, plus emptied folders. See
+  `docs/design/api-mark-core/output-manifest.md`.
+- *Constraints*: deletes only listed `.md` entries that stay inside the output folder and are not
+  behind a linked folder inside it, plus leftover temporary page lists of any output
+  (`.apimark-manifest[-<key>].<32 lower-case hex digits>.tmp`, older than ten minutes) in the output folder root;
+  never deletes a page another page list names; deletes no page without an earlier list, when the
+  earlier list cannot be read, when another list cannot be read, or when the new list cannot be written
+  (the new list is written before any page is deleted); one run at a time per folder.
+
 **CompactHeadingMarkdownWriter (public)**: `IMarkdownWriter` decorator that writes
 headings below a maximum level as `<a id="{id}"></a>**{text}**` entries, with the ids
 GitHub would give those headings, and forwards everything else to the wrapped writer.
@@ -259,6 +287,8 @@ flow is:
 3. ApiMarkTool invokes `IApiGenerator.Parse` then `IApiEmitter.Emit` to trigger the
    full two-stage pipeline for a configured component. ApiMarkMsbuild triggers
    generation by spawning ApiMarkTool as a child process.
+4. ApiMarkTool passes the files that `FileMarkdownWriterFactory` reports as written to
+   `OutputManifest.Update`, which writes the page list and deletes stale pages.
 
 ## Design Constraints
 

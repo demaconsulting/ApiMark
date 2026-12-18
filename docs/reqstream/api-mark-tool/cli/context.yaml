@@ -147,6 +147,25 @@ sections:
                 tests:
                   - Context_Create_WithCompactMembersFlag_SetsCompactMembers
                   - Context_Create_LogFollowedByCompactMembers_ThrowsMissingValueError
+              - id: ApiMarkTool-Cli-Context-ParseKeepStalePagesFlag
+                title: Context shall parse the --keep-stale-pages flag into the KeepStalePages property, defaulting to false, and treat it as one of the tool's options so it is never taken as another option's value.
+                justification: |
+                  Users who share one output folder between several runs on purpose need to keep the
+                  pages that the current run does not write.
+                tests:
+                  - Context_Create_WithKeepStalePagesFlag_SetsKeepStalePages
+                  - Context_Create_LogFollowedByKeepStalePages_ThrowsMissingValueError
+              - id: ApiMarkTool-Cli-Context-ParseManifestKeyOption
+                title: Context shall parse the --manifest-key option into the ManifestKey property, defaulting to null, reject a value that is not 1 to 64 ASCII letters, digits, '-' or '_' starting with a letter or digit, and treat --manifest-key as one of the tool's options so it is never taken as another option's value.
+                justification: |
+                  Runs that share one output folder need to name their own page list. The key
+                  becomes part of a file name in the output folder, so a value that could name a
+                  file elsewhere, or be mistaken for an option, must be rejected as an argument error.
+                tests:
+                  - Context_Create_WithManifestKey_SetsManifestKey
+                  - Context_Create_WithoutManifestKey_ManifestKeyIsNull
+                  - Context_Create_WithInvalidManifestKey_ThrowsArgumentException
+                  - Context_Create_LogFollowedByManifestKey_ThrowsMissingValueError
               - id: ApiMarkTool-Cli-Context-ParseResultsOption
                 title: Context shall parse the --results (alias --result) option and set ResultsFile to the specified path.
                 justification: |

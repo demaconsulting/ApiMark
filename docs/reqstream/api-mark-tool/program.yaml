@@ -155,6 +155,28 @@ sections:
               - Program_Main_WithSingleFileCompactMembers_WritesMembersAsAnchoredEntries
               - Program_Main_WithSingleFileNoTitleCompactMembersAndDepth5_ExitsZero
               - Program_Main_WithHelpFlag_ListsHeadingOptions
+          - id: ApiMarkTool-Program-RemoveStalePages
+            title: Program shall, after all pages are written, delete the pages of the earlier run that were not written again unless --keep-stale-pages is given, shall delete no page when writing the pages failed, and shall list --keep-stale-pages in the usage text.
+            justification: |
+              Removing stale pages only after a complete run means a failed run never leaves the
+              user with fewer pages than before. Users who share one output folder on purpose need
+              to switch the removal off, and can only do so when the usage text names the option.
+            tests:
+              - Program_Main_VhdlEntityRemoved_DeletesStalePageOnly
+              - Program_Main_FormatSwitchedToSingleFile_DeletesGradualPages
+              - Program_Main_WithKeepStalePages_KeepsStalePages
+              - Program_Main_WritingPagesFails_KeepsEarlierPages
+              - Program_Main_WithHelpFlag_ListsKeepStalePagesOption
+          - id: ApiMarkTool-Program-UseManifestKey
+            title: Program shall record the pages of a run in the page list named by --manifest-key, both after a successful run and after a run that failed while writing pages, and shall list --manifest-key in the usage text.
+            justification: |
+              Runs that share one output folder keep each other's pages only when every run, also
+              a failed one, records its pages in its own list. Users can only use the option when
+              the usage text names it.
+            tests:
+              - Program_Main_TwoManifestKeysShareFolder_KeepEachOthersPages
+              - Program_Main_WritingPagesFails_WithManifestKey_RecordsPagesInKeyedList
+              - Program_Main_WithHelpFlag_ListsManifestKeyOption
           - id: ApiMarkTool-Program-AnswerHelpCommand
             title: Program shall answer the help command before the command-line options are parsed and return its exit code.
             justification: |

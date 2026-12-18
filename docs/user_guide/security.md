@@ -43,7 +43,24 @@ the same trust as the build itself, and do not take them from an untrusted sourc
 user-supplied compiler arguments to clang.
 
 ApiMark reads the input files you name and writes the generated Markdown (and the optional `--log` and `--results`
-files) to the paths you name. It also writes two kinds of short-lived temporary files to the system temp folder and
+files) to the paths you name. In the output folder it also writes its page list, the list of the pages it wrote:
+`.apimark-manifest`, or `.apimark-manifest-<key>` with `--manifest-key` (each MSBuild `ApiMarkOutput` item passes a
+key derived from its name). A key is 1 to 64 ASCII letters, digits, `-` or `_`, starting with a letter or digit, so a
+page list name can never leave the output folder; any other key is rejected. ApiMark writes the list to a temporary
+file `<list name>.<hex>.tmp` (`<hex>` is 32 lower-case hex digits) in the root of the output folder first, which then
+replaces the list. The only files it ever deletes there are `.md` pages that its own list, written by an earlier run
+with the same key, names and the current run did not write again, and whose content still matches the hash recorded
+in the list when ApiMark wrote them (a page edited or re-created since is kept with a warning), plus folders that
+this leaves empty, and temporary
+page lists of any key with exactly that name pattern that an interrupted run left in the root of the output folder more
+than ten minutes earlier. It reads the other page lists in the root of the output folder, never writes or deletes them,
+and never deletes a page that one of them names; when one cannot be read, it deletes no page. It replaces its list
+before it deletes any page, and deletes nothing when the list cannot be written. Before deleting, it checks
+every entry of its list: an entry that
+is not a relative `.md` path inside the output folder is ignored with a warning, and nothing is deleted through a
+symbolic link or junction inside the output folder, so an edited list cannot make ApiMark delete files outside the
+output folder or files that are not pages. The output folder itself is the one you chose and is used as it is, even
+when it is a link. It also writes two kinds of short-lived temporary files to the system temp folder and
 deletes them afterward: for `apimark cpp`, a combined header that `#include`s the selected headers, which is the file
 clang is given; and, when the MSBuild package passes a long reference-path list, a response file. It reads the `PATH`,
 `DOTNET_HOST_PATH`, `APIMARK_CLANG_PATH`, and `APIMARK_CLANG_TIMEOUT_MS` environment variables, and it does not modify

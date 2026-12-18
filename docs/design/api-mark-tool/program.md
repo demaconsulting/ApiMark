@@ -116,6 +116,29 @@ the generator, and calls `Parse` then `Emit`.
   `emitConfig` is constructed from `context.Format`, `context.HeadingDepth`,
   `context.Title`, `context.NoTitle` (as `OmitTitle`), and `context.CompactMembers`.
   All exceptions are caught and routed to `context.WriteError`.
+- After `Emit` returns, calls `OutputManifest.Update(context.Output, context.ManifestKey,
+  factory.WrittenFiles, removeStale: !context.KeepStalePages, context)`. This writes the run's
+  page list in the output folder (`.apimark-manifest`, or `.apimark-manifest-<key>` with
+  `--manifest-key`) and, unless `--keep-stale-pages` was given, deletes the pages that list named
+  before that were not written again, but never a page that another page list in the folder
+  names. It runs only after every page is written, so a run never deletes a
+  page before its replacement exists. A page list that cannot be written is a `Warning:` from
+  `OutputManifest`: no page is deleted, the earlier list is kept, and the exit code is unchanged.
+  Documentation-coverage failures
+  at `Error` severity do not stop `Emit`, so the cleanup still runs and the exit code stays 1.
+- When `Emit` throws, calls `TryRecordPagesAfterFailure` and rethrows, so the original
+  error is reported as before. A run that stops before the factory exists (missing options,
+  argument or generator errors) does not touch the page list.
+
+**Program.TryRecordPagesAfterFailure** (private static): Best-effort
+`OutputManifest.Update(context.Output, context.ManifestKey, ..., removeStale: false, ...)`
+after a failed `Emit`, so the pages are recorded in the same page list a successful run with
+the same `--manifest-key` uses. It lists the
+pages the failed run wrote (so a later successful run can delete those it does not write
+again) and deletes no page, because the earlier pages may be all the user has until the
+error is fixed. A page list that cannot be written is reported by `OutputManifest` itself
+as a `Warning:` line; any other exception while recording, expected or not, is written as a
+`Warning:` line here and not rethrown, so the emit error is always the one the user sees.
 
 **Program.GetMaxSingleFileDepth** (private static): Returns the largest `--depth` value that keeps every single-file
 heading at H6 or above: 3 (three levels below the first heading: namespace, type, member), plus 1 when `NoTitle` is set
@@ -224,7 +247,9 @@ language that points to its help topic (`apimark help dotnet`, `cpp`, `vhdl`) to
 output stream; the language-specific options are described in those topics. Every line fits
 80 columns, with long descriptions wrapped under the description column. The `--depth` entry
 states that the option sets the level of the first heading, that all other headings move with
-it, and that it is not a limit on how deep the output goes. The usage synopsis
+it, and that it is not a limit on how deep the output goes. The global options include
+`--keep-stale-pages` and `--manifest-key KEY`, which names the run's page list so runs that
+share one `--output` folder keep each other's pages. The usage synopsis
 includes the
 line `apimark help [topic]` (taken from `HelpCommand.ToolName`), and the text ends with a
 blank line and `HelpCommand.Default.Footer`, the pointer to the help command. Called for
@@ -271,6 +296,11 @@ none.
   `IApiGenerator.Parse` — see IApiEmitter Unit Design.
 - **EmitConfig** — Program constructs an `EmitConfig` from `Context.Format` and
   `Context.HeadingDepth` before calling `IApiEmitter.Emit` — see EmitConfig Unit Design.
+- **FileMarkdownWriterFactory** — Program constructs it for the output folder, passes it
+  to `Emit`, and reads its `WrittenFiles` afterward — see FileMarkdownWriterFactory Unit
+  Design.
+- **OutputManifest** — Program calls `OutputManifest.Update` after `Emit` to record the
+  written pages and delete stale pages — see OutputManifest Unit Design.
 - **IDocumentationCoverageCapable** — Program tests each constructed generator
   for this interface via `generator is IDocumentationCoverageCapable` and, when
   implemented, calls `CheckDocumentationCoverage(context.EnforceDocs)` between

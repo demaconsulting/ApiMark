@@ -75,6 +75,10 @@ language may come before or after it, in any order (more in [[dotnet]],
 - --compact-members: Write the members of single-file output as bold
   entries with anchors, not headings, so a table of contents lists only
   namespaces and types. Gradual output is not changed.
+- --keep-stale-pages: Keep the pages an earlier run wrote that this run
+  does not write again, instead of deleting them (more in [[output]]).
+- --manifest-key KEY: Name of this run's page list, so runs that share one
+  --output folder keep each other's pages (more in [[output]]).
 - --visibility VALUE: Public, PublicAndProtected, or All; default per
   language.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).

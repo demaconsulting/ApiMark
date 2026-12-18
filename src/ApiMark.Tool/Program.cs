@@ -180,6 +180,13 @@ internal static class Program
     ///     Runs the main tool logic — validates required options, constructs the generator, and generates output.
     /// </summary>
     /// <param name="context">The context containing parsed options and program state.</param>
+    /// <remarks>
+    ///     After the pages are written, this run's page list of the output folder (the plain list, or the
+    ///     one named by <c>--manifest-key</c>) is updated and the pages an earlier run with the same list
+    ///     wrote but this run did not are deleted (see <see cref="OutputManifest"/>), unless
+    ///     <c>--keep-stale-pages</c> was given; pages that another page list in the folder names are
+    ///     never deleted. A run that fails while writing pages deletes nothing.
+    /// </remarks>
     private static void RunToolLogic(Context context)
     {
         if (!ValidateRequiredOptions(context))
@@ -248,13 +255,54 @@ internal static class Program
                 OmitTitle = context.NoTitle,
                 CompactMembers = context.CompactMembers,
             };
-            emitter.Emit(factory, emitConfig, context);
+            try
+            {
+                emitter.Emit(factory, emitConfig, context);
+            }
+            catch (Exception)
+            {
+                // A failed run keeps the ownership of the pages it already wrote, but deletes
+                // nothing: the earlier pages may be all the user has until the error is fixed
+                TryRecordPagesAfterFailure(context, factory);
+                throw;
+            }
+
+            // All pages are written: list them in this run's page list (named by --manifest-key) and
+            // delete the earlier pages not written again, unless --keep-stale-pages asks to keep them.
+            // A page list that cannot be written is a warning from OutputManifest, which then deletes
+            // nothing, so the exit code is unchanged
+            OutputManifest.Update(context.Output!, context.ManifestKey, factory.WrittenFiles, removeStale: !context.KeepStalePages, context);
         }
         // Catch all generator construction and execution errors so failures produce
         // clean non-zero exits without an unhandled-exception stack trace
         catch (Exception ex)
         {
             context.WriteError($"Error: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    ///     Records the pages a failed run wrote in the page list without deleting any page.
+    /// </summary>
+    /// <param name="context">The context with the output folder; receives a warning when recording fails.</param>
+    /// <param name="factory">The factory that wrote the pages of the failed run.</param>
+    /// <remarks>
+    ///     Best effort: the run is already failing, so the original error is always the one the user
+    ///     sees. <see cref="OutputManifest"/> reports a page list that cannot be written as a warning
+    ///     itself; any other unexpected failure is also reported as a warning here. Listing the
+    ///     partly written pages lets the next successful run delete those that it does not write again.
+    /// </remarks>
+    private static void TryRecordPagesAfterFailure(Context context, FileMarkdownWriterFactory factory)
+    {
+        try
+        {
+            OutputManifest.Update(context.Output!, context.ManifestKey, factory.WrittenFiles, removeStale: false, context);
+        }
+        catch (Exception ex)
+        {
+            // Catch every exception, not only the expected ones: any exception escaping here would
+            // replace the original Emit error, which is the one the user needs to see and fix
+            context.WriteLine($"Warning: could not update the ApiMark page list: {ex.Message}");
         }
     }
 
@@ -622,6 +670,10 @@ internal static class Program
         context.WriteLine("                             move the other headings up one level");
         context.WriteLine("  --compact-members          Write the members of a single file as bold");
         context.WriteLine("                             entries, not headings, for a short contents");
+        context.WriteLine("  --keep-stale-pages         Keep pages an earlier run wrote that this run");
+        context.WriteLine("                             does not write (default: delete them)");
+        context.WriteLine("  --manifest-key KEY         Name of this run's page list, so runs that");
+        context.WriteLine("                             share one --output folder keep each other's pages");
         context.WriteLine("  --visibility VALUE         Public, PublicAndProtected, or All (default per");
         context.WriteLine("                             language)");
         context.WriteLine("  --enforce-docs TIER        Report undocumented items at TIER: Public,");
