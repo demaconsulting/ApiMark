@@ -2456,12 +2456,32 @@ internal sealed partial class ClangAstParser
         }
 
         return isVariable
-            ? (current == (byte)'=' && next != (byte)'=') ||
-              current is (byte)'(' or (byte)'[' ||
-              StartsWithKeyword(source, index, "__attribute__"u8) ||
-              StartsWithKeyword(source, index, "alignas"u8)
+            ? StartsVariableDefinitionTail(source, index, current, next)
             : (current == (byte)':' && next != (byte)':') ||
               StartsWithKeyword(source, index, "final"u8);
+    }
+
+    /// <summary>Returns whether the token at an offset can follow a variable's declarator in its definition.</summary>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="index">The offset of the token.</param>
+    /// <param name="current">The byte at <paramref name="index"/>.</param>
+    /// <param name="next">The byte after <paramref name="index"/>, or 0 at the end.</param>
+    /// <returns><see langword="true"/> for an initializer, a call or array suffix, or an attribute.</returns>
+    private static bool StartsVariableDefinitionTail(byte[] source, int index, byte current, byte next)
+    {
+        // An initializer '=' (not '=='), a constructor call or array bound, or an attribute
+        if (current == (byte)'=')
+        {
+            return next != (byte)'=';
+        }
+
+        if (current is (byte)'(' or (byte)'[')
+        {
+            return true;
+        }
+
+        return StartsWithKeyword(source, index, "__attribute__"u8) ||
+               StartsWithKeyword(source, index, "alignas"u8);
     }
 
     /// <summary>Returns whether a keyword is written at an offset of the header and is not the start of a longer identifier.</summary>
