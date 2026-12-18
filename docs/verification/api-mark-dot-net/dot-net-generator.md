@@ -121,6 +121,12 @@ includes private members. This scenario is tested by
 and members are excluded when IncludeObsolete is false and included when it is true. This scenario
 is tested by `DotNetGenerator_IncludeObsolete_Toggle_ControlsObsoleteOutput`.
 
+**Constructors of types with required members are documented**: Verifies that the constructors the compiler
+marks obsolete because their type has `required` members (an implicit constructor, a derived class's
+constructor, a positional record's primary constructor, and explicit constructors) are listed, while a
+constructor the source marks `[Obsolete]` appears only when IncludeObsolete is true. This scenario is tested by
+`DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors`.
+
 **Error handling rejects a missing XML documentation file**: Verifies that `Parse` throws
 `FileNotFoundException` when the configured XML documentation path does not exist on disk. This
 scenario is tested by `DotNetGenerator_Generate_XmlDocMissing_ThrowsFileNotFoundException`.

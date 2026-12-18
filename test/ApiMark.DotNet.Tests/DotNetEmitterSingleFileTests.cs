@@ -980,6 +980,7 @@ public class DotNetEmitterSingleFileTests
         Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Level == 4);
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
+
     /// <summary>
     ///     Validates that the single-file emitter completes its <c>api.md</c> page, with and without
     ///     compact members, so that the page is published.
@@ -999,5 +1000,29 @@ public class DotNetEmitterSingleFileTests
 
         // Assert
         Assert.True(Assert.Single(factory.Writers).Value.IsCompleted);
+    }
+
+    /// <summary>
+    ///     Validates that the single-file output documents the constructor of a type with
+    ///     <c>required</c> members (despite the compiler's <c>[Obsolete]</c> marker) and renders the
+    ///     <c>required</c> modifier in the member signatures.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_RequiredMembersType_ListsConstructorAndRequiredModifier()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "RequiredExportOptions()");
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        Assert.Contains("public RequiredExportOptions()", signatures);
+        Assert.Contains("public required string Path { get; init; }", signatures);
+        Assert.Contains("[SetsRequiredMembers]\npublic RequiredConstructorsClass(string name)", signatures);
     }
 }

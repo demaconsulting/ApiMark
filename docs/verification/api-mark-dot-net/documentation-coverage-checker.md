@@ -196,6 +196,11 @@ is scanned and its missing `<summary>` is reported like any other type. This
 scenario is tested by
 `Check_IncludeObsoleteTrue_ScansObsoleteTypeAndReportsMissingSummary`.
 
+**Required-members constructors are checked**: Verifies that the constructors of a type with `required`
+members, which the compiler marks with its own `[Obsolete]`, are checked and reported when undocumented, while
+the constructor the source marks `[Obsolete]` is still skipped when `includeObsolete` is `false`. This scenario
+is tested by `Check_UndocumentedRequiredMembersConstructor_ReportsViolation`.
+
 **NamespaceDoc carrier is never checked**: Verifies that an
 `internal static class NamespaceDoc` carrier type is always excluded from
 the scan, regardless of its own documentation state — it is not a

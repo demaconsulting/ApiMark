@@ -79,6 +79,8 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-RenderReferenceKindKeywords
           - ApiMarkDotNet-DotNetEmitter-MatchCompilerXmlDocIds
           - ApiMarkDotNet-DotNetEmitter-RecognizeGeneratedTypes
+          - ApiMarkDotNet-DotNetEmitter-RequiredMembersConstructorsNotObsolete
+          - ApiMarkDotNet-DotNetEmitter-RenderRequiredMembers
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitApiIndexPage
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespacePages
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespaceDocRemarksAndExamples

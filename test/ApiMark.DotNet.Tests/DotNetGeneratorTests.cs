@@ -3321,4 +3321,44 @@ public partial class DotNetGeneratorTests
             Directory.Delete(tempDir.FullName, recursive: true);
         }
     }
+
+    /// <summary>
+    ///     Validates that the constructors of types with <c>required</c> members — which the compiler
+    ///     marks with its own <c>[Obsolete]</c> — are documented, while a constructor the source marks
+    ///     <c>[Obsolete]</c> stays hidden unless obsolete members are included.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var obsoleteFactory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+        new DotNetGenerator(BuildOptions(includeObsolete: true)).Parse(new InMemoryContext()).Emit(obsoleteFactory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: every type lists its compiler-marked constructor
+        Assert.Contains(ConstructorRows(factory, "RequiredExportOptions"), row => row.Contains("RequiredExportOptions()", StringComparison.Ordinal));
+        Assert.Contains(ConstructorRows(factory, "RequiredDerivedClass"), row => row.Contains("RequiredDerivedClass()", StringComparison.Ordinal));
+        Assert.Contains(ConstructorRows(factory, "RequiredRecord"), row => row.Contains("RequiredRecord(int Id)", StringComparison.Ordinal));
+        var rows = ConstructorRows(factory, "RequiredConstructorsClass");
+        Assert.Contains(rows, row => row.Contains("RequiredConstructorsClass (2 overloads)", StringComparison.Ordinal));
+
+        // Assert: the source-level [Obsolete] constructor is hidden by default and shown on request
+        Assert.Contains(ConstructorRows(obsoleteFactory, "RequiredConstructorsClass"), row => row.Contains("RequiredConstructorsClass (3 overloads)", StringComparison.Ordinal));
+    }
+
+    /// <summary>Returns the Member cells of the Constructors table on a fixture type page, or none when the page has no such table.</summary>
+    /// <param name="factory">The factory that recorded the emitted pages.</param>
+    /// <param name="typeName">The fixture type name (page name).</param>
+    /// <returns>The Member cell of every constructor row.</returns>
+    private static List<string> ConstructorRows(InMemoryMarkdownWriterFactory factory, string typeName)
+    {
+        var operations = factory.Writers[$"ApiMark.DotNet.Fixtures/{typeName}"].Operations.ToList();
+        var ctorIndex = operations.FindIndex(op => op is HeadingOperation h && h.Text == "Constructors");
+        return ctorIndex < 0
+            ? []
+            : operations.Skip(ctorIndex + 1).OfType<TableOperation>().First().Rows.Select(r => r[0]).ToList();
+    }
 }

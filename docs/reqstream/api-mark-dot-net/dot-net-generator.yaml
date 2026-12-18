@@ -52,7 +52,9 @@ sections:
             justification: |
               Teams sometimes need complete historical reference output and sometimes need
               only the actively supported API surface, so obsolete items must be controllable.
-            tests: [DotNetGenerator_IncludeObsolete_Toggle_ControlsObsoleteOutput]
+            tests:
+              - DotNetGenerator_IncludeObsolete_Toggle_ControlsObsoleteOutput
+              - DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors
           - id: ApiMarkDotNet-DotNetGenerator-FilterByExcludePattern
             title: DotNetGenerator shall exclude types and namespaces matching a configured wildcard exclude pattern from all generated output, including indexes.
             justification: |

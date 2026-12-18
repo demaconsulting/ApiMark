@@ -146,6 +146,8 @@ file names and overload grouping include type parameters but never default value
 Additional details rendered in signatures:
 
 - `params` arrays and collections (`Sum(params int[] values)`); `void` is never marked nullable.
+- `required` properties and fields (`public required string Path { get; init; }`), and constructors that set them
+  with `[SetsRequiredMembers]` on the line before the declaration.
 - Tuples use tuple syntax with element names and per-element nullability
   (`(int Id, string? Name)?`).
 - `virtual`, `override`, `sealed override` and `abstract` modifiers on methods, properties and
@@ -232,6 +234,11 @@ Nested types get their own page in the gradual-disclosure tree and also appear i
 
 Members annotated with `[Obsolete]` are excluded from the output by default. Pass
 `--include-obsolete` to include them.
+
+The compiler also marks every constructor of a type with `required` members `[Obsolete]` (with the fixed message
+"Constructors of types with required members are not supported in this version of your compiler.") so that older
+compilers cannot call it. Those constructors are documented normally. A constructor you mark `[Obsolete]` yourself
+stays hidden by default, unless your attribute repeats the compiler's exact message with `error: true`.
 
 ### Excluding Namespaces and Types
 

@@ -299,3 +299,8 @@ headings and no paragraph contains an explicit anchor. Tested by
 **The api.md page is completed**: Emits the fixture assembly with and without compact members and
 verifies that the single `api.md` writer was completed, so that the page is published by the file-system
 writer. Tested by `DotNetEmitterSingleFile_Emit_FixtureAssembly_CompletesPage`.
+
+**Required-members type in single-file output**: Verifies that the single-file output documents the implicit
+constructor of a type with `required` members and renders `public required string Path { get; init; }` and the
+`[SetsRequiredMembers]` constructor signature. Tested by
+`DotNetEmitterSingleFile_Emit_RequiredMembersType_ListsConstructorAndRequiredModifier`.

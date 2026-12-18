@@ -221,6 +221,7 @@ sections:
               The single-file output must carry the same signature information as gradual disclosure.
             tests:
               - DotNetEmitterSingleFile_Emit_NullableParamsAndAccessorShapes_RendersExactText
+              - DotNetEmitterSingleFile_Emit_RequiredMembersType_ListsConstructorAndRequiredModifier
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-GenericTypeText
             title: DotNetEmitterSingleFile shall escape angle brackets in headings and render type parameter tables and constraints for generic types and methods.
             justification: |

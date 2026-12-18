@@ -636,3 +636,21 @@ counterpart, do not. Tested by
 `unmanaged`, `struct`, `class`, `class?`, `class, new()`, `notnull, new()`, two independent parameters, `class`
 with an interface, a nullable interface constraint, and none for an unconstrained parameter. Tested by
 `DotNetEmitterGradualDisclosure_Emit_GenericConstraints_RenderedForEveryRecoverableShape`.
+
+**Required-members constructors are not obsolete**: Arrange the required-member fixtures (`RequiredExportOptions`
+with an implicit constructor, `RequiredConstructorsClass`, `RequiredDerivedClass`, and the positional
+`RequiredRecord`) and synthetic constructors with every variation of the compiler marker. Expected: a constructor
+whose only `[Obsolete]` is the compiler's required-members marker, together with
+`[CompilerFeatureRequired("RequiredMembers")]`, is not obsolete; a source `[Obsolete]` on such a constructor, a
+missing or different feature marker, a different message, `error: false`, a method, or a second `[Obsolete]` keep
+the member obsolete. Tested by `DotNetEmitter_IsObsolete_RequiredMembersConstructorMarker_ReturnsFalse`,
+`DotNetEmitter_IsObsolete_UserObsoleteOnRequiredMembersConstructor_ReturnsTrue`, and
+`DotNetEmitter_IsObsolete_SyntheticMarkerVariants_OnlyCompilerPairIsNotObsolete`.
+
+**Required members and `[SetsRequiredMembers]`**: Arrange the required-member fixtures. Expected exact signatures
+`public required string Path { get; init; }`, `public required int Retries`, and
+`public required string Name { get; set; }`; a positional record property has no `required`; the
+`[SetsRequiredMembers]` constructor reads `[SetsRequiredMembers]` on its own line before
+`public RequiredConstructorsClass(string name)` and the other constructors show no attribute. Tested by
+`DotNetEmitter_BuildMemberSignature_RequiredMembers_RendersRequiredModifier` and
+`DotNetEmitter_BuildMethodSignature_SetsRequiredMembersConstructor_RendersAttribute`.

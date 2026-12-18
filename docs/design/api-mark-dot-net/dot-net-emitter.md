@@ -272,6 +272,22 @@ These helpers are grouped by concern:
   `extern`/P/Invoke-declared constructor) before even inspecting sequence points — such a
   constructor is never the compiler-synthesized one, regardless of how many (necessarily
   zero) sequence points it reports.
+- *Obsolete classification* — `IsObsolete` reports a type or member obsolete when it carries an
+  `ObsoleteAttribute`, with one exception: the C# compiler protects every instance constructor of
+  a type with `required` members (including the implicit constructor, a derived type's
+  constructors, and a positional record's primary constructor) from older compilers by adding
+  `[Obsolete("Constructors of types with required members are not supported in this version of
+  your compiler.", true)]` together with `[CompilerFeatureRequired("RequiredMembers")]`. An
+  instance constructor whose only `ObsoleteAttribute` has exactly that message and `error: true`,
+  and which also carries the `RequiredMembers` feature marker (private helpers
+  `IsRequiredMembersConstructorMarker` and `HasCompilerFeatureRequired`), is not obsolete. The
+  message alone is not enough, and a second `ObsoleteAttribute` keeps the member obsolete. When
+  the source declares its own `[Obsolete]` on such a constructor the compiler omits its marker
+  but still adds the feature marker, so the developer's attribute keeps the constructor obsolete.
+  A developer attribute with exactly the compiler's message and `error: true` cannot be told
+  apart from the marker and is treated like it. `DotNetGenerator`, `GetVisibleMembers`,
+  `CollectInheritedMembers`, and `DocumentationCoverageChecker` all use this predicate, so the
+  documented output and the coverage check agree.
 - *ID and file-name builders* — `GetMemberDisplayName`, `BuildTypeId`, `BuildMemberId`,
   `BuildPropertyId`, `BuildMethodId`, `GetSanitizedMemberFileName`, `BuildMethodDisplayName`,
   `BuildMethodFileName`, `GetMethodGroupDisplayName`, `GetMethodGroupName`: produce
@@ -307,7 +323,13 @@ These helpers are grouped by concern:
   signature when `field.HasConstant` is `true`; this also covers enum member fields,
   because Mono.Cecil stores enum member constants using the enum's underlying
   primitive type, so the same formatter renders both plain `const` fields and enum
-  members correctly.
+  members correctly. `BuildPropertySignature` and `BuildFieldSignature` write the `required`
+  modifier, after any `new`, `static`, and inheritance modifiers, for a member carrying
+  `RequiredMemberAttribute` (`public required string Path { get; init; }`,
+  `public required int Retries`), and `BuildMethodSignature` writes a constructor carrying
+  `SetsRequiredMembersAttribute` with the attribute on its own line before the declaration
+  (`[SetsRequiredMembers]` then `public Options(string path)`), as in C# source. Headings,
+  overview rows, and file names do not show either.
 - *Constant-value formatting* — `FormatConstantValue`, `EscapeStringLiteral`,
   `EscapeCharLiteral`, `EscapeControlCharacter`: `FormatConstantValue`
   pattern-matches the boxed constant by runtime type — `null` renders as

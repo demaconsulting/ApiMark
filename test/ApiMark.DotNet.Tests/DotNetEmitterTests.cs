@@ -2332,4 +2332,189 @@ public class DotNetEmitterTests
         // Assert
         Assert.Equal(expected, signature);
     }
+
+    /// <summary>
+    ///     Validates that the constructors the compiler protects with its <c>required</c>-members
+    ///     <c>[Obsolete]</c> marker — an implicit constructor, an explicit one, a derived class's
+    ///     constructor, and a positional record's primary constructor — are not reported obsolete.
+    /// </summary>
+    /// <param name="typeName">The fixture type name.</param>
+    /// <param name="parameterCount">The parameter count of the constructor under test.</param>
+    [Theory]
+    [InlineData("RequiredExportOptions", 0)]
+    [InlineData("RequiredConstructorsClass", 0)]
+    [InlineData("RequiredDerivedClass", 0)]
+    [InlineData("RequiredRecord", 1)]
+    public void DotNetEmitter_IsObsolete_RequiredMembersConstructorMarker_ReturnsFalse(string typeName, int parameterCount)
+    {
+        // Arrange: the constructor carries the compiler's ObsoleteAttribute (pins the compiler behavior)
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var constructor = GetInstanceConstructor(assembly, typeName, parameterCount);
+        Assert.Contains(constructor.CustomAttributes, a => a.AttributeType.FullName == "System.ObsoleteAttribute");
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(constructor);
+
+        // Assert
+        Assert.False(isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that a constructor the source marks <c>[Obsolete]</c> in a type with <c>required</c>
+    ///     members stays obsolete even though the compiler also adds its <c>RequiredMembers</c> feature marker.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsObsolete_UserObsoleteOnRequiredMembersConstructor_ReturnsTrue()
+    {
+        // Arrange: the user-obsolete constructor still carries the compiler feature marker
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var constructor = assembly.MainModule.Types.Single(t => t.Name == "RequiredConstructorsClass")
+            .Methods.Single(m => m.IsConstructor && !m.IsStatic && m.Parameters.Count == 1 && m.Parameters[0].ParameterType.FullName == "System.Int32");
+        Assert.Contains(constructor.CustomAttributes, a => a.AttributeType.FullName == "System.Runtime.CompilerServices.CompilerFeatureRequiredAttribute");
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(constructor);
+
+        // Assert
+        Assert.True(isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that only the exact compiler pair — an instance constructor with the compiler's
+    ///     message, <c>error: true</c>, and <c>[CompilerFeatureRequired("RequiredMembers")]</c> — is
+    ///     not obsolete; any deviation (no or another feature marker, another message, a warning, a
+    ///     method, or a second <c>[Obsolete]</c>) keeps the member obsolete.
+    /// </summary>
+    /// <param name="isConstructor">Whether the synthetic member is an instance constructor.</param>
+    /// <param name="feature">The <c>CompilerFeatureRequired</c> feature name, or <see langword="null"/> for none.</param>
+    /// <param name="message">The <c>[Obsolete]</c> message.</param>
+    /// <param name="isError">The <c>[Obsolete]</c> error flag.</param>
+    /// <param name="obsoleteCount">How many <c>[Obsolete]</c> attributes the member carries.</param>
+    /// <param name="expected">The expected <see cref="DotNetEmitter.IsObsolete"/> result.</param>
+    [Theory]
+    [InlineData(true, "RequiredMembers", RequiredMembersMessage, true, 1, false)]
+    [InlineData(true, null, RequiredMembersMessage, true, 1, true)]
+    [InlineData(true, "RefStructs", RequiredMembersMessage, true, 1, true)]
+    [InlineData(true, "RequiredMembers", "Use something else.", true, 1, true)]
+    [InlineData(true, "RequiredMembers", RequiredMembersMessage, false, 1, true)]
+    [InlineData(false, "RequiredMembers", RequiredMembersMessage, true, 1, true)]
+    [InlineData(true, "RequiredMembers", RequiredMembersMessage, true, 2, true)]
+    public void DotNetEmitter_IsObsolete_SyntheticMarkerVariants_OnlyCompilerPairIsNotObsolete(
+        bool isConstructor,
+        string? feature,
+        string message,
+        bool isError,
+        int obsoleteCount,
+        bool expected)
+    {
+        // Arrange: a synthetic member with the requested attribute combination
+        using var module = ModuleDefinition.CreateModule("Synthetic", ModuleKind.Dll);
+        var method = new MethodDefinition(
+            isConstructor ? ".ctor" : "Create",
+            MethodAttributes.Public | MethodAttributes.HideBySig | (isConstructor ? MethodAttributes.SpecialName | MethodAttributes.RTSpecialName : 0),
+            module.TypeSystem.Void);
+        for (var i = 0; i < obsoleteCount; i++)
+        {
+            method.CustomAttributes.Add(CreateAttribute(module, "System", "ObsoleteAttribute", (module.TypeSystem.String, message), (module.TypeSystem.Boolean, isError)));
+        }
+
+        if (feature != null)
+        {
+            method.CustomAttributes.Add(CreateAttribute(module, "System.Runtime.CompilerServices", "CompilerFeatureRequiredAttribute", (module.TypeSystem.String, feature)));
+        }
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(method);
+
+        // Assert
+        Assert.Equal(expected, isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that <c>required</c> properties and fields render the <c>required</c> modifier and
+    ///     that a <c>[SetsRequiredMembers]</c> constructor shows the attribute, as in C# source.
+    /// </summary>
+    /// <param name="typeName">The fixture type name.</param>
+    /// <param name="memberName">The member name.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("RequiredExportOptions", "Path", "public required string Path { get; init; }")]
+    [InlineData("RequiredExportOptions", "Retries", "public required int Retries")]
+    [InlineData("RequiredConstructorsClass", "Name", "public required string Name { get; set; }")]
+    [InlineData("RequiredRecord", "Id", "public int Id { get; init; }")]
+    public void DotNetEmitter_BuildMemberSignature_RequiredMembers_RendersRequiredModifier(
+        string typeName,
+        string memberName,
+        string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindFixtureMember(assembly, typeName, memberName);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(member, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that a <c>[SetsRequiredMembers]</c> constructor's signature shows the attribute on
+    ///     its own line while an ordinary constructor of the same type does not.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMethodSignature_SetsRequiredMembersConstructor_RendersAttribute()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == "RequiredConstructorsClass");
+        var setsRequired = type.Methods.Single(m => m.IsConstructor && m.Parameters.Count == 1 && m.Parameters[0].ParameterType.FullName == "System.String");
+        var plain = type.Methods.Single(m => m.IsConstructor && !m.IsStatic && !m.HasParameters);
+
+        // Act
+        var setsRequiredSignature = DotNetEmitter.BuildMethodSignature(setsRequired, "ApiMark.DotNet.Fixtures");
+        var plainSignature = DotNetEmitter.BuildMethodSignature(plain, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("[SetsRequiredMembers]\npublic RequiredConstructorsClass(string name)", setsRequiredSignature);
+        Assert.Equal("public RequiredConstructorsClass()", plainSignature);
+    }
+
+    /// <summary>The fixed message of the compiler's <c>required</c>-members constructor <c>[Obsolete]</c>.</summary>
+    private const string RequiredMembersMessage =
+        "Constructors of types with required members are not supported in this version of your compiler.";
+
+    /// <summary>Returns the instance constructor of a top-level fixture type with the given parameter count.</summary>
+    /// <param name="assembly">The fixture assembly.</param>
+    /// <param name="typeName">The metadata name of the type.</param>
+    /// <param name="parameterCount">The number of constructor parameters.</param>
+    /// <returns>The first matching public instance constructor.</returns>
+    private static MethodDefinition GetInstanceConstructor(AssemblyDefinition assembly, string typeName, int parameterCount) =>
+        assembly.MainModule.Types
+            .Single(t => t.Name == typeName)
+            .Methods.First(m => m.IsConstructor && !m.IsStatic && m.IsPublic && m.Parameters.Count == parameterCount);
+
+    /// <summary>Creates a custom attribute of a synthetic attribute type with positional string/bool arguments.</summary>
+    /// <param name="module">The module that owns the references.</param>
+    /// <param name="ns">The attribute type namespace.</param>
+    /// <param name="name">The attribute type name.</param>
+    /// <param name="arguments">The positional constructor arguments with their types.</param>
+    /// <returns>The custom attribute.</returns>
+    private static CustomAttribute CreateAttribute(ModuleDefinition module, string ns, string name, params (TypeReference Type, object Value)[] arguments)
+    {
+        var attributeType = new TypeReference(ns, name, module, module.TypeSystem.CoreLibrary);
+        var constructor = new MethodReference(".ctor", module.TypeSystem.Void, attributeType) { HasThis = true };
+        foreach (var (type, _) in arguments)
+        {
+            constructor.Parameters.Add(new ParameterDefinition(type));
+        }
+
+        var attribute = new CustomAttribute(constructor);
+        foreach (var (type, value) in arguments)
+        {
+            attribute.ConstructorArguments.Add(new CustomAttributeArgument(type, value));
+        }
+
+        return attribute;
+    }
 }

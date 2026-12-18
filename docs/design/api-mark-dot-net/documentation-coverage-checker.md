@@ -91,6 +91,9 @@ above `visibility` that lack a non-empty XML doc `<summary>`.
   the same filter chain `DotNetGenerator.Parse` applies for emission, but
   re-evaluated at the (possibly different) enforcement tier. Each qualifying
   type is checked via `CheckType`.
+  The obsolete filter is `DotNetEmitter.IsObsolete`, so the constructors the compiler marks
+  obsolete only because their type has `required` members are checked like any other
+  constructor, while a source `[Obsolete]` still skips the member.
 
 **CheckType** (private): Checks a single type (incrementing `checkedCount`
 and recording a `Type` violation when its own summary is missing), then

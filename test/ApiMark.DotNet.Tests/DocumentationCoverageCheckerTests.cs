@@ -1197,4 +1197,46 @@ public class DocumentationCoverageCheckerTests
         Assert.Equal(16, result.CheckedCount);
         Assert.Empty(result.UndocumentedItems);
     }
+
+    /// <summary>
+    ///     Validates that an explicit constructor of a type with <c>required</c> members — which the
+    ///     compiler marks with its own <c>[Obsolete]</c> — is checked and reported when undocumented,
+    ///     while the constructor the source marks <c>[Obsolete]</c> is still skipped.
+    /// </summary>
+    [Fact]
+    public void Check_UndocumentedRequiredMembersConstructor_ReportsViolation()
+    {
+        // Arrange — the XML documents the type and its members but none of its constructors
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.RequiredConstructorsClass">
+              <summary>A class.</summary>
+            </member>
+            <member name="P:ApiMark.DotNet.Fixtures.RequiredConstructorsClass.Name">
+              <summary>Gets or sets the name.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.RequiredConstructorsClass");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — the parameterless and [SetsRequiredMembers] constructors are reported; the
+            // source-obsolete RequiredConstructorsClass(int) is not checked
+            var constructors = result.UndocumentedItems.Select(i => i.DisplayName).Order(StringComparer.Ordinal).ToList();
+            Assert.Equal(
+                [
+                    "ApiMark.DotNet.Fixtures.RequiredConstructorsClass.RequiredConstructorsClass()",
+                    "ApiMark.DotNet.Fixtures.RequiredConstructorsClass.RequiredConstructorsClass(string)",
+                ],
+                constructors);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
 }

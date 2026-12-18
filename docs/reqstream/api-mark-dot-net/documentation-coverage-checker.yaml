@@ -54,6 +54,7 @@ sections:
               - Check_IncludeObsoleteFalse_SkipsObsoleteType
               - Check_IncludeObsoleteTrue_ScansObsoleteTypeAndReportsMissingSummary
               - Check_NamespaceDocCarrier_IsNeverChecked
+              - Check_UndocumentedRequiredMembersConstructor_ReportsViolation
           - id: ApiMarkDotNet-DocumentationCoverageChecker-ExcludeRecordEqualityContract
             title: DocumentationCoverageChecker shall never report a record's synthesized `EqualityContract` property as undocumented, regardless of enforcement visibility tier, while still reporting a hand-written property that happens to share that name.
             justification: |
