@@ -136,6 +136,57 @@ public class DotNetEmitterTests
         Assert.Equal(expected, result);
     }
 
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.ToXmlDocTypeName(TypeReference)"/> attaches each
+    ///     type argument of a constructed nested type referenced from another assembly to the
+    ///     declaring-type segment that owns it (<c>Ext.Outer{A}.Inner{B}</c>), and writes a
+    ///     non-generic type nested in a generic one as <c>Ext.Outer{A}.Plain</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_ToXmlDocTypeName_ExternalNestedGenericInstance_AttachesArgumentsPerSegment()
+    {
+        // Arrange: references shaped like those Cecil reads for another assembly's nested types
+        using var module = ModuleDefinition.CreateModule("NestedGenericProbe", ModuleKind.Dll);
+        var outer = new TypeReference("Ext", "Outer`1", module, module);
+        var inner = new TypeReference(string.Empty, "Inner`1", module, module) { DeclaringType = outer };
+        var plain = new TypeReference(string.Empty, "Plain", module, module) { DeclaringType = outer };
+        var closedInner = new GenericInstanceType(inner);
+        closedInner.GenericArguments.Add(module.TypeSystem.Int32);
+        closedInner.GenericArguments.Add(module.TypeSystem.String);
+        var closedPlain = new GenericInstanceType(plain);
+        closedPlain.GenericArguments.Add(module.TypeSystem.Int32);
+
+        // Act
+        var innerId = DotNetEmitter.ToXmlDocTypeName(closedInner);
+        var plainId = DotNetEmitter.ToXmlDocTypeName(closedPlain);
+
+        // Assert
+        Assert.Equal("Ext.Outer{System.Int32}.Inner{System.String}", innerId);
+        Assert.Equal("Ext.Outer{System.Int32}.Plain", plainId);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.ToXmlDocTypeName(TypeReference)"/> keeps every type
+    ///     argument on the innermost name when the declaring-type names do not account for the
+    ///     argument count (metadata without <c>`N</c> arity markers), rather than dropping or
+    ///     misattributing arguments.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_ToXmlDocTypeName_GenericInstanceWithoutArityMarkers_KeepsFlattenedArguments()
+    {
+        // Arrange
+        using var module = ModuleDefinition.CreateModule("NestedGenericProbe", ModuleKind.Dll);
+        var odd = new TypeReference("Ext", "Odd", module, module);
+        var closedOdd = new GenericInstanceType(odd);
+        closedOdd.GenericArguments.Add(module.TypeSystem.Int32);
+
+        // Act
+        var id = DotNetEmitter.ToXmlDocTypeName(closedOdd);
+
+        // Assert
+        Assert.Equal("Ext.Odd{System.Int32}", id);
+    }
+
     /// <summary>Validates that <see cref="DotNetEmitter.GetNamespaceFolderPath"/> returns the full name for an unknown namespace.</summary>
     [Fact]
     public void DotNetEmitter_GetNamespaceFolderPath_UnknownNamespace_ReturnsFullName()
@@ -708,6 +759,80 @@ public class DotNetEmitterTests
 
         // Assert
         Assert.Equal("M:ApiMark.DotNet.Fixtures.InParameterDevice.BeginContent(ApiMark.DotNet.Fixtures.InParameterEvent@)", id);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMemberId"/> matches the member IDs the
+    ///     compiler writes for members of generic types nested in generic types — including
+    ///     parameters and conversion targets of constructed nested types, whose arguments the
+    ///     compiler attaches to each type's own name (<c>Outer{`0}.Slot{`1}</c>) — so their
+    ///     documentation is found.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMemberId_NestedGenericMembers_MatchCompilerXmlDocIds()
+    {
+        // Arrange: the member IDs the compiler wrote to the fixture's XML documentation file
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var compilerIds = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc())
+            .Descendants("member")
+            .Select(m => (string?)m.Attribute("name"))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var slot = assembly.MainModule.GetTypes().Single(t => t.FullName == "ApiMark.DotNet.Fixtures.CrefNestedHost`1/Slot`1");
+        var cell = slot.NestedTypes.Single(t => t.Name == "Cell`1");
+        var members = slot.Methods.Where(m => !m.IsConstructor && !m.IsGetter)
+            .Cast<IMemberDefinition>()
+            .Concat(slot.Properties)
+            .Concat(cell.Methods.Where(m => !m.IsConstructor))
+            .ToList();
+
+        // Act
+        var ids = members.Select(DotNetEmitter.BuildMemberId).ToList();
+
+        // Assert: Put, Map, both conversions, CopyFrom, Attach, the indexer, Fill, and the
+        // three-level conversion each have the compiler's ID
+        Assert.Equal(9, ids.Count);
+        Assert.All(ids, id => Assert.Contains(id, compilerIds));
+        Assert.Contains(
+            "M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.op_Implicit(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1})~`1",
+            ids);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMemberId"/> matches the member IDs the
+    ///     compiler writes for members taking an array (<c>Slot&lt;TInner&gt;[]</c>) and a reference
+    ///     (<c>ref Slot&lt;TInner&gt;</c>) of a constructed nested generic type, keeping each type's own
+    ///     arguments inside the array and by-reference suffixes (<c>Outer{`0}.Slot{`1}[]</c>,
+    ///     <c>Outer{`0}.Slot{`1}@</c>).
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMemberId_NestedGenericArrayAndByRefParameters_MatchCompilerXmlDocIds()
+    {
+        // Arrange: the member IDs the compiler wrote to the fixture's XML documentation file
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var compilerIds = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc())
+            .Descendants("member")
+            .Select(m => (string?)m.Attribute("name"))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var rack = assembly.MainModule.GetTypes().Single(t => t.FullName == "ApiMark.DotNet.Fixtures.CrefNestedHost`1/Slot`1/Rack");
+        var store = rack.Methods.Single(m => m.Name == "Store");
+        var swap = rack.Methods.Single(m => m.Name == "Swap");
+
+        // Act
+        var storeId = DotNetEmitter.BuildMemberId(store);
+        var swapId = DotNetEmitter.BuildMemberId(swap);
+
+        // Assert: each ID is the compiler's, with the array and by-reference suffixes after the
+        // per-segment arguments
+        Assert.Equal(
+            "M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.Rack.Store(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1}[])",
+            storeId);
+        Assert.Equal(
+            "M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.Rack.Swap(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1}@)",
+            swapId);
+        Assert.Contains(storeId, compilerIds);
+        Assert.Contains(swapId, compilerIds);
     }
 
     /// <summary>

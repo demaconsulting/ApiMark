@@ -341,6 +341,7 @@ sections:
               - XmlDocReader_GetSummary_ResolvedCheckedOperatorCref_RendersHeadingName
               - XmlDocReader_GetSummary_ResolvedExplicitInterfaceCref_RendersHeadingName
               - XmlDocReader_GetSummary_ResolvedParameterlessMethodCref_UsesDeclaredTypeParameterNames
+              - XmlDocReader_GetSummary_ResolvedNestedGenericCref_UsesDeclaredTypeParameterNames
               - XmlDocReader_GetSummary_ReaderWithCrefTargets_NoContext_RendersResolvedLabelWithoutLink
           - id: ApiMarkDotNet-XmlDocReader-UnresolvedCrefParameterFallback
             title: XmlDocReader shall render a by-reference parameter of a method cref that cannot be resolved to the documented assembly as ref T and a System.Nullable{T} parameter as T?, and shall name an operator by its C# operator name, including the checked keyword of a checked operator, taking a conversion operator's target type from the identifier's return suffix.
@@ -360,6 +361,35 @@ sections:
               - XmlDocReader_GetSummary_UnresolvedNullableCref_RendersQuestionMark
               - XmlDocReader_GetSummary_UnresolvedOperatorCref_RendersCSharpOperatorName
               - XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName
+          - id: ApiMarkDotNet-XmlDocReader-UnresolvedCrefTypeParameterNumbering
+            title: XmlDocReader shall name the type parameters of a cref that cannot be resolved to the documented assembly with placeholders numbered across every enclosing generic type, outermost first, and then the method, so that each identifier position has one name shared by the declaring type's label, the method's type arguments, the parameters, and a conversion target, and shall show a constructed nested generic type as Outer<A>.Inner<B>.
+            justification: |
+              An identifier names a type parameter only by its position, and that position
+              counts the type parameters of every enclosing type before those of the nested
+              type and then the method's own. Counting only the innermost type mislabels a
+              conversion of Outer<T>.Inner<U> to U as a conversion to T, and numbering the type and the method separately shows Box<T>.Map<T>(T, T)
+              for two different parameters. A single sequence (T for a lone parameter,
+              otherwise T1..Tn) gives every position a distinct name the whole label agrees on.
+              The identifier writes a constructed nested type with each type's own arguments
+              (Outer{`0}.Inner{`1}); merging them into one list loses which type owns which
+              argument.
+            tests:
+              - XmlDocReader_GetSummary_UnresolvedNestedGenericConversionCref_NamesInnerTypeParameter
+              - XmlDocReader_GetSummary_UnresolvedNestedGenericMethodCref_NamesEachTypeParameter
+              - XmlDocReader_GetSummary_UnresolvedThreeLevelNestedGenericCref_NamesEachTypeParameter
+              - XmlDocReader_GetSummary_UnresolvedGenericTypeAndMethodCref_KeepsTypeParametersDistinct
+          - id: ApiMarkDotNet-XmlDocReader-MalformedCrefTypeParameters
+            title: XmlDocReader shall render a cref that cannot be resolved to the documented assembly and carries malformed generic arities or type-parameter positions without an exception, clamping each arity to a fixed cap, giving an undeclared position the numbered name of its place, and keeping the raw text of a position that is not a plain number.
+            justification: |
+              A cref is hand-written, so its identifier text can be anything. Summing absurd
+              arities such as A`2147483647.B`2147483647 overflowed and stopped the whole
+              generation; clamping keeps the arithmetic and the label bounded. A signed
+              position such as ``-1 is not a position the compiler can write, so reading it
+              as a number would silently give it the name of a real position.
+            tests:
+              - XmlDocReader_GetSummary_UnresolvedOverflowingArityCref_ClampsArityWithoutException
+              - XmlDocReader_GetSummary_UnresolvedOutOfRangePositionCref_UsesNumberedName
+              - XmlDocReader_GetSummary_UnresolvedSignedPositionCref_KeepsRawText
           - id: ApiMarkDotNet-XmlDocReader-RenderEmphasis
             title: XmlDocReader shall render the b, strong, i, and em elements as Markdown bold and italic emphasis.
             justification: |

@@ -125,3 +125,135 @@ public class CrefSignatureClass
         }
     }
 }
+
+/// <summary>Fixture generic host whose nested types are themselves generic.</summary>
+/// <remarks>
+///     Used to verify that documentation identifiers and cref labels number the type parameters of
+///     every enclosing type: the members of <see cref="Slot{TInner}"/> and
+///     <see cref="Slot{TInner}.Cell{TLeaf}"/> take parameters and convert to type parameters
+///     declared at each nesting level (<see cref="Slot{TInner}.Put(TOuter, TInner)"/>), and take
+///     constructed nested types such as <see cref="Tag"/>, a non-generic type nested in this
+///     generic one.
+/// </remarks>
+/// <typeparam name="TOuter">The type parameter of the outermost type.</typeparam>
+public class CrefNestedHost<TOuter>
+{
+    /// <summary>A non-generic type nested in a generic one.</summary>
+    public class Tag
+    {
+    }
+
+    /// <summary>A generic type nested in a generic one.</summary>
+    /// <typeparam name="TInner">The type parameter of the nested type.</typeparam>
+    public class Slot<TInner>
+    {
+        /// <summary>Gets the element at the position of another slot.</summary>
+        /// <param name="other">The slot giving the position.</param>
+        /// <returns>Always zero.</returns>
+        public int this[Slot<TInner> other]
+        {
+            get
+            {
+                _ = other;
+                return 0;
+            }
+        }
+
+        /// <summary>Converts a slot to its inner value.</summary>
+        /// <param name="slot">The slot to convert.</param>
+        public static implicit operator TInner(Slot<TInner> slot)
+        {
+            _ = slot;
+            return default!;
+        }
+
+        /// <summary>Converts a slot to its outer value.</summary>
+        /// <param name="slot">The slot to convert.</param>
+        public static explicit operator TOuter(Slot<TInner> slot)
+        {
+            _ = slot;
+            return default!;
+        }
+
+        /// <summary>Puts an outer and an inner value.</summary>
+        /// <param name="outer">The outer value.</param>
+        /// <param name="inner">The inner value.</param>
+        public void Put(TOuter outer, TInner inner)
+        {
+            _ = outer;
+            _ = inner;
+        }
+
+        /// <summary>Maps an outer and an inner value to a result.</summary>
+        /// <typeparam name="TResult">The result type.</typeparam>
+        /// <param name="result">The result to return.</param>
+        /// <param name="inner">The inner value.</param>
+        /// <param name="outer">The outer value.</param>
+        /// <returns><paramref name="result"/>.</returns>
+        public TResult Map<TResult>(TResult result, TInner inner, TOuter outer)
+        {
+            _ = inner;
+            _ = outer;
+            return result;
+        }
+
+        /// <summary>Copies a slot of a closed construction.</summary>
+        /// <param name="other">The slot to copy.</param>
+        public void CopyFrom(CrefNestedHost<int>.Slot<string> other)
+        {
+            _ = other;
+        }
+
+        /// <summary>Attaches a tag.</summary>
+        /// <param name="tag">The tag to attach.</param>
+        public void Attach(Tag tag)
+        {
+            _ = tag;
+        }
+
+        /// <summary>A generic type nested two levels deep.</summary>
+        /// <typeparam name="TLeaf">The type parameter of the innermost type.</typeparam>
+        public class Cell<TLeaf>
+        {
+            /// <summary>Converts a cell to its leaf value.</summary>
+            /// <param name="cell">The cell to convert.</param>
+            public static implicit operator TLeaf(Cell<TLeaf> cell)
+            {
+                _ = cell;
+                return default!;
+            }
+
+            /// <summary>Fills the cell with a value of every type parameter.</summary>
+            /// <typeparam name="TExtra">The type parameter of the method.</typeparam>
+            /// <param name="outer">The outer value.</param>
+            /// <param name="inner">The inner value.</param>
+            /// <param name="leaf">The leaf value.</param>
+            /// <param name="extra">The extra value.</param>
+            public void Fill<TExtra>(TOuter outer, TInner inner, TLeaf leaf, TExtra extra)
+            {
+                _ = outer;
+                _ = inner;
+                _ = leaf;
+                _ = extra;
+            }
+        }
+
+        /// <summary>A non-generic type nested in a generic nested type, taking arrays and references of its host.</summary>
+        public class Rack
+        {
+            /// <summary>Stores an array of slots.</summary>
+            /// <param name="slots">The slots to store.</param>
+            public void Store(Slot<TInner>[] slots)
+            {
+                _ = slots;
+            }
+
+            /// <summary>Swaps a slot in place.</summary>
+            /// <param name="slot">The slot to swap.</param>
+            public void Swap(ref Slot<TInner> slot)
+            {
+                _ = slot;
+            }
+        }
+    }
+}

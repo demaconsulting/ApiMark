@@ -377,7 +377,8 @@ according to the following element-to-text mappings:
 - `<see cref="..."/>` → formatted cref value via the `FormatCref` helper (strips the
   type-kind prefix, strips the namespace path to leave just the type name, and replaces
   generic arity markers with angle-bracket type-parameter placeholders via
-  `FormatTypeArity`, e.g. ``List`1`` → `List<T>`, ``Dictionary`2`` → `Dictionary<T1, T2>`).
+  `FormatTypeArity`, e.g. ``List`1`` → `List<T>`, ``Dictionary`2`` → `Dictionary<T1, T2>`,
+  and ``Outer`1.Inner`1`` → `Inner<T2>`, numbered after the enclosing types' parameters).
   Unless the cref is a constructor (`#ctor`), the formatted text is additionally
   wrapped in an inline Markdown code span — this applies to type-only crefs as well
   as crefs to a type member (property, field, event, or non-constructor method); see
@@ -427,7 +428,8 @@ display string, returning a `(string Text, bool ShouldWrapInCodeSpan)` tuple.
   the namespace path from the remaining qualified name to leave just the type and
   member name; replaces generic arity markers (`` `1 ``, `` `2 ``) with angle-bracket
   type-parameter placeholder notation via `FormatTypeArity` (e.g., ``List`1`` →
-  `List<T>`, ``Dictionary`2`` → `Dictionary<T1, T2>`); replaces `#ctor` with the
+  `List<T>`, ``Dictionary`2`` → `Dictionary<T1, T2>`, ``Outer`1.Inner`1`` →
+  `Inner<T2>`; see *Unresolved type-parameter numbering* below); replaces `#ctor` with the
   declaring type name for constructor crefs; appends `()` to method crefs that
   include a parameter list.
 - *Return contract*: `ShouldWrapInCodeSpan` is `false` only for a constructor
@@ -510,9 +512,51 @@ tuple.
   `DotNetEmitter.GetOperatorSymbol` maps read as their headings do
   (`operator +`, `operator checked +`, `operator >>>`, `operator +=`); a method
   whose name only starts with `op_` keeps its name. The real type-parameter names are
-  not in the cref, so a single type parameter is shown as `T` and several as
-  `T1`..`Tn`. This is a documented limitation of unresolved crefs only. A cref
+  not in the cref, so they are replaced by placeholders numbered in one sequence per
+  label — see *Unresolved type-parameter numbering* below. This is a documented
+  limitation of unresolved crefs only. A cref
   without a parameter list renders without parentheses.
+- *Unresolved type-parameter numbering*: An identifier names a type parameter only
+  by position. `` `N `` positions count the type parameters of every type in the
+  declaring-type chain, outermost first (``Outer`1.Inner`1``: `` `0 `` is `Outer`'s,
+  `` `1 `` is `Inner`'s), and ``` ``N ``` positions count the method's own after
+  them. `GetTypeArity` therefore sums the `` `N `` arity of every dot-separated
+  segment of the declaring type name, and `GetTypeParameterPlaceholder(index, count)`
+  names combined position `index` of `count` = type arity + method arity: `T` when
+  the label has a single type parameter, otherwise `T{index+1}`. Arities and
+  positions are read only from plain ASCII digits (`ParseCrefArity`,
+  `TryParseCrefPosition`: `NumberStyles.None`, invariant culture). Each arity, and
+  the sum `GetTypeArity` returns, is clamped to `MaxCrefArity` (64), so a malformed
+  identifier such as ``T:Ext.A`2147483647.B`2147483647.C`1`` never overflows and
+  reads `C<T65>`. Nothing in this numbering throws. A position the identifier's
+  arities do not declare (```M:Ext.Outer`1.Inner`1.Go(`5,``3)```) still gets the
+  numbered name of its place in the sequence (`T6, T6`), so two out-of-range
+  positions may share a name; likewise, once the cap applies, a capped placeholder
+  such as `T65` can repeat (`B<T65>.Go<T65, T66>(T65)`). An arity too large for an
+  `int` (`` `2147483648 ``) counts as no arity. A position that is not a plain number
+  that fits in an `int` (``` ``-1 ```, `` `+0 ``, `` `99999999999 ``) is not a
+  position at all: it keeps its raw identifier text, with its
+  backticks escaped in prose, rather than borrowing a real position's name.
+  `FormatCrefParameterType` maps `` `i `` to position `i` and ``` ``j ``` to
+  position type arity + `j`; `FormatMemberReference` names the method's own type
+  arguments from position type arity onward; `FormatCrefOperatorName` names a
+  conversion target with the same mapping; and `FormatTypeArity` shows the declaring
+  type's own parameters only, by their positions after its enclosing types'
+  (`Inner<T2>`). The whole label thus agrees on every name:
+  ``M:Ext.Outer`1.Inner`1.op_Implicit(Ext.Outer{`0}.Inner{`1})~`1`` reads
+  `Inner<T2>.implicit operator T2(Outer<T1>.Inner<T2>)`,
+  ```M:Ext.Outer`1.Inner`1.Map``1(``0,`1,`0)``` reads
+  `Inner<T2>.Map<T3>(T3, T2, T1)`, and ```M:Ext.Box`1.Map``1(`0,``0)``` reads
+  `Box<T1>.Map<T2>(T1, T2)` (it read `Box<T>.Map<T>(T, T)` before the sequence was
+  shared). A label with one type parameter is unchanged (`List<T>.Add(T)`,
+  `Bar.Go<T>(string, Func<T>)`). A constructed nested type in a parameter or
+  conversion target, which the identifier writes with each type's own arguments
+  (``Ext.Outer{`0}.Inner{`1}``, ``Ext.Outer{`0}.Plain``), is split at top-level dots
+  (`SplitTopLevel` with a `.` separator) and shown from its first generic segment
+  onward with every segment's arguments formatted by `FormatCrefTypeSegment`
+  (`Outer<T1>.Inner<T2>`, `Outer<int>.Inner<string>`, `Outer<T>.Plain`); a type whose
+  only argument list is on its last segment keeps the single-type path, including the
+  `System.Nullable{X}` → `X?` rule.
 - *Properties, indexers, fields, and events*: always labeled `Type.Name` with no
   parameter list, resolved or not, matching their headings; an indexer cref
   (`P:Type.Item(System.Int32@)`) is therefore `Type.Item` and never shows the

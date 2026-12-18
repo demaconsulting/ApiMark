@@ -4419,6 +4419,186 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that a conversion operator cref of a generic type nested in a generic type that
+    ///     cannot be resolved names its target type by the identifier position's real owner: a
+    ///     conversion to the nested type's own parameter (<c>`1</c>) reads <c>T2</c> and one to the
+    ///     enclosing type's parameter (<c>`0</c>) reads <c>T1</c>, the same names the declaring type
+    ///     and the constructed nested source type show.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedNestedGenericConversionCref_NamesInnerTypeParameter()
+    {
+        // Arrange / Act
+        var toInner = RenderCrefSummary("M:Ext.Outer`1.Inner`1.op_Implicit(Ext.Outer{`0}.Inner{`1})~`1", null);
+        var toOuter = RenderCrefSummary("M:Ext.Outer`1.Inner`1.op_Explicit(Ext.Outer{`0}.Inner{`1})~`0", null);
+
+        // Assert
+        Assert.Equal("See `Inner<T2>.implicit operator T2(Outer<T1>.Inner<T2>)`.", toInner);
+        Assert.Equal("See `Inner<T2>.explicit operator T1(Outer<T1>.Inner<T2>)`.", toOuter);
+    }
+
+    /// <summary>
+    ///     Validates that a method or type cref of a generic type nested in a generic type that cannot
+    ///     be resolved numbers the enclosing type's parameter, the nested type's parameter, and the
+    ///     method's own parameter in one sequence, and shows a constructed nested parameter type,
+    ///     closed or open, generic or not, with every type's own arguments.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedNestedGenericMethodCref_NamesEachTypeParameter()
+    {
+        // Arrange / Act
+        var put = RenderCrefSummary("M:Ext.Outer`1.Inner`1.Put(`0,`1)", null);
+        var map = RenderCrefSummary("M:Ext.Outer`1.Inner`1.Map``1(``0,`1,`0)", null);
+        var copyFrom = RenderCrefSummary("M:Ext.Outer`1.Inner`1.CopyFrom(Ext.Outer{System.Int32}.Inner{System.String})", null);
+        var take = RenderCrefSummary("M:Ext.Outer`1.Plain.Take(Ext.Outer{`0}.Plain,`0)", null);
+        var listOfInner = RenderCrefSummary("M:Ext.Outer`1.Inner`1.AddAll(System.Collections.Generic.List{Ext.Outer{`0}.Inner{`1}}[],Ext.Outer{`0}.Inner{`1}@)", null);
+        var type = RenderCrefSummary("T:Ext.Outer`1.Inner`1", null);
+
+        // Assert
+        Assert.Equal("See `Inner<T2>.Put(T1, T2)`.", put);
+        Assert.Equal("See `Inner<T2>.Map<T3>(T3, T2, T1)`.", map);
+        Assert.Equal("See `Inner<T2>.CopyFrom(Outer<int>.Inner<string>)`.", copyFrom);
+        Assert.Equal("See `Plain.Take(Outer<T>.Plain, T)`.", take);
+        Assert.Equal("See `Inner<T2>.AddAll(List<Outer<T1>.Inner<T2>>[], ref Outer<T1>.Inner<T2>)`.", listOfInner);
+        Assert.Equal("See `Inner<T2>`.", type);
+    }
+
+    /// <summary>
+    ///     Validates that a cref of a generic type nested two levels deep that cannot be resolved
+    ///     names the parameter of every enclosing level, including a two-parameter enclosing type,
+    ///     and that a constructor cref (shown as prose) uses the same numbering.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedThreeLevelNestedGenericCref_NamesEachTypeParameter()
+    {
+        // Arrange / Act
+        var fill = RenderCrefSummary("M:Ext.Outer`1.Inner`1.Leaf`1.Fill``1(`0,`1,`2,``0)", null);
+        var toLeaf = RenderCrefSummary("M:Ext.Outer`1.Inner`1.Leaf`1.op_Implicit(Ext.Outer{`0}.Inner{`1}.Leaf{`2})~`2", null);
+        var pairItem = RenderCrefSummary("M:Ext.Pair`2.Item`1.Go(`0,`1,`2)", null);
+        var constructor = RenderCrefSummary("M:Ext.Outer`1.Inner`1.#ctor(`0,`1)", null);
+
+        // Assert
+        Assert.Equal("See `Leaf<T3>.Fill<T4>(T1, T2, T3, T4)`.", fill);
+        Assert.Equal("See `Leaf<T3>.implicit operator T3(Outer<T1>.Inner<T2>.Leaf<T3>)`.", toLeaf);
+        Assert.Equal("See `Item<T3>.Go(T1, T2, T3)`.", pairItem);
+        Assert.Equal("See Inner\\<T2\\>.", constructor);
+    }
+
+    /// <summary>
+    ///     Validates that a cref of a generic method of a generic type that cannot be resolved gives
+    ///     the type's and the method's type parameters different names (they used to both read
+    ///     <c>T</c>), while a cref with a single type parameter keeps the conventional <c>T</c>.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedGenericTypeAndMethodCref_KeepsTypeParametersDistinct()
+    {
+        // Arrange / Act
+        var map = RenderCrefSummary("M:Ext.Box`1.Map``1(`0,``0)", null);
+        var add = RenderCrefSummary("M:System.Collections.Generic.List`1.Add(`0)", null);
+
+        // Assert
+        Assert.Equal("See `Box<T1>.Map<T2>(T1, T2)`.", map);
+        Assert.Equal("See `List<T>.Add(T)`.", add);
+    }
+
+    /// <summary>
+    ///     Validates that a malformed cref that cannot be resolved and declares absurd generic arities
+    ///     (each <see cref="int.MaxValue"/>, whose sum overflows an <see cref="int"/>) is rendered
+    ///     without an exception, its arities clamped to a fixed cap, and that an arity too large
+    ///     for an <see cref="int"/> is treated as no arity.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedOverflowingArityCref_ClampsArityWithoutException()
+    {
+        // Arrange
+        string? type = null;
+        string? method = null;
+        string? huge = null;
+
+        // Act
+        var exception = Record.Exception(() =>
+        {
+            type = RenderCrefSummary("T:Ext.A`2147483647.B`2147483647.C`1", null);
+            method = RenderCrefSummary("M:Ext.A`2147483647.B`1.Go``2(``0)", null);
+            huge = RenderCrefSummary("M:Ext.Huge`99999999999.Go", null);
+        });
+
+        // Assert: the enclosing arities are clamped to 64, so C's own parameter is position 64
+        Assert.Null(exception);
+        Assert.Equal("See `C<T65>`.", type);
+        Assert.Equal("See `B<T65>.Go<T65, T66>(T65)`.", method);
+        Assert.Equal("See `Huge.Go`.", huge);
+    }
+
+    /// <summary>
+    ///     Validates that a type-parameter position of an unresolved cref that its identifier's
+    ///     arities do not declare (a malformed identifier) is given the numbered name of its place
+    ///     in the sequence without an exception, even at <see cref="int.MaxValue"/>, where two such
+    ///     positions may share a name.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedOutOfRangePositionCref_UsesNumberedName()
+    {
+        // Arrange / Act
+        var outOfRange = RenderCrefSummary("M:Ext.Outer`1.Inner`1.Go(`5,``3)", null);
+        var maximum = RenderCrefSummary("M:Ext.Box`1.Go(`2147483647,``2147483647)", null);
+
+        // Assert: `5 is position 5 and ``3 is position 2 + 3 = 5, so both read T6
+        Assert.Equal("See `Inner<T2>.Go(T6, T6)`.", outOfRange);
+        Assert.Equal("See `Box<T>.Go(T2147483648, T2147483649)`.", maximum);
+    }
+
+    /// <summary>
+    ///     Validates that a type-parameter position of an unresolved cref that is not a plain number
+    ///     (signed, or too large for an <see cref="int"/>) is not treated as a position, so it keeps
+    ///     its raw identifier text instead of borrowing the name of a real position.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedSignedPositionCref_KeepsRawText()
+    {
+        // Arrange / Act
+        var signed = RenderCrefSummary("M:Ext.Outer`1.Inner`1.Go(``-1,`+0,`99999999999,`1)", null);
+
+        // Assert: only `1 is a position; the code span fence outgrows the raw backticks
+        Assert.Equal("See ```Inner<T2>.Go(``-1, `+0, `99999999999, T2)```.", signed);
+    }
+
+    /// <summary>
+    ///     Validates that a cref, written exactly as the compiler writes it, to a conversion operator
+    ///     or method of a generic type nested in a generic type of the documented assembly resolves
+    ///     and is labeled from metadata with the declared type-parameter names.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedNestedGenericCref_UsesDeclaredTypeParameterNames()
+    {
+        // Arrange: the identifiers are the compiler's (see the fixture's XML documentation file),
+        // not ones rebuilt by DotNetEmitter, so a mismatch in either builder fails here
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var slot = assembly.MainModule.GetTypes().Single(t => t.Name == "Slot`1");
+            var toInner = slot.Methods.Single(m => m.Name == "op_Implicit");
+
+            // Act
+            var toInnerSummary = RenderCrefSummary(
+                "M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.op_Implicit(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1})~`1",
+                context);
+            var toLeafSummary = RenderCrefSummary(
+                "M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.Cell`1.op_Implicit(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1}.Cell{`2})~`2",
+                context);
+            var putSummary = RenderCrefSummary("M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.Put(`0,`1)", context);
+            var mapSummary = RenderCrefSummary("M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.Map``1(``0,`1,`0)", context);
+
+            // Assert: the conversion reads like its own heading, with the declared names
+            Assert.Equal($"See `Slot<TInner>.{DotNetEmitter.BuildMethodDisplayName(toInner)}`.", toInnerSummary);
+            Assert.Contains("`Slot<TInner>.implicit operator TInner(", toInnerSummary, StringComparison.Ordinal);
+            Assert.Contains("`Cell<TLeaf>.implicit operator TLeaf(", toLeafSummary, StringComparison.Ordinal);
+            Assert.Equal("See `Slot<TInner>.Put(TOuter, TInner)`.", putSummary);
+            Assert.Equal("See `Slot<TInner>.Map<TResult>(TResult, TInner, TOuter)`.", mapSummary);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a reader built with the documented assembly's cref targets labels a method
     ///     cref from its metadata even through the public accessor (no link context), and never
     ///     produces a link — the single-file output path.

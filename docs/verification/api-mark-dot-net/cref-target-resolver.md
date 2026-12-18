@@ -117,6 +117,12 @@ real compiler-emitted XML doc IDs, and resolves back to the method via
 `TryResolveMember`. This scenario is tested by
 `CrefTargetResolver_TryResolveMember_GenericMethodWithArrayParameter_ResolvesPositionalNotation`.
 
+**Nested generic conversion resolves by the compiler's ID**: Verifies that the literal member ID the
+compiler writes for the implicit conversion of the fixture `CrefNestedHost<TOuter>.Slot<TInner>`, whose
+source type carries each nested type's own arguments (``CrefNestedHost{`0}.Slot{`1}``), resolves through
+`TryResolveMember` to that operator's `MethodDefinition`. This scenario is tested by
+`CrefTargetResolver_TryResolveMember_NestedGenericConversionCompilerId_ResolvesOperator`.
+
 **DeclaresCrefType matches exactly**: Index the fixture assembly and query `DeclaresCrefType`. Expected: a `T:` cref
 of an indexed type, an existing member, a non-existent member of an indexed type, and an indexed explicit-interface
 member (dotted name) all return `true`; a nested name that merely shares a local type as prefix, an unknown kind

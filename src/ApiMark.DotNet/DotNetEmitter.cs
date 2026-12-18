@@ -884,6 +884,10 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     <c>``N</c> for a generic method's own parameter at position <c>N</c>. A generic
     ///     parameter's <see cref="TypeReference.FullName"/> is just its source name (e.g. "T"),
     ///     which carries no positional information, so this cannot be done from a string alone.
+    ///     A generic instantiation is written with each declaring-type segment's own arguments
+    ///     after its own name (<c>Ns.Outer{`0}.Inner{`1}</c>), as the compiler writes it, rather
+    ///     than Cecil's flattened list on the innermost type (see
+    ///     <see cref="BuildGenericInstanceXmlDocName"/>).
     /// </remarks>
     /// <param name="typeRef">The Cecil type reference to convert.</param>
     /// <returns>The XML doc parameter type encoding.</returns>
@@ -909,13 +913,12 @@ internal sealed class DotNetEmitter : IApiEmitter
                 var prefix = genericParameter.DeclaringMethod != null ? "``" : "`";
                 return $"{prefix}{genericParameter.Position}";
 
-            // Generic instantiation (e.g. List<T>, IReadOnlyDictionary<TKey, TValue>): recurse
-            // into each type argument so a generic parameter nested inside one is also resolved
-            // positionally, then fall back to the string-based conversion for the element type
-            // name itself (handles arity-backtick stripping and nested-type separators)
+            // Generic instantiation (e.g. List<T>, IReadOnlyDictionary<TKey, TValue>, or a
+            // constructed nested type such as Outer<T>.Inner<U>): each type argument is converted
+            // recursively so a generic parameter nested inside one is also resolved positionally,
+            // and the arguments are attached to the declaring-type segments that own them
             case GenericInstanceType genericInstanceType:
-                var args = string.Join(",", genericInstanceType.GenericArguments.Select(ToXmlDocTypeName));
-                return $"{ToXmlDocTypeName(genericInstanceType.ElementType.FullName)}{{{args}}}";
+                return BuildGenericInstanceXmlDocName(genericInstanceType);
 
             // Array: recurse into the element type so a generic parameter used as an array
             // element (e.g. T[] in a method of a generic type, or an array nested inside a
@@ -931,6 +934,88 @@ internal sealed class DotNetEmitter : IApiEmitter
             default:
                 return ToXmlDocTypeName(typeRef.FullName);
         }
+    }
+
+    /// <summary>
+    ///     Converts a Mono.Cecil generic instantiation to the XML doc member ID encoding, attaching
+    ///     each type argument to the declaring-type segment that owns it.
+    /// </summary>
+    /// <remarks>
+    ///     Cecil lists every type argument of a constructed nested type in one flattened list on
+    ///     the innermost type (<c>Outer`1/Inner`1&lt;A,B&gt;</c>), but the compiler writes each
+    ///     type's own arguments after its own name (<c>Ns.Outer{A}.Inner{B}</c>, and
+    ///     <c>Ns.Outer{A}.Plain</c> for a non-generic type nested in a generic one); a member ID
+    ///     built from the flattened form would never match the documentation file. The arguments
+    ///     are therefore handed out outermost type first, each segment taking as many as the
+    ///     <c>`N</c> arity of its own name, and segments of arity zero get no braces. A
+    ///     non-nested instantiation (<c>List`1&lt;T&gt;</c>) has one segment and yields
+    ///     <c>System.Collections.Generic.List{T}</c>. When the segment arities do not add up to the
+    ///     argument count (metadata the compiler would not produce), the flattened form is returned
+    ///     instead so the conversion never fails. Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="genericInstanceType">The generic instantiation to convert; must not be <see langword="null"/>.</param>
+    /// <returns>The XML doc type encoding, for example <c>Ns.Outer{`0}.Inner{`1}</c>.</returns>
+    private static string BuildGenericInstanceXmlDocName(GenericInstanceType genericInstanceType)
+    {
+        var arguments = genericInstanceType.GenericArguments.Select(ToXmlDocTypeName).ToList();
+
+        // Collect the declaring-type chain, outermost type first, with each type's own arity
+        // taken from the backtick suffix of its name (Inner`1 owns one argument, Plain none)
+        var chain = new List<TypeReference>();
+        for (var type = genericInstanceType.ElementType; type != null; type = type.DeclaringType)
+        {
+            chain.Insert(0, type);
+        }
+
+        var arities = chain.Select(t => GetOwnTypeArity(t.Name)).ToList();
+        if (arities.Sum() != arguments.Count)
+        {
+            // Unexpected metadata: keep the flattened form rather than misattribute arguments
+            return $"{ToXmlDocTypeName(genericInstanceType.ElementType.FullName)}{{{string.Join(",", arguments)}}}";
+        }
+
+        // Write the namespace once, then every segment with the arguments it owns
+        var builder = new StringBuilder();
+        if (!string.IsNullOrEmpty(chain[0].Namespace))
+        {
+            builder.Append(chain[0].Namespace).Append('.');
+        }
+
+        var next = 0;
+        for (var i = 0; i < chain.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append('.');
+            }
+
+            builder.Append(StripArity(chain[i].Name));
+            if (arities[i] > 0)
+            {
+                builder.Append('{').AppendJoin(",", arguments.Skip(next).Take(arities[i])).Append('}');
+                next += arities[i];
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Returns the number of type parameters a type declares itself, read from the <c>`N</c>
+    ///     suffix of its metadata name (for example 1 for <c>Inner`1</c> and 0 for <c>Plain</c>).
+    /// </summary>
+    /// <remarks>
+    ///     A nested type's <see cref="IGenericParameterProvider.GenericParameters"/> also include
+    ///     the copies of every enclosing type's parameters, so they cannot tell which arguments of
+    ///     a constructed nested type belong to which segment; the name suffix, which the compiler
+    ///     writes as the type's own arity, can. A missing or non-numeric suffix counts as zero.
+    /// </remarks>
+    /// <param name="name">The metadata name of a single type (no namespace or declaring types).</param>
+    /// <returns>The type's own generic arity; zero for a non-generic type.</returns>
+    private static int GetOwnTypeArity(string name)
+    {
+        var tick = name.IndexOf('`');
+        return tick >= 0 && int.TryParse(name[(tick + 1)..], out var arity) && arity > 0 ? arity : 0;
     }
 
     /// <summary>Builds the XML doc member identifier for an arbitrary member.</summary>

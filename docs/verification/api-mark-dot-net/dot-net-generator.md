@@ -408,6 +408,13 @@ documentation. This scenario is tested by
 inheritance chain through a checked conversion finds its documentation. This scenario is tested by
 `DotNetGenerator_BuildMethodIdFromReference_CheckedExplicitConversion_MatchesMemberId`.
 
+**Nested generic conversion reference ID matches the compiler's ID**: Verifies that
+`DotNetGenerator.BuildMethodIdFromReference` gives the implicit conversion of the fixture
+`CrefNestedHost<TOuter>.Slot<TInner>` the ID the compiler writes to the fixture's XML documentation, whose
+source type carries each nested type's own arguments (``CrefNestedHost{`0}.Slot{`1}``) and whose suffix is
+``~`1``, so an inheritance chain through such a conversion finds its documentation. This scenario is tested by
+`DotNetGenerator_BuildMethodIdFromReference_NestedGenericConversion_MatchesCompilerXmlDocId`.
+
 **Default Visibility is PublicAndProtected**: Arrange options with no `Visibility`
 set. Act: `Parse` and `Emit`. Expected: the options report `PublicAndProtected` with
 enforcement disabled, the `ProtectedMembersClass.ProtectedMethod` page is written, and

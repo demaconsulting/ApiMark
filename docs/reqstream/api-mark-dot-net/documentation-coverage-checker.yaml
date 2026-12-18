@@ -19,6 +19,7 @@ sections:
               - Check_RealFixtureDoc_ReportsUndocumentedMethod
               - Check_PublicAndProtectedTier_IncludesProtectedMembersNotSeenAtPublicTier
               - Check_DocumentedCheckedOperators_ReportsZeroViolations
+              - Check_DocumentedNestedGenericMembers_ReportsZeroViolations
           - id: ApiMarkDotNet-DocumentationCoverageChecker-DetectMissingSummaryByKind
             title: DocumentationCoverageChecker shall classify each undocumented item it finds by kind (type, method, property, field, or event) and report its fully-qualified display name.
             justification: |

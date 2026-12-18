@@ -509,17 +509,32 @@ type reference to an XML documentation ID string suitable for member-key lookup 
   `ByReferenceType` (recurses into the element type, appends `@`),
   `GenericParameter` (emits XML-doc positional notation — `` `N `` for a type's own
   generic parameter at position `N`, `` ``N `` for a generic method's own parameter),
-  `GenericInstanceType` (recurses into each generic argument so a generic
-  parameter nested inside one, e.g. the `T` in `List<T>`, is also resolved
-  positionally), and `ArrayType` (recurses into the element type so a generic
+  `GenericInstanceType` (converted by the private `BuildGenericInstanceXmlDocName`: recurses
+  into each generic argument so a generic parameter nested inside one, e.g. the `T` in
+  `List<T>`, is also resolved positionally, then attaches the arguments to the
+  declaring-type segments that own them, as the compiler writes them — Cecil lists every
+  argument of a constructed nested type in one flattened list on the innermost type
+  (``Outer`1/Inner`1<A,B>``), while the XML-doc ID is ``Ns.Outer{A}.Inner{B}``; the chain
+  is walked from `ElementType` through `DeclaringType` to the outermost type, its namespace
+  written once, and each segment takes as many arguments as the `` `N `` arity suffix of its
+  own name (`GetOwnTypeArity`), a segment of arity zero getting no braces
+  (``Ns.Outer{A}.Plain``); a non-nested instantiation yields the same
+  ``System.Collections.Generic.List{T}`` form as before, and when the segment arities do not
+  add up to the argument count — metadata the compiler would not produce — the flattened
+  ``Ns.Odd{A}`` form is returned instead of misattributing arguments), and `ArrayType`
+  (recurses into the element type so a generic
   parameter used as an array element, e.g. `T[]`, is also resolved positionally;
   appends `[]` for a single-dimension array or `[0:,0:,...]`, one `0:` per
   dimension, for a multi-dimensional array); falls back to the string overload for
-  the element type name itself and for any other type reference kind. Preferred
+  any other type reference kind (and for the flattened generic-instance fallback). Preferred
   whenever the Cecil `TypeReference` is available (i.e. everywhere except the
   dedicated unit test exercising the string overload directly).
 - *Used by*: `BuildMethodId`, `BuildPropertyId`, and `DotNetGenerator.BuildMethodIdFromReference`
-  when constructing XML-doc member IDs for method/property lookups in `XmlDocReader`.
+  when constructing XML-doc member IDs for method/property lookups in `XmlDocReader`; every
+  member-ID consumer (`CrefTargetResolver`, `DocumentationCoverageChecker`, the member page index,
+  and inheritdoc chains) therefore matches the compiler's ID for a member whose parameter or
+  conversion target is a constructed nested generic type, including every conversion operator
+  of a type nested in a generic type.
 
 #### Parameter, modifier, and accessor rendering
 

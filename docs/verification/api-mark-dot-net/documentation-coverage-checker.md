@@ -87,6 +87,15 @@ Expected: 16 items checked (the type, its property, its constructor, and its 13 
 undocumented item. This scenario is tested by
 `Check_DocumentedCheckedOperators_ReportsZeroViolations`.
 
+**Documented nested generic members report zero violations**: Arrange the fixture assembly scoped to
+`CrefNestedHost<TOuter>` and its compiled XML documentation, whose nested `Slot<TInner>`,
+`Slot<TInner>.Cell<TLeaf>`, and `Slot<TInner>.Rack` members include conversion operators, an indexer, methods taking
+constructed nested types, and methods taking an array and a reference of one, documented under IDs such as
+``CrefNestedHost{`0}.Slot{`1}`` and ``CrefNestedHost{`0}.Slot{`1}[]``. Act by calling `Check` at the
+`Public` tier. Expected: 16 items checked (the five types and the eleven members of `Slot`, `Cell`, and `Rack`) and no
+undocumented item. This scenario is tested by
+`Check_DocumentedNestedGenericMembers_ReportsZeroViolations`.
+
 **Implicit default constructor with symbols is not checked**: Arrange the
 fixture assembly loaded with its debug symbols and an XML doc that documents
 `ImplicitDefaultConstructorClass` and its two properties but not its

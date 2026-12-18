@@ -1172,4 +1172,29 @@ public class DocumentationCoverageCheckerTests
         Assert.Equal(16, result.CheckedCount);
         Assert.Empty(result.UndocumentedItems);
     }
+
+    /// <summary>
+    ///     Validates that documented members of generic types nested in generic types — including
+    ///     conversion operators, an indexer, and methods taking constructed nested types, whose XML
+    ///     documentation IDs attach each type's own arguments to its own name — are all counted as
+    ///     documented.
+    /// </summary>
+    [Fact]
+    public void Check_DocumentedNestedGenericMembers_ReportsZeroViolations()
+    {
+        // Arrange — scope the scan to the nested generic host and its real XML documentation
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.CrefNestedHost`1");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: true, excludePatterns);
+
+        // Assert — the five types (host, Tag, Slot, Cell, Rack) and the eleven members of Slot, Cell,
+        // and Rack (Put, Map, CopyFrom, Attach, the indexer, both Slot conversions, Fill, the Cell
+        // conversion, and Rack's Store of an array and Swap of a reference of the nested type) are
+        // checked and documented; the implicit constructors are not checked
+        Assert.Equal(16, result.CheckedCount);
+        Assert.Empty(result.UndocumentedItems);
+    }
 }

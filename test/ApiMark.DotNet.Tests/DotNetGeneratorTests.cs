@@ -3156,6 +3156,30 @@ public partial class DotNetGeneratorTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="DotNetGenerator.BuildMethodIdFromReference"/> gives a conversion
+    ///     operator of a generic type nested in a generic type the member ID the compiler writes,
+    ///     with the constructed nested source type's arguments attached to each type's own name, so
+    ///     an inheritdoc or explicit-override chain through it finds its documentation.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_BuildMethodIdFromReference_NestedGenericConversion_MatchesCompilerXmlDocId()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = assembly.MainModule.GetTypes()
+            .Single(t => t.FullName == "ApiMark.DotNet.Fixtures.CrefNestedHost`1/Slot`1")
+            .Methods.Single(m => m.Name == "op_Implicit");
+
+        // Act
+        var referenceId = DotNetGenerator.BuildMethodIdFromReference(method);
+
+        // Assert: the literal ID from the fixture's compiler-written XML documentation file
+        Assert.Equal(
+            "M:ApiMark.DotNet.Fixtures.CrefNestedHost`1.Slot`1.op_Implicit(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1})~`1",
+            referenceId);
+    }
+
+    /// <summary>
     ///     Verifies that <see cref="DotNetGenerator.ComputeRootNamespaces"/> treats the global
     ///     namespace (empty string) as a sibling root that neither hides nor is hidden by others.
     /// </summary>

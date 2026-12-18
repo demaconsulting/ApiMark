@@ -183,8 +183,11 @@ type-parameter names, for example `PdfPageImage.TryExportFile(out PdfExportedIma
 `Money.implicit operator double(Money)`. A parameterless method has no empty `()` (`Factory.Create<TResult>`). A cref
 that cannot be resolved (a framework or other external method) is labeled from the cref text alone: a by-reference
 parameter shows as `ref T` because the exact keyword is not in the cref, `Nullable<T>` shows as `T?`, an operator by its
-C# name (`implicit operator double`, `operator checked +`), and a single type parameter is shown as `T` and several as
-`T1`..`Tn`. Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A
+C# name (`implicit operator double`, `operator checked +`), and type parameters, whose real names are not in the cref,
+are numbered across the enclosing types (outermost first) and then the method: a single type parameter is shown as `T`
+and several as `T1`..`Tn`, so each name means one parameter throughout the label (`Box<T1>.Map<T2>(T1, T2)`, and
+`Inner<T2>.implicit operator T2(Outer<T1>.Inner<T2>)` for a conversion of the nested `Outer<T>.Inner<U>` to `U`).
+Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A
 text-only `<example>` is shown as prose. Namespace pages start with a breadcrumb back to `api.md`, and `api.md` has a
 Start here link and a Key Types column.
 

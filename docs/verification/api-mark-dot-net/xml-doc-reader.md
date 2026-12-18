@@ -129,6 +129,9 @@ checked operator methods those tests reference.
   nesting depth, and an operator by its C# name (including the `checked` keyword, `>>>`, and the C# 14
   compound-assignment operators), a conversion operator's target type coming from its return suffix
   rather than being shown as a parameter.
+- A cref that cannot be resolved and carries malformed generic arities or type-parameter positions renders without an
+  exception: arities are clamped to 64, an undeclared position gets the numbered name of its place, and a position
+  that is not a plain number keeps its raw text.
 - A property (including indexer) cref is labeled `Type.Name` without a parameter list, resolved or not.
 - A `<see cref>` to an intra-assembly type that will be emitted, rendered with a non-null `linkContext` resolving that
   type and reporting it as emitted, produces a code span nested inside a Markdown link.
@@ -832,6 +835,16 @@ label; every operator label equals the declaring type plus the operator's headin
 `XmlDocReader_GetSummary_ResolvedExplicitInterfaceCref_RendersHeadingName`, and
 `XmlDocReader_GetSummary_ResolvedParameterlessMethodCref_UsesDeclaredTypeParameterNames`.
 
+**Resolved nested generic cref labels**: Build a `CrefLinkContext` over the fixture assembly and reference, by the
+literal IDs the compiler writes to the fixture's XML documentation (not IDs rebuilt by `DotNetEmitter`), the
+`CrefNestedHost<TOuter>.Slot<TInner>` implicit conversion
+(``op_Implicit(ApiMark.DotNet.Fixtures.CrefNestedHost{`0}.Slot{`1})~`1``), the three-level
+`Slot<TInner>.Cell<TLeaf>` implicit conversion, `Put(TOuter, TInner)`, and the generic `Map<TResult>`. Act with
+`GetSummary`. Expected: the `Slot` conversion's label equals ``Slot<TInner>.`` plus its heading and contains
+``implicit operator TInner(``, the `Cell` conversion's contains ``Cell<TLeaf>.implicit operator TLeaf(``, and
+``Slot<TInner>.Put(TOuter, TInner)`` and ``Slot<TInner>.Map<TResult>(TResult, TInner, TOuter)``. Tested by
+`XmlDocReader_GetSummary_ResolvedNestedGenericCref_UsesDeclaredTypeParameterNames`.
+
 **Indexer cref labels**: Reference the fixture indexer `CrefLinkingClass.Item(System.Int32)` through a fixture
 `CrefLinkContext` and an external by-reference indexer `Ext.Lib.Item(System.Int32@)` without one. Expected:
 ``CrefLinkingClass.Item`` and ``Lib.Item``, with no parameter list and no `ref`. Tested by
@@ -852,6 +865,39 @@ targets. Expected: ``Lib.TryParse(string, ref int)``, ``Lib.Fill(ref int[], ref 
 `XmlDocReader_GetSummary_UnresolvedByRefCref_RendersRefKeyword`,
 `XmlDocReader_GetSummary_UnresolvedNullableCref_RendersQuestionMark`, and
 `XmlDocReader_GetSummary_UnresolvedOperatorCref_RendersCSharpOperatorName`.
+
+**Unresolved nested generic cref type parameters**: Through a reader without cref targets, reference external IDs of
+members of ``Ext.Outer`1.Inner`1`` (implicit conversion to `` `1 ``, explicit conversion to `` `0 ``, ``Put(`0,`1)``,
+```Map``1(``0,`1,`0)```, `CopyFrom` of the closed ``Ext.Outer{System.Int32}.Inner{System.String}``, `AddAll` of an
+array of `List` of the open nested type and a by-reference open nested type, and the constructor), of the non-generic
+``Ext.Outer`1.Plain`` (``Take(Ext.Outer{`0}.Plain,`0)``), of the three-level ``Ext.Outer`1.Inner`1.Leaf`1``
+(```Fill``1(`0,`1,`2,``0)``` and its conversion to `` `2 ``), of ``Ext.Pair`2.Item`1``, the type
+``T:Ext.Outer`1.Inner`1``, the generic method ```Ext.Box`1.Map``1(`0,``0)```, and the single-parameter guard
+``List`1.Add(`0)``. Expected: ``Inner<T2>.implicit operator T2(Outer<T1>.Inner<T2>)``,
+``Inner<T2>.explicit operator T1(Outer<T1>.Inner<T2>)``, ``Inner<T2>.Put(T1, T2)``,
+``Inner<T2>.Map<T3>(T3, T2, T1)``, ``Inner<T2>.CopyFrom(Outer<int>.Inner<string>)``,
+``Inner<T2>.AddAll(List<Outer<T1>.Inner<T2>>[], ref Outer<T1>.Inner<T2>)``, ``Plain.Take(Outer<T>.Plain, T)``,
+``Inner<T2>``, ``Leaf<T3>.Fill<T4>(T1, T2, T3, T4)``,
+``Leaf<T3>.implicit operator T3(Outer<T1>.Inner<T2>.Leaf<T3>)``, ``Item<T3>.Go(T1, T2, T3)``, the unwrapped prose
+`Inner\<T2\>` for the constructor, ``Box<T1>.Map<T2>(T1, T2)`` (type and method parameters no longer share `T`), and
+``List<T>.Add(T)``. Tested by `XmlDocReader_GetSummary_UnresolvedNestedGenericConversionCref_NamesInnerTypeParameter`,
+`XmlDocReader_GetSummary_UnresolvedNestedGenericMethodCref_NamesEachTypeParameter`,
+`XmlDocReader_GetSummary_UnresolvedThreeLevelNestedGenericCref_NamesEachTypeParameter`, and
+`XmlDocReader_GetSummary_UnresolvedGenericTypeAndMethodCref_KeepsTypeParametersDistinct`.
+
+**Malformed cref type parameters**: Through a reader without cref targets, reference the type
+``T:Ext.A`2147483647.B`2147483647.C`1`` and the method ```M:Ext.A`2147483647.B`1.Go``2(``0)``` (arities whose
+sum overflows an `int`), ``M:Ext.Huge`99999999999.Go`` (an arity too large for an `int`),
+```Ext.Outer`1.Inner`1.Go(`5,``3)``` and ```Ext.Box`1.Go(`2147483647,``2147483647)``` (positions the arities do
+not declare), and ```Ext.Outer`1.Inner`1.Go(``-1,`+0,`99999999999,`1)``` (positions that are not plain numbers).
+Act with `GetSummary`. Expected: no exception; the arities are clamped to 64, giving ``C<T65>`` and
+``B<T65>.Go<T65, T66>(T65)``, and the arity that does not fit an `int` is no arity, giving ``Huge.Go``;
+undeclared positions get the numbered name of their place, ``Inner<T2>.Go(T6, T6)`` and
+``Box<T>.Go(T2147483648, T2147483649)``; and only `` `1 `` is read as a position in
+```Inner<T2>.Go(``-1, `+0, `99999999999, T2)```, the code span's fence outgrowing the raw backticks. Tested by
+`XmlDocReader_GetSummary_UnresolvedOverflowingArityCref_ClampsArityWithoutException`,
+`XmlDocReader_GetSummary_UnresolvedOutOfRangePositionCref_UsesNumberedName`, and
+`XmlDocReader_GetSummary_UnresolvedSignedPositionCref_KeepsRawText`.
 
 **Checked operator cref labels**: Build a `CrefLinkContext` over the fixture assembly and reference the
 `CheckedOperatorsStruct` checked addition, addition, checked explicit conversion, and unsigned right shift operators by
