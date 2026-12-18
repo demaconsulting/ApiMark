@@ -123,12 +123,15 @@ removeStale, IContext context)**: the same as the overload below with no key (th
 for callers that use one output per folder.
 
 **OutputManifest.Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles,
-bool removeStale, IContext context, Func<string, PathState, PathState> probeFilter)** (internal): the body
-of the public overload below, which calls it with the identity filter. `probeFilter` (not null) receives
+bool removeStale, IContext context, Func<string, PathState, PathState> probeFilter, Action<string>?
+beforeDelete = null)** (internal): the body
+of the public overload below, which calls it with the identity filter and no hook. `probeFilter` (not null) receives
 the full path as the user sees it (the output folder as given, resolved, joined with the entry) and the
 state FileScope reported, and returns the state to use, at every existence probe of the run. It is a test
 seam: a test passes a filter that answers `Inaccessible` for chosen paths, which simulates access denied on
-every platform without access-control setups.
+every platform without access-control setups. `beforeDelete`, when not null, is called with the full path
+of each pending stale page after the list is published and right before the page is checked again and
+deleted (step 11); a test uses it to replace the page at exactly that moment.
 
 **OutputManifest.GetPathState(Scope scope, string path)** (internal): returns the `PathState` of a path
 through a FileScope scope. `File.Exists` and `Directory.Exists` return `false` both for a missing path and
@@ -267,16 +270,19 @@ this output's stale pages.
            stale page '<e>': its page list entry has no record of the content ApiMark wrote, so it may not
            be ApiMark's.`, keep the file, and drop `e` (`Drop`), so the warning is shown once and the list
            converges to entries with contents.
-        6. *Read*: compute the content of the file through the block scope (`OutputFolder.ComputeContentHash`:
-           `TryOpenRead`, hashed on the very handle that was decided on). When the scope refuses it or it
-           throws `IOException` or `UnauthorizedAccessException` (a locked or protected page), warn
+        6. *Read*: take the stamp of the file (`FileStamp`: its `FileId`, length, and last write time from
+           `TryGetInfo`, read from the handle the scope decided on), then compute the content of the file
+           through the block scope (`OutputFolder.ComputeContentHash`: `TryOpenRead`, hashed on the very
+           handle that was decided on). The stamp is taken before the read, so any change after it shows
+           when it is compared again in step 11. When the scope refuses either or it throws `IOException`
+           or `UnauthorizedAccessException` (a locked or protected page), warn
            `Warning: could not read stale page '<e>' to check it, so it was not deleted: <message>` and
            carry `e` over with its recorded content (`Carry`), so a later run retries.
         7. *Changed*: when the content differs from the recorded one, the file is the user's: an edited
            page, or a file created at the path after ApiMark's page there was deleted. Warn `Warning: did
            not delete stale page '<e>': it changed since ApiMark wrote it, so ApiMark no longer lists it.`,
            keep the file, and drop `e` (`Drop`).
-        8. Otherwise the page is unchanged and pending deletion (`Delete`).
+        8. Otherwise the page is unchanged and pending deletion (`Delete`), together with its stamp.
   9. When one or more stale pages were kept for other lists, write one line: `Note: kept <n> stale page(s)
      in '<root>' that another ApiMark page list also names (<list names>); if no output uses such a list
      any more, delete it and those pages by hand.` It names a list left behind by a renamed or removed
@@ -293,12 +299,26 @@ this output's stale pages.
       `Warning: could not write the ApiMark page list '<path>', so no stale pages were deleted and the list
       was left as it was: <message>` and return: no page is deleted, the earlier list is unchanged (the
       atomic replace either happened or not), and FileScope has already removed its temporary file.
-  11. *Delete*: for every pending entry, `TryDeleteStalePage` deletes the file with `OutputFolder.Delete`
-      (FileScope's `TryDelete`: one name, relative to its verified folder, never following a link; a file
-      that is already gone counts as deleted). When the scope refuses it, or on `IOException` or
-      `UnauthorizedAccessException` (a read-only or locked file), warn `Warning: could not delete stale
-      page '<e>': <message>` and carry `e` over, so a later run retries. Read-only attributes are not
-      cleared. No folder is ever deleted, also not one that the deletion leaves empty: FileScope has no
+  11. *Delete*: for every pending entry, first call the `beforeDelete` hook of the internal overload (none
+      in production), then `TryDeleteStalePage` deletes the file with `OutputFolder.Delete`. Right before
+      the deletion it queries the entry again with `TryGetInfo` and compares its stamp with the one taken
+      before the content check (step 8.2.6): FileScope cannot delete the very handle that was hashed, so
+      this ties the deletion to the checked file as closely as FileScope allows.
+      - When the entry is not found, it counts as deleted.
+      - When the query is refused or throws, the page is not deleted: warn `Warning: could not delete stale
+        page '<e>': <message>` and carry `e` over.
+      - When it is no longer a file, or its identity, length, or last write time differs (a file renamed
+        over the page, or a rewrite), the page was replaced or changed after the check and may be the
+        user's: warn `Warning: did not delete stale page '<e>': it was replaced or changed after ApiMark
+        checked it, so it stays listed for a later run.` and carry `e` over with its recorded content, so
+        the next run checks its content again.
+      - Otherwise delete it with FileScope's `TryDelete` (one name, relative to its verified folder, never
+        following a link; a file that is already gone counts as deleted). When the scope refuses it, or on
+        `IOException` or `UnauthorizedAccessException` (a read-only or locked file), warn `Warning: could
+        not delete stale page '<e>': <message>` and carry `e` over, so a later run retries. Read-only
+        attributes are not cleared.
+
+      No folder is ever deleted, also not one that the deletion leaves empty: FileScope has no
       race-safe deletion of an empty folder (`TryDelete` refuses a folder, `TryDeleteTree` is recursive,
       and a name-based `Directory.Delete` could be redirected by a link swapped in on the way), and an empty
       folder holds no stale content and is not packed. Emptied folders therefore stay in place, pending a
@@ -330,7 +350,10 @@ Hidden attribute is not set on Windows, because replacing a hidden file can fail
 **OutputFolder** (private nested class): the output folder as the page list machinery sees it. It owns the
 block-mode scope over the real path of the output folder and the probe filter, and gives each step one
 operation: `GetState` (a probe through `GetPathState`, with the filter applied to the path as the user sees
-it), `List`, `ReadText`, `ComputeContentHash`, `Delete`, and `WriteText`. It has no folder deletion. Entries are
+it), `List`, `ReadText`, `ComputeContentHash` (which also returns the `FileStamp` taken right before the
+read), `Delete` (which checks the stamp again right before it deletes), and `WriteText`. It has no folder
+deletion. `FileStamp` (private record struct) holds a file's `FileId`, length, and last write time from
+FileScope's `ScopedEntryInfo`. Entries are
 `/`-separated paths relative to the output folder (the empty string is the folder itself), resolved with
 `FsPath.ResolveUnder` under the real path for the scope and under the given path for messages. Each
 operation turns a refusal, an `IOException`, an `UnauthorizedAccessException`, or a `PathException` into a
@@ -350,7 +373,8 @@ closes the held folder handle.
   - an invalid entry;
   - a page in a linked folder, or in a folder that cannot be checked;
   - a stale page without a recorded content, one that changed since ApiMark wrote it, one that cannot
-    be read to check it, or one whose existence cannot be checked;
+    be read to check it, one whose existence cannot be checked, or one that was replaced or changed
+    after its content was checked;
   - a written page that cannot be read to record its content;
   - a page that cannot be deleted;
   - unlisted Markdown files on the first run.
@@ -404,9 +428,14 @@ closes the held folder handle.
   list that cannot be checked is left unchanged, a stale page that cannot be checked stays listed, and
   nothing is deleted through a folder that cannot be checked.
 - Residual risk of FileScope (see *FileScope*): a stale page is hashed on its handle and then deleted by
-  name, so a file replaced between the two steps could be deleted (the one-run-per-folder rule below
-  excludes it in practice). No folder is ever deleted, so a link swapped in on the way can never make
-  ApiMark remove a folder.
+  name. Right before the deletion its identity, length, and last write time are compared with those taken
+  before the hash, so a page replaced or rewritten in between is kept. What remains is the short moment
+  between that re-check and the deletion by name, in which a swapped-in file would be deleted unchecked,
+  and a rewrite that keeps the identity, length, and last write time (timestamps are coarse on some file
+  systems; under reduced guarantees the identity may be unknown, and only length and time are compared).
+  A conditional deletion in FileScope (demaconsulting/FileScope#31) would close it; the one-run-per-folder
+  rule below excludes it in practice. No folder is ever deleted, so a link swapped in on the way can never
+  make ApiMark remove a folder.
 - The new list is in place before any page is deleted, and it still names the pages about to be deleted.
   A list that cannot be written deletes nothing, and a run that stops at any moment leaves a list that
   owns every page still on disk.
@@ -460,8 +489,11 @@ closes the held folder handle.
 - The content record covers the exact bytes, line endings included. A page whose line endings were changed
   since it was written (for example by git `core.autocrlf` in a clone that commits the output folder) no
   longer matches, so a run that stops writing it keeps it with a warning instead of deleting it (the safe
-  direction). A page edited between the content check and the delete within one run could still be
-  deleted; the one-run-per-folder rule above excludes that.
+  direction). A page replaced or rewritten between the content check and the delete within one run is
+  kept and checked again by the next run; only a swap in the moment between the re-check and the deletion,
+  or a rewrite that keeps identity, size, and time, could still be deleted (see *Safety*); the
+  one-run-per-folder rule above excludes that. A tool that only touches a stale page's timestamp in that
+  window makes ApiMark keep the page one more run (the safe direction).
 - Cross-list matching ignores case, so on a file system that tells case apart, a stale page that differs only in
   case from a page another list names (for example `Foo.md` against `foo.md`) is kept and handed over instead of
   deleted; the error is always toward keeping a page, never deleting one wrongly.

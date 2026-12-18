@@ -732,6 +732,57 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies that a stale page replaced after its content was checked and before it is deleted (a
+    ///     file with the same bytes renamed over it) is not deleted, is warned about, and stays listed
+    ///     with its recorded content, so a later run checks it again and deletes it.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_StalePageReplacedAfterCheck_IsKeptAndStillListed()
+    {
+        // Arrange: an earlier run listed a page that this run no longer writes
+        WritePages("api.md", "Old.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "Old.md"], removeStale: true, new InMemoryContext());
+        var linesBefore = ReadLines(null);
+        var oldPage = Path.Join(_outputDirectory, "Old.md");
+        var context = new InMemoryContext();
+        var replaced = new List<string>();
+
+        // Act: run while another file with the same bytes replaces the page right before the deletion
+        OutputManifest.Update(
+            _outputDirectory,
+            null,
+            ["api.md"],
+            removeStale: true,
+            context,
+            static (_, state) => state,
+            beforeDelete: path =>
+            {
+                var replacement = Path.Join(_tempDirectory, "replacement.md");
+                File.WriteAllText(replacement, "# page\n");
+                File.Move(replacement, path, overwrite: true);
+                replaced.Add(Path.GetFileName(path));
+            });
+
+        // Assert: the replacing file is kept, one warning names the page, and the list is unchanged
+        Assert.Equal(["Old.md"], replaced);
+        Assert.True(File.Exists(oldPage));
+        var warning = Assert.Single(context.Lines);
+        Assert.Equal(
+            "Warning: did not delete stale page 'Old.md': it was replaced or changed after ApiMark checked it, so it stays listed for a later run.",
+            warning);
+        Assert.Equal(linesBefore, ReadLines(null));
+
+        // Act: the next run checks the page again and finds the content ApiMark wrote
+        var nextRun = new InMemoryContext();
+        OutputManifest.Update(_outputDirectory, ["api.md"], removeStale: true, nextRun);
+
+        // Assert: the unchanged page is now deleted
+        Assert.False(File.Exists(oldPage));
+        Assert.Empty(nextRun.Lines);
+        Assert.Equal(["api.md"], ReadEntries());
+    }
+
+    /// <summary>
     ///     Verifies that an earlier page list that exists but cannot be read (see <see cref="DenyRead"/>)
     ///     makes the run delete nothing and leave the list unchanged, so a later run that can read it
     ///     still deletes the stale page. Skipped where the list can still be read (for example as root).

@@ -36,6 +36,18 @@ sections:
               - OutputManifest_Update_RemoveStaleFalse_CarriesRecordedContentOfEditedPage
               - windows@OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed
               - windows@OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord
+          - id: ApiMarkCore-OutputManifest-KeepPageChangedAfterCheck
+            title: OutputManifest shall not delete a stale page that was replaced or changed after it checked the page's content, as far as the file's identity, size, and last write time tell, and shall keep it listed with a warning so that a later run checks it again.
+            justification: |
+              The content check and the deletion are two steps. A file that replaces the page in
+              between, for example a file of the user's renamed over it, was never checked and may
+              not be ApiMark's, so deleting it would destroy the user's work. Keeping it listed costs
+              at most one more run: the next run checks its content again and deletes it only when
+              it is still what ApiMark wrote.
+            children:
+              - FileScope-Query-EntryIdentity
+            tests:
+              - OutputManifest_Update_StalePageReplacedAfterCheck_IsKeptAndStillListed
           - id: ApiMarkCore-OutputManifest-DeleteStalePages
             title: OutputManifest shall delete the pages that the earlier list names and the current run did not write, and shall never delete a folder, also not one that the deletion leaves empty.
             justification: |

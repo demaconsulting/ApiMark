@@ -90,6 +90,11 @@ Tested by `OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths`,
 `OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList` (Windows), and
 `OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed` (Windows).
 
+**Entry Identity** (`FileScope-Query-EntryIdentity`): the identity, length, and last write time that
+`TryGetInfo` reports for a stale page before its content is checked differ from those reported right
+before its deletion once a file with the same bytes has been renamed over it, so the page is kept and
+stays listed. Tested by `OutputManifest_Update_StalePageReplacedAfterCheck_IsKeptAndStillListed`.
+
 **Names and Kinds** (`FileScope-List-NamesAndKinds`): a page renamed only in case is recognized by the
 stored name; the first run counts the unlisted Markdown files of the folder tree; another page list
 that is a folder is found and stops the deletion; two page lists in one folder find each other. Tested

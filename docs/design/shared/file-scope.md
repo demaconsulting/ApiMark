@@ -35,6 +35,11 @@ Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
   `PathFault.NotFound`, never as an access refusal, report every other refusal with a stable
   `PathFault`, and throw operating-system errors that are not decisions (`IOException`,
   `UnauthorizedAccessException`).
+- **Entry identity** (`FileScope-Query-EntryIdentity`) — the `ScopedEntryInfo` that `TryGetInfo` returns
+  carries the `FileId` of the entry (volume and file index, or device and inode), its `Length`, and its
+  `LastWriteTimeUtc`, read from the handle of the entry the scope decided on; a file replaced at the same
+  name (for example by a rename over it) has a different `FileId`. Under reduced guarantees the `FileId`
+  may be `default`.
 - **Listings** (`FileScope-List-NamesAndKinds`) — `TryList` lists a folder's entries with their names as
   stored and their `EntryKind`, reporting a symbolic link or junction as `EntryKind.Link` without
   following it.
@@ -60,9 +65,9 @@ The tests also use the link fixtures of `ScratchDirectory` (`TryCreateLink`, `Re
 state, so they have no requirement of their own; the CI test step sets `FILESCOPE_REQUIRE_LINKS=1`, so a
 test that cannot create a link it needs fails instead of skipping.
 
-FileScope also offers glob matching, input reads for tools, exclusive creation, file identity, and a
-banned-API list for the Roslyn analyzer. ApiMark does not use them yet (input reading and globbing stay
-on their current code) and does not claim them.
+FileScope also offers glob matching, input reads for tools, exclusive creation, path-to-path identity
+comparison (`FileId.IsSameFile`, `FileId.TryGet`), and a banned-API list for the Roslyn analyzer. ApiMark
+does not use them yet (input reading and globbing stay on their current code) and does not claim them.
 
 ### Integration Pattern
 
@@ -87,6 +92,9 @@ on their current code) and does not claim them.
   update. Every read of a page list (`TryReadAllText`), listing (`TryList`), existence probe
   (`TryGetInfo`), content hash of a stale page (`TryOpenRead`, hashed on the very handle that was
   decided on), write of the page list (`TryWriteAllText`), and deletion (`TryDelete`) goes through it.
+  Right before a stale page is read for its hash, `TryGetInfo` gives its stamp (`FileId`, `Length`,
+  `LastWriteTimeUtc`); right before it is deleted, `TryGetInfo` is asked again, and the page is deleted
+  only when the stamp is unchanged, so a file that replaced or changed the page after the check is kept.
   Only the pages this run wrote are read back through the trusted scope, because the writer reached
   them following links.
 - **Why the block mode.** It enforces the documented rule that nothing is read or deleted through a
@@ -139,6 +147,10 @@ never fails the run:
   nothing is deleted.
 - **A failed `TryDelete`** with another fault than `NotFound` gives the "could not delete stale page" warning;
   the entry stays listed.
+- **A stamp that differs at the re-check before `TryDelete`** (another `FileId`, length, or last write time,
+  or no longer a file) gives the "did not delete stale page ... replaced or changed after ApiMark checked
+  it" warning; the entry stays listed. A refused re-check gives the "could not delete stale page" warning,
+  and `NotFound` counts as deleted.
 
 ### Assumptions and Known Limits
 
@@ -158,9 +170,14 @@ never fails the run:
   points; only a link at the page path itself is replaced. The pages this run wrote are read back for
   their content hash through the same trusted scope (`OutputManifest.HashWrittenPage`). The block-mode
   guarantees therefore cover the page lists and the stale pages, not the pages of the current run.
-- **No conditional deletion.** A stale page is hashed on the opened handle and then deleted by name; a
-  file replaced between the two steps could be deleted. `ScopedFile` exposes no file identity to tie the
-  deletion to the handle that was hashed.
+- **No conditional deletion.** A stale page is hashed on the opened handle and then deleted by name, and
+  `ScopedFile` exposes no identity to tie the deletion to the handle that was hashed. ApiMark narrows the
+  window by comparing the `TryGetInfo` stamp taken before the hash with one taken right before the
+  deletion. What remains is the moment between that re-check and the deletion by name, in which a
+  swapped-in file would be deleted unchecked, and a rewrite that keeps the identity, length, and last
+  write time (timestamps are coarse on some file systems, and under reduced guarantees the `FileId` may be
+  `default`, so only length and time are compared). A deletion conditional on the identity in FileScope
+  (demaconsulting/FileScope#31) would close it; the one-run-per-folder rule excludes it in practice.
 - **Durability cost.** `AtomicWriteStream.Commit` flushes each page to storage before it replaces the
   page, and FileScope offers no way to skip the flush for bulk output. Measured on a Windows development
   machine under load, generating the 1,039 gradual-disclosure pages of a large .NET library took about 4.1 s

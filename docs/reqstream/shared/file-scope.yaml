@@ -85,6 +85,15 @@ sections:
               - OutputManifest_ClassifyRefusal_MapsFaults
               - windows@OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList
               - windows@OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed
+          - id: FileScope-Query-EntryIdentity
+            title: FileScope shall report, for a queried entry, the identity of the file (volume and index, or device and inode), its length, and its last write time, read from the handle of the entry it decided on, so that a file replaced at the same name has a different identity.
+            justification: |
+              ApiMark checks a stale page's content and deletes it in two steps. Comparing the
+              identity, size, and last write time taken before the check with those right before
+              the deletion lets ApiMark keep a file that replaced or changed the page in between,
+              instead of deleting a file it never checked.
+            tests:
+              - OutputManifest_Update_StalePageReplacedAfterCheck_IsKeptAndStillListed
           - id: FileScope-List-NamesAndKinds
             title: FileScope shall list the entries of a folder with their names as the file system stores them and their kinds, reporting a symbolic link or junction as a link without following it.
             justification: |

@@ -62,7 +62,12 @@ cannot be written. Before deleting, it checks every entry of its list: an entry 
 the output folder is ignored with a warning. Every read, check, and deletion of a page list or stale page walks the path
 one name at a time from the output folder and decides on the opened handles, refusing any symbolic link or junction
 inside the output folder, so an edited list or a link swapped in during the run cannot make ApiMark read or delete files
-outside the output folder or files that are not pages. There is one exception: the pages the current run wrote are
+outside the output folder or files that are not pages. The content check and the deletion of a stale page are two
+steps: right before the deletion ApiMark checks that the name still leads to the same file it checked (same file
+identity, size, and last write time) and keeps a page that was replaced or changed in between, with a warning, for a
+later run to check again. A file swapped in during the brief moment between that last check and the deletion, or a
+rewrite that keeps identity, size, and time, is not detected; running one ApiMark run at a time per output folder, as
+required, rules this out. The handle-based checks have one exception: the pages the current run wrote are
 written and read back
 (for the content hash in the page list) following links, as the pages are written: a link on the way to a page, such as
 a linked folder inside the output folder, is followed, and only a link at the page path itself is replaced. On network

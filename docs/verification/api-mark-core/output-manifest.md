@@ -67,6 +67,8 @@ apart and adds the case-sensitive assertion only there.
   write leaves), and an entry without a recorded content are kept, reported once, and dropped from the
   list; a stale page that cannot be read to check it is kept, reported, and still listed with its recorded
   content; a written page that cannot be read back is listed without a recorded content, with a warning.
+- A stale page replaced or changed after its content was checked and before its deletion is kept,
+  reported, and still listed with its recorded content, so a later run checks it again.
 - Keep mode carries an earlier entry byte for byte with the content recorded when ApiMark wrote it.
 - The first run warns once when unlisted Markdown files are present, and not in keep mode or later runs.
 - Stale pages and the folders they leave empty are deleted; the output folder and folders with other files
@@ -163,6 +165,12 @@ it with the "no record" warning and drops it.
 not deleted, gives one warning (that it could not be read, or, where it cannot even be inspected, that it
 could not be checked), and the list stays byte for byte as it was; once readable again, the next run
 deletes it.
+
+**OutputManifest_Update_StalePageReplacedAfterCheck_IsKeptAndStillListed**: through the internal
+`beforeDelete` hook, a file with the same bytes is renamed over the stale page `Old.md` after its content
+was checked and right before its deletion; the replacing file is kept, exactly one warning says that the
+page was replaced or changed after ApiMark checked it, and the list stays byte for byte as it was; the next
+run, without the hook, checks the content again and deletes the page with no line.
 
 **OutputManifest_Update_UnsafeEntries_NeverDeletesOutsideOrNonPageFiles**: a tampered list names
 `../outside.md`, `/abs.md`, `C:/x.md`, a back-slash path, `sub/../../outside.md`, `notes.txt`, `./x.md`,

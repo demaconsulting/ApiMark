@@ -108,6 +108,7 @@ sections:
           - ApiMarkCore-FileMarkdownWriterFactory-ReportWrittenFiles
           - ApiMarkCore-OutputManifest-RecordWrittenPages
           - ApiMarkCore-OutputManifest-DeleteOnlyUnchangedPages
+          - ApiMarkCore-OutputManifest-KeepPageChangedAfterCheck
           - ApiMarkCore-OutputManifest-DeleteStalePages
           - ApiMarkCore-OutputManifest-KeepUnlistedFiles
           - ApiMarkCore-OutputManifest-StayInsideOutputFolder
