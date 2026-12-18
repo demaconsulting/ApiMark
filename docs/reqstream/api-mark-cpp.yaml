@@ -36,6 +36,15 @@ sections:
           - ApiMarkCpp-CppGenerator-DocumentClassScopeEnumsTypedefsAndAnonymousMembers
           - ApiMarkCpp-CppGenerator-RenderFieldDeclaratorsAsWritten
           - ApiMarkCpp-CppGenerator-RenderParameterDeclaratorsAsWritten
+          - ApiMarkCpp-CppGenerator-RenderDefaultArgumentsAsWritten
+          - ApiMarkCpp-CppGenerator-RenderVariadicSignatures
+          - ApiMarkCpp-CppGenerator-RenderFunctionDeclaratorsAsWritten
+          - ApiMarkCpp-CppGenerator-RenderLiteralTemplateArgumentsAsDeclared
+          - ApiMarkCpp-CppGenerator-RenderComparisonTemplateArgumentsAsDeclared
+          - ApiMarkCpp-CppGenerator-RenderFunctionQualifiersAndSpecifiers
+          - ApiMarkCpp-CppGenerator-DocumentConversionFunctions
+          - ApiMarkCpp-CppGenerator-RenderExplicitSpecifiers
+          - ApiMarkCpp-CppGenerator-NameConversionFunctionsAsDeclared
           - ApiMarkCpp-CppGenerator-OmitCallingConventions
           - ApiMarkCpp-CppGenerator-DocumentEachEntityOnce
           - ApiMarkCpp-CppGenerator-DocumentMemberFunctionTemplates

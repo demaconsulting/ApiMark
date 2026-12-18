@@ -93,6 +93,7 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldConstantValue
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFieldDeclarator
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderParameterDeclarator
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFunctionSignatures
               - ApiMarkCpp-CppEmitterGradualDisclosure-ShowMemberTemplateHeader
             tests:
               - CppEmitterGradualDisclosure_Emit_MethodMember_CreatesMemberDetailPage
@@ -118,6 +119,20 @@ sections:
             tests:
               - CppEmitterGradualDisclosure_Emit_FunctionPointerParameter_NameInsideDeclarator
               - CppEmitterGradualDisclosure_Emit_ArrayReferenceAndMemberPointerParameters_NameInsideDeclarator
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderFunctionSignatures
+            title: >-
+              CppEmitterGradualDisclosure shall show on every function, member, and operators page the shared C++
+              signature (with default arguments, the C-style variadic ellipsis, qualifiers, and the name inside a
+              function-pointer or array-reference return declarator), a conversion function on the class operators
+              page without a return type, the return type in the Returns section and column, and in each heading
+              and overload link text the parameter types ending with ... for a C-style variadic function.
+            justification: |
+              Each page must show the declaration as C++ declares it, the same as the single-file output, and
+              overload headings and links must tell a variadic overload apart from a non-variadic one.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_FunctionPointerReturn_NameInsideReturnDeclarator
+              - CppEmitterGradualDisclosure_Emit_VariadicOverloads_LinkTextListsEllipsis
+              - CppEmitterGradualDisclosure_Emit_ConversionFunction_OnOperatorsPageWithoutReturnType
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-ShowMemberTemplateHeader
             title: >-
               CppEmitterGradualDisclosure shall show the template header of a member function template on

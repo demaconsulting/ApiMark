@@ -26,8 +26,8 @@ records.
 while walking the JSON AST.
 
 **_sourceCache** (private field): `Dictionary<string, byte[]?>` of header bytes
-read while recovering concept source text or the doc comment above a macro use,
-keyed by the path clang reports; `null` records an unreadable file. Lives for one
+read while recovering concept, template-parameter, and default-argument source text or the doc comment above a
+macro use, keyed by the path clang reports; `null` records an unreadable file. Lives for one
 `Parse` call.
 
 **NodeOrigin** (private record struct): the attribution of one declaration — `File`
@@ -343,11 +343,13 @@ to a member function a macro declares together with a hidden helper (for example
   clang 22 marks them with `TemplateInstantiationPattern` and clang 18 does not, but in both their `loc` is the name of
   the primary template, which no template argument list follows. So a node is skipped when it carries
   `TemplateInstantiationPattern`, is an explicit instantiation by its source (`IsExplicitInstantiation`), or has no
-  argument text after its name (`ReadTemplateArgumentText`). An instantiation of a partial specialization instead takes
+  template argument list after its name (`FindTemplateArgumentOpen`: the name comes from a macro, or no `<` follows it).
+  An instantiation of a partial specialization instead takes
   the `loc` and range of that partial specialization, so a non-partial node whose source starts with a non-empty
   template parameter list (`StartsWithTemplateParameters`) is skipped too. A partial specialization's own parameters
   come from `CollectTemplateParams`. The variable is built by `BuildVariable` (shared with `ParseVariable`) and named
-  `Name + arguments` with `IsSpecialization = true`.
+  `Name + arguments` with `IsSpecialization = true`. The arguments are read and fall back as for a class
+  specialization (see `ParseClassSpecialization`).
 - **TrackRedeclaration** — records the node in `_canonicalIds` and returns the id of the first
   declaration of its entity: the first-declaration id of its `previousDecl` when that is known,
   else the `previousDecl` itself, else the node's own id. clang sets `previousDecl` on every
@@ -362,11 +364,35 @@ to a member function a macro declares together with a hidden helper (for example
   the name ends in `::`, as in `template <> struct std::hash<W>` written outside `std`, which clang lists in the lexical
   scope). A partial specialization's own parameters come from `CollectTemplateParams`. The class is built by
   `BuildClass` and named `Name + arguments` with `IsSpecialization = true`. The arguments come from
-  `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`, counting nested
-  `<>` and skipping `(...)`, whitespace runs collapsed. When the text cannot be read, `BuildTemplateArgumentFallback`
-  joins the `TemplateArgument` `qualType`s, naming `type-parameter-0-N` after the Nth parameter, or uses `<...>`. The
-  checks and naming are in `BuildClassSpecialization`, shared with the class-body walk, so a public explicit or partial
-  specialization of a member class template is a nested class of the enclosing class.
+  `ReadTemplateArgumentText`: the source from the end of the name token (`loc`) to the matching `>`, scanned by the
+  shared nesting rules (`CppSpellingScanner.Nesting` over the header bytes, with the opening `<` forced open), so a `>`
+  inside `(a > b)`, `int[2 > 1]`, or `bool{2 > 1}` does not close the list, `1 << 2` and a spaced `a < b` open none,
+  and each `>` of `>>` closes one list, and stepping over comments and character and string literals whole
+  (`CppSpellingScanner.SkipLiteral`, so `LiteralBox<'>'>` and `LiteralBox<')'>` keep their arguments, and an apostrophe
+  in a comment opens no literal). The nesting rules are made for clang's spellings, so header text spelled differently
+  can close the list at the wrong `>`: a template-id written with spaces around its `<` (`Selector<Box < int > >`)
+  reads as a less-than and closes the list at its own `>`, and one written without spaces after a name
+  (`Selector<Box<N<2>>`) reads like nested template-ids and does not close. So the closing `>` is accepted only when
+  the text after it, past whitespace and comments, continues the declaration (`ContinuesSpecializationDeclaration`): a
+  class head goes on only with `final`, a base clause (`:` but not `::`), `{`, or `;` (attributes go before the name),
+  and a variable with `=`, `{`, `(`, `[`, `;`, `__attribute__`, or `alignas`. A list closed too early is followed by
+  the rest of the arguments (`>`, `,`, or `::`), so it, like a list that does not close, is not read and falls back as
+  described below: `Selector<Box < int > >` is named `Selector<ns::Box<int>>`, and the partial specialization
+  `Selector<Box < T * > >` is named `Selector<ns::Box<T *>>` (clang 18 drops the namespace of a partial
+  specialization's argument). A misread list that a follower of the declaration happens to continue, such as
+  `Selector<Box < int >{}>`, still gives a wrong name. Each comment is replaced by one space,
+  so a line comment cannot comment out the
+  closing `>` of the name; whitespace runs are then collapsed outside literals only
+  (`CppSpellingScanner.CollapseWhitespaceOutsideLiterals`, so `TextBox<"a  b">` keeps its string), and the whitespace
+  just inside the outer brackets is removed: `Box<'y' // isn't a digit` with `>` on the next line is named
+  `Box<'y'>`. When the text cannot be read,
+  `BuildTemplateArgumentFallback` joins the `TemplateArgument` `qualType`s, naming each canonical `type-parameter-D-I`
+  after the Ith parameter of the template at depth D (`RenameCanonicalTemplateParameters` over the enclosing class
+  templates' parameters, which `BuildClass` keeps in `_enclosingTemplateParams` while it walks a template's body, then
+  the specialization's own), so a member partial specialization `pair_inner<A, C *>` of a class template keeps both
+  names; a depth or index out of range, or an unnamed parameter, keeps the canonical spelling. When no argument is
+  reported it uses `<...>`. The checks and naming are in `BuildClassSpecialization`, shared with the class-body walk, so
+  a public explicit or partial specialization of a member class template is a nested class of the enclosing class.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace
   with a reserved name is skipped with its contents.
 - **WalkClassTemplate** — collects template parameters before delegating the
@@ -430,7 +456,8 @@ to a member function a macro declares together with a hidden helper (for example
   `UnresolvedUsingValueDecl` or `UnresolvedUsingTypenameDecl`: clang cannot resolve it before instantiation. It is
   returned as a `CppUsingDeclaration` in `CppClass.UsingDeclarations` with the declaration as written, read from the
   header through its source range plus `...` when it follows the range (a pack expansion) and `;` (else `using` +
-  clang's name, with `type-parameter-0-0` spellings replaced by the class's template parameter names), the text after
+  clang's name, with canonical `type-parameter-D-I` spellings replaced by the names of the template parameters in scope,
+  as for specializations), the text after
   the last `::` of that declaration as `Name` (from `operator` on for an operator name, so a conversion such as
   `operator std::string` keeps its own `::`; clang's name when the declaration has no `::`), the current access, and its
   own comment.
@@ -458,7 +485,8 @@ to a member function a macro declares together with a hidden helper (for example
   - **MergeFunction** — parameters are merged position by position when the counts match (the first
     non-empty name and the first default argument win, so `int f(int, int = 2);` then
     `int f(int a, int b) {}` gives `int f(int a, int b = 2)`); the first doc comment found wins; the
-    function is deprecated when any declaration is.
+    function is deprecated when any declaration is. The qualifiers and trailing-return flag are part of the
+    first declaration's signature and stay.
   - **MergeVariable** — the first literal value and doc comment found win; deprecation is OR-ed. When the first
     declaration is `extern` and the later one is not, the later one is the definition and supplies the type, storage
     class, and `inline`/`constexpr` flags, so the entry does not claim that a variable the header defines is defined
@@ -526,13 +554,55 @@ to a member function a macro declares together with a hidden helper (for example
   `ExtendThroughMacroArguments` extends the slice through a following balanced
   `(...)` argument list, skipping string literals (raw strings included), character
   literals, and comments so a `)` inside them does not close the list; a `'` inside a
-  number is a digit separator. A
+  number is a digit separator. Literals are lexed by `CppSpellingScanner.SkipLiteral` (see CppAstModel). A
   concept name produced by a macro, an endpoint in another file, out-of-range
   offsets, or a missing `=` yield `null` for the affected part.
-- **ParseMethod** — builds `CppFunction` records for constructors and methods,
-  including `IsDeleted` and default parameters. Destructors and implicit members are
-  skipped, and so are special members a macro generates
+- **ParseMethod** — builds `CppFunction` records for constructors, methods, and conversion functions
+  (`CXXConversionDecl`, which the class-member walk dispatches beside `CXXMethodDecl`; `IsConversion` is set so the
+  signature omits the return type), including `IsDeleted` and default parameters. The return type, the qualifiers,
+  and a trailing return come from `SplitFunctionType` (a constructor keeps `void` as its return type but keeps its
+  qualifiers, such as `noexcept`). `IsVirtual` is read from the `virtual` property and `IsPure` from `pure` (clang
+  18 and 22 write `virtual` only where the keyword is written, never an `isVirtual` key), and `IsOverride` and
+  `IsFinal` from `OverrideAttr` and `FinalAttr` children through `ProcessFunctionBodyChild`, which collects the
+  parameters, doc comment, deprecation, and these specifiers into a per-declaration `FunctionBodyState`.
+  For a constructor or conversion function, `ExplicitSpecifier` comes from `ReadExplicitSpecifier`, and a conversion
+  is named by `GetConversionName` (both below).
+  Destructors and implicit members are skipped, and so are special members a macro generates
   (`IsMacroGeneratedSpecialMember`).
+- **ReadExplicitSpecifier / FindExplicitKeyword** — clang's JSON AST has no explicit-specifier field on a
+  `CXXConstructorDecl` or `CXXConversionDecl` (no key and no expression child, in clang 18 and 22 alike), so the
+  specifier is read from the header. A declaration's `range.begin` is its first decl-specifier (`explicit`,
+  `constexpr`, `virtual`, or a macro), never the `template <...>` header of a wrapping `FunctionTemplateDecl`, and its
+  `loc` is the name (the `operator` keyword of a conversion). `FindExplicitKeyword` scans the bytes between them
+  token-aware: comments and string, character, and raw string literals are stepped over whole
+  (`CppSpellingScanner.SkipLiteral`), an identifier is
+  read whole, and only an `explicit` outside `(...)` and `[...]` counts. That skips `[[nodiscard("explicit ...")]]`,
+  `__attribute__((...))`, `__declspec(...)`, `alignas(...)`, and `/* explicit */`. clang 22 starts the range at a
+  leading `[[attribute]]` and clang 18 after it; the scan gives the same result either way. A `(` after the keyword,
+  possibly after whitespace and comments (`explicit /* note */ (false)`, skipped by `SkipWhitespaceAndComments`), is
+  the C++20 condition, taken whole by `ExtendThroughMacroArguments` (balanced, stepping over literals and comments, so
+  `explicit((sizeof(")") == 2))` stays whole); a multi-line condition is joined to one line like a default argument
+  (`CanJoinDefaultArgumentLines`, `LineBreakRunRegex`), or becomes `explicit(/* ... */)` when it holds a line comment
+  or a preprocessor line. A range that begins in a macro (`FIXTURES_INLINE explicit ...`) is read from the macro's
+  use. An `explicit` that a macro produces (`#define MY_EXPLICIT explicit`), a name inside a macro, and a header
+  that cannot be read (such as a base in a header that is not owned) give no specifier. An inherited constructor
+  goes through `ParseMethod` in the base's header (`ReadInSourceFileOf`), so it keeps the base constructor's
+  specifier, as in C++. Deduction guides, the only other declarations that take `explicit`, are not documented.
+- **GetConversionName** — clang's `name` of a conversion spells its type canonically: template parameters as
+  `type-parameter-D-I` (`operator type-parameter-0-0 *`), aliases resolved (`operator unsigned long` for
+  `operator size_type`), and, in clang 18, qualified names without their scope. The `type.qualType` of the function
+  keeps the declared spelling in clang 18 and 22 alike (`T *() const`, `ConversionPair<T, U> () const`,
+  `size_type () const`), so the name is `operator` + the return type `SplitFunctionType` gives. A deduced conversion
+  (`operator auto`, `operator const auto &`, `operator decltype(auto)`, matched by `DeducedPlaceholderRegex`) keeps
+  clang's name, which holds the placeholder as written, because its `qualType` holds the deduced type once the body is
+  seen (`int () const`). clang's name is also kept when the spelling has no parameter list or no return type. The
+  parameter list is searched with the literals masked (`CppSpellingScanner.MaskLiterals`), so a conversion to
+  `LiteralBox<'('>`, which clang names `operator LiteralBox` in clang 18 and 22, is named `operator LiteralBox<'('>`
+  from its `qualType` `LiteralBox<'('> () const`. The name
+  is used everywhere a conversion is shown, so headings, signatures, comment lines, operator pages, and the coverage
+  display name all change together. **Design decision**: the name is rebuilt from `qualType` instead of mapping each
+  canonical depth and index back to a parameter name, because that would need the template scopes of every
+  enclosing class and would still not restore an alias name or clang 18's dropped scopes.
 - **IsMacroGeneratedSpecialMember** — true when the member comes from a macro
   (`_currentOrigin.FromMacro`), is deleted (`explicitlyDeleted`), defaulted
   (`explicitlyDefaulted`), or implicit (`isImplicit`), and is a constructor, a
@@ -590,8 +660,34 @@ to a member function a macro declares together with a hidden helper (for example
   `'A'`); anything else renders as the bare decimal code point as text (to avoid
   misrepresenting non-ASCII code points). Returns `null` when the `value` property
   is absent or not a JSON number.
-- **ParseParameter / ExtractDefaultValue** — extract parameter shapes and simple
-  default-argument display strings.
+- **ParseParameter / ReadDefaultArgumentText** — `ParseParameter` builds a `CppParameter` from a `ParmVarDecl`
+  (name and `type.qualType`). A parameter with `init` has a default argument, its first `inner` child, which is
+  shown as written in the header: `ReadDefaultArgumentText` slices the header bytes between the expression's
+  `range.begin` and `range.end` (`TryGetEndpoint`, so a macro token is located by its expansion location and an
+  endpoint in another file is rejected), extending an end inside a macro through its argument list
+  (`ExtendThroughMacroArguments`, so `FIXTURE_SCALE(2)` stays whole and `FIXTURE_DEFAULT_LEVEL` stays the macro
+  name). The range is exact for commas (`std::map<int, int>{}`, `area(2, 3)`), parentheses, braces, string literals
+  containing `)`, raw strings, lambdas, `sizeof(int) * 4`, and literal suffixes (`0U`, `1.5f`), in clang 18 and 22
+  alike. The slice is accepted only when the last non-whitespace byte before it is a lone `=`
+  (`IsPrecededByAssignment`); this rejects a default whose `=` comes from a macro (`int v FIXTURE_DEFAULT_ARG(5)`),
+  a declaration a macro produces, a comment between `=` and the expression, and any location that does not point at
+  this default. A multi-line default is put on one line (`LineBreakRunRegex` turns each line break and its
+  indentation into one space; other spacing, including inside string literals, stays), unless
+  `CanJoinDefaultArgumentLines` finds something whose meaning would change on one line: a line comment, a
+  preprocessor directive line (`1 +` / `#ifdef A` / `2` / `#else` / `3` / `#endif` would otherwise mix both branches
+  and lose `#endif`), a string, character, or raw string literal that spans lines, or a backslash line continuation.
+  The scan steps over string, character, and raw string literals (`CppSpellingScanner.SkipLiteral`, which also tells
+  the digit separator of `1'000` from a character literal and an identifier such as `BUFFER` from a raw-string prefix)
+  and block comments whole, so a `//` inside
+  `"http://x"` or `/* see http://x */` is not a line comment, and a block comment, valid C++ on one line, is kept.
+  When the text cannot be read,
+  `ExtractDefaultValue` renders the literal clang reports (integer, floating, bool, string, `nullptr`, a named
+  constant, or a sign over one of them); when that fails too, or the result is longer than
+  `MaxDefaultArgumentLength` (64) characters, the default is `ElidedDefaultArgument` (`/* ... */`). **Design
+  decision**: the 64-character limit mirrors `MaxVariableLiteralLength` and never cuts an expression, but an
+  over-long default is marked rather than omitted, because omitting it would make the parameter look required;
+  `/* ... */` is used rather than `...`, which already means a C-style variadic or pack expansion in a parameter
+  list.
 - **ParseAccessSpec** — converts clang access specifiers to `CppAccessibility`.
 
 #### Comment and text handling
@@ -633,12 +729,40 @@ to a member function a macro declares together with a hidden helper (for example
 
 #### Type and location helpers
 
-- **ExtractReturnType** — scans the function `qualType` string from right to left
-  to find the outermost parameter-list opening parenthesis, allowing template
-  return types such as `std::pair<int, int> (int)` to be reduced to
-  `std::pair<int, int>`. The spelling it receives has no calling-convention attribute
-  (see `GetQualType`), whose parentheses would otherwise be taken for the parameter list
-  (`int () __attribute__((cdecl))` gave `int () __attribute__`).
+- **SplitFunctionType** — splits a function `qualType` into the return type, the qualifiers after the parameter
+  list, and whether the declaration used a trailing return type (`FunctionTypeParts`). clang spells a function type
+  as an abstract declarator with the parameter list and qualifiers at the position of the name: `int (int) const`,
+  `void (*(int))(int)` (returns a function pointer), `int (&() &&)[3]` (returns an array reference),
+  `void (C::*())(int)` (returns a member-function pointer), `void (*(*(int))(double))(char)`, and
+  `auto (int) const -> void (*)(int)` exactly when the declaration used a trailing return type (there is no other
+  JSON flag for it, in clang 18 and 22 alike). The scan runs over a copy with every character and string literal
+  masked (`CppSpellingScanner.MaskLiterals`), because clang prints a character or string template argument, a
+  `decltype` operand, or an exception-specification operand as a literal that may hold any parenthesis or bracket
+  (`LiteralBox<'('> (*(int))(double)`, `void (decltype(')'))`, `void () noexcept(sizeof(LiteralBox<')'>) > 0)`);
+  the parts are sliced from the original spelling at the same offsets. `FindParameterListOpen` scans left to right,
+  skipping template arguments whole (`CppSpellingScanner.SkipTemplateArguments`, which follows the shared nesting rules
+  so `(N > 2)`, `int[N > 1 ? 1 : 2]`, and the unparenthesized `1 < 2` of `Box<1 < 2> (*(int))(double)` neither close
+  nor keep open the arguments, and steps over literals): a `(` right after an identifier character belongs
+  to a type specifier (`decltype(`, `typeof(`, `_Atomic(`,
+  `__attribute__((`) and is skipped to its match (`CppSpellingScanner.FindMatchingParenthesis`); a `(` followed by
+  pointer, reference, or member-pointer operators
+  and another `(` opens a declarator group (`FindDeclaratorGroupNestedOpen`, which scans an optional member-pointer
+  class qualifier with its template arguments stepped over by `CppSpellingScanner.SkipTemplateArguments`, so the class
+  `Box<(1 > 2)>` of `void (Box<(1 > 2)>::*())(int)` and the class `TBox<int[N > 1 ? 1 : 2]>` are recognized, then the
+  operators with their cv-qualifiers),
+  and the scan descends into it; any other
+  `(` opens the function's parameter list. The qualifiers run from its matching `)` to the close of the enclosing
+  group, to a top-level `->`, or to the end (found by advancing a `CppSpellingScanner.Nesting`, so an exception
+  specification is stepped over whole), with `__attribute__((...))` spellings removed (`RemoveAttributeSpellings`,
+  which also searches a literal-masked copy)
+  and whitespace collapsed outside literals (`CppSpellingScanner.CollapseWhitespaceOutsideLiterals`, so
+  `noexcept(sizeof(TextBox<"a  b">) > 0)` keeps its string): `const`, `const noexcept`, `&&`,
+  `noexcept(sizeof(int) == 4)`, `throw()`. The return
+  type is the text before the parameter list joined with the text after the qualifiers (`void (*` and `)(int)` give
+  `void (*)(int)`), or the text after `->`. When no parameter list is found, the whole spelling is the return type
+  with no qualifiers, so an unexpected spelling is shown rather than lost. The spelling it receives has no
+  calling-convention attribute (see `GetQualType`). The previous right-to-left scan for the last parenthesized
+  group broke every declarator-form return, every trailing return, and every `noexcept(expression)` or `throw()`.
 - **GetQualType / RemoveCallingConventions** — every type the parser records (return,
   parameter, field, variable, alias, base, and template-argument fallback types) is read
   through `GetQualType`, which removes each calling-convention type attribute clang appends

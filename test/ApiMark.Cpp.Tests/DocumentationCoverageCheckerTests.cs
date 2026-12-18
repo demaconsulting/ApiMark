@@ -1,6 +1,7 @@
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
 using ApiMark.Cpp;
+using ApiMark.Cpp.CppAst;
 using Xunit;
 
 namespace ApiMark.Cpp.Tests;
@@ -248,6 +249,39 @@ public class DocumentationCoverageCheckerTests
         Assert.Contains(
             result.UndocumentedItems,
             i => i.Kind == "Function" && i.DisplayName == "fixtures::UndocumentedFreeFunction(int)");
+    }
+
+    /// <summary>
+    ///     Validates that an undocumented C-style variadic free function and method are reported with a
+    ///     display name whose parameter signature ends with <c>...</c>, so they differ from a non-variadic overload.
+    /// </summary>
+    [Fact]
+    public void DocumentationCoverageChecker_Check_UndocumentedVariadicFunction_DisplayNameEndsWithEllipsis()
+    {
+        // Arrange — synthetic declarations: an undocumented variadic free function and method
+        var ns = new CppEmitter.NamespaceDeclarations("probe", null);
+        ns.FreeFunctions.Add(new CppFunction(
+            "log", "void", [new CppParameter("fmt", "const char *")], CppAccessibility.Public, false, false, false, true, false, false, null, null));
+        ns.Classes.Add(new CppClass(
+            "Logger",
+            [],
+            [],
+            [new CppFunction("Log", "void", [], CppAccessibility.Public, false, false, false, true, false, false, null, null)],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            new CppDocComment("A logger.", null, [], null)));
+        var namespaceDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["probe"] = ns };
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(namespaceDecls, ApiVisibility.Public, includeDeprecated: false);
+
+        // Assert
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Function", DisplayName: "probe::log(const char *, ...)" });
+        Assert.Contains(result.UndocumentedItems, i => i is { Kind: "Function", DisplayName: "probe::Logger::Log(...)" });
     }
 
     /// <summary>Validates that <see cref="ApiVisibility.PublicAndProtected"/> surfaces protected members not visible at <see cref="ApiVisibility.Public"/>.</summary>

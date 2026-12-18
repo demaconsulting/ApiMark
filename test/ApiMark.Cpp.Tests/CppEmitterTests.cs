@@ -233,6 +233,176 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that a parenthesized comparison inside template arguments neither hides a member-pointer
+    ///     declarator group whose class has it, nor is taken for a declarator group, so the name goes inside the group
+    ///     of a variable and of a function returning such a member pointer.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition()
+    {
+        // Arrange: a function returning a member-function pointer into Box<(1 > 2)>
+        var memberPointerFunction = MakeFunction("mp", "void (Box<(1 > 2)>::*)(int)");
+
+        // Act / Assert
+        Assert.Equal("void (Box<(1 > 2)>::*mp)(int)", CppEmitter.BuildDeclarator("void (Box<(1 > 2)>::*)(int)", "mp"));
+        Assert.Equal("Box<(3 > 2)> (*make)(int)", CppEmitter.BuildDeclarator("Box<(3 > 2)> (*)(int)", "make"));
+        Assert.Equal("Box<(1 > 2)> box", CppEmitter.BuildDeclarator("Box<(1 > 2)>", "box"));
+        Assert.Equal("void (Box<(1 > 2)>::*probe::mp())(int)", CppEmitter.BuildFunctionDeclaration(memberPointerFunction, "probe::mp"));
+    }
+
+    /// <summary>
+    ///     Validates that a character or string literal holding a parenthesis, angle bracket, bracket, or comma inside
+    ///     template arguments is not taken for a declarator group or array bounds, so the name goes into the group or
+    ///     before the bounds that follow the template arguments, and after a type with none.
+    /// </summary>
+    /// <remarks>Regression test: the name was written after the whole type, or inside the literal.</remarks>
+    [Fact]
+    public void CppEmitter_BuildDeclarator_LiteralTemplateArguments_NameInsideDeclaratorGroup()
+    {
+        // Act / Assert: declarator groups after template arguments holding literals
+        Assert.Equal("Box<'('> (*cb)(int)", CppEmitter.BuildDeclarator("Box<'('> (*)(int)", "cb"));
+        Assert.Equal("Box<')'> (*cb)(int)", CppEmitter.BuildDeclarator("Box<')'> (*)(int)", "cb"));
+        Assert.Equal("Box<')'> (&row)[3]", CppEmitter.BuildDeclarator("Box<')'> (&)[3]", "row"));
+        Assert.Equal("Box<'<'> (*cb)(int)", CppEmitter.BuildDeclarator("Box<'<'> (*)(int)", "cb"));
+        Assert.Equal("Box<'>'> (*cb)(int)", CppEmitter.BuildDeclarator("Box<'>'> (*)(int)", "cb"));
+        Assert.Equal("Box<','> (*cb)(int)", CppEmitter.BuildDeclarator("Box<','> (*)(int)", "cb"));
+        Assert.Equal("Str<\"a)b\"> (*cb)(int)", CppEmitter.BuildDeclarator("Str<\"a)b\"> (*)(int)", "cb"));
+        Assert.Equal("Str<\",\"> (*cb)(int)", CppEmitter.BuildDeclarator("Str<\",\"> (*)(int)", "cb"));
+        Assert.Equal("void (Box<'('>::*mp)(int)", CppEmitter.BuildDeclarator("void (Box<'('>::*)(int)", "mp"));
+
+        // Act / Assert: array bounds after template arguments holding literals, and types with no declarator
+        Assert.Equal("Box<')'> arr[2]", CppEmitter.BuildDeclarator("Box<')'>[2]", "arr"));
+        Assert.Equal("Box<'['> arr[4]", CppEmitter.BuildDeclarator("Box<'['>[4]", "arr"));
+        Assert.Equal("Box<'('> box", CppEmitter.BuildDeclarator("Box<'('>", "box"));
+        Assert.Equal("decltype(')') c", CppEmitter.BuildDeclarator("decltype(')')", "c"));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> puts the name and parameters of a function
+    ///     returning a function pointer to a class template specialization whose argument is a character or string
+    ///     literal holding a parenthesis inside the return declarator, writes parameters of such types with their
+    ///     names inside the groups and their defaults as given, and puts the ellipsis of such a pack inside the group.
+    /// </summary>
+    /// <remarks>Regression test: the name was written after the whole return type.</remarks>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_LiteralTemplateArgumentReturn_NameInsideReturnDeclarator()
+    {
+        // Arrange: return and parameter types as clang spells them
+        var id = new CppParameter("id", "int");
+        var take = MakeFunction(
+            "take",
+            "void",
+            new CppParameter("cb", "Box<')'> (*)(int)"),
+            new CppParameter("box", "Box<'('>", "Box<'('>{}"),
+            new CppParameter("text", "const char *", "\"a)b\""),
+            new CppParameter("comma", "const char *", "\",\""),
+            new CppParameter("close", "char", "')'"));
+
+        // Act / Assert
+        Assert.Equal("Box<'('> (*get(int id))(double)", CppEmitter.BuildMethodSignature(MakeFunction("get", "Box<'('> (*)(double)", id)));
+        Assert.Equal("Str<\"a)b\"> (*get(int id))(double)", CppEmitter.BuildMethodSignature(MakeFunction("get", "Str<\"a)b\"> (*)(double)", id)));
+        Assert.Equal(
+            "Box<')'> (*probe::get(int id) const noexcept)(int)",
+            CppEmitter.BuildFunctionDeclaration(MakeFunction("get", "Box<')'> (*)(int)", id) with { Qualifiers = "const noexcept" }, "probe::get"));
+        Assert.Equal(
+            "void take(Box<')'> (*cb)(int), Box<'('> box = Box<'('>{}, const char *text = \"a)b\", const char *comma = \",\", char close = ')')",
+            CppEmitter.BuildMethodSignature(take));
+        Assert.Equal("Box<'('> (*...cbs)(int)", CppEmitter.BuildParameterDeclarator(new CppParameter("cbs", "Box<'('> (*)(int)...")));
+    }
+
+    /// <summary>
+    ///     Validates that comparisons and shifts inside template arguments, parenthesized or not, inside array bounds,
+    ///     or nested, neither hide nor fake a declarator group or array bounds, so the name goes before the bounds
+    ///     that follow the template arguments, or inside the group that follows them, and that the parentheses of a
+    ///     type specifier such as <c>_Atomic(...)</c> are not taken for a group of the declarator.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: one depth counter for angle brackets and parentheses put the name after the whole array
+    ///     type (<c>Box&lt;(1 &gt; 2)&gt;[2] values</c>), and an unparenthesized <c>&lt;</c> or a bracket hid the group.
+    ///     The <c>_Atomic</c> row is an intentional change: the name was written inside the specifier's operand.
+    /// </remarks>
+    /// <param name="typeName">The type spelling as clang prints it.</param>
+    /// <param name="name">The declared name.</param>
+    /// <param name="expected">The declarator.</param>
+    [Theory]
+    [InlineData("Box<(1 > 2)>[2]", "values", "Box<(1 > 2)> values[2]")]
+    [InlineData("Box<(1 < 2)>[2]", "values", "Box<(1 < 2)> values[2]")]
+    [InlineData("Box<(a >> 1)>[2]", "values", "Box<(a >> 1)> values[2]")]
+    [InlineData("std::array<int, (3 > 2)>[2]", "values", "std::array<int, (3 > 2)> values[2]")]
+    [InlineData("Box<Inner<(1 > 2)>>[2]", "values", "Box<Inner<(1 > 2)>> values[2]")]
+    [InlineData("TBox<int[N > 1 ? 1 : 2]>[2]", "values", "TBox<int[N > 1 ? 1 : 2]> values[2]")]
+    [InlineData("Box<1 < 2>[2]", "values", "Box<1 < 2> values[2]")]
+    [InlineData("IBox<1 << 2>[2]", "values", "IBox<1 << 2> values[2]")]
+    [InlineData("decltype(a < b)[2]", "values", "decltype(a < b) values[2]")]
+    [InlineData("TBox<int[N < 2 ? 1 : 2]> (*)(int)", "cb", "TBox<int[N < 2 ? 1 : 2]> (*cb)(int)")]
+    [InlineData("Box<1 < 2> (*)(int)", "cb", "Box<1 < 2> (*cb)(int)")]
+    [InlineData("void (TBox<int[N > 1 ? 1 : 2]>::*)(int)", "mp", "void (TBox<int[N > 1 ? 1 : 2]>::*mp)(int)")]
+    [InlineData("Box<(1 > 2)> (*)(int)", "cb", "Box<(1 > 2)> (*cb)(int)")]
+    [InlineData("Box<(1 < 2)> (*)(int)", "cb", "Box<(1 < 2)> (*cb)(int)")]
+    [InlineData("Box<(1 > 2)> (&)[2]", "row", "Box<(1 > 2)> (&row)[2]")]
+    [InlineData("_Atomic(void (*)(int))", "handler", "_Atomic(void (*)(int)) handler")]
+    public void CppEmitter_BuildDeclarator_ComparisonTemplateArguments_NameAtDeclaratorPosition(string typeName, string name, string expected)
+    {
+        // Act / Assert
+        Assert.Equal(expected, CppEmitter.BuildDeclarator(typeName, name));
+    }
+
+    /// <summary>
+    ///     Validates that a field and a variable whose array element type has a comparison inside its template
+    ///     arguments are declared with the name before the array bounds.
+    /// </summary>
+    /// <remarks>Regression test: the name was written after the bounds (<c>Box&lt;(1 &gt; 2)&gt;[2] values;</c>).</remarks>
+    [Fact]
+    public void CppEmitter_BuildFieldDeclaration_ComparisonTemplateArgumentArrays_NameBeforeBounds()
+    {
+        // Arrange: a field and an inline variable typed as clang reports them
+        var field = new CppField("values", "Box<(1 > 2)>[2]", CppAccessibility.Public, false, false, null, null, null);
+        var variable = new CppVariable("values", "Box<1 < 2>[2]", [], false, true, null, null, false, null, null);
+
+        // Act / Assert
+        Assert.Equal("Box<(1 > 2)> values[2];", CppEmitter.BuildFieldDeclaration(field));
+        Assert.Equal("inline Box<1 < 2> values[2];", CppEmitter.BuildVariableDeclaration(variable));
+    }
+
+    /// <summary>
+    ///     Validates that the qualified name and parameters of a function returning an array reference, a function
+    ///     pointer, or a member pointer whose template arguments hold a comparison go inside the return declarator.
+    /// </summary>
+    /// <remarks>Regression test: a comparison inside array bounds of the class qualifier hid the member-pointer group.</remarks>
+    [Fact]
+    public void CppEmitter_BuildFunctionDeclaration_ComparisonTemplateArgumentReturns_NameInsideReturnDeclarator()
+    {
+        // Arrange: return types as clang spells them
+        var row = MakeFunction("f", "Box<(1 > 2)> (&)[2]");
+        var handler = MakeFunction("f", "Box<(1 > 2)> (*)(int)", new CppParameter("id", "int"));
+        var method = MakeFunction("f", "void (TBox<int[N > 1 ? 1 : 2]>::*)(int)");
+
+        // Act / Assert
+        Assert.Equal("Box<(1 > 2)> (&ns::f())[2]", CppEmitter.BuildFunctionDeclaration(row, "ns::f"));
+        Assert.Equal("Box<(1 > 2)> (*ns::f(int id))(int)", CppEmitter.BuildFunctionDeclaration(handler, "ns::f"));
+        Assert.Equal("void (TBox<int[N > 1 ? 1 : 2]>::*ns::f())(int)", CppEmitter.BuildFunctionDeclaration(method, "ns::f"));
+    }
+
+    /// <summary>
+    ///     Validates that a parameter whose type has a parenthesized comparison inside its template arguments is
+    ///     named inside its declarator group, and that a default value holding a less-than comparison is written as
+    ///     given.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_ComparisonParametersAndDefaults_WrittenAsDeclared()
+    {
+        // Arrange
+        var fn = MakeFunction(
+            "f",
+            "void",
+            new CppParameter("cb", "Box<(1 > 2)> (*)(int)"),
+            new CppParameter("x", "int", "(a < b)"));
+
+        // Act / Assert
+        Assert.Equal("void f(Box<(1 > 2)> (*cb)(int), int x = (a < b))", CppEmitter.BuildMethodSignature(fn));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildFieldDeclaration"/> puts the field name inside the
     ///     declarator of a function-pointer, array, member-pointer, and pointer-to-array type, keeps the
     ///     <c>const</c> of a constexpr pointer field, appends a literal value, and writes the name after a
@@ -319,6 +489,211 @@ public class CppEmitterTests
         // Act / Assert
         Assert.Equal("int get()", CppEmitter.BuildFunctionDeclaration(plain));
         Assert.Equal("template <typename T>\nT as()", CppEmitter.BuildFunctionDeclaration(template));
+    }
+
+    /// <summary>Creates a public, non-static, non-virtual function with the given name, return type, and parameters.</summary>
+    /// <param name="name">The function name.</param>
+    /// <param name="returnTypeName">The return type as clang spells it.</param>
+    /// <param name="parameters">The parameters.</param>
+    /// <returns>The function.</returns>
+    private static CppFunction MakeFunction(string name, string returnTypeName, params CppParameter[] parameters) =>
+        new(name, returnTypeName, parameters, CppAccessibility.Public, false, false, false, false, false, false, null, null);
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> puts the name and parameters of a function
+    ///     returning a function pointer, member-function pointer, array reference, or pointer to a function returning
+    ///     a function pointer inside the return type's declarator, and keeps a plain or template return type in front.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_DeclaratorReturnTypes_NameInsideReturnDeclarator()
+    {
+        // Arrange: return types as clang spells them
+        var id = new CppParameter("id", "int");
+
+        // Act / Assert
+        Assert.Equal("void (*get_handler(int id))(int)", CppEmitter.BuildMethodSignature(MakeFunction("get_handler", "void (*)(int)", id)));
+        Assert.Equal("void (Target::*method())(int)", CppEmitter.BuildMethodSignature(MakeFunction("method", "void (Target::*)(int)")));
+        Assert.Equal("int (&row())[3]", CppEmitter.BuildMethodSignature(MakeFunction("row", "int (&)[3]")));
+        Assert.Equal(
+            "void (*(*factory(int kind))(double))(char)",
+            CppEmitter.BuildMethodSignature(MakeFunction("factory", "void (*(*)(double))(char)", new CppParameter("kind", "int"))));
+        Assert.Equal("std::function<void (int)> make()", CppEmitter.BuildMethodSignature(MakeFunction("make", "std::function<void (int)>")));
+        Assert.Equal("const char * name()", CppEmitter.BuildMethodSignature(MakeFunction("name", "const char *")));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes the qualifiers after the parameter list
+    ///     (inside a return declarator), <c>static</c> and <c>virtual</c> first, and <c>override</c>, <c>final</c>,
+    ///     <c>= 0</c>, and <c>= delete</c> after the whole declarator, and a default argument as given.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_QualifiersAndSpecifiers_WrittenInGrammarPositions()
+    {
+        // Arrange
+        var id = new CppParameter("id", "int");
+        var qualified = MakeFunction("get", "void (*)(int)", id) with { Qualifiers = "const noexcept" };
+        var pure = MakeFunction("pick", "void (*)(int)", id) with { IsVirtual = true, Qualifiers = "const", IsPure = true };
+        var overrides = MakeFunction("pick", "void (*)(int)", id) with { Qualifiers = "const", IsOverride = true, IsFinal = true };
+        var deleted = MakeFunction("del", "void (*)(int)", id) with { IsDeleted = true };
+        var temporary = MakeFunction("row", "int (&)[3]") with { Qualifiers = "&&" };
+        var shared = MakeFunction("shared", "void (*)(int)", new CppParameter("x", "int", "4")) with { IsStatic = true };
+        var plain = MakeFunction("value", "int") with { Qualifiers = "const", IsFinal = true };
+
+        // Act / Assert
+        Assert.Equal("void (*get(int id) const noexcept)(int)", CppEmitter.BuildMethodSignature(qualified));
+        Assert.Equal("virtual void (*pick(int id) const)(int) = 0", CppEmitter.BuildMethodSignature(pure));
+        Assert.Equal("void (*pick(int id) const)(int) override final", CppEmitter.BuildMethodSignature(overrides));
+        Assert.Equal("void (*del(int id))(int) = delete", CppEmitter.BuildMethodSignature(deleted));
+        Assert.Equal("int (&row() &&)[3]", CppEmitter.BuildMethodSignature(temporary));
+        Assert.Equal("static void (*shared(int x = 4))(int)", CppEmitter.BuildMethodSignature(shared));
+        Assert.Equal("int value() const final", CppEmitter.BuildMethodSignature(plain));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes a trailing-return declaration in the
+    ///     trailing form, with the qualifiers before the arrow, as it was declared.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_TrailingReturn_WrittenInTrailingForm()
+    {
+        // Arrange
+        var trailing = MakeFunction("fetch", "void (*)(int)", new CppParameter("id", "int")) with
+        {
+            HasTrailingReturn = true,
+            Qualifiers = "const",
+        };
+        var dependent = MakeFunction("next", "decltype(x + 1)", new CppParameter("x", "T")) with { HasTrailingReturn = true };
+
+        // Act / Assert
+        Assert.Equal("auto fetch(int id) const -> void (*)(int)", CppEmitter.BuildMethodSignature(trailing));
+        Assert.Equal("auto next(T x) -> decltype(x + 1)", CppEmitter.BuildMethodSignature(dependent));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes a conversion function and a constructor
+    ///     without a return type, with their qualifiers, defaults, and C-style variadic ellipsis.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_ConversionFunction_OmitsReturnType()
+    {
+        // Arrange
+        var conversion = MakeFunction("operator bool", "bool") with { IsConversion = true, Qualifiers = "const noexcept" };
+        var constructor = new CppFunction(
+            "Logger",
+            "void",
+            [new CppParameter("level", "int", "0")],
+            CppAccessibility.Public,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            null,
+            null);
+
+        // Act / Assert
+        Assert.Equal("operator bool() const noexcept", CppEmitter.BuildMethodSignature(conversion));
+        Assert.Equal("Logger(int level = 0, ...)", CppEmitter.BuildMethodSignature(constructor));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes the explicit specifier as given before
+    ///     the declarator of a constructor or conversion function, after <c>virtual</c>, with <c>= delete</c> still
+    ///     last, and that <see cref="CppEmitter.BuildFunctionDeclaration"/> writes it after a template header line.
+    /// </summary>
+    /// <remarks>Regression test: the explicit specifier was never shown.</remarks>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_ExplicitSpecifier_WrittenBeforeDeclarator()
+    {
+        // Arrange
+        static CppFunction Constructor(params CppParameter[] parameters) =>
+            new("Widget", "void", parameters, CppAccessibility.Public, false, false, true, false, false, false, null, null);
+        var fromInt = Constructor(new CppParameter("v", "int")) with { ExplicitSpecifier = "explicit" };
+        var fromFloat = Constructor(new CppParameter(string.Empty, "float")) with { ExplicitSpecifier = "explicit", IsDeleted = true };
+        var fromPointer = Constructor(new CppParameter("p", "T *")) with
+        {
+            ExplicitSpecifier = "explicit",
+            TemplateParams = [new CppTemplateParam("T") { Declaration = "typename T" }],
+        };
+        var conditional = MakeFunction("operator long", "long") with
+        {
+            IsConversion = true,
+            Qualifiers = "const",
+            ExplicitSpecifier = "explicit(sizeof(int) == 4)",
+        };
+        var virtualConversion = MakeFunction("operator int", "int") with
+        {
+            IsConversion = true,
+            IsVirtual = true,
+            Qualifiers = "const",
+            ExplicitSpecifier = "explicit",
+        };
+
+        // Act / Assert
+        Assert.Equal("explicit Widget(int v)", CppEmitter.BuildMethodSignature(fromInt));
+        Assert.Equal("explicit Widget(float) = delete", CppEmitter.BuildMethodSignature(fromFloat));
+        Assert.Equal("explicit(sizeof(int) == 4) operator long() const", CppEmitter.BuildMethodSignature(conditional));
+        Assert.Equal("virtual explicit operator int() const", CppEmitter.BuildMethodSignature(virtualConversion));
+        Assert.Equal("template <typename T>\nexplicit Widget(T *p)", CppEmitter.BuildFunctionDeclaration(fromPointer));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildFunctionDeclaration"/> declares the given name, such as a
+    ///     namespace-qualified one, inside a return declarator, after a template header, with defaults and the
+    ///     C-style variadic ellipsis.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildFunctionDeclaration_DeclaredName_UsedInsideDeclarator()
+    {
+        // Arrange
+        var handler = MakeFunction("get_handler", "void (*)(int)", new CppParameter("id", "int"));
+        var log = MakeFunction("log", "void", new CppParameter("fmt", "const char *"), new CppParameter("level", "int", "0")) with
+        {
+            IsVariadic = true,
+        };
+        var make = MakeFunction("make", "T (*)(int)") with { TemplateParams = [new CppTemplateParam("T") { Declaration = "typename T" }] };
+
+        // Act / Assert
+        Assert.Equal("void (*probe::get_handler(int id))(int)", CppEmitter.BuildFunctionDeclaration(handler, "probe::get_handler"));
+        Assert.Equal("void probe::log(const char *fmt, int level = 0, ...)", CppEmitter.BuildFunctionDeclaration(log, "probe::log"));
+        Assert.Equal("template <typename T>\nT (*ns::make())(int)", CppEmitter.BuildFunctionDeclaration(make, "ns::make"));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildParameterDeclarator"/> puts the ellipsis of a parameter pack whose
+    ///     type has a declarator group before the name inside the group, and keeps a plain pack as clang spells it.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildParameterDeclarator_PackWithDeclarator_EllipsisBeforeName()
+    {
+        // Act / Assert
+        Assert.Equal("Ts (*...callbacks)(int)", CppEmitter.BuildParameterDeclarator(new CppParameter("callbacks", "Ts (*)(int)...")));
+        Assert.Equal("Ts (&...rows)[3]", CppEmitter.BuildParameterDeclarator(new CppParameter("rows", "Ts (&)[3]...")));
+        Assert.Equal("Ts (*...)(int)", CppEmitter.BuildParameterDeclarator(new CppParameter(string.Empty, "Ts (*)(int)...")));
+        Assert.Equal("Args &&... args", CppEmitter.BuildParameterDeclarator(new CppParameter("args", "Args &&...")));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildParameterTypeList"/> lists the simplified parameter types and
+    ///     ends the list of a C-style variadic function with <c>...</c>.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildParameterTypeList_Variadic_EndsWithEllipsis()
+    {
+        // Arrange
+        var log = MakeFunction("log", "void", new CppParameter("fmt", "const char *"), new CppParameter("level", "int")) with
+        {
+            IsVariadic = true,
+        };
+        var onlyVariadic = MakeFunction("any", "void") with { IsVariadic = true };
+        var plain = MakeFunction("set", "void", new CppParameter("name", "const std::string &"), new CppParameter("cb", "void (*)(int)"));
+
+        // Act / Assert
+        Assert.Equal("const char *, int, ...", CppEmitter.BuildParameterTypeList(log));
+        Assert.Equal("...", CppEmitter.BuildParameterTypeList(onlyVariadic));
+        Assert.Equal("const std::string &, void (*)(int)", CppEmitter.BuildParameterTypeList(plain));
+        Assert.Equal(string.Empty, CppEmitter.BuildParameterTypeList(MakeFunction("none", "void")));
     }
 
     /// <summary>

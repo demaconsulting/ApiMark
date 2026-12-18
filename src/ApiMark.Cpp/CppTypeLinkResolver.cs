@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using ApiMark.Core;
+using ApiMark.Cpp.CppAst;
 
 namespace ApiMark.Cpp;
 
@@ -101,8 +102,9 @@ internal sealed class CppTypeLinkResolver
     /// </param>
     /// <returns>
     ///     Returns the resolved Markdown link if the type is a known intra-library type;
-    ///     otherwise returns the original value. Returns <see langword="null"/> when
-    ///     <see langword="null"/> is passed.
+    ///     otherwise returns the original value, which is also what a type written with a declarator
+    ///     group (a function pointer, member pointer, or array reference) gets, without external
+    ///     tracking. Returns <see langword="null"/> when <see langword="null"/> is passed.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="externalTypes"/> is null.</exception>
     public string? Linkify(
@@ -119,6 +121,16 @@ internal sealed class CppTypeLinkResolver
 
         // Treat null currentFolder as an empty string (root-level file)
         currentFolder ??= string.Empty;
+
+        // A type written with a declarator group, such as a function pointer (void (*)(int)), a member
+        // pointer (void (Widget::*)(int)), or an array reference (int (&)[3]), has no single base name
+        // to strip down to, so it is shown as written and never tracked as an external type. The check
+        // runs on the whole spelling, because stripping cuts at the first '<' and would hide the group
+        // of Box<int> (*)(int)
+        if (HasDeclaratorGroup(cppTypeString))
+        {
+            return cppTypeString;
+        }
 
         // Strip qualifiers to isolate the base type name for lookup
         var stripped = StripQualifiers(cppTypeString);
@@ -248,6 +260,28 @@ internal sealed class CppTypeLinkResolver
 
         return ambiguous ? null : matchKey;
     }
+
+    /// <summary>
+    ///     Returns whether a C++ type spelling holds a <c>(</c> outside template arguments: a declarator group, as in a
+    ///     function pointer (<c>void (*)(int)</c>), a member pointer (<c>void (Box&lt;int&gt;::*)(int)</c>), or an array
+    ///     reference (<c>int (&amp;)[3]</c>), or a type specifier such as <c>decltype(x)</c>.
+    /// </summary>
+    /// <remarks>
+    ///     Such a type has no single base name to link or track, so <see cref="Linkify"/> shows it as written. The
+    ///     spelling is searched in a copy in which the literals, the content of every template-argument list, and the
+    ///     content of every expression are masked (see <see cref="CppSpellingScanner.MaskNestedText"/>), so a
+    ///     <c>(</c> inside template arguments, as in <c>std::function&lt;void (int)&gt;</c> or
+    ///     <c>Box&lt;(3 &gt; 2)&gt;</c>, belongs to an argument and does not count, and those types are still linked by
+    ///     their base name. Template-argument depth is tracked apart from parenthesis, bracket, and brace depth, so a
+    ///     comparison inside an argument, parenthesized or not (<c>Box&lt;1 &lt; 2&gt; (*)(int)</c>,
+    ///     <c>TBox&lt;int[N &lt; 2 ? 1 : 2]&gt; (*)(int)</c>), neither opens nor closes template arguments, and
+    ///     <c>Box&lt;'('&gt; (*)(int)</c> has a declarator group while <c>Box&lt;')'&gt;</c> has none. Pure and
+    ///     thread-safe.
+    /// </remarks>
+    /// <param name="typeString">The C++ type spelling. Must not be null.</param>
+    /// <returns><see langword="true"/> when a <c>(</c> appears outside template arguments.</returns>
+    internal static bool HasDeclaratorGroup(string typeString) =>
+        CppSpellingScanner.MaskNestedText(typeString).Contains('(');
 
     /// <summary>
     ///     Removes C++ cv-qualifiers (<c>const</c>, <c>volatile</c>), reference qualifiers

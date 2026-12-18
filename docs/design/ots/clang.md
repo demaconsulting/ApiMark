@@ -44,7 +44,13 @@ users to control the exact compiler version used for parsing.
   a name the macro user chose from one the framework header wrote.
 - **Declaration metadata** — each node exposes its `"kind"` (`CXXRecordDecl`, `FunctionDecl`,
   `EnumDecl`, `FieldDecl`, etc.), `"name"`, `"type"`, `"access"`, `"isImplicit"`, and
-  `"isDeprecated"` fields, which supply the metadata needed for documentation generation.
+  `"isDeprecated"` fields, which supply the metadata needed for documentation generation. The `"name"` of a
+  `CXXConversionDecl` spells its type canonically: template parameters as `type-parameter-D-I`
+  (`operator type-parameter-0-0 *`), aliases resolved (`operator unsigned long` for `operator size_type`), and, in
+  clang 18, qualified names without their scope (`operator ConversionPair<...>` where clang 22 writes
+  `operator fixtures::ConversionPair<...>`). Its `"type"."qualType"` keeps the declared spelling (`T *() const`,
+  `size_type () const`) in both versions, except for a deduced type (`operator auto`), where it holds the deduced
+  type; `ClangAstParser` names a conversion from `qualType`, and from `"name"` for a deduced one.
 - **Declaration references** — a redeclaration (a definition after a prototype, an `extern` variable then its
   definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace) carries `"previousDecl"`
   with the `"id"` of the declaration before it, on `FunctionDecl`, `FunctionTemplateDecl` (and its inner
@@ -83,7 +89,11 @@ users to control the exact compiler version used for parsing.
   read each parameter as written (the JSON reports `class` for a constrained parameter and does
   not name its concept), and on dependent using-declarations to read them as written. It also checks whether a deleted
   or defaulted special member's `"range"` `"end"` is inside a macro expansion, to tell a member a
-  macro generates from one written by hand whose name alone is spelled through a macro.
+  macro generates from one written by hand whose name alone is spelled through a macro. No version probed has an
+  explicit-specifier field on a `CXXConstructorDecl` or `CXXConversionDecl` (no key and no expression child), but
+  their `"range"` `"begin"` is the first decl-specifier (never the `template <...>` header of a wrapping
+  `FunctionTemplateDecl`) and `"loc"` is the name, so `ClangAstParser` reads `explicit` or `explicit(...)` from the
+  text between them. clang 22 starts the range at a leading `[[attribute]]` and clang 18 after it.
 - **Target selection** — a `--target=<triple>` argument passed through `--clang-arg` (for example
   `--target=arm-none-eabi`) makes clang parse the headers for that target, with its builtins and predefined
   macros, so headers for embedded or cross-compiled targets can be documented on any host.
@@ -93,6 +103,25 @@ users to control the exact compiler version used for parsing.
   the attribute. The spelling is the same in every clang version and for every target probed (x86 and x64
   Windows, x64 Linux, AArch64 Linux and macOS); a convention the target does not support is reported as a
   `-Wignored-attributes` warning, not an error. `ClangAstParser` removes these attributes from every type.
+- **Literal spelling of template arguments** — clang spells a character template argument in `"type"."qualType"` as a
+  quoted literal, never as its integer value, with its encoding prefix and with quotes and backslashes escaped
+  (`LiteralBox<'('> (*(int))(double)`, `LiteralBox<'\''>`, `Utf8LiteralBox<u8'('>`), and a C++20 class-type string
+  argument as an escaped string (`TextBox<"x\"(y">`); a character or string operand of `decltype` or `noexcept` is
+  spelled the same way (`decltype(')')`, `noexcept(sizeof(LiteralBox<')'>) > 0)`). A raw string operand is re-spelled
+  as an ordinary escaped string, and digit separators are dropped (`Num<1000>` for `Num<1'000>`). The spellings are
+  byte-identical in clang 18 and 22. The quotes of such literals are therefore always balanced, so `ClangAstParser`
+  steps over them whole when it looks for the parameter list and declarator groups of a function type; the
+  conversion `operator LiteralBox<'('>` is named only `operator LiteralBox` in `"name"` in both versions, so its name
+  is rebuilt from `qualType`.
+- **Expression spelling of template arguments** — clang spells an expression template argument in
+  `"type"."qualType"` as written in the header, byte-identically in clang 18 and 22: a `>` comparison in its parentheses
+  (`ComparisonBox<(1 > 2)>[2]`, `ComparisonPairBox<int, (3 > 2)>[2]`), a `<`, `<<`, or `<=` comparison written
+  without parentheses printed without them and with a space on each side of the operator (`ComparisonBox<1 < 2>[2]`,
+  `ComparisonNumberBox<1 << 2>[2]`, `ComparisonBox<comparison_low <= comparison_high>[2]`), a dependent comparison
+  inside array bounds kept there (`ComparisonTypeBox<int[N > 1 ? 1 : 2]>[2]`; a non-dependent bound is folded, as
+  in `ComparisonTypeBox<int[1]>`), and every template-id with no space before its `<` and nested lists closed by `>>`
+  (`ComparisonTypeBox<ComparisonBox<(1 > 2)>>[2]`). `CppSpellingScanner.Nesting` relies on these spellings to tell a
+  template-argument list from a comparison.
 - **Clang discovery** — the parser locates the clang executable using this priority order:
   (1) `CppGeneratorOptions.ClangPath` when explicitly set;
   (2) the `APIMARK_CLANG_PATH` environment variable when set (allows project-wide or CI-wide

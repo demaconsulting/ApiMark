@@ -18,6 +18,8 @@ sections:
             children:
               - ApiMarkCpp-CppAstModel-ConstructionAndValidation
               - ApiMarkCpp-CppAstModel-SetsCoreProperties
+              - ApiMarkCpp-CppAstModel-ScanSpellingsOutsideLiterals
+              - ApiMarkCpp-CppAstModel-ScanTemplateArgumentsByNesting
             tests: [CppDocComment_Construction_SetsSummaryAndDetails]
           - id: ApiMarkCpp-CppAstModel-ConstructionAndValidation
             title: >-
@@ -65,4 +67,53 @@ sections:
             tests:
               - CppField_Construction_SetsCoreProperties
               - CppFunction_Construction_SetsCoreProperties
+              - CppFunction_DeclaratorDetails_DefaultToUndeclared
               - CppClass_Construction_SetsCoreProperties
+          - id: ApiMarkCpp-CppAstModel-ScanSpellingsOutsideLiterals
+            title: >-
+              CppAstModel shall locate the parentheses, brackets, and angle brackets of a C++ type or expression
+              spelling outside character and string literals, recognizing encoding prefixes (u8, u, U, L), raw
+              string literals (R"delim(...)delim") with delimiters of up to 16 characters, and escape sequences,
+              shall not take the ' of a digit separator (1'000) for the start of a literal, and shall collapse
+              whitespace runs of a spelling outside literals only, keeping the whitespace inside a literal.
+            justification: |
+              The model holds C++ spellings as clang prints them and as they are written in headers, and a
+              character or string literal in them (LiteralBox<'('>, decltype(")"), R"x(q)")x") may hold any
+              bracket or parenthesis. Every unit that pairs brackets in those spellings must agree on where a
+              literal starts and ends, or the parser splits function types at the wrong parenthesis and the
+              emitter puts declared names inside a literal. The whitespace inside a literal is part of its value,
+              so collapsing it (TextBox<"a  b"> to TextBox<"a b">) would name another specialization.
+            tests:
+              - CppSpellingScanner_SkipLiteral_CharacterLiterals_EndAfterClosingQuote
+              - CppSpellingScanner_SkipLiteral_StringLiterals_EndAfterClosingQuote
+              - CppSpellingScanner_SkipLiteral_RawStringLiterals_EndAfterDelimiter
+              - CppSpellingScanner_SkipLiteral_DigitSeparators_NotLiterals
+              - CppSpellingScanner_SkipLiteral_IdentifierEndingInR_StringIsNotRaw
+              - CppSpellingScanner_SkipLiteral_Unterminated_EndsAtTextEnd
+              - CppSpellingScanner_SkipLiteral_SourceBytes_MatchesCharacterScan
+              - CppSpellingScanner_MaskLiterals_Literals_MaskedWithSameOffsets
+              - CppSpellingScanner_FindMatchingParenthesis_LiteralParentheses_Skipped
+              - CppSpellingScanner_SkipTemplateArguments_LiteralBrackets_Skipped
+              - CppSpellingScanner_FindTopLevel_LiteralBrackets_Skipped
+              - CppSpellingScanner_CollapseWhitespaceOutsideLiterals_LiteralWhitespace_Kept
+          - id: ApiMarkCpp-CppAstModel-ScanTemplateArgumentsByNesting
+            title: >-
+              CppAstModel shall track the template-argument nesting of a C++ type or expression spelling apart from
+              its parenthesis, bracket, and brace nesting, so that a < or > inside parentheses, brackets, or braces
+              (Box<(1 > 2)>, TBox<int[N > 1 ? 1 : 2]>, Box<bool{2 > 1}>) neither opens nor closes template
+              arguments, each > of >> closes one template-argument list, -> closes none, the operators <<, <<=,
+              <=, and <=> open none, and a < with whitespace on both sides, after a number, or after ) or ]
+              (Box<1 < 2>, Box<sizeof(int)<4>) is a comparison.
+            justification: |
+              clang prints template arguments as written: a > comparison inside parentheses (Box<(1 > 2)>[2]),
+              brackets, or braces, and a <, <<, or <= comparison without parentheses (Box<1 < 2>[2],
+              IBox<1 << 2>[2], Box<a <= b>[2]). A single depth counter for angle brackets and parentheses, or one
+              that counts every <, misses the array bounds and declarator groups after such arguments, so the
+              emitter writes the declared name in the wrong place, the parser misses the parameter list, and
+              specializations lose their closing >. Every unit that scans spellings must apply the same rules.
+            tests:
+              - CppSpellingScanner_Nesting_TemplateAndBracketDepths_TrackedSeparately
+              - CppSpellingScanner_SkipTemplateArguments_ComparisonArguments_SkippedWhole
+              - CppSpellingScanner_FindTopLevel_ComparisonArguments_FindsArrayBounds
+              - CppSpellingScanner_MaskNestedText_TemplateArgumentsAndExpressions_Masked
+              - CppSpellingScanner_FindMatchingParenthesis_ComparisonsInside_Paired

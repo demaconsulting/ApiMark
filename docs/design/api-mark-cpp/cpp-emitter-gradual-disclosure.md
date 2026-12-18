@@ -271,7 +271,8 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Preconditions*: `operators` must not be empty.
   - *Algorithm*: creates a writer at `("{nsKey}/{cls.Name}", "operators")`, emits an H1
     heading, optional qualified name + `#include` signature block, a description paragraph, then
-    an H2 section per operator with its full function content. Appends External Types section.
+    an H2 section per operator with its full function content. Conversion functions (`operator bool`) are operators
+    and are written here, their signature without a return type. Appends External Types section.
 
 - **WriteNamespaceOperatorsPage**: `private void WriteNamespaceOperatorsPage(IMarkdownWriterFactory
   factory, string nsKey, string nsDisplayName, IReadOnlyList<CppFunction> operators,
@@ -283,6 +284,14 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Algorithm*: creates a writer at `(nsKey, "operators")`, emits an H1 heading, optional
     qualified name + `#include` signature block, a namespace description paragraph, then an H2
     section per operator using `WriteFreeFunctionContent`. Appends External Types section.
+
+Every heading and overload link text that shows a function's parameter types (constructor and method link texts, the
+operators pages, free-function overload sections, and the namespace Functions table) uses
+`CppEmitter.BuildParameterTypeList`, which ends the list with `...` for a C-style variadic function, so a variadic
+overload is distinguishable. Every signature is `CppEmitter.BuildFunctionDeclaration`, which shows default arguments
+as written, the variadic ellipsis, qualifiers, specifiers, and a function-pointer or array-reference return type with
+the name inside its declarator; the Returns section and column show `ReturnTypeName`, an abstract declarator such as
+`void (*)(int)`, which `CppTypeLinkResolver` leaves unlinked.
 
 ### Error Handling
 

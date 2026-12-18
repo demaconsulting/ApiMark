@@ -19,6 +19,7 @@ sections:
               - Check_PublicAndProtectedTier_SurfacesProtectedMembersNotSeenAtPublic
               - Check_UndocumentedConcept_ReportsConceptKind
               - Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind
+              - DocumentationCoverageChecker_Check_UndocumentedVariadicFunction_DisplayNameEndsWithEllipsis
           - id: ApiMarkCpp-DocumentationCoverageChecker-DetectMissingSummaryByKind
             title: DocumentationCoverageChecker shall classify each undocumented item it finds by kind (class, function, field, enum, enum value, type alias, concept, variable, or using-declaration) and report its qualified display name.
             justification: |
@@ -42,6 +43,7 @@ sections:
               - Check_UndocumentedMemberFunctionTemplate_ReportsFunctionKind
               - Check_UndocumentedTypedefNamedRecord_ReportsClassAndFieldKinds
               - Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind
+              - DocumentationCoverageChecker_Check_UndocumentedVariadicFunction_DisplayNameEndsWithEllipsis
           - id: ApiMarkCpp-DocumentationCoverageChecker-TreatTparamLikeParam
             title: >-
               DocumentationCoverageChecker shall treat a declaration with a non-empty Doxygen summary as documented

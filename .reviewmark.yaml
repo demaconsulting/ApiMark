@@ -513,6 +513,7 @@ reviews:
       - docs/design/api-mark-cpp/cpp-ast-model.md
       - docs/verification/api-mark-cpp/cpp-ast-model.md
       - src/ApiMark.Cpp/CppAst/CppAstModel.cs
+      - src/ApiMark.Cpp/CppAst/CppSpellingScanner.cs
       - test/ApiMark.Cpp.Tests/CppAstModelTests.cs
   - id: ApiMark-Cpp-ClangAstParser
     title: Review that ApiMark Cpp ClangAstParser Implementation is Correct

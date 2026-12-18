@@ -53,6 +53,7 @@ words:
   - cppreference
   - Crefs
   - cstdint
+  - declspec
   - dedented
   - dedenting
   - Dema
@@ -104,6 +105,8 @@ words:
   - nestings
   - netstandard
   - newslot
+  - nodiscard
+  - noreturn
   - NOSONAR
   - ostream
   - pasteable

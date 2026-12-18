@@ -172,9 +172,10 @@ constructors, methods, operators, and their templates, fields (anonymous
 union members too), static data members, public nested types and
 aliases, base members and types named by `using Base::f;` (dependent
 ones as written), and inherited constructors. Union members are
-public by default. Template parameters are shown as declared;
-`constexpr` variable values only up to 64 characters. Calling
-conventions are left out; a redeclaration shares one entry.
+public by default. Template parameters and signatures are shown as
+declared; a default over 64 characters is `/* ... */`; a longer `constexpr`
+value is omitted. Calling conventions are left out; a redeclaration shares
+one entry.
 
 Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD`
 tests, are documented under the header that uses the macro, with the
@@ -185,9 +186,9 @@ out. Give clang the framework's include folder with `-isystem`
 
 ## What is not documented
 
-Member variable templates, macros, destructors, friends, `using` of
-member class or alias templates, reserved names (`__name`, `_Name`), and
-the special members a macro generates are skipped silently, even if
+Member variable templates, macros, destructors, friends, deduction
+guides, `using` of member class/alias templates, reserved names (`__x`,
+`_X`), and special members from macros are skipped silently, even if
 documented.
 
 ## Finding clang
@@ -196,10 +197,9 @@ The tool runs --clang-path, else the APIMARK_CLANG_PATH environment
 variable, else `clang` on the PATH, else `xcrun clang` on macOS, else on
 Windows the LLVM clang of Visual Studio, then
 `C:\Program Files\LLVM\bin\clang.exe`. --clang-path and APIMARK_CLANG_PATH
-name the clang program itself, not its folder, and a path that does not
-exist is an error; the search does not go on. On the PATH, only the name
-`clang` is found, so name `clang-18` and the like with the variable
-(example: [[#clang-path]]). For clang in another folder, such as a
+name the clang program itself, not its folder, and a missing path is an
+error, not skipped. On the PATH, only `clang` is found, so name `clang-18`
+etc. with the variable (example: [[#clang-path]]). For clang in another folder, such as a
 versioned `C:\Program Files\LLVM\VERSION\bin`, point the variable or
 --clang-path at clang.exe in that folder (example: [[#clang-path-windows]]),
 or put the folder on the PATH. clang must finish within --clang-timeout-ms,

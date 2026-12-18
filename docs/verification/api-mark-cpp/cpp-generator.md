@@ -84,6 +84,14 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   pointers to arrays show the parameter name inside the declarator on their pages and in single-file output.
 - Functions, methods, and function-pointer types declared with a calling convention are shown with their return type
   and without the convention.
+- Default arguments are shown as written (macros kept, a too-long default as `/* ... */`) and the C-style variadic
+  ellipsis and parameter packs as declared, in both formats; functions returning function pointers, member-function
+  pointers, or array references show the name inside the return declarator, a trailing-return function in the
+  trailing form, and member signatures their qualifiers and specifiers as declared; a conversion function is
+  documented on the operators page without a return type.
+- Constructors, constructor templates, inherited constructors, conversion functions, and conversion templates show
+  `explicit` or `explicit(expression)` as written, in both formats; conversions of templates are shown with their
+  conversion type as declared (`operator T *() const`), and no output holds clang's canonical `type-parameter-D-I`.
 - A function declared and then defined (also by a module-cleanup macro) is listed once and gets one page.
 - Member function templates and constructor templates are listed on the type page and get pages (and single-file
   sections) with their template header and Template Parameters table; a base member template named by a
@@ -418,11 +426,143 @@ compared around their qualifier, because older clang versions qualify them. Regr
 **Calling conventions left out**: Verifies that the pages of `cc_start`, `cc_name`, `cc_pointer`, `cc_callback_t`,
 `cc_handler`, `CallingConventionWidget::Get`, and `CallingConventionWidget::on_change` end with `int cc_start()`,
 `const char * cc_name(int id)`, `int * cc_pointer()`, `using cc_callback_t = void (*)(int)`,
-`extern void (*cc_handler)(int);`, `int Get()`, and `void (*on_change)(int);`, that no signature or table cell of
+`extern void (*cc_handler)(int);`, `int Get() const`, and `void (*on_change)(int);`, that no signature or table cell of
 those pages contains `__attribute__`, and that single-file output shows `long fixtures::cc_fast(int a, int b)`.
 Regression test for return types rendered as `int () __attribute__`. Tested by
 `CppGenerator_Generate_CallingConventionFunctions_ShowSignatureWithoutConvention` and
 `CppGenerator_SingleFile_CallingConventionFunction_ShowsReturnType`.
+
+**Default arguments shown as written**: Verifies that the `defaults_as_written` page shows the defaults
+`std::map<int, int>{}`, `")"`, `R"(a)b)"`, `default_area(2, 3)`, `[](int x) { return x; }`, `sizeof(int) * 4`, and
+`2 + 3`, that `defaults_from_macros` shows `FIXTURE_DEFAULT_LEVEL` and `FIXTURE_SCALE(2)`, `default_from_macro_equals`
+shows `5`, `long_default` shows `/* ... */`, and the `VariadicLogger` constructor ends with
+`VariadicLogger(int level = 0, ...)`. Regression test for dropped defaults (issue #139). Tested by
+`CppGenerator_Generate_DefaultArguments_ShownAsWritten`.
+
+**Single-file defaults and variadic functions**: Verifies that single-file output shows
+`uint32_t fixtures::crc32(const uint8_t *data, uint32_t length, uint32_t seed = 0U)`, `factor = 1.5f`, the macro
+defaults, `int fixtures::Format(const char *format, ...)` under the heading `Format(const char *, ...)`, the `const`
+variadic method `Log`, and the packs `Args &&... args` and `Ts (*...callbacks)(int)`. Regression test for single-file
+free functions without defaults or `...` (issue #139). Tested by
+`CppGenerator_SingleFile_DefaultArgumentsAndVariadic_ShownInSignature`.
+
+**Function declarator returns**: Verifies that the pages of `declarator_handler`, `declarator_method`,
+`declarator_row`, `declarator_factory`, `declarator_trailing`, and the `operator()` of `DeclaratorReturnWidget` end with
+`void (*declarator_handler(int id))(int)`, `DeclaratorReturnTarget::*declarator_method())(int)`,
+`int (&declarator_row())[3]`, `void (*(*declarator_factory(int kind))(double))(char)`,
+`auto declarator_trailing(int id) -> void (*)(int)`, and `void (*operator()(int id))(int)`, that the namespace page
+shows the return types `void (*)(int)` and `int (&)[3]`, and that no External Types row is split out of a
+member-pointer return. Regression test for `void (*)(int) get_handler(int id)` (issue #139). Tested by
+`CppGenerator_Generate_FunctionDeclaratorReturns_NameInsideReturnDeclarator`.
+
+**Single-file function declarator returns**: Verifies that single-file output shows
+`void (*fixtures::declarator_handler(int id))(int)`, `int (&fixtures::declarator_row())[3]`,
+`void (*(*fixtures::declarator_factory(int kind))(double))(char)`,
+`auto fixtures::declarator_trailing(int id) -> void (*)(int)`, and a `declarator_method` signature ending with
+`DeclaratorReturnTarget::*fixtures::declarator_method())(int)`. Tested by
+`CppGenerator_SingleFile_FunctionDeclaratorReturns_NameInsideReturnDeclarator`.
+
+**Literal template arguments shown as declared**: Verifies that the pages of the `LiteralTemplateArgumentFixtures.h`
+declarations end with `LiteralBox<'('> (*literal_open_handler(int id))(double)` (and the `')'`, `'<'`, and `U')'`
+variants), `void literal_take_open(LiteralBox<'('> (*callback)(int))`,
+`void literal_take_row(LiteralBox<')'> (&row)[3])`, `void literal_take_char(decltype(')') c)`,
+`void literal_take_text(decltype("a)b") text)`, `void literal_flush() noexcept(sizeof(LiteralBox<')'>) > 0)`,
+`auto literal_trailing(int id) -> LiteralBox<'('> (*)(int)`, and `literal_defaults` with its nine defaults as written;
+that the field pages end with `LiteralBox<'('> (*open_field)(int);` and `LiteralBox<')'> (*rows)[2];`, the method page
+with `LiteralBox<')'> (*handler(int id) const noexcept)(int)`, and the variable page holds
+`inline LiteralBox<')'> (*literal_callback)(int)`; that the operators page has the headings `operator LiteralBox<'('>()`
+and `operator LiteralBox<'<'>()` and the signatures `explicit operator LiteralBox<'('>() const` and
+`operator LiteralBox<'<'>() const`; that the specialization pages are headed `LiteralBox<'>'>` and `LiteralBox<')'>`;
+and that the namespace page shows the return and variable types `LiteralBox<'('> (*)(int)`,
+`LiteralBox<'('> (*)(double)`, and `LiteralBox<')'> (*)(int)` without links. Regression test for literals holding
+brackets or parentheses, which garbled these signatures and names. Tested by
+`CppGenerator_Generate_LiteralTemplateArguments_ShownAsDeclared`.
+
+**Single-file literal template arguments**: Verifies that single-file output shows
+`LiteralBox<'('> (*fixtures::literal_open_handler(int id))(double)`,
+`LiteralBox<'>'> (*fixtures::literal_greater_handler(int id))(double)`,
+`void fixtures::literal_take_row(LiteralBox<')'> (&row)[3])`,
+`void fixtures::literal_flush() noexcept(sizeof(LiteralBox<')'>) > 0)`, the field `open_field`, the conversion
+`explicit operator LiteralBox<'('>() const`, and `literal_defaults` with its defaults as written, and the headings
+`literal_take_char(decltype(')'))`, `LiteralBox<'>'>`, `LiteralBox<')'>`, and `operator LiteralBox<'<'>()`. Tested by
+`CppGenerator_SingleFile_LiteralTemplateArguments_ShownAsDeclared`.
+
+**Comparison template arguments shown as declared**: Verifies that the pages of the
+`ComparisonTemplateArgumentFixtures.h` declarations show the array fields `ComparisonBox<(1 > 2)> greater_row[2];`,
+`ComparisonBox<(1 < 2)> less_row[2];`, `ComparisonNumberBox<(comparison_shift >> 1)> shift_row[2];`,
+`ComparisonPairBox<int, (3 > 2)> pair_row[2];`, `ComparisonTypeBox<ComparisonBox<(1 > 2)>> nested_row[2];`,
+`ComparisonBox<1 < 2> unparenthesized_row[2];`, `ComparisonNumberBox<1 << 2> shifted_row[2];`,
+`ComparisonBox<comparison_low <= comparison_high> less_equal_row[2];`, and
+`ComparisonTypeBox<int[N > 1 ? 1 : 2]> greater_row[2];`, the variable
+`inline ComparisonBox<(1 > 2)> comparison_values[2];`, the function pointers `(*greater_callback)(int)` and
+`ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*less_callback)(int);`, the methods `take_less`, `less_handler`,
+`greater_method`, `take_unparenthesized`, and `configure` (with its defaults `(comparison_low < comparison_high)` and
+`(comparison_low > comparison_high)`), and the free functions `comparison_unparenthesized_handler`, `comparison_row`,
+and `comparison_take` (with its default `(comparison_low < comparison_high) ? 1 : 2`) with the names inside their
+declarators; that the four `ComparisonSelector` specialization pages are headed with their arguments as written; and
+that the parameter table of `take_less` shows `ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)` without a link.
+Regression test for the single depth counter that put names after array bounds, and for brackets and unparenthesized `<`
+that hid declarator groups, linked declarator types, and cut specialization names. Tested by
+`CppGenerator_Generate_ComparisonTemplateArguments_ShownAsDeclared`.
+
+**Single-file comparison template arguments**: Verifies that single-file output shows the fields `greater_row`,
+`unparenthesized_row`, and `less_callback` and the variable `comparison_values` with their names at the declarator
+position, `ComparisonBox<1 < 2> (*fixtures::comparison_unparenthesized_handler(int id))(double)`,
+`ComparisonBox<(1 > 2)> (&fixtures::comparison_row())[2]`, `comparison_take` with its default as written, and the
+methods `less_handler` and `greater_method` with the names inside their declarators, and the specialization headings
+`ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>`, `ComparisonSelector<ComparisonBox<bool{2 > 1}>>`, and
+`ComparisonSelector<ComparisonNumberBox<1 << 2>>`. Tested by
+`CppGenerator_SingleFile_ComparisonTemplateArguments_ShownAsDeclared`.
+
+**String template arguments shown as declared**: Verifies that the C++20 pages end with
+`TextBox<"a)b"> (*text_close_handler(int id))(double)`, `TextBox<"x\"(y"> (*text_escaped_handler(int id))(double)`,
+`TextBox<","> (*text_comma_handler(int id))(double)`, `Utf8LiteralBox<u8'('> (*utf8_open_handler(int id))(double)`,
+`void text_take(TextBox<"a)b"> (*callback)(int))`, and
+`void text_defaults(TextBox<"a)b"> box = TextBox<"a)b">{}, TextBox<","> comma = TextBox<",">{})`. Tested by
+`CppGenerator_Generate_StringTemplateArguments_ShownAsDeclared`.
+
+**Qualifiers and specifiers shown as declared**: Verifies that the member pages of `DeclaratorReturnWidget` and
+`DeclaratorReturnDerived` end with `void (*handler(int id) const noexcept)(int)`,
+`virtual void (*virtual_handler(int id) const)(int) = 0`, `virtual int value() const`,
+`void (*deleted_handler(int id))(int) = delete`, `auto trailing_handler(int id) const -> void (*)(int)`,
+`int (&row() &&)[3]`, `static void (*static_handler(int id = 4))(int)`, `void flush() noexcept(sizeof(int) == 4)`,
+`void (*virtual_handler(int id) const)(int) override`, and `int value() const final`. Tested by
+`CppGenerator_Generate_FunctionQualifiersAndSpecifiers_ShownAsDeclared`.
+
+**Conversion functions documented with operators**: Verifies that the `DeclaratorReturnWidget` operators page has the
+heading `operator bool()` and the signature `operator bool() const noexcept`, and that the type page's member tables
+do not list it. Regression test for non-template conversion functions, which were not documented. Tested by
+`CppGenerator_Generate_ConversionFunctions_DocumentedWithOperators`.
+
+**Explicit specifiers shown**: Verifies that the `fixtures/ExplicitWidget/ExplicitWidget` constructor page has
+signatures ending with `explicit ExplicitWidget(int value)`, `explicit ExplicitWidget(short s)`, `template <typename T>`
+and `explicit ExplicitWidget(T *pointer)`, and `ExplicitWidget(double value)` (no `explicit`); that its operators page
+has `explicit operator bool() const`, `virtual explicit operator long() const`, `template <typename T>` and
+`explicit operator T *() const`, and `operator int() const`; that the inherited constructors of `ExplicitDerived` show
+`explicit ExplicitDerived(int value)` and `ExplicitDerived(double value)`; and that single-file output has the same
+signatures after their `// fixtures::...` comment lines. Regression test for the explicit specifier, which was never
+shown. Tested by `CppGenerator_Generate_ExplicitSpecifiers_ShownOnConstructorsAndConversions` and
+`CppGenerator_SingleFile_ExplicitSpecifiers_ShownOnConstructorsAndConversions`.
+
+**Conditional explicit shown as written**: Verifies that the C++20 `ConditionalBox` constructor page has a signature
+starting `explicit(sizeof(T) > 4) ConditionalBox` and ending `(T value)`, and its operators page a signature ending
+with `explicit(sizeof(T) == 4) operator bool() const`. Regression test for the explicit specifier, which was never
+shown. Tested by `CppGenerator_Generate_ConditionalExplicit_ShownAsWritten`.
+
+**Conversion templates shown with declared types**: Verifies that the `ConversionWidget` operators page has the
+headings `operator T *()` and `operator size_type()` and the signature
+`// fixtures::ConversionWidget::operator T *`, `template <typename T>`, `operator T *() const`; that the `ConversionBox`
+operators page has the headings `operator U *()` and `operator ConversionPair<T, U>()` and a signature ending with
+`operator pointer() const`; and that single-file output has the headings `operator T *()` and
+`operator ConversionPair<T, U>()` and the same `ConversionWidget` signature. Regression test for conversion names in
+clang's canonical spelling (`operator type-parameter-0-0 *()`). Tested by
+`CppGenerator_Generate_ConversionTemplates_ShowDeclaredTypeNames` and
+`CppGenerator_SingleFile_ConversionTemplates_ShowDeclaredTypeNames`.
+
+**No canonical template parameter names in any output**: Verifies that no page key, heading, signature, paragraph,
+code block, link, or table cell written for the C++17 fixtures (gradual and single-file) or the C++20 fixtures
+(gradual) contains `type-parameter-`. Regression guard for canonical names leaking through conversion functions of
+templates. Tested by `CppGenerator_Generate_AllOutput_NoCanonicalTemplateParameterNames`.
 
 **Function declared twice documented once**: Verifies that `ModuleCleanup`, which the macro fixture's module-cleanup
 macro declares twice, has one row in the `fixtures` namespace tables and one page whose signature ends with
@@ -436,9 +576,9 @@ its page and in single-file output. Regression test for the merged entry claimin
 Tested by `CppGenerator_Generate_ExternThenInlineVariable_ShowsDefinition`.
 
 **Member function templates documented**: Verifies that the `TemplateMemberWidget` page lists
-`[as()](TemplateMemberWidget/as.md)`, that the `as` page ends with `template <typename T>` and `T as()` and lists `T`
-with `The target type.`, that the constructor page ends with `template <typename U>` and
-`TemplateMemberWidget(U value)`, that `fixtures/TemplateMemberDerived/as` is written, and that the protected
+`[as()](TemplateMemberWidget/as.md)`, that the `as` page ends with `template <typename T>` and `T as() const` and lists
+`T` with `The target type.`, that the constructor page ends with `template <typename U>` and
+`explicit TemplateMemberWidget(U value)`, that `fixtures/TemplateMemberDerived/as` is written, and that the protected
 `protected_as` has no page at the Public tier; and that single-file output shows `template <typename T, int N = 2>`
 before `static T make(T seed)` with a `Template Parameter` table listing `T` with its `@tparam` text and `N` with the
 placeholder. Regression test for member function templates being skipped. Tested by

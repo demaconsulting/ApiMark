@@ -31,8 +31,15 @@ Tests run with the standard xUnit.net test runner.
 - `CppVariable.IsSpecialization` is `false` unless supplied.
 - `CppTemplateParam` stores its declaration and pack flag; `CppDocComment.TemplateParams` and
   `CppFunction.TemplateParams` are empty unless supplied.
+- `CppFunction.Qualifiers` and `ExplicitSpecifier` are empty and `HasTrailingReturn`, `IsOverride`, `IsFinal`,
+  `IsPure`, and `IsConversion` are `false` unless supplied, and each stores a supplied value.
 
 ### Test Scenarios
+
+**CppFunction declarator details default to undeclared**: Verifies that a positionally constructed `CppFunction` has
+empty `Qualifiers` and `ExplicitSpecifier` and `false` `HasTrailingReturn`, `IsOverride`, `IsFinal`, `IsPure`, and
+`IsConversion`, so existing callers keep their meaning, and that a copy with each set (`ExplicitSpecifier` to
+`explicit(true)`) reports the set values. Tested by `CppFunction_DeclaratorDetails_DefaultToUndeclared`.
 
 **CppConcept stores its declaration parts**: Verifies that constructing `CppConcept` stores the
 name, template parameters, template header, constraint expression, and deprecated flag. Tested by
@@ -158,3 +165,84 @@ location, and doc. Tested by `CppUsingDeclaration_Construction_SetsProperties`.
 pack flag, that `Declaration` is `null` when omitted, and that `CppDocComment.TemplateParams` and
 `CppFunction.TemplateParams` are empty by default. Tested by
 `CppTemplateParam_DeclarationAndPack_StoredAndDocDefaultsEmpty`.
+
+**Character literals are stepped over whole**: Verifies that `CppSpellingScanner.SkipLiteral` ends a character
+literal holding `(`, `)`, `<`, `>`, `,`, an escaped quote, a backslash, or a double quote just after its closing
+quote, with or without a `u8`, `u`, `U`, or `L` prefix. Tested by
+`CppSpellingScanner_SkipLiteral_CharacterLiterals_EndAfterClosingQuote`.
+
+**String literals are stepped over whole**: Verifies that a string literal holding `)`, `,`, an escaped quote, or an
+escaped backslash, with a prefix or a user-defined suffix, ends just after its closing quote. Tested by
+`CppSpellingScanner_SkipLiteral_StringLiterals_EndAfterClosingQuote`.
+
+**Raw string literals end at their delimiter**: Verifies that a raw string with an `R`, `u8R`, `uR`, `UR`, or `LR`
+prefix and a delimiter of up to 16 characters ends after `)delim"` with no escapes, and that a delimiter of 17
+characters or one holding a space makes the text an ordinary string. Tested by
+`CppSpellingScanner_SkipLiteral_RawStringLiterals_EndAfterDelimiter`.
+
+**Digit separators open no literal**: Verifies that the `'` of `1'000`, `0x1'F`, `.5'0`, and `Num<1'000'000>` opens
+no literal, while the `'` after the `u8` prefix, which ends in a digit, does. Tested by
+`CppSpellingScanner_SkipLiteral_DigitSeparators_NotLiterals`.
+
+**An identifier ending in R is not a raw-string prefix**: Verifies that `BUFFER"(x" ")"` and `BAR"a)b"` are lexed as
+an identifier followed by an ordinary string, while `R"(x" ")"` is one raw string. Tested by
+`CppSpellingScanner_SkipLiteral_IdentifierEndingInR_StringIsNotRaw`.
+
+**Unterminated literals end at the text end**: Verifies that unterminated character, string, escaped, and raw string
+literals end at the end of the text, and that a non-quote, an out-of-range offset, and an empty text open no literal,
+so no scan loops or reads out of range. Tested by `CppSpellingScanner_SkipLiteral_Unterminated_EndsAtTextEnd`.
+
+**Header bytes are lexed like spellings**: Verifies that the UTF-8 byte overload gives the same ends as the character
+overload for literals holding non-ASCII characters, a raw string, a digit separator, an identifier ending in `R`, and
+a `u8` prefix. Tested by `CppSpellingScanner_SkipLiteral_SourceBytes_MatchesCharacterScan`.
+
+**Literals are masked at the same offsets**: Verifies that `MaskLiterals` replaces every character of every literal
+with `_`, keeping encoding prefixes, digit separators, and the length, and returns a text without a quote as the same
+instance. Tested by `CppSpellingScanner_MaskLiterals_Literals_MaskedWithSameOffsets`.
+
+**Bracket scanners ignore literals**: Verifies that `FindMatchingParenthesis` pairs parentheses outside `')'` and
+`"a)b"` and gives -1 when unclosed, that `SkipTemplateArguments` skips `Box<'('>`, `Box<'<'>`, `Box<'>'>`,
+`Str<"a>b">`, and `Box<(1 > 2)>` whole, and that `FindTopLevel` finds the bounds of `Box<')'>[2]` and `Box<'['>[4]`
+but none in `std::unique_ptr<int[]>`. Tested by
+`CppSpellingScanner_FindMatchingParenthesis_LiteralParentheses_Skipped`,
+`CppSpellingScanner_SkipTemplateArguments_LiteralBrackets_Skipped`, and
+`CppSpellingScanner_FindTopLevel_LiteralBrackets_Skipped`.
+
+**Whitespace is collapsed outside literals only**: Verifies that `CollapseWhitespaceOutsideLiterals` replaces each
+whitespace run outside literals with one space and removes the runs at the ends, while the whitespace inside the
+string `"a  b"`, the character literal `'\t'`, an escaped string, and a raw string is kept, a digit separator opens no
+literal, and a text of only whitespace becomes empty. Tested by
+`CppSpellingScanner_CollapseWhitespaceOutsideLiterals_LiteralWhitespace_Kept`.
+
+**Template-argument depth is tracked apart from bracket depth**: Verifies that the `Nesting` state reports two open
+lists and one expression inside `Box<Inner<(1 > 2`, one list after `Box<Inner<(1 > 2)>`, and none after
+`Box<Inner<(1 > 2)>>` (each `>` of `>>` closes one list); that `[` and `{` open expressions in which a `>` closes
+nothing (`TBox<int[N > 1`, `Box<bool{2 > 1`); that `->`, `<<`, `<<=`, `<=`, `<=>`, a spaced `<`, and a `<` after a
+number, `)`, or `]` (`Box<sizeof(int)<4`, `Box<a[1]<2`) open or close no list; that a `(` after a name opens an
+expression and any other `(` a group, inside which template arguments are tracked again; that a list misread inside a
+group is dropped at the group's closer, so the bounds of `(a<b)[2]` are at the top level, and a list open with no
+group is dropped at any closer (`a<b)`, `a<b}`, and `a<b]c<d`, which leaves only the second list open); that closers
+with nothing open (`)]}>`) change nothing; and that the UTF-8 byte overload gives the same depths, also after a
+non-ASCII character. Tested by `CppSpellingScanner_Nesting_TemplateAndBracketDepths_TrackedSeparately`.
+
+**Comparison template arguments are skipped whole**: Verifies that `SkipTemplateArguments` ends each of
+`Box<(1 > 2)>`, `Box<(1 < 2)>`, `IBox<(a >> 1)>`, `std::array<int, (3 > 2)>`, `Box<Inner<(1 > 2)>>`,
+`TBox<int[N > 1 ? 1 : 2]>`, `TBox<int[N < 2 ? 1 : 2]>`, `Box<bool{2 > 1}>`, `Box<1 < 2>`, `IBox<1 << 2>`,
+`Box<a <= b>`, `TBox<Box<N < 2>>`, and `Box<p->x>` at its last `>`, before the declarator group that follows.
+Regression test for lists that ended early at a bracketed `>` or never closed after an unparenthesized `<`. Tested by
+`CppSpellingScanner_SkipTemplateArguments_ComparisonArguments_SkippedWhole`.
+
+**Array bounds after comparison template arguments**: Verifies that `FindTopLevel` finds the `[2]` after the same
+kinds of template arguments and after `decltype(a < b)`, and finds no bounds in `Box<(1 > 2)>`,
+`std::unique_ptr<int[]>`, or `TBox<int[N > 1 ? 1 : 2]>`. Regression test for the single depth counter that missed
+the bounds of `Box<(1 > 2)>[2]`. Tested by `CppSpellingScanner_FindTopLevel_ComparisonArguments_FindsArrayBounds`.
+
+**Nested text is masked with the same offsets**: Verifies that `MaskNestedText` masks the content of template-argument
+lists (`Box<_______> (*)(int)`, `Box<_____> (*)(int)`, `TBox<____________> (*)(Box<___>)`), of expressions
+(`decltype(_____)[_]`, `_Atomic(_____________)`, `void (*[_])(int)`), and of literals (`Box<___> (*)(int)`), keeps
+the outer delimiters, the declarator text, and a trailing `->`, and returns a copy of the same length. Tested by
+`CppSpellingScanner_MaskNestedText_TemplateArgumentsAndExpressions_Masked`.
+
+**Parentheses holding comparisons are paired**: Verifies that `FindMatchingParenthesis` pairs the parentheses of
+`(Box<(1 > 2)>, int)`, `(a < b)`, `(a<b, (c))`, and `noexcept(sizeof(a) > 0)`. Tested by
+`CppSpellingScanner_FindMatchingParenthesis_ComparisonsInside_Paired`.

@@ -2105,7 +2105,12 @@ public partial class ClangAstParserTests
 
     /// <summary>Parses <c>include-cpp20/fixtures/TemplateParamFixtures.h</c> with <c>c++20</c> and returns its <c>fixtures</c> namespace.</summary>
     /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
-    private static CppNamespaceDecl ParseTemplateParamFixture()
+    private static CppNamespaceDecl ParseTemplateParamFixture() => ParseCpp20FixtureHeader("TemplateParamFixtures.h");
+
+    /// <summary>Parses one header under <c>include-cpp20/fixtures/</c> with <c>c++20</c> and returns its <c>fixtures</c> namespace.</summary>
+    /// <param name="headerFileName">The header file name.</param>
+    /// <returns>The <c>fixtures</c> namespace of the parse result.</returns>
+    private static CppNamespaceDecl ParseCpp20FixtureHeader(string headerFileName)
     {
         var options = new CppGeneratorOptions
         {
@@ -2113,7 +2118,7 @@ public partial class ClangAstParserTests
             PublicIncludeRoots = [FixturePaths.GetCpp20FixtureIncludeDir()],
             CppStandard = "c++20",
         };
-        var header = Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), "TemplateParamFixtures.h");
+        var header = Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), headerFileName);
         var result = ClangAstParser.Parse([header], options);
         Assert.Empty(result.Errors);
         return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
@@ -2470,6 +2475,1124 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that default arguments holding commas, parentheses, braces, string literals with a parenthesis,
+    ///     a raw string, a lambda, <c>sizeof</c>, and a line break are returned as written, on one line, and that a
+    ///     literal keeps its suffix.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DefaultArguments_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var functions = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions;
+
+        // Assert
+        var defaults = functions.Single(f => f.Name == "defaults_as_written").Parameters.Select(p => p.DefaultValue).ToList();
+        Assert.Equal(
+            [
+                "std::map<int, int>{}",
+                "\")\"",
+                "R\"(a)b)\"",
+                "default_area(2, 3)",
+                "[](int x) { return x; }",
+                "sizeof(int) * 4",
+                "2 + 3",
+            ],
+            defaults);
+        Assert.Equal("1.5f", functions.Single(f => f.Name == "scale").Parameters[1].DefaultValue);
+        Assert.Equal("0U", functions.Single(f => f.Name == "crc32").Parameters[2].DefaultValue);
+        Assert.Equal("-1", functions.Single(f => f.Name == "count_capped").Parameters[1].DefaultValue);
+    }
+
+    /// <summary>
+    ///     Validates that default arguments written with an object-like and a function-like macro are returned as
+    ///     written, with the macro names and arguments rather than their expansions.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroDefaultArguments_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "defaults_from_macros");
+
+        // Assert
+        Assert.Equal(["FIXTURE_DEFAULT_LEVEL", "FIXTURE_SCALE(2)"], function.Parameters.Select(p => p.DefaultValue));
+    }
+
+    /// <summary>
+    ///     Validates that a default argument whose <c>=</c> comes from a macro, so it cannot be read as written, is
+    ///     returned as the literal value clang reports rather than dropped.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MacroSuppliedDefaultArgument_FallsBackToValue()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "default_from_macro_equals");
+
+        // Assert
+        Assert.Equal("5", Assert.Single(function.Parameters).DefaultValue);
+    }
+
+    /// <summary>
+    ///     Validates that a default argument longer than 64 characters is returned as the <c>/* ... */</c> placeholder,
+    ///     so the parameter still reads as optional without a cut expression.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_LongDefaultArgument_ReturnedAsPlaceholder()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "long_default");
+
+        // Assert
+        Assert.Equal("/* ... */", Assert.Single(function.Parameters).DefaultValue);
+    }
+
+    /// <summary>
+    ///     Validates the 64-character limit at its boundary: a default of exactly 64 characters is returned as written,
+    ///     and one of 65 characters is returned as the <c>/* ... */</c> placeholder.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_BoundaryLengthDefaultArguments_KeptUpToLimit()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string kept = "\"a default string literal that is exactly sixty-four characters\"";
+
+        // Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "boundary_defaults");
+
+        // Assert
+        Assert.Equal(64, kept.Length);
+        Assert.Equal([kept, "/* ... */"], function.Parameters.Select(p => p.DefaultValue));
+    }
+
+    /// <summary>
+    ///     Validates that a default argument whose expression spans a preprocessor conditional is not joined into one
+    ///     line that mixes the branches, but returned as the <c>/* ... */</c> placeholder, because it is not a literal.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DefaultArgumentAcrossDirective_ReturnedAsPlaceholder()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "default_across_directive");
+
+        // Assert
+        Assert.Equal("/* ... */", Assert.Single(function.Parameters).DefaultValue);
+    }
+
+    /// <summary>
+    ///     Validates that a multi-line default argument holding <c>//</c> inside a string literal or a block comment is
+    ///     returned as written on one line, and that one holding a line comment is returned as the <c>/* ... */</c>
+    ///     placeholder.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MultiLineDefaultsWithSlashes_ReturnedAsWrittenUnlessLineComment()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("DefaultParamFixtures.h").FreeFunctions.Single(f => f.Name == "defaults_with_slashes");
+
+        // Assert
+        Assert.Equal(
+            ["\"http://x\" \"y\"", "1 + /* see http://x */ 2", "/* ... */"],
+            function.Parameters.Select(p => p.DefaultValue));
+    }
+
+    /// <summary>
+    ///     Validates that C-style variadic functions and constructors are flagged variadic with their declared
+    ///     parameters and defaults, and that parameter packs keep their pack types.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_VariadicAndPackParameters_ReturnedAsDeclared()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("VariadicFunction.h");
+
+        // Assert: C-style variadic functions, constructor, and const method
+        var format = fixturesNs.FreeFunctions.Single(f => f.Name == "Format");
+        Assert.True(format.IsVariadic);
+        Assert.Equal("const char *", Assert.Single(format.Parameters).TypeName);
+        var logger = fixturesNs.Classes.Single(c => c.Name == "VariadicLogger");
+        var constructor = logger.Members.Single(m => m.IsConstructor);
+        Assert.True(constructor.IsVariadic);
+        Assert.Equal("0", Assert.Single(constructor.Parameters).DefaultValue);
+        var log = logger.Members.Single(m => m.Name == "Log");
+        Assert.True(log.IsVariadic);
+        Assert.Equal("const", log.Qualifiers);
+
+        // Assert: parameter packs are not C-style variadic and keep their pack types
+        var formatArgs = fixturesNs.FreeFunctions.Single(f => f.Name == "FormatArgs");
+        Assert.False(formatArgs.IsVariadic);
+        Assert.Equal("Args &&...", formatArgs.Parameters[1].TypeName);
+        Assert.Equal("Ts (*)(int)...", Assert.Single(fixturesNs.FreeFunctions.Single(f => f.Name == "ForEachCallback").Parameters).TypeName);
+    }
+
+    /// <summary>
+    ///     Validates that the return type of a function returning a function pointer, member-function pointer, array
+    ///     reference, or pointer to a function returning a function pointer is returned as an abstract declarator.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DeclaratorReturnTypes_ReturnTypeIsAbstractDeclarator()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("FunctionDeclaratorFixtures.h");
+        var functions = fixturesNs.FreeFunctions;
+        var widget = fixturesNs.Classes.Single(c => c.Name == "DeclaratorReturnWidget");
+
+        // Assert: clang 18 qualifies the member-pointer class with its namespace, so only the tail is compared
+        Assert.Equal("void (*)(int)", functions.Single(f => f.Name == "declarator_handler").ReturnTypeName);
+        Assert.EndsWith("DeclaratorReturnTarget::*)(int)", functions.Single(f => f.Name == "declarator_method").ReturnTypeName, StringComparison.Ordinal);
+        Assert.Equal("int (&)[3]", functions.Single(f => f.Name == "declarator_row").ReturnTypeName);
+        Assert.Equal("void (*(*)(double))(char)", functions.Single(f => f.Name == "declarator_factory").ReturnTypeName);
+        Assert.Equal("void (*)(int)", widget.Members.Single(m => m.Name == "handler").ReturnTypeName);
+        Assert.Equal("int (&)[3]", widget.Members.Single(m => m.Name == "row").ReturnTypeName);
+        Assert.Equal("void (*)(int)", widget.Members.Single(m => m.Name == "operator()").ReturnTypeName);
+        Assert.Equal("void", widget.Members.Single(m => m.Name == "flush").ReturnTypeName);
+    }
+
+    /// <summary>
+    ///     Validates that the return type of a function returning a member-function pointer into a class template
+    ///     specialization whose argument is a parenthesized comparison is returned as an abstract declarator, with no
+    ///     qualifiers, rather than split at the parenthesis inside the template argument.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MemberPointerIntoParenthesizedTemplate_ReturnTypeIsAbstractDeclarator()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("FunctionDeclaratorFixtures.h").FreeFunctions.Single(f => f.Name == "declarator_box_method");
+
+        // Assert: only the tail is compared, in case a clang version qualifies the class with its namespace
+        Assert.StartsWith("void (", function.ReturnTypeName, StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorReturnBox<(1 > 2)>::*)(int)", function.ReturnTypeName, StringComparison.Ordinal);
+        Assert.Empty(function.Parameters);
+        Assert.Equal(string.Empty, function.Qualifiers);
+    }
+
+    /// <summary>
+    ///     Validates that a free function and a method declared with a trailing return type are flagged so, with the
+    ///     trailing type as the return type, and that other functions are not.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TrailingReturnTypes_FlaggedWithDeclaredReturnType()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("FunctionDeclaratorFixtures.h");
+        var trailing = fixturesNs.FreeFunctions.Single(f => f.Name == "declarator_trailing");
+        var widget = fixturesNs.Classes.Single(c => c.Name == "DeclaratorReturnWidget");
+        var trailingMethod = widget.Members.Single(m => m.Name == "trailing_handler");
+
+        // Assert
+        Assert.True(trailing.HasTrailingReturn);
+        Assert.Equal("void (*)(int)", trailing.ReturnTypeName);
+        Assert.True(trailingMethod.HasTrailingReturn);
+        Assert.Equal("void (*)(int)", trailingMethod.ReturnTypeName);
+        Assert.Equal("const", trailingMethod.Qualifiers);
+        Assert.False(fixturesNs.FreeFunctions.Single(f => f.Name == "declarator_handler").HasTrailingReturn);
+    }
+
+    /// <summary>
+    ///     Validates that the cv-qualifiers, ref-qualifier, and exception specification written after a parameter list
+    ///     are returned as the function's qualifiers, including inside a return declarator.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_FunctionQualifiers_ReturnedAfterParameterList()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var widget = ParseFixtureHeader("FunctionDeclaratorFixtures.h").Classes.Single(c => c.Name == "DeclaratorReturnWidget");
+
+        // Assert
+        Assert.Equal("const noexcept", widget.Members.Single(m => m.Name == "handler").Qualifiers);
+        Assert.Equal("&&", widget.Members.Single(m => m.Name == "row").Qualifiers);
+        Assert.Equal("noexcept(sizeof(int) == 4)", widget.Members.Single(m => m.Name == "flush").Qualifiers);
+        Assert.Equal("const", widget.Members.Single(m => m.Name == "value").Qualifiers);
+        Assert.Equal(string.Empty, widget.Members.Single(m => m.Name == "deleted_handler").Qualifiers);
+    }
+
+    /// <summary>
+    ///     Validates that an <c>__attribute__((...))</c> spelling clang prints among the qualifiers of a function type,
+    ///     as for a GNU <c>noreturn</c> function, is left out of the function's qualifiers and return type.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_AttributedFunctionTypes_QualifiersWithoutAttribute()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: clang spells these types "void (int) __attribute__((noreturn)) noexcept" and
+        // "void () __attribute__((noreturn)) const noexcept"
+        var dir = Path.Join(Path.GetTempPath(), $"apimark-attributed-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var header = Path.Join(dir, "attributed.h");
+            File.WriteAllText(
+                header,
+                "#pragma once\nnamespace attributed {\n" +
+                "/// @brief Exits.\n/// @param code The exit code.\n" +
+                "void attributed_exit(int code) noexcept __attribute__((noreturn));\n" +
+                "/// @brief Stops.\nstruct Stopper {\n" +
+                "    /// @brief Stops the stopper.\n    void stop() const noexcept __attribute__((noreturn));\n" +
+                "};\n}\n");
+            var options = new CppGeneratorOptions { LibraryName = "Attributed", PublicIncludeRoots = [dir] };
+
+            // Act
+            var result = ClangAstParser.Parse([header], options);
+
+            // Assert
+            var ns = result.Namespaces.Single(n => n.QualifiedName == "attributed");
+            var exit = ns.FreeFunctions.Single(f => f.Name == "attributed_exit");
+            Assert.Equal("void", exit.ReturnTypeName);
+            Assert.Equal("noexcept", exit.Qualifiers);
+            var stop = ns.Classes.Single(c => c.Name == "Stopper").Members.Single(m => m.Name == "stop");
+            Assert.Equal("void", stop.ReturnTypeName);
+            Assert.Equal("const noexcept", stop.Qualifiers);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <c>virtual</c>, pure (<c>= 0</c>), <c>override</c>, <c>final</c>, <c>static</c>, and
+    ///     <c>= delete</c> are returned as declared.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_VirtualSpecifiers_Returned()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("FunctionDeclaratorFixtures.h").Classes;
+        var widget = classes.Single(c => c.Name == "DeclaratorReturnWidget");
+        var derived = classes.Single(c => c.Name == "DeclaratorReturnDerived");
+
+        // Assert: the base declares virtual and pure virtual members
+        var pure = widget.Members.Single(m => m.Name == "virtual_handler");
+        Assert.True(pure.IsVirtual);
+        Assert.True(pure.IsPure);
+        Assert.True(widget.Members.Single(m => m.Name == "value").IsVirtual);
+        Assert.False(widget.Members.Single(m => m.Name == "value").IsPure);
+        Assert.True(widget.Members.Single(m => m.Name == "static_handler").IsStatic);
+        Assert.True(widget.Members.Single(m => m.Name == "deleted_handler").IsDeleted);
+
+        // Assert: the derived class overrides without repeating virtual
+        var overrides = derived.Members.Single(m => m.Name == "virtual_handler");
+        Assert.True(overrides.IsOverride);
+        Assert.False(overrides.IsVirtual);
+        Assert.False(overrides.IsFinal);
+        var final = derived.Members.Single(m => m.Name == "value");
+        Assert.True(final.IsFinal);
+        Assert.False(final.IsOverride);
+    }
+
+    /// <summary>
+    ///     Validates that a conversion function declared in a class is returned as a member flagged as a conversion,
+    ///     with its conversion type as the return type and its qualifiers.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ConversionFunction_ReturnedAsConversionMember()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var widget = ParseFixtureHeader("FunctionDeclaratorFixtures.h").Classes.Single(c => c.Name == "DeclaratorReturnWidget");
+
+        // Assert
+        var conversion = Assert.Single(widget.Members, m => m.Name == "operator bool");
+        Assert.True(conversion.IsConversion);
+        Assert.Equal("bool", conversion.ReturnTypeName);
+        Assert.Equal("const noexcept", conversion.Qualifiers);
+        Assert.False(widget.Members.Single(m => m.Name == "operator()").IsConversion);
+    }
+
+    /// <summary>
+    ///     Validates that the explicit specifier of constructors, constructor templates, conversion functions, and
+    ///     conversion templates is returned as written, after <c>constexpr</c> or before it, after a macro or an
+    ///     attribute, and with a comment in between, that implicit ones (one with <c>explicit</c> only in a comment)
+    ///     have none, that an inherited constructor keeps the specifier of the base constructor, and that a comment
+    ///     between the start of a declaration and its name hides the doc comment above it (clang's comment
+    ///     attachment, a documented limitation).
+    /// </summary>
+    /// <remarks>Regression test: clang's JSON AST has no explicit-specifier field, and it was never returned.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("ExplicitSpecifierFixtures.h").Classes;
+        var widget = classes.Single(c => c.Name == "ExplicitWidget");
+        var derived = classes.Single(c => c.Name == "ExplicitDerived");
+        string Constructor(CppClass cls, string parameterType) =>
+            cls.Members.Single(m => m.IsConstructor && m.TemplateParams.Count == 0 && m.Parameters is [{ } p] && p.TypeName == parameterType)
+                .ExplicitSpecifier;
+        string Member(string name) => widget.Members.Single(m => m.Name == name).ExplicitSpecifier;
+
+        // Assert: explicit constructors, however the specifier is surrounded
+        Assert.Equal("explicit", Constructor(widget, "int"));
+        Assert.Equal("explicit", Constructor(widget, "char"));
+        Assert.Equal("explicit", Constructor(widget, "bool"));
+        Assert.Equal("explicit", Constructor(widget, "short"));
+        Assert.Equal("explicit", Constructor(widget, "long"));
+        Assert.Equal("explicit", Constructor(widget, "float"));
+        Assert.Equal("explicit", widget.Members.Single(m => m.IsConstructor && m.TemplateParams.Count == 1).ExplicitSpecifier);
+
+        // Assert: a comment between the start of the declaration and the name hides the doc comment above it (a
+        // documented limitation of clang's comment attachment), while a constructor without one keeps its description
+        Assert.Null(widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "short" }]).Doc);
+        Assert.Null(widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "unsigned int" }]).Doc);
+        Assert.NotNull(widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "int" }]).Doc);
+
+        // Assert: implicit constructors, including one with the word only in a comment
+        Assert.Equal(string.Empty, Constructor(widget, "double"));
+        Assert.Equal(string.Empty, Constructor(widget, "unsigned int"));
+
+        // Assert: conversions, after an attribute, after virtual, and as a template
+        Assert.Equal("explicit", Member("operator bool"));
+        Assert.Equal("explicit", Member("operator long"));
+        Assert.Equal("explicit", Member("operator T *"));
+        Assert.Equal(string.Empty, Member("operator int"));
+
+        // Assert: an inherited constructor is explicit exactly when the base one is
+        Assert.Equal("explicit", Constructor(derived, "int"));
+        Assert.Equal(string.Empty, Constructor(derived, "double"));
+    }
+
+    /// <summary>
+    ///     Validates that a C++20 conditional explicit specifier is returned with its condition as written: constant
+    ///     conditions, a condition after a comment, a condition on a constructor template, nested parentheses around a
+    ///     string literal holding a parenthesis, a condition over two lines joined to one, a condition holding a line
+    ///     comment as a placeholder, and on a conversion function; an attribute whose argument mentions explicit does
+    ///     not count, and the comment before the condition hides the doc comment above it (a documented limitation).
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the explicit specifier was never returned, and a comment between the keyword and the
+    ///     condition (<c>explicit /* c */ (false)</c>) gave a plain <c>explicit</c>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ConditionalExplicit_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var box = ParseCpp20FixtureHeader("ConditionalExplicitFixtures.h").Classes.Single(c => c.Name == "ConditionalBox");
+        string Constructor(params string[] parameterTypes) =>
+            box.Members.Single(m => m.IsConstructor && m.TemplateParams.Count == 0 && m.Parameters.Select(p => p.TypeName).SequenceEqual(parameterTypes))
+                .ExplicitSpecifier;
+
+        // Assert: constructors
+        Assert.Equal("explicit(sizeof(T) > 4)", Constructor("T"));
+        Assert.Equal("explicit(true)", Constructor("const char *"));
+        Assert.Equal("explicit(false)", Constructor("long"));
+        Assert.Equal("explicit(false)", Constructor("short"));
+        Assert.Equal("explicit((sizeof(\")\") == 2))", Constructor("char"));
+        Assert.Equal("explicit(sizeof(T) > 2 && sizeof(T) < 16)", Constructor("T", "T"));
+        Assert.Equal("explicit(/* ... */)", Constructor("T", "T", "T"));
+        Assert.Equal(
+            "explicit(sizeof(U) != sizeof(T))",
+            box.Members.Single(m => m.IsConstructor && m.TemplateParams.Count == 1).ExplicitSpecifier);
+
+        // Assert: the comment before the condition hides the doc comment above it (a documented limitation of
+        // clang's comment attachment), while a constructor without one keeps its description
+        Assert.Null(box.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "short" }]).Doc);
+        Assert.NotNull(box.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "long" }]).Doc);
+
+        // Assert: conversions
+        Assert.Equal("explicit(sizeof(T) == 4)", box.Members.Single(m => m.Name == "operator bool").ExplicitSpecifier);
+        Assert.Equal(string.Empty, box.Members.Single(m => m.Name == "operator long").ExplicitSpecifier);
+    }
+
+    /// <summary>
+    ///     Validates that conversion functions and conversion templates are named after their conversion type as
+    ///     declared, with the template parameter and alias names written in the header, at every template depth, in a
+    ///     partial specialization and a variadic class template, and that a deduced conversion keeps its placeholder.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: they were named with clang's canonical spelling, such as
+    ///     <c>operator type-parameter-0-0 *</c> and <c>operator unsigned long</c>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ConversionTemplates_NamedWithDeclaredTypes()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("ConversionTemplateFixtures.h").Classes;
+        var box = classes.Single(c => c.Name == "ConversionBox");
+        static IEnumerable<string> Conversions(CppClass cls) => cls.Members.Where(m => m.IsConversion).Select(m => m.Name);
+
+        // Assert: a non-template class
+        Assert.Equal(
+            ["operator T *", "operator const T &", "operator size_type", "operator auto"],
+            Conversions(classes.Single(c => c.Name == "ConversionWidget")));
+
+        // Assert: a class template, its nested class template, and its nested class
+        Assert.Equal(["operator pointer", "operator T", "operator U *", "operator ConversionPair<T, U>"], Conversions(box));
+        Assert.Equal(["operator V &", "operator U"], Conversions(box.NestedClasses.Single(c => c.Name == "Inner")));
+        Assert.Equal(["operator T"], Conversions(box.NestedClasses.Single(c => c.Name == "Node")));
+
+        // Assert: a partial specialization and a variadic class template
+        Assert.Equal(["operator T *", "operator U"], Conversions(classes.Single(c => c.Name == "ConversionBox<T *>" && c.IsSpecialization)));
+        Assert.Equal(["operator U"], Conversions(classes.Single(c => c.Name == "ConversionTuple")));
+
+        // Assert: no member anywhere in the header is named with a canonical template parameter
+        static IEnumerable<CppClass> WithNested(CppClass cls) => cls.NestedClasses.SelectMany(WithNested).Prepend(cls);
+        Assert.DoesNotContain(
+            classes.SelectMany(WithNested).SelectMany(c => c.Members),
+            m => m.Name.Contains("type-parameter-", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the return type of a function returning a function pointer to a class template
+    ///     specialization whose argument is a character literal holding a parenthesis, angle bracket, comma, quote, or
+    ///     backslash, with any encoding prefix, is returned as an abstract declarator with the parameters and
+    ///     qualifiers split off, for free functions, a member-function pointer, a trailing return, and a method.
+    /// </summary>
+    /// <remarks>Regression test: a <c>(</c> or <c>)</c> inside the literal was taken for a real parenthesis.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_LiteralTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("LiteralTemplateArgumentFixtures.h");
+        var functions = fixturesNs.FreeFunctions;
+        CppFunction Function(string name) => functions.Single(f => f.Name == name);
+
+        // Assert: free functions returning function pointers, with one int parameter and no qualifiers
+        var expected = new Dictionary<string, string>
+        {
+            ["literal_open_handler"] = "LiteralBox<'('> (*)(double)",
+            ["literal_close_handler"] = "LiteralBox<')'> (*)(double)",
+            ["literal_less_handler"] = "LiteralBox<'<'> (*)(double)",
+            ["literal_greater_handler"] = "LiteralBox<'>'> (*)(double)",
+            ["literal_comma_handler"] = "LiteralBox<','> (*)(double)",
+            ["literal_quote_handler"] = "LiteralBox<'\\''> (*)(double)",
+            ["literal_backslash_handler"] = "LiteralBox<'\\\\'> (*)(double)",
+            ["literal_wide_handler"] = "WideLiteralBox<L'('> (*)(double)",
+            ["literal_utf16_handler"] = "Utf16LiteralBox<u'('> (*)(double)",
+            ["literal_utf32_handler"] = "Utf32LiteralBox<U')'> (*)(double)",
+        };
+        foreach (var (name, returnType) in expected)
+        {
+            var function = Function(name);
+            Assert.Equal(returnType, function.ReturnTypeName);
+            Assert.Equal("int", Assert.Single(function.Parameters).TypeName);
+            Assert.Equal(string.Empty, function.Qualifiers);
+        }
+
+        // Assert: a member-function pointer (only the tail, in case a clang version qualifies the class), a
+        // trailing return, and a method with qualifiers
+        var method = Function("literal_method");
+        Assert.StartsWith("void (", method.ReturnTypeName, StringComparison.Ordinal);
+        Assert.EndsWith("LiteralBox<'('>::*)(int)", method.ReturnTypeName, StringComparison.Ordinal);
+        Assert.Empty(method.Parameters);
+        var trailing = Function("literal_trailing");
+        Assert.True(trailing.HasTrailingReturn);
+        Assert.Equal("LiteralBox<'('> (*)(int)", trailing.ReturnTypeName);
+        var handler = fixturesNs.Classes.Single(c => c.Name == "LiteralWidget").Members.Single(m => m.Name == "handler");
+        Assert.Equal("LiteralBox<')'> (*)(int)", handler.ReturnTypeName);
+        Assert.Equal("const noexcept", handler.Qualifiers);
+    }
+
+    /// <summary>
+    ///     Validates that a function whose parameter types hold a character or string literal with a parenthesis, in a
+    ///     template argument or a <c>decltype</c> operand, returns <c>void</c> with the parameter types as clang spells
+    ///     them, including a function whose default arguments hold such literals.
+    /// </summary>
+    /// <remarks>Regression test: the return type was <c>void)</c> or swallowed the parameter list.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_LiteralParenthesesInParameterTypes_ReturnTypeAndParametersKept()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var functions = ParseFixtureHeader("LiteralTemplateArgumentFixtures.h").FreeFunctions;
+        CppFunction Function(string name) => functions.Single(f => f.Name == name);
+
+        // Assert
+        var expected = new Dictionary<string, string>
+        {
+            ["literal_take_open"] = "LiteralBox<'('> (*)(int)",
+            ["literal_take_row"] = "LiteralBox<')'> (&)[3]",
+            ["literal_take_char"] = "decltype(')')",
+            ["literal_take_text"] = "decltype(\"a)b\")",
+        };
+        foreach (var (name, parameterType) in expected)
+        {
+            var function = Function(name);
+            Assert.Equal("void", function.ReturnTypeName);
+            Assert.Equal(parameterType, Assert.Single(function.Parameters).TypeName);
+            Assert.Equal(string.Empty, function.Qualifiers);
+        }
+
+        var defaults = Function("literal_defaults");
+        Assert.Equal("void", defaults.ReturnTypeName);
+        Assert.Equal(
+            ["LiteralBox<'('>", "LiteralBox<'>'>", "const char *", "char", "char", "char", "char", "const char *", "const char *"],
+            defaults.Parameters.Select(p => p.TypeName));
+    }
+
+    /// <summary>
+    ///     Validates that an exception specification holding a character literal with a parenthesis is returned whole
+    ///     as the function's qualifiers, with the return type <c>void</c>.
+    /// </summary>
+    /// <remarks>Regression test: the return type was <c>void)</c> and the specification lost its last parenthesis.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_LiteralInExceptionSpecification_QualifiersKept()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var flush = ParseFixtureHeader("LiteralTemplateArgumentFixtures.h").FreeFunctions.Single(f => f.Name == "literal_flush");
+
+        // Assert
+        Assert.Equal("void", flush.ReturnTypeName);
+        Assert.Equal("noexcept(sizeof(LiteralBox<')'>) > 0)", flush.Qualifiers);
+        Assert.Empty(flush.Parameters);
+    }
+
+    /// <summary>
+    ///     Validates that conversion functions to class template specializations whose argument is a character literal
+    ///     holding a parenthesis or angle bracket are named with the conversion type as declared, with the explicit
+    ///     specifier read.
+    /// </summary>
+    /// <remarks>Regression test: they were named <c>operator LiteralBox</c>, clang's name without the arguments.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_LiteralTemplateArgumentConversions_NamedWithDeclaredTypes()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var widget = ParseFixtureHeader("LiteralTemplateArgumentFixtures.h").Classes.Single(c => c.Name == "LiteralWidget");
+        var conversions = widget.Members.Where(m => m.IsConversion).ToList();
+
+        // Assert
+        Assert.Equal(["operator LiteralBox<'('>", "operator LiteralBox<'<'>"], conversions.Select(m => m.Name));
+        Assert.Equal("explicit", conversions[0].ExplicitSpecifier);
+        Assert.Equal(string.Empty, conversions[1].ExplicitSpecifier);
+        Assert.All(conversions, m => Assert.Equal("const", m.Qualifiers));
+    }
+
+    /// <summary>
+    ///     Validates that default arguments holding character and string literals with parentheses, angle brackets,
+    ///     and a comma, a template argument holding such a literal, and a raw string are returned as written.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_LiteralDefaultArguments_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var function = ParseFixtureHeader("LiteralTemplateArgumentFixtures.h").FreeFunctions.Single(f => f.Name == "literal_defaults");
+
+        // Assert
+        Assert.Equal(
+            [
+                "LiteralBox<'('>{}",
+                "LiteralBox<'>'>{}",
+                "\"a)b\"",
+                "'('",
+                "')'",
+                "'<'",
+                "'>'",
+                "\",\"",
+                "R\"x(q)\")x\"",
+            ],
+            function.Parameters.Select(p => p.DefaultValue));
+    }
+
+    /// <summary>
+    ///     Validates that explicit specializations whose template argument is a character literal holding a
+    ///     greater-than character or a closing parenthesis are named with the argument as written.
+    /// </summary>
+    /// <remarks>Regression test: they were named <c>LiteralBox&lt;'&gt;</c> and <c>LiteralBox&lt;...&gt;</c>.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_LiteralTemplateArgumentSpecializations_NamedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("LiteralTemplateArgumentFixtures.h").Classes;
+
+        // Assert
+        Assert.False(Assert.Single(classes, c => c.Name == "LiteralBox").IsSpecialization);
+        Assert.True(Assert.Single(classes, c => c.Name == "LiteralBox<'>'>").IsSpecialization);
+        Assert.True(Assert.Single(classes, c => c.Name == "LiteralBox<')'>").IsSpecialization);
+        Assert.Equal(3, classes.Count(c => c.Name.StartsWith("LiteralBox", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    ///     Validates that clang spells the field types whose template arguments hold comparisons and shifts as written:
+    ///     a parenthesized comparison kept in parentheses, an unparenthesized less-than, shift, or less-or-equal
+    ///     comparison, a greater-than or less-than comparison inside array bounds, and nested lists closed by
+    ///     <c>&gt;&gt;</c>.
+    /// </summary>
+    /// <remarks>
+    ///     OTS evidence for the spellings the scanners rely on; clang 18 and 22 print them identically.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ComparisonTemplateArgumentTypes_SpelledAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("ComparisonTemplateArgumentFixtures.h").Classes;
+        var holder = classes.Single(c => c.Name == "ComparisonHolder").Fields.ToDictionary(f => f.Name, f => f.TypeName);
+        var bounds = classes.Single(c => c.Name == "ComparisonBounds").Fields.ToDictionary(f => f.Name, f => f.TypeName);
+
+        // Assert: fields of a class
+        Assert.Equal("ComparisonBox<(1 > 2)>[2]", holder["greater_row"]);
+        Assert.Equal("ComparisonBox<(1 < 2)>[2]", holder["less_row"]);
+        Assert.Equal("ComparisonNumberBox<(comparison_shift >> 1)>[2]", holder["shift_row"]);
+        Assert.Equal("ComparisonPairBox<int, (3 > 2)>[2]", holder["pair_row"]);
+        Assert.Equal("ComparisonTypeBox<ComparisonBox<(1 > 2)>>[2]", holder["nested_row"]);
+        Assert.Equal("ComparisonBox<1 < 2>[2]", holder["unparenthesized_row"]);
+        Assert.Equal("ComparisonNumberBox<1 << 2>[2]", holder["shifted_row"]);
+        Assert.Equal("ComparisonBox<comparison_low <= comparison_high>[2]", holder["less_equal_row"]);
+        Assert.Equal("ComparisonBox<(1 > 2)> (*)(int)", holder["greater_callback"]);
+
+        // Assert: fields of a class template, whose bounds depend on its parameter
+        Assert.Equal("ComparisonTypeBox<int[N > 1 ? 1 : 2]>[2]", bounds["greater_row"]);
+        Assert.Equal("ComparisonTypeBox<int[N < 2 ? 1 : 2]>[2]", bounds["less_row"]);
+        Assert.Equal("ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)", bounds["less_callback"]);
+    }
+
+    /// <summary>
+    ///     Validates that the return type of a function returning an array reference, a function pointer, or a
+    ///     member-function pointer whose template arguments hold a comparison is returned as an abstract declarator
+    ///     with the parameters and qualifiers split off, and that parameters of such types are kept.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: an unparenthesized <c>&lt;</c> kept the template arguments open, so the parameter list
+    ///     was not found, and a comparison inside array bounds hid a member-pointer group.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ComparisonTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("ComparisonTemplateArgumentFixtures.h");
+        CppFunction Function(string name) => fixturesNs.FreeFunctions.Single(f => f.Name == name);
+        var bounds = fixturesNs.Classes.Single(c => c.Name == "ComparisonBounds").Members;
+        var holder = fixturesNs.Classes.Single(c => c.Name == "ComparisonHolder").Members;
+
+        // Assert: free functions returning an array reference and function pointers
+        var row = Function("comparison_row");
+        Assert.Equal("ComparisonBox<(1 > 2)> (&)[2]", row.ReturnTypeName);
+        Assert.Empty(row.Parameters);
+        var expected = new Dictionary<string, string>
+        {
+            ["comparison_less_handler"] = "ComparisonBox<(1 < 2)> (*)(double)",
+            ["comparison_unparenthesized_handler"] = "ComparisonBox<1 < 2> (*)(double)",
+        };
+        foreach (var (name, returnType) in expected)
+        {
+            var function = Function(name);
+            Assert.Equal(returnType, function.ReturnTypeName);
+            Assert.Equal("int", Assert.Single(function.Parameters).TypeName);
+            Assert.Equal(string.Empty, function.Qualifiers);
+        }
+
+        // Assert: members of a class template returning a function pointer and a member-function pointer
+        var lessHandler = bounds.Single(m => m.Name == "less_handler");
+        Assert.Equal("ComparisonBox<N < 2> (*)(double)", lessHandler.ReturnTypeName);
+        Assert.Equal("int", Assert.Single(lessHandler.Parameters).TypeName);
+        var greaterMethod = bounds.Single(m => m.Name == "greater_method");
+        Assert.StartsWith("void (", greaterMethod.ReturnTypeName, StringComparison.Ordinal);
+        Assert.EndsWith("ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*)(int)", greaterMethod.ReturnTypeName, StringComparison.Ordinal);
+        Assert.Empty(greaterMethod.Parameters);
+        Assert.Equal(string.Empty, greaterMethod.Qualifiers);
+
+        // Assert: parameters of such types
+        Assert.Equal(
+            "ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)",
+            Assert.Single(bounds.Single(m => m.Name == "take_less").Parameters).TypeName);
+        Assert.Equal(
+            "ComparisonBox<1 < 2> (*)(int)",
+            Assert.Single(holder.Single(m => m.Name == "take_unparenthesized").Parameters).TypeName);
+        Assert.Equal(
+            "ComparisonBox<(1 < 2)> (&)[2]",
+            Assert.Single(holder.Single(m => m.Name == "take_less_row").Parameters).TypeName);
+    }
+
+    /// <summary>
+    ///     Validates that explicit specializations whose template argument holds a greater-than comparison inside
+    ///     array bounds, braces, or parentheses, or an unparenthesized shift, are named with the argument as written,
+    ///     and that explicit and partial specializations whose argument is a template-id written with spaces around
+    ///     its angle brackets fall back to clang's arguments instead of a name cut short.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: they lost their last <c>&gt;</c>, or fell back to clang's canonical argument
+    ///     (<c>ComparisonSelector&lt;fixtures::ComparisonNumberBox&lt;4&gt;&gt;</c>); the spaced template-ids
+    ///     (<c>ComparisonSelector&lt;ComparisonTypeBox &lt; int &gt; &gt;</c>) were named
+    ///     <c>ComparisonSelector&lt;ComparisonTypeBox &lt; int&gt;</c>. clang 18 spells the partial specialization's
+    ///     argument without its namespace.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ComparisonTemplateArgumentSpecializations_NamedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseFixtureHeader("ComparisonTemplateArgumentFixtures.h").Classes;
+        var names = classes.Where(c => c.IsSpecialization).Select(c => c.Name).ToList();
+
+        // Assert
+        Assert.Contains("ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>", names);
+        Assert.Contains("ComparisonSelector<ComparisonBox<bool{2 > 1}>>", names);
+        Assert.Contains("ComparisonSelector<ComparisonBox<(1 > 2)>>", names);
+        Assert.Contains("ComparisonSelector<ComparisonNumberBox<1 << 2>>", names);
+        Assert.Contains("ComparisonSelector<fixtures::ComparisonTypeBox<int>>", names);
+        Assert.Contains(
+            names,
+            name => name is "ComparisonSelector<fixtures::ComparisonTypeBox<T *>>" or "ComparisonSelector<ComparisonTypeBox<T *>>");
+        Assert.Equal(6, names.Count);
+    }
+
+    /// <summary>
+    ///     Validates that explicit and partial variable template specializations are named with their template
+    ///     argument as written, and fall back to clang's arguments when the argument is a template-id written with
+    ///     spaces around its angle brackets.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the spaced template-ids (<c>comparison_selected&lt;ComparisonTypeBox &lt; int &gt; &gt;</c>)
+    ///     were named <c>comparison_selected&lt;ComparisonTypeBox &lt; int&gt;</c>. clang 18 spells the partial
+    ///     specialization's argument without its namespace.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ComparisonTemplateArgumentVariableSpecializations_NamedAsWrittenOrByClang()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var variables = ParseFixtureHeader("ComparisonTemplateArgumentFixtures.h").Variables;
+        var names = variables.Where(v => v.IsSpecialization).Select(v => v.Name).ToList();
+
+        // Assert
+        Assert.Contains("comparison_selected<ComparisonBox<(1 > 2)>>", names);
+        Assert.Contains("comparison_selected<fixtures::ComparisonTypeBox<int>>", names);
+        Assert.Contains(
+            names,
+            name => name is "comparison_selected<fixtures::ComparisonTypeBox<T *>>" or "comparison_selected<ComparisonTypeBox<T *>>");
+        Assert.Equal(3, names.Count);
+    }
+
+    /// <summary>
+    ///     Validates that default arguments holding parenthesized less-than and greater-than comparisons, and a
+    ///     conditional on such a comparison, are returned as written.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ComparisonDefaultArguments_ReturnedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("ComparisonTemplateArgumentFixtures.h");
+        var configure = fixturesNs.Classes.Single(c => c.Name == "ComparisonHolder").Members.Single(m => m.Name == "configure");
+        var take = fixturesNs.FreeFunctions.Single(f => f.Name == "comparison_take");
+
+        // Assert
+        Assert.Equal(
+            ["(comparison_low < comparison_high)", "(comparison_low > comparison_high)"],
+            configure.Parameters.Select(p => p.DefaultValue));
+        Assert.Equal(
+            new string?[] { null, "(comparison_low < comparison_high) ? 1 : 2" },
+            take.Parameters.Select(p => p.DefaultValue));
+        Assert.Equal("ComparisonBox<(1 > 2)> (*)(int)", take.Parameters[0].TypeName);
+    }
+
+    /// <summary>
+    ///     Validates that a comment holding an apostrophe inside the template arguments of an explicit specialization
+    ///     opens no character literal, so the arguments are still read up to their closing <c>&gt;</c>, and that each
+    ///     comment is dropped from the name, so a line comment cannot comment out the closing <c>&gt;</c>.
+    /// </summary>
+    /// <remarks>Regression test: the name kept the comments, as in <c>Box&lt;'y' // isn't a digit &gt;</c>.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_SpecializationArgumentsWithCommentApostrophes_NamedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: block and line comments with apostrophes between the arguments and the closing '>', which the
+        // names must not keep
+        var dir = Path.Join(Path.GetTempPath(), $"apimark-commented-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var header = Path.Join(dir, "commented.h");
+            File.WriteAllText(
+                header,
+                "#pragma once\nnamespace commented {\n" +
+                "/// @brief A box.\n/// @tparam C The character.\ntemplate <char C> struct Box {};\n" +
+                "/// @brief The box for a greater-than character.\ntemplate <> struct Box<'>' /* it's the last */> {};\n" +
+                "/// @brief The box for a letter.\ntemplate <> struct Box<'y' // isn't a digit\n> {};\n" +
+                "}\n");
+            var options = new CppGeneratorOptions { LibraryName = "Commented", PublicIncludeRoots = [dir] };
+
+            // Act
+            var result = ClangAstParser.Parse([header], options);
+
+            // Assert
+            var classes = result.Namespaces.Single(n => n.QualifiedName == "commented").Classes;
+            Assert.Contains(classes, c => c.IsSpecialization && c.Name == "Box<'>'>");
+            Assert.Contains(classes, c => c.IsSpecialization && c.Name == "Box<'y'>");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an explicit specialization whose C++20 string template argument holds two spaces in a row is
+    ///     named with the string as written, while the whitespace around the argument outside the literal is collapsed.
+    /// </summary>
+    /// <remarks>Regression test: the spaces inside the string were collapsed, naming <c>TextBox&lt;"a b"&gt;</c>.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_StringTemplateArgumentSpecialization_LiteralWhitespaceKept()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: a specialization for text with two spaces in a row, with extra whitespace outside the literal
+        var dir = Path.Join(Path.GetTempPath(), $"apimark-spaced-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var header = Path.Join(dir, "spaced.h");
+            File.WriteAllText(
+                header,
+                "#pragma once\nnamespace spaced {\n" +
+                "/// @brief Fixed-size text.\n/// @tparam N The number of characters.\n" +
+                "template <decltype(sizeof(0)) N> struct FixedText {\n" +
+                "    /// @brief The characters.\n    char text[N];\n" +
+                "    /// @brief Copies a string literal.\n    /// @param s The string literal.\n" +
+                "    constexpr FixedText(const char (&s)[N]) { for (decltype(sizeof(0)) i = 0; i < N; ++i) { text[i] = s[i]; } }\n" +
+                "};\n" +
+                "/// @brief A box.\n/// @tparam Text The text.\ntemplate <FixedText Text> struct TextBox {};\n" +
+                "/// @brief The box for spaced text.\ntemplate <> struct TextBox<  \"a  b\"\n> {};\n" +
+                "}\n");
+            var options = new CppGeneratorOptions { LibraryName = "Spaced", PublicIncludeRoots = [dir], CppStandard = "c++20" };
+
+            // Act
+            var result = ClangAstParser.Parse([header], options);
+
+            // Assert
+            Assert.Empty(result.Errors);
+            var classes = result.Namespaces.Single(n => n.QualifiedName == "spaced").Classes;
+            Assert.Contains(classes, c => c.IsSpecialization && c.Name == "TextBox<\"a  b\">");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that the return type of a function returning a function pointer to a class template
+    ///     specialization whose argument is a C++20 string literal holding a parenthesis, an escaped quote, or a comma,
+    ///     or a UTF-8 character literal, is returned as an abstract declarator, and that a parameter of such a type and
+    ///     default arguments holding such specializations are kept.
+    /// </summary>
+    /// <remarks>Regression test: a <c>(</c> or <c>)</c> inside the literal was taken for a real parenthesis.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_StringTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var functions = ParseCpp20FixtureHeader("StringTemplateArgumentFixtures.h").FreeFunctions;
+        CppFunction Function(string name) => functions.Single(f => f.Name == name);
+
+        // Assert: returns
+        Assert.Equal("TextBox<\"a)b\"> (*)(double)", Function("text_close_handler").ReturnTypeName);
+        Assert.Equal("TextBox<\"x\\\"(y\"> (*)(double)", Function("text_escaped_handler").ReturnTypeName);
+        Assert.Equal("TextBox<\",\"> (*)(double)", Function("text_comma_handler").ReturnTypeName);
+        Assert.Equal("Utf8LiteralBox<u8'('> (*)(double)", Function("utf8_open_handler").ReturnTypeName);
+        Assert.Equal("int", Assert.Single(Function("text_escaped_handler").Parameters).TypeName);
+
+        // Assert: parameters and defaults
+        var take = Function("text_take");
+        Assert.Equal("void", take.ReturnTypeName);
+        Assert.Equal("TextBox<\"a)b\"> (*)(int)", Assert.Single(take.Parameters).TypeName);
+        var defaults = Function("text_defaults");
+        Assert.Equal("void", defaults.ReturnTypeName);
+        Assert.Equal(["TextBox<\"a)b\">", "TextBox<\",\">"], defaults.Parameters.Select(p => p.TypeName));
+        Assert.Equal(["TextBox<\"a)b\">{}", "TextBox<\",\">{}"], defaults.Parameters.Select(p => p.DefaultValue));
+    }
+
+    /// <summary>
+    ///     Validates that an exception specification holding a C++20 string template argument with two spaces in a
+    ///     row is returned as the function's qualifiers with the string as written.
+    /// </summary>
+    /// <remarks>Regression test: the qualifiers collapsed the spaces inside the string to one.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_StringTemplateArgumentInExceptionSpecification_LiteralWhitespaceKept()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var check = ParseCpp20FixtureHeader("StringTemplateArgumentFixtures.h").FreeFunctions.Single(f => f.Name == "text_spaced_check");
+
+        // Assert
+        Assert.Equal("void", check.ReturnTypeName);
+        Assert.Equal("noexcept(sizeof(TextBox<\"a  b\">) > 0)", check.Qualifiers);
+        Assert.Empty(check.Parameters);
+    }
+
+    /// <summary>
     ///     Validates that a function declared without parameter names or a comment and then defined with
     ///     them is returned once, with the definition's parameter names and doc comment and the
     ///     declaration's default argument.
@@ -2723,6 +3846,33 @@ public partial class ClangAstParserTests
         var partial = Assert.Single(host.NestedClasses, c => c.Name == "inner<T*>");
         Assert.True(partial.IsSpecialization);
         Assert.Equal("T", Assert.Single(partial.TemplateParams).Name);
+    }
+
+    /// <summary>
+    ///     Validates that a partial specialization of a member class template of a class template, whose name is
+    ///     spelled through a macro so its arguments cannot be read from the header, names clang's canonical
+    ///     template parameters after the parameters in scope at each template depth: the host's and its own.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: only depth-0 canonical names were renamed, and after the specialization's own
+    ///     parameters, so the arguments read <c>&lt;C, type-parameter-1-0 *&gt;</c>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MacroNamedMemberPartialSpecialization_NamesParametersOfEachDepth()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var host = ParseFixtureHeader("MemberSpecializationFixtures.h").Classes.Single(c => c.Name == "SpecializationTemplateHost");
+
+        // Assert
+        var partial = Assert.Single(host.NestedClasses, c => c.IsSpecialization);
+        Assert.Equal("pair_inner<A, C *>", partial.Name);
+        Assert.Equal("C", Assert.Single(partial.TemplateParams).Name);
     }
 
     /// <summary>

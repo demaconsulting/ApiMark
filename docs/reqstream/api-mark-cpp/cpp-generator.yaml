@@ -413,6 +413,169 @@ sections:
             tests:
               - CppGenerator_Generate_ParameterDeclarators_NameInsideDeclarator
               - CppGenerator_SingleFile_ParameterDeclarators_NameInsideDeclarator
+          - id: ApiMarkCpp-CppGenerator-RenderDefaultArgumentsAsWritten
+            title: >-
+              CppGenerator shall show each default argument of every function, method, and constructor signature as
+              written in the header, on one line, and a default longer than 64 characters as /* ... */, in both
+              output formats.
+            justification: |
+              Single-file free-function signatures dropped default arguments, and every signature dropped
+              defaults that were not plain literals (std::map<int, int>{}, sizeof(int) * 4, a lambda) and expanded
+              macros, so parameters with defaults looked required. Defaults are shown as written so readers see the
+              names and macros the header uses; an over-long default is marked rather than cut or omitted.
+            children:
+              - ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+              - ApiMarkCpp-CppEmitterSingleFile-RenderFunctionSignatures
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFunctionSignatures
+            tests:
+              - CppGenerator_Generate_DefaultArguments_ShownAsWritten
+              - CppGenerator_SingleFile_DefaultArgumentsAndVariadic_ShownInSignature
+          - id: ApiMarkCpp-CppGenerator-RenderVariadicSignatures
+            title: >-
+              CppGenerator shall show the C-style variadic ellipsis (...) last in the parameter list of every
+              variadic function, method, and constructor signature and at the end of the parameter types in its
+              headings and overload links, and each parameter pack as declared (Args &&... args,
+              Ts (*...callbacks)(int)), in both output formats.
+            justification: |
+              Single-file free-function signatures dropped the ellipsis, so a printf-style function read as taking
+              a fixed argument list, and its heading could not be told apart from a non-variadic overload.
+            children:
+              - ApiMarkCpp-CppEmitter-BuildParameterTypeLists
+              - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
+              - ApiMarkCpp-CppEmitterSingleFile-RenderFunctionSignatures
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFunctionSignatures
+            tests:
+              - CppGenerator_SingleFile_DefaultArgumentsAndVariadic_ShownInSignature
+              - CppGenerator_Generate_DefaultArguments_ShownAsWritten
+          - id: ApiMarkCpp-CppGenerator-RenderFunctionDeclaratorsAsWritten
+            title: >-
+              CppGenerator shall show a function, method, or operator that returns a pointer or reference to a
+              function or array, or a member pointer, with its name and parameters inside the return type's
+              declarator (void (*get_handler(int id))(int)), a function declared with a trailing return type in
+              the trailing form, and the return type as an abstract declarator in Returns sections and columns,
+              in both output formats.
+            justification: |
+              A signature such as void (*)(int) get_handler(int id) is not valid C++ and does not read as the
+              header was written, and the return types of such functions were garbled in Returns columns and in
+              the External Types section. A trailing return type may name the parameters, so it is shown as declared.
+            children:
+              - ApiMarkCpp-ClangAstParser-SplitFunctionTypes
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+              - ApiMarkCpp-CppEmitterSingleFile-RenderFunctionSignatures
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderFunctionSignatures
+              - ApiMarkCpp-CppTypeLinkResolver-LeaveDeclaratorTypesUnlinked
+            tests:
+              - CppGenerator_Generate_FunctionDeclaratorReturns_NameInsideReturnDeclarator
+              - CppGenerator_SingleFile_FunctionDeclaratorReturns_NameInsideReturnDeclarator
+          - id: ApiMarkCpp-CppGenerator-RenderLiteralTemplateArgumentsAsDeclared
+            title: >-
+              CppGenerator shall show functions, parameters, fields, variables, conversion functions, and class
+              template specializations whose types, template arguments, exception specifications, or default
+              arguments hold character or string literals containing parentheses, brackets, angle brackets, quotes,
+              or commas (such as LiteralBox<'('> (*get(int id))(double), void take(TextBox<"a)b"> (*callback)(int)),
+              operator LiteralBox<'('>(), or LiteralBox<'>'>) as declared, in signatures, headings, names, and
+              Returns columns, in both output formats.
+            justification: |
+              A character or string literal may hold any bracket or parenthesis, and such declarations were
+              garbled: a signature read void) take(...) or kept the whole type before the name, a conversion was
+              named operator Box, a specialization was named Box<'>, and declarator return types were linked as
+              if they were plain class types.
+            children:
+              - ApiMarkCpp-ClangAstParser-SplitFunctionTypes
+              - ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared
+              - ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten
+              - ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations
+              - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+              - ApiMarkCpp-CppTypeLinkResolver-LeaveDeclaratorTypesUnlinked
+              - ApiMarkCpp-CppAstModel-ScanSpellingsOutsideLiterals
+            tests:
+              - CppGenerator_Generate_LiteralTemplateArguments_ShownAsDeclared
+              - CppGenerator_SingleFile_LiteralTemplateArguments_ShownAsDeclared
+              - CppGenerator_Generate_StringTemplateArguments_ShownAsDeclared
+          - id: ApiMarkCpp-CppGenerator-RenderComparisonTemplateArgumentsAsDeclared
+            title: >-
+              CppGenerator shall show fields, variables, parameters, functions, and class template specializations
+              whose template arguments hold comparisons or shifts, parenthesized or not or inside array bounds or
+              braces (such as ComparisonBox<(1 > 2)> values[2], ComparisonBox<1 < 2> (*callback)(int),
+              TBox<int[N < 2 ? 1 : 2]> (*callback)(int), or Selector<TBox<int[2 > 1]>>), and default arguments
+              holding comparisons, as declared, in signatures, headings, names, and Type columns, in both output
+              formats.
+            justification: |
+              clang spells such template arguments as written, and a > or < inside them was taken for the end or
+              the start of a template-argument list: array declarations read ComparisonBox<(1 > 2)>[2] values,
+              function pointers lost their name position or were linked as plain class types, parameter lists
+              were not found, and specializations lost their closing >.
+            children:
+              - ApiMarkCpp-CppAstModel-ScanTemplateArgumentsByNesting
+              - ApiMarkCpp-ClangAstParser-SplitFunctionTypes
+              - ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten
+              - ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations
+              - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
+              - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+              - ApiMarkCpp-CppTypeLinkResolver-LeaveDeclaratorTypesUnlinked
+            tests:
+              - CppGenerator_Generate_ComparisonTemplateArguments_ShownAsDeclared
+              - CppGenerator_SingleFile_ComparisonTemplateArguments_ShownAsDeclared
+          - id: ApiMarkCpp-CppGenerator-RenderFunctionQualifiersAndSpecifiers
+            title: >-
+              CppGenerator shall show the cv-qualifiers, ref-qualifier, and exception specification of a function
+              after its parameter list, static and virtual before the declaration, and override, final, = 0, and
+              = delete after it, as the function is declared, in both output formats.
+            justification: |
+              Whether a member is const, callable only on temporaries, noexcept, virtual, pure, overriding, or final tells readers
+              how and on what it may be called and whether a derived class may or must override it; these were not
+              shown, although the user guide promised const-qualified signatures.
+            children:
+              - ApiMarkCpp-ClangAstParser-SplitFunctionTypes
+              - ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_FunctionQualifiersAndSpecifiers_ShownAsDeclared
+          - id: ApiMarkCpp-CppGenerator-DocumentConversionFunctions
+            title: >-
+              CppGenerator shall document each conversion function of a class with the class's operators, its
+              signature written without a return type (operator bool() const noexcept).
+            justification: |
+              Conversion functions such as operator bool() are part of a class's interface but were not documented
+              unless they were templates, and a return type before the name is not valid C++.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseConversionFunctions
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_ConversionFunctions_DocumentedWithOperators
+          - id: ApiMarkCpp-CppGenerator-RenderExplicitSpecifiers
+            title: >-
+              CppGenerator shall show explicit or explicit(expression), as written, first in the signature of each
+              constructor, constructor template, inherited constructor, conversion function, and conversion
+              template declared with it, in both output formats.
+            justification: |
+              An explicit constructor or conversion is never used for implicit conversions, so a signature without
+              the specifier tells readers they can rely on a conversion that does not compile.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseExplicitSpecifiers
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_ExplicitSpecifiers_ShownOnConstructorsAndConversions
+              - CppGenerator_SingleFile_ExplicitSpecifiers_ShownOnConstructorsAndConversions
+              - CppGenerator_Generate_ConditionalExplicit_ShownAsWritten
+          - id: ApiMarkCpp-CppGenerator-NameConversionFunctionsAsDeclared
+            title: >-
+              CppGenerator shall show each conversion function and conversion template with its conversion type as
+              declared (operator T *() const), never clang's canonical template parameter spelling, in headings,
+              signatures, and listings, in both output formats.
+            justification: |
+              Conversions of templates were shown as operator type-parameter-0-0 *() const, a spelling that does
+              not appear in the header and that readers cannot call.
+            children:
+              - ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_ConversionTemplates_ShowDeclaredTypeNames
+              - CppGenerator_SingleFile_ConversionTemplates_ShowDeclaredTypeNames
+              - CppGenerator_Generate_AllOutput_NoCanonicalTemplateParameterNames
           - id: ApiMarkCpp-CppGenerator-DocumentClassTemplateSpecializations
             title: >-
               CppGenerator shall document the explicit and partial specializations of a namespace-scope

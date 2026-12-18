@@ -81,6 +81,13 @@ section for a free function, including parameter types in the heading,
 a fenced-code signature block (template header first for a function template), summary, details,
 the template parameter table, and a parameters table. Class, alias, variable, and concept sections
 also write the template parameter table (`CppEmitter.WriteTemplateParametersSection` with no heading).
+The heading is the name followed by `CppEmitter.BuildParameterTypeList` (`log(const char *, int, ...)`), and the
+signature block is `CppEmitter.BuildFunctionDeclaration` with the namespace-qualified name as the declared name
+(`void (*probe::get_handler(int id))(int)`, `void probe::log(const char *fmt, int level = 0, ...)`), so a free
+function shows the same default arguments, variadic ellipsis, qualifiers, and return declarators as every other
+signature. **Design decision**: the section used its own signature builder, which dropped default arguments and
+the ellipsis and wrote a function-pointer return type before the name; it was removed so one builder serves every
+path.
 
 **WriteSingleFileEnumSection** (private static): Emits an H{depth+2} section for
 a C++ enum, including summary and an enum values table.
@@ -125,13 +132,9 @@ rendering exactly.
 with columns (Parameter, Type, Description) for a function when it has at least
 one parameter.
 
-**BuildFunctionSignature** (private static): Returns a one-line C++ function
-signature string suitable for a fenced code block, with each parameter written by
-`CppEmitter.BuildParameterDeclarator` (`void on_change(void (*cb)(int))`), as in the member sections.
-
 **GetMemberDisplayAndSummary** (private static): Returns the display name and
-one-line summary for a class member; constructors use the class name as the
-display name.
+one-line summary for a class member, the name followed by `CppEmitter.BuildParameterTypeList` (so a variadic
+member ends with `...`); constructors use the class name as the display name.
 
 ### Error Handling
 

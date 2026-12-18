@@ -24,7 +24,10 @@ special members, as the Microsoft C++ unit test framework and GoogleTest do. The
 spells one class name through its own `#define`, with hand-written special members.
 `CallingConventionFixtures.h` and the macro fixture parse without errors with clang 18 (Ubuntu) and clang 22 (Windows),
 which print the same type spellings for them; on targets that do not support a calling convention, clang prints only
-`-Wignored-attributes` warnings.
+`-Wignored-attributes` warnings. `DefaultParamFixtures.h`, `VariadicFunction.h`, and `FunctionDeclaratorFixtures.h`
+also give the same function type spellings, default-argument ranges, and specifier properties with both versions,
+except that clang 18 qualifies the class of a returned member pointer with its namespace, so those tests compare only
+the unqualified tail.
 
 The streaming tests need no fixture files. Each creates its own folder in the temporary folder and deletes it, with
 everything in it, when it ends. Four of them replace clang with a small script (a `.cmd` file on Windows, an
@@ -115,6 +118,23 @@ large-include test generates headers with thousands of declarations and parses t
 - A function, method, parameter, field, variable, or typedef declared with a calling convention (`__cdecl`,
   `__stdcall`, `__fastcall`, `__vectorcall`, `__thiscall`, or `__attribute__((cdecl))`) is returned with its
   return type and its types without the convention.
+- Each default argument is returned as written on one line (commas, parentheses, braces, string and raw string
+  literals, lambdas, `sizeof`, literal suffixes, block comments, `//` inside string literals, and macro names and
+  arguments kept), the literal value when its `=` comes from a macro, as written when it is exactly 64 characters
+  long, and `/* ... */` when it is longer than 64 characters or, not being a simple literal, holds a line comment or
+  spans a preprocessor conditional.
+- The return type of a function returning a function pointer, member-function pointer, array reference, or pointer
+  to a function returning a function pointer is an abstract declarator; a trailing-return declaration is flagged
+  with the trailing type as its return type; the cv-qualifiers, ref-qualifier, and exception specification after the
+  parameter list are returned as the qualifiers.
+- `virtual`, pure, `override`, and `final` are returned as declared, and a conversion function declared in a class is
+  returned as a conversion member.
+- The explicit specifier of constructors, constructor templates, conversion functions, conversion templates, and
+  inherited constructors is returned as written (`explicit`, or `explicit(expression)` on one line), and none for
+  implicit ones; conversion functions and conversion templates are named with their conversion type as declared
+  (`operator T *`, `operator size_type`), at every template depth, and a deduced one with its placeholder.
+- A member partial specialization whose name is spelled through a macro names clang's canonical template parameters
+  after the parameters in scope at each depth.
 - A namespace-scope function, function template, variable, enum, or typedef declared more than once (declaration then
   definition, an opaque enum then its definition, a repeated `typedef`, a reopened namespace, or a module-cleanup macro
   that declares a prototype and a definition) is returned once, with the definition's parameter names and doc comment,
@@ -500,6 +520,222 @@ method `Make` of `CallingConventionWidget` return `int`. Tested by
 **Calling conventions omitted from function-pointer types**: Verifies that the parameter of `cc_register`, the
 variable `cc_handler`, the typedef `cc_callback_t`, and the field `on_change` all have the type `void (*)(int)`.
 Tested by `ClangAstParser_Parse_CallingConventionPointerTypes_OmitConvention`.
+
+**Default arguments as written**: Verifies that the defaults of `defaults_as_written` in `DefaultParamFixtures.h` are
+returned as `std::map<int, int>{}`, `")"`, `R"(a)b)"`, `default_area(2, 3)`, `[](int x) { return x; }`,
+`sizeof(int) * 4`, and `2 + 3` (written over two lines), and that `scale`, `crc32`, and `count_capped` keep `1.5f`,
+`0U`, and `-1`. Regression test for defaults rebuilt from literals only, which dropped these (issue #139). Tested by
+`ClangAstParser_Parse_DefaultArguments_ReturnedAsWritten`.
+
+**Macro default arguments as written**: Verifies that `defaults_from_macros` returns the defaults
+`FIXTURE_DEFAULT_LEVEL` and `FIXTURE_SCALE(2)`, not their expansions. Tested by
+`ClangAstParser_Parse_MacroDefaultArguments_ReturnedAsWritten`.
+
+**Macro-supplied equals sign falls back to the value**: Verifies that `default_from_macro_equals`, whose `= 5` comes
+from `FIXTURE_DEFAULT_ARG(5)`, returns the default `5`. Tested by
+`ClangAstParser_Parse_MacroSuppliedDefaultArgument_FallsBackToValue`.
+
+**Long default argument as placeholder**: Verifies that the 73-character string default of `long_default` is returned
+as `/* ... */`. Tested by `ClangAstParser_Parse_LongDefaultArgument_ReturnedAsPlaceholder`.
+
+**Default argument length boundary**: Verifies that `boundary_defaults` returns its 64-character string default as
+written and its 65-character string default as `/* ... */`. Boundary test for the 64-character limit. Tested by
+`ClangAstParser_Parse_BoundaryLengthDefaultArguments_KeptUpToLimit`.
+
+**Default argument across a preprocessor conditional**: Verifies that `default_across_directive`, whose default
+`1 +` continues inside an `#ifdef` / `#else` / `#endif` block, returns `/* ... */` rather than a joined line that
+mixes both branches and loses `#endif`. Regression test for an invalid one-line default. Tested by
+`ClangAstParser_Parse_DefaultArgumentAcrossDirective_ReturnedAsPlaceholder`.
+
+**Multi-line defaults with slashes**: Verifies that `defaults_with_slashes` returns `"http://x" "y"` for two adjacent
+string literals written over two lines, the first holding `//`, and `1 + /* see http://x */ 2` for a sum with a block
+comment holding `//`, both as written, and `/* ... */` for a sum with a line comment. Regression test for a `//`
+inside a literal being taken as a line comment, which showed the concatenated value `"http://xy"`. Tested by
+`ClangAstParser_Parse_MultiLineDefaultsWithSlashes_ReturnedAsWrittenUnlessLineComment`.
+
+**Variadic functions and parameter packs**: Verifies that `Format`, the `VariadicLogger` constructor (with its default
+`0`), and the `const` method `Log` are variadic, and that `FormatArgs` and `ForEachCallback` are not and keep the pack
+types `Args &&...` and `Ts (*)(int)...`. Tested by `ClangAstParser_Parse_VariadicAndPackParameters_ReturnedAsDeclared`.
+
+**Declarator return types**: Verifies that in `FunctionDeclaratorFixtures.h` `declarator_handler`, `declarator_row`,
+`declarator_factory`, `handler`, `row`, and `operator()` return `void (*)(int)`, `int (&)[3]`,
+`void (*(*)(double))(char)`, `void (*)(int)`, `int (&)[3]`, and `void (*)(int)`, that `declarator_method`'s return type
+ends with `DeclaratorReturnTarget::*)(int)` (clang 18 qualifies the class), and that `flush`, declared
+`noexcept(sizeof(int) == 4)`, returns `void`. Regression test for return types such as `void (*(int))` (issue #139).
+Tested by `ClangAstParser_Parse_DeclaratorReturnTypes_ReturnTypeIsAbstractDeclarator`.
+
+**Member pointer into a parenthesized template argument**: Verifies that `declarator_box_method`, which returns a
+member-function pointer into `DeclaratorReturnBox<(1 > 2)>`, has a return type starting with `void (` and ending with
+`DeclaratorReturnBox<(1 > 2)>::*)(int)`, no parameters, and no qualifiers. Regression test for the parenthesis inside
+the class's template argument being taken as the parameter list, which gave the heading
+`void declarator_box_method() (int)`. Tested by
+`ClangAstParser_Parse_MemberPointerIntoParenthesizedTemplate_ReturnTypeIsAbstractDeclarator`.
+
+**Trailing return types**: Verifies that `declarator_trailing` and the `const` method `trailing_handler` are flagged as
+trailing-return declarations with the return type `void (*)(int)`, and that `declarator_handler` is not. Tested by
+`ClangAstParser_Parse_TrailingReturnTypes_FlaggedWithDeclaredReturnType`.
+
+**Qualifiers after the parameter list**: Verifies the qualifiers `const noexcept` (`handler`), `&&` (`row`),
+`noexcept(sizeof(int) == 4)` (`flush`), `const` (`value`), and none (`deleted_handler`). Tested by
+`ClangAstParser_Parse_FunctionQualifiers_ReturnedAfterParameterList`.
+
+**Attributes among the qualifiers**: Verifies that in an inline header the free function `attributed_exit`, declared
+`noexcept __attribute__((noreturn))`, has the return type `void` and the qualifiers `noexcept`, and that the method
+`Stopper::stop`, declared `const noexcept __attribute__((noreturn))`, has the return type `void` and the qualifiers
+`const noexcept`, without the `__attribute__((noreturn))` clang prints in their function types. Tested by
+`ClangAstParser_Parse_AttributedFunctionTypes_QualifiersWithoutAttribute`.
+
+**Virtual specifiers**: Verifies that the pure `virtual_handler` is virtual and pure, `value` virtual and not pure,
+`static_handler` static, `deleted_handler` deleted, and that in `DeclaratorReturnDerived` `virtual_handler` is an
+override (not virtual, not final) and `value` final (not override). Regression test for `virtual`, which was read from
+an `isVirtual` key clang never writes. Tested by `ClangAstParser_Parse_VirtualSpecifiers_Returned`.
+
+**Conversion functions**: Verifies that `operator bool` of `DeclaratorReturnWidget` is returned as one conversion
+member with the return type `bool` and the qualifiers `const noexcept`, and that `operator()` is not a conversion.
+Regression test for non-template conversion functions, which were not returned. Tested by
+`ClangAstParser_Parse_ConversionFunction_ReturnedAsConversionMember`.
+
+**Explicit constructors and conversions**: Verifies that in `ExplicitSpecifierFixtures.h` the `ExplicitWidget`
+constructors taking `int`, `char` (`constexpr explicit`), `bool` (`explicit constexpr`), `short` (a comment between
+`explicit` and the name), `long` (after the macro `FIXTURES_INLINE`), and `float` (deleted), the constructor
+template, and the conversions `operator bool` (after `[[nodiscard]]`, which clang 22 includes in the range and clang
+18 does not), `operator long` (after `virtual`), and the conversion template `operator T *` have the explicit
+specifier `explicit`; that the constructors taking `double` and `unsigned int` (with `explicit` only in a comment) and
+`operator int` have none; and that `ExplicitDerived`, which inherits the constructors, has `explicit` on the `int`
+constructor and none on the `double` one; and that the `short` and `unsigned int` constructors have no doc comment,
+because clang attaches no comment to a declaration with a comment between its start and its name, which hides the `///`
+comment above it (a documented limitation), while the `int` constructor keeps its doc comment. Regression test for the
+explicit specifier, which was never returned.
+Tested by `ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier`.
+
+**Conditional explicit**: Verifies that in the C++20 `ConditionalExplicitFixtures.h` the `ConditionalBox<T>`
+constructors have the explicit specifiers `explicit(sizeof(T) > 4)`, `explicit(true)`, `explicit(false)`, and
+`explicit(false)` again for `explicit /* c */ (false)` (a comment between the keyword and the condition),
+`explicit((sizeof(")") == 2))` (nested parentheses around a string literal holding `)`), the two-line condition joined
+as `explicit(sizeof(T) > 2 && sizeof(T) < 16)`, `explicit(/* ... */)` for a condition holding a line comment, and
+`explicit(sizeof(U) != sizeof(T))` on the constructor template; that `operator bool` has `explicit(sizeof(T) == 4)`;
+and that `operator long`, after `[[nodiscard("explicit is not needed")]]`, has none; and that the `short` constructor
+has no doc comment (the comment before the condition hides it) while the `long` constructor keeps its doc comment.
+Regression test for the explicit specifier, which was never returned, and for a comment before the condition, which
+gave a plain `explicit`. Tested by
+`ClangAstParser_Parse_ConditionalExplicit_ReturnedAsWritten`.
+
+**Conversion templates named with declared types**: Verifies that in `ConversionTemplateFixtures.h` the conversions of
+`ConversionWidget` are named `operator T *`, `operator const T &`, `operator size_type`, and `operator auto` (the
+placeholder, not the deduced `int`); those of `ConversionBox<T>` `operator pointer`, `operator T`, `operator U *`, and
+`operator ConversionPair<T, U>`; those of its nested class template `Inner<U>` `operator V &` and `operator U`, and of
+its nested class `Node` `operator T`; those of the partial specialization `ConversionBox<T *>` `operator T *` and
+`operator U`; that of `ConversionTuple<Ts...>` `operator U`; and that no member of any class in the header has a name
+containing `type-parameter-`. Regression test for conversion names, which used clang's canonical spelling
+(`operator type-parameter-0-0 *`, `operator unsigned long`). Tested by
+`ClangAstParser_Parse_ConversionTemplates_NamedWithDeclaredTypes`.
+
+**Literal template-argument returns**: Verifies that in `LiteralTemplateArgumentFixtures.h` the free functions
+`literal_open_handler`, `literal_close_handler`, `literal_less_handler`, `literal_greater_handler`,
+`literal_comma_handler`, `literal_quote_handler`, `literal_backslash_handler`, `literal_wide_handler`,
+`literal_utf16_handler`, and `literal_utf32_handler` return `LiteralBox<'('> (*)(double)` and the like (with the
+literal as clang spells it, escapes and prefixes kept), each with one `int` parameter and no qualifiers; that
+`literal_method`'s return type starts with `void (` and ends with `LiteralBox<'('>::*)(int)`; that `literal_trailing`
+is a trailing-return declaration returning `LiteralBox<'('> (*)(int)`; and that `LiteralWidget::handler` returns
+`LiteralBox<')'> (*)(int)` with the qualifiers `const noexcept`. Regression test for a `(` or `)` inside a character
+literal being taken for a real parenthesis, which kept the whole spelling as the return type. Tested by
+`ClangAstParser_Parse_LiteralTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator`.
+
+**Literal parentheses in parameter types**: Verifies that `literal_take_open`, `literal_take_row`,
+`literal_take_char`, `literal_take_text`, and `literal_defaults` return `void`, that the first four have the
+parameter types `LiteralBox<'('> (*)(int)`, `LiteralBox<')'> (&)[3]`, `decltype(')')`, and `decltype("a)b")`, and
+that `literal_defaults` keeps its nine parameter types. Regression test for return types such as `void)`. Tested by
+`ClangAstParser_Parse_LiteralParenthesesInParameterTypes_ReturnTypeAndParametersKept`.
+
+**Literal in an exception specification**: Verifies that `literal_flush`, declared
+`noexcept(sizeof(LiteralBox<')'>) > 0)`, returns `void` with that specification whole as its qualifiers. Tested by
+`ClangAstParser_Parse_LiteralInExceptionSpecification_QualifiersKept`.
+
+**Literal template-argument conversions**: Verifies that the conversions of `LiteralWidget` are named
+`operator LiteralBox<'('>` (explicit specifier `explicit`) and `operator LiteralBox<'<'>`, both `const`. Regression
+test for the name `operator LiteralBox`, which clang reports in both versions. Tested by
+`ClangAstParser_Parse_LiteralTemplateArgumentConversions_NamedWithDeclaredTypes`.
+
+**Literal default arguments**: Verifies that the defaults of `literal_defaults` are returned as written:
+`LiteralBox<'('>{}`, `LiteralBox<'>'>{}`, `"a)b"`, `'('`, `')'`, `'<'`, `'>'`, `","`, and `R"x(q)")x"`. Tested by
+`ClangAstParser_Parse_LiteralDefaultArguments_ReturnedAsWritten`.
+
+**Literal template-argument specializations**: Verifies that the explicit specializations `LiteralBox<'>'>` and
+`LiteralBox<')'>` are returned with those names and marked as specializations, beside the primary `LiteralBox`.
+Regression test for the names `LiteralBox<'>` and `LiteralBox<...>`. Tested by
+`ClangAstParser_Parse_LiteralTemplateArgumentSpecializations_NamedAsWritten`.
+
+**Comparison template-argument types spelled as written**: Verifies that in `ComparisonTemplateArgumentFixtures.h` the
+fields of `ComparisonHolder` have the types `ComparisonBox<(1 > 2)>[2]`, `ComparisonBox<(1 < 2)>[2]`,
+`ComparisonNumberBox<(comparison_shift >> 1)>[2]`, `ComparisonPairBox<int, (3 > 2)>[2]`,
+`ComparisonTypeBox<ComparisonBox<(1 > 2)>>[2]`, `ComparisonBox<1 < 2>[2]`, `ComparisonNumberBox<1 << 2>[2]`,
+`ComparisonBox<comparison_low <= comparison_high>[2]`, and `ComparisonBox<(1 > 2)> (*)(int)`, and the fields of the
+class template `ComparisonBounds` the types `ComparisonTypeBox<int[N > 1 ? 1 : 2]>[2]`,
+`ComparisonTypeBox<int[N < 2 ? 1 : 2]>[2]`, and `ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)`. Tested by
+`ClangAstParser_Parse_ComparisonTemplateArgumentTypes_SpelledAsWritten`.
+
+**Comparison template-argument returns**: Verifies that `comparison_row` returns `ComparisonBox<(1 > 2)> (&)[2]`
+with no parameters; that `comparison_less_handler`, `comparison_unparenthesized_handler`, and
+`ComparisonBounds::less_handler` return `ComparisonBox<(1 < 2)> (*)(double)`, `ComparisonBox<1 < 2> (*)(double)`, and
+`ComparisonBox<N < 2> (*)(double)` with one `int` parameter; that `ComparisonBounds::greater_method` returns a member
+pointer ending in `ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*)(int)` with no parameters and no qualifiers; and that the
+parameters of `take_less`, `take_unparenthesized`, and `take_less_row` keep their declarator types. Regression test
+for the unparenthesized `<` that kept the template arguments open, so the parameter list was not found, and for the
+bracketed `>` that hid the member-pointer group. Tested by
+`ClangAstParser_Parse_ComparisonTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator`.
+
+**Comparison template-argument specializations**: Verifies that the four explicit specializations of
+`ComparisonSelector` are named `ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>`,
+`ComparisonSelector<ComparisonBox<bool{2 > 1}>>`, `ComparisonSelector<ComparisonBox<(1 > 2)>>`, and
+`ComparisonSelector<ComparisonNumberBox<1 << 2>>`, and that the explicit specialization
+`ComparisonSelector<ComparisonTypeBox < int > >` and the partial specialization
+`ComparisonSelector<ComparisonTypeBox < T * > >`, whose template-ids are written with spaces around their angle
+brackets, fall back to clang's arguments: `ComparisonSelector<fixtures::ComparisonTypeBox<int>>`, and
+`ComparisonSelector<fixtures::ComparisonTypeBox<T *>>` (clang 22) or `ComparisonSelector<ComparisonTypeBox<T *>>`
+(clang 18). Regression test for names that lost their last `>` or fell back to the canonical
+`ComparisonSelector<fixtures::ComparisonNumberBox<4>>`, and for the spaced template-ids that were named
+`ComparisonSelector<ComparisonTypeBox < int>`. Tested by
+`ClangAstParser_Parse_ComparisonTemplateArgumentSpecializations_NamedAsWritten`.
+
+**Comparison template-argument variable specializations**: Verifies that the variable template `comparison_selected`
+has three specializations: `comparison_selected<ComparisonBox<(1 > 2)>>`, named as written, and the explicit and
+partial specializations whose template-ids are written with spaces around their angle brackets, which fall back to
+clang's arguments: `comparison_selected<fixtures::ComparisonTypeBox<int>>`, and
+`comparison_selected<fixtures::ComparisonTypeBox<T *>>` (clang 22) or `comparison_selected<ComparisonTypeBox<T *>>`
+(clang 18). Regression test for the spaced template-ids that were named `comparison_selected<ComparisonTypeBox < int>`.
+Tested by `ClangAstParser_Parse_ComparisonTemplateArgumentVariableSpecializations_NamedAsWrittenOrByClang`.
+
+**Comparison default arguments**: Verifies that the defaults of `ComparisonHolder::configure` are
+`(comparison_low < comparison_high)` and `(comparison_low > comparison_high)`, and that `comparison_take` keeps its
+callback type `ComparisonBox<(1 > 2)> (*)(int)` and the default `(comparison_low < comparison_high) ? 1 : 2`. Tested
+by `ClangAstParser_Parse_ComparisonDefaultArguments_ReturnedAsWritten`.
+
+**Apostrophes in comments inside specialization arguments**: Verifies that in an inline header the explicit
+specializations `Box<'>' /* it's the last */>` and `Box<'y' // isn't a digit` (with the closing `>` on the next line)
+are named `Box<'>'>` and `Box<'y'>`: the apostrophe in a comment opens no character literal, and each comment is
+replaced by a space before whitespace is collapsed and trimmed inside the outer brackets, so a line comment cannot
+comment out the closing `>`. Tested by
+`ClangAstParser_Parse_SpecializationArgumentsWithCommentApostrophes_NamedAsWritten`.
+
+**Whitespace inside a string specialization argument**: Verifies that in an inline C++20 header the explicit
+specialization written `TextBox<  "a  b"` (with the closing `>` on the next line) is named `TextBox<"a  b">`: the
+whitespace outside the literal is collapsed and trimmed, and the two spaces inside it are kept. Regression test for
+the name `TextBox<"a b">`. Tested by `ClangAstParser_Parse_StringTemplateArgumentSpecialization_LiteralWhitespaceKept`.
+
+**String template-argument returns**: Verifies that in the C++20 `StringTemplateArgumentFixtures.h`
+`text_close_handler`, `text_escaped_handler`, `text_comma_handler`, and `utf8_open_handler` return
+`TextBox<"a)b"> (*)(double)`, `TextBox<"x\"(y"> (*)(double)`, `TextBox<","> (*)(double)`, and
+`Utf8LiteralBox<u8'('> (*)(double)`; that `text_take` returns `void` with the parameter type
+`TextBox<"a)b"> (*)(int)`; and that `text_defaults` returns `void` with the parameter types `TextBox<"a)b">` and
+`TextBox<",">` and the defaults `TextBox<"a)b">{}` and `TextBox<",">{}`. Tested by
+`ClangAstParser_Parse_StringTemplateArgumentReturns_ReturnTypeIsAbstractDeclarator`.
+
+**Whitespace inside a string in an exception specification**: Verifies that `text_spaced_check`, declared
+`noexcept(sizeof(TextBox<"a  b">) > 0)` in the C++20 `StringTemplateArgumentFixtures.h`, returns `void` with that
+specification as its qualifiers, the two spaces inside the string kept (clang 18 and 22 keep them in `qualType`).
+Regression test for the qualifiers `noexcept(sizeof(TextBox<"a b">) > 0)`. Tested by
+`ClangAstParser_Parse_StringTemplateArgumentInExceptionSpecification_LiteralWhitespaceKept`.
+
 **Redeclared function returned once**: Verifies that `redeclared_sum`, declared as `int redeclared_sum(int, int = 2);`
 without a comment and then defined with documented parameters `a` and `b`, is returned once with the parameter names
 `a` and `b`, the default `2`, and the summary `Adds two values.`. Tested by
@@ -550,6 +786,13 @@ with their docs and the summary `A point in the plane.`), `number_t` (fields `i`
 explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial
 specialization `inner<T*>` (parameter `T`). Tested by
 `ClangAstParser_Parse_MemberClassTemplateSpecializations_ReturnedAsNestedSpecializations`.
+
+**Macro-named member partial specialization**: Verifies that `SpecializationTemplateHost<A>` has one nested
+specialization, the partial specialization of its member class template `pair_inner` whose name is spelled through the
+macro `FIXTURES_SPEC_PAIR_INNER`, so its arguments cannot be read from the header, named `pair_inner<A, C *>` with the
+own parameter `C`. Regression test for the fallback that renamed only depth-0 canonical parameters, and after the
+specialization's own parameters, which gave `pair_inner<C, type-parameter-1-0 *>`. Tested by
+`ClangAstParser_Parse_MacroNamedMemberPartialSpecialization_NamesParametersOfEachDepth`.
 
 **Variable template specializations**: Verifies that `MemberSpecializationFixtures.h` yields the primary `spec_size_v`,
 the explicit specialization `spec_size_v<int>` (value `4`, no parameters, its summary), and the partial specialization

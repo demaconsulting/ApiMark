@@ -402,7 +402,7 @@ internal sealed class CppEmitterGradualDisclosure
 
         // Show simplified parameter types in the link text so readers can
         // distinguish overloaded constructors at a glance
-        var paramTypes = string.Join(", ", ctor.Parameters.Select(p => CppEmitter.SimplifyTypeName(p.TypeName)));
+        var paramTypes = CppEmitter.BuildParameterTypeList(ctor);
 
         ctorRows.Add(new[] { $"[{ctx.Class.Name}({paramTypes})]({ctx.Link(memberKey)})", ctorSummary });
     }
@@ -454,7 +454,7 @@ internal sealed class CppEmitterGradualDisclosure
 
         // Show simplified parameter types in the link text so readers can
         // distinguish overloaded methods at a glance
-        var methodParamTypes = string.Join(", ", method.Parameters.Select(p => CppEmitter.SimplifyTypeName(p.TypeName)));
+        var methodParamTypes = CppEmitter.BuildParameterTypeList(method);
         methodRows.Add(new[] { $"[{method.Name}({methodParamTypes})]({ctx.Link(memberKey)})", returnType, methodSummary });
     }
 
@@ -646,7 +646,7 @@ internal sealed class CppEmitterGradualDisclosure
         // Emit an H2 section for each operator so readers can locate a specific overload quickly
         foreach (var op in operators)
         {
-            var paramTypes = string.Join(", ", op.Parameters.Select(p => CppEmitter.SimplifyTypeName(p.TypeName)));
+            var paramTypes = CppEmitter.BuildParameterTypeList(op);
             writer.WriteHeading(2, $"{op.Name}({paramTypes})");
             WriteFunctionContent(writer, op, new CppFunctionWriteContext(nsDisplayName, cls.Name, ctx.CppResolver, opsCurrentFolder, externalTypes, 3));
         }
@@ -688,7 +688,7 @@ internal sealed class CppEmitterGradualDisclosure
         // Emit an H2 section for each operator so readers can locate a specific overload quickly
         foreach (var op in operators)
         {
-            var paramTypes = string.Join(", ", op.Parameters.Select(p => CppEmitter.SimplifyTypeName(p.TypeName)));
+            var paramTypes = CppEmitter.BuildParameterTypeList(op);
             writer.WriteHeading(2, $"{op.Name}({paramTypes})");
             WriteFreeFunctionContent(writer, nsDisplayName, op, cppResolver, opsCurrentFolder, externalTypes, parametersHeadingLevel: 3);
         }
@@ -720,7 +720,7 @@ internal sealed class CppEmitterGradualDisclosure
             // Overloads share one page; each gets its own section
             foreach (var fn in overloads)
             {
-                var paramTypes = string.Join(", ", fn.Parameters.Select(p => CppEmitter.SimplifyTypeName(p.TypeName)));
+                var paramTypes = CppEmitter.BuildParameterTypeList(fn);
                 writer.WriteHeading(2, $"{fn.Name}({paramTypes})");
                 WriteFreeFunctionContent(writer, nsDisplayName, fn, cppResolver, fnCurrentFolder, externalTypes, parametersHeadingLevel: 3);
             }
@@ -1380,7 +1380,7 @@ internal sealed class CppEmitterGradualDisclosure
                     var returnType = cppResolver.Linkify(
                         CppEmitter.SimplifyTypeName(fn.ReturnTypeName), string.Empty, externalTypes)!;
                     var linkText = overloadedNames.Contains(fn.Name)
-                        ? $"{fn.Name}({string.Join(", ", fn.Parameters.Select(p => CppEmitter.SimplifyTypeName(p.TypeName)))})"
+                        ? $"{fn.Name}({CppEmitter.BuildParameterTypeList(fn)})"
                         : fn.Name;
                     return new[] { $"[{linkText}]({_names.Link(nsDir, CppNames.FunctionKey(nsRegistryKey, fn.Name))})", returnType, summary };
                 });

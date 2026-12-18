@@ -34,6 +34,16 @@ Tests run with the standard xUnit.net test runner.
   array-reference, or array-pointer declarator, after a type whose template arguments hold a function pointer, and
   before a default value, and writes an unnamed parameter as its type alone.
 - `BuildFunctionDeclaration` writes a member function template's header on its own line before the signature.
+- `BuildMethodSignature` puts the name, parameters, and qualifiers of a function returning a function pointer,
+  member-function pointer, array reference, or pointer to a function returning a function pointer inside the return
+  type's declarator, keeps a plain or template return type in front, writes qualifiers after the parameter list,
+  `static`/`virtual` first, then the explicit specifier as given, and `override`/`final`/`= 0`/`= delete` last, a
+  trailing-return declaration in the trailing form, and a constructor or conversion function without a return type;
+  `BuildFunctionDeclaration` declares a given
+  (qualified) name inside the declarator, also when the member pointer's class has a parenthesized template argument
+  such as `Box<(1 > 2)>`.
+- `BuildParameterDeclarator` puts the ellipsis of a pack of function or array pointers before the name inside the
+  group, and `BuildParameterTypeList` ends the parameter types of a variadic function with `...`.
 - `BuildVariableDeclaration` writes `template <>` before an explicit variable template specialization and the own
   parameters before a partial one; `OrderVariables` places each variable template specialization after its primary.
 - Template headers show each parameter's declaration as written (`typename Name` without one), the display suffix
@@ -165,6 +175,45 @@ the type, unnamed parameters show their type alone, and a default value follows 
 parameters rendered as `Type name` (issue #137). Tested by
 `CppEmitter_BuildMethodSignature_DeclaratorParameters_NameInsideDeclarator`.
 
+**Function-pointer and array-reference returns**: Verifies that `BuildMethodSignature` writes
+`void (*get_handler(int id))(int)`, `void (Target::*method())(int)`, `int (&row())[3]`,
+`void (*(*factory(int kind))(double))(char)`, `std::function<void (int)> make()`, and `const char * name()`.
+Regression test for `void (*)(int) get_handler(int id)` (issue #139). Tested by
+`CppEmitter_BuildMethodSignature_DeclaratorReturnTypes_NameInsideReturnDeclarator`.
+
+**Qualifiers and specifiers in grammar positions**: Verifies that `BuildMethodSignature` writes
+`void (*get(int id) const noexcept)(int)`, `virtual void (*pick(int id) const)(int) = 0`,
+`void (*pick(int id) const)(int) override final`, `void (*del(int id))(int) = delete`, `int (&row() &&)[3]`,
+`static void (*shared(int x = 4))(int)`, and `int value() const final`. Tested by
+`CppEmitter_BuildMethodSignature_QualifiersAndSpecifiers_WrittenInGrammarPositions`.
+
+**Trailing return types**: Verifies that a trailing-return declaration is written as
+`auto fetch(int id) const -> void (*)(int)` and `auto next(T x) -> decltype(x + 1)`. Tested by
+`CppEmitter_BuildMethodSignature_TrailingReturn_WrittenInTrailingForm`.
+
+**Conversion functions and variadic constructors**: Verifies that a conversion function is written
+`operator bool() const noexcept` and a variadic constructor with a default `Logger(int level = 0, ...)`, both
+without a return type. Tested by `CppEmitter_BuildMethodSignature_ConversionFunction_OmitsReturnType`.
+
+**Explicit specifiers**: Verifies that the explicit specifier is written before the declarator, after `virtual`:
+`explicit Widget(int v)`, `explicit Widget(float) = delete`, `explicit(sizeof(int) == 4) operator long() const`,
+`virtual explicit operator int() const`, and, through `BuildFunctionDeclaration`, `template <typename T>\nexplicit
+Widget(T *p)` with the template header on its own line. Regression test for the explicit specifier, which was never
+shown. Tested by `CppEmitter_BuildMethodSignature_ExplicitSpecifier_WrittenBeforeDeclarator`.
+
+**Declared names inside the declarator**: Verifies that `BuildFunctionDeclaration` writes
+`void (*probe::get_handler(int id))(int)`, `void probe::log(const char *fmt, int level = 0, ...)`, and
+`template <typename T>\nT (*ns::make())(int)` for a given qualified name. Tested by
+`CppEmitter_BuildFunctionDeclaration_DeclaredName_UsedInsideDeclarator`.
+
+**Pack declarators**: Verifies that `BuildParameterDeclarator` writes `Ts (*...callbacks)(int)`,
+`Ts (&...rows)[3]`, `Ts (*...)(int)` for an unnamed pack, and `Args &&... args`. Tested by
+`CppEmitter_BuildParameterDeclarator_PackWithDeclarator_EllipsisBeforeName`.
+
+**Parameter-type lists**: Verifies that `BuildParameterTypeList` writes `const char *, int, ...`, `...` for a
+variadic function without parameters, `const std::string &, void (*)(int)`, and an empty string for no parameters.
+Tested by `CppEmitter_BuildParameterTypeList_Variadic_EndsWithEllipsis`.
+
 **Declarators inside template arguments left in the type**: Verifies that `BuildDeclarator` writes
 `std::vector<void (*)(int)> callbacks`, `std::unique_ptr<FILE, int (*)(FILE *)> file`,
 `std::map<int, void (*)()> handlers`, `box<int (*)[4]> rows`, and `box<box<void (&)(int)>> nested`, that a
@@ -176,6 +225,53 @@ of the type. Regression test for the name being placed inside a function pointer
 `CppEmitter_BuildDeclarator_DeclaratorsInsideTemplateArguments_NameAfterType`,
 `CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator`, and
 `CppEmitter_BuildVariableDeclaration_DeclaratorsInsideTemplateArguments_NameAfterType`.
+
+**Parenthesized template arguments in declarators**: Verifies that `BuildDeclarator` writes
+`void (Box<(1 > 2)>::*mp)(int)`, `Box<(3 > 2)> (*make)(int)`, and `Box<(1 > 2)> box`, and that
+`BuildFunctionDeclaration` writes `void (Box<(1 > 2)>::*probe::mp())(int)` for a function returning a member-function
+pointer into `Box<(1 > 2)>`. Regression test for the parenthesis of the template argument hiding the member-pointer
+group, which put the name after the whole type. Tested by
+`CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition`.
+
+**Literal template arguments in declarators**: Verifies that `BuildDeclarator` writes `Box<'('> (*cb)(int)`,
+`Box<')'> (*cb)(int)`, `Box<')'> (&row)[3]`, `Box<'<'> (*cb)(int)`, `Box<'>'> (*cb)(int)`, `Box<','> (*cb)(int)`,
+`Str<"a)b"> (*cb)(int)`, `Str<","> (*cb)(int)`, `void (Box<'('>::*mp)(int)`, `Box<')'> arr[2]`, `Box<'['> arr[4]`,
+`Box<'('> box`, and `decltype(')') c`. Regression test for a bracket or parenthesis inside a character or string
+literal, which put the name after the whole type or misplaced the array bounds. Tested by
+`CppEmitter_BuildDeclarator_LiteralTemplateArguments_NameInsideDeclaratorGroup`.
+
+**Literal template arguments in signatures**: Verifies that `BuildMethodSignature` writes
+`Box<'('> (*get(int id))(double)` and `Str<"a)b"> (*get(int id))(double)`, that `BuildFunctionDeclaration` writes
+`Box<')'> (*probe::get(int id) const noexcept)(int)`, that a function with parameters of such types and defaults
+holding literals is written
+`void take(Box<')'> (*cb)(int), Box<'('> box = Box<'('>{}, const char *text = "a)b", const char *comma = ",", char close = ')')`,
+and that `BuildParameterDeclarator` writes the pack `Box<'('> (*...cbs)(int)`. Regression test for the name written
+after the whole return type. Tested by
+`CppEmitter_BuildMethodSignature_LiteralTemplateArgumentReturn_NameInsideReturnDeclarator`.
+
+**Comparison template arguments in declarators**: Verifies that `BuildDeclarator` puts the name before the bounds of the
+arrays `Box<(1 > 2)>[2]`, `Box<(1 < 2)>[2]`, `Box<(a >> 1)>[2]`, `std::array<int, (3 > 2)>[2]`,
+`Box<Inner<(1 > 2)>>[2]`, `TBox<int[N > 1 ? 1 : 2]>[2]`, `Box<1 < 2>[2]`, `IBox<1 << 2>[2]`, and `decltype(a < b)[2]`
+(`Box<(1 > 2)> values[2]`); inside the group of `TBox<int[N < 2 ? 1 : 2]> (*)(int)`, `Box<1 < 2> (*)(int)`,
+`void (TBox<int[N > 1 ? 1 : 2]>::*)(int)`, `Box<(1 > 2)> (*)(int)`, `Box<(1 < 2)> (*)(int)`, and `Box<(1 > 2)> (&)[2]`;
+and after `_Atomic(void (*)(int))`, whose parentheses belong to the type specifier (`_Atomic(void (*)(int)) handler`, an
+intentional change from the invalid `_Atomic(void (*handler)(int))`). Regression test for the single depth counter that
+put the name after the whole array type, and for the unparenthesized `<` or bracketed `>` that hid a group. Tested by
+`CppEmitter_BuildDeclarator_ComparisonTemplateArguments_NameAtDeclaratorPosition`.
+
+**Comparison template-argument arrays in fields and variables**: Verifies that `BuildFieldDeclaration` writes
+`Box<(1 > 2)> values[2];` and `BuildVariableDeclaration` writes `inline Box<1 < 2> values[2];`. Regression test for
+`Box<(1 > 2)>[2] values;`. Tested by
+`CppEmitter_BuildFieldDeclaration_ComparisonTemplateArgumentArrays_NameBeforeBounds`.
+
+**Comparison template arguments in return declarators**: Verifies that `BuildFunctionDeclaration` writes
+`Box<(1 > 2)> (&ns::f())[2]`, `Box<(1 > 2)> (*ns::f(int id))(int)`, and
+`void (TBox<int[N > 1 ? 1 : 2]>::*ns::f())(int)`. Regression test for the bracketed `>` that hid the member-pointer
+group. Tested by `CppEmitter_BuildFunctionDeclaration_ComparisonTemplateArgumentReturns_NameInsideReturnDeclarator`.
+
+**Comparison parameters and defaults**: Verifies that `BuildMethodSignature` writes
+`void f(Box<(1 > 2)> (*cb)(int), int x = (a < b))`. Tested by
+`CppEmitter_BuildMethodSignature_ComparisonParametersAndDefaults_WrittenAsDeclared`.
 
 **Specializations ordered after their primary**: Verifies that `OrderClasses` orders `alpha`, `traits`,
 `traits<T *>`, `traits<int>`, `traits2`. Tested by `CppEmitter_OrderClasses_Specializations_FollowTheirPrimary`.

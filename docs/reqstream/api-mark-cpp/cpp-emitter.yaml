@@ -22,6 +22,8 @@ sections:
               - ApiMarkCpp-CppEmitter-BuildClassDeclaration
               - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
               - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+              - ApiMarkCpp-CppEmitter-BuildParameterTypeLists
               - ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
               - ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
@@ -90,12 +92,15 @@ sections:
               an explicit specialization), the using declaration of a type alias (a typedef in the
               equivalent using form), the declaration of a namespace-scope variable as written,
               with its storage class, inline, and constexpr qualifiers and its value, and the
-              declaration of a class field with its name inside its declarator and its value.
+              declaration of a class field with its name inside its declarator and its value, also when a
+              template argument of the type holds a comparison or shift, parenthesized or not or inside array
+              bounds (Box<(1 > 2)> values[2], Box<1 < 2> values[2]).
             justification: |
               Both output formats show the same declaration text for a variable, field, or template, so
               the text is built once. clang reports the implied const of a constexpr variable as part of
               its type; repeating it would not read as the header was written. A field declaration
-              shows no constexpr, so it keeps that const.
+              shows no constexpr, so it keeps that const. A declaration such as Box<(1 > 2)>[2] values is
+              not valid C++.
             tests:
               - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
               - CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst
@@ -104,6 +109,7 @@ sections:
               - CppEmitter_BuildDeclarator_NestedAndQualifiedDeclarators_InsertsNameAtDeclaratorPosition
               - CppEmitter_BuildFieldDeclaration_DeclaratorTypes_InsertsNameIntoDeclarator
               - CppEmitter_BuildDeclarator_DeclaratorsInsideTemplateArguments_NameAfterType
+              - CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition
               - CppEmitter_BuildVariableDeclaration_DeclaratorsInsideTemplateArguments_NameAfterType
               - CppEmitter_BuildFunctionDeclaration_MemberTemplate_WritesHeaderLine
               - CppEmitter_BuildVariableDeclaration_Specialization_WritesEmptyTemplateHeader
@@ -111,18 +117,66 @@ sections:
               - CppEmitter_BuildTypeAliasDeclaration_PlainAndTemplate_WritesUsingForm
               - CppEmitter_BuildTemplateDeclaration_Specialization_WritesSpecializationHeader
               - CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten
+              - CppEmitter_BuildDeclarator_ComparisonTemplateArguments_NameAtDeclaratorPosition
+              - CppEmitter_BuildFieldDeclaration_ComparisonTemplateArgumentArrays_NameBeforeBounds
           - id: ApiMarkCpp-CppEmitter-BuildParameterDeclarators
             title: >-
               CppEmitter shall render each named parameter of a function signature with its name inside the
               declarator of a function-pointer, member-function-pointer, array-reference, or array-pointer type,
-              after the type when such a declarator is only inside template arguments, and an unnamed parameter
-              as its type alone.
+              after the type when such a declarator is only inside template arguments, an unnamed parameter
+              as its type alone, and a parameter pack of such a type with the ellipsis before the name inside
+              the declarator, also when a template argument of the type is a character or string literal that holds
+              a parenthesis, bracket, or angle bracket (Box<')'> (*cb)(int), Box<')'> arr[2]), or holds a comparison
+              or shift, parenthesized or not or inside array bounds (Box<(1 > 2)> (*cb)(int),
+              TBox<int[N < 2 ? 1 : 2]> (*cb)(int)), and with each default value as given.
             justification: |
               A signature such as void on_change(void (*)(int) cb) is not valid C++ and does not read as the
               header was written. Building each parameter the same way as a field or variable keeps every
-              declaration shown by both output formats consistent.
+              declaration shown by both output formats consistent. C++ requires the ellipsis of a pack of
+              function pointers inside the declarator (Ts (*...callbacks)(int)).
             tests:
               - CppEmitter_BuildMethodSignature_DeclaratorParameters_NameInsideDeclarator
+              - CppEmitter_BuildParameterDeclarator_PackWithDeclarator_EllipsisBeforeName
+              - CppEmitter_BuildDeclarator_LiteralTemplateArguments_NameInsideDeclaratorGroup
+              - CppEmitter_BuildDeclarator_ComparisonTemplateArguments_NameAtDeclaratorPosition
+              - CppEmitter_BuildMethodSignature_ComparisonParametersAndDefaults_WrittenAsDeclared
+          - id: ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            title: >-
+              CppEmitter shall render the signature of a function, method, constructor, operator, or conversion
+              function with each default argument, the C-style variadic ellipsis, and the qualifiers after the
+              parameter list; with the name, parameters, and qualifiers inside the return type's declarator when the
+              return type is a pointer or reference to a function or array or a member pointer (also into a class
+              whose template arguments hold a parenthesized expression, such as Box<(1 > 2)>, a comparison inside
+              array bounds, such as TBox<int[N > 1 ? 1 : 2]>, or a character or
+              string literal, such as Box<'('>); in the trailing
+              form when declared with a trailing return type; without a return type for a constructor or
+              conversion function; with static or virtual first, then the explicit specifier as written, and
+              override, final, = 0, and = delete last; and with a given declared name such as a namespace-qualified
+              one.
+            justification: |
+              Every page, section, and compact member of both output formats shows a function signature, so one
+              builder keeps them identical. A signature such as void (*)(int) get_handler(int id) is not valid C++,
+              and one without its defaults, variadic ellipsis, qualifiers, or explicit specifier misstates how the
+              function is called.
+            tests:
+              - CppEmitter_BuildMethodSignature_DeclaratorReturnTypes_NameInsideReturnDeclarator
+              - CppEmitter_BuildMethodSignature_QualifiersAndSpecifiers_WrittenInGrammarPositions
+              - CppEmitter_BuildMethodSignature_TrailingReturn_WrittenInTrailingForm
+              - CppEmitter_BuildMethodSignature_ConversionFunction_OmitsReturnType
+              - CppEmitter_BuildMethodSignature_ExplicitSpecifier_WrittenBeforeDeclarator
+              - CppEmitter_BuildFunctionDeclaration_DeclaredName_UsedInsideDeclarator
+              - CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition
+              - CppEmitter_BuildMethodSignature_LiteralTemplateArgumentReturn_NameInsideReturnDeclarator
+              - CppEmitter_BuildFunctionDeclaration_ComparisonTemplateArgumentReturns_NameInsideReturnDeclarator
+          - id: ApiMarkCpp-CppEmitter-BuildParameterTypeLists
+            title: >-
+              CppEmitter shall render the parameter-type list shown after a function name in headings and overload
+              link texts with the simplified parameter types, ending with ... for a C-style variadic function.
+            justification: |
+              Headings and link texts tell overloads apart by their parameter types; without the ellipsis a
+              variadic overload reads the same as a non-variadic one.
+            tests:
+              - CppEmitter_BuildParameterTypeList_Variadic_EndsWithEllipsis
           - id: ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
             title: >-
               CppEmitter shall write a Template Parameters table listing each named template parameter

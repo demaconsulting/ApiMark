@@ -1686,7 +1686,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
     /// <summary>
     ///     Validates that a floating-point default argument (e.g. <c>float factor = 1.5f</c>)
-    ///     is rendered in the function signature without the type suffix.
+    ///     is rendered in the function signature as written, with its type suffix.
     /// </summary>
     [Fact]
     public void CppGenerator_Generate_FloatDefaultParameter_SignatureContainsValue()
@@ -1699,7 +1699,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         var signatures = writer.Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
         Assert.Contains(
             signatures,
-            s => s.Contains("factor = 1.5", StringComparison.Ordinal));
+            s => s.Contains("factor = 1.5f", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -2589,7 +2589,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.EndsWith("\nint * cc_pointer()", GetSignature(factory, "fixtures/cc_pointer"), StringComparison.Ordinal);
         Assert.EndsWith("\nusing cc_callback_t = void (*)(int)", GetSignature(factory, "fixtures/cc_callback_t"), StringComparison.Ordinal);
         Assert.EndsWith("\nextern void (*cc_handler)(int);", GetSignature(factory, "fixtures/cc_handler"), StringComparison.Ordinal);
-        Assert.EndsWith("\nint Get()", GetSignature(factory, "fixtures/CallingConventionWidget/Get"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint Get() const", GetSignature(factory, "fixtures/CallingConventionWidget/Get"), StringComparison.Ordinal);
         Assert.EndsWith("\nvoid (*on_change)(int);", GetSignature(factory, "fixtures/CallingConventionWidget/on_change"), StringComparison.Ordinal);
 
         // Assert: no page of the fixture shows a calling-convention attribute
@@ -2611,6 +2611,514 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         // Assert
         Assert.Contains("long fixtures::cc_fast(int a, int b)", signatures);
         Assert.DoesNotContain(signatures, s => s.Contains("cc_", StringComparison.Ordinal) && s.Contains("__attribute__", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a function page shows default arguments holding commas, parentheses, braces, string
+    ///     literals, a lambda, and macros as written, a too-long default as <c>/* ... */</c>, and a constructor
+    ///     default and C-style variadic ellipsis.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DefaultArguments_ShownAsWritten()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.EndsWith(
+            "\nvoid defaults_as_written(std::map<int, int> table = std::map<int, int>{}, const char *close = \")\", " +
+            "const char *raw = R\"(a)b)\", int area = default_area(2, 3), int (*fn)(int) = [](int x) { return x; }, " +
+            "int bytes = sizeof(int) * 4, int spread = 2 + 3)",
+            GetSignature(factory, "fixtures/defaults_as_written"),
+            StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\nvoid defaults_from_macros(int level = FIXTURE_DEFAULT_LEVEL, int scaled = FIXTURE_SCALE(2))",
+            GetSignature(factory, "fixtures/defaults_from_macros"),
+            StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid default_from_macro_equals(int value = 5)", GetSignature(factory, "fixtures/default_from_macro_equals"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid long_default(const char *text = /* ... */)", GetSignature(factory, "fixtures/long_default"), StringComparison.Ordinal);
+        Assert.EndsWith("\nVariadicLogger(int level = 0, ...)", GetSignature(factory, "fixtures/VariadicLogger/VariadicLogger"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that single-file free-function sections show default arguments as written and the C-style
+    ///     variadic ellipsis, with headings that end their parameter-type lists with <c>...</c>, and that parameter
+    ///     packs keep their declarators.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_SingleFile_DefaultArgumentsAndVariadic_ShownInSignature()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+
+        // Assert: defaults and the variadic ellipsis
+        Assert.Contains("uint32_t fixtures::crc32(const uint8_t *data, uint32_t length, uint32_t seed = 0U)", signatures);
+        Assert.Contains("float fixtures::scale(float value, float factor = 1.5f)", signatures);
+        Assert.Contains("void fixtures::defaults_from_macros(int level = FIXTURE_DEFAULT_LEVEL, int scaled = FIXTURE_SCALE(2))", signatures);
+        Assert.Contains("int fixtures::Format(const char *format, ...)", signatures);
+        Assert.Contains("// fixtures::VariadicLogger::Log\nvoid Log(const char *format, ...) const", signatures);
+        Assert.Contains("Format(const char *, ...)", headings);
+
+        // Assert: parameter packs
+        Assert.Contains("template <typename... Args>\nint fixtures::FormatArgs(const char *format, Args &&... args)", signatures);
+        Assert.Contains("template <typename... Ts>\nvoid fixtures::ForEachCallback(Ts (*...callbacks)(int))", signatures);
+    }
+
+    /// <summary>
+    ///     Validates that the pages of functions returning a function pointer, member-function pointer, array
+    ///     reference, or pointer to a function returning a function pointer show the name and parameters inside the
+    ///     return declarator, a trailing-return function in the trailing form, and the namespace page the return
+    ///     types without a garbled External Types entry.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_FunctionDeclaratorReturns_NameInsideReturnDeclarator()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: older clang versions qualify class names, so only the pieces around them are compared
+        Assert.EndsWith("\nvoid (*declarator_handler(int id))(int)", GetSignature(factory, "fixtures/declarator_handler"), StringComparison.Ordinal);
+        var method = GetSignature(factory, "fixtures/declarator_method");
+        Assert.Contains("\nvoid (", method, StringComparison.Ordinal);
+        Assert.EndsWith("DeclaratorReturnTarget::*declarator_method())(int)", method, StringComparison.Ordinal);
+        Assert.EndsWith("\nint (&declarator_row())[3]", GetSignature(factory, "fixtures/declarator_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*(*declarator_factory(int kind))(double))(char)", GetSignature(factory, "fixtures/declarator_factory"), StringComparison.Ordinal);
+        Assert.EndsWith("\nauto declarator_trailing(int id) -> void (*)(int)", GetSignature(factory, "fixtures/declarator_trailing"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*operator()(int id))(int)", factory.Writers["fixtures/DeclaratorReturnWidget/operators"].Operations.OfType<SignatureOperation>()
+            .Single(s => s.Code.Contains("operator()", StringComparison.Ordinal)).Code, StringComparison.Ordinal);
+
+        // Assert: the namespace page shows the return types, and the member-pointer return no longer splits
+        // into a garbled External Types row ("*)(int)" in the Type cell)
+        var rows = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        Assert.Contains(rows, r => r[0].Contains("[declarator_handler]", StringComparison.Ordinal) && r[1] == "void (*)(int)");
+        Assert.Contains(rows, r => r[0].Contains("[declarator_row]", StringComparison.Ordinal) && r[1] == "int (&)[3]");
+        Assert.DoesNotContain(rows, r => r[0] == "*)(int)");
+    }
+
+    /// <summary>
+    ///     Validates that single-file free-function sections of functions returning function pointers, member-function
+    ///     pointers, and array references show the qualified name and parameters inside the return declarator.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_SingleFile_FunctionDeclaratorReturns_NameInsideReturnDeclarator()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert: older clang versions qualify class names, so only the pieces around them are compared
+        Assert.Contains("void (*fixtures::declarator_handler(int id))(int)", signatures);
+        Assert.Contains("int (&fixtures::declarator_row())[3]", signatures);
+        Assert.Contains("void (*(*fixtures::declarator_factory(int kind))(double))(char)", signatures);
+        Assert.Contains("auto fixtures::declarator_trailing(int id) -> void (*)(int)", signatures);
+        Assert.Contains(signatures, s => s.StartsWith("void (", StringComparison.Ordinal) &&
+                                         s.EndsWith("DeclaratorReturnTarget::*fixtures::declarator_method())(int)", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that function, field, variable, conversion, and specialization pages show declarations whose
+    ///     template arguments, <c>decltype</c> operands, exception specifications, and default arguments hold
+    ///     character and string literals with parentheses, angle brackets, and commas as declared, and that the
+    ///     namespace page shows such declarator return types without links.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: a parenthesis or bracket inside a literal was taken for a real one, which garbled the
+    ///     signatures (<c>void) literal_take_row(...)</c>), named the conversions <c>operator LiteralBox</c> and the
+    ///     specializations <c>LiteralBox&lt;'&gt;</c>, and linked declarator return types.
+    /// </remarks>
+    [Fact]
+    public void CppGenerator_Generate_LiteralTemplateArguments_ShownAsDeclared()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert: functions
+        Assert.EndsWith("\nLiteralBox<'('> (*literal_open_handler(int id))(double)", GetSignature(factory, "fixtures/literal_open_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nLiteralBox<')'> (*literal_close_handler(int id))(double)", GetSignature(factory, "fixtures/literal_close_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nLiteralBox<'<'> (*literal_less_handler(int id))(double)", GetSignature(factory, "fixtures/literal_less_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nUtf32LiteralBox<U')'> (*literal_utf32_handler(int id))(double)", GetSignature(factory, "fixtures/literal_utf32_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid literal_take_open(LiteralBox<'('> (*callback)(int))", GetSignature(factory, "fixtures/literal_take_open"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid literal_take_row(LiteralBox<')'> (&row)[3])", GetSignature(factory, "fixtures/literal_take_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid literal_take_char(decltype(')') c)", GetSignature(factory, "fixtures/literal_take_char"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid literal_take_text(decltype(\"a)b\") text)", GetSignature(factory, "fixtures/literal_take_text"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid literal_flush() noexcept(sizeof(LiteralBox<')'>) > 0)", GetSignature(factory, "fixtures/literal_flush"), StringComparison.Ordinal);
+        Assert.EndsWith("\nauto literal_trailing(int id) -> LiteralBox<'('> (*)(int)", GetSignature(factory, "fixtures/literal_trailing"), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\nvoid literal_defaults(LiteralBox<'('> box = LiteralBox<'('>{}, LiteralBox<'>'> greater = LiteralBox<'>'>{}, " +
+            "const char *text = \"a)b\", char open = '(', char close = ')', char less = '<', char more = '>', " +
+            "const char *comma = \",\", const char *raw = R\"x(q)\")x\")",
+            GetSignature(factory, "fixtures/literal_defaults"),
+            StringComparison.Ordinal);
+
+        // Assert: fields, a method, and a variable
+        Assert.EndsWith("\nLiteralBox<'('> (*open_field)(int);", GetSignature(factory, "fixtures/LiteralWidget/open_field"), StringComparison.Ordinal);
+        Assert.EndsWith("\nLiteralBox<')'> (*rows)[2];", GetSignature(factory, "fixtures/LiteralWidget/rows"), StringComparison.Ordinal);
+        Assert.EndsWith("\nLiteralBox<')'> (*handler(int id) const noexcept)(int)", GetSignature(factory, "fixtures/LiteralWidget/handler"), StringComparison.Ordinal);
+        Assert.Contains("\ninline LiteralBox<')'> (*literal_callback)(int)", GetSignature(factory, "fixtures/literal_callback"), StringComparison.Ordinal);
+
+        // Assert: conversions
+        var operators = factory.Writers["fixtures/LiteralWidget/operators"].Operations;
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == "operator LiteralBox<'('>()");
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == "operator LiteralBox<'<'>()");
+        Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code.EndsWith("\nexplicit operator LiteralBox<'('>() const", StringComparison.Ordinal));
+        Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code.EndsWith("\noperator LiteralBox<'<'>() const", StringComparison.Ordinal));
+
+        // Assert: specializations
+        Assert.Equal("LiteralBox<'>'>", factory.Writers["fixtures/LiteralBox{'}'}"].Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Equal("LiteralBox<')'>", factory.Writers["fixtures/LiteralBox{'_'}"].Operations.OfType<HeadingOperation>().First().Text);
+
+        // Assert: the namespace page shows declarator return types as written, without links
+        var rows = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        Assert.Contains(rows, r => r[0].Contains("[literal_trailing]", StringComparison.Ordinal) && r[1] == "LiteralBox<'('> (*)(int)");
+        Assert.Contains(rows, r => r[0].Contains("[literal_open_handler]", StringComparison.Ordinal) && r[1] == "LiteralBox<'('> (*)(double)");
+        Assert.Contains(rows, r => r[0].Contains("[literal_callback]", StringComparison.Ordinal) && r[1] == "LiteralBox<')'> (*)(int)");
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows declarations whose template arguments, <c>decltype</c> operands,
+    ///     exception specifications, and default arguments hold character and string literals with parentheses, angle
+    ///     brackets, and commas as declared, with qualified names inside the declarators.
+    /// </summary>
+    /// <remarks>Regression test: a parenthesis or bracket inside a literal was taken for a real one.</remarks>
+    [Fact]
+    public void CppGenerator_SingleFile_LiteralTemplateArguments_ShownAsDeclared()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+
+        // Assert: signatures
+        Assert.Contains("LiteralBox<'('> (*fixtures::literal_open_handler(int id))(double)", signatures);
+        Assert.Contains("LiteralBox<'>'> (*fixtures::literal_greater_handler(int id))(double)", signatures);
+        Assert.Contains("void fixtures::literal_take_row(LiteralBox<')'> (&row)[3])", signatures);
+        Assert.Contains("void fixtures::literal_flush() noexcept(sizeof(LiteralBox<')'>) > 0)", signatures);
+        Assert.Contains("// fixtures::LiteralWidget::open_field\nLiteralBox<'('> (*open_field)(int);", signatures);
+        Assert.Contains("// fixtures::LiteralWidget::operator LiteralBox<'('>\nexplicit operator LiteralBox<'('>() const", signatures);
+        Assert.Contains(signatures, s => s.StartsWith(
+            "void fixtures::literal_defaults(LiteralBox<'('> box = LiteralBox<'('>{}, LiteralBox<'>'> greater = LiteralBox<'>'>{}, const char *text = \"a)b\"",
+            StringComparison.Ordinal));
+
+        // Assert: headings
+        Assert.Contains("literal_take_char(decltype(')'))", headings);
+        Assert.Contains("LiteralBox<'>'>", headings);
+        Assert.Contains("LiteralBox<')'>", headings);
+        Assert.Contains("operator LiteralBox<'<'>()", headings);
+    }
+
+    /// <summary>
+    ///     Validates that field, variable, method, and specialization pages show declarations whose template arguments
+    ///     hold comparisons and shifts, parenthesized or not, inside array bounds or braces, or nested, as declared:
+    ///     arrays with the name before the bounds, function and member pointers with the name inside the group, and
+    ///     specializations named as written; and that the parameter table shows such a declarator type unlinked.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: one depth counter for angle brackets and parentheses put the name after array bounds
+    ///     (<c>ComparisonBox&lt;(1 &gt; 2)&gt;[2] greater_row;</c>), and a bracket or an unparenthesized <c>&lt;</c>
+    ///     kept template arguments open, which hid declarator groups, linked declarator types, and cut
+    ///     specialization names.
+    /// </remarks>
+    [Fact]
+    public void CppGenerator_Generate_ComparisonTemplateArguments_ShownAsDeclared()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+        string Signature(string page) => GetSignature(factory, $"fixtures/{page}");
+
+        // Assert: array fields and a variable, with the name before the bounds
+        Assert.EndsWith("\nComparisonBox<(1 > 2)> greater_row[2];", Signature("ComparisonHolder/greater_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<(1 < 2)> less_row[2];", Signature("ComparisonHolder/less_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonNumberBox<(comparison_shift >> 1)> shift_row[2];", Signature("ComparisonHolder/shift_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonPairBox<int, (3 > 2)> pair_row[2];", Signature("ComparisonHolder/pair_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonTypeBox<ComparisonBox<(1 > 2)>> nested_row[2];", Signature("ComparisonHolder/nested_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<1 < 2> unparenthesized_row[2];", Signature("ComparisonHolder/unparenthesized_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonNumberBox<1 << 2> shifted_row[2];", Signature("ComparisonHolder/shifted_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<comparison_low <= comparison_high> less_equal_row[2];", Signature("ComparisonHolder/less_equal_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonTypeBox<int[N > 1 ? 1 : 2]> greater_row[2];", Signature("ComparisonBounds/greater_row"), StringComparison.Ordinal);
+        Assert.EndsWith("\ninline ComparisonBox<(1 > 2)> comparison_values[2];", Signature("comparison_values"), StringComparison.Ordinal);
+
+        // Assert: function pointers, a member pointer, and functions with comparisons in their types and defaults
+        Assert.EndsWith("\nComparisonBox<(1 > 2)> (*greater_callback)(int);", Signature("ComparisonHolder/greater_callback"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonTypeBox<int[N < 2 ? 1 : 2]> (*less_callback)(int);", Signature("ComparisonBounds/less_callback"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid take_less(ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*callback)(int))", Signature("ComparisonBounds/take_less"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<N < 2> (*less_handler(int id))(double)", Signature("ComparisonBounds/less_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*greater_method())(int)", Signature("ComparisonBounds/greater_method"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid take_unparenthesized(ComparisonBox<1 < 2> (*callback)(int))", Signature("ComparisonHolder/take_unparenthesized"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<1 < 2> (*comparison_unparenthesized_handler(int id))(double)", Signature("comparison_unparenthesized_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nComparisonBox<(1 > 2)> (&comparison_row())[2]", Signature("comparison_row"), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\nvoid configure(bool less = (comparison_low < comparison_high), bool greater = (comparison_low > comparison_high))",
+            Signature("ComparisonHolder/configure"),
+            StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\nvoid comparison_take(ComparisonBox<(1 > 2)> (*callback)(int), int count = (comparison_low < comparison_high) ? 1 : 2)",
+            Signature("comparison_take"),
+            StringComparison.Ordinal);
+
+        // Assert: specializations named as written
+        var headings = factory.Writers.Values.Select(w => w.Operations.OfType<HeadingOperation>().FirstOrDefault()?.Text).ToList();
+        Assert.Contains("ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>", headings);
+        Assert.Contains("ComparisonSelector<ComparisonBox<bool{2 > 1}>>", headings);
+        Assert.Contains("ComparisonSelector<ComparisonBox<(1 > 2)>>", headings);
+        Assert.Contains("ComparisonSelector<ComparisonNumberBox<1 << 2>>", headings);
+
+        // Assert: the parameter table shows a declarator type as written, without links
+        var cells = factory.Writers["fixtures/ComparisonBounds/take_less"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r).ToList();
+        Assert.Contains("ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)", cells);
+        Assert.DoesNotContain(cells, c => c.Contains("[ComparisonTypeBox]", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows declarations whose template arguments hold comparisons and shifts,
+    ///     parenthesized or not or inside array bounds, as declared, with qualified names inside the declarators, and
+    ///     specializations named as written.
+    /// </summary>
+    /// <remarks>Regression test: one depth counter for angle brackets and parentheses misplaced the names.</remarks>
+    [Fact]
+    public void CppGenerator_SingleFile_ComparisonTemplateArguments_ShownAsDeclared()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+
+        // Assert: signatures
+        Assert.Contains("// fixtures::ComparisonHolder::greater_row\nComparisonBox<(1 > 2)> greater_row[2];", signatures);
+        Assert.Contains("// fixtures::ComparisonHolder::unparenthesized_row\nComparisonBox<1 < 2> unparenthesized_row[2];", signatures);
+        Assert.Contains("// fixtures::ComparisonBounds::less_callback\nComparisonTypeBox<int[N < 2 ? 1 : 2]> (*less_callback)(int);", signatures);
+        Assert.Contains(signatures, s => s.EndsWith("\ninline ComparisonBox<(1 > 2)> comparison_values[2];", StringComparison.Ordinal));
+        Assert.Contains("ComparisonBox<1 < 2> (*fixtures::comparison_unparenthesized_handler(int id))(double)", signatures);
+        Assert.Contains("ComparisonBox<(1 > 2)> (&fixtures::comparison_row())[2]", signatures);
+        Assert.Contains(
+            "void fixtures::comparison_take(ComparisonBox<(1 > 2)> (*callback)(int), int count = (comparison_low < comparison_high) ? 1 : 2)",
+            signatures);
+        Assert.Contains(signatures, s => s.EndsWith("\nComparisonBox<N < 2> (*less_handler(int id))(double)", StringComparison.Ordinal));
+        Assert.Contains(signatures, s => s.EndsWith("ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*greater_method())(int)", StringComparison.Ordinal));
+
+        // Assert: headings
+        Assert.Contains("ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>", headings);
+        Assert.Contains("ComparisonSelector<ComparisonBox<bool{2 > 1}>>", headings);
+        Assert.Contains("ComparisonSelector<ComparisonNumberBox<1 << 2>>", headings);
+    }
+
+    /// <summary>
+    ///     Validates that the C++20 function pages show declarations whose class-type template arguments are string
+    ///     literals holding a parenthesis, an escaped quote, or a comma, or whose argument is a UTF-8 character
+    ///     literal, as declared, including default arguments that hold such specializations.
+    /// </summary>
+    /// <remarks>Regression test: a parenthesis inside a string literal was taken for a real one.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_StringTemplateArguments_ShownAsDeclared()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+
+        // Assert
+        Assert.EndsWith("\nTextBox<\"a)b\"> (*text_close_handler(int id))(double)", GetSignature(factory, "fixtures/text_close_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nTextBox<\"x\\\"(y\"> (*text_escaped_handler(int id))(double)", GetSignature(factory, "fixtures/text_escaped_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nTextBox<\",\"> (*text_comma_handler(int id))(double)", GetSignature(factory, "fixtures/text_comma_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nUtf8LiteralBox<u8'('> (*utf8_open_handler(int id))(double)", GetSignature(factory, "fixtures/utf8_open_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid text_take(TextBox<\"a)b\"> (*callback)(int))", GetSignature(factory, "fixtures/text_take"), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\nvoid text_defaults(TextBox<\"a)b\"> box = TextBox<\"a)b\">{}, TextBox<\",\"> comma = TextBox<\",\">{})",
+            GetSignature(factory, "fixtures/text_defaults"),
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that member pages show cv, ref, and exception-specification qualifiers after the parameter list,
+    ///     <c>static</c> and <c>virtual</c> first, and <c>override</c>, <c>final</c>, <c>= 0</c>, and <c>= delete</c>
+    ///     after the declarator, as the members are declared.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_FunctionQualifiersAndSpecifiers_ShownAsDeclared()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        Assert.EndsWith("\nvoid (*handler(int id) const noexcept)(int)", GetSignature(factory, "fixtures/DeclaratorReturnWidget/handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvirtual void (*virtual_handler(int id) const)(int) = 0", GetSignature(factory, "fixtures/DeclaratorReturnWidget/virtual_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvirtual int value() const", GetSignature(factory, "fixtures/DeclaratorReturnWidget/value"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*deleted_handler(int id))(int) = delete", GetSignature(factory, "fixtures/DeclaratorReturnWidget/deleted_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nauto trailing_handler(int id) const -> void (*)(int)", GetSignature(factory, "fixtures/DeclaratorReturnWidget/trailing_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint (&row() &&)[3]", GetSignature(factory, "fixtures/DeclaratorReturnWidget/row"), StringComparison.Ordinal);
+        Assert.EndsWith("\nstatic void (*static_handler(int id = 4))(int)", GetSignature(factory, "fixtures/DeclaratorReturnWidget/static_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid flush() noexcept(sizeof(int) == 4)", GetSignature(factory, "fixtures/DeclaratorReturnWidget/flush"), StringComparison.Ordinal);
+        Assert.EndsWith("\nvoid (*virtual_handler(int id) const)(int) override", GetSignature(factory, "fixtures/DeclaratorReturnDerived/virtual_handler"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint value() const final", GetSignature(factory, "fixtures/DeclaratorReturnDerived/value"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a conversion function declared in a class is documented on the class's operators page with
+    ///     a signature written without a return type, and is not listed as a method.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ConversionFunctions_DocumentedWithOperators()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Assert
+        var operators = factory.Writers["fixtures/DeclaratorReturnWidget/operators"].Operations;
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == "operator bool()");
+        Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code == "// fixtures::DeclaratorReturnWidget::operator bool\noperator bool() const noexcept");
+        var methodCells = factory.Writers["fixtures/DeclaratorReturnWidget"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]);
+        Assert.DoesNotContain(methodCells, cell => cell.Contains("operator bool", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the constructor and operators pages show <c>explicit</c> first in the signature of each
+    ///     explicit constructor, constructor template, conversion function, conversion template, and inherited
+    ///     constructor, and not on implicit ones.
+    /// </summary>
+    /// <remarks>Regression test: the explicit specifier was never shown.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_ExplicitSpecifiers_ShownOnConstructorsAndConversions()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+        List<string> Signatures(string page) => factory.Writers[page].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert: constructors
+        var constructors = Signatures("fixtures/ExplicitWidget/ExplicitWidget");
+        Assert.Contains(constructors, s => s.EndsWith("\nexplicit ExplicitWidget(int value)", StringComparison.Ordinal));
+        Assert.Contains(constructors, s => s.EndsWith("\nexplicit ExplicitWidget(short s)", StringComparison.Ordinal));
+        Assert.Contains(constructors, s => s.EndsWith("\ntemplate <typename T>\nexplicit ExplicitWidget(T *pointer)", StringComparison.Ordinal));
+        Assert.Contains(constructors, s => s.EndsWith("\nExplicitWidget(double value)", StringComparison.Ordinal));
+
+        // Assert: conversions
+        var operators = Signatures("fixtures/ExplicitWidget/operators");
+        Assert.Contains(operators, s => s.EndsWith("\nexplicit operator bool() const", StringComparison.Ordinal));
+        Assert.Contains(operators, s => s.EndsWith("\nvirtual explicit operator long() const", StringComparison.Ordinal));
+        Assert.Contains(operators, s => s.EndsWith("\ntemplate <typename T>\nexplicit operator T *() const", StringComparison.Ordinal));
+        Assert.Contains(operators, s => s.EndsWith("\noperator int() const", StringComparison.Ordinal));
+
+        // Assert: inherited constructors
+        var inherited = Signatures("fixtures/ExplicitDerived/ExplicitDerived");
+        Assert.Contains(inherited, s => s.EndsWith("\nexplicit ExplicitDerived(int value)", StringComparison.Ordinal));
+        Assert.Contains(inherited, s => s.EndsWith("\nExplicitDerived(double value)", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows <c>explicit</c> first in the signature of explicit constructors and
+    ///     conversion functions, and not on implicit ones.
+    /// </summary>
+    /// <remarks>Regression test: the explicit specifier was never shown.</remarks>
+    [Fact]
+    public void CppGenerator_SingleFile_ExplicitSpecifiers_ShownOnConstructorsAndConversions()
+    {
+        // Arrange
+        var signatures = _fixture.PublicSingleFileFactory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert
+        Assert.Contains("// fixtures::ExplicitWidget::ExplicitWidget\nexplicit ExplicitWidget(int value)", signatures);
+        Assert.Contains("// fixtures::ExplicitWidget::ExplicitWidget\nExplicitWidget(double value)", signatures);
+        Assert.Contains("// fixtures::ExplicitWidget::operator bool\nexplicit operator bool() const", signatures);
+        Assert.Contains("// fixtures::ExplicitWidget::operator T *\ntemplate <typename T>\nexplicit operator T *() const", signatures);
+        Assert.Contains("// fixtures::ExplicitDerived::ExplicitDerived\nexplicit ExplicitDerived(int value)", signatures);
+    }
+
+    /// <summary>
+    ///     Validates that a C++20 conditional explicit specifier is shown with its condition as written, on a
+    ///     constructor and on a conversion function.
+    /// </summary>
+    /// <remarks>Regression test: the explicit specifier was never shown.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_ConditionalExplicit_ShownAsWritten()
+    {
+        // Arrange
+        var factory = _fixture.Cpp20PublicFactory;
+        List<string> Signatures(string page) => factory.Writers[page].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert
+        Assert.Contains(
+            Signatures("fixtures/ConditionalBox/ConditionalBox"),
+            s => s.Contains("\nexplicit(sizeof(T) > 4) ConditionalBox", StringComparison.Ordinal) && s.EndsWith("(T value)", StringComparison.Ordinal));
+        Assert.Contains(
+            Signatures("fixtures/ConditionalBox/operators"),
+            s => s.EndsWith("\nexplicit(sizeof(T) == 4) operator bool() const", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the operators pages show conversion functions and conversion templates with their
+    ///     conversion type as declared, in headings and signatures.
+    /// </summary>
+    /// <remarks>Regression test: they were shown with clang's canonical spelling, such as <c>operator type-parameter-0-0 *</c>.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_ConversionTemplates_ShowDeclaredTypeNames()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+        var widget = factory.Writers["fixtures/ConversionWidget/operators"].Operations;
+        var box = factory.Writers["fixtures/ConversionBox/operators"].Operations;
+
+        // Assert: headings
+        Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == "operator T *()");
+        Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == "operator size_type()");
+        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == "operator U *()");
+        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == "operator ConversionPair<T, U>()");
+
+        // Assert: signatures
+        Assert.Contains(
+            widget.OfType<SignatureOperation>(),
+            s => s.Code == "// fixtures::ConversionWidget::operator T *\ntemplate <typename T>\noperator T *() const");
+        Assert.Contains(
+            box.OfType<SignatureOperation>(),
+            s => s.Code.EndsWith("\noperator pointer() const", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that single-file output shows conversion templates with their conversion type as declared, in
+    ///     headings and signatures.
+    /// </summary>
+    /// <remarks>Regression test: they were shown with clang's canonical spelling, such as <c>operator type-parameter-0-0 *</c>.</remarks>
+    [Fact]
+    public void CppGenerator_SingleFile_ConversionTemplates_ShowDeclaredTypeNames()
+    {
+        // Arrange
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+
+        // Assert
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "operator T *()");
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "operator ConversionPair<T, U>()");
+        Assert.Contains(
+            operations.OfType<SignatureOperation>(),
+            s => s.Code == "// fixtures::ConversionWidget::operator T *\ntemplate <typename T>\noperator T *() const");
+    }
+
+    /// <summary>
+    ///     Validates that no heading, signature, paragraph, code block, link, or table cell of either output format
+    ///     holds clang's canonical spelling of a template parameter (<c>type-parameter-D-I</c>).
+    /// </summary>
+    /// <remarks>Regression test: conversion functions of templates were named with the canonical spelling.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_AllOutput_NoCanonicalTemplateParameterNames()
+    {
+        // Arrange
+        static IEnumerable<string> Texts(MarkdownOperation operation) => operation switch
+        {
+            HeadingOperation heading => [heading.Text],
+            SignatureOperation signature => [signature.Code],
+            ParagraphOperation paragraph => [paragraph.Text],
+            CodeBlockOperation codeBlock => [codeBlock.Code],
+            LinkOperation link => [link.Text, link.RelativePath],
+            TableOperation table => table.Headers.Concat(table.Rows.SelectMany(r => r)),
+            _ => [],
+        };
+        var factories = new[] { _fixture.PublicFactory, _fixture.PublicSingleFileFactory, _fixture.Cpp20PublicFactory };
+
+        // Act
+        var leaks = factories
+            .SelectMany(f => f.Writers)
+            .SelectMany(w => w.Value.Operations.SelectMany(Texts).Select(text => (Page: w.Key, Text: text)))
+            .Where(entry => entry.Page.Contains("type-parameter-", StringComparison.Ordinal) || entry.Text.Contains("type-parameter-", StringComparison.Ordinal))
+            .Select(entry => $"{entry.Page}: {entry.Text}")
+            .ToList();
+
+        // Assert
+        Assert.Empty(leaks);
     }
 
     /// <summary>
@@ -2674,12 +3182,12 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         // Assert: the type page lists the template and the template's page shows its header and parameters
         var cells = factory.Writers["fixtures/TemplateMemberWidget"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
         Assert.Contains("[as()](TemplateMemberWidget/as.md)", cells);
-        Assert.EndsWith("\ntemplate <typename T>\nT as()", GetSignature(factory, "fixtures/TemplateMemberWidget/as"), StringComparison.Ordinal);
+        Assert.EndsWith("\ntemplate <typename T>\nT as() const", GetSignature(factory, "fixtures/TemplateMemberWidget/as"), StringComparison.Ordinal);
         Assert.Contains(
             factory.Writers["fixtures/TemplateMemberWidget/as"].Operations.OfType<TableOperation>(),
             t => t.Rows.Any(r => r[0] == "T" && r[1] == "The target type."));
         Assert.EndsWith(
-            "\ntemplate <typename U>\nTemplateMemberWidget(U value)",
+            "\ntemplate <typename U>\nexplicit TemplateMemberWidget(U value)",
             GetSignature(factory, "fixtures/TemplateMemberWidget/TemplateMemberWidget"),
             StringComparison.Ordinal);
         Assert.True(factory.Writers.ContainsKey("fixtures/TemplateMemberDerived/as"), "Expected the as page on the derived type");

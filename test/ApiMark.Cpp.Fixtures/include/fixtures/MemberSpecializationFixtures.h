@@ -1,6 +1,7 @@
 // Fixture header that declares explicit and partial specializations of a member class template in a
-// class, and explicit and partial specializations, an explicit instantiation, and an implicit
-// instantiation of a variable template. Only the specializations are documented.
+// class, a partial specialization of a member class template of a class template named through a macro,
+// and explicit and partial specializations, an explicit instantiation, and an implicit instantiation of a
+// variable template. Only the specializations are documented.
 
 #pragma once
 
@@ -29,6 +30,31 @@ struct SpecializationHost {
     struct inner<T*> {
         /// @brief The pointer value.
         T* pointer;
+    };
+};
+
+/// Spells the name of a member partial specialization, so its template arguments cannot be read from the header.
+#define FIXTURES_SPEC_PAIR_INNER pair_inner
+
+/// @brief Hosts a member class template whose partial specialization is named through a macro.
+/// @tparam A The host type.
+template <typename A>
+struct SpecializationTemplateHost {
+    /// @brief Pairs two types.
+    /// @tparam B The first type.
+    /// @tparam C The second type.
+    template <typename B, typename C>
+    struct pair_inner {
+        /// @brief The second value.
+        C second;
+    };
+
+    /// @brief Pairs the host type with pointers.
+    /// @tparam C The pointed-to type.
+    template <typename C>
+    struct FIXTURES_SPEC_PAIR_INNER<A, C*> {
+        /// @brief The pointer value.
+        C* pointer;
     };
 };
 

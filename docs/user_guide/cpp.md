@@ -184,8 +184,19 @@ constructs.
   its name inside a function-pointer, member-pointer, or array declarator (`void (*callback)(int);`,
   `int values[4];`)
 - **Functions** — free functions and member functions, including member function templates and constructor templates
-  (each with its template header and *Template Parameters* table); variadic, deleted, and const-qualified signatures are
-  all represented. A calling convention such as `__cdecl`, `__stdcall`, or
+  (each with its template header and *Template Parameters* table), and conversion functions (`operator bool() const`,
+  documented with the class's operators). A conversion function is named with its conversion type as declared, with
+  the template parameter and alias names of the header (`template <typename T> operator T *() const`,
+  `operator size_type() const`). Every signature is shown as declared: default arguments as written, the
+  C-style variadic `...`, parameter packs (`Args &&... args`), the qualifiers after the parameter list (`const`,
+  `&&`, `noexcept`), `static`, `virtual`, `explicit` and `explicit(condition)` (C++20) as written on constructors and
+  conversion functions (an inherited constructor keeps the base constructor's), `override`, `final`, `= 0`, and
+  `= delete`. An `explicit` that a macro produces (`#define MY_EXPLICIT explicit`) is not shown. A function that
+  returns a function pointer, member-function pointer, or array reference has its name and parameters inside the
+  return type's declarator (`void (*get_handler(int id))(int)`, `int (&row())[3]`), and its *Returns* section shows
+  the return type (`void (*)(int)`); a function declared with a trailing return type is shown in that form
+  (`auto get_handler(int id) -> void (*)(int)`), because the trailing type may name the parameters. A calling
+  convention such as `__cdecl`, `__stdcall`, or
   `__attribute__((stdcall))` (also through a macro such as `WINAPI`) is left out of every signature and type:
   it is an ABI detail the compiler takes from the header, and callers never write it. A function, variable, enum, or
   `typedef` declared more than once (for example a prototype and then its definition, or an opaque enum and then its
@@ -229,11 +240,22 @@ when the literal has a leading unary `+`/`-` directly over it (e.g.
 `constexpr` variable, a literal longer than 64 characters is left out rather than cut,
 because a shortened literal would not be valid C++; a field shows its literal at any length.
 
+Default arguments are shown as written in the header, on one line, with the names and macros the header uses
+(`std::map<int, int> table = std::map<int, int>{}`, `int level = DEFAULT_LEVEL`, `float factor = 1.5f`). A default
+written over several lines is joined into one line, and block comments and `//` inside string literals are kept
+(`const char *url = "http://x" "y"`). A default longer than 64 characters is shown as `/* ... */` instead: it is not
+cut, because a shortened expression would not be valid C++, and not left out, because the parameter would then look
+required. A default that cannot be read as written, such as one with a comment between the `=` and the value, one
+with a line comment inside, or one that spans an `#ifdef` block, is shown as the value clang reports when it is a
+simple literal, and as `/* ... */` otherwise (`int a = /* ... */`). For example, when the default's `=` itself comes
+from a macro, the value clang reports is shown (`int value = 5`).
+
 ### Not Documented
 
 These declarations are skipped without a warning, even when they have doc comments:
 
 - Macro definitions, destructors, and friend declarations
+- Deduction guides
 - Variable templates declared in a class (static data member templates) and their specializations
 - Using-declarations that name a member class template or alias template
 
@@ -326,6 +348,10 @@ Block form:
 | `@throws <type>` | Documents an exception the function may throw |
 
 Missing `@brief` tags render as *No description provided.* in the output.
+
+A comment written between the start of a declaration and its name (`explicit /* note */ Widget(short s);`,
+`int /* units */ size();`) hides the doc comment above it: clang attaches no comment to the declaration, so it has no
+description.
 
 ### Emphasis
 
