@@ -12,6 +12,15 @@ documentation. It produces one library entry page, one namespace summary page,
 one type page per class or nested class, one detail page per non-operator member,
 and dedicated pages for enums, type aliases, concepts, and grouped operator overloads.
 
+Every C++ name, signature, and type the emitter writes into Markdown is escaped with
+`MarkdownEscaper.Escape`: page headings (`Stack\<T\>`, `operator\*(int \*)`), the link texts of
+the index, namespace, and type pages, the `**Inherits**` base names (`Base\<T\>`), the namespace
+and class names in the operators paragraphs, and the parameter-name and enum-value cells. Type
+cells and the Returns paragraph come from `CppTypeLinkResolver.Linkify`, which already escapes
+them. A pipe is left for the table writer. Using-declaration cells are code spans
+(`MarkdownEscaper.CodeSpan`). Doc-comment text and the configured title and description are
+Markdown and are written as they are.
+
 ### Data Model
 
 **PathConventionRows** (private static): path-convention table shown on `api.md`.
@@ -318,6 +327,8 @@ N/A - factory and writer exceptions are propagated without additional wrapping.
 - **CppTypeLinkResolver** — linkifies table-cell types and tracks external types.
 - **CppAstModel** — supplies classes, functions, fields, enums, and aliases.
 - **IMarkdownWriterFactory** — creates the individual output pages.
+- **MarkdownEscaper** (ApiMarkCore) — escapes C++ names, signatures, and types and builds code
+  spans; the unit tests use the real escaper.
 
 ### Callers
 

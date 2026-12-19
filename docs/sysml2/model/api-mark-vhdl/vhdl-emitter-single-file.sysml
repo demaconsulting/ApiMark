@@ -12,4 +12,7 @@ package ApiMarkVhdl_VhdlEmitterSingleFile {
             requirementFiles = ("docs/reqstream/api-mark-vhdl/vhdl-emitter-single-file.yaml");
         }
     }
+
+    // Escapes VHDL names, including extended identifiers, so they render literally in Markdown
+    dependency VhdlEmitterSingleFile to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
 }

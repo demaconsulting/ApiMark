@@ -96,8 +96,8 @@ shared by both format-specific emitters for every entity and package of a file.
   doc, may be null; `string fileName` — base name of the source file.
 - *Returns*: `void`.
 - *Algorithm*: when `fileDoc` is null or has no summary, writes nothing. Otherwise writes
-  the paragraph ``File `{fileName}`: {summary}`` and, when present, the details as a
-  second paragraph.
+  the paragraph ``File `{fileName}`: {summary}``, with the file name as a code span
+  (`MarkdownEscaper.CodeSpan`), and, when present, the details as a second paragraph.
 
 **VhdlEmitter.FormatArchitectureInternals** (internal static): Formats the documented
 internals of an architecture.
@@ -111,9 +111,23 @@ internals of an architecture.
   ``- **{name}** (constant `{type}` = `{value}`): {summary}``,
   ``- **{name}** (signal `{type}` = `{value}`): {summary}`` (the `= ...` part only when a
   value is declared), and `- **{label}** (process): {summary}`. Runs of whitespace in the
-  code texts are collapsed to one space so that each item stays on one line. Internals
-  without a summary are implementation detail and are left out; their details are not
-  written.
+  code texts are collapsed to one space so that each item stays on one line. The names and
+  labels are escaped with `MarkdownEscaper.Escape`, so the extended identifier `\st*\` is
+  written `**\\st\*\\**`, and the code texts are code spans (`MarkdownEscaper.CodeSpan`), whose
+  fence the text cannot close. Internals without a summary are implementation detail and are
+  left out; their details are not written.
+
+**VhdlEmitter.IdentifiersEqual** (internal static): Returns whether two identifiers are the
+same VHDL name.
+
+- *Parameters*: `string a`, `string b` — identifiers as written.
+- *Returns*: `bool`.
+- *Algorithm*: IEEE 1076-2008 makes basic identifiers case-insensitive and extended identifiers
+  (written between backslashes) case-sensitive and distinct from every basic identifier. So when
+  either identifier starts with `\`, the two are compared exactly (ordinal comparison); otherwise they are compared
+  ignoring case. `Counter` equals `COUNTER`, `\Bus\` differs from `\bus\`, and `\bus\` differs
+  from `bus`. Both format-specific emitters use it to find the architectures of an entity and the
+  `@param` description of each subprogram parameter.
 
 **VhdlNames** (internal): Builds the `SymbolNameRegistry` for the parsed model. Every entity, package and
 subprogram page name comes from it and is escaped exactly once; reserved device names (for example `aux`) get a
@@ -137,6 +151,8 @@ See `docs/design/api-mark-core/file-naming-rules.md`.
   `config.Format` is `GradualDisclosure`.
 - **VhdlEmitterSingleFile** (internal) — instantiated and called when
   `config.Format` is `SingleFile`.
+- **MarkdownEscaper** (ApiMarkCore) — escapes the names of architecture internals and builds
+  the code spans of their code texts and of file names; the unit tests use the real escaper.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,
   `VhdlArchitectureDecl` (with its internals: `VhdlTypeDecl`, `VhdlConstantDecl`,
   `VhdlSignalDecl`, `VhdlProcessDecl`), `VhdlPackageDecl`, and `VhdlDocComment` record types.

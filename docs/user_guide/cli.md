@@ -151,17 +151,16 @@ of a hundred or more entries. Keep it to namespaces, types, and free functions w
   value.
 - **Leave members out of the headings**: `--compact-members` keeps namespaces and types as headings and writes each
   member (each `d+3` heading) as a bold entry instead, for renderers that build a table of contents from every heading
-  and have no depth limit. Each entry starts with an explicit anchor, `<a id="get-1"></a>**get()**`, whose id is the one
-  GitHub (and pandoc with `gfm_auto_identifiers`) gives that heading in the default output, numbering repeated names
-  `-1`, `-2`, so links to members keep working. A `*` or `_` in a member is escaped (`set(const char \*)`) so the entry
-  shows the name as written. It allows one more `--depth` level. Gradual-disclosure output ignores `--compact-members`,
-  because its pages already list members in tables.
+  and have no depth limit. Each entry starts with an explicit anchor, `<a id="get-1"></a>**get()**`, whose id is the
+  slug GitHub (and pandoc with `gfm_auto_identifiers`) would build from the entry text. Every id on the page is unique:
+  a renderer numbers only the headings it sees, so an entry whose slug is taken by any heading of the page, earlier or
+  later, or by an earlier entry, is numbered past it (`-1`, `-2`). A member `baz()` followed by a type `Baz` gives the
+  type heading `baz` and the member entry `baz-1`. A `*` or `_` in a member is escaped (`set(const char \*)`) so the
+  entry shows the name as written. It allows one more `--depth` level. Gradual-disclosure output ignores
+  `--compact-members`, because its pages already list members in tables.
 
-  Two things to know about the compact output. A renderer numbers only the headings it sees, so a type or namespace
-  heading that repeats the name of an earlier member (a member `baz()`, then a type `Baz`) gets the member's id, and a
-  hand-written link to the default id of that heading (`#baz-1`) no longer resolves; ApiMark itself writes no such
-  links. The anchors are inline HTML (`<a id>`), so a Markdown linter that checks the generated file with rule MD033
-  needs to allow the `a` element.
+  The anchors are inline HTML (`<a id>`), so a Markdown linter that checks the generated file with rule MD033 needs to
+  allow the `a` element.
 
 ```bash
 # Short table of contents without a depth limit: members become anchored bold entries

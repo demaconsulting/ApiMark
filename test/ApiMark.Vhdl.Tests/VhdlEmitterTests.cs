@@ -85,4 +85,48 @@ public class VhdlEmitterTests
         // Assert: no writers created
         Assert.Empty(factory.Writers);
     }
+
+    /// <summary>
+    ///     Validates that the names of architecture internals are escaped and their code texts are code
+    ///     spans, so extended identifiers render literally in the list.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_FormatArchitectureInternals_ExtendedIdentifiers_EscapesNamesAndFencesCode()
+    {
+        // Arrange
+        var doc = new VhdlDocComment("Documented.", null, []);
+        var arch = new VhdlArchitectureDecl("rtl", "e", doc)
+        {
+            Types = [new VhdlTypeDecl(@"\st*\", "(idle,\n    run)", doc)],
+            Constants = [new VhdlConstantDecl(@"\k|v\", "natural", "0", doc)],
+            Signals = [new VhdlSignalDecl(@"\s_\", "bit", "'1'", doc)],
+            Processes = [new VhdlProcessDecl(@"\p*\", doc)],
+        };
+
+        // Act
+        var internals = VhdlEmitter.FormatArchitectureInternals(arch);
+
+        // Assert
+        Assert.Equal(
+            @"- **\\st\*\\** (type `(idle, run)`): Documented." + "\n" +
+            @"- **\\k|v\\** (constant `natural` = `0`): Documented." + "\n" +
+            @"- **\\s\_\\** (signal `bit` = `'1'`): Documented." + "\n" +
+            @"- **\\p\*\\** (process): Documented.",
+            internals);
+    }
+
+    /// <summary>
+    ///     Validates the VHDL case rules for identifiers: basic identifiers match ignoring case, extended
+    ///     identifiers match only exactly, and an extended identifier never matches a basic one.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_IdentifiersEqual_ExtendedAndBasic_FollowVhdlCaseRules()
+    {
+        // Act / Assert
+        Assert.True(VhdlEmitter.IdentifiersEqual("Counter", "COUNTER"));
+        Assert.True(VhdlEmitter.IdentifiersEqual(@"\Bus\", @"\Bus\"));
+        Assert.False(VhdlEmitter.IdentifiersEqual(@"\Bus\", @"\bus\"));
+        Assert.False(VhdlEmitter.IdentifiersEqual(@"\bus\", "bus"));
+        Assert.False(VhdlEmitter.IdentifiersEqual("bus", @"\bus\"));
+    }
 }

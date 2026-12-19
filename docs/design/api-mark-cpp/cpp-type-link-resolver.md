@@ -8,9 +8,11 @@
 ### Purpose
 
 CppTypeLinkResolver resolves simplified C++ type strings to Markdown table-cell
-content. It links documented intra-library types, leaves primitives and `std::`
-types unchanged, and accumulates non-`std` external type references for later
-emission in page-level `External Types` tables.
+and paragraph content. It links documented intra-library types, leaves primitives and `std::`
+types without a link, and accumulates non-`std` external type references for later
+emission in page-level `External Types` tables. Its result is Markdown: the type text is escaped
+with `MarkdownEscaper.Escape`, so the `*`, `<`, and `>` of a type render literally, and the
+callers write it into cells and paragraphs as it is.
 
 ### Data Model
 
@@ -37,8 +39,8 @@ private `_knownTypes` field.
   qualified C++ name to documentation page key.
 - *Preconditions*: `knownTypes` must not be null; throws `ArgumentNullException` if null.
 
-- **Linkify** — returns the original string unchanged for null/whitespace input,
-  primitives, and `std::` types; also returns the original value unchanged when
+- **Linkify** — returns null/whitespace input unchanged; returns the Markdown-escaped value
+  (`MarkdownEscaper.Escape`) for primitives and `std::` types; also returns the escaped value when
   qualifier stripping yields an empty string (degenerate input), and, without tracking an external type, when the
   type holds a `(` outside template arguments (`HasDeclaratorGroup`, checked on the whole spelling before stripping,
   because stripping cuts at the first `<`): a type written with a declarator group, such as a function pointer
@@ -58,7 +60,10 @@ private `_knownTypes` field.
   template-argument prefix corruption: derives `startIdx` as the position after the
   last `::` in the original string (or 0 for unqualified types), calls
   `IndexOf(shortName, startIdx)` to locate the exact token, then reconstructs the
-  result as `original[..idx] + linked + original[(idx + shortName.Length)..]`.
+  result as `Escape(original[..idx]) + linked + Escape(original[(idx + shortName.Length)..])`,
+  where `linked` is `[Escape(shortName)](path)`: the text around the link is escaped on its own,
+  so `const acme::Box<int *> *` becomes `const acme::[Box](Box.md)\<int \*\> \*`. Every result is
+  final Markdown and must not be escaped again; a pipe is left for the table writer.
   A null `currentFolder` is treated as an empty string (root-level file).
   The target page key is mapped to the registry-approved names (`CppNames`); nothing is escaped again.
   `currentFolder` is the output folder exactly as the emitter writes it (already sanitized by the
@@ -82,8 +87,8 @@ private `_knownTypes` field.
 
 Constructor throws `ArgumentNullException` when `knownTypes` is null. `Linkify` throws
 `ArgumentNullException` when `externalTypes` is null. All other unsupported input
-(null/whitespace `cppTypeString`, empty stripped name) is handled by returning the original
-value unchanged rather than throwing.
+(null/whitespace `cppTypeString`, empty stripped name) is handled by returning the input
+(null/whitespace) or its escaped form (empty stripped name) rather than throwing.
 
 ### External Interfaces
 
@@ -94,10 +99,12 @@ N/A - in-process utility class only.
 - **System.IO.Path** — computes relative Markdown paths.
 - **System.Collections.Generic** — stores known types and external-type sets.
 - **CppAstModel** — `CppSpellingScanner.MaskNestedText` masks a type spelling before `HasDeclaratorGroup` searches it.
+- **MarkdownEscaper** (ApiMarkCore) — escapes the type text around and inside the link; the unit
+  tests use the real escaper.
 
 ### Callers
 
 - **CppGenerator** — constructs the resolver from the flattened known-type map.
 - **CppEmitter** — stores and forwards the resolver.
 - **CppEmitterGradualDisclosure** — calls `Linkify` for return-type, parameter,
-  field-type, and alias-type cells.
+  field-type, and alias-type cells and the Returns paragraph.

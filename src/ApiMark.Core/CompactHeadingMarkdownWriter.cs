@@ -12,46 +12,43 @@ namespace ApiMark.Core;
 ///         built from the headings grows with the member count. Wrapping the single-file writer in this
 ///         decorator, with the maximum set to the type level, keeps namespaces and types as headings and
 ///         turns every member-level heading into a paragraph of the form
-///         <c>&lt;a id="{slug}"&gt;&lt;/a&gt;**{text}**</c>. The emitters stay unchanged: they keep
+///         <c>&lt;a id="{id}"&gt;&lt;/a&gt;**{text}**</c>. The emitters stay unchanged: they keep
 ///         calling <see cref="WriteHeading"/>, and only the rendering differs.
 ///     </para>
 ///     <para>
-///         The anchor id is the one a renderer would give the heading in the default output, so a link
-///         written against the default output still reaches the entry. Ids follow the GitHub algorithm
-///         (also used by pandoc with <c>gfm_auto_identifiers</c>): the leading and trailing spaces
-///         and tabs that the renderer strips from heading content are removed, the text is
-///         lower-cased, every
-///         character other than letters, digits, spaces, hyphens, and underscores is removed, spaces
-///         become hyphens, and a repeated id gets <c>-1</c>, <c>-2</c>, and so on (the shared
-///         <see cref="MarkdownText.BuildHeadingAnchor"/> and <see cref="HeadingAnchorTable"/>). Every
-///         heading text, passed through or compacted, is counted in one document-wide table in writing
-///         order, exactly as the renderer counts the headings of the default output, so each anchor
-///         carries the id of its heading in the default output and no two anchors written by this
-///         decorator share an id. Text whose id is empty gets no anchor.
-///     </para>
-///     <para>
-///         A renderer numbers only the headings it sees, so the ids of passed-through headings can
-///         differ from the default output: when a heading that stays a heading repeats the text of an
-///         earlier compacted entry (a member <c>baz()</c> followed later by a type <c>Baz</c>), the
-///         renderer gives the heading the base id <c>baz</c>, which the entry's anchor already carries,
-///         and the default-output id <c>baz-1</c> no longer exists. A link to the member still reaches
-///         the member, because it comes first. Single-file output writes no links to its own headings,
-///         so only links written by hand against the default output are affected.
+///         Every id on the page is unique. A renderer numbers only the headings it sees, not the
+///         explicit anchors, so an anchor must avoid the id of every heading of the page, including
+///         the headings written after it. The decorator therefore holds the page until
+///         <see cref="Complete"/>: each heading that stays a heading is recorded at once with
+///         <see cref="PageAnchorAllocator.AddHeading"/> (its id is the one the renderer gives it), and
+///         at <see cref="Complete"/> each entry receives its id from
+///         <see cref="PageAnchorAllocator.AddAnchor"/>, in page order, before the page is written
+///         through. An entry's id is the GitHub slug of its text (see
+///         <see cref="PageAnchorAllocator.Slug"/>), numbered <c>-1</c>, <c>-2</c>, and so on past every
+///         heading id and every earlier entry id. A member <c>baz()</c> followed later by a type
+///         <c>Baz</c> gives the type heading <c>baz</c> and the member entry <c>baz-1</c>. Text whose
+///         id is empty gets no anchor. Single-file output writes no links to its own headings or
+///         entries, so deciding the ids at completion breaks no link.
 ///     </para>
 ///     <para>
 ///         The entry text is the heading text, stripped of leading and trailing spaces and tabs as
 ///         heading content is, with every <c>*</c> and <c>_</c> that is not already
 ///         backslash-escaped escaped, so that the text renders literally between the <c>**</c>
 ///         delimiters, as it does in a heading (for example the C++ member <c>set(const char *)</c>).
-///         The anchor id is built from the unescaped text, so it is the id of the heading. This
-///         escaping is not <see cref="MarkdownText.EscapeInline"/>: it applies to heading text that is
-///         already Markdown, keeps the escapes the emitters wrote, and adds only the ones the bold
-///         delimiters need.
+///         The escapes do not change the id, because the slug of escaped text equals the slug of the
+///         text it renders. This escaping is not
+///         <see cref="MarkdownText.EscapeInline"/>: it applies to heading text that is already
+///         Markdown, keeps the escapes the emitters wrote, and adds only the ones the bold delimiters
+///         need.
 ///     </para>
 ///     <para>
-///         The instance owns <c>inner</c>: completing the decorator completes it, and disposing the
-///         decorator disposes it. Not thread-safe; like
-///         every <see cref="IMarkdownWriter"/>, an instance is used by one emitter for one file.
+///         The page is held in memory until <see cref="Complete"/>, so null arguments and heading
+///         arguments are checked when a method is called, while the other argument checks of the
+///         inner writer surface at <see cref="Complete"/>. The instance owns <c>inner</c>: completing
+///         the decorator writes the held page to it and completes it, and disposing the decorator
+///         disposes it; disposing without <see cref="Complete"/> discards the held page, so nothing is
+///         published. Not thread-safe; like every <see cref="IMarkdownWriter"/>, an instance is used
+///         by one emitter for one file.
 ///     </para>
 /// </remarks>
 public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
@@ -62,20 +59,32 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
     /// </summary>
     public const int MaxHeadingLevelLimit = 6;
 
-    /// <summary>The wrapped writer that receives every call, with deep headings rewritten.</summary>
+    /// <summary>The wrapped writer that receives the held page when this decorator is completed.</summary>
     private readonly IMarkdownWriter _inner;
 
     /// <summary>The deepest heading level written as a heading; deeper levels become compact entries.</summary>
     private readonly int _maxHeadingLevel;
 
     /// <summary>
-    ///     Document-wide anchor table, shared by every heading in writing order, so each id is the one
-    ///     GitHub gives the heading in the default output (see <see cref="HeadingAnchorTable"/>).
+    ///     The page's id allocator: every passed-through heading is added when it is written, and
+    ///     every entry anchor is allocated at <see cref="Complete"/>.
     /// </summary>
-    private readonly HeadingAnchorTable _anchors = new();
+    private readonly PageAnchorAllocator _anchors = new();
 
-    /// <summary>Whether this instance has been disposed.</summary>
-    private bool _disposed;
+    /// <summary>
+    ///     The held page: one write to the inner writer per call, in page order, replayed at
+    ///     <see cref="Complete"/>.
+    /// </summary>
+    private readonly List<Action> _pending = [];
+
+    /// <summary>
+    ///     Whether this decorator accepts no more writes and no <see cref="Complete"/>: set when
+    ///     <see cref="Complete"/> starts (whether or not it succeeds) and by <see cref="Dispose"/>.
+    /// </summary>
+    private bool _closed;
+
+    /// <summary>Whether the inner writer has been completed or disposed, so it needs no more disposal.</summary>
+    private bool _innerReleased;
 
     /// <summary>
     ///     Initializes a new decorator over <paramref name="inner"/>.
@@ -128,6 +137,11 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
     ///     Writes a heading, or a compact anchored bold entry when <paramref name="level"/> is deeper
     ///     than the maximum heading level.
     /// </summary>
+    /// <remarks>
+    ///     A heading up to the maximum level is recorded at once in the page's id table, so that every
+    ///     entry anchor allocated at <see cref="Complete"/> avoids its id; a compacted heading is
+    ///     held, and its anchor id is decided at <see cref="Complete"/>.
+    /// </remarks>
     /// <param name="level">
     ///     Heading level, at least 1. Levels up to the maximum are passed to the inner writer, which
     ///     accepts 1–6; deeper levels are never written as headings, so they may exceed 6.
@@ -139,12 +153,12 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="level"/> is less than 1.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="text"/> is empty.</exception>
-    /// <exception cref="ObjectDisposedException">Thrown if this writer has been disposed.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if this writer has been completed or disposed.</exception>
     public void WriteHeading(int level, string text)
     {
         // Apply the IMarkdownWriter heading contract here, because compacted levels never reach
         // the inner writer that would otherwise check it
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(_closed, this);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(level);
         ArgumentNullException.ThrowIfNull(text);
         if (text.Length == 0)
@@ -152,13 +166,12 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
             throw new ArgumentException("Heading text must not be empty.", nameof(text));
         }
 
-        // Count every heading in writing order so the ids match those of the default output
-        var anchor = _anchors.RegisterHeading(text);
-
-        // Headings up to the maximum level are unchanged
+        // Headings up to the maximum level are unchanged; their ids are recorded now, in page
+        // order, exactly as the renderer will number them
         if (level <= _maxHeadingLevel)
         {
-            _inner.WriteHeading(level, text);
+            _anchors.AddHeading(text);
+            _pending.Add(() => _inner.WriteHeading(level, text));
             return;
         }
 
@@ -171,81 +184,140 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
             return;
         }
 
-        // Deeper headings become a bold entry with an explicit anchor carrying the heading's id; the
-        // text is escaped so that a * or _ in it does not end or start emphasis inside the bold
-        var entry = EscapeEmphasisDelimiters(content);
-        _inner.WriteParagraph(anchor.Length == 0 ? $"**{entry}**" : $"<a id=\"{anchor}\"></a>**{entry}**");
+        // Deeper headings become a bold entry with an explicit anchor whose id is allocated at
+        // completion, after every heading of the page is known
+        _pending.Add(() => WriteEntry(content));
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ObjectDisposedException">Thrown if this writer has been disposed.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="language"/> or <paramref name="code"/> is null.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if this writer has been completed or disposed.</exception>
     public void WriteSignature(string language, string code)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _inner.WriteSignature(language, code);
+        ObjectDisposedException.ThrowIf(_closed, this);
+        ArgumentNullException.ThrowIfNull(language);
+        ArgumentNullException.ThrowIfNull(code);
+        _pending.Add(() => _inner.WriteSignature(language, code));
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ObjectDisposedException">Thrown if this writer has been disposed.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> is null.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if this writer has been completed or disposed.</exception>
     public void WriteParagraph(string text)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _inner.WriteParagraph(text);
+        ObjectDisposedException.ThrowIf(_closed, this);
+        ArgumentNullException.ThrowIfNull(text);
+        _pending.Add(() => _inner.WriteParagraph(text));
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ObjectDisposedException">Thrown if this writer has been disposed.</exception>
+    /// <remarks>
+    ///     The headers and rows are copied when this method is called, so later changes by the caller
+    ///     do not reach the held page.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="headers"/> or <paramref name="rows"/> is null.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if this writer has been completed or disposed.</exception>
     public void WriteTable(string[] headers, IEnumerable<string[]> rows)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _inner.WriteTable(headers, rows);
+        ObjectDisposedException.ThrowIf(_closed, this);
+        ArgumentNullException.ThrowIfNull(headers);
+        ArgumentNullException.ThrowIfNull(rows);
+
+        // Snapshot the table now: the caller may reuse or change its arrays after the call, and a
+        // lazy sequence must be enumerated while its source is still as the caller left it; a null
+        // row is kept so that the inner writer rejects it at completion
+        var headerCopy = (string[])headers.Clone();
+        var rowCopy = rows.Select(row => row is null ? row! : (string[])row.Clone()).ToList();
+        _pending.Add(() => _inner.WriteTable(headerCopy, rowCopy));
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ObjectDisposedException">Thrown if this writer has been disposed.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="language"/> or <paramref name="code"/> is null.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if this writer has been completed or disposed.</exception>
     public void WriteCodeBlock(string language, string code)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _inner.WriteCodeBlock(language, code);
+        ObjectDisposedException.ThrowIf(_closed, this);
+        ArgumentNullException.ThrowIfNull(language);
+        ArgumentNullException.ThrowIfNull(code);
+        _pending.Add(() => _inner.WriteCodeBlock(language, code));
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ObjectDisposedException">Thrown if this writer has been disposed.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> or <paramref name="relativePath"/> is null.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if this writer has been completed or disposed.</exception>
     public void WriteLink(string text, string relativePath)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _inner.WriteLink(text, relativePath);
+        ObjectDisposedException.ThrowIf(_closed, this);
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(relativePath);
+        _pending.Add(() => _inner.WriteLink(text, relativePath));
     }
 
     /// <summary>
-    ///     Completes the inner writer, which publishes its page, and releases this decorator.
+    ///     Allocates the entry anchors, writes the held page to the inner writer, and completes the
+    ///     inner writer, which publishes the page.
     /// </summary>
     /// <remarks>
-    ///     When the inner writer fails to complete, this decorator stays open, so the following
-    ///     <see cref="Dispose"/> still disposes the inner writer.
+    ///     The entry anchors are allocated in page order, after every heading of the page has been
+    ///     recorded, so each is numbered past every heading id and every earlier anchor id. The
+    ///     decorator accepts no further writes or completion once this method starts, whether or not
+    ///     it succeeds. When writing the held page or completing the inner writer throws (for example
+    ///     an argument of a held write that the inner writer rejects, or an I/O error), the exception
+    ///     propagates, nothing is published, and the following <see cref="Dispose"/> disposes the
+    ///     inner writer.
     /// </remarks>
     /// <exception cref="ObjectDisposedException">Thrown if this writer was already completed or disposed.</exception>
     public void Complete()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(_closed, this);
+        _closed = true;
+
+        // Replay the held page in order; each entry takes its anchor id as it is reached, so the
+        // ids are allocated in page order after all headings
+        foreach (var write in _pending)
+        {
+            write();
+        }
+
+        _pending.Clear();
+
+        // Publish the page; the inner writer is released by its own completion
         _inner.Complete();
-        _disposed = true;
+        _innerReleased = true;
     }
 
     /// <summary>
-    ///     Disposes the inner writer; without an earlier <see cref="Complete"/>, the inner writer
-    ///     discards its page.
+    ///     Disposes the inner writer; without an earlier successful <see cref="Complete"/>, the held
+    ///     page is discarded and the inner writer publishes nothing.
     /// </summary>
     /// <remarks>Safe to call multiple times, and after <see cref="Complete"/>; subsequent calls are no-ops.</remarks>
     public void Dispose()
     {
-        if (_disposed)
+        _closed = true;
+        _pending.Clear();
+        if (_innerReleased)
         {
             return;
         }
 
-        _disposed = true;
+        _innerReleased = true;
         _inner.Dispose();
+    }
+
+    /// <summary>
+    ///     Writes one compact entry to the inner writer, with an anchor id allocated now.
+    /// </summary>
+    /// <param name="content">The heading text, stripped of surrounding spaces and tabs; not empty.</param>
+    /// <remarks>
+    ///     Called only while <see cref="Complete"/> replays the held page, after every heading of the
+    ///     page has been recorded in the id table. The text is escaped so that a <c>*</c> or <c>_</c>
+    ///     in it does not end or start emphasis inside the bold delimiters.
+    /// </remarks>
+    private void WriteEntry(string content)
+    {
+        var anchor = _anchors.AddAnchor(content);
+        var entry = EscapeEmphasisDelimiters(content);
+        _inner.WriteParagraph(anchor.Length == 0 ? $"**{entry}**" : $"<a id=\"{anchor}\"></a>**{entry}**");
     }
 
     /// <summary>

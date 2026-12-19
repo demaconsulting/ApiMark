@@ -78,6 +78,21 @@ sections:
           - CppGenerator_Generate_ValidHeaders_CreatesApiEntrypoint
           - ApiMark_CppGeneration
           - ApiMark_CppEnforceDocs
+      - id: ApiMarkCpp-RenderMarkdownLiterally
+        title: ApiMarkCpp shall render C++ names, signatures, and types literally in the headings, lists, link texts, paragraphs, and table cells of every output format, without changing their heading ids.
+        tags: [system]
+        justification: |
+          C++ declarations such as int* operator*(int* a, int* b), bool operator|(flags, flags), Box<int>, and
+          std::vector<int> contain characters that Markdown reads as emphasis, HTML tags, or table delimiters.
+          Written raw, the documentation shows the wrong name, loses template arguments, or breaks lists and
+          tables; changing heading ids would break links to the documentation.
+        children:
+          - ApiMarkCpp-CppEmitter-RenderNamesLiterally
+          - ApiMarkCpp-CppEmitterGradualDisclosure-RenderNamesLiterally
+          - ApiMarkCpp-CppEmitterSingleFile-RenderNamesLiterally
+          - ApiMarkCpp-CppTypeLinkResolver-EscapeTypeText
+        tests:
+          - CppGenerator_Generate_MarkdownSignificantSignatures_RenderLiterally
       - id: ApiMarkCpp-EmitExternalTypesSection
         title: ApiMarkCpp shall render unrecognized non-std type references in an External Types section on the affected page.
         tags: [system]

@@ -18,6 +18,9 @@ sections:
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderArchitectureInternals
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderFileDescription
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-CompleteEveryPage
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderNamesLiterally
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-ListOwnArchitectures
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-DescribeOwnParameters
             tests:
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage
               - VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesEntityPage
@@ -107,3 +110,38 @@ sections:
               complete would therefore be missing from the output.
             tests:
               - VhdlEmitterGradualDisclosure_Emit_EntitiesAndPackages_CompletesEveryPage
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderNamesLiterally
+            title: >-
+              VhdlEmitterGradualDisclosure shall Markdown-escape the VHDL names, including extended identifiers,
+              that it writes into page headings, link texts, bold entries, and table cells, write file names,
+              package names, types, definitions, and values as code spans, leave a pipe for the table writer, and
+              write every name, type, and default value of a table cell on one line.
+            justification: |
+              Extended identifiers such as \my*name\ and \a|b\ contain backslashes and Markdown syntax that
+              would otherwise escape the next character or start emphasis. A generic type or default value
+              written over several source lines would put a line break into a table cell and break the row.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_ExtendedIdentifiers_EscapesHeadingsLinkTextAndCells
+              - VhdlEmitterGradualDisclosure_Emit_MultiLineGenericType_WritesOneLineCell
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-ListOwnArchitectures
+            title: >-
+              VhdlEmitterGradualDisclosure shall list on an entity page exactly the architectures whose entity
+              name is the same VHDL identifier, comparing basic identifiers without regard to case and extended
+              identifiers exactly.
+            justification: |
+              Extended identifiers are case-sensitive (IEEE 1076-2008), so \Bus\ and \bus\ are different
+              entities; listing the architectures of one on the page of the other documents the wrong
+              implementation.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_ExtendedEntitiesDifferingInCase_ListOwnArchitecturesOnly
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-DescribeOwnParameters
+            title: >-
+              VhdlEmitterGradualDisclosure shall show on a subprogram page for each parameter the @param
+              description whose name is the same VHDL identifier, comparing basic identifiers without regard to
+              case and extended identifiers exactly.
+            justification: |
+              Extended identifiers are case-sensitive (IEEE 1076-2008), so \Bus\ and \bus\ are different
+              parameters; showing the description of one for the other documents the wrong argument.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_ExtendedParametersDifferingInCase_DescribeOwnParameters
+              - VhdlEmitterGradualDisclosure_Emit_BasicParameterDifferingInCase_ShowsDescription

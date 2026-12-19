@@ -139,7 +139,8 @@ flowchart TD
 
 - **clang** — external AST parser used through `ClangAstParser`.
 - **ApiMarkCore** — provides `IApiGenerator`, `IApiEmitter`, `EmitConfig`,
-  `IContext`, `IMarkdownWriterFactory`, and `GlobFileCollector`.
+  `IContext`, `IMarkdownWriterFactory`, `GlobFileCollector`, `CompactHeadingMarkdownWriter`,
+  and `MarkdownEscaper`.
 
 ## Risk Control Measures
 
@@ -178,6 +179,10 @@ N/A - not a safety-classified software item.
    qualified matches and unambiguous short-name matches become Markdown links;
    unknown non-`std` namespaced types are accumulated and emitted in an
    `External Types` section at the bottom of the affected page.
+8. Every C++ name, signature, and type written into a heading, list, link text, paragraph, or
+   table cell is escaped with `MarkdownEscaper`, so `int* operator*(int* b)`, `Box<int>`, and
+   `std::vector<int>` render literally; escaping keeps heading ids unchanged, and a pipe is left
+   for the table writer.
 
 ## Design Constraints
 

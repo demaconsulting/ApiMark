@@ -393,7 +393,7 @@ public partial class CppEmitterGradualDisclosureTests
         // Assert: primary, its specializations (ordinal), then traits2
         var typesTable = factory.GetWriter("", "testlib").Operations.OfType<TableOperation>().First();
         Assert.Equal(
-            ["[traits](testlib/traits.md)", "[traits<T *>](testlib/traits{T_}.md)", "[traits<int>](testlib/traits{int}.md)", "[traits2](testlib/traits2.md)"],
+            ["[traits](testlib/traits.md)", @"[traits\<T \*\>](testlib/traits{T_}.md)", @"[traits\<int\>](testlib/traits{int}.md)", "[traits2](testlib/traits2.md)"],
             typesTable.Rows.Select(r => r[0]));
     }
 
@@ -688,7 +688,7 @@ public partial class CppEmitterGradualDisclosureTests
         // Assert
         var signature = Assert.Single(writer.Operations.OfType<SignatureOperation>());
         Assert.Equal("// testlib::on_change\nvoid on_change(void (*cb)(int))", signature.Code);
-        Assert.Contains(writer.Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "cb" && r[1] == "void (*)(int)"));
+        Assert.Contains(writer.Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "cb" && r[1] == @"void (\*)(int)"));
     }
 
     /// <summary>
@@ -756,11 +756,11 @@ public partial class CppEmitterGradualDisclosureTests
         // Assert: the signature and Returns section of the function page
         var page = factory.GetWriter("testlib", "get_handler").Operations;
         Assert.Equal("// testlib::get_handler\nvoid (*get_handler(int id))(int)", Assert.Single(page.OfType<SignatureOperation>()).Code);
-        Assert.Contains(page.OfType<ParagraphOperation>(), p => p.Text == "void (*)(int)");
+        Assert.Contains(page.OfType<ParagraphOperation>(), p => p.Text == @"void (\*)(int)");
 
         // Assert: the Returns cell of the namespace page, and no External Types section
         var nsPage = factory.GetWriter(string.Empty, "testlib").Operations;
-        Assert.Contains(nsPage.OfType<TableOperation>(), t => t.Rows.Any(r => r[0].Contains("get_handler", StringComparison.Ordinal) && r[1] == "void (*)(int)"));
+        Assert.Contains(nsPage.OfType<TableOperation>(), t => t.Rows.Any(r => r[0].Contains("get_handler", StringComparison.Ordinal) && r[1] == @"void (\*)(int)"));
         Assert.DoesNotContain(nsPage.OfType<HeadingOperation>(), h => h.Text == "External Types");
     }
 
@@ -776,15 +776,15 @@ public partial class CppEmitterGradualDisclosureTests
 
         // Assert: free-function overload headings and signatures
         var logPage = factory.GetWriter("testlib", "log").Operations;
-        Assert.Contains(logPage.OfType<HeadingOperation>(), h => h.Text == "log(const char *)");
-        Assert.Contains(logPage.OfType<HeadingOperation>(), h => h.Text == "log(const char *, ...)");
+        Assert.Contains(logPage.OfType<HeadingOperation>(), h => h.Text == @"log(const char \*)");
+        Assert.Contains(logPage.OfType<HeadingOperation>(), h => h.Text == @"log(const char \*, ...)");
         Assert.Contains(logPage.OfType<SignatureOperation>(), s => s.Code.EndsWith("void log(const char *fmt, ...)", StringComparison.Ordinal));
 
         // Assert: constructor and method link texts on the type page
         var rows = factory.GetWriter("testlib", "Widget").Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
         Assert.Contains(rows, r => r.StartsWith("[Widget(int, ...)]", StringComparison.Ordinal));
-        Assert.Contains(rows, r => r.StartsWith("[Log(const char *, ...)]", StringComparison.Ordinal));
-        Assert.Contains(rows, r => r.StartsWith("[Log(const char *)]", StringComparison.Ordinal));
+        Assert.Contains(rows, r => r.StartsWith(@"[Log(const char \*, ...)]", StringComparison.Ordinal));
+        Assert.Contains(rows, r => r.StartsWith(@"[Log(const char \*)]", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -857,7 +857,7 @@ public partial class CppEmitterGradualDisclosureTests
         var headingIndex = operations.IndexOf(new HeadingOperation(2, "Nested Classes"));
         var table = Assert.IsType<TableOperation>(operations[headingIndex + 1]);
         Assert.Equal(
-            ["[inner](Host/inner.md)", "[inner<int>](Host/inner{int}.md)", "[inner2](Host/inner2.md)"],
+            ["[inner](Host/inner.md)", @"[inner\<int\>](Host/inner{int}.md)", "[inner2](Host/inner2.md)"],
             table.Rows.Select(r => r[0]));
     }
 
@@ -1179,7 +1179,7 @@ public partial class CppEmitterGradualDisclosureTests
         Assert.True(factory.HasWriter("api-2", "operators"));
         Assert.Contains(
             factory.GetWriter("api-2", "operators").Operations.OfType<HeadingOperation>(),
-            h => h.Level == 2 && h.Text.StartsWith("operator<<", StringComparison.Ordinal));
+            h => h.Level == 2 && h.Text.StartsWith(@"operator\<\<", StringComparison.Ordinal));
         Assert.True(factory.HasWriter("api-2/Outer", "operators-2"));
         Assert.True(factory.HasWriter("api-2/Outer", "operators"));
         Assert.True(factory.HasWriter("other", "operators-2"));
@@ -1275,5 +1275,97 @@ public partial class CppEmitterGradualDisclosureTests
             Assert.NotEmpty(factory.Writers);
             Assert.All(factory.Writers, pair => Assert.True(pair.Value.IsCompleted, $"Page '{pair.Key}' was not completed."));
         }
+    }
+
+    /// <summary>
+    ///     Validates that gradual-disclosure headings, link texts, and table cells escape the
+    ///     Markdown-significant characters of C++ names and types, while a pipe is left for the table writer
+    ///     and a using-declaration is written as a code span.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_MarkdownSignificantNames_EscapesHeadingsLinkTextAndCells()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildMarkdownSignificantModel();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: page headings render the names literally; the pipe operator is unchanged
+        var operations = factory.Writers.Values.SelectMany(w => w.Operations).ToList();
+        Assert.Contains(new HeadingOperation(1, @"Box\<int\>"), operations);
+        Assert.Contains(new HeadingOperation(2, "operator|(Flags, Flags)"), operations);
+        Assert.Contains(new HeadingOperation(2, @"operator\*(int \*)"), operations);
+        Assert.Contains(new ParagraphOperation(@"int \*"), operations);
+
+        // Assert: link texts and cells are escaped, and the using-declaration is a code span with a longer fence
+        var cells = operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r).ToList();
+        Assert.Contains(cells, c => c.StartsWith(@"[Box\<int\>](", StringComparison.Ordinal));
+        Assert.Contains(@"Box\<int\> \*", cells);
+        Assert.Contains(@"int \*", cells);
+        Assert.Contains(@"\_None", cells);
+        Assert.Contains("``using Base<T>::`odd`;``", cells);
+    }
+
+    /// <summary>
+    ///     Validates that the Inherits paragraph of a class page shows a template base with its angle
+    ///     brackets, which would otherwise be read as an HTML tag and disappear.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_TemplateBase_InheritsShowsAngleBrackets()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildMarkdownSignificantModel();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the class template's own heading and its base are escaped
+        var operations = factory.Writers.Values.SelectMany(w => w.Operations).ToList();
+        Assert.Contains(new HeadingOperation(1, @"Derived\<T\>"), operations);
+        Assert.Contains(new ParagraphOperation(@"**Inherits**: Base\<T\>"), operations);
+    }
+
+    /// <summary>
+    ///     Builds a namespace <c>testlib</c> whose names and types contain Markdown-significant characters: the
+    ///     enum <c>Flags</c> with the value <c>_None</c>, the free functions <c>operator|(Flags, Flags)</c> and
+    ///     <c>take(Box&lt;int&gt; *)</c>, the class <c>Ptrs</c> with the member <c>int *operator*(int *)</c>, the
+    ///     class template <c>Box</c> and its specialization <c>Box&lt;int&gt;</c>, and the class template
+    ///     <c>Derived</c> deriving from <c>Base&lt;T&gt;</c> with a using-declaration that contains a backtick.
+    /// </summary>
+    /// <returns>The emitter and the namespace declarations.</returns>
+    private static (CppEmitter Emitter, SortedDictionary<string, CppEmitter.NamespaceDeclarations> NsDecls, CppTypeLinkResolver Resolver) BuildMarkdownSignificantModel()
+    {
+        var doc = new CppDocComment("Documented.", null, [], null);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Enums.Add(new CppEnum("Flags", [new CppEnumValue("_None", doc), new CppEnumValue("Read", doc)], false, null, doc));
+        ns.FreeFunctions.Add(new CppFunction(
+            "operator|", "bool", [new CppParameter("a", "Flags"), new CppParameter("b", "Flags")], CppAccessibility.Public, false, false, false, false, false, false, null, doc));
+        ns.FreeFunctions.Add(new CppFunction(
+            "take", "void", [new CppParameter("p", "Box<int> *")], CppAccessibility.Public, false, false, false, false, false, false, null, doc));
+        ns.Classes.Add(new CppClass(
+            "Ptrs",
+            [],
+            [],
+            [new CppFunction("operator*", "int *", [new CppParameter("b", "int *")], CppAccessibility.Public, false, false, false, false, false, false, null, doc)],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            doc));
+        ns.Classes.Add(new CppClass("Box", [], [new CppTemplateParam("T")], [], [], [], [], false, false, null, doc));
+        ns.Classes.Add(new CppClass("Box<int>", [], [], [], [], [], [], false, false, null, doc));
+        ns.Classes.Add(new CppClass("Derived", [new CppBaseType("Base<T>")], [new CppTemplateParam("T")], [], [], [], [], false, false, null, doc)
+        {
+            UsingDeclarations = [new CppUsingDeclaration("odd", "using Base<T>::`odd`;", CppAccessibility.Public, null, doc)],
+        });
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        return (new CppEmitter(options, nsDecls, resolver), nsDecls, resolver);
     }
 }

@@ -12,4 +12,7 @@ package ApiMarkCpp_CppEmitterGradualDisclosure {
             requirementFiles = ("docs/reqstream/api-mark-cpp/cpp-emitter-gradual-disclosure.yaml");
         }
     }
+
+    // Escapes C++ names, signatures, and types so they render literally in Markdown
+    dependency CppEmitterGradualDisclosure to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
 }

@@ -27,6 +27,8 @@ runtime is a NuGet package, and the generated lexer and parser are committed sou
 
 ## Acceptance Criteria
 
+- VHDL extended identifiers with Markdown-significant characters render literally in gradual and
+  single-file output, and their heading ids are the slugs of the identifiers as declared.
 - All ApiMarkVhdl tests pass with zero failures.
 - The parser correctly extracts the entity name, generics, and ports from the counter fixture file,
   including the entity name `counter`.
@@ -174,3 +176,10 @@ generics, ports, packages, and their exported members, treats the `Public`,
 visibility concept), and never flags architecture-internal types, constants, signals, or
 processes (an implementation detail, at every tier). Full test-by-test detail is documented in the
 DocumentationCoverageChecker verification document under this subsystem.
+
+**Extended identifiers render literally**: Parses a temporary `.vhd` file declaring the entity
+`\my*name\` with the port `\a|b\` and verifies, in gradual and single-file output, that the
+heading is `\\my\*name\\`, the port cell is `\\a|b\\` (the pipe is escaped by the table writer),
+and the slug of the heading equals the slug of the identifier as declared (requirement
+`ApiMarkVhdl-RenderNamesLiterally`). Tested by
+`VhdlGenerator_Generate_ExtendedIdentifiers_RenderLiterally`.

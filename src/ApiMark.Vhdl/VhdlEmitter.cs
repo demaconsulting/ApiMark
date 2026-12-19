@@ -60,6 +60,25 @@ internal sealed class VhdlEmitter : IApiEmitter
         }
     }
 
+    /// <summary>
+    ///     Returns whether two VHDL identifiers name the same thing, following the case rules of
+    ///     IEEE 1076-2008 section 15.4.
+    /// </summary>
+    /// <remarks>
+    ///     Basic identifiers are case-insensitive (<c>Counter</c> and <c>COUNTER</c> are the same), while an
+    ///     extended identifier, written between backslashes, is case-sensitive and is never equal to a basic
+    ///     identifier (<c>\Bus\</c>, <c>\bus\</c>, and <c>bus</c> are three different names). So an identifier
+    ///     that starts with a backslash is compared exactly (ordinal comparison), and two basic identifiers ignoring case.
+    ///     Pure and thread-safe.
+    /// </remarks>
+    /// <param name="a">The first identifier as written. Must not be null.</param>
+    /// <param name="b">The second identifier as written. Must not be null.</param>
+    /// <returns><see langword="true"/> when the identifiers are the same VHDL name.</returns>
+    internal static bool IdentifiersEqual(string a, string b) =>
+        a.StartsWith('\\') || b.StartsWith('\\')
+            ? string.Equals(a, b, StringComparison.Ordinal)
+            : string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Gets the summary from a VhdlDocComment, or null.</summary>
     /// <param name="doc">The doc comment to extract from, or null.</param>
     /// <returns>The summary text, or null if doc is null.</returns>
@@ -151,7 +170,7 @@ internal sealed class VhdlEmitter : IApiEmitter
             return;
         }
 
-        writer.WriteParagraph($"File `{fileName}`: {summary}");
+        writer.WriteParagraph($"File {MarkdownEscaper.CodeSpan(fileName)}: {summary}");
         if (!string.IsNullOrEmpty(fileDoc!.Details))
         {
             writer.WriteParagraph(fileDoc.Details);
@@ -167,7 +186,10 @@ internal sealed class VhdlEmitter : IApiEmitter
     ///     detail and are left out. The lines have the forms <c>- **name** (type `definition`): summary</c>,
     ///     <c>- **name** (constant `type` = `value`): summary</c>, <c>- **name** (signal `type` = `value`): summary</c>
     ///     (the value part only when a value is declared) and <c>- **label** (process): summary</c>; runs of
-    ///     whitespace in the code texts are collapsed to single spaces so each item stays on one line.
+    ///     whitespace in the code texts are collapsed to single spaces so each item stays on one line. The
+    ///     names are Markdown-escaped (<see cref="MarkdownEscaper.Escape"/>) and the code texts are code spans
+    ///     (<see cref="MarkdownEscaper.CodeSpan"/>), so extended identifiers such as <c>\my*name\</c> and
+    ///     definitions containing backticks render literally.
     /// </remarks>
     /// <param name="arch">The architecture declaration.</param>
     /// <returns>The Markdown list, or null when the architecture has no documented internals.</returns>
@@ -176,27 +198,30 @@ internal sealed class VhdlEmitter : IApiEmitter
         var lines = new List<string>();
         lines.AddRange(arch.Types
             .Where(t => GetSummary(t.Doc) != null)
-            .Select(t => $"- **{t.Name}** (type `{CollapseWhitespace(t.Definition)}`): {t.Doc!.Summary}"));
+            .Select(t => $"- **{MarkdownEscaper.Escape(t.Name)}** (type {MarkdownEscaper.CodeSpan(CollapseWhitespace(t.Definition))}): {t.Doc!.Summary}"));
         lines.AddRange(arch.Constants
             .Where(c => GetSummary(c.Doc) != null)
-            .Select(c => $"- **{c.Name}** (constant {FormatTypeAndValue(c.TypeName, c.Value)}): {c.Doc!.Summary}"));
+            .Select(c => $"- **{MarkdownEscaper.Escape(c.Name)}** (constant {FormatTypeAndValue(c.TypeName, c.Value)}): {c.Doc!.Summary}"));
         lines.AddRange(arch.Signals
             .Where(s => GetSummary(s.Doc) != null)
-            .Select(s => $"- **{s.Name}** (signal {FormatTypeAndValue(s.TypeName, s.DefaultValue)}): {s.Doc!.Summary}"));
+            .Select(s => $"- **{MarkdownEscaper.Escape(s.Name)}** (signal {FormatTypeAndValue(s.TypeName, s.DefaultValue)}): {s.Doc!.Summary}"));
         lines.AddRange(arch.Processes
             .Where(p => GetSummary(p.Doc) != null)
-            .Select(p => $"- **{p.Label}** (process): {p.Doc!.Summary}"));
+            .Select(p => $"- **{MarkdownEscaper.Escape(p.Label)}** (process): {p.Doc!.Summary}"));
         return lines.Count > 0 ? string.Join("\n", lines) : null;
     }
 
-    /// <summary>Formats a type and an optional value as <c>`type`</c> or <c>`type` = `value`</c>.</summary>
+    /// <summary>
+    ///     Formats a type and an optional value as <c>`type`</c> or <c>`type` = `value`</c>, each a code span
+    ///     whose fence the text cannot close.
+    /// </summary>
     /// <param name="typeName">The subtype indication.</param>
     /// <param name="value">The value expression, or null.</param>
     /// <returns>The formatted text.</returns>
     private static string FormatTypeAndValue(string typeName, string? value) =>
         string.IsNullOrEmpty(value)
-            ? $"`{CollapseWhitespace(typeName)}`"
-            : $"`{CollapseWhitespace(typeName)}` = `{CollapseWhitespace(value)}`";
+            ? MarkdownEscaper.CodeSpan(CollapseWhitespace(typeName))
+            : $"{MarkdownEscaper.CodeSpan(CollapseWhitespace(typeName))} = {MarkdownEscaper.CodeSpan(CollapseWhitespace(value))}";
 
     /// <summary>Collapses every run of whitespace (including line breaks) in a code text to one space.</summary>
     /// <param name="text">The code text.</param>

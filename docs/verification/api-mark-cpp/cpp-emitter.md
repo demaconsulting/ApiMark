@@ -309,3 +309,12 @@ and `template <typename T>` followed by `constexpr int size_v<T*> = 8;`. Tested 
 
 **Variable specializations ordered after their primary**: Verifies that `OrderVariables` orders `alpha`, `size_v`,
 `size_v<T*>`, `size_v<int>`, `size_v2`. Tested by `CppEmitter_OrderVariables_Specializations_FollowTheirPrimary`.
+
+**Combined member page headings are escaped**: Verifies that a combined page for two overloads of
+`_M_get` taking `int *` and `Box<int> &` has the H1 `\_M_get` and the H2 headings
+`\_M_get(int \*) (Method)` and `\_M_get(Box\<int\> &) (Method)`. Tested by
+`CppEmitter_WriteCombinedMemberPage_MarkdownSignificantSignatures_EscapesHeadings`.
+
+**External Types cells are escaped**: Verifies that the External Types rows for `_Impl` in
+`__detail` and `Holder<T>` in `acme` are `\_Impl` / `\_\_detail` and `Holder\<T\>` / `acme`. Tested by
+`CppEmitter_WriteExternalTypesSection_UnderscoredOrTemplateType_EscapesCells`.

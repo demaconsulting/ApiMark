@@ -228,7 +228,7 @@ public class CppTypeLinkResolverTests
         var result = resolver.Linkify("acme::Logger *", string.Empty, externalTypes);
 
         // Assert
-        Assert.Equal("acme::Logger *", result);
+        Assert.Equal(@"acme::Logger \*", result);
         Assert.Single(externalTypes);
         Assert.Equal("Logger", externalTypes.First().TypeString);
         Assert.Equal("acme", externalTypes.First().Namespace);
@@ -260,12 +260,12 @@ public class CppTypeLinkResolverTests
         var externalTemplateFunctionPointer = resolver.Linkify("other::Bag<int> (*)(int)", string.Empty, externalTypes);
 
         // Assert
-        Assert.Equal("void (acme::Target::*)(int)", memberPointer);
-        Assert.Equal("void (*)(int)", functionPointer);
-        Assert.Equal("int (&)[3]", arrayReference);
-        Assert.Equal("acme::Box<int> (*)(int)", templateFunctionPointer);
-        Assert.Equal("Box<(3 > 2)> (*)(int)", comparisonFunctionPointer);
-        Assert.Equal("other::Bag<int> (*)(int)", externalTemplateFunctionPointer);
+        Assert.Equal(@"void (acme::Target::\*)(int)", memberPointer);
+        Assert.Equal(@"void (\*)(int)", functionPointer);
+        Assert.Equal(@"int (&)\[3\]", arrayReference);
+        Assert.Equal(@"acme::Box\<int\> (\*)(int)", templateFunctionPointer);
+        Assert.Equal(@"Box\<(3 \> 2)\> (\*)(int)", comparisonFunctionPointer);
+        Assert.Equal(@"other::Bag\<int\> (\*)(int)", externalTemplateFunctionPointer);
         Assert.Empty(externalTypes);
     }
 
@@ -290,9 +290,9 @@ public class CppTypeLinkResolverTests
         var stdFunction = resolver.Linkify("std::function<void (int)>", "acme", externalTypes);
 
         // Assert
-        Assert.Equal("acme::[Box](Box.md)<void (int)>", functionArgument);
-        Assert.Equal("const acme::[Box](Box.md)<(3 > 2)> &", comparisonArgument);
-        Assert.Equal("std::function<void (int)>", stdFunction);
+        Assert.Equal(@"acme::[Box](Box.md)\<void (int)\>", functionArgument);
+        Assert.Equal(@"const acme::[Box](Box.md)\<(3 \> 2)\> &", comparisonArgument);
+        Assert.Equal(@"std::function\<void (int)\>", stdFunction);
         Assert.Empty(externalTypes);
     }
 
@@ -319,10 +319,10 @@ public class CppTypeLinkResolverTests
         var externalPointer = resolver.Linkify("other::Bag<'('> (*)(int)", string.Empty, externalTypes);
 
         // Assert
-        Assert.Equal("acme::Box<'('> (*)(int)", openPointer);
-        Assert.Equal("Box<'<'> (*)(double)", lessPointer);
-        Assert.Equal("acme::Box<\"a(b\"> (*)(int)", stringPointer);
-        Assert.Equal("other::Bag<'('> (*)(int)", externalPointer);
+        Assert.Equal(@"acme::Box\<'('\> (\*)(int)", openPointer);
+        Assert.Equal(@"Box\<'\<'\> (\*)(double)", lessPointer);
+        Assert.Equal(@"acme::Box\<""a(b""\> (\*)(int)", stringPointer);
+        Assert.Equal(@"other::Bag\<'('\> (\*)(int)", externalPointer);
         Assert.Empty(externalTypes);
     }
 
@@ -347,9 +347,9 @@ public class CppTypeLinkResolverTests
         var stringValue = resolver.Linkify("acme::Box<\"a)b\">", "acme", externalTypes);
 
         // Assert
-        Assert.Equal("const acme::[Box](Box.md)<')'> &", closeReference);
-        Assert.Equal("acme::[Box](Box.md)<'('>", openValue);
-        Assert.Equal("acme::[Box](Box.md)<\"a)b\">", stringValue);
+        Assert.Equal(@"const acme::[Box](Box.md)\<')'\> &", closeReference);
+        Assert.Equal(@"acme::[Box](Box.md)\<'('\>", openValue);
+        Assert.Equal(@"acme::[Box](Box.md)\<""a)b""\>", stringValue);
         Assert.Empty(externalTypes);
     }
 
@@ -380,10 +380,10 @@ public class CppTypeLinkResolverTests
         var externalPointer = resolver.Linkify("other::Bag<1 < 2> (*)(int)", string.Empty, externalTypes);
 
         // Assert
-        Assert.Equal("TBox<int[N < 2 ? 1 : 2]> (*)(int)", boundPointer);
-        Assert.Equal("acme::Box<1 < 2> (*)(int)", lessPointer);
-        Assert.Equal("Box<(1 < 2)> (*)(int)", parenthesizedPointer);
-        Assert.Equal("other::Bag<1 < 2> (*)(int)", externalPointer);
+        Assert.Equal(@"TBox\<int\[N \< 2 ? 1 : 2\]\> (\*)(int)", boundPointer);
+        Assert.Equal(@"acme::Box\<1 \< 2\> (\*)(int)", lessPointer);
+        Assert.Equal(@"Box\<(1 \< 2)\> (\*)(int)", parenthesizedPointer);
+        Assert.Equal(@"other::Bag\<1 \< 2\> (\*)(int)", externalPointer);
         Assert.Empty(externalTypes);
     }
 
@@ -410,10 +410,10 @@ public class CppTypeLinkResolverTests
         var bound = resolver.Linkify("TBox<int[N > 1 ? 1 : 2]>", "acme", externalTypes);
 
         // Assert
-        Assert.Equal("acme::[Box](Box.md)<(1 < 2)>", parenthesized);
-        Assert.Equal("acme::[Box](Box.md)<Inner<(1 > 2)>>", nested);
-        Assert.Equal("acme::[Box](Box.md)<1 < 2>", unparenthesized);
-        Assert.Equal("[TBox](TBox.md)<int[N > 1 ? 1 : 2]>", bound);
+        Assert.Equal(@"acme::[Box](Box.md)\<(1 \< 2)\>", parenthesized);
+        Assert.Equal(@"acme::[Box](Box.md)\<Inner\<(1 \> 2)\>\>", nested);
+        Assert.Equal(@"acme::[Box](Box.md)\<1 \< 2\>", unparenthesized);
+        Assert.Equal(@"[TBox](TBox.md)\<int\[N \> 1 ? 1 : 2\]\>", bound);
         Assert.Empty(externalTypes);
     }
 
@@ -459,7 +459,7 @@ public class CppTypeLinkResolverTests
         // Assert: "Foo" is linked but "FooBar" is not wrapped in a link
         Assert.Contains("[Foo](", result, StringComparison.Ordinal);
         Assert.DoesNotContain("[FooBar]", result, StringComparison.Ordinal);
-        Assert.EndsWith("<FooBar>", result, StringComparison.Ordinal);
+        Assert.EndsWith(@"\<FooBar\>", result, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -486,7 +486,7 @@ public class CppTypeLinkResolverTests
         // Assert: "Foo" is linked but the template argument "FooBar" is not corrupted
         Assert.Contains("[Foo](", result, StringComparison.Ordinal);
         Assert.DoesNotContain("[FooBar]", result, StringComparison.Ordinal);
-        Assert.EndsWith("<ns::FooBar>", result, StringComparison.Ordinal);
+        Assert.EndsWith(@"\<ns::FooBar\>", result, StringComparison.Ordinal);
     }
 
     /// <summary>Validates that the constructor throws when knownTypes is null.</summary>
@@ -506,5 +506,46 @@ public class CppTypeLinkResolverTests
 
         // Act / Assert
         Assert.Throws<ArgumentNullException>(() => resolver.Linkify("SomeType", string.Empty, null!));
+    }
+
+    /// <summary>
+    ///     Validates that template, pointer, and edge-underscore types that are not linked are returned as
+    ///     Markdown-escaped text, so they render literally in a table cell or paragraph.
+    /// </summary>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_TemplateAndPointerTypes_ReturnsEscapedText()
+    {
+        // Arrange
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var vector = resolver.Linkify("std::vector<int>", string.Empty, externalTypes);
+        var pointer = resolver.Linkify("int **", string.Empty, externalTypes);
+        var impl = resolver.Linkify("const __detail::_Impl &", string.Empty, externalTypes);
+
+        // Assert
+        Assert.Equal(@"std::vector\<int\>", vector);
+        Assert.Equal(@"int \*\*", pointer);
+        Assert.Equal(@"const \_\_detail::\_Impl &", impl);
+    }
+
+    /// <summary>
+    ///     Validates that an intra-library type with qualifiers and template arguments is returned with the
+    ///     text around the link escaped and the link itself kept as Markdown.
+    /// </summary>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_IntraLibraryTypeWithQualifiers_EscapesAroundLink()
+    {
+        // Arrange
+        var knownTypes = new Dictionary<string, string>(StringComparer.Ordinal) { ["acme::Box"] = "acme/Box" };
+        var resolver = new CppTypeLinkResolver(knownTypes);
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var result = resolver.Linkify("const acme::Box<int *> *", "acme", externalTypes);
+
+        // Assert
+        Assert.Equal(@"const acme::[Box](Box.md)\<int \*\> \*", result);
     }
 }

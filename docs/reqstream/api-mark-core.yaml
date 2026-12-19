@@ -160,21 +160,23 @@ sections:
           - SymbolNameRegistry_Resolve_CaseTwins_LowestKeyWinsAndOtherGetsSuffix
           - FileNameRules_IsLegalSegment_IllegalName_ReturnsFalse
       - id: ApiMarkCore-CompactHeadingMarkdownWriter-ProvideCompactMemberEntries
-        title: ApiMark Core shall provide a Markdown writer that writes headings below a chosen level as anchored bold entries whose ids match the headings they replace, so emitters can shorten a table of contents without changing what they write.
+        title: ApiMark Core shall provide a Markdown writer that writes headings below a chosen level as anchored bold entries, with every heading id and anchor id of the page unique, so emitters can shorten a table of contents without changing what they write.
         tags: [system]
         justification: |
           Single-file output for a library with many members has a table of contents with one
           entry per member. All three language emitters need the same way to keep members out of
-          the headings while links to them keep working, so it is one shared, tested writer.
+          the headings while every member stays addressable by its own id, so it is one shared,
+          tested writer.
         children:
           - ApiMarkCore-CompactHeadingMarkdownWriter-PassThroughShallowHeadings
           - ApiMarkCore-CompactHeadingMarkdownWriter-WriteAnchoredEntry
-          - ApiMarkCore-CompactHeadingMarkdownWriter-UseDefaultHeadingIds
+          - ApiMarkCore-CompactHeadingMarkdownWriter-UniquePageIds
           - ApiMarkCore-CompactHeadingMarkdownWriter-ForwardOtherWrites
           - ApiMarkCore-CompactHeadingMarkdownWriter-HonorWriterContract
         tests:
           - CompactHeadingMarkdownWriter_WriteHeading_BelowMaxLevel_WritesAnchoredBoldEntry
           - CompactHeadingMarkdownWriter_WriteHeading_RepeatedText_NumbersAnchorsLikeGitHub
+          - ApiMarkCore_CompactPage_HeadingsAndAnchors_AllIdsUnique
       - id: ApiMarkCore-MarkdownText-ProvideMarkdownTextHelpers
         title: ApiMark Core shall provide Markdown text helpers that turn raw API text into inline Markdown that renders exactly as written and compute the GitHub ids of a page's headings, so every language emitter escapes names and numbers anchors the same way.
         tags: [system]
@@ -191,6 +193,41 @@ sections:
           - MarkdownText_EscapeInline_EmphasisAndCodeDelimiters_AreEscaped
           - MarkdownText_EscapeInline_BoundaryUnderscoreRuns_AreEscaped
           - HeadingAnchorTable_Register_RepeatedBase_AppendsCounter
+      - id: ApiMarkCore-PageAnchorAllocator-ProvidePageAnchorIds
+        title: ApiMark Core shall provide one per-page id allocator that gives every heading the GitHub-style id a renderer assigns it and every explicit anchor an id that no heading or earlier anchor of the page has, numbering repeats -1, -2, and so on.
+        tags: [system]
+        justification: |
+          A renderer numbers only the headings it sees, not explicit anchors, so a page that mixes
+          headings and anchors repeats an id unless one place allocates all of them. The language
+          emitters must share one tested algorithm, so that ids agree with the rendered page and
+          with each other across C++, .NET, and VHDL output.
+        children:
+          - ApiMarkCore-PageAnchorAllocator-SlugLikeGitHub
+          - ApiMarkCore-PageAnchorAllocator-NumberHeadingsLikeRenderer
+          - ApiMarkCore-PageAnchorAllocator-AnchorsAvoidEveryId
+          - ApiMarkCore-PageAnchorAllocator-EmptySlugWritesNoAnchor
+          - ApiMarkCore-PageAnchorAllocator-RejectHeadingAfterAnchor
+          - ApiMarkCore-PageAnchorAllocator-RejectNullText
+        tests:
+          - ApiMarkCore_CompactPage_HeadingsAndAnchors_AllIdsUnique
+      - id: ApiMarkCore-MarkdownEscaper-ProvideMarkdownEscaping
+        title: ApiMark Core shall provide one Markdown escaper that makes code-derived text render literally in headings, paragraphs, link texts, and table cells and writes code as inline code spans, without changing the GitHub id of an escaped heading and without escaping a table cell's pipes twice.
+        tags: [system]
+        justification: |
+          C++ and VHDL names, signatures, and identifiers contain characters that Markdown reads as emphasis,
+          HTML, links, or escapes. Every emitter needs the same, tested rules, and escaping must not change the
+          ids that links and anchors use or break the cells the table writer escapes.
+        children:
+          - ApiMarkCore-MarkdownEscaper-EscapeInlineText
+          - ApiMarkCore-MarkdownEscaper-KeepInWordUnderscores
+          - ApiMarkCore-MarkdownEscaper-LeavePipesToTableWriter
+          - ApiMarkCore-MarkdownEscaper-SingleLine
+          - ApiMarkCore-MarkdownEscaper-EscapeClosingHashes
+          - ApiMarkCore-MarkdownEscaper-CodeSpanFence
+          - ApiMarkCore-MarkdownEscaper-RejectNull
+        tests:
+          - ApiMarkCore_MarkdownEscaping_EscapedHeading_KeepsSlugOfRawText
+          - ApiMarkCore_MarkdownEscaping_TableThroughFileWriter_WritesOneCellPerColumn
       - id: ApiMarkCore-ProvideEmitterContract
         title: ApiMark Core shall provide a well-defined emitter contract.
         tags: [system]

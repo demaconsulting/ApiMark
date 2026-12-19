@@ -104,7 +104,7 @@ internal sealed class CppEmitterSingleFile
         {
             // H{depth+1} namespace heading
             var nsDisplay = nsDecls.DisplayName;
-            writer.WriteHeading(depth + 1, nsDisplay);
+            writer.WriteHeading(depth + 1, MarkdownEscaper.Escape(nsDisplay));
 
             // Optional namespace summary from the doc comment
             var nsSummary = CppEmitter.GetSummary(nsDecls.Doc);
@@ -172,12 +172,12 @@ internal sealed class CppEmitterSingleFile
         CppClass cls,
         string? parentClassName = null)
     {
-        writer.WriteHeading(depth + 2, cls.Name);
+        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape(cls.Name));
 
         // Note the parent class for nested types so readers have context
         if (!string.IsNullOrEmpty(parentClassName))
         {
-            writer.WriteParagraph($"Nested type of `{parentClassName}`.");
+            writer.WriteParagraph($"Nested type of {MarkdownEscaper.CodeSpan(parentClassName)}.");
         }
 
         WriteSingleFileClassSignature(writer, nsDisplay, cls);
@@ -311,7 +311,7 @@ internal sealed class CppEmitterSingleFile
         var classScope = string.IsNullOrEmpty(nsDisplay) ? cls.Name : $"{nsDisplay}::{cls.Name}";
         foreach (var alias in cls.TypeAliases.OrderBy(a => a.Name, StringComparer.Ordinal))
         {
-            writer.WriteHeading(depth + 3, alias.Name);
+            writer.WriteHeading(depth + 3, MarkdownEscaper.Escape(alias.Name));
             var aliasQualifiedName = $"{classScope}::{alias.Name}";
             writer.WriteSignature("cpp", $"// {aliasQualifiedName}\n{CppEmitter.BuildTypeAliasDeclaration(alias)};");
             var aliasSummary = CppEmitter.GetSummary(alias.Doc);
@@ -331,14 +331,14 @@ internal sealed class CppEmitterSingleFile
     {
         foreach (var en in cls.Enums.OrderBy(e => e.Name, StringComparer.Ordinal))
         {
-            writer.WriteHeading(depth + 3, en.Name);
+            writer.WriteHeading(depth + 3, MarkdownEscaper.Escape(en.Name));
             var summary = CppEmitter.GetSummary(en.Doc);
             writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
             if (en.Values.Count > 0)
             {
                 writer.WriteTable(
                     new[] { "Value", CppEmitter.DescriptionColumnHeader },
-                    en.Values.Select(item => new[] { item.Name, CppEmitter.GetSummary(item.Doc) ?? CppEmitter.NoDescriptionPlaceholder }));
+                    en.Values.Select(item => new[] { MarkdownEscaper.Escape(item.Name), CppEmitter.GetSummary(item.Doc) ?? CppEmitter.NoDescriptionPlaceholder }));
             }
         }
     }
@@ -357,7 +357,7 @@ internal sealed class CppEmitterSingleFile
     private void WriteSingleFileClassUsingDeclarations(IMarkdownWriter writer, int depth, CppClass cls)
     {
         var rows = _emitter.GetVisibleUsingDeclarations(cls)
-            .Select(u => new[] { $"`{u.Declaration}`", CppEmitter.GetSummary(u.Doc) ?? CppEmitter.NoDescriptionPlaceholder })
+            .Select(u => new[] { MarkdownEscaper.CodeSpan(u.Declaration), CppEmitter.GetSummary(u.Doc) ?? CppEmitter.NoDescriptionPlaceholder })
             .ToList();
         if (rows.Count == 0)
         {
@@ -382,7 +382,7 @@ internal sealed class CppEmitterSingleFile
         CppFunction fn)
     {
         // Show parameter types in the heading so overloads are distinguishable
-        writer.WriteHeading(depth + 2, $"{fn.Name}({CppEmitter.BuildParameterTypeList(fn)})");
+        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape($"{fn.Name}({CppEmitter.BuildParameterTypeList(fn)})"));
 
         // Signature as fenced code block, declaring the namespace-qualified name (valid C++ outside the
         // namespace) with the shared builder so defaults, "...", and declarators match every other page
@@ -416,7 +416,7 @@ internal sealed class CppEmitterSingleFile
     /// <param name="en">The enum to emit.</param>
     private static void WriteSingleFileEnumSection(IMarkdownWriter writer, int depth, CppEnum en)
     {
-        writer.WriteHeading(depth + 2, en.Name);
+        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape(en.Name));
 
         var summary = CppEmitter.GetSummary(en.Doc);
         writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
@@ -427,7 +427,7 @@ internal sealed class CppEmitterSingleFile
             var enumRows = en.Values.Select(item =>
             {
                 var itemSummary = CppEmitter.GetSummary(item.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                return new[] { item.Name, itemSummary };
+                return new[] { MarkdownEscaper.Escape(item.Name), itemSummary };
             });
             writer.WriteTable(enumHeaders, enumRows);
         }
@@ -451,7 +451,7 @@ internal sealed class CppEmitterSingleFile
         string nsDisplay,
         CppTypeAlias alias)
     {
-        writer.WriteHeading(depth + 2, alias.Name);
+        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape(alias.Name));
 
         // using declaration as a fenced code block — mirrors the gradual-disclosure alias page
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? alias.Name : $"{nsDisplay}::{alias.Name}";
@@ -481,7 +481,7 @@ internal sealed class CppEmitterSingleFile
         string nsDisplay,
         CppConcept concept)
     {
-        writer.WriteHeading(depth + 2, concept.Name);
+        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape(concept.Name));
 
         // Concept declaration as a fenced code block — mirrors the gradual-disclosure concept page
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? concept.Name : $"{nsDisplay}::{concept.Name}";
@@ -519,7 +519,7 @@ internal sealed class CppEmitterSingleFile
         string nsDisplay,
         CppVariable variable)
     {
-        writer.WriteHeading(depth + 2, variable.Name);
+        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape(variable.Name));
 
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? variable.Name : $"{nsDisplay}::{variable.Name}";
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildVariableDeclaration(variable)}");
@@ -607,7 +607,7 @@ internal sealed class CppEmitterSingleFile
             {
                 var returnDescription = CppEmitter.GetReturnDescription(fn.Doc);
                 writer.WriteParagraph(
-                    $"**Returns:** {(!string.IsNullOrEmpty(returnDescription) ? returnDescription : returnTypeName)}");
+                    $"**Returns:** {(!string.IsNullOrEmpty(returnDescription) ? returnDescription : MarkdownEscaper.Escape(returnTypeName))}");
             }
         }
 
@@ -663,7 +663,7 @@ internal sealed class CppEmitterSingleFile
         var paramRows = fn.Parameters.Select(p =>
         {
             var paramSummary = CppEmitter.GetParamDescription(fn.Doc, p.Name) ?? CppEmitter.NoDescriptionPlaceholder;
-            return new[] { p.Name, CppEmitter.SimplifyTypeName(p.TypeName), paramSummary };
+            return new[] { MarkdownEscaper.Escape(p.Name), MarkdownEscaper.Escape(CppEmitter.SimplifyTypeName(p.TypeName)), paramSummary };
         });
         writer.WriteTable(paramHeaders, paramRows);
     }
@@ -673,7 +673,11 @@ internal sealed class CppEmitterSingleFile
     /// </summary>
     /// <param name="member">The member object; either <see cref="CppFunction"/> or <see cref="CppField"/>.</param>
     /// <param name="className">The declaring class name, used to format constructor display names.</param>
-    /// <returns>A tuple of (DisplayName, Summary) for use in headings and bullet lists.</returns>
+    /// <returns>
+    ///     A tuple of (DisplayName, Summary) for use in headings and bullet lists. The display name is
+    ///     Markdown-escaped, so a <c>*</c> or <c>&lt;</c> of the signature renders literally; the summary
+    ///     is doc-comment Markdown and is returned as written.
+    /// </returns>
     private static (string DisplayName, string Summary) GetMemberDisplayAndSummary(object member, string className)
     {
         switch (member)
@@ -683,10 +687,10 @@ internal sealed class CppEmitterSingleFile
                 var baseName = string.Equals(fn.Name, className, StringComparison.Ordinal)
                     ? className  // constructor display: same as class name
                     : fn.Name;
-                return ($"{baseName}({paramTypes})", CppEmitter.GetSummary(fn.Doc) ?? CppEmitter.NoDescriptionPlaceholder);
+                return (MarkdownEscaper.Escape($"{baseName}({paramTypes})"), CppEmitter.GetSummary(fn.Doc) ?? CppEmitter.NoDescriptionPlaceholder);
 
             case CppField field:
-                return (field.Name, CppEmitter.GetSummary(field.Doc) ?? CppEmitter.NoDescriptionPlaceholder);
+                return (MarkdownEscaper.Escape(field.Name), CppEmitter.GetSummary(field.Doc) ?? CppEmitter.NoDescriptionPlaceholder);
 
             default:
                 return (string.Empty, CppEmitter.NoDescriptionPlaceholder);

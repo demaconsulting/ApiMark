@@ -200,7 +200,7 @@ internal sealed class CppEmitterGradualDisclosure
             var nsDecls = kv.Value;
             var declarationCount = nsDecls.Classes.Count + nsDecls.Enums.Count + nsDecls.FreeFunctions.Count + nsDecls.TypeAliases.Count + nsDecls.Concepts.Count + nsDecls.Variables.Count;
             var description = CppEmitter.GetNamespaceDescription(nsDecls);
-            return new[] { $"[{nsDecls.DisplayName}]({_names.Link(string.Empty, CppNames.NamespaceKey(kv.Key))})", declarationCount.ToString(), description };
+            return new[] { $"[{MarkdownEscaper.Escape(nsDecls.DisplayName)}]({_names.Link(string.Empty, CppNames.NamespaceKey(kv.Key))})", declarationCount.ToString(), description };
         });
         writer.WriteTable(headers, rows);
 
@@ -231,7 +231,7 @@ internal sealed class CppEmitterGradualDisclosure
             : $"{ctx.NsDisplayName}::{displayName}";
 
         using var writer = ctx.Factory.CreateMarkdown(ctx.PageDirectory, _names.Name(ctx.ClassKey));
-        writer.WriteHeading(1, displayName);
+        writer.WriteHeading(1, MarkdownEscaper.Escape(displayName));
         WriteClassSignatureBlock(writer, ctx.Class, qualifiedClassName);
 
         // Emit summary from doc comment, or placeholder when no comment is present
@@ -385,7 +385,7 @@ internal sealed class CppEmitterGradualDisclosure
             .ToList();
         if (baseNames.Count > 0)
         {
-            writer.WriteParagraph($"**Inherits**: {string.Join(", ", baseNames)}");
+            writer.WriteParagraph($"**Inherits**: {string.Join(", ", baseNames.Select(MarkdownEscaper.Escape))}");
         }
     }
 
@@ -407,8 +407,9 @@ internal sealed class CppEmitterGradualDisclosure
         // Show simplified parameter types in the link text so readers can
         // distinguish overloaded constructors at a glance
         var paramTypes = CppEmitter.BuildParameterTypeList(ctor);
+        var linkText = MarkdownEscaper.Escape($"{ctx.Class.Name}({paramTypes})");
 
-        ctorRows.Add(new[] { $"[{ctx.Class.Name}({paramTypes})]({ctx.Link(memberKey)})", ctorSummary });
+        ctorRows.Add(new[] { $"[{linkText}]({ctx.Link(memberKey)})", ctorSummary });
     }
 
     /// <summary>
@@ -459,7 +460,8 @@ internal sealed class CppEmitterGradualDisclosure
         // Show simplified parameter types in the link text so readers can
         // distinguish overloaded methods at a glance
         var methodParamTypes = CppEmitter.BuildParameterTypeList(method);
-        methodRows.Add(new[] { $"[{method.Name}({methodParamTypes})]({ctx.Link(memberKey)})", returnType, methodSummary });
+        var linkText = MarkdownEscaper.Escape($"{method.Name}({methodParamTypes})");
+        methodRows.Add(new[] { $"[{linkText}]({ctx.Link(memberKey)})", returnType, methodSummary });
     }
 
     /// <summary>
@@ -481,7 +483,7 @@ internal sealed class CppEmitterGradualDisclosure
         // Linkify the field type cell using the type link resolver (folder of the type page)
         var typeName = ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(field.TypeName), ctx.PageDirectory, externalTypes)!;
 
-        fieldRows.Add(new[] { $"[{field.Name}]({ctx.Link(memberKey)})", typeName, fieldSummary });
+        fieldRows.Add(new[] { $"[{MarkdownEscaper.Escape(field.Name)}]({ctx.Link(memberKey)})", typeName, fieldSummary });
     }
 
     /// <summary>
@@ -536,7 +538,7 @@ internal sealed class CppEmitterGradualDisclosure
                 .Select(nested =>
                 {
                     var summary = CppEmitter.GetSummary(nested.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                    return new[] { $"[{nested.Name}]({ctx.Link(CppNames.ClassKey(ctx.ClassKey, nested.Name))})", summary };
+                    return new[] { $"[{MarkdownEscaper.Escape(nested.Name)}]({ctx.Link(CppNames.ClassKey(ctx.ClassKey, nested.Name))})", summary };
                 });
             writer.WriteTable(nestedHeaders, nestedRows);
         }
@@ -550,7 +552,7 @@ internal sealed class CppEmitterGradualDisclosure
                 .Select(en =>
                 {
                     var summary = CppEmitter.GetSummary(en.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                    return new[] { $"[{en.Name}]({ctx.Link(CppNames.EnumKey(ctx.ClassKey, en.Name))})", summary };
+                    return new[] { $"[{MarkdownEscaper.Escape(en.Name)}]({ctx.Link(CppNames.EnumKey(ctx.ClassKey, en.Name))})", summary };
                 });
             writer.WriteTable(new[] { "Enum", CppEmitter.DescriptionColumnHeader }, enumRows);
         }
@@ -566,14 +568,14 @@ internal sealed class CppEmitterGradualDisclosure
                 {
                     var summary = CppEmitter.GetSummary(alias.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
                     var underlying = ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName), ctx.PageDirectory, externalTypes)!;
-                    return new[] { $"[{alias.Name}]({ctx.Link(CppNames.AliasKey(ctx.ClassKey, alias.Name))})", underlying, summary };
+                    return new[] { $"[{MarkdownEscaper.Escape(alias.Name)}]({ctx.Link(CppNames.AliasKey(ctx.ClassKey, alias.Name))})", underlying, summary };
                 });
             writer.WriteTable(aliasHeaders, aliasRows);
         }
 
         // Emit the dependent using-declarations as written; they name no resolvable member, so they get no pages
         var usingRows = _emitter.GetVisibleUsingDeclarations(ctx.Class)
-            .Select(u => new[] { $"`{u.Declaration}`", CppEmitter.GetSummary(u.Doc) ?? CppEmitter.NoDescriptionPlaceholder })
+            .Select(u => new[] { MarkdownEscaper.CodeSpan(u.Declaration), CppEmitter.GetSummary(u.Doc) ?? CppEmitter.NoDescriptionPlaceholder })
             .ToList();
         if (usingRows.Count > 0)
         {
@@ -643,7 +645,7 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteSignature("cpp", $"// {qualifiedClassName}\n#include \"{includePath}\"");
         }
 
-        writer.WriteParagraph($"Operator overloads for {cls.Name}.");
+        writer.WriteParagraph($"Operator overloads for {MarkdownEscaper.Escape(cls.Name)}.");
 
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
 
@@ -651,7 +653,7 @@ internal sealed class CppEmitterGradualDisclosure
         foreach (var op in operators)
         {
             var paramTypes = CppEmitter.BuildParameterTypeList(op);
-            writer.WriteHeading(2, $"{op.Name}({paramTypes})");
+            writer.WriteHeading(2, MarkdownEscaper.Escape($"{op.Name}({paramTypes})"));
             WriteFunctionContent(writer, op, new CppFunctionWriteContext(nsDisplayName, cls.Name, ctx.CppResolver, opsCurrentFolder, externalTypes, 3));
         }
 
@@ -686,7 +688,7 @@ internal sealed class CppEmitterGradualDisclosure
         }
 
         var displayNs = string.IsNullOrEmpty(nsDisplayName) ? CppEmitter.GlobalNamespaceKey : nsDisplayName;
-        writer.WriteParagraph($"Operator overloads in the {displayNs} namespace.");
+        writer.WriteParagraph($"Operator overloads in the {MarkdownEscaper.Escape(displayNs)} namespace.");
 
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
 
@@ -694,7 +696,7 @@ internal sealed class CppEmitterGradualDisclosure
         foreach (var op in operators)
         {
             var paramTypes = CppEmitter.BuildParameterTypeList(op);
-            writer.WriteHeading(2, $"{op.Name}({paramTypes})");
+            writer.WriteHeading(2, MarkdownEscaper.Escape($"{op.Name}({paramTypes})"));
             WriteFreeFunctionContent(writer, nsDisplayName, op, cppResolver, opsCurrentFolder, externalTypes, parametersHeadingLevel: 3);
         }
 
@@ -715,7 +717,7 @@ internal sealed class CppEmitterGradualDisclosure
         var fnKey = CppNames.FunctionKey(nsRegistryKey, overloads[0].Name);
         var fnCurrentFolder = _names.Directory(fnKey);
         using var writer = factory.CreateMarkdown(fnCurrentFolder, _names.Name(fnKey));
-        writer.WriteHeading(1, overloads[0].Name);
+        writer.WriteHeading(1, MarkdownEscaper.Escape(overloads[0].Name));
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
         if (overloads.Count == 1)
         {
@@ -727,7 +729,7 @@ internal sealed class CppEmitterGradualDisclosure
             foreach (var fn in overloads)
             {
                 var paramTypes = CppEmitter.BuildParameterTypeList(fn);
-                writer.WriteHeading(2, $"{fn.Name}({paramTypes})");
+                writer.WriteHeading(2, MarkdownEscaper.Escape($"{fn.Name}({paramTypes})"));
                 WriteFreeFunctionContent(writer, nsDisplayName, fn, cppResolver, fnCurrentFolder, externalTypes, parametersHeadingLevel: 3);
             }
         }
@@ -801,7 +803,7 @@ internal sealed class CppEmitterGradualDisclosure
 
             // Linkify parameter type cells; resolver tracks external types encountered
             var paramRows = fn.Parameters.Select(p =>
-                new[] { p.Name, cppResolver.Linkify(CppEmitter.SimplifyTypeName(p.TypeName), currentFolder, externalTypes)!, CppEmitter.GetParamDescription(fn.Doc, p.Name) ?? CppEmitter.NoDescriptionPlaceholder });
+                new[] { MarkdownEscaper.Escape(p.Name), cppResolver.Linkify(CppEmitter.SimplifyTypeName(p.TypeName), currentFolder, externalTypes)!, CppEmitter.GetParamDescription(fn.Doc, p.Name) ?? CppEmitter.NoDescriptionPlaceholder });
             writer.WriteTable(paramHeaders, paramRows);
         }
 
@@ -863,7 +865,7 @@ internal sealed class CppEmitterGradualDisclosure
         string currentFolder,
         ISet<CppExternalTypeInfo> externalTypes)
     {
-        writer.WriteHeading(1, $"{className}.{method.Name}");
+        writer.WriteHeading(1, MarkdownEscaper.Escape($"{className}.{method.Name}"));
         WriteFunctionContent(writer, method, new CppFunctionWriteContext(nsDisplayName, className, cppResolver, currentFolder, externalTypes));
     }
 
@@ -920,7 +922,7 @@ internal sealed class CppEmitterGradualDisclosure
 
             // Linkify parameter type cells; resolver tracks external types encountered
             var paramRows = method.Parameters.Select(p =>
-                new[] { p.Name, ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(p.TypeName), ctx.CurrentFolder, ctx.ExternalTypes)!, CppEmitter.GetParamDescription(method.Doc, p.Name) ?? CppEmitter.NoDescriptionPlaceholder });
+                new[] { MarkdownEscaper.Escape(p.Name), ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(p.TypeName), ctx.CurrentFolder, ctx.ExternalTypes)!, CppEmitter.GetParamDescription(method.Doc, p.Name) ?? CppEmitter.NoDescriptionPlaceholder });
             writer.WriteTable(paramHeaders, paramRows);
         }
 
@@ -949,7 +951,7 @@ internal sealed class CppEmitterGradualDisclosure
         string className,
         CppField field)
     {
-        writer.WriteHeading(1, $"{className}.{field.Name}");
+        writer.WriteHeading(1, MarkdownEscaper.Escape($"{className}.{field.Name}"));
         WriteFieldContent(writer, nsDisplayName, className, field);
     }
 
@@ -1009,7 +1011,7 @@ internal sealed class CppEmitterGradualDisclosure
     {
         var enumKey = CppNames.EnumKey(parentKey, cppEnum.Name);
         using var writer = factory.CreateMarkdown(_names.Directory(enumKey), _names.Name(enumKey));
-        writer.WriteHeading(1, cppEnum.Name);
+        writer.WriteHeading(1, MarkdownEscaper.Escape(cppEnum.Name));
 
         // Emit the fully-qualified name comment and optional #include directive so readers
         // have everything needed to use the type without browsing the header tree
@@ -1059,7 +1061,7 @@ internal sealed class CppEmitterGradualDisclosure
             var rows = cppEnum.Values.Select(item =>
             {
                 var itemSummary = CppEmitter.GetSummary(item.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                return new[] { item.Name, itemSummary };
+                return new[] { MarkdownEscaper.Escape(item.Name), itemSummary };
             });
             writer.WriteTable(headers, rows);
         }
@@ -1080,7 +1082,7 @@ internal sealed class CppEmitterGradualDisclosure
         var aliasKey = CppNames.AliasKey(parentKey, alias.Name);
         var aliasFolder = _names.Directory(aliasKey);
         using var writer = factory.CreateMarkdown(aliasFolder, _names.Name(aliasKey));
-        writer.WriteHeading(1, alias.Name);
+        writer.WriteHeading(1, MarkdownEscaper.Escape(alias.Name));
 
         // Accumulate external type references found in the underlying type on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
@@ -1155,7 +1157,7 @@ internal sealed class CppEmitterGradualDisclosure
     {
         var conceptKey = CppNames.ConceptKey(parentKey, concept.Name);
         using var writer = factory.CreateMarkdown(_names.Directory(conceptKey), _names.Name(conceptKey));
-        writer.WriteHeading(1, concept.Name);
+        writer.WriteHeading(1, MarkdownEscaper.Escape(concept.Name));
 
         // Emit the fully-qualified name comment, optional #include, and the concept declaration
         var qualifiedName = string.IsNullOrEmpty(nsDisplayName)
@@ -1224,7 +1226,7 @@ internal sealed class CppEmitterGradualDisclosure
         var variableKey = CppNames.VariableKey(parentKey, variable.Name);
         var variableFolder = _names.Directory(variableKey);
         using var writer = factory.CreateMarkdown(variableFolder, _names.Name(variableKey));
-        writer.WriteHeading(1, variable.Name);
+        writer.WriteHeading(1, MarkdownEscaper.Escape(variable.Name));
 
         // Emit the fully-qualified name comment, optional #include, and the declaration
         var qualifiedName = string.IsNullOrEmpty(nsDisplayName)
@@ -1296,7 +1298,7 @@ internal sealed class CppEmitterGradualDisclosure
         var nsRegistryKey = CppNames.NamespaceKey(nsKey);
         using var writer = factory.CreateMarkdown(_names.Directory(nsRegistryKey), _names.Name(nsRegistryKey));
         var nsDir = _names.Directory(nsRegistryKey);
-        writer.WriteHeading(1, $"{nsDecls.DisplayName} Namespace");
+        writer.WriteHeading(1, $"{MarkdownEscaper.Escape(nsDecls.DisplayName)} Namespace");
 
         // Accumulate external type references found in type-column cells on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
@@ -1311,7 +1313,7 @@ internal sealed class CppEmitterGradualDisclosure
                 .Select(cls =>
                 {
                     var summary = CppEmitter.GetSummary(cls.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                    return new[] { $"[{cls.Name}]({_names.Link(nsDir, CppNames.ClassKey(nsRegistryKey, cls.Name))})", summary };
+                    return new[] { $"[{MarkdownEscaper.Escape(cls.Name)}]({_names.Link(nsDir, CppNames.ClassKey(nsRegistryKey, cls.Name))})", summary };
                 });
             writer.WriteTable(typeHeaders, typeRows);
         }
@@ -1326,7 +1328,7 @@ internal sealed class CppEmitterGradualDisclosure
                 .Select(en =>
                 {
                     var summary = CppEmitter.GetSummary(en.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                    return new[] { $"[{en.Name}]({_names.Link(nsDir, CppNames.EnumKey(nsRegistryKey, en.Name))})", summary };
+                    return new[] { $"[{MarkdownEscaper.Escape(en.Name)}]({_names.Link(nsDir, CppNames.EnumKey(nsRegistryKey, en.Name))})", summary };
                 });
             writer.WriteTable(enumHeaders, enumRows);
         }
@@ -1342,7 +1344,7 @@ internal sealed class CppEmitterGradualDisclosure
                 {
                     var summary = CppEmitter.GetSummary(alias.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
                     var underlying = cppResolver.Linkify(CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName), string.Empty, externalTypes)!;
-                    return new[] { $"[{alias.Name}]({_names.Link(nsDir, CppNames.AliasKey(nsRegistryKey, alias.Name))})", underlying, summary };
+                    return new[] { $"[{MarkdownEscaper.Escape(alias.Name)}]({_names.Link(nsDir, CppNames.AliasKey(nsRegistryKey, alias.Name))})", underlying, summary };
                 });
             writer.WriteTable(aliasHeaders, aliasRows);
         }
@@ -1357,7 +1359,7 @@ internal sealed class CppEmitterGradualDisclosure
                 .Select(concept =>
                 {
                     var summary = CppEmitter.GetSummary(concept.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                    return new[] { $"[{concept.Name}]({_names.Link(nsDir, CppNames.ConceptKey(nsRegistryKey, concept.Name))})", summary };
+                    return new[] { $"[{MarkdownEscaper.Escape(concept.Name)}]({_names.Link(nsDir, CppNames.ConceptKey(nsRegistryKey, concept.Name))})", summary };
                 });
             writer.WriteTable(conceptHeaders, conceptRows);
         }
@@ -1394,7 +1396,7 @@ internal sealed class CppEmitterGradualDisclosure
                     var linkText = overloadedNames.Contains(fn.Name)
                         ? $"{fn.Name}({CppEmitter.BuildParameterTypeList(fn)})"
                         : fn.Name;
-                    return new[] { $"[{linkText}]({_names.Link(nsDir, CppNames.FunctionKey(nsRegistryKey, fn.Name))})", returnType, summary };
+                    return new[] { $"[{MarkdownEscaper.Escape(linkText)}]({_names.Link(nsDir, CppNames.FunctionKey(nsRegistryKey, fn.Name))})", returnType, summary };
                 });
             writer.WriteTable(fnHeaders, fnRows);
         }
@@ -1420,7 +1422,7 @@ internal sealed class CppEmitterGradualDisclosure
                 {
                     var summary = CppEmitter.GetSummary(variable.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
                     var type = cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), string.Empty, externalTypes)!;
-                    return new[] { $"[{variable.Name}]({_names.Link(nsDir, CppNames.VariableKey(nsRegistryKey, variable.Name))})", type, summary };
+                    return new[] { $"[{MarkdownEscaper.Escape(variable.Name)}]({_names.Link(nsDir, CppNames.VariableKey(nsRegistryKey, variable.Name))})", type, summary };
                 });
             writer.WriteTable(variableHeaders, variableRows);
         }

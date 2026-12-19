@@ -146,15 +146,14 @@ A table of contents of every heading lists every member. To keep it to
 namespaces and types, give pandoc `--toc-depth` the value d+2 (d+1 with
 --no-title); pandoc's own default is 3. For a renderer without such a
 limit, --compact-members writes the d+3 level as bold entries, not
-headings (example: [[#compact-members]]). Each entry has an anchor with
-the id its heading would have had, so links to members still work. The
-depth may then be one level deeper: 1 to 4, or 1 to 5 together with
---no-title. Gradual output ignores --compact-members. A type or
-namespace heading that repeats the name of an earlier member, such as a
-member baz() and then a type Baz, gets the member's id instead of its own
-default id (baz-1); ApiMark writes no links to such headings. The anchors
-are inline HTML, so markdownlint rule MD033 must allow the a element if
-the output is linted.
+headings (example: [[#compact-members]]). Each entry has an anchor whose
+id is the GitHub slug of its text. Every id on the page is unique: an
+entry whose slug a heading (earlier or later) or an earlier entry has is
+numbered -1, -2, so a member baz() and a type Baz give the type baz and
+the member baz-1. The depth may then be one level deeper: 1 to 4, or 1
+to 5 together with --no-title. Gradual output ignores --compact-members.
+The anchors are inline HTML, so markdownlint rule MD033 must allow the a
+element if the output is linted.
 
 ## Names
 

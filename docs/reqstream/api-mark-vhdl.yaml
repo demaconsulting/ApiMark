@@ -48,3 +48,21 @@ sections:
           - VhdlGenerator_Generate_SequencerFixture_DocumentsFileAndArchitectureInternals
           - VhdlGenerator_Generate_ModeSelectFixture_RendersMarkdownLists
           - ApiMark_VhdlGeneration
+      - id: ApiMarkVhdl-RenderNamesLiterally
+        title: ApiMarkVhdl shall render VHDL names, including extended identifiers such as \my*name\ and \a|b\, literally in the headings, link texts, entries, and table cells of every output format, with each heading id the GitHub slug of the identifier as declared.
+        tags: [system]
+        justification: |
+          Extended identifiers may contain any graphic character, including backslashes and Markdown syntax.
+          Written raw, the documentation shows the wrong name and breaks emphasis and tables; anchors must be
+          stable and documented so readers can link to them.
+        children:
+          - ApiMarkVhdl-VhdlEmitter-RenderNamesLiterally
+          - ApiMarkVhdl-VhdlEmitter-MatchIdentifiersAsVhdl
+          - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderNamesLiterally
+          - ApiMarkVhdl-VhdlEmitterGradualDisclosure-ListOwnArchitectures
+          - ApiMarkVhdl-VhdlEmitterGradualDisclosure-DescribeOwnParameters
+          - ApiMarkVhdl-VhdlEmitterSingleFile-RenderNamesLiterally
+          - ApiMarkVhdl-VhdlEmitterSingleFile-ListOwnArchitectures
+          - ApiMarkVhdl-VhdlEmitterSingleFile-DescribeOwnParameters
+        tests:
+          - VhdlGenerator_Generate_ExtendedIdentifiers_RenderLiterally

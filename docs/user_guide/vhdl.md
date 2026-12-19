@@ -385,6 +385,32 @@ replaces the text of the top heading, `--no-title` leaves the top heading out an
 every other heading up one level, and `--compact-members` writes the H4 sections and
 subprograms as anchored bold entries; see *Single-File Headings* in the *CLI Reference*.
 
+### Extended Identifiers and Anchors
+
+Names are written so that they render as declared, including extended identifiers. An extended
+identifier such as `\my*name\` or `\a|b\` keeps its backslashes on the page: the Markdown source
+reads `\\my\*name\\`, so the backslashes and the asterisk are not taken as Markdown syntax, and the
+pipe of `\a|b\` is escaped only inside tables. Types, default values, definitions, and file names
+are shown as code spans, and a type or default value written over several lines is shown on one
+line. An underscore inside a word (`std_logic_vector`) stays as written.
+
+Extended identifiers are case-sensitive, as in VHDL: architectures of `\Bus\` are listed only
+under `\Bus\`, not under `\bus\`, and `@param \Bus\` describes only the parameter `\Bus\`, while
+basic identifiers still match without regard to case. An `@param` tag may name an extended
+identifier that contains spaces: in `@param \my name\ The value.` the name ends at the closing
+backslash.
+
+Anchors are stable:
+
+- Gradual-disclosure pages are addressed by file name (see *File Naming*) and have no anchors of
+  their own.
+- On a single-file page, a heading's anchor is the GitHub slug of the name as shown. Basic
+  identifiers become lower-case. Extended identifiers keep their letters, digits, `-`, and `_`,
+  and lose the backslashes and other punctuation, so `\bus*\` gets `#bus`. The escapes never change
+  an anchor.
+- A repeated anchor is numbered `-1`, `-2` in page order, and with `--compact-members` an entry is
+  numbered past every heading anchor of the page.
+
 ## Documentation Coverage Enforcement
 
 ApiMark can enforce that entities, ports, generics, packages, and package-level
