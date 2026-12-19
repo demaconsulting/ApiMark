@@ -97,6 +97,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-NameIndexersWithParameterTypes
           - ApiMarkDotNet-DotNetEmitter-ListRecordSynthesizedMembers
           - ApiMarkDotNet-DotNetEmitter-RecordSynthesizedMemberSummaries
+          - ApiMarkDotNet-DotNetEmitter-RecordSynthesizedParameterDescriptions
           - ApiMarkDotNet-DotNetEmitter-MarkObsoleteDeclarations
           - ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
           - ApiMarkDotNet-DotNetEmitter-RenderFunctionPointerSignatures

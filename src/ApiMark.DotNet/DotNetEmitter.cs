@@ -1935,7 +1935,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///         A user-declared member is not compiler-generated and is listed like any other member, so this
     ///         predicate never needs to recognize one. The members stay <c>CompilerGeneratedAttribute</c>
     ///         members for <c>--enforce-docs</c>, which never reports them, because C# offers no place to
-    ///         document them; <see cref="GetMemberSummary"/> describes them with a standard sentence. Reads
+    ///         document them; <see cref="GetMemberSummary"/> describes them, and
+    ///         <see cref="GetParameterDescription"/> their parameters, with a standard sentence. Reads
     ///         only metadata; thread-safe.
     ///     </para>
     /// </remarks>
@@ -2006,6 +2007,89 @@ internal sealed class DotNetEmitter : IApiEmitter
             _ => null,
         };
     }
+
+    /// <summary>
+    ///     Returns the description to show in the Parameters table for <paramref name="parameter"/> of
+    ///     <paramref name="member"/>: the member's own <c>&lt;param&gt;</c> text, else the standard sentence
+    ///     of a listed synthesized record member's parameter, else the no-description placeholder.
+    /// </summary>
+    /// <remarks>
+    ///     Both Parameters table renderings (gradual-disclosure and single-file) call this one helper so they
+    ///     can never disagree. A documented <c>&lt;param&gt;</c> always wins; only a user-declared member can
+    ///     carry one, and a user-declared member is never a synthesized member. The standard sentence (see
+    ///     <see cref="BuildRecordParameterDescription"/>) exists because C# offers no place to document the
+    ///     parameters of a member the compiler synthesizes. Pure apart from resolving base types; thread-safe.
+    /// </remarks>
+    /// <param name="member">The method or indexer that declares <paramref name="parameter"/>.</param>
+    /// <param name="parameter">The parameter to describe.</param>
+    /// <param name="paramDocs">The <c>&lt;param&gt;</c> entries of <paramref name="member"/>, possibly empty.</param>
+    /// <returns>The description; never <see langword="null"/>.</returns>
+    internal static string GetParameterDescription(
+        IMemberDefinition member,
+        ParameterDefinition parameter,
+        IReadOnlyList<(string Name, string? Description)> paramDocs) =>
+        paramDocs.FirstOrDefault(pd => pd.Name == parameter.Name).Description
+        ?? (member is MethodDefinition method ? BuildRecordParameterDescription(method, parameter) : null)
+        ?? NoDescriptionPlaceholder;
+
+    /// <summary>
+    ///     Builds the standard one-sentence description of a parameter of a listed synthesized record member
+    ///     (see <see cref="IsListedRecordSynthesizedMember"/>), or returns <see langword="null"/> for a
+    ///     parameter of any other method.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Each <c>out</c> parameter of the synthesized <c>Deconstruct</c> is named after its positional
+    ///         parameter, which is also the name of the member that backs it, so the sentence reads "When this
+    ///         method returns, contains the value of the <c>X</c> property." (<c>field</c> when the record or a
+    ///         base type declares a field of that name; see <see cref="IsFieldBacked"/>). <c>Equals(T)</c>'s
+    ///         parameter is "The <c>Point</c> record to compare with this record." and the operators' parameters
+    ///         are "The first/second <c>Point</c> record to compare." (<c>record struct</c> for a record struct).
+    ///     </para>
+    ///     <para>
+    ///         The record's primary-constructor <c>&lt;param&gt;</c> text is deliberately not reused for a
+    ///         <c>Deconstruct</c> parameter: it describes a constructor input rather than an output, and the
+    ///         standard sentence keeps the result independent of whether the record documents its parameters.
+    ///     </para>
+    /// </remarks>
+    /// <param name="method">The method that declares <paramref name="parameter"/>.</param>
+    /// <param name="parameter">The parameter to describe.</param>
+    /// <returns>The description, or <see langword="null"/>.</returns>
+    private static string? BuildRecordParameterDescription(MethodDefinition method, ParameterDefinition parameter)
+    {
+        var type = method.DeclaringType;
+        var keyword = type.IsValueType ? "record struct" : "record";
+        var name = $"`{BuildTypeDisplayName(type)}`";
+        return GetListedRecordMember(method) switch
+        {
+            ListedRecordMember.Deconstruct =>
+                $"When this method returns, contains the value of the `{parameter.Name}` {(IsFieldBacked(type, parameter.Name) ? "field" : "property")}.",
+            ListedRecordMember.EqualsSelf => $"The {name} {keyword} to compare with this {keyword}.",
+            ListedRecordMember.Equality or ListedRecordMember.Inequality =>
+                $"The {(parameter.Index == 0 ? "first" : "second")} {name} {keyword} to compare.",
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when the member named <paramref name="name"/> that backs a positional
+    ///     record parameter is a field: the nearest type of the inheritance chain, starting at
+    ///     <paramref name="type"/>, that declares a property or field of that name declares a field.
+    /// </summary>
+    /// <remarks>
+    ///     A positional parameter is normally backed by a property (synthesized, user-declared, or inherited
+    ///     from a base record), but C# also accepts a user-declared field of the same name. A property's
+    ///     compiler-generated backing field has an unspeakable name, so it never matches. A base type that
+    ///     cannot be resolved ends the search with <see langword="false"/>, so the wording falls back to
+    ///     <c>property</c>.
+    /// </remarks>
+    /// <param name="type">The type to search first, or <see langword="null"/> to end the search.</param>
+    /// <param name="name">The positional parameter name.</param>
+    /// <returns><see langword="true"/> when a field backs the parameter.</returns>
+    private static bool IsFieldBacked(TypeDefinition? type, string name) =>
+        type != null &&
+        !type.Properties.Any(p => p.Name == name) &&
+        (type.Fields.Any(f => f.Name == name) || IsFieldBacked(type.BaseType is { } baseRef ? TryResolve(baseRef) : null, name));
 
     /// <summary>
     ///     Returns the summary to show for <paramref name="member"/>, replacing the type summary

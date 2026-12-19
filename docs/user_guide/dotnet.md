@@ -179,7 +179,12 @@ record, the `Equals` method that takes the record itself, and the `==` and `!=` 
 C# has no place for their doc comments, so they are described with standard sentences: "Deconstructs the `Point`
 record into its positional parameters.", "Returns whether this `Point` record and `other` have equal values.", and
 "Returns whether two `Point` records have equal values." (or "different values"), with `record struct` for a record
-struct. `--enforce-docs` never reports them. The other members the compiler adds are not listed: the clone method and
+struct. Their parameters get standard descriptions too: each `out` parameter of `Deconstruct` reads "When this method
+returns, contains the value of the `X` property." (`field` when a field you declare backs the positional parameter),
+the parameter of `Equals` reads "The `Point` record to compare with this record.", and the operands of `==` and `!=`
+read "The first `Point` record to compare." and "The second `Point` record to compare.". The `<param>` text of the
+record itself describes the constructor's inputs, so it is not reused for `Deconstruct`. `--enforce-docs` never
+reports these members. The other members the compiler adds are not listed: the clone method and
 the copy constructor (used only by `with` expressions), `EqualityContract` and `PrintMembers` (protected parts of the
 record pattern that C# code does not call), the `ToString`, `GetHashCode`, and `Equals(object)` overrides (they keep
 the meaning of the `Object` members they override), and a derived record's `Equals` override for its base record. A

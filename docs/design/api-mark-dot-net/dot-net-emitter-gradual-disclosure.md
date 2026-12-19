@@ -231,11 +231,12 @@ Both allocators use the shared `MarkdownText.BuildHeadingAnchor` slug and `Headi
 numbering, the rule `CompactHeadingMarkdownWriter` also uses, so anchors are numbered alike in every
 output format; the emitter has no slug or numbering function of its own.
 
-**WriteParameterTable** (private static): Writes the Parameters table (Parameter, Type, Description) of a
-method or an indexer from `DotNetEmitter.GetDocumentedParameters`: each parameter's declaration with any
-default, its linked type with its `ref`/`out`/`in` and `params` keywords, and its `<param>` description
-(or the placeholder). Writes nothing for a member without parameters. Shared by `WriteMethodDocumentation`
-and `WriteNonMethodMemberContent`, so an indexer documents its index parameters exactly as a method does.
+**WriteParameterTable** (private static): Writes the Parameters table (Parameter, Type, Description) of a method or an
+indexer from `DotNetEmitter.GetDocumentedParameters`: each parameter's declaration with any default, its linked type
+with its `ref`/`out`/`in` and `params` keywords, and its description from `DotNetEmitter.GetParameterDescription` (the
+`<param>` text, else the standard sentence of a synthesized record member's parameter, else the placeholder). Writes
+nothing for a member without parameters. Shared by `WriteMethodDocumentation` and `WriteNonMethodMemberContent`, so an
+indexer documents its index parameters exactly as a method does.
 
 **WriteNestedTypePage** (via recursive `WriteTypePage`): Writes a dedicated Markdown page for each visible nested type
 under its containing type's folder.

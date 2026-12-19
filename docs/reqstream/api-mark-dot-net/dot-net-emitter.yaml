@@ -614,6 +614,19 @@ sections:
             tests:
               - DotNetEmitter_GetMemberSummary_RecordSynthesizedMembers_StandardSummaries
               - DotNetEmitterGradualDisclosure_Emit_Record_ListsSynthesizedMembers
+          - id: ApiMarkDotNet-DotNetEmitter-RecordSynthesizedParameterDescriptions
+            title: DotNetEmitter shall describe each parameter of a listed synthesized record member with a standard sentence in every Parameters table (When this method returns, contains the value of the `X` property, or field when a field backs the positional parameter, for a Deconstruct out parameter; The `Point` record to compare with this record for Equals; The first or second `Point` record to compare for the == and != operators), record struct for a record struct, and shall show a parameter's own documentation instead when it has one.
+            justification: |
+              C# offers no place to document the parameters of a member the compiler synthesizes, so
+              without a standard sentence every parameter of a listed record member would show the
+              no-description placeholder and suggest the documentation is incomplete. The record's
+              primary-constructor parameter text describes a constructor input, not an output, so it
+              is not reused.
+            tests:
+              - DotNetEmitter_GetParameterDescription_RecordSynthesizedParameters_StandardDescriptions
+              - DotNetEmitter_GetParameterDescription_DocumentedParameter_UsesDocumentation
+              - DotNetEmitterGradualDisclosure_Emit_RecordDeconstruct_DescribesOutParameters
+              - DotNetEmitterSingleFile_Emit_RecordDeconstruct_DescribesOutParameters
           - id: ApiMarkDotNet-DotNetEmitter-MarkObsoleteDeclarations
             title: DotNetEmitter shall begin the signature of every documented obsolete type, delegate, and member with its source [Obsolete] attribute and arguments ([Obsolete], [Obsolete("message")], [Obsolete("message", true)], DiagnosticId and UrlFormat), each value written as an escaped C# literal, indented inside a C# 14 extension block, and shall never show the compiler's required-members or ref struct protection markers.
             justification: |

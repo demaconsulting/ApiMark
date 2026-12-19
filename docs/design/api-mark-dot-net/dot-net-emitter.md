@@ -43,7 +43,8 @@ sub-emitters (the first three below plus `GlobalNamespaceFolder` and
   Markdown tables.
 - *NoDescriptionPlaceholder*: `"*No description provided.*"` — placeholder
   emitted when no XML doc summary is available, and also used as the fallback
-  cell value in parameter tables when a `<param>` tag carries no description text.
+  cell value in parameter tables when a parameter has neither `<param>` text nor a
+  standard record-member sentence (see *Record synthesized members*).
 - *ConstructorMethodName*: `".ctor"` — the .NET metadata method name used for
   all instance constructors.
 - *StaticConstructorMethodName*: `".cctor"` — the .NET metadata method name of a
@@ -858,6 +859,24 @@ record into its positional parameters.", "Returns whether this `{Type}` record a
 "Returns whether two `{Type}` records have equal values." and "… have different values." (`record struct` and
 `record structs` for a record struct; `BuildTypeDisplayName` in a code span). The record's operators go to the
 operators page like any other operator.
+
+Their parameters have no documentation either, so both Parameters table renderings (see
+*DotNetEmitterGradualDisclosure* and *DotNetEmitterSingleFile*) take every parameter description from the internal
+`GetParameterDescription(member, parameter, paramDocs)`, in this order: the member's own `<param>` text (only a
+user-declared member can carry one, so a user-declared `Deconstruct` overload keeps its documentation), else the
+standard sentence of the private `BuildRecordParameterDescription`, else the no-description placeholder. The
+sentences are "When this method returns, contains the value of the `{Name}` property." for each `out` parameter of
+the synthesized `Deconstruct` (the compiler names it after the positional parameter, which is also the name of
+the backing member); "The `{Type}` record to compare with this record." for `Equals(T)`; and "The first `{Type}`
+record to compare." and "The second …" for the `left` and `right` parameters of `==` and `!=` (by position;
+`record struct` for a record struct). The private `IsFieldBacked` walks the inheritance chain from the record
+(base types through `TryResolve`) to the nearest type declaring a property or field of the parameter's name and
+writes `field` instead of `property` when that member is a field (C# accepts a user-declared field as the backing
+member); a property's compiler-generated backing field has an unspeakable name and never matches, and an
+unresolvable base type ends the walk with the `property` wording. The record's primary-constructor `<param>` text
+is deliberately not reused: it describes a constructor input rather than an output, and the standard sentence
+keeps the output independent of whether the record documents its parameters. `DocumentationCoverageChecker`
+never inspects `<param>` entries, so these descriptions can never affect `--enforce-docs`.
 
 #### C# 14 extension blocks
 

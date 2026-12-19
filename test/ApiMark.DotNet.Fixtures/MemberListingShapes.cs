@@ -34,6 +34,14 @@ public readonly record struct ListedValue(int A);
 /// <param name="B">The value.</param>
 public record struct ListedMutable(int B);
 
+/// <summary>A positional record whose positional parameter is backed by a user-declared field.</summary>
+/// <param name="Value">The value.</param>
+public record FieldBackedRecord(int Value)
+{
+    /// <summary>The value, a field rather than the usual synthesized property.</summary>
+    public readonly int Value = Value;
+}
+
 /// <summary>A record that declares its own Deconstruct overload, PrintMembers, and EqualityContract.</summary>
 /// <param name="Value">The value.</param>
 public record HandWrittenRecord(int Value)

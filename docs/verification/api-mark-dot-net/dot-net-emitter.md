@@ -855,6 +855,31 @@ page has only the `Equals(ListedPoint3?)` heading, and its Inherited Members lis
 by `DotNetEmitterGradualDisclosure_Emit_Record_ListsSynthesizedMembers` and
 `DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsBaseDeconstruct`.
 
+**Record synthesized member parameters get standard descriptions**: Arrange the listed synthesized members of
+`ListedPoint`, `ListedPoint3`, `ListedPair<T>`, `ListedValue`, `ListedMutable`, and `FieldBackedRecord` (whose
+positional parameter is backed by a user-declared field), whose parameters have no documentation. Act by calling
+`GetParameterDescription` with the members' (empty) `<param>` entries. Expected: each `Deconstruct` `out` parameter
+reads "When this method returns, contains the value of the `X` property." (also for `ListedPoint3`'s inherited `X`)
+and "... of the `Value` field." for `FieldBackedRecord`; `Equals(T)`'s parameter reads "The `ListedPoint` record to
+compare with this record." (`ListedPair<T>` for the generic record, `record struct` for a record struct); and `left`
+and `right` of `==` and `!=` read "The first `ListedPoint` record to compare." and "The second ...". Tested by
+`DotNetEmitter_GetParameterDescription_RecordSynthesizedParameters_StandardDescriptions`.
+
+**Documented parameters keep their documentation**: Arrange `HandWrittenRecord`'s user-declared
+`Deconstruct(out int value, out int doubled)`. Act by calling `GetParameterDescription` with its `<param>` entries,
+then with none. Expected: "Receives the value." with the entries, and the no-description placeholder without them,
+since an ordinary member gets no standard sentence. Tested by
+`DotNetEmitter_GetParameterDescription_DocumentedParameter_UsesDocumentation` and
+`DotNetEmitter_GetParameterDescription_UndocumentedOrdinaryParameter_Placeholder`.
+
+**Parameters tables describe synthesized record member parameters**: Arrange the gradual-disclosure and single-file
+output at `All`. Expected: the `ListedPoint/Deconstruct` page's Parameters table describes `X` and `Y` with the
+standard sentences; the `HandWrittenRecord/Deconstruct` overload page describes the synthesized overload's `Value`
+with the standard sentence and the user-declared overload's `value` with its `<param>` text; no table cell of a
+`ListedPoint` member page shows the placeholder; and the single-file output carries the `X` property, `Value` field,
+and first-`left` sentences. Tested by `DotNetEmitterGradualDisclosure_Emit_RecordDeconstruct_DescribesOutParameters`
+and `DotNetEmitterSingleFile_Emit_RecordDeconstruct_DescribesOutParameters`.
+
 **Obsolete declarations show their attribute**: Arrange the gradual-disclosure output at `All` with obsolete APIs
 included. Expected exact first signature lines: `[Obsolete("gone", true)]` before `public class GoneType`,
 `[Obsolete("Use Action.")]` before the delegate, `[Obsolete("Use Current.")]` before the enum member,

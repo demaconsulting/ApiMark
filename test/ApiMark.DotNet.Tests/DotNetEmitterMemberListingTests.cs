@@ -249,7 +249,7 @@ public class DotNetEmitterMemberListingTests
     {
         // Arrange: only the records of the listing fixture are scanned
         using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
-        var records = new[] { "ListedPoint", "ListedPoint3", "ListedPair`1", "ListedValue", "ListedMutable", "HandWrittenRecord" }
+        var records = new[] { "ListedPoint", "ListedPoint3", "ListedPair`1", "ListedValue", "ListedMutable", "HandWrittenRecord", "FieldBackedRecord" }
             .Select(n => $"{Namespace}.{n}")
             .ToHashSet(StringComparer.Ordinal);
         var excludePatterns = assembly.MainModule.Types
@@ -268,6 +268,127 @@ public class DotNetEmitterMemberListingTests
             i => i.DisplayName.Contains("Deconstruct", StringComparison.Ordinal) ||
                  i.DisplayName.Contains("Equals", StringComparison.Ordinal) ||
                  i.DisplayName.Contains("operator", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates the standard one-sentence descriptions of the parameters of the listed synthesized record
+    ///     members: each <c>Deconstruct</c> <c>out</c> parameter names its backing property (inherited or
+    ///     declared) or field, and the <c>Equals(T)</c> and operator parameters name the record.
+    /// </summary>
+    /// <param name="typeName">The metadata name of the record.</param>
+    /// <param name="memberName">The metadata name of the member.</param>
+    /// <param name="parameterName">The name of the parameter.</param>
+    /// <param name="expected">The exact expected description.</param>
+    [Theory]
+    [InlineData("ListedPoint", "Deconstruct", "X", "When this method returns, contains the value of the `X` property.")]
+    [InlineData("ListedPoint", "Deconstruct", "Y", "When this method returns, contains the value of the `Y` property.")]
+    [InlineData("ListedPoint3", "Deconstruct", "X", "When this method returns, contains the value of the `X` property.")]
+    [InlineData("ListedPoint3", "Deconstruct", "Z", "When this method returns, contains the value of the `Z` property.")]
+    [InlineData("ListedPair`1", "Deconstruct", "First", "When this method returns, contains the value of the `First` property.")]
+    [InlineData("ListedValue", "Deconstruct", "A", "When this method returns, contains the value of the `A` property.")]
+    [InlineData("ListedMutable", "Deconstruct", "B", "When this method returns, contains the value of the `B` property.")]
+    [InlineData("FieldBackedRecord", "Deconstruct", "Value", "When this method returns, contains the value of the `Value` field.")]
+    [InlineData("ListedPoint", "Equals", "other", "The `ListedPoint` record to compare with this record.")]
+    [InlineData("ListedPair`1", "Equals", "other", "The `ListedPair<T>` record to compare with this record.")]
+    [InlineData("ListedValue", "Equals", "other", "The `ListedValue` record struct to compare with this record struct.")]
+    [InlineData("ListedPoint", "op_Equality", "left", "The first `ListedPoint` record to compare.")]
+    [InlineData("ListedPoint", "op_Equality", "right", "The second `ListedPoint` record to compare.")]
+    [InlineData("ListedMutable", "op_Inequality", "right", "The second `ListedMutable` record struct to compare.")]
+    public void DotNetEmitter_GetParameterDescription_RecordSynthesizedParameters_StandardDescriptions(
+        string typeName, string memberName, string parameterName, string expected)
+    {
+        // Arrange
+        using var assembly = LoadFixture();
+        var member = (MethodDefinition)DotNetEmitter.GetCandidateMembers(FixtureType(assembly, typeName)).Single(m => m.Name == memberName);
+        var parameter = member.Parameters.Single(p => p.Name == parameterName);
+        var paramDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc()).GetParams(DotNetEmitter.BuildMemberId(member));
+
+        // Act
+        var description = DotNetEmitter.GetParameterDescription(member, parameter, paramDocs);
+
+        // Assert
+        Assert.Equal(expected, description);
+    }
+
+    /// <summary>
+    ///     Validates that a parameter's own <c>&lt;param&gt;</c> text wins, shown here for a record's
+    ///     user-declared <c>Deconstruct</c> overload.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_GetParameterDescription_DocumentedParameter_UsesDocumentation()
+    {
+        // Arrange
+        using var assembly = LoadFixture();
+        var member = FixtureType(assembly, "HandWrittenRecord").Methods.Single(m => m.Name == "Deconstruct" && m.Parameters.Count == 2);
+        var paramDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc()).GetParams(DotNetEmitter.BuildMemberId(member));
+
+        // Act
+        var description = DotNetEmitter.GetParameterDescription(member, member.Parameters[0], paramDocs);
+
+        // Assert
+        Assert.Equal("Receives the value.", description);
+    }
+
+    /// <summary>
+    ///     Validates that an undocumented parameter of an ordinary (not synthesized) member keeps the
+    ///     no-description placeholder.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_GetParameterDescription_UndocumentedOrdinaryParameter_Placeholder()
+    {
+        // Arrange: the user-declared Deconstruct overload, with its <param> entries withheld
+        using var assembly = LoadFixture();
+        var member = FixtureType(assembly, "HandWrittenRecord").Methods.Single(m => m.Name == "Deconstruct" && m.Parameters.Count == 2);
+
+        // Act
+        var description = DotNetEmitter.GetParameterDescription(member, member.Parameters[0], []);
+
+        // Assert
+        Assert.Equal(DotNetEmitter.NoDescriptionPlaceholder, description);
+    }
+
+    /// <summary>
+    ///     Validates that gradual-disclosure Parameters tables describe the synthesized record members'
+    ///     parameters with the standard sentences, on a single member page and on an overload page next to a
+    ///     documented overload, and that no parameter of a record's member pages shows the placeholder.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_RecordDeconstruct_DescribesOutParameters()
+    {
+        // Arrange / Act
+        var deconstructRows = Rows("ListedPoint/Deconstruct");
+        var overloadRows = Rows("HandWrittenRecord/Deconstruct");
+        var recordPageRows = Gradual.Value.Writers
+            .Where(w => w.Key.StartsWith($"{Folder}/ListedPoint/", StringComparison.Ordinal))
+            .SelectMany(w => w.Value.Operations.OfType<TableOperation>().SelectMany(t => t.Rows))
+            .ToList();
+
+        // Assert: the synthesized Deconstruct describes each out parameter
+        Assert.Contains(deconstructRows, r => r[0] == "X" && r[^1] == "When this method returns, contains the value of the `X` property.");
+        Assert.Contains(deconstructRows, r => r[0] == "Y" && r[^1] == "When this method returns, contains the value of the `Y` property.");
+
+        // Assert: on the overload page the synthesized overload gets the sentence, the documented one its <param>
+        Assert.Contains(overloadRows, r => r[0] == "Value" && r[^1] == "When this method returns, contains the value of the `Value` property.");
+        Assert.Contains(overloadRows, r => r[0] == "value" && r[^1] == "Receives the value.");
+
+        // Assert: no table cell of the record's member pages shows the placeholder
+        Assert.DoesNotContain(recordPageRows, r => r.Contains(DotNetEmitter.NoDescriptionPlaceholder));
+    }
+
+    /// <summary>
+    ///     Validates that single-file Parameters tables describe the synthesized record members' parameters
+    ///     with the standard sentences.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_RecordDeconstruct_DescribesOutParameters()
+    {
+        // Arrange / Act
+        var rows = SingleFile.Value.GetWriter("", "api").Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+
+        // Assert
+        Assert.Contains(rows, r => r[0] == "X" && r[^1] == "When this method returns, contains the value of the `X` property.");
+        Assert.Contains(rows, r => r[0] == "Value" && r[^1] == "When this method returns, contains the value of the `Value` field.");
+        Assert.Contains(rows, r => r[0] == "left" && r[^1] == "The first `ListedPoint` record to compare.");
     }
 
     // =========================================================================

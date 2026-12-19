@@ -2059,7 +2059,7 @@ internal sealed class DotNetEmitterGradualDisclosure
     /// <summary>
     ///     Writes the Parameters table of a method or indexer: each parameter's declaration (with any
     ///     default), its linked type with its <c>ref</c>/<c>out</c>/<c>in</c> and <c>params</c>
-    ///     keywords, and its <c>&lt;param&gt;</c> description.
+    ///     keywords, and its description (see <see cref="DotNetEmitter.GetParameterDescription"/>).
     /// </summary>
     /// <remarks>
     ///     Shared by <see cref="WriteMethodDocumentation"/> and <see cref="WriteNonMethodMemberContent"/>
@@ -2087,7 +2087,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         // Linkify parameter types — resolver tracks external types and emits links for intra-assembly types
         var paramRows = parameters.Select(p =>
         {
-            var desc = paramDocs.FirstOrDefault(pd => pd.Name == p.Name).Description ?? NoDescriptionPlaceholder;
+            var desc = GetParameterDescription(member, p, paramDocs);
             var typeName = GetRefKindKeyword(p) + GetParamsKeyword(p) + ctx.Resolver.Linkify(p.ParameterType, ctx.CurrentFolder, ctx.NamespaceName, ctx.ExternalTypes, CreateNullability(p.CustomAttributes, nullableOwner));
             return new[] { EscapeMarkdownHeading(WithDefault(p.Name, p)), typeName, desc };
         });
