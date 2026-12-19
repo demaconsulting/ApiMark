@@ -2809,6 +2809,35 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="XmlDocReader.GetSummary"/> renders a static constructor cref
+    ///     (<c>M:Type.#cctor</c>) like an instance constructor cref: as the bare type name with no
+    ///     inline code-span wrapping, not as the raw <c>Type.#cctor</c> member reference.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SeeCrefToStaticConstructor_RendersUnwrappedTypeName()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see cref="M:Foo.Widget.#cctor"/> for details.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+            var summary = reader.GetSummary("T:Foo.Bar");
+
+            // Assert: static constructor cref renders as the bare type name, with no surrounding backticks
+            Assert.Equal("See Widget for details.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
     ///     Validates that <see cref="XmlDocReader.GetSummary"/> renders a member cref whose
     ///     declaring type is generic using raw, unescaped angle brackets inside the code span
     ///     (e.g. <c>List&lt;T&gt;.Add()</c>), not the backslash-escaped prose form

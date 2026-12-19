@@ -387,6 +387,8 @@ lookups.
     conversion operator's `~TargetType` suffix with the shared
     `DotNetEmitter.IsConversionOperatorName` test, so the checked explicit conversion
     (`op_CheckedExplicit`) gets the suffix in both, like `op_Implicit` and `op_Explicit`.
+    Both also name an instance constructor `#ctor` and a static constructor `#cctor` through
+    the shared `DotNetEmitter.GetXmlDocConstructorName`, never by the metadata name.
   - Property accessor→property mapping uses `MapAccessorReferenceToPropertyId` (includes
     an indexer's own index parameter type list, excluding the setter's trailing `value`
     parameter); event accessor→event mapping uses `MapAccessorReferenceToEventId`.

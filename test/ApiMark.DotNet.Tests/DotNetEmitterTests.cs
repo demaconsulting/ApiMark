@@ -836,6 +836,35 @@ public class DotNetEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMemberId"/> names a static constructor
+    ///     <c>#cctor</c>, as the compiler writes it, so the constructor's authored summary is found
+    ///     under the ID. A regression guard for the explicit <c>.cctor</c> mapping in
+    ///     <see cref="DotNetEmitter.GetXmlDocConstructorName"/>.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMemberId_StaticConstructor_MatchesCompilerXmlDocId()
+    {
+        // Arrange: the member IDs the compiler wrote to the fixture's XML documentation file
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var compilerIds = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc())
+            .Descendants("member")
+            .Select(m => (string?)m.Attribute("name"))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var staticConstructor = assembly.MainModule.Types.Single(t => t.Name == "StaticFixtureClass").Methods
+            .Single(m => m.Name == DotNetEmitter.StaticConstructorMethodName);
+
+        // Act
+        var id = DotNetEmitter.BuildMemberId(staticConstructor);
+
+        // Assert: the compiler's ID, under which the authored summary is found
+        Assert.Equal("M:ApiMark.DotNet.Fixtures.StaticFixtureClass.#cctor", id);
+        Assert.Contains(id, compilerIds);
+        Assert.Equal("Initializes the fixture label.", xmlDocs.GetSummary(id));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="DotNetEmitter.BuildMethodSignature"/> renders the <c>new</c> modifier on
     ///     non-virtual <c>in</c> and <c>ref readonly</c> methods that hide virtual base methods, even though
     ///     only the base parameters carry the <c>modreq(InAttribute)</c> custom modifier.

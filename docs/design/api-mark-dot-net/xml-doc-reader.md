@@ -379,7 +379,7 @@ according to the following element-to-text mappings:
   generic arity markers with angle-bracket type-parameter placeholders via
   `FormatTypeArity`, e.g. ``List`1`` → `List<T>`, ``Dictionary`2`` → `Dictionary<T1, T2>`,
   and ``Outer`1.Inner`1`` → `Inner<T2>`, numbered after the enclosing types' parameters).
-  Unless the cref is a constructor (`#ctor`), the formatted text is additionally
+  Unless the cref is an instance (`#ctor`) or static (`#cctor`) constructor, the formatted text is additionally
   wrapped in an inline Markdown code span — this applies to type-only crefs as well
   as crefs to a type member (property, field, event, or non-constructor method); see
   "Member and type-only cref inline code span wrapping" below. In that case the
@@ -429,12 +429,12 @@ display string, returning a `(string Text, bool ShouldWrapInCodeSpan)` tuple.
   member name; replaces generic arity markers (`` `1 ``, `` `2 ``) with angle-bracket
   type-parameter placeholder notation via `FormatTypeArity` (e.g., ``List`1`` →
   `List<T>`, ``Dictionary`2`` → `Dictionary<T1, T2>`, ``Outer`1.Inner`1`` →
-  `Inner<T2>`; see *Unresolved type-parameter numbering* below); replaces `#ctor` with the
-  declaring type name for constructor crefs; appends `()` to method crefs that
+  `Inner<T2>`; see *Unresolved type-parameter numbering* below); replaces `#ctor` or `#cctor` with the
+  declaring type name for instance and static constructor crefs; appends `()` to method crefs that
   include a parameter list.
 - *Return contract*: `ShouldWrapInCodeSpan` is `false` only for a constructor
   cref (the kind-prefix dispatch delegates to `FormatMemberReference`, which
-  returns `false` for its `#ctor` branch) or any other/unrecognized prefix.
+  returns `false` for its `#ctor`/`#cctor` branch) or any other/unrecognized prefix.
   It is `true` for `T:` crefs (the result is forwarded as-is from
   `FormatTypeName`) and for `M:`/`P:`/`F:`/`E:` crefs that are not
   constructors. This single
@@ -462,7 +462,7 @@ tuple.
   for every one of M/P/F/E — the declaring type name is never omitted. Method
   crefs additionally append the formatted parameter list.
 - *Return contract*: `ShouldWrapInCodeSpan` is `false` only for the `kind == 'M'`
-  constructor (`#ctor`) branch, which returns the bare type name instead of a
+  constructor (`#ctor` or `#cctor`) branch, which returns the bare type name instead of a
   `Type.Member` form; every other M/P/F/E branch (including the no-dot
   fallback, which returns the raw target unchanged) returns `true`.
 - *History*: Prior to this behavior, the declaring type name was included only
@@ -598,7 +598,8 @@ The following are deliberately left unwrapped:
   code-span wrapper around the label. A constructor cref is the one
   exception: it is never linked even with an explicit label, matching the
   next bullet.
-- A constructor cref (`M:...#ctor`) — `FormatMemberReference` collapses it to
+- A constructor cref (`M:...#ctor`, or `M:...#cctor` for a static constructor) —
+  `FormatMemberReference` collapses it to
   the bare type name and reports `ShouldWrapInCodeSpan: false`. The
   explicit-label branch consults this same `ShouldWrapInCodeSpan` result
   before calling `TryLinkifyCref`, so a labeled reference to a constructor
@@ -623,7 +624,7 @@ writes such a label as prose escapes it once with `MarkdownText.EscapeInline`
   span (see "Member and type-only cref inline code span wrapping" above) when
   `ShouldWrapInCodeSpan` is `true`.
 - The two results that are never wrapped are escaped where they are made:
-  - `FormatMemberReference`'s constructor (`#ctor`) branch escapes the raw
+  - `FormatMemberReference`'s constructor (`#ctor` or `#cctor`) branch escapes the raw
     type name with the shared `MarkdownText.EscapeInline` rule (see
     *MarkdownText*), because a constructor cref collapses to the bare type
     name, which is written as prose: a name such as `_Builder<T>` becomes

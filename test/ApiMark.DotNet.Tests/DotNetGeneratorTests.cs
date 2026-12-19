@@ -3246,6 +3246,30 @@ public partial class DotNetGeneratorTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="DotNetGenerator.BuildMethodIdFromReference"/> names a static
+    ///     constructor <c>#cctor</c>, as the compiler does, rather than its metadata name
+    ///     <c>.cctor</c>, so the ID is the one <see cref="DotNetEmitter.BuildMemberId"/> builds and the
+    ///     constructor's authored summary is found under it.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_BuildMethodIdFromReference_StaticConstructor_MatchesCompilerXmlDocId()
+    {
+        // Arrange: the fixture's documented static constructor and its compiler-written XML docs
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var staticConstructor = assembly.MainModule.Types.Single(t => t.Name == "StaticFixtureClass").Methods
+            .Single(m => m.Name == DotNetEmitter.StaticConstructorMethodName);
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+
+        // Act
+        var referenceId = DotNetGenerator.BuildMethodIdFromReference(staticConstructor);
+
+        // Assert: the compiler's ID, shared with BuildMemberId, under which the summary is found
+        Assert.Equal("M:ApiMark.DotNet.Fixtures.StaticFixtureClass.#cctor", referenceId);
+        Assert.Equal(DotNetEmitter.BuildMemberId(staticConstructor), referenceId);
+        Assert.Equal("Initializes the fixture label.", xmlDocs.GetSummary(referenceId));
+    }
+
+    /// <summary>
     ///     Verifies that <see cref="DotNetGenerator.ComputeRootNamespaces"/> treats the global
     ///     namespace (empty string) as a sibling root that neither hides nor is hidden by others.
     /// </summary>

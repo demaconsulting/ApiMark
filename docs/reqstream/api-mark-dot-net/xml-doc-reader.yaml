@@ -215,6 +215,7 @@ sections:
               - XmlDocReader_GetSummary_WithSeeGenericTypeCref_FormatsWithTypeParameters
               - XmlDocReader_GetSummary_SeeCrefToTypeOnly_RendersAsInlineCodeSpan
               - XmlDocReader_GetSummary_SeeCrefToConstructor_RendersUnwrappedTypeName
+              - XmlDocReader_GetSummary_SeeCrefToStaticConstructor_RendersUnwrappedTypeName
               - XmlDocReader_GetSummary_SeeCrefToMemberOnGenericType_RendersUnescapedAngleBracketsInCodeSpan
               - XmlDocReader_GetSummary_SeeCrefToGenericTypeOnly_RendersUnescapedAngleBracketsInCodeSpan
               - XmlDocReader_GetSummary_SeeCrefWithEmptyMemberTarget_DoesNotThrowAndRendersEmpty

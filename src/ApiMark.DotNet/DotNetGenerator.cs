@@ -1234,8 +1234,9 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     {
         var typeName = GetOpenTypeIdName(methodRef.DeclaringType);
 
-        // XML doc format uses #ctor for constructors; IL metadata uses .ctor
-        var methodName = string.Equals(methodRef.Name, ".ctor", StringComparison.Ordinal) ? "#ctor" : methodRef.Name;
+        // XML doc format uses #ctor and #cctor for the instance and static constructors; IL
+        // metadata uses .ctor and .cctor. The mapping is shared with DotNetEmitter.BuildMethodId
+        var methodName = DotNetEmitter.GetXmlDocConstructorName(methodRef.Name) ?? methodRef.Name;
 
         // Mirrors DotNetEmitter.BuildMethodId's generic arity suffix: an explicit-override
         // target ID must match the overridden generic method's own ID exactly, or the

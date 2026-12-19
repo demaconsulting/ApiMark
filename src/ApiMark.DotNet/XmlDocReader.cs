@@ -1934,7 +1934,7 @@ public sealed partial class XmlDocReader
     /// <summary>
     ///     Formats a fully-qualified member reference (method, property, field, or event) into a
     ///     concise display string by splitting on the last dot separator and simplifying the
-    ///     type and member names. Constructors (<c>#ctor</c>) are collapsed to the type name only.
+    ///     type and member names. Constructors (<c>#ctor</c> and <c>#cctor</c>) are collapsed to the type name only.
     /// </summary>
     /// <remarks>
     ///     When <paramref name="resolvedMember"/> is a method, the label is built from metadata: the
@@ -1981,8 +1981,9 @@ public sealed partial class XmlDocReader
     /// <returns>
     ///     A concise display string suitable for inline documentation text, together with
     ///     <see langword="true"/> unless <paramref name="kind"/> is <c>M</c> and
-    ///     <paramref name="target"/> names a constructor (<c>#ctor</c>), in which case the type name
-    ///     alone is returned with <see langword="false"/>. The member-reference result is raw, for a
+    ///     <paramref name="target"/> names an instance (<c>#ctor</c>) or static (<c>#cctor</c>)
+    ///     constructor, in which case the type name alone is returned with <see langword="false"/>.
+    ///     The member-reference result is raw, for a
     ///     code span; the constructor result is never wrapped in a code span, so it is escaped for
     ///     prose (see <see cref="FormatCref"/>).
     /// </returns>
@@ -2002,9 +2003,10 @@ public sealed partial class XmlDocReader
         var typeName = target[..lastDot];
         var memberName = target[(lastDot + 1)..];
 
-        if (kind == 'M' && memberName == "#ctor")
+        if (kind == 'M' && memberName is "#ctor" or "#cctor")
         {
-            // Never wrapped in a code span (ShouldWrapInCodeSpan is false here), so the raw name is
+            // An instance (#ctor) or static (#cctor) constructor collapses to its type name. Never
+            // wrapped in a code span (ShouldWrapInCodeSpan is false here), so the raw name is
             // escaped for prose with the shared rule, not only its angle brackets
             return (MarkdownText.EscapeInline(FormatTypeName(typeName)), false);
         }
@@ -2072,8 +2074,8 @@ public sealed partial class XmlDocReader
     ///     the interface is a type in identifier syntax that <see cref="FormatCrefParameterType"/>
     ///     shortens like a parameter type (<c>IG&lt;int, string&gt;</c>, or
     ///     <c>Outer&lt;string&gt;.Inner&lt;int&gt;.INested&lt;long&gt;</c> for a nested generic
-    ///     interface). An instance or static constructor (<c>#ctor</c>), whose only <c>#</c> comes first, and
-    ///     every other member are returned unchanged. Pure and thread-safe.
+    ///     interface). An instance (<c>#ctor</c>) or static (<c>#cctor</c>) constructor, whose only
+    ///     <c>#</c> comes first, and every other member are returned unchanged. Pure and thread-safe.
     /// </remarks>
     /// <param name="memberName">The raw member name from the cref, after the declaring type's dot.</param>
     /// <param name="typeArity">The total generic arity of every type in the declaring-type chain.</param>

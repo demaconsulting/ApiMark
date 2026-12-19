@@ -96,7 +96,8 @@ checked operator methods those tests reference.
 - `GetSummary` continues to render a `<see cref="M:...">` reference as `` `Type.Member` `` wrapped in an inline code
   span (regression guard; method crefs were unaffected by the P/F/E type-name fix, but are included in the new
   code-span-wrapping behavior).
-- A constructor (`#ctor`) cref renders its display text unwrapped (no inline code span). A type-only (`T:`) cref is
+- An instance (`#ctor`) or static (`#cctor`) constructor cref renders its display text unwrapped (no inline code
+  span). A type-only (`T:`) cref is
   wrapped in an inline code span the same as the `P`/`F`/`E`/`M` member crefs above (see "GetSummary wraps a plain
   type-only cref in a code span" in the Test Scenarios below).
 - `GetRemarks` renders a `<br/>` element as a paragraph break (a blank line) between the surrounding text.
@@ -558,6 +559,12 @@ that `<see cref="M:Type.#ctor" />` — a method-kind cref whose member name is t
 `#ctor` marker — renders as the declaring type name alone, with no inline code span, matching
 the constructor-collapsing behavior documented on `FormatMemberReference`. This scenario is
 tested by `XmlDocReader_GetSummary_SeeCrefToConstructor_RendersUnwrappedTypeName`.
+
+**GetSummary renders a static constructor (`#cctor`) cref unwrapped as the bare type name**:
+Verifies that `<see cref="M:Type.#cctor" />` renders like an instance constructor cref, as the
+declaring type name alone with no inline code span, rather than as the raw `Type.#cctor` member
+reference. This scenario is tested by
+`XmlDocReader_GetSummary_SeeCrefToStaticConstructor_RendersUnwrappedTypeName`.
 
 **GetSummary tolerates an empty-member-target cref without throwing (mandatory
 regression guard)**: Verifies that `<see cref="M:"/>` — a member-kind cref

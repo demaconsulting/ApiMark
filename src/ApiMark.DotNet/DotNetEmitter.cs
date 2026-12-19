@@ -25,6 +25,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <summary>The .NET metadata method name used for all instance constructors.</summary>
     internal const string ConstructorMethodName = ".ctor";
 
+    /// <summary>The .NET metadata method name used for the static constructor (type initializer).</summary>
+    internal const string StaticConstructorMethodName = ".cctor";
+
     /// <summary>The C# <c>public</c> accessibility keyword.</summary>
     private const string PublicKeyword = "public";
 
@@ -995,9 +998,21 @@ internal sealed class DotNetEmitter : IApiEmitter
         return explicitInterface == null ? member.Name : $"{explicitInterface}.{GetSimpleMemberName(member)}";
     }
 
-    /// <summary>Returns <c>true</c> when <paramref name="method"/> is a special-name accessor that is not a constructor or operator.</summary>
+    /// <summary>
+    ///     Returns <c>true</c> when <paramref name="method"/> is a special-name method that is neither an
+    ///     instance constructor nor an operator. This includes the static constructor
+    ///     (<see cref="StaticConstructorMethodName"/>), so every caller that filters on it also hides
+    ///     static constructors.
+    /// </summary>
+    /// <remarks>
+    ///     A C# static constructor is always private and cannot be called, and the compiler never
+    ///     requires its documentation, so it is deliberately never listed or coverage-checked.
+    /// </remarks>
     /// <param name="method">The method to test.</param>
-    /// <returns><c>true</c> for property getters/setters and event add/remove methods.</returns>
+    /// <returns>
+    ///     <c>true</c> for property getters/setters, event add/remove methods, and the static
+    ///     constructor; otherwise <c>false</c>.
+    /// </returns>
     internal static bool IsSpecialNameNonConstructor(MethodDefinition method) =>
         method.IsSpecialName && method.Name != ConstructorMethodName && !IsOperator(method);
 
@@ -1403,6 +1418,29 @@ internal sealed class DotNetEmitter : IApiEmitter
         return $"P:{typeName}.{propertyName}({paramList})";
     }
 
+    /// <summary>
+    ///     Returns the XML doc member name the compiler writes for a constructor's metadata name:
+    ///     <c>#ctor</c> for an instance constructor (<see cref="ConstructorMethodName"/>) and
+    ///     <c>#cctor</c> for a static constructor (<see cref="StaticConstructorMethodName"/>).
+    /// </summary>
+    /// <remarks>
+    ///     The single mapping shared by every method doc-ID builder (<see cref="BuildMethodId"/> and
+    ///     <see cref="DotNetGenerator.BuildMethodIdFromReference"/>), so each names a constructor
+    ///     exactly as the compiler does (<c>M:Ns.T.#ctor</c>, <c>M:Ns.T.#cctor</c>). Pure and
+    ///     thread-safe.
+    /// </remarks>
+    /// <param name="metadataName">The method's metadata name.</param>
+    /// <returns>
+    ///     The constructor's XML doc member name, or <see langword="null"/> when
+    ///     <paramref name="metadataName"/> does not name a constructor.
+    /// </returns>
+    internal static string? GetXmlDocConstructorName(string metadataName) => metadataName switch
+    {
+        ConstructorMethodName => "#ctor",
+        StaticConstructorMethodName => "#cctor",
+        _ => null,
+    };
+
     /// <summary>Builds the XML doc member identifier for a method, including parameter type list when present.</summary>
     /// <remarks>
     ///     A conversion operator (<c>op_Implicit</c>, <c>op_Explicit</c>, or the checked
@@ -1410,7 +1448,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     <c>~TargetType</c> suffix, as the compiler writes it, so its documentation is found. The
     ///     check uses the full metadata name, so an explicit implementation of an interface conversion
     ///     (<c>Ns.IConv&lt;Ns.C&gt;.op_Implicit</c>) gets no suffix — exactly as the compiler writes its ID.
-    ///     The method name is escaped by <see cref="EscapeMetadataMemberName"/> for explicit
+    ///     An instance constructor is named <c>#ctor</c> and a static constructor <c>#cctor</c>, as the
+    ///     compiler writes them (see <see cref="GetXmlDocConstructorName"/>); any other method name is
+    ///     escaped by <see cref="EscapeMetadataMemberName"/> for explicit
     ///     implementations. A function pointer parameter or conversion target is written as nothing
     ///     (<c>M:T.Invoke(,,)</c>, <c>M:T.op_Explicit(T)~</c>), as the compiler writes it (see
     ///     <see cref="ToXmlDocTypeName(TypeReference)"/>).
@@ -1421,8 +1461,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     {
         var typeName = method.DeclaringType.FullName.Replace('/', '.');
 
-        // XML doc format uses #ctor for constructors; IL metadata uses .ctor
-        var methodName = method.Name == ConstructorMethodName ? "#ctor" : EscapeMetadataMemberName(method.Name);
+        // XML doc format uses #ctor and #cctor for the instance and static constructors; IL
+        // metadata uses .ctor and .cctor. Every other name is escaped for explicit implementations
+        var methodName = GetXmlDocConstructorName(method.Name) ?? EscapeMetadataMemberName(method.Name);
 
         // XML doc IDs encode a generic method's own type-parameter count as a double-backtick
         // arity suffix on the method name (e.g. M:Type.Method``1(...)) — distinct from the

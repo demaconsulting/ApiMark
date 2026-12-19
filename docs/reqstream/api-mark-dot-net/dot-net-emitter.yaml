@@ -389,7 +389,7 @@ sections:
               - DotNetEmitter_BuildMethodSignature_ScopedParameters_RenderScopedKeyword
               - DotNetEmitterGradualDisclosure_Emit_ScopedParameters_KeepScopedKeyword
           - id: ApiMarkDotNet-DotNetEmitter-MatchCompilerXmlDocIds
-            title: DotNetEmitter shall identify a member with by-reference, custom-modified, pointer, or function pointer parameters, with parameters or a conversion target of a constructed nested generic type, or that explicitly implements an interface member (method, property, indexer, event, operator, or conversion of any generic or nested generic interface), by the same member ID the C# compiler writes to the XML documentation file.
+            title: DotNetEmitter shall identify a static constructor, or a member with by-reference, custom-modified, pointer, or function pointer parameters, with parameters or a conversion target of a constructed nested generic type, or that explicitly implements an interface member (method, property, indexer, event, operator, or conversion of any generic or nested generic interface), by the same member ID the C# compiler writes to the XML documentation file.
             justification: |
               Documentation is looked up by member ID; an ID that differs from the compiler's (for
               example by including a custom modifier on an in parameter, or by listing all type
@@ -400,7 +400,8 @@ sections:
               writes it (M:Ns.C.Ns#IFoo{System#Int32}#Bar); any other form leaves every explicit member
               without its documentation and reported as undocumented. The compiler writes a function
               pointer type as nothing (M:T.Invoke(,,)), so overloads that differ only in their function
-              pointer types share one ID and one entry, exactly as in the compiler's file.
+              pointer types share one ID and one entry, exactly as in the compiler's file. The compiler
+              names a static constructor `#cctor` (M:Ns.T.#cctor), not `.cctor`, its metadata name.
             tests:
               - DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds
               - DotNetEmitter_BuildMemberId_FunctionPointerMembers_MatchCompilerXmlDocIds
@@ -410,6 +411,7 @@ sections:
               - DotNetEmitter_BuildMethodId_VirtualInParameter_MatchesCompilerXmlDocId
               - DotNetEmitter_BuildMemberId_NestedGenericMembers_MatchCompilerXmlDocIds
               - DotNetEmitter_BuildMemberId_NestedGenericArrayAndByRefParameters_MatchCompilerXmlDocIds
+              - DotNetEmitter_BuildMemberId_StaticConstructor_MatchesCompilerXmlDocId
               - DotNetEmitter_ToXmlDocTypeName_ExternalNestedGenericInstance_AttachesArgumentsPerSegment
               - DotNetEmitter_ToXmlDocTypeName_GenericInstanceWithoutArityMarkers_KeepsFlattenedArguments
           - id: ApiMarkDotNet-DotNetEmitter-RecognizeGeneratedTypes

@@ -41,6 +41,8 @@ sub-emitters (the first three below plus `GlobalNamespaceFolder` and
   cell value in parameter tables when a `<param>` tag carries no description text.
 - *ConstructorMethodName*: `".ctor"` — the .NET metadata method name used for
   all instance constructors.
+- *StaticConstructorMethodName*: `".cctor"` — the .NET metadata method name of a
+  type's static constructor.
 
 ### Key Methods
 
@@ -196,7 +198,11 @@ These helpers are grouped by concern:
   `IsCompilerGenerated(ICustomAttributeProvider)`, `IsCompilerGenerated(TypeDefinition)`, `IsToolGeneratedEntryPoint`,
   `IsGeneratedCode(ICustomAttributeProvider)`, `IsImplicitDefaultConstructor`,
   `IsObsolete`, `IsNamespaceDocCarrier`: categorize types
-  and members to drive conditional rendering paths. `IsCompilerGeneratedField`
+  and members to drive conditional rendering paths. `IsSpecialNameNonConstructor` is true for
+  every special-name method that is neither an instance constructor nor an operator, which
+  includes the static constructor (`.cctor`) besides property and event accessors, so a static
+  constructor is never listed or coverage-checked: it is always private, cannot be called, and
+  the compiler never requires its documentation. `IsCompilerGeneratedField`
   treats a field as compiler-generated when its name contains angle brackets
   (auto-property and primary-constructor-property backing fields) *or* it
   carries `CompilerGeneratedAttribute` — the latter check is required for a
@@ -360,7 +366,10 @@ These helpers are grouped by concern:
   the `~TargetType` suffix the compiler writes for every conversion operator, including
   the checked explicit conversion `op_CheckedExplicit`, as decided by
   `IsConversionOperatorName`, so the documentation of a checked conversion is found.
-  The method, property, and event name parts go through `EscapeMetadataMemberName`, which
+  `BuildMethodId` names an instance constructor `#ctor` and a static constructor `#cctor`, as the
+  compiler writes them (`M:Ns.T.#cctor`), through `GetXmlDocConstructorName`, the single mapping
+  that `DotNetGenerator.BuildMethodIdFromReference` shares. Every other method name, and the
+  property and event name parts, go through `EscapeMetadataMemberName`, which
   reproduces the compiler's ID for an explicit interface implementation from its metadata name:
   any `alias::` qualifier is dropped and `.`, `<`, and `>` become `#`, `{`, and `}`
   (`Ns.IG<System.Int32,System.String>.M` gives `M:Ns.C.Ns#IG{System#Int32,System#String}#M`),

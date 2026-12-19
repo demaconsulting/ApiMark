@@ -76,7 +76,8 @@ network dependency, or privileged configuration is needed.
 - An explicit interface implementation of an indexer resolves its index parameter type list
   via `MapAccessorReferenceToPropertyId`, excluding the setter's trailing `value` parameter.
 - `BuildMethodIdFromReference` produces the same `` ``N`` generic-arity suffix as
-  `DotNetEmitter.BuildMemberId` for an explicit interface implementation of a generic method.
+  `DotNetEmitter.BuildMemberId` for an explicit interface implementation of a generic method,
+  and names an instance constructor `#ctor` and a static constructor `#cctor`, as the compiler does.
 - When `Visibility` is not set, protected members are emitted and private members are not.
 - An example `<code lang="...">` block is emitted with the matching fence language.
 - A mapped external assembly's types link to its documentation (relative path or http(s) URL,
@@ -462,6 +463,13 @@ inheritance chain through a checked conversion finds its documentation. This sce
 source type carries each nested type's own arguments (``CrefNestedHost{`0}.Slot{`1}``) and whose suffix is
 ``~`1``, so an inheritance chain through such a conversion finds its documentation. This scenario is tested by
 `DotNetGenerator_BuildMethodIdFromReference_NestedGenericConversion_MatchesCompilerXmlDocId`.
+
+**Static constructor reference ID matches the compiler's ID**: Verifies that
+`DotNetGenerator.BuildMethodIdFromReference` gives the documented static constructor of the fixture
+`StaticFixtureClass` the ID the compiler writes, `M:ApiMark.DotNet.Fixtures.StaticFixtureClass.#cctor` (not the
+metadata name `.cctor`), that this ID equals the one `DotNetEmitter.BuildMemberId` builds, and that the authored
+summary is found under it. This scenario is tested by
+`DotNetGenerator_BuildMethodIdFromReference_StaticConstructor_MatchesCompilerXmlDocId`.
 
 **Default Visibility is PublicAndProtected**: Arrange options with no `Visibility`
 set. Act: `Parse` and `Emit`. Expected: the options report `PublicAndProtected` with
