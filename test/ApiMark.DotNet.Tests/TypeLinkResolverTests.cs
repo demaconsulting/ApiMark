@@ -1127,7 +1127,7 @@ public class TypeLinkResolverTests : IDisposable
         var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: false, documentedModule: _assembly.MainModule);
         var method = _assembly.MainModule.Types.Single(t => t.Namespace == ns && t.Name == typeName).Methods.Single(m => m.Name == methodName);
         var positions = method.Parameters
-            .Select(p => (Type: p.ParameterType, Attributes: (IEnumerable<CustomAttribute>)p.CustomAttributes))
+            .Select(p => (Type: p.ParameterType, Attributes: p.CustomAttributes))
             .Prepend((Type: method.ReturnType, Attributes: method.MethodReturnType.CustomAttributes))
             .ToList();
 

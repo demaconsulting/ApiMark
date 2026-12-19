@@ -1577,7 +1577,7 @@ internal sealed class DotNetEmitterGradualDisclosure
 
         if (IsPureMethodOverloadGroup(group, type))
         {
-            return BuildOverloadAnchors(GetOrderedOverloads(group)).Select(pair => ((IMemberDefinition)pair.Key, (string?)pair.Value));
+            return BuildOverloadAnchors(GetOrderedOverloads(group)).Select((IMemberDefinition, string?) (pair) => (pair.Key, pair.Value));
         }
 
         return BuildCombinedPageAnchors(lowerKey, group).Select(pair => (pair.Key, (string?)pair.Value));
