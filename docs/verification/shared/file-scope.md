@@ -43,8 +43,8 @@ and a relative and an absolute spelling of one folder are resolved alike. Tested
 `OutputManifest_Update_OutputFolderIsLink_DeletesStalePages`, and
 `OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer`.
 
-**Atomic Replace** (`FileScope-Write-AtomicReplace`): a page list is written whole, and one that cannot
-be written leaves the earlier list byte for byte and no temporary file. Tested by
+**Atomic Replace** (`FileScope-Write-AtomicReplace`): a page list is written whole, and one whose write is
+refused before the replacement leaves the earlier list byte for byte and no temporary file. Tested by
 `OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages` and
 `OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList` (Windows).
 

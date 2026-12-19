@@ -129,7 +129,8 @@ the generator, and calls `Parse` then `Emit`.
   before that were not written again, but never a page that another page list in the folder
   names. It runs only after every page is written, so a run never deletes a
   page before its replacement exists. A page list that cannot be written is a `Warning:` from
-  `OutputManifest`: no page is deleted, the earlier list is kept, and the exit code is unchanged.
+  `OutputManifest`: nothing is deleted, the list on disk is either the earlier one or the new one (both
+  still name the stale pages for a later run), and the exit code is unchanged.
   Documentation-coverage failures
   at `Error` severity do not stop `Emit`, so the cleanup still runs and the exit code stays 1.
 - When `Emit` throws, calls `TryRecordPagesAfterFailure` and rethrows, so the original

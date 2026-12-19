@@ -55,7 +55,8 @@ namespace ApiMark.Core;
 ///         run, and an own list that cannot be checked is left unchanged. The new list is in place
 ///         before any page is deleted, still naming the pages about to be deleted, so a run that stops
 ///         at any moment never loses the ownership of a page; a list that cannot be written deletes
-///         nothing. One run at a time may use an output folder; each list is replaced atomically by
+///         nothing, and the list on disk (the earlier or the new one) still names the stale pages for
+///         a later run. One run at a time may use an output folder; each list is replaced atomically by
 ///         FileScope (written to a temporary file next to it and renamed over it), so a concurrent
 ///         reader never sees a partial list. A symbolic link or junction at the list's name is never
 ///         read or written through: it is left in place, with a warning, and nothing is deleted.
@@ -404,7 +405,8 @@ public static class OutputManifest
     ///     Same as <see cref="Update(string, string?, IReadOnlyCollection{string}, bool, IContext)"/> with
     ///     no key; see there for the behavior, side effects and thread safety. Replaces the page list
     ///     before it deletes any page, naming the pages it is about to delete; when the list cannot be
-    ///     written, it deletes nothing, leaves the earlier list as it was, and writes a warning.
+    ///     written, it deletes nothing and writes a warning, and the list on disk is either the earlier
+    ///     one or the new one, both still naming the stale pages for a later run.
     /// </remarks>
     /// <param name="outputDirectory">Output folder, absolute or relative. Must not be null, empty, or white space.</param>
     /// <param name="writtenFiles">
@@ -485,8 +487,9 @@ public static class OutputManifest
     ///         when that fails, the published list still names the deleted pages with the content
     ///         ApiMark wrote, so the next run drops those entries and never deletes a file the user
     ///         created at such a path later, because its content differs). When
-    ///         the list cannot be written, it deletes nothing, leaves the earlier list as it was, and
-    ///         writes a warning.
+    ///         the list cannot be written, it deletes nothing and writes a warning; the list on disk is
+    ///         then either the earlier one or the new one, and both still name the stale pages for a
+    ///         later run.
     ///     </para>
     ///     <para>Not safe to call concurrently for the same output folder.</para>
     /// </remarks>
@@ -703,11 +706,12 @@ public static class OutputManifest
 
         // Publish the new list before deleting anything, still naming the pages about to be deleted:
         // a run that stops at any later moment leaves a list that owns every page still on disk, and
-        // a list that cannot be written leaves the earlier list (and so every page) as it was
+        // a list that cannot be written leaves every page as it was (the earlier list, or the new one
+        // when the refusal came after the replacement; both name every stale page)
         var published = writtenEntries.Concat(carried).Concat(pending.Select(p => p.Entry)).ToList();
         if (!folder.WriteText(manifestName, BuildManifestText(published), out var writeFailure))
         {
-            context.WriteLine($"Warning: could not write the ApiMark page list '{folder.DisplayPath(manifestName)}', so no stale pages were deleted and the list was left as it was: {writeFailure}");
+            context.WriteLine($"Warning: could not write the ApiMark page list '{folder.DisplayPath(manifestName)}', so no stale pages were deleted; the list on disk is either the earlier or the new one, and both still name the stale pages for a later run: {writeFailure}");
             return;
         }
 
@@ -1447,6 +1451,9 @@ public static class OutputManifest
     /// </remarks>
     private sealed class OutputFolder : IDisposable
     {
+        /// <summary>UTF-8 without a byte-order mark, the encoding of every page list.</summary>
+        private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
         /// <summary>The block-mode scope over <see cref="_realRoot"/>.</summary>
         private readonly Scope _scope;
 
@@ -1685,15 +1692,27 @@ public static class OutputManifest
         ///     it replaces it in one step, so a reader never sees a partial file and a link at the name is
         ///     replaced, never written through.
         /// </summary>
+        /// <remarks>
+        ///     Uses FileScope's stream write (<c>TryWrite</c>), which closes the temporary file before it
+        ///     replaces the destination, not <c>TryWriteAllText</c>: in FileScope 0.1.0 the text write
+        ///     confirms the destination by name while the temporary file is still open, which WSL2 DrvFs
+        ///     (9p) cannot answer, so every write there was refused as changed although it had replaced
+        ///     the file (demaconsulting/FileScope#42).
+        /// </remarks>
         /// <param name="entry">A valid file entry.</param>
         /// <param name="text">The text to write.</param>
         /// <param name="reason">Why the file was not written; empty when it was.</param>
-        /// <returns><see langword="true"/> when the file was written; otherwise <see langword="false"/>, and the earlier file is as it was.</returns>
+        /// <returns>
+        ///     <see langword="true"/> when the file was written; otherwise <see langword="false"/>. A refusal
+        ///     before the replacement leaves the earlier file as it was, but a refusal from the check after
+        ///     it (<see cref="PathFault.Changed"/>) can come after the file was already replaced.
+        /// </returns>
         public bool WriteText(string entry, string text, out string reason)
         {
             try
             {
-                if (_scope.TryWriteAllText(RealPath(entry), text, out var decision))
+                var bytes = Utf8NoBom.GetBytes(text);
+                if (_scope.TryWrite(RealPath(entry), stream => stream.Write(bytes), out var decision))
                 {
                     reason = string.Empty;
                     return true;

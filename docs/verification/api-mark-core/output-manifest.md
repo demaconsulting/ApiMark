@@ -82,8 +82,10 @@ apart and adds the case-sensitive assertion only there.
 - A page in a linked folder, or one that cannot be deleted, is kept, reported, and still listed.
 - An earlier list that cannot be read is reported and left unchanged, no page is deleted, and a later run
   that can read it deletes the stale page.
-- A new list that cannot be written is reported, no page is deleted, the earlier list is unchanged byte for
-  byte, no temporary file is left, and a later run that can write it deletes the stale page.
+- A new list that cannot be written is reported and no page is deleted; the list on disk is either the earlier
+  one or the new one, and both still name the stale pages for a later run. The test blocks the write before the
+  replacement, so the earlier list is unchanged byte for byte, no temporary file is left, and a later run that can
+  write it deletes the stale page.
 - A list that still names a stale page, as left by a run that stopped after writing its list but before
   deleting, makes the next run delete that page.
 - Temporary files in the output folder (named like an old temporary page list or like FileScope's temporary
@@ -232,9 +234,10 @@ pages; once the list is readable again, the next run deletes the stale page.
 
 **OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList**: a run while the page list
 cannot be written (read-only list on Windows, read-only output folder elsewhere) keeps the stale page
-`Ns/Old.md`, leaves the list byte for byte as it was, gives one warning that the list could not be written,
-and leaves no `*.tmp` file; once the list can be written, the next run deletes the stale page (its emptied
-folder stays) and lists only the written pages.
+`Ns/Old.md`, gives one warning that the list could not be written, and leaves no `*.tmp` file; both blocks
+refuse the write before the replacement, so the list stays byte for byte as it was (a refusal after the
+replacement, which leaves the new list naming the same stale page, cannot be provoked portably). Once the list
+can be written, the next run deletes the stale page (its emptied folder stays) and lists only the written pages.
 
 **OutputManifest_Update_ListNamesStalePageLeftByStoppedRun_NextRunDeletesIt**: a list that names `api.md`
 and the stale page `Ns/Old.md` with their recorded content, which is still on disk unchanged (the state a

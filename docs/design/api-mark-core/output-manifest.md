@@ -298,10 +298,13 @@ this output's stale pages.
       will not delete it: <message>`. Then write this output's new list with the written paths and their
       contents, the carried entries and the pending entries (both with the contents recorded when ApiMark
       wrote the pages, never read again), before any page is deleted (`BuildManifestText` and
-      `OutputFolder.WriteText`, which is FileScope's atomic `TryWriteAllText`). When it fails, warn
-      `Warning: could not write the ApiMark page list '<path>', so no stale pages were deleted and the list
-      was left as it was: <message>` and return: no page is deleted, the earlier list is unchanged (the
-      atomic replace either happened or not), and FileScope has already removed its temporary file.
+      `OutputFolder.WriteText`, which is FileScope's atomic `TryWrite`). When it fails, warn
+      `Warning: could not write the ApiMark page list '<path>', so no stale pages were deleted; the list on
+      disk is either the earlier or the new one, and both still name the stale pages for a later run:
+      <message>` and return: no page is deleted, and FileScope has already removed its temporary file. A
+      refusal before the rename leaves the earlier list unchanged; a `PathFault.Changed` refusal from
+      FileScope's check after the rename can come when the new list is already in place. Either list names
+      every pending page, so a later run still finds them.
   11. *Delete*: for every pending entry, first call the `beforeDelete` hook of the internal overload (none
       in production), then `TryDeleteStalePage` deletes the file with `OutputFolder.Delete`. Right before
       the deletion it queries the entry again with `TryGetInfo` and compares its stamp with the one taken
@@ -341,15 +344,20 @@ this output's stale pages.
   remove mode no other earlier, unchanged page of this output is left, except pages that another list
   names. No page that another list names, and no page whose content changed since ApiMark wrote it, was
   deleted. When the earlier list or, with nothing written, the output folder could not be read or
-  checked, or the new list could not be written, the list is unchanged and nothing was deleted. When the run
+  checked, nothing was deleted and the list is unchanged. When the new list could not be written, nothing
+  was deleted; the list on disk is the earlier one, or the new one if the refusal came after it replaced the
+  earlier one, and either way it still names the stale pages for a later run. When the run
   stops at any moment after step 10, the list names every page this run wrote and every earlier page still
   on disk, so the next run deletes those that it does not write again and that are unchanged.
 
 **BuildManifestText(IEnumerable<KeyValuePair<string, string?>> entries)** (private): builds the text of a
 list, the header lines and one `<content> <path>` line per distinct path (the path alone when no content
-is recorded), sorted by path, each ended by `\n`. `OutputFolder.WriteText` writes it with FileScope's
-`TryWriteAllText` (UTF-8 without a byte-order mark): a temporary file next to the list replaces it in one
-step, so a reader, including another output's run, never sees a partial list. A symbolic link or junction
+is recorded), sorted by path, each ended by `\n`. `OutputFolder.WriteText` encodes it as UTF-8 without a
+byte-order mark and writes the bytes with FileScope's stream form `TryWrite`: a temporary file next to the
+list is closed and then replaces it in one step, so a reader, including another output's run, never sees a
+partial list. `TryWriteAllText` is not used because FileScope 0.1.0 confirms its destination by name while
+the temporary file is still open, which WSL2 DrvFs cannot answer, so every page list write there was
+refused (demaconsulting/FileScope#42, see *FileScope*). A symbolic link or junction
 at the list's name never gets this far: step 4 finds it, warns, and returns, so the list is never read or
 written through a link and the link is left in place. When the write fails, FileScope removes its temporary file and
 `Update` warns (steps 10 and 12). When the process is killed during the write, FileScope's temporary file
@@ -377,7 +385,8 @@ closes the held folder handle.
   normal output channel (`IContext.WriteLine`), in the same style as the tool's other warnings:
   - an unreadable own list, or one whose existence cannot be checked;
   - an output folder that cannot be checked when nothing was written;
-  - an own list that cannot be written (nothing is deleted, the earlier list is kept);
+  - an own list that cannot be written (nothing is deleted; the earlier or the new list is on disk, and
+    both still name the stale pages);
   - an unreadable other list, or a folder whose lists cannot be listed;
   - an invalid entry;
   - a page in a linked folder, or in a folder that cannot be checked;
@@ -388,7 +397,8 @@ closes the held folder handle.
   - a page that cannot be deleted;
   - unlisted Markdown files on the first run.
 - A list that cannot be written is a warning, not an error: the pages, which are what the user asked for,
-  are complete, and the earlier list keeps owning the earlier pages, so nothing is lost. The warning is
+  are complete, and whichever list is on disk, the earlier or the new one, still owns the earlier pages, so
+  nothing is lost. The warning is
   repeated on every run until the list can be written.
 - A second write of the list (step 12) that fails is silent: the first write already left a consistent
   list. It then still names the deleted pages, with the content ApiMark wrote, until the next run; if a
@@ -458,7 +468,7 @@ closes the held folder handle.
 ### Dependencies
 
 - **FileScope** (Shared Package, see *FileScope*): the trusted and block-mode scopes, `TryGetInfo`,
-  `TryList`, `TryReadAllText`, `TryOpenRead`, `TryWriteAllText`, `TryDelete`, `TryGetRealPath`, and
+  `TryList`, `TryReadAllText`, `TryOpenRead`, `TryWrite`, `TryDelete`, `TryGetRealPath`, and
   `FsPath.TryResolveUnder`/`ResolveUnder` for every file-system operation and containment check.
 - **FileNameRules** (part of the *SymbolNameRegistry* unit): `IsLegalSegment` validates every segment
   of an entry.
