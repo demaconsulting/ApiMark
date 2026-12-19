@@ -1922,13 +1922,13 @@ public class XmlDocReaderTests
 
     /// <summary>
     ///     Validates that the no-<c>&lt;code&gt;</c>-children fallback path in
-    ///     <see cref="XmlDocReader.GetExampleParts"/> also applies dedent logic when the entire
-    ///     <c>&lt;example&gt;</c> element value is treated as a single code block.
+    ///     <see cref="XmlDocReader.GetExampleParts"/> returns the entire <c>&lt;example&gt;</c>
+    ///     element value as a single prose part with its indentation and whitespace collapsed.
     /// </summary>
     [Fact]
     public void XmlDocReader_GetExampleParts_NoCodeElement_IndentedContent_StripsCommonIndentAsProse()
     {
-        // Arrange: <example> carries no <code> child — the whole text is treated as code;
+        // Arrange: <example> carries no <code> child — the whole text is treated as prose;
         // the content lines carry 8 spaces of leading indentation from XML formatting
         var path = WriteXmlDoc("""
             <member name="M:Foo.Bar.Sample">

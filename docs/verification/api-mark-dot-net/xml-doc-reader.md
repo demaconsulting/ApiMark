@@ -320,10 +320,10 @@ contribute to the minimum-indentation calculation. This scenario is tested by
 `XmlDocReader_GetExampleParts_CodeWithBlankLinesInMiddle_PreservesBlankLines`.
 
 **GetExampleParts strips common indent from no-code-children fallback path**:
-Verifies that when the `<example>` element has no `<code>` children and the entire
-value is treated as a single code block, the same `DedentCode` logic is applied so
-indented content is returned flush-left. This scenario is tested by
-`XmlDocReader_GetExampleParts_NoCodeElement_IndentedContent_StripsCommonIndent`.
+Verifies that when the `<example>` element has no `<code>` children, the entire
+indented value is returned as a single prose part with its whitespace normalized, so
+no fence and no stray indentation remain. This scenario is tested by
+`XmlDocReader_GetExampleParts_NoCodeElement_IndentedContent_StripsCommonIndentAsProse`.
 
 **GetSummary follows a cref inheritdoc reference**: Verifies that
 `<inheritdoc cref="M:Target" />` causes the lookup to read the summary from the
