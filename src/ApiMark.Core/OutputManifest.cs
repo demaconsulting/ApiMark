@@ -704,34 +704,33 @@ public static class OutputManifest
         // Publish the new list before deleting anything, still naming the pages about to be deleted:
         // a run that stops at any later moment leaves a list that owns every page still on disk, and
         // a list that cannot be written leaves the earlier list (and so every page) as it was
-        if (!folder.WriteText(manifestName, BuildManifestText(writtenEntries.Concat(carried).Concat(pending.Select(p => p.Entry))), out var writeFailure))
+        var published = writtenEntries.Concat(carried).Concat(pending.Select(p => p.Entry)).ToList();
+        if (!folder.WriteText(manifestName, BuildManifestText(published), out var writeFailure))
         {
             context.WriteLine($"Warning: could not write the ApiMark page list '{folder.DisplayPath(manifestName)}', so no stale pages were deleted and the list was left as it was: {writeFailure}");
             return;
         }
 
-        // Delete the stale pages; a page that cannot be deleted, or that was replaced or changed since
-        // its content was checked, stays listed so a later run checks it again
-        var deletedAny = false;
+        // Delete the stale pages and track exactly the ones that are gone; a page that cannot be
+        // deleted, or that was replaced or changed since its content was checked, is not tracked
+        var deleted = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (earlier, stamp) in pending)
         {
             beforeDelete?.Invoke(folder.DisplayPath(earlier.Key));
             if (TryDeleteStalePage(folder, earlier.Key, stamp, context))
             {
-                deletedAny = true;
-            }
-            else
-            {
-                carried.Add(earlier);
+                deleted.Add(earlier.Key);
             }
         }
 
-        // Drop the deleted pages from the list. Best effort and silent: the list written above is
+        // Rewrite the published list minus exactly the deleted pages, so every other entry (a written
+        // or carried page, and a pending page that was not deleted) stays listed with its recorded
+        // content and a later run checks it again. Best effort and silent: the published list is
         // already consistent, and it names each deleted page with the content ApiMark wrote, so the
         // next run drops the entry and keeps any file created at that path since (other content)
-        if (deletedAny)
+        if (deleted.Count > 0)
         {
-            _ = folder.WriteText(manifestName, BuildManifestText(writtenEntries.Concat(carried)), out _);
+            _ = folder.WriteText(manifestName, BuildManifestText(published.Where(entry => !deleted.Contains(entry.Key))), out _);
         }
     }
 

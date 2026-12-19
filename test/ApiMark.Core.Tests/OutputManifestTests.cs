@@ -785,6 +785,102 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies that when one of two stale pages is deleted and the other is replaced after its content
+    ///     was checked, the deleted page is no longer listed while the replaced page is kept and stays listed
+    ///     with its recorded content, so a later run checks it again and deletes it. Both deletion orders
+    ///     are covered.
+    /// </summary>
+    /// <param name="deletedPage">The stale page that is deleted.</param>
+    /// <param name="replacedPage">The stale page that is replaced right before its deletion.</param>
+    [Theory]
+    [InlineData("A.md", "B.md")]
+    [InlineData("B.md", "A.md")]
+    public void OutputManifest_Update_OneOfTwoStalePagesReplacedAfterCheck_DeletesOtherAndKeepsItListed(string deletedPage, string replacedPage)
+    {
+        // Arrange: an earlier run listed two pages that this run no longer writes
+        WritePages("api.md", deletedPage, replacedPage);
+        OutputManifest.Update(_outputDirectory, ["api.md", deletedPage, replacedPage], removeStale: true, new InMemoryContext());
+        var context = new InMemoryContext();
+
+        // Act: run while another file with the same bytes replaces one page right before its deletion
+        OutputManifest.Update(
+            _outputDirectory,
+            null,
+            ["api.md"],
+            removeStale: true,
+            context,
+            static (_, state) => state,
+            beforeDelete: path =>
+            {
+                if (string.Equals(Path.GetFileName(path), replacedPage, StringComparison.Ordinal))
+                {
+                    var replacement = Path.Join(_tempDirectory, "replacement.md");
+                    File.WriteAllText(replacement, "# page\n");
+                    File.Move(replacement, path, overwrite: true);
+                }
+            });
+
+        // Assert: the other page is gone and no longer listed; the replaced page is kept, warned about,
+        // and still listed with the content ApiMark wrote
+        Assert.False(PageExists(deletedPage));
+        Assert.True(PageExists(replacedPage));
+        var warning = Assert.Single(context.Lines);
+        Assert.Equal(
+            $"Warning: did not delete stale page '{replacedPage}': it was replaced or changed after ApiMark checked it, so it stays listed for a later run.",
+            warning);
+        Assert.Equal([ContentHash("# page\n") + " " + replacedPage, ContentHash("# page\n") + " api.md"], ReadLines(null));
+
+        // Act: the next run checks the kept page again and finds the content ApiMark wrote
+        var nextRun = new InMemoryContext();
+        OutputManifest.Update(_outputDirectory, ["api.md"], removeStale: true, nextRun);
+
+        // Assert: the kept page is now deleted
+        Assert.False(PageExists(replacedPage));
+        Assert.Empty(nextRun.Lines);
+        Assert.Equal(["api.md"], ReadEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that when one of two stale pages is deleted and the other cannot be deleted (read-only on
+    ///     Windows), the deleted page is no longer listed while the other stays listed with its recorded
+    ///     content, so a later run retries it. Skipped where read-only files can be deleted.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_OneOfTwoStaleFilesCannotBeDeleted_DeletesOtherAndKeepsItListed()
+    {
+        // Arrange: only Windows refuses to delete a read-only file
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Read-only files can be deleted on this platform.");
+        }
+
+        WritePages("api.md", "A.md", "B.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "A.md", "B.md"], removeStale: true, new InMemoryContext());
+        var lockedPage = Path.Join(_outputDirectory, "A.md");
+        File.SetAttributes(lockedPage, FileAttributes.ReadOnly);
+        var context = new InMemoryContext();
+
+        // Act: neither page is written any more
+        OutputManifest.Update(_outputDirectory, ["api.md"], removeStale: true, context);
+
+        // Assert: the deletable page is gone and no longer listed; the read-only page is kept, reported,
+        // and still listed with the content ApiMark wrote
+        Assert.False(PageExists("B.md"));
+        Assert.True(File.Exists(lockedPage));
+        var warning = Assert.Single(context.Lines);
+        Assert.StartsWith("Warning: could not delete stale page 'A.md'", warning, StringComparison.Ordinal);
+        Assert.Equal([ContentHash("# page\n") + " A.md", ContentHash("# page\n") + " api.md"], ReadLines(null));
+
+        // Act: once the page may be deleted, the next run removes it
+        File.SetAttributes(lockedPage, FileAttributes.Normal);
+        OutputManifest.Update(_outputDirectory, ["api.md"], removeStale: true, new InMemoryContext());
+
+        // Assert: the retry succeeded
+        Assert.False(File.Exists(lockedPage));
+        Assert.Equal(["api.md"], ReadEntries());
+    }
+
+    /// <summary>
     ///     Verifies that an earlier page list that exists but cannot be read (see <see cref="DenyRead"/>)
     ///     makes the run delete nothing and leave the list unchanged, so a later run that can read it
     ///     still deletes the stale page. Skipped where the list can still be read (for example as root).

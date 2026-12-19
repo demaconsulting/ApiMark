@@ -307,18 +307,20 @@ this output's stale pages.
       the deletion it queries the entry again with `TryGetInfo` and compares its stamp with the one taken
       before the content check (step 8.2.6): FileScope cannot delete the very handle that was hashed, so
       this ties the deletion to the checked file as closely as FileScope allows.
+      Every page that is deleted, or found already gone, is added to a set of deleted entries; every other
+      pending entry stays listed.
       - When the entry is not found, it counts as deleted.
       - When the query is refused or throws, the page is not deleted: warn `Warning: could not delete stale
-        page '<e>': <message>` and carry `e` over.
+        page '<e>': <message>` and keep `e` listed.
       - When it is no longer a file, or its identity, length, or last write time differs (a file renamed
         over the page, or a rewrite), the page was replaced or changed after the check and may be the
         user's: warn `Warning: did not delete stale page '<e>': it was replaced or changed after ApiMark
-        checked it, so it stays listed for a later run.` and carry `e` over with its recorded content, so
+        checked it, so it stays listed for a later run.` and keep `e` listed with its recorded content, so
         the next run checks its content again.
       - Otherwise delete it with FileScope's `TryDelete` (one name, relative to its verified folder, never
         following a link; a file that is already gone counts as deleted). When the scope refuses it, or on
         `IOException` or `UnauthorizedAccessException` (a read-only or locked file), warn `Warning: could
-        not delete stale page '<e>': <message>` and carry `e` over, so a later run retries. Read-only
+        not delete stale page '<e>': <message>` and keep `e` listed, so a later run retries. Read-only
         attributes are not cleared.
 
       No folder is ever deleted, also not one that the deletion leaves empty: FileScope has no
@@ -326,8 +328,11 @@ this output's stale pages.
       and a name-based `Directory.Delete` could be redirected by a link swapped in on the way), and an empty
       folder holds no stale content and is not packed. Emptied folders therefore stay in place, pending a
       handle-relative deletion of an empty folder in FileScope (demaconsulting/FileScope#30).
-  12. *Publish again*: when at least one page was deleted, write the list once more with the written paths
-      and the carried entries, so the deleted pages are no longer named. This is best effort and silent:
+  12. *Publish again*: when at least one page was deleted, write the list once more: the list published in
+      step 10 minus exactly the set of deleted entries. Every other entry stays listed with its recorded
+      content: the written pages, the carried pages, and every pending page that was not deleted (it was
+      replaced or changed after the check, or it cannot be deleted), whatever happened to the other pending
+      pages, so a later run checks it again. This is best effort and silent:
       the list from step 10 is already consistent. It names each deleted page with the content ApiMark
       wrote, so the next run drops the entry when the file is gone (step 8.2.2), and keeps a file the
       user created at that path in the meantime, because its content differs (step 8.2.6).

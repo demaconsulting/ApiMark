@@ -49,6 +49,7 @@ sections:
               - FileScope-Query-EntryIdentity
             tests:
               - OutputManifest_Update_StalePageReplacedAfterCheck_IsKeptAndStillListed
+              - OutputManifest_Update_OneOfTwoStalePagesReplacedAfterCheck_DeletesOtherAndKeepsItListed
           - id: ApiMarkCore-OutputManifest-DeleteStalePages
             title: OutputManifest shall delete the pages that the earlier list names and the current run did not write, and shall never delete a folder, also not one that the deletion leaves empty.
             justification: |
@@ -64,6 +65,7 @@ sections:
               - OutputManifest_Update_StaleEntry_DeletesPageAndKeepsFolders
               - OutputManifest_Update_FolderWithOtherFiles_KeepsFolder
               - OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName
+              - OutputManifest_Update_OneOfTwoStalePagesReplacedAfterCheck_DeletesOtherAndKeepsItListed
           - id: ApiMarkCore-OutputManifest-KeepUnlistedFiles
             title: OutputManifest shall never delete a file that the earlier list does not name, temporary files included; with no earlier list it shall delete no page and warn when the folder holds Markdown files that the current run did not write.
             justification: |
@@ -112,6 +114,7 @@ sections:
               forgotten either, or it would stay in the folder for good.
             tests:
               - windows@OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt
+              - windows@OutputManifest_Update_OneOfTwoStaleFilesCannotBeDeleted_DeletesOtherAndKeepsItListed
               - OutputManifest_Update_InaccessibleStalePage_IsKeptAndStillListed
           - id: ApiMarkCore-OutputManifest-KeepUnreadableList
             title: OutputManifest shall, when the earlier list exists but cannot be read or accessed, or is a symbolic link or junction, warn, delete no page, and leave the list unchanged.

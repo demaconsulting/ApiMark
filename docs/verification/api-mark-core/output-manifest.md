@@ -31,8 +31,9 @@ The tests need a writable temporary folder. Several scenarios depend on the plat
   machine cannot create the kind of link it needs, unless `FILESCOPE_REQUIRE_LINKS=1` is set, as in the CI
   test step on every operating system, where it fails instead; the linked-folder requirement is traced to
   the Windows, Linux, and macOS runs.
-- `OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt` relies on Windows refusing to
-  delete a read-only file and is skipped on other platforms.
+- `OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt` and
+  `OutputManifest_Update_OneOfTwoStaleFilesCannotBeDeleted_DeletesOtherAndKeepsItListed` rely on Windows
+  refusing to delete a read-only file and are skipped on other platforms.
 - `OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList` makes the page list unreadable: on
   Windows it holds the list open without sharing, a mandatory lock; elsewhere it removes every permission of
   the list (mode `000`) and restores it afterwards, because an open file without sharing is only an advisory
@@ -69,9 +70,12 @@ apart and adds the case-sensitive assertion only there.
   content; a written page that cannot be read back is listed without a recorded content, with a warning.
 - A stale page replaced or changed after its content was checked and before its deletion is kept,
   reported, and still listed with its recorded content, so a later run checks it again.
+- When one stale page of a run is deleted and another is not (replaced after the check, or it cannot be
+  deleted), only the deleted page is dropped from the list; the other stays listed with its recorded
+  content, and a later run deletes it.
 - Keep mode carries an earlier entry byte for byte with the content recorded when ApiMark wrote it.
 - The first run warns once when unlisted Markdown files are present, and not in keep mode or later runs.
-- Stale pages and the folders they leave empty are deleted; the output folder and folders with other files
+- Stale pages are deleted; every folder, also one that the deletion leaves empty, and the output folder
   are kept.
 - Unlisted files are never deleted; invalid entries are reported, never deleted, and dropped from the list.
 - A case-only rename keeps the page just written.
@@ -171,6 +175,17 @@ deletes it.
 was checked and right before its deletion; the replacing file is kept, exactly one warning says that the
 page was replaced or changed after ApiMark checked it, and the list stays byte for byte as it was; the next
 run, without the hook, checks the content again and deletes the page with no line.
+
+**OutputManifest_Update_OneOfTwoStalePagesReplacedAfterCheck_DeletesOtherAndKeepsItListed**: two stale
+pages are pending deletion in one run, and through the internal `beforeDelete` hook a file with the same
+bytes is renamed over one of them right before its deletion, in both deletion orders; the other page is
+deleted and no longer listed, while the replaced page is kept, gives exactly one warning, and stays listed
+with the content ApiMark wrote; the next run, without the hook, deletes it with no line.
+
+**OutputManifest_Update_OneOfTwoStaleFilesCannotBeDeleted_DeletesOtherAndKeepsItListed**: two stale pages
+are pending deletion in one run and one of them is read-only; the other page is deleted and no longer
+listed, while the read-only page stays on disk, gives exactly one "could not delete" warning, and stays
+listed with the content ApiMark wrote; once writable again, the next run deletes it.
 
 **OutputManifest_Update_UnsafeEntries_NeverDeletesOutsideOrNonPageFiles**: a tampered list names
 `../outside.md`, `/abs.md`, `C:/x.md`, a back-slash path, `sub/../../outside.md`, `notes.txt`, `./x.md`,
