@@ -487,6 +487,21 @@ replaces the text of the top heading, `--no-title` leaves the top heading out an
 every other heading up one level, and `--compact-members` writes the H4 members as anchored
 bold entries; see *Single-File Headings* in the *CLI Reference*.
 
+### Names in Markdown
+
+C++ names, signatures, and types are written so that they render as declared in both formats.
+Characters that Markdown would read as syntax get a backslash in headings, member lists, link
+texts, and table cells: `int* operator*(int* b)` is written as `operator\*(int \*)`, and
+`std::vector<int>` as `std::vector\<int\>`, so the asterisk does not start emphasis and the angle
+brackets do not disappear as an HTML tag. An underscore inside a word (`set_value`) stays as written.
+A pipe is escaped only inside tables, so the heading of `operator|` reads `operator|(Flags, Flags)`.
+Using-declarations are shown as code spans. Doc-comment text is Markdown and is written as you
+wrote it.
+
+The escapes do not change heading anchors: the anchor is the GitHub slug of the rendered heading,
+which is the slug of the name as declared, so `operator\*(int \*)` and `operator*(int *)` give the
+same anchor.
+
 ## Documentation Coverage Enforcement
 
 ApiMark can enforce that your public API surface (or a broader visibility tier)

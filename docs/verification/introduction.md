@@ -32,6 +32,8 @@ Local items:
   and numbered per page as GitHub builds and numbers them.
 - **PageAnchorAllocator**: unit verification of GitHub slugs, renderer numbering of headings, and
   anchors numbered past every heading and earlier anchor of a page.
+- **MarkdownEscaper**: unit verification that code-derived text is escaped to render literally,
+  that pipes are left to the table writer, and that code spans use a fence the code cannot close.
 - **IContext**: unit verification of the output-channel contract interface.
 - **PathHelpers**: unit verification of the on-disk case normalization utility.
 - **OutputManifest**: unit verification of the page list: recording written pages, deleting
@@ -168,6 +170,7 @@ Local items have parallel artifacts in:
   `docs/reqstream/api-mark-core/compact-heading-markdown-writer.yaml`,
   `docs/reqstream/api-mark-core/markdown-text.yaml`,
   `docs/reqstream/api-mark-core/page-anchor-allocator.yaml`,
+  `docs/reqstream/api-mark-core/markdown-escaper.yaml`,
   `docs/reqstream/api-mark-core/glob-file-collector.yaml`,
   `docs/reqstream/api-mark-cpp.yaml`,
   `docs/reqstream/api-mark-cpp/cpp-generator.yaml`,
@@ -216,6 +219,7 @@ Local items have parallel artifacts in:
   `docs/design/api-mark-core/compact-heading-markdown-writer.md`,
   `docs/design/api-mark-core/markdown-text.md`,
   `docs/design/api-mark-core/page-anchor-allocator.md`,
+  `docs/design/api-mark-core/markdown-escaper.md`,
   `docs/design/api-mark-core/glob-file-collector.md`,
   `docs/design/api-mark-cpp.md`, `docs/design/api-mark-cpp/cpp-generator.md`,
   `docs/design/api-mark-cpp/cpp-ast-model.md`,
@@ -260,6 +264,7 @@ Local items have parallel artifacts in:
   `docs/verification/api-mark-core/compact-heading-markdown-writer.md`,
   `docs/verification/api-mark-core/markdown-text.md`,
   `docs/verification/api-mark-core/page-anchor-allocator.md`,
+  `docs/verification/api-mark-core/markdown-escaper.md`,
   `docs/verification/api-mark-core/glob-file-collector.md`,
   `docs/verification/api-mark-cpp.md`,
   `docs/verification/api-mark-cpp/cpp-generator.md`,

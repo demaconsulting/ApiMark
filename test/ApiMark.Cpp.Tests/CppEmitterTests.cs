@@ -942,6 +942,68 @@ public class CppEmitterTests
         Assert.Contains(headings, h => h.Level == 2 && h.Text.StartsWith("Name(int)", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    ///     Validates that the H1 and H2 headings of a combined member page escape the Markdown-significant
+    ///     characters of the member name and parameter types, so they render literally.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteCombinedMemberPage_MarkdownSignificantSignatures_EscapesHeadings()
+    {
+        // Arrange: two overloads of _M_get taking pointer and template types
+        var factory = new InMemoryMarkdownWriterFactory();
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var cls = new CppClass(
+            "Holder",
+            [],
+            [],
+            [
+                new CppFunction("_M_get", "int", [new CppParameter("p", "int *")], CppAccessibility.Public, false, false, false, false, false, false, null, null),
+                new CppFunction("_M_get", "int", [new CppParameter("v", "Box<int> &")], CppAccessibility.Public, false, false, false, false, false, false, null, null),
+            ],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            null);
+        var (names, classKey) = BuildNames("fixtures", cls);
+
+        // Act
+        CppEmitter.WriteCombinedMemberPage(factory, names, classKey, "fixtures", cls, [cls.Members[0], cls.Members[1]], resolver);
+
+        // Assert: the edge underscore, the asterisk, and the angle brackets are escaped
+        var headings = Assert.Single(factory.Writers).Value.Operations.OfType<HeadingOperation>().ToList();
+        Assert.Contains(new HeadingOperation(1, @"\_M_get"), headings);
+        Assert.Contains(new HeadingOperation(2, @"\_M_get(int \*) (Method)"), headings);
+        Assert.Contains(new HeadingOperation(2, @"\_M_get(Box\<int\> &) (Method)"), headings);
+    }
+
+    /// <summary>
+    ///     Validates that the External Types table escapes the type and namespace cells, so a leading
+    ///     underscore or template brackets render literally.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteExternalTypesSection_UnderscoredOrTemplateType_EscapesCells()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        using var writer = factory.CreateMarkdown("", "test");
+        var externalTypes = new SortedSet<CppExternalTypeInfo>
+        {
+            new CppExternalTypeInfo("_Impl", "__detail"),
+            new CppExternalTypeInfo("Holder<T>", "acme"),
+        };
+
+        // Act
+        CppEmitter.WriteExternalTypesSection(writer, externalTypes);
+
+        // Assert
+        var table = Assert.Single(factory.GetWriter("", "test").Operations.OfType<TableOperation>());
+        Assert.Contains(table.Rows, r => r[0] == @"\_Impl" && r[1] == @"\_\_detail");
+        Assert.Contains(table.Rows, r => r[0] == @"Holder\<T\>" && r[1] == "acme");
+    }
+
     /// <summary>Builds resolved names for a single class in the namespace <paramref name="nsKey"/>.</summary>
     /// <param name="nsKey">The namespace key.</param>
     /// <param name="cls">The class.</param>

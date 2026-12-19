@@ -1,0 +1,71 @@
+---
+# MarkdownEscaper unit requirements
+sections:
+  - title: ApiMarkCore Requirements
+    sections:
+      - title: MarkdownEscaper Requirements
+        requirements:
+          - id: ApiMarkCore-MarkdownEscaper-EscapeInlineText
+            title: MarkdownEscaper shall escape code-derived text so that it renders literally in a heading, paragraph, bold entry, link text, or table cell, backslash-escaping every backslash, backtick, asterisk, square bracket, angle bracket, tilde, and dollar sign, and every ampersand that precedes an ASCII letter or a number sign.
+            justification: |
+              C++ signatures and types (int* operator*(int*), std::vector<int>) and VHDL extended
+              identifiers (\my*name\) contain characters that start emphasis, raw HTML, links, code
+              spans, strikethrough, math, character references, or escapes, so written raw they
+              render wrongly or vanish.
+            tests:
+              - MarkdownEscaper_Escape_PointerOperatorSignature_EscapesAsterisks
+              - MarkdownEscaper_Escape_MarkdownPunctuation_IsBackslashEscaped
+              - MarkdownEscaper_Escape_Backslash_IsDoubled
+              - MarkdownEscaper_Escape_AmpersandBeforeLetterOrHash_IsEscaped
+              - MarkdownEscaper_Escape_ReferenceAmpersand_IsKept
+          - id: ApiMarkCore-MarkdownEscaper-KeepInWordUnderscores
+            title: MarkdownEscaper shall leave a run of underscores unescaped when both its neighbors are letters or digits, and escape every other underscore.
+            justification: |
+              An in-word underscore can neither open nor close emphasis, so names such as
+              set_value and std_logic_vector stay readable in the Markdown source, while an
+              underscore at the edge of a word, as in _M_impl, would start emphasis.
+            tests:
+              - MarkdownEscaper_Escape_InWordUnderscore_IsKept
+              - MarkdownEscaper_Escape_EdgeUnderscores_AreEscaped
+          - id: ApiMarkCore-MarkdownEscaper-LeavePipesToTableWriter
+            title: MarkdownEscaper shall leave every pipe character unescaped, in escaped text and in code spans.
+            justification: |
+              The table writer escapes the pipes of every cell, and outside a table a pipe is
+              literal. A pipe escaped twice would be written as \\| and split the table cell.
+            tests:
+              - MarkdownEscaper_Escape_PipeOperator_LeavesPipeForTableWriter
+              - MarkdownEscaper_CodeSpan_BackslashesAndAsterisks_AreNotEscaped
+          - id: ApiMarkCore-MarkdownEscaper-SingleLine
+            title: MarkdownEscaper shall replace every whitespace run that contains a line break with one space, in escaped text and in code spans.
+            justification: |
+              Headings and table cells are single lines; a line break in a name, type, or default
+              value spread over several source lines would end the heading or break the table row.
+            tests:
+              - MarkdownEscaper_Escape_LineBreaks_BecomeOneSpace
+              - MarkdownEscaper_CodeSpan_LineBreaks_BecomeOneSpace
+          - id: ApiMarkCore-MarkdownEscaper-EscapeClosingHashes
+            title: MarkdownEscaper shall backslash-escape the first number sign of a trailing run of number signs, followed only by spaces or tabs, that starts the text or follows a space or tab, and leave every other number sign unescaped.
+            justification: |
+              A heading strips such a run as its optional closing sequence, so a name ending in " #"
+              or made only of number signs would lose its end in a heading and get a different id.
+              Number signs that cannot close a heading, as in C#, stay readable.
+            tests:
+              - MarkdownEscaper_Escape_TrailingHashRun_IsEscaped
+              - MarkdownEscaper_Escape_HashThatCannotCloseHeading_IsKept
+          - id: ApiMarkCore-MarkdownEscaper-CodeSpanFence
+            title: MarkdownEscaper shall write code as an inline code span without backslash escapes, with a fence longer than the longest backtick run of the code, with one space of padding when the code starts or ends with a backtick or starts and ends with a space and is not all spaces, and as an empty string when the code is empty.
+            justification: |
+              Backslashes are literal inside a code span, so escaping them would show them twice;
+              a code span closes at the first backtick run as long as its fence, so a declaration
+              that contains a backtick must use a longer fence to be shown whole.
+            tests:
+              - MarkdownEscaper_CodeSpan_PlainCode_UsesSingleBackticks
+              - MarkdownEscaper_CodeSpan_BacktickRun_UsesLongerFenceAndPadding
+              - MarkdownEscaper_CodeSpan_BackslashesAndAsterisks_AreNotEscaped
+              - MarkdownEscaper_CodeSpan_Empty_ReturnsEmpty
+          - id: ApiMarkCore-MarkdownEscaper-RejectNull
+            title: MarkdownEscaper shall reject null input with ArgumentNullException.
+            justification: |
+              Null text cannot be written; failing fast gives the caller a clear diagnostic.
+            tests:
+              - MarkdownEscaper_Methods_Null_ThrowArgumentNullException

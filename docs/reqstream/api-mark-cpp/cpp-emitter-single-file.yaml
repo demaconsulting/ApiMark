@@ -31,6 +31,7 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-EmitsVariableSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsNestedEnumSection
               - ApiMarkCpp-CppEmitterSingleFile-CompletePage
+              - ApiMarkCpp-CppEmitterSingleFile-RenderNamesLiterally
             tests: [CppEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter]
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
@@ -241,3 +242,15 @@ sections:
               complete would therefore be missing from the output.
             tests:
               - CppEmitterSingleFile_Emit_ValidModel_CompletesPage
+          - id: ApiMarkCpp-CppEmitterSingleFile-RenderNamesLiterally
+            title: >-
+              CppEmitterSingleFile shall Markdown-escape the C++ names, signatures, and types it writes into
+              headings, member bullets, table cells, and the Returns paragraph, leave a pipe for the table writer,
+              and write using-declarations and parent class names as code spans, so that they render literally.
+            justification: |
+              C++ names such as int* operator*(int* b), Box<int>, and _M_impl contain Markdown syntax. Written raw,
+              an asterisk breaks the member bullet list and starts emphasis, and angle brackets are read as an HTML
+              tag and disappear. Escaping keeps heading ids unchanged, so anchors stay stable.
+            tests:
+              - CppEmitterSingleFile_Emit_MarkdownSignificantSignatures_EscapesHeadingsListsAndCells
+              - CppEmitterSingleFile_Emit_CompactEscapedMembers_AnchorIsSlugOfRenderedText

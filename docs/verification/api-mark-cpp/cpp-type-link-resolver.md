@@ -27,12 +27,15 @@ the standard xUnit.net test runner. No clang installation is needed.
   name) produces plain text and does not produce a link.
 - A fully-qualified reference to one of two ambiguously-named types resolves correctly
   via the exact-match path and produces the correct Markdown link.
-- Primitive and `std::` types return the original string unchanged and are not added to
+- Every returned type text is Markdown-escaped (`*`, `<`, `>`, `[`, `]`, and edge underscores get a
+  backslash), with the text around a link escaped on its own; a type without Markdown-significant
+  characters is returned as written.
+- Primitive and `std::` types are returned without a link and are not added to
   the external-types set.
 - A non-std, non-library type whose stripped name carries a non-empty namespace is added
-  to the caller's external-types set, and the original string is returned unchanged.
+  to the caller's external-types set, and the string is returned without a link.
 - A type written with a declarator group (function pointer, member pointer into a namespaced class, array reference,
-  or function pointer returning a template specialization) is returned unchanged and is not added to the
+  or function pointer returning a template specialization) is returned without a link and is not added to the
   external-types set, even when its base type is a known type.
 - A type whose only parentheses are inside its template arguments (a function type argument or a parenthesized
   comparison) is still linked by its base type.
@@ -40,7 +43,7 @@ the standard xUnit.net test runner. No clang installation is needed.
   exception or external-type tracking.
 - When a type name appears in a template argument position sharing a prefix with the
   resolved type (e.g., `Foo<FooBar>` where `Foo` is a known type), only the actual type
-  token is wrapped in a Markdown link and the template argument is left unchanged.
+  token is wrapped in a Markdown link and the template argument is left unlinked.
 - Leading `const`/`volatile` and trailing pointer/reference qualifiers are stripped from
   the type name before any lookup is performed.
 - Constructor throws `ArgumentNullException` when `knownTypes` is null.
@@ -144,3 +147,12 @@ argument to the constructor throws `ArgumentNullException` immediately. Tested b
 **Linkify rejects null externalTypes**: Verifies that passing `null` as the `externalTypes`
 argument to `Linkify` throws `ArgumentNullException`. Tested by
 `CppTypeLinkResolver_Linkify_NullExternalTypes_ThrowsArgumentNullException`.
+
+**Unlinked types are escaped**: Verifies that `std::vector<int>`, `int **`, and
+`const __detail::_Impl &` are returned as `std::vector\<int\>`, `int \*\*`, and
+`const \_\_detail::\_Impl &`. Tested by
+`CppTypeLinkResolver_Linkify_TemplateAndPointerTypes_ReturnsEscapedText`.
+
+**Text around a link is escaped**: Verifies that `const acme::Box<int *> *` resolved from the folder
+`acme` is returned as `const acme::[Box](Box.md)\<int \*\> \*`. Tested by
+`CppTypeLinkResolver_Linkify_IntraLibraryTypeWithQualifiers_EscapesAroundLink`.

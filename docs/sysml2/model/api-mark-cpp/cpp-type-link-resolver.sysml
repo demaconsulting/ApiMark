@@ -12,4 +12,7 @@ package ApiMarkCpp_CppTypeLinkResolver {
             requirementFiles = ("docs/reqstream/api-mark-cpp/cpp-type-link-resolver.yaml");
         }
     }
+
+    // Escapes C++ names, signatures, and types so they render literally in Markdown
+    dependency CppTypeLinkResolver to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
 }

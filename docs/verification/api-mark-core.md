@@ -29,6 +29,8 @@ unit tests.
 - A page path that would leave the output folder is rejected before anything is written,
   and a page list entry outside the output folder is never deleted.
 - On a compact single-file page every heading id and every explicit anchor id is unique.
+- Escaped code-derived text keeps the GitHub slug of the raw text, and escaped table cells keep one
+  cell per column.
 - `GlobFileCollector` collects files matching glob patterns: empty patterns return
   empty; bare-star segments apply language-extension filtering; absolute patterns work
   independently of working directory; exclusions remove files; non-existent roots
@@ -107,6 +109,13 @@ word edge, and that repeated heading ids of a page are numbered as GitHub number
 `MarkdownText_EscapeInline_EmphasisAndCodeDelimiters_AreEscaped`,
 `MarkdownText_EscapeInline_BoundaryUnderscoreRuns_AreEscaped`, and
 `HeadingAnchorTable_Register_RepeatedBase_AppendsCounter`.
+
+**Escaping keeps ids and table cells intact**: Verifies that escaping C++ signatures, templates,
+edge underscores, and VHDL extended identifiers never changes their GitHub slug, and that table
+cells holding an escaped identifier and a code span with pipes, written through the file writer,
+stay one cell per column (requirement `ApiMarkCore-MarkdownEscaper-ProvideMarkdownEscaping`). This
+scenario is tested by `ApiMarkCore_MarkdownEscaping_EscapedHeading_KeepsSlugOfRawText` and
+`ApiMarkCore_MarkdownEscaping_TableThroughFileWriter_WritesOneCellPerColumn`.
 
 **Documentation-coverage capability contract is satisfied**: Verifies that a
 language-generator implementation compiles against the

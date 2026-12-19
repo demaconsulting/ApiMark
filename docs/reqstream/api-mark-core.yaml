@@ -210,6 +210,24 @@ sections:
           - ApiMarkCore-PageAnchorAllocator-RejectNullText
         tests:
           - ApiMarkCore_CompactPage_HeadingsAndAnchors_AllIdsUnique
+      - id: ApiMarkCore-MarkdownEscaper-ProvideMarkdownEscaping
+        title: ApiMark Core shall provide one Markdown escaper that makes code-derived text render literally in headings, paragraphs, link texts, and table cells and writes code as inline code spans, without changing the GitHub id of an escaped heading and without escaping a table cell's pipes twice.
+        tags: [system]
+        justification: |
+          C++ and VHDL names, signatures, and identifiers contain characters that Markdown reads as emphasis,
+          HTML, links, or escapes. Every emitter needs the same, tested rules, and escaping must not change the
+          ids that links and anchors use or break the cells the table writer escapes.
+        children:
+          - ApiMarkCore-MarkdownEscaper-EscapeInlineText
+          - ApiMarkCore-MarkdownEscaper-KeepInWordUnderscores
+          - ApiMarkCore-MarkdownEscaper-LeavePipesToTableWriter
+          - ApiMarkCore-MarkdownEscaper-SingleLine
+          - ApiMarkCore-MarkdownEscaper-EscapeClosingHashes
+          - ApiMarkCore-MarkdownEscaper-CodeSpanFence
+          - ApiMarkCore-MarkdownEscaper-RejectNull
+        tests:
+          - ApiMarkCore_MarkdownEscaping_EscapedHeading_KeepsSlugOfRawText
+          - ApiMarkCore_MarkdownEscaping_TableThroughFileWriter_WritesOneCellPerColumn
       - id: ApiMarkCore-ProvideEmitterContract
         title: ApiMark Core shall provide a well-defined emitter contract.
         tags: [system]

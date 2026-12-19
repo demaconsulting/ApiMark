@@ -28,6 +28,7 @@ flowchart TD
     CompactHeadingMarkdownWriter --> |decorates| IMarkdownWriter
     CompactHeadingMarkdownWriter --> |strips heading content with| MarkdownText
     CompactHeadingMarkdownWriter --> |allocates ids with| PageAnchorAllocator
+    MarkdownEscaper
     IMarkdownWriterFactory --> |creates| IMarkdownWriter
     FileMarkdownWriterFactory --> |writes through| FileScope
     FileMarkdownWriterFactory --> |validates with| FileNameRules
@@ -288,6 +289,19 @@ that renders exactly as written and computes the id GitHub gives a heading, with
   heading id is unchanged, and must be applied once, to raw text, and never to text placed in a code
   span. A `HeadingAnchorTable` belongs to one page and is not thread-safe; a page with explicit anchors
   registers all of its headings before them.
+
+**MarkdownEscaper (public)**: Stateless static utility that makes code-derived text render
+literally in Markdown.
+
+- *Type*: In-process .NET public API.
+- *Role*: Shared utility — the C++ emitters and `CppTypeLinkResolver` escape every name,
+  signature, and type they write into headings, lists, link texts, paragraphs, and table cells.
+- *Contract*: `static string Escape(string text)` backslash-escapes the characters that would
+  change the rendering, leaves `|` for the table writer and in-word `_` as written, and joins
+  line breaks; `static string CodeSpan(string code)` returns an inline code span with a fence the
+  code cannot close. The slug of escaped text equals the slug of the raw text, so escaping never
+  changes a heading id. See `docs/design/api-mark-core/markdown-escaper.md`.
+- *Constraints*: not for doc-comment text, which is Markdown; pure and thread-safe.
 
 **GlobFileCollector (public utility)**: Stateless public static utility for discovering
 files on the filesystem using gitignore-style glob patterns.

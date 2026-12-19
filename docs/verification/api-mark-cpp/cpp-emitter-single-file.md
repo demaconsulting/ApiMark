@@ -187,3 +187,15 @@ placeholder, and not the private one. Tested by `CppEmitterSingleFile_Emit_Using
 **The api.md page is completed**: Emits the synthetic model with and without compact members and verifies
 that the single `api.md` writer was completed. Tested by
 `CppEmitterSingleFile_Emit_ValidModel_CompletesPage`.
+
+**Markdown-significant signatures render literally**: Emits the same model as the gradual test and
+verifies the headings `Box\<int\>`, `operator|(Flags, Flags)`, `take(Box\<int\> \*)`, and
+`operator\*(int \*)`, the member bullet `- **operator\*(int \*)**: Documented.`, the paragraph
+`**Returns:** int \*`, the cells `Box\<int\> \*`, `int \*`, and `\_None`, and the using-declaration
+code span with a two-backtick fence. Tested by
+`CppEmitterSingleFile_Emit_MarkdownSignificantSignatures_EscapesHeadingsListsAndCells`.
+
+**Compact anchors of escaped members**: Verifies that with compact members the entry of
+`operator*(int *)` is `**operator\*(int \*)**`, escaped once, and its anchor is the GitHub slug of
+the raw signature. Tested by
+`CppEmitterSingleFile_Emit_CompactEscapedMembers_AnchorIsSlugOfRenderedText`.

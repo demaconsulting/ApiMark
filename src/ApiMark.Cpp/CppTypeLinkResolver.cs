@@ -7,13 +7,16 @@ using ApiMark.Cpp.CppAst;
 namespace ApiMark.Cpp;
 
 /// <summary>
-///     Resolves C++ type strings to Markdown link text suitable for table cells in
+///     Resolves C++ type strings to Markdown text suitable for table cells and paragraphs in
 ///     the generated API documentation.
 /// </summary>
 /// <remarks>
-///     Linkification is applied only in table cells — never inside fenced code blocks,
-///     because Markdown links do not render inside fences. Three outcomes are possible
-///     for each type string:
+///     Linkification is applied only in table cells and paragraphs — never inside fenced code
+///     blocks, because Markdown links do not render inside fences. The result is Markdown: the
+///     type text is escaped with <see cref="MarkdownEscaper.Escape"/>, so a <c>*</c>, <c>&lt;</c>,
+///     or <c>&gt;</c> of the type renders literally, and only the link that
+///     <see cref="Linkify"/> splices in is Markdown syntax. Three outcomes are possible for each
+///     type string:
 ///     <list type="bullet">
 ///       <item>
 ///         <term>Intra-library type</term>
@@ -79,9 +82,9 @@ internal sealed class CppTypeLinkResolver
     }
 
     /// <summary>
-    ///     Resolves <paramref name="cppTypeString"/> to a Markdown link when it names
-    ///     an intra-library type, plain text when it is a primitive or <c>std::</c> type,
-    ///     or plain text with external tracking when it names a non-std external type.
+    ///     Resolves <paramref name="cppTypeString"/> to Markdown: escaped text with a link when it
+    ///     names an intra-library type, escaped text when it is a primitive or <c>std::</c> type,
+    ///     or escaped text with external tracking when it names a non-std external type.
     /// </summary>
     /// <param name="cppTypeString">
     ///     The simplified C++ type string to resolve (e.g. <c>"const fixtures::SampleClass &amp;"</c>).
@@ -101,10 +104,11 @@ internal sealed class CppTypeLinkResolver
     ///     Types" section after all table rows have been written. Must not be null.
     /// </param>
     /// <returns>
-    ///     Returns the resolved Markdown link if the type is a known intra-library type;
-    ///     otherwise returns the original value, which is also what a type written with a declarator
-    ///     group (a function pointer, member pointer, or array reference) gets, without external
-    ///     tracking. Returns <see langword="null"/> when <see langword="null"/> is passed.
+    ///     Returns the Markdown-escaped type text with the base type token replaced by a link if the
+    ///     type is a known intra-library type; otherwise returns the Markdown-escaped value, which is
+    ///     also what a type written with a declarator group (a function pointer, member pointer, or
+    ///     array reference) gets, without external tracking. The result is ready for a table cell or
+    ///     paragraph and must not be escaped again. Returns null, empty, or whitespace input unchanged.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="externalTypes"/> is null.</exception>
     public string? Linkify(
@@ -129,20 +133,20 @@ internal sealed class CppTypeLinkResolver
         // of Box<int> (*)(int)
         if (HasDeclaratorGroup(cppTypeString))
         {
-            return cppTypeString;
+            return MarkdownEscaper.Escape(cppTypeString);
         }
 
         // Strip qualifiers to isolate the base type name for lookup
         var stripped = StripQualifiers(cppTypeString);
         if (string.IsNullOrEmpty(stripped))
         {
-            return cppTypeString;
+            return MarkdownEscaper.Escape(cppTypeString);
         }
 
         // Primitives are always rendered as plain text
         if (Primitives.Contains(stripped))
         {
-            return cppTypeString;
+            return MarkdownEscaper.Escape(cppTypeString);
         }
 
         // std:: types are always rendered as plain text and never tracked as external;
@@ -151,7 +155,7 @@ internal sealed class CppTypeLinkResolver
         // still linkified correctly
         if (stripped.StartsWith("std::", StringComparison.Ordinal))
         {
-            return cppTypeString;
+            return MarkdownEscaper.Escape(cppTypeString);
         }
 
         // Check for an exact qualified-name match first, then fall back to short-name matching
@@ -165,7 +169,7 @@ internal sealed class CppTypeLinkResolver
 
         // External type with a namespace: track for the External Types section
         TrackExternalType(stripped, externalTypes);
-        return cppTypeString;
+        return MarkdownEscaper.Escape(cppTypeString);
     }
 
     /// <summary>
@@ -177,7 +181,10 @@ internal sealed class CppTypeLinkResolver
     /// <param name="currentFolder">The folder path of the Markdown file that will contain the link.</param>
     /// <param name="stripped">The base type name after qualifier removal.</param>
     /// <param name="pageKey">The resolved documentation page key for <paramref name="stripped"/>.</param>
-    /// <returns>The type string with the base type token replaced by a Markdown link.</returns>
+    /// <returns>
+    ///     The Markdown-escaped type string with the base type token replaced by a Markdown link whose
+    ///     text is the escaped short name; the text before and after the token is escaped on its own.
+    /// </returns>
     private static string BuildIntraLibraryLink(string cppTypeString, string currentFolder, string stripped, string pageKey)
     {
         // Both the current folder and the page key are approved registry paths; no mapping happens here
@@ -185,7 +192,7 @@ internal sealed class CppTypeLinkResolver
         var shortName = stripped.Contains("::", StringComparison.Ordinal)
             ? stripped[(stripped.LastIndexOf("::", StringComparison.Ordinal) + 2)..]
             : stripped;
-        var linked = $"[{shortName}]({relativePath})";
+        var linked = $"[{MarkdownEscaper.Escape(shortName)}]({relativePath})";
 
         // Position-aware single-site replacement: search for shortName only in the
         // portion of cppTypeString before the first '<'. This prevents looking inside
@@ -198,10 +205,11 @@ internal sealed class CppTypeLinkResolver
         if (idx < 0)
         {
             // Fallback: should never happen in practice, but avoid silent corruption
-            return cppTypeString;
+            return MarkdownEscaper.Escape(cppTypeString);
         }
 
-        return cppTypeString[..idx] + linked + cppTypeString[(idx + shortName.Length)..];
+        // Escape the text around the link, so qualifiers and template arguments render literally
+        return MarkdownEscaper.Escape(cppTypeString[..idx]) + linked + MarkdownEscaper.Escape(cppTypeString[(idx + shortName.Length)..]);
     }
 
     /// <summary>

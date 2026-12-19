@@ -734,7 +734,7 @@ public class CppEmitterSingleFileTests
 
         // Assert
         Assert.Contains(operations.OfType<SignatureOperation>(), s => s.Code == "void (*testlib::get_handler(int id))(int)");
-        Assert.Contains(operations.OfType<ParagraphOperation>(), p => p.Text == "**Returns:** void (*)(int)");
+        Assert.Contains(operations.OfType<ParagraphOperation>(), p => p.Text == @"**Returns:** void (\*)(int)");
     }
 
     /// <summary>
@@ -764,8 +764,8 @@ public class CppEmitterSingleFileTests
         var headings = EmitSignatureShapes(new EmitConfig { Format = OutputFormat.SingleFile }).OfType<HeadingOperation>().ToList();
 
         // Assert
-        Assert.Contains(headings, h => h.Text == "log(const char *, int, ...)");
-        Assert.Contains(headings, h => h.Text == "Log(const char *, ...)");
+        Assert.Contains(headings, h => h.Text == @"log(const char \*, int, ...)");
+        Assert.Contains(headings, h => h.Text == @"Log(const char \*, ...)");
     }
 
     /// <summary>
@@ -1089,5 +1089,103 @@ public class CppEmitterSingleFileTests
 
         // Assert
         Assert.True(Assert.Single(factory.Writers).Value.IsCompleted);
+    }
+
+    /// <summary>
+    ///     Validates that single-file headings, member bullets, table cells, and the Returns paragraph escape
+    ///     the Markdown-significant characters of C++ names and types, while a pipe is left for the table
+    ///     writer and a using-declaration is written as a code span.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_MarkdownSignificantSignatures_EscapesHeadingsListsAndCells()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildMarkdownSignificantModel();
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: headings render the names literally; the pipe operator is unchanged
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(3, @"Box\<int\>"), operations);
+        Assert.Contains(new HeadingOperation(3, "operator|(Flags, Flags)"), operations);
+        Assert.Contains(new HeadingOperation(3, @"take(Box\<int\> \*)"), operations);
+        Assert.Contains(new HeadingOperation(4, @"operator\*(int \*)"), operations);
+
+        // Assert: the member bullet and the Returns paragraph keep their asterisks literal
+        var paragraphs = operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains(@"- **operator\*(int \*)**: Documented.", paragraphs);
+        Assert.Contains(@"**Returns:** int \*", paragraphs);
+
+        // Assert: table cells are escaped, and the using-declaration is a code span with a longer fence
+        var cells = operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r).ToList();
+        Assert.Contains(@"Box\<int\> \*", cells);
+        Assert.Contains(@"int \*", cells);
+        Assert.Contains(@"\_None", cells);
+        Assert.Contains("``using Base<T>::`odd`;``", cells);
+    }
+
+    /// <summary>
+    ///     Validates that with compact members the entry of an escaped member keeps its escapes, and its anchor
+    ///     is the GitHub slug of the rendered text, which equals the slug of the raw signature.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactEscapedMembers_AnchorIsSlugOfRenderedText()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildMarkdownSignificantModel();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the entry text is escaped once and the anchor is the slug of the raw signature
+        var anchor = PageAnchorAllocator.Slug("operator*(int *)");
+        Assert.Contains(
+            new ParagraphOperation($@"<a id=""{anchor}""></a>**operator\*(int \*)**"),
+            factory.GetWriter("", "api").Operations);
+    }
+
+    /// <summary>
+    ///     Builds a namespace <c>testlib</c> whose names and types contain Markdown-significant characters: the
+    ///     enum <c>Flags</c> with the value <c>_None</c>, the free functions <c>operator|(Flags, Flags)</c> and
+    ///     <c>take(Box&lt;int&gt; *)</c>, the class <c>Ptrs</c> with the member <c>int *operator*(int *)</c>, the
+    ///     class template <c>Box</c> and its specialization <c>Box&lt;int&gt;</c>, and the class template
+    ///     <c>Derived</c> deriving from <c>Base&lt;T&gt;</c> with a using-declaration that contains a backtick.
+    /// </summary>
+    /// <returns>The emitter and the namespace declarations.</returns>
+    private static (CppEmitter Emitter, SortedDictionary<string, CppEmitter.NamespaceDeclarations> NsDecls, CppTypeLinkResolver Resolver) BuildMarkdownSignificantModel()
+    {
+        var doc = new CppDocComment("Documented.", null, [], null);
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", null);
+        ns.Enums.Add(new CppEnum("Flags", [new CppEnumValue("_None", doc), new CppEnumValue("Read", doc)], false, null, doc));
+        ns.FreeFunctions.Add(new CppFunction(
+            "operator|", "bool", [new CppParameter("a", "Flags"), new CppParameter("b", "Flags")], CppAccessibility.Public, false, false, false, false, false, false, null, doc));
+        ns.FreeFunctions.Add(new CppFunction(
+            "take", "void", [new CppParameter("p", "Box<int> *")], CppAccessibility.Public, false, false, false, false, false, false, null, doc));
+        ns.Classes.Add(new CppClass(
+            "Ptrs",
+            [],
+            [],
+            [new CppFunction("operator*", "int *", [new CppParameter("b", "int *")], CppAccessibility.Public, false, false, false, false, false, false, null, doc)],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            doc));
+        ns.Classes.Add(new CppClass("Box", [], [new CppTemplateParam("T")], [], [], [], [], false, false, null, doc));
+        ns.Classes.Add(new CppClass("Box<int>", [], [], [], [], [], [], false, false, null, doc));
+        ns.Classes.Add(new CppClass("Derived", [new CppBaseType("Base<T>")], [new CppTemplateParam("T")], [], [], [], [], false, false, null, doc)
+        {
+            UsingDeclarations = [new CppUsingDeclaration("odd", "using Base<T>::`odd`;", CppAccessibility.Public, null, doc)],
+        });
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        return (new CppEmitter(options, nsDecls, resolver), nsDecls, resolver);
     }
 }
