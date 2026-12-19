@@ -66,16 +66,15 @@ sections:
               this way: any other failure is a defect and stops the run, so it is never
               passed off as a problem of the user's file.
             tests: [VhdlGenerator_Parse_InvalidVhdlFile_EmitsErrorAndSkipsFile]
-          - id: ApiMarkVhdl-VhdlGenerator-ReadSourcesInsidePatternFolders
-            title: VhdlGenerator shall read a matched source file only when its real location is inside a folder that an include --source pattern kept by the selection names before its first wildcard, deciding on the file it opened, and shall report any other matched file as an error without reading it and continue with the remaining files.
+          - id: ApiMarkVhdl-VhdlGenerator-ReadSourcesInsideSelectedFolders
+            title: VhdlGenerator shall read a selected source file only when its real location is inside, at any depth, the real folder of a selected source file that is not a symbolic link or junction, deciding on the file it opened, and shall report any other selected file as an error without reading it and continue with the remaining files.
             justification: |
               A symbolic link committed in a source folder can point at any file the build account can
               read (a key, a credential file, or a system file), whose content would then appear in parse
-              errors in build logs. Reading only inside the folders the user named keeps the input set to
-              what the user chose; links inside those folders, a folder named in a pattern that is itself a
-              link, and files with several hard links are still read, so ordinary source trees keep working.
-              A pattern the selection ignores (an absolute path to a file that is not VHDL) names no folder,
-              so it cannot widen what may be read.
+              errors in build logs. The folders that may be read come from the selection, not the
+              patterns, so no pattern (excluded, ignored, or naming a folder) can widen them, and a link
+              adds no folder. Links inside those folders, a linked folder the user names, and files with
+              several hard links are still read, so ordinary source trees keep working.
             children:
               - FileScope-Scope-WithinLinks
               - FileScope-Path-RealPath
@@ -83,6 +82,9 @@ sections:
             tests:
               - VhdlGenerator_Parse_SourceFileLinkToOutside_ReportsErrorWithoutReading
               - VhdlGenerator_Parse_SourceFileLinkIntoFolderOfIgnoredPattern_ReportsErrorWithoutReading
-              - VhdlGenerator_Parse_SourceFileLinkInsidePatternFolder_IsRead
+              - VhdlGenerator_Parse_SourceFileLinkIntoFolderOfExcludedPattern_ReportsErrorWithoutReading
+              - VhdlGenerator_Parse_SourceFileLinkIntoFolderOfSelectedFile_IsRead
+              - VhdlGenerator_Parse_SourceFileLinkToSelectedFile_ParsesTargetOnce
+              - VhdlGenerator_Parse_OnlySourceIsLink_ReportsErrorWithoutReading
               - VhdlGenerator_Parse_SourceFolderIsLink_ReadsSources
               - VhdlGenerator_Parse_SourceWithSecondHardLink_IsRead

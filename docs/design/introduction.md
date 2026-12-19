@@ -19,7 +19,7 @@ One Shared Package, DemaConsulting.FileScope (produced by another repository of 
 gives ApiMarkCore and ApiMarkTool link-safe output-folder access: page creation, atomic page list
 writes, checks and deletions in the output folder, path containment, real paths, and scratch folders;
 it also expands the C++ and VHDL input patterns in ApiMarkCore without following links to folders it
-finds, reads the VHDL sources of ApiMarkVhdl only inside the folders the patterns name, and holds the
+finds, reads the VHDL sources of ApiMarkVhdl only inside the folders of the selected files, and holds the
 files ApiMarkCpp creates for clang in a private scratch folder.
 OTS tools (BuildMark,
 CanvasNet, FileAssert, LintMark, Pandoc, ReqStream, ReviewMark, SarifMark, SonarMark,

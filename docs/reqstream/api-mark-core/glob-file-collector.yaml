@@ -85,17 +85,19 @@ sections:
               - GlobFileCollector_Collect_LiteralFolderExclusion_IsIgnored
               - GlobFileCollector_Collect_MissingAbsoluteLiteralFile_NamesPathOnce
           - id: ApiMarkCore-GlobFileCollector-ReturnEachFileOnce
-            title: GlobFileCollector shall return a file that the patterns or folders reach under more than one name, through a symbolic link or junction and its real folder or through two hard links, once, under the name that comes first in the result order.
+            title: GlobFileCollector shall return a file that the patterns or folders reach under more than one name, through a symbolic link or junction and its real folder, through a symbolic link to the file, or through two hard links, once, under the first name in the result order that is not itself a symbolic link or junction (the first name when every name is one).
             justification: |
               A header without an include guard given to clang twice fails with a
               redefinition error, and a VHDL file parsed twice documents its entities
               twice. Keeping the name that comes first makes the choice the same whatever
-              the order of the patterns.
+              the order of the patterns. Keeping a name that is not a link keeps the
+              file's own folder, which a reader of the selection may need.
             children:
               - FileScope-Path-FileIdentity
             tests:
               - GlobFileCollector_Collect_FileReachedThroughLinkAndRealFolder_ReturnsFirstNameOnly
               - GlobFileCollector_Collect_TwoHardLinksOfOneFile_ReturnsFirstNameOnly
+              - GlobFileCollector_Collect_FileSymbolicLinkAndItsTarget_ReturnsTargetName
               - GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce
           - id: ApiMarkCore-GlobFileCollector-SupportLiteralAbsolutePaths
             title: GlobFileCollector shall treat an absolute pattern with no glob metacharacters as a literal file path that selects or removes exactly that file when its extension appears in languageExtensions, and shall ignore it, also when the file does not exist, when its extension does not, unless it names an existing folder.
@@ -170,21 +172,28 @@ sections:
               - GlobFileCollector_CollectBelow_FolderNameWithPatternCharacters_FindsFiles
               - GlobFileCollector_CollectBelow_FolderIsLinkWithLoopInside_ReturnsEachFileOnce
               - GlobFileCollector_CollectBelow_OverlappingFoldersWithLink_WarnsOnce
-          - id: ApiMarkCore-GlobFileCollector-NamePatternFolders
-            title: GlobFileCollector shall name the existing folders that the include patterns it keeps for the given language extensions name before their first wildcard, fully qualified and each once, so that a pattern Collect ignores names no folder, and a pattern without wildcards names its folder only when it names an existing file.
+          - id: ApiMarkCore-GlobFileCollector-NameReadRoots
+            title: GlobFileCollector shall return the real paths of the folders that hold a given file that is not itself a symbolic link or junction, each once, so that neither a link nor a pattern that selects no file adds a folder.
             justification: |
               A generator that reads the selected files allows reads only inside the
-              folders the user pointed at, so a link committed in a source folder cannot
-              make it read a file elsewhere; it needs those folders from the same
-              patterns. The folders come from the patterns the selection kept, cleaned by
-              the same rule, so a pattern the selection ignores (an absolute path to a file
-              of another language) cannot widen what may be read, and neither can a
-              pattern without wildcards that selects no file because it names a folder
-              (such as ../outside) or a missing file.
+              folders of the files the user selected, so a link committed in a source
+              folder cannot make it read a file elsewhere. Deriving the folders from the
+              selection rather than the patterns means an excluded, ignored, or
+              folder-naming pattern cannot widen them. A link adds no folder, so a link
+              committed in a source folder cannot make its target's folder readable. A
+              file named through a linked folder the user named, and a hard link, still
+              give their folder.
+            children:
+              - FileScope-Scope-TrustedScope
+              - FileScope-Path-RealPath
             tests:
-              - GlobFileCollector_GetPatternFolders_IncludePatterns_ReturnsExistingNamedFolders
-              - GlobFileCollector_GetPatternFolders_IgnoredAbsolutePatternOfOtherLanguage_NamesNoFolder
-              - GlobFileCollector_GetPatternFolders_LiteralFolderOrMissingFile_NamesNoFolder
+              - GlobFileCollector_GetReadRoots_RegularFiles_ReturnsTheirRealFoldersOnce
+              - GlobFileCollector_GetReadRoots_FolderOfExcludedPattern_AddsNoRoot
+              - GlobFileCollector_GetReadRoots_FolderOfIgnoredPattern_AddsNoRoot
+              - GlobFileCollector_GetReadRoots_FileInNamedLinkedFolder_ReturnsTargetFolder
+              - GlobFileCollector_GetReadRoots_HardLink_ReturnsItsOwnFolder
+              - GlobFileCollector_GetReadRoots_FileSymbolicLink_AddsNoRoot
+              - GlobFileCollector_GetReadRoots_NullOrRelativeFile_Throws
           - id: ApiMarkCore-GlobFileCollector-RejectInvalidPatterns
             title: GlobFileCollector shall throw ArgumentException naming a pattern that cannot be parsed, before any folder is searched.
             justification: |

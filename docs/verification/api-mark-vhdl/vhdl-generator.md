@@ -30,14 +30,18 @@ skipped, or fails when `FILESCOPE_REQUIRE_LINKS=1` is set, as in CI.
 - When one source file contains invalid VHDL, `Parse` reports exactly one error via
   `context.WriteError` naming the file and its syntax errors, and continues processing remaining
   valid files, which still produce output.
-- A source file that is a symbolic link to a file outside the folders the `--source` patterns
-  name is reported as one `Error: did not read` naming it, its content appears in no message and
+- A source file that is a symbolic link to a file outside the folders of the selected files that
+  are not links is reported as one `Error: did not read` naming it, with the hint to add a
+  `--source` pattern that selects the file it points to; its content appears in no message and
   no page, and the other sources are documented.
-- A `--source` pattern the selection ignores (an absolute path to a file that is not VHDL)
-  allows no reads: a source that links into its folder is reported as one `Error: did not read`
-  and its content appears nowhere.
-- A symbolic link to a file inside a pattern folder, a pattern folder that is itself a link, and
-  a source with a second hard link elsewhere are read without an error.
+- This holds also when a `--source` pattern names the target's folder but selects no file there:
+  a pattern the selection ignores (an absolute path to a file that is not VHDL), or a pattern
+  whose files a later exclusion removes.
+- A symbolic link into the folder of a selected file that is not a link, at any depth, is read.
+- A symbolic link to another selected file gives one parse, under the target's name.
+- When the only selected file is a link, it is reported with the hint and not read.
+- A pattern folder that is itself a link, and a source with a second hard link elsewhere, are
+  read without an error.
 - A link loop below a source folder parses each file once and is reported as a warning, not an
   error.
 - A source reached through a folder link and through its real folder is parsed and documented
@@ -91,7 +95,8 @@ This scenario is tested by `VhdlGenerator_Parse_InvalidVhdlFile_EmitsErrorAndSki
 
 **Source file linked to outside is not read**: Verifies that with `src/evil.vhd` a symbolic
 link to `outside/secret.vhd` (a valid entity named `secret_marker`) and the pattern `src/*.vhd`,
-exactly one error starting with `Error: did not read` names `evil.vhd`, no message and no page
+exactly one error starting with `Error: did not read` names `evil.vhd` and carries the hint to
+add a `--source` pattern that selects the file it points to, no message and no page
 mentions `secret_marker`, and the real source in `src` is documented.
 This scenario is tested by `VhdlGenerator_Parse_SourceFileLinkToOutside_ReportsErrorWithoutReading`.
 
@@ -103,10 +108,28 @@ This scenario is tested by `VhdlGenerator_Parse_SourceFileLinkToOutside_ReportsE
 This scenario is tested by
 `VhdlGenerator_Parse_SourceFileLinkIntoFolderOfIgnoredPattern_ReportsErrorWithoutReading`.
 
-**Source file linked inside a pattern folder is read**: Verifies that `src/alias.vhd`, a symbolic
-link to `src/lib/e.vhd`, is read through the pattern `src/*.vhd` and its entity documented without
-an error.
-This scenario is tested by `VhdlGenerator_Parse_SourceFileLinkInsidePatternFolder_IsRead`.
+**Excluded pattern does not widen reads**: Verifies that with the patterns `src/*.vhd`,
+`outside/*.vhd`, and `!outside/**`, and `src/evil.vhd` a symbolic link to `outside/secret.vhd`
+(entity `secret_marker`), exactly one error starting with `Error: did not read` names
+`evil.vhd`, no message and no page mentions `secret_marker`, and `good_unit` is documented.
+This scenario is tested by
+`VhdlGenerator_Parse_SourceFileLinkIntoFolderOfExcludedPattern_ReportsErrorWithoutReading`.
+
+**Link into the folder of a selected file is read**: Verifies that with the regular file
+`src/real.vhd` and `src/alias.vhd` a symbolic link to `src/lib/e.vhd` (a file the pattern does
+not select), the pattern `src/*.vhd` documents both entities without an error.
+This scenario is tested by `VhdlGenerator_Parse_SourceFileLinkIntoFolderOfSelectedFile_IsRead`.
+
+**Link to a selected file is parsed once under the target's name**: Verifies that with
+`src/alias.vhd` a symbolic link to `src/real.vhd`, the pattern `src/*.vhd` writes one `Parsing`
+line, for `real.vhd`, no error, and documents `real_unit`.
+This scenario is tested by `VhdlGenerator_Parse_SourceFileLinkToSelectedFile_ParsesTargetOnce`.
+
+**Only selected source is a link**: Verifies that with `src/alias.vhd` a symbolic link to
+`src/lib/e.vhd` and no regular file selected by `src/*.vhd`, exactly one error starting with
+`Error: did not read` names `alias.vhd` with the hint to select the file it points to, nothing is
+parsed, and the entity is not documented.
+This scenario is tested by `VhdlGenerator_Parse_OnlySourceIsLink_ReportsErrorWithoutReading`.
 
 **Pattern folder that is a link is read**: Verifies that with `ip` a folder link to `outside/ip`,
 the pattern `ip/**/*.vhd` documents the entity in it without an error.

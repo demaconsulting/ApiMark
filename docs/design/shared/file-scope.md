@@ -17,14 +17,14 @@ same scope, and the content hash of each page this run wrote is read back throug
 scope, so a link inside the output folder cannot redirect a page write. The self-validation scratch folder
 is deleted without following links.
 
-On the input side, the C++ `--includes` and `--api-headers` options and the VHDL `--source` option are
-expanded with FileScope's glob (`GlobFileCollector`), which never enters a link to a folder that it finds
-while walking (each is reported as a warning), so a link loop cannot hang a run or select a file twice and a
-link to a folder elsewhere cannot pull in its files; a link the user names (an include folder, or the folder
-part of a pattern) is used. The VHDL sources are read through a read-only within-mode scope rooted at the
-real paths of the folders the `--source` patterns name, so a source file that is a link to a file elsewhere
-is not read. The files ApiMark creates for clang (the combined header, the comment header, and clang's
-output) are kept in a scratch folder of their own, removed without following links.
+On the input side, the C++ `--includes` and `--api-headers` options and the VHDL `--source` option are expanded with
+FileScope's glob (`GlobFileCollector`), which never enters a link to a folder that it finds while walking (each is
+reported as a warning), so a link loop cannot hang a run or select a file twice and a link to a folder elsewhere cannot
+pull in its files; a link the user names (an include folder, or the folder part of a pattern) is used. The VHDL sources
+are read through a read-only within-mode scope rooted at the real folders of the selected `--source` files that are not
+links, so a source file that is a link to a file elsewhere is not read, whatever the patterns. The files ApiMark creates
+for clang (the combined header, the comment header, and clang's output) are kept in a scratch folder of their own,
+removed without following links.
 
 Two residual risks remain on the output side: folders emptied by stale-page deletion are left in place,
 because FileScope has no race-safe deletion of an empty folder (demaconsulting/FileScope#30), and a stale
@@ -87,7 +87,7 @@ Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
   `ScratchDirectory.WriteText` writes a file in it.
 - **Ordered glob patterns** (`FileScope-Glob-OrderedPatterns`) — `PatternList.Of` builds an ordered
   pattern list (`!` excludes, the last matching pattern decides) and refuses a malformed pattern with a
-  `PathException` that names it; `GlobPattern.Parse` gives a pattern's `LiteralBase` and `HasWildcard`;
+  `PathException` that names it; `GlobPattern.Parse` tells whether a pattern `HasWildcard`;
   with the default `GlobOptions` names are compared ignoring case from the first wildcard on, braces are
   literal, and wildcards match names that start with a dot.
 - **Loop-safe traversal** (`FileScope-Glob-LoopSafeTraversal`) — `Scope.Glob` walks from each pattern's
@@ -198,18 +198,18 @@ analyzer. ApiMark does not use them and does not claim them.
   path's `FileId.TryGet` identity keeps only the first name of a file (a file reached through a link and its
   real folder, by separate patterns or by separate `CollectBelow` walks, or through two hard links), and a
   path whose identity cannot be read, or has no file index, is kept.
-- **VHDL source reads.** `VhdlGenerator` takes the folders the include `--source` patterns kept by the
-  selection name (`GlobFileCollector.GetPatternFolders` with the VHDL extensions, from
-  `GlobPattern.LiteralBase`), resolves each with
-  `TryGetRealPath` through a trusted scope, and creates one scope per run with `Scope.Create(new
-  ScopeOptions { BaseDirectory = roots[0], Roots = roots, LinkMode = LinkMode.Within, ReadOnly = true,
-  AllowHardLinks = true, AcceptReducedGuarantees = true })`. Each selected file is resolved with
-  `TryGetRealPath` and read at that real path with `TryReadAllText`; a refusal becomes one `Error: did not
-  read <file> — <reason>` line, and the other files are still read. A scope that cannot be created gives one
-  error and no file is read. Hard links are allowed (a hard-linked source tree is the user's own files) and
-  reduced guarantees are accepted for the same reasons as for the output folder. `LinkMode.Within` rather
-  than `Block` is used because links inside the source folders (a file alias, a folder that is a link)
-  are common and harmless.
+- **VHDL source reads.** `VhdlGenerator` takes the real folders of the selected files that are not links
+  (`GlobFileCollector.GetReadRoots`, which resolves the folder each such file is named in with `TryGetRealPath` through
+  a trusted scope and compares them with `PathIdentity.Comparer`), so no pattern widens them and a link adds no folder,
+  and creates one scope per run with
+  `Scope.Create(new ScopeOptions { BaseDirectory = roots[0], Roots = roots, LinkMode = LinkMode.Within, ReadOnly = true, AllowHardLinks = true, AcceptReducedGuarantees = true })`.
+  Each selected file is resolved with `TryGetRealPath` and read at that real path with `TryReadAllText`; a refusal
+  becomes one `Error: did not read <file> — <reason>` line, and the other files are still read. When every selected file
+  is a link there is no root, so no scope is created: each file is reported as `Error: did not read` and none is read. A
+  scope that cannot be created gives one error and no file is read. Hard links are allowed (a hard-linked source tree is
+  the user's own files) and reduced guarantees are accepted for the same reasons as for the output folder.
+  `LinkMode.Within` rather than `Block` is used because links inside the source folders (a file alias, a folder that is
+  a link) are common and harmless.
 - **clang scratch folder.** `ClangAstParser.Parse` creates one `ScratchDirectory` with the prefix
   `apimark_clang_` per parse, writes the combined header (`apimark_combined.h`) and, when needed, the
   comment header (`apimark_comments.h`) with `ScratchDirectory.WriteText`, creates the temporary file of

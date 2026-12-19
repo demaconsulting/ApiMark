@@ -291,7 +291,7 @@ sections:
           - ApiMarkCore-GlobFileCollector-IgnoreCaseInWildcardPart
           - ApiMarkCore-GlobFileCollector-SupportCharacterWildcards
           - ApiMarkCore-GlobFileCollector-CollectBelowFolders
-          - ApiMarkCore-GlobFileCollector-NamePatternFolders
+          - ApiMarkCore-GlobFileCollector-NameReadRoots
           - ApiMarkCore-GlobFileCollector-RejectInvalidPatterns
         tests:
           - GlobFileCollector_Collect_EmptyPatterns_ReturnsEmptyList

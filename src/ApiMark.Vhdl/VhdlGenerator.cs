@@ -13,6 +13,9 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <summary>The extensions of VHDL source files, selected by patterns that end in <c>*</c> or <c>**</c>.</summary>
     private static readonly string[] VhdlExtensions = [".vhd", ".vhdl"];
 
+    /// <summary>The hint added to the error for a source file that is a link to a file that may not be read.</summary>
+    private const string LinkHint = " To read it, add a --source pattern that selects the file it points to.";
+
     private readonly VhdlGeneratorOptions _options;
 
     /// <summary>
@@ -45,14 +48,14 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
     ///     <para>
     ///         The files the <see cref="VhdlGeneratorOptions.Sources"/> patterns select (see
     ///         <see cref="GlobFileCollector.Collect"/>) are read through a read-only DemaConsulting.FileScope
-    ///         scope in the within link mode, whose roots are the real paths of the existing folders the
-    ///         include patterns kept by the selection name before their first wildcard (a pattern the
-    ///         selection ignores names none). A file is read only when the file opened
-    ///         is inside one of them, so a symbolic link committed in a source folder that points elsewhere
-    ///         (or one swapped in after the patterns were expanded) is not read: it is reported as one
-    ///         <c>Error:</c> line and the run continues with the other files. Files with more than one hard
-    ///         link are read. A file with VHDL syntax errors is reported the same way. A missing file or a
-    ///         folder named by a pattern without wildcards stops the run before any file is read.
+    ///         scope in the within link mode, whose roots are the real folders of the selected files that are
+    ///         not themselves links (<see cref="GlobFileCollector.GetReadRoots"/>). A file is read only when
+    ///         the file opened is inside one of them, at any depth. So a symbolic link to a file elsewhere (or
+    ///         one swapped in after the patterns were expanded) is not read, whatever patterns were given: it
+    ///         is reported as one <c>Error:</c> line and the run continues with the other files. A file named
+    ///         through a linked folder that a pattern names, and a file with several hard links, are read. A
+    ///         file with VHDL syntax errors is reported the same way. A missing file or a folder named by a
+    ///         pattern without wildcards stops the run before any file is read.
     ///     </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="context"/> is null.</exception>
@@ -182,39 +185,44 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
 
     /// <summary>
     ///     Reads the selected source files through a read-only scope in the within link mode whose roots
-    ///     are the folders the kept include patterns name, yielding the text of each file that may be read.
+    ///     are the real folders of the selected files that are not links, yielding the text of each file
+    ///     that may be read.
     /// </summary>
     /// <remarks>
-    ///     The roots are the real paths (links resolved, short 8.3 names expanded) of the existing folders
-    ///     named, before their first wildcard, by the include patterns the selection kept
-    ///     (<see cref="GlobFileCollector.GetPatternFolders"/> with the same extensions as
-    ///     <see cref="CollectSourceFiles"/>, so an ignored pattern, such as an absolute path to a file that
-    ///     is not VHDL, adds no folder). Each file is read at its real path, because a contained scope
-    ///     refuses short names and decides on the file it opened. A file
-    ///     whose real location is outside every root is not read and is reported as an <c>Error:</c> line
+    ///     The roots are the real paths (links resolved, short 8.3 names expanded) of the folders of the
+    ///     selected files that are not themselves symbolic links or junctions
+    ///     (<see cref="GlobFileCollector.GetReadRoots"/>), so no pattern, whether excluded, ignored, or
+    ///     naming a folder, widens them, and a link adds no folder. Each file is read at its real path,
+    ///     because a contained scope refuses short names and decides on the file it opened. A file whose
+    ///     real location is outside every root is not read and is reported as an <c>Error:</c> line
     ///     through <paramref name="context"/>, as is a file the operating system refuses; the other files
-    ///     are still read. When the scope cannot be created no file is read and one error says why. The
-    ///     files are read one at a time, as the caller asks for them, so only one text is held at once.
+    ///     are still read. When every selected file is a link there is no root, and each file is reported
+    ///     as an <c>Error:</c> line without being read. When the scope cannot be created no file is read
+    ///     and one error says why. The files are read one at a time, as the caller asks for them, so only
+    ///     one text is held at once.
     /// </remarks>
     /// <param name="files">The selected files, as returned by <see cref="CollectSourceFiles"/>.</param>
     /// <param name="cwd">The fully qualified folder relative patterns are resolved against.</param>
     /// <param name="context">Receives the errors for files that are not read.</param>
     /// <returns>The path and text of each file read, in the order of <paramref name="files"/>.</returns>
-    private IEnumerable<(string File, string Text)> ReadSourceFiles(IReadOnlyList<string> files, string cwd, IContext context)
+    private static IEnumerable<(string File, string Text)> ReadSourceFiles(IReadOnlyList<string> files, string cwd, IContext context)
     {
-        // Resolve the folders the kept include patterns name (the same patterns and extensions as the
-        // selection, so an ignored pattern adds no folder) to their real paths through a trusted scope
-        using var trusted = Scope.Trusted(cwd);
-        var roots = GlobFileCollector.GetPatternFolders(_options.Sources, VhdlExtensions, cwd)
-            .Select(folder => (
-                IsResolved: TryGetRealPath(trusted, folder, out var realFolder, out _),
-                RealFolder: realFolder))
-            .Where(resolved => resolved.IsResolved)
-            .Select(resolved => resolved.RealFolder)
-            .Distinct(PathIdentity.Comparer)
-            .ToList();
+        // The roots are the real folders of the selected files that are not links: no pattern, kept or
+        // not, widens them, and a link is read only when it points into one of them (at any depth)
+        var roots = GlobFileCollector.GetReadRoots(files);
+        if (roots.Count == 0)
+        {
+            // A contained scope needs a root: with every selected file a link, none may be read
+            foreach (var file in files)
+            {
+                context.WriteError($"Error: did not read {file} — every selected file is a link, so no source folder may be read.{LinkHint}");
+            }
+
+            yield break;
+        }
 
         // Create the read-only scope that allows reads inside those folders only
+        using var trusted = Scope.Trusted(cwd);
         using var sources = CreateSourceScope(roots, context);
         if (sources is null)
         {
@@ -245,17 +253,11 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
     ///     guarantees are accepted (containers and network shares, where FileScope falls back to checks by
     ///     name), so neither causes a false refusal.
     /// </remarks>
-    /// <param name="roots">The real paths of the source folders.</param>
+    /// <param name="roots">The real paths of the source folders; not empty.</param>
     /// <param name="context">Receives the error when the scope cannot be created.</param>
     /// <returns>The scope, which the caller disposes, or <see langword="null"/> after an error.</returns>
     private static Scope? CreateSourceScope(IReadOnlyList<string> roots, IContext context)
     {
-        if (roots.Count == 0)
-        {
-            context.WriteError("Error: could not read the VHDL sources: none of the folders the --source patterns name could be resolved.");
-            return null;
-        }
-
         try
         {
             return Scope.Create(new ScopeOptions
@@ -302,7 +304,7 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
             }
 
             var hint = decision.Fault is PathFault.OutsideRoots or PathFault.LinkRefused or PathFault.Escapes
-                ? " To read it, add a --source pattern that names the folder it points into."
+                ? LinkHint
                 : string.Empty;
             context.WriteError($"Error: did not read {file} — {decision.Message}{hint}");
             return false;

@@ -659,6 +659,29 @@ public sealed class GlobFileCollectorTests : IDisposable
         Assert.Equal([Path.GetFullPath(a)], result);
     }
 
+    /// <summary>
+    ///     Verifies that a symbolic link to a file and the file itself, both selected, give the file once
+    ///     under its own name, although the link sorts first.
+    /// </summary>
+    /// <remarks>
+    ///     Needs a symbolic link to a file: skipped where the machine cannot create one, and run in CI with
+    ///     <c>FILESCOPE_REQUIRE_LINKS=1</c>.
+    /// </remarks>
+    [Fact]
+    public void GlobFileCollector_Collect_FileSymbolicLinkAndItsTarget_ReturnsTargetName()
+    {
+        // Arrange: src/alias.vhd pointing at src/real.vhd
+        var real = _scratch.WriteText("src/real.vhd", string.Empty);
+        CreateLink(LinkKind.SymbolicLinkFile, "src/alias.vhd", "src/real.vhd");
+
+        // Act
+        var result = GlobFileCollector.Collect(["src/*.vhd"], VhdlExtensions, _root, _context);
+
+        // Assert: the name of the file itself, and no warning
+        Assert.Equal([Path.GetFullPath(real)], result);
+        Assert.DoesNotContain(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
+    }
+
     // =========================================================================
     // Deduplication and normalization tests
     // =========================================================================
@@ -881,81 +904,156 @@ public sealed class GlobFileCollectorTests : IDisposable
     }
 
     // =========================================================================
-    // GetPatternFolders tests
+    // GetReadRoots tests
     // =========================================================================
 
     /// <summary>
-    ///     Verifies that the folders the include patterns name before their first wildcard are returned,
-    ///     fully qualified, while exclusions and missing folders are left out.
-    /// </summary>
-    [Fact]
-    public void GlobFileCollector_GetPatternFolders_IncludePatterns_ReturnsExistingNamedFolders()
-    {
-        // Arrange: a working folder with src and tb, a sibling lib, and a folder named absolutely
-        var cwd = _scratch.CreateFolder("work");
-        var src = _scratch.CreateFolder("work/src");
-        _scratch.CreateFolder("work/tb");
-        var lib = _scratch.CreateFolder("lib");
-        _scratch.WriteText("lib/a.vhd", string.Empty);
-        var abs = _scratch.CreateFolder("x");
-        string[] patterns = ["src/**/*.vhd", "../lib/a.vhd", Path.Join(abs, "*.vhd"), "!tb/**", "missing/**", "src/*.vhd"];
-
-        // Act
-        var folders = GlobFileCollector.GetPatternFolders(patterns, VhdlExtensions, cwd);
-
-        // Assert: src, lib, and the absolute folder, each once, in pattern order
-        Assert.Equal([Path.GetFullPath(src), Path.GetFullPath(lib), Path.GetFullPath(abs)], folders);
-    }
-
-    /// <summary>
-    ///     Verifies that an absolute pattern without wildcards for a file of another language, which
-    ///     <see cref="GlobFileCollector.Collect"/> ignores, names no folder, while an absolute file of the
-    ///     language still names its folder.
-    /// </summary>
-    /// <remarks>
-    ///     A folder returned here may be read by the caller, so an ignored pattern must not widen it; this
-    ///     needs no link, so it runs on every machine.
-    /// </remarks>
-    [Fact]
-    public void GlobFileCollector_GetPatternFolders_IgnoredAbsolutePatternOfOtherLanguage_NamesNoFolder()
-    {
-        // Arrange: a working folder with src, a text file outside it, and a VHDL file in a sibling lib
-        var cwd = _scratch.CreateFolder("work");
-        var src = _scratch.CreateFolder("work/src");
-        var allowed = _scratch.WriteText("outside/allowed.txt", string.Empty);
-        var kept = _scratch.WriteText("lib/a.vhd", string.Empty);
-        string[] patterns = [allowed, "src/*.vhd", kept];
-
-        // Act
-        var folders = GlobFileCollector.GetPatternFolders(patterns, VhdlExtensions, cwd);
-
-        // Assert: src and lib, but not the folder of the ignored text file
-        Assert.Equal([Path.GetFullPath(src), Path.GetFullPath(Path.GetDirectoryName(kept)!)], folders);
-    }
-
-    /// <summary>
-    ///     Verifies that a pattern without wildcards that names a folder, inside or outside the working
-    ///     folder, or a missing file names no folder, so a pattern that selects no file cannot widen the
-    ///     folders a caller may read.
+    ///     Verifies that the real folders of regular files are returned, each once, in the order of their
+    ///     first file.
     /// </summary>
     /// <remarks>Needs no link, so it runs on every machine.</remarks>
     [Fact]
-    public void GlobFileCollector_GetPatternFolders_LiteralFolderOrMissingFile_NamesNoFolder()
+    public void GlobFileCollector_GetReadRoots_RegularFiles_ReturnsTheirRealFoldersOnce()
     {
-        // Arrange: a working folder with src and rtl, and a folder outside it
-        var cwd = _scratch.CreateFolder("work");
-        var src = _scratch.CreateFolder("work/src");
-        _scratch.WriteText("work/rtl/b.vhd", string.Empty);
-        var outside = _scratch.CreateFolder("outside");
-        string[] patterns = ["src/*.vhd", "rtl", "../outside", outside, "missing/typo.vhd"];
+        // Arrange: two files in src, one in a sub folder of src, and one in a sibling lib
+        var a = _scratch.WriteText("work/src/a.vhd", string.Empty);
+        var b = _scratch.WriteText("work/src/b.vhd", string.Empty);
+        var c = _scratch.WriteText("work/src/sub/c.vhd", string.Empty);
+        var d = _scratch.WriteText("lib/d.vhd", string.Empty);
 
         // Act
-        var folders = GlobFileCollector.GetPatternFolders(patterns, VhdlExtensions, cwd);
+        var roots = GlobFileCollector.GetReadRoots([a, b, c, d]);
 
-        // Assert: only src; not the working folder (the parent of rtl) or the parent of outside
-        Assert.Equal([Path.GetFullPath(src)], folders);
+        // Assert: src, src/sub, and lib, each once, at their real paths
+        Assert.Equal(
+            [
+                RealPath(Path.Join(_root, "work", "src")),
+                RealPath(Path.Join(_root, "work", "src", "sub")),
+                RealPath(Path.Join(_root, "lib")),
+            ],
+            roots);
     }
 
+    /// <summary>
+    ///     Verifies that the folder of an include pattern whose files a later exclusion removed is not a
+    ///     root, so an excluded pattern cannot widen the folders a caller may read.
+    /// </summary>
+    /// <remarks>Needs no link, so it runs on every machine.</remarks>
+    [Fact]
+    public void GlobFileCollector_GetReadRoots_FolderOfExcludedPattern_AddsNoRoot()
+    {
+        // Arrange: a working folder with src and outside
+        var cwd = _scratch.CreateFolder("work");
+        var good = _scratch.WriteText("work/src/good.vhd", string.Empty);
+        _scratch.WriteText("work/outside/secret.vhd", string.Empty);
+
+        // Act: outside is named by an include pattern and then excluded
+        var files = GlobFileCollector.Collect(["src/*.vhd", "outside/*.vhd", "!outside/**"], VhdlExtensions, cwd, _context);
+        var roots = GlobFileCollector.GetReadRoots(files);
+
+        // Assert: only src is selected and only src is a root
+        Assert.Equal([Path.GetFullPath(good)], files);
+        Assert.Equal([RealPath(Path.Join(cwd, "src"))], roots);
+    }
+
+    /// <summary>
+    ///     Verifies that the folder of an absolute pattern of another language, which
+    ///     <see cref="GlobFileCollector.Collect"/> ignores, is not a root.
+    /// </summary>
+    /// <remarks>Needs no link, so it runs on every machine.</remarks>
+    [Fact]
+    public void GlobFileCollector_GetReadRoots_FolderOfIgnoredPattern_AddsNoRoot()
+    {
+        // Arrange: a working folder with src, and a text file outside it
+        var cwd = _scratch.CreateFolder("work");
+        _scratch.WriteText("work/src/good.vhd", string.Empty);
+        var allowed = _scratch.WriteText("outside/allowed.txt", string.Empty);
+
+        // Act
+        var files = GlobFileCollector.Collect([allowed, "src/*.vhd"], VhdlExtensions, cwd, _context);
+        var roots = GlobFileCollector.GetReadRoots(files);
+
+        // Assert: only src, not the folder of the ignored text file
+        Assert.Equal([RealPath(Path.Join(cwd, "src"))], roots);
+    }
+
+    /// <summary>
+    ///     Verifies that a file named through a linked folder is not a link, and that its root is the real
+    ///     folder the link points at, not the link.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_GetReadRoots_FileInNamedLinkedFolder_ReturnsTargetFolder()
+    {
+        // Arrange: outside/ip/core.vhd, and ip pointing at outside/ip
+        _scratch.WriteText("outside/ip/core.vhd", string.Empty);
+        var ip = CreateFolderLink("ip", "outside/ip");
+
+        // Act: the file is named through the link
+        var files = GlobFileCollector.Collect(["ip/*.vhd"], VhdlExtensions, _root, _context);
+        var roots = GlobFileCollector.GetReadRoots(files);
+
+        // Assert: the real target folder is the root
+        Assert.Equal([Path.GetFullPath(Path.Join(ip, "core.vhd"))], files);
+        Assert.Equal([RealPath(Path.Join(_root, "outside", "ip"))], roots);
+        Assert.DoesNotContain(Path.GetFullPath(ip), roots, PathIdentity.Comparer);
+    }
+
+    /// <summary>
+    ///     Verifies that a hard link is not a link: its root is the folder it is named in.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_GetReadRoots_HardLink_ReturnsItsOwnFolder()
+    {
+        // Arrange: src/h.vhd is a second name of outside/h.vhd
+        _scratch.WriteText("outside/h.vhd", string.Empty);
+        _scratch.CreateFolder("src");
+        var h = CreateLink(LinkKind.HardLink, "src/h.vhd", "outside/h.vhd");
+
+        // Act
+        var roots = GlobFileCollector.GetReadRoots([Path.GetFullPath(h)]);
+
+        // Assert: src, the folder the hard link is named in
+        Assert.Equal([RealPath(Path.Join(_root, "src"))], roots);
+    }
+
+    /// <summary>
+    ///     Verifies that a file that is a symbolic link adds no root, so it cannot make the folder of its
+    ///     target readable.
+    /// </summary>
+    /// <remarks>
+    ///     Needs a symbolic link to a file: skipped where the machine cannot create one, and run in CI with
+    ///     <c>FILESCOPE_REQUIRE_LINKS=1</c>.
+    /// </remarks>
+    [Fact]
+    public void GlobFileCollector_GetReadRoots_FileSymbolicLink_AddsNoRoot()
+    {
+        // Arrange: src/evil.vhd pointing at outside/secret.vhd, and a regular file in other
+        _scratch.WriteText("outside/secret.vhd", string.Empty);
+        var regular = _scratch.WriteText("other/r.vhd", string.Empty);
+        _scratch.CreateFolder("src");
+        var evil = CreateLink(LinkKind.SymbolicLinkFile, "src/evil.vhd", "outside/secret.vhd");
+
+        // Act
+        var linkOnly = GlobFileCollector.GetReadRoots([Path.GetFullPath(evil)]);
+        var withRegular = GlobFileCollector.GetReadRoots([Path.GetFullPath(regular), Path.GetFullPath(evil)]);
+
+        // Assert: the link adds neither its own folder nor its target's
+        Assert.Empty(linkOnly);
+        Assert.Equal([RealPath(Path.Join(_root, "other"))], withRegular);
+    }
+
+    /// <summary>
+    ///     Verifies that a null list, a null file, or a relative file is refused before the file system is
+    ///     touched.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_GetReadRoots_NullOrRelativeFile_Throws()
+    {
+        // Act and assert
+        Assert.Throws<ArgumentNullException>(() => GlobFileCollector.GetReadRoots(null!));
+        Assert.Throws<ArgumentNullException>(() => GlobFileCollector.GetReadRoots([null!]));
+        Assert.Throws<ArgumentException>(() => GlobFileCollector.GetReadRoots([Path.Join("rel", "a.vhd")]));
+    }
     // =========================================================================
     // Helpers
     // =========================================================================
@@ -982,5 +1080,40 @@ public sealed class GlobFileCollectorTests : IDisposable
 
         Assert.True(_scratch.TryCreateLink(kind, linkRelative, targetRelative, out var fullLinkPath, out var reason), reason);
         return fullLinkPath;
+    }
+
+    /// <summary>
+    ///     Creates a link of the given kind below the scratch folder. Skips the test when the machine cannot
+    ///     create it (and fails it when the run requires links with <c>FILESCOPE_REQUIRE_LINKS=1</c>).
+    /// </summary>
+    /// <param name="kind">The kind of link.</param>
+    /// <param name="linkRelative">The link, relative to the scratch folder.</param>
+    /// <param name="targetRelative">The existing target, relative to the scratch folder.</param>
+    /// <returns>The full path of the link.</returns>
+    private string CreateLink(LinkKind kind, string linkRelative, string targetRelative)
+    {
+        try
+        {
+            _scratch.RequireLink(kind);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        Assert.True(_scratch.TryCreateLink(kind, linkRelative, targetRelative, out var fullLinkPath, out var reason), reason);
+        return fullLinkPath;
+    }
+
+    /// <summary>
+    ///     Returns the real path of an existing entry: links resolved, short 8.3 names expanded, every name
+    ///     in its on-disk case (and on macOS <c>/var</c> as <c>/private/var</c>).
+    /// </summary>
+    /// <param name="path">A fully qualified path.</param>
+    /// <returns>The real path, without a trailing separator.</returns>
+    private string RealPath(string path)
+    {
+        using var trusted = Scope.Trusted(_root);
+        return Path.TrimEndingDirectorySeparator(trusted.GetRealPath(path));
     }
 }

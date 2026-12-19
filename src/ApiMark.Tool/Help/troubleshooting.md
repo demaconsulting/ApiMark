@@ -68,7 +68,7 @@ a wrong `help` argument; --silent hides some of them (more in
 - `is not a valid glob pattern`: Write `**` only as a whole segment and
   close each `[`; write `[[]` for a literal `[`.
 - `did not read FILE`: The VHDL file links to a file outside the folders
-  the --source globs name; add a glob for the folder it points into.
+  of the selected files; add a glob that selects the file it points to.
 - `the folder link ... was not searched` (a warning): Links to folders
   found while searching are skipped; name the folder in a glob, or as an
   --includes folder, to include it.

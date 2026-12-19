@@ -31,10 +31,13 @@ namespace ApiMark.Core;
 ///         <see cref="Collect"/> throws <see cref="FileNotFoundException"/>.</item>
 ///         <item>Each file is returned once by its identity: a file reached under two names (through a
 ///         link and its real folder, or through two hard links) is returned under the name that sorts
-///         first.</item>
+///         first among its names that are not themselves links (the first name when every name is a
+///         link).</item>
 ///     </list>
 ///     <para>
-///         All members are stateless and thread-safe; each call creates and disposes its own scope.
+///         <see cref="GetReadRoots"/> names the real folders of the selected files that are not links,
+///         from which a caller may read them. All members are stateless and thread-safe; each call
+///         creates and disposes its own scope.
 ///     </para>
 /// </remarks>
 public static class GlobFileCollector
@@ -88,9 +91,10 @@ public static class GlobFileCollector
     ///         A file that the patterns reach under more than one name (for example <c>src/*.vhd</c> and
     ///         <c>alias/a.vhd</c> with <c>alias</c> a link to <c>src</c>, or two hard links of one file) is
     ///         returned once, under the name that sorts first, so a header without an include guard is not
-    ///         given to clang twice and an entity is not documented twice. This costs one identity query
-    ///         (one handle opened and closed) per selected file; a file whose identity cannot be read keeps
-    ///         its name.
+    ///         given to clang twice and an entity is not documented twice; a name that is itself a symbolic
+    ///         link or junction gives way to another name of the file. This costs one identity query (one
+    ///         handle opened and closed) per selected file; a file whose identity cannot be read keeps its
+    ///         name.
     ///     </para>
     /// </remarks>
     /// <param name="patterns">
@@ -106,9 +110,10 @@ public static class GlobFileCollector
     /// </param>
     /// <param name="context">Receives the warnings of the walk. Must not be null.</param>
     /// <returns>
-    ///     The fully qualified paths of the selected files, each once (also by identity, see the remarks),
-    ///     every existing name in its on-disk case, sorted by ordinal comparison of their forward-slash
-    ///     form, so the order is the same on every operating system.
+    ///     The fully qualified paths of the selected files, each once (also by identity, under the first
+    ///     name that is not a link, see the remarks), every existing name in its on-disk case, sorted by
+    ///     ordinal comparison of their forward-slash form, so the order is the same on every operating
+    ///     system.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="patterns"/>, <paramref name="languageExtensions"/>,
@@ -172,7 +177,7 @@ public static class GlobFileCollector
     ///     as a <c>Warning:</c> line through <see cref="IContext.WriteLine"/>. A missing folder selects
     ///     nothing (callers check existence first when that is an error). A file found below two folders
     ///     that are one folder (one is a link to the other), or under two hard links, is returned once,
-    ///     under the name that sorts first. Reads the file system; writes nothing.
+    ///     under the first name that is not a link. Reads the file system; writes nothing.
     /// </remarks>
     /// <param name="folders">Fully qualified folders to search. Must not be null or contain null.</param>
     /// <param name="languageExtensions">
@@ -181,8 +186,9 @@ public static class GlobFileCollector
     /// </param>
     /// <param name="context">Receives the warnings of the walk. Must not be null.</param>
     /// <returns>
-    ///     The fully qualified paths of the files found, each once (also by identity), every existing name
-    ///     in its on-disk case, sorted by ordinal comparison of their forward-slash form.
+    ///     The fully qualified paths of the files found, each once (also by identity, under the first name
+    ///     that is not a link), every existing name in its on-disk case, sorted by ordinal comparison of
+    ///     their forward-slash form.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="folders"/>, <paramref name="languageExtensions"/>,
@@ -229,73 +235,127 @@ public static class GlobFileCollector
     }
 
     /// <summary>
-    ///     Returns the existing folders that the include patterns kept by <see cref="Collect"/> name before
-    ///     their first wildcard.
+    ///     Returns the real paths of the folders that hold a given file that is not itself a symbolic link
+    ///     or junction: the folders a caller may read the selected files from.
     /// </summary>
     /// <remarks>
-    ///     These are the folders a user pointed at: for <c>src/**/*.vhd</c> the folder <c>src</c>, for a
-    ///     pattern without wildcards that names an existing file the folder of that file, and for
-    ///     <c>**/*.vhd</c> the working directory itself. A caller that reads the selected files can allow
-    ///     reads only inside these folders, so a link that points elsewhere is not read. The patterns are
-    ///     cleaned exactly as <see cref="Collect"/> cleans them for the same
-    ///     <paramref name="languageExtensions"/>: an absolute pattern without wildcards whose extension is
-    ///     not a language extension, which <see cref="Collect"/> ignores, names no folder, and neither does
-    ///     a pattern without wildcards that names a folder or a missing file, which <see cref="Collect"/>
-    ///     refuses, so a pattern that selects no file cannot widen the folders a caller may read.
-    ///     Exclusions, empty patterns, and folders that do not exist are left out. Reads only whether each
-    ///     file named without wildcards and each folder exists.
+    ///     <para>
+    ///         Pass the files <see cref="Collect"/> or <see cref="CollectBelow"/> returned. The folders come
+    ///         from the files the selection kept, never from the patterns, so a pattern that selects nothing
+    ///         (an exclusion removed its files, the pattern was ignored, or it names a folder) cannot widen
+    ///         them. A file that is a link adds no folder, so a link can be read only into a folder that
+    ///         holds a selected file that is not a link, or below it. Only the last name of each file is
+    ///         checked for a link: a file named through a linked folder (<c>ip/*.vhd</c> with <c>ip</c> a
+    ///         junction) is not a link, and its folder is the real folder the link points at. A hard link is
+    ///         not a link.
+    ///     </para>
+    ///     <para>
+    ///         Each folder is resolved through a trusted scope: links and junctions resolved, short 8.3
+    ///         names expanded, every name in its on-disk case. A file whose link state cannot be read is
+    ///         treated as a link. A folder that cannot be resolved or no longer exists is left out. The
+    ///         answer is a snapshot: a caller that reads through a contained scope rooted at these folders
+    ///         decides again on the file it opened. Reads the file system; writes nothing.
+    ///     </para>
     /// </remarks>
-    /// <param name="patterns">The patterns, as given to <see cref="Collect"/>. Must not be null.</param>
-    /// <param name="languageExtensions">
-    ///     The extensions given to <see cref="Collect"/> for the same patterns, with the leading dot,
-    ///     compared ignoring case. Must not be null.
-    /// </param>
-    /// <param name="workingDirectory">
-    ///     The fully qualified folder relative patterns are resolved against. Must not be null.
-    /// </param>
+    /// <param name="files">The fully qualified selected files. Must not be null or contain null.</param>
     /// <returns>
-    ///     The fully qualified folders, in the order their patterns are given, each once (ordinal
-    ///     comparison).
+    ///     The real folders, each once (<see cref="PathIdentity.Comparer"/>), in the order of their first
+    ///     file.
     /// </returns>
-    /// <exception cref="ArgumentNullException">
-    ///     Thrown when <paramref name="patterns"/>, <paramref name="languageExtensions"/>,
-    ///     <paramref name="workingDirectory"/>, or a pattern is null.
-    /// </exception>
-    /// <exception cref="ArgumentException">Thrown when a pattern cannot be parsed, naming the pattern.</exception>
-    public static IReadOnlyList<string> GetPatternFolders(
-        IEnumerable<string> patterns,
-        IEnumerable<string> languageExtensions,
-        string workingDirectory)
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="files"/> or a file is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when a file is not fully qualified.</exception>
+    public static IReadOnlyList<string> GetReadRoots(IEnumerable<string> files)
     {
-        // Guard against null arguments
-        ArgumentNullException.ThrowIfNull(patterns);
-        ArgumentNullException.ThrowIfNull(languageExtensions);
-        ArgumentNullException.ThrowIfNull(workingDirectory);
+        ArgumentNullException.ThrowIfNull(files);
 
-        // Keep only the include patterns that Collect keeps for the same extensions, so a pattern the
-        // selection ignores (an absolute file of another language) cannot add a folder that may be read;
-        // a pattern without wildcards names its folder only when it names an existing file, so a pattern
-        // that names a folder or a missing file (which Collect refuses) cannot add a folder either. The
-        // folder is the literal base, the folder part before the first wildcard.
-        var extensions = languageExtensions.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return CleanPatterns(patterns, extensions)
-            .Where(p => !p.IsExclusion)
-            .Select(p => (p.Body, Parsed: GlobPattern.Parse(p.Body)))
-            .Where(p => p.Parsed.HasWildcard || File.Exists(ResolvePath(p.Body, workingDirectory)))
-            .Select(p => ResolvePath(p.Parsed.LiteralBase, workingDirectory))
-            .Where(Directory.Exists)
-            .Distinct(StringComparer.Ordinal)
+        // Check every file before the file system is touched
+        var checkedFiles = new List<string>();
+        foreach (var file in files)
+        {
+            if (file is null)
+            {
+                throw new ArgumentNullException(nameof(files), "A file is null.");
+            }
+
+            if (!Path.IsPathFullyQualified(file))
+            {
+                throw new ArgumentException($"The file '{file}' is not fully qualified.", nameof(files));
+            }
+
+            checkedFiles.Add(file);
+        }
+
+        // The folder of each file that is not a link; a link adds no folder, so it cannot make the folder
+        // of its target readable. The folder is the one the file was named in, never the target's folder
+        var folders = checkedFiles
+            .Where(file => !IsLink(file))
+            .Select(file => Path.GetDirectoryName(file)!)
+            .Distinct(PathHelpers.Comparer)
+            .ToList();
+        if (folders.Count == 0)
+        {
+            return [];
+        }
+
+        // Resolve each folder to its real path through one trusted scope and keep the existing ones
+        using var trusted = Scope.Trusted(folders[0]);
+        return folders
+            .Select(folder => TryGetRealFolder(trusted, folder))
+            .OfType<string>()
+            .Distinct(PathIdentity.Comparer)
             .ToList();
     }
 
-    /// <summary>Resolves a path from a pattern against the working directory, unless it is rooted.</summary>
-    /// <param name="path">The path, as written in a pattern.</param>
-    /// <param name="workingDirectory">The fully qualified folder relative paths are resolved against.</param>
-    /// <returns>The full path, as spelled (not normalized to the on-disk case).</returns>
-    private static string ResolvePath(string path, string workingDirectory) =>
-        Path.IsPathRooted(path)
-            ? Path.GetFullPath(path)
-            : Path.GetFullPath(Path.Join(workingDirectory, path));
+    /// <summary>Decides whether the last name of a path is a symbolic link or junction, without following it.</summary>
+    /// <remarks>
+    ///     FileScope's trusted scope follows a final link when it reports an entry, and lists a link only by
+    ///     its stored name (not by a short 8.3 name), so the link is read from the name itself
+    ///     (<see cref="FileSystemInfo.LinkTarget"/>). Links in the folder part are followed, a hard link or a
+    ///     missing file is not a link, and a short 8.3 name is understood. A path whose link state cannot be
+    ///     read counts as a link, so it never adds a folder that may be read and never wins over another name
+    ///     of its file.
+    /// </remarks>
+    /// <param name="path">A fully qualified path.</param>
+    /// <returns><see langword="true"/> when the last name is a link, or its state cannot be read.</returns>
+    private static bool IsLink(string path)
+    {
+        try
+        {
+            return new FileInfo(path).LinkTarget is not null;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Resolves an existing folder to its real path through a trusted scope.</summary>
+    /// <param name="trusted">The trusted scope that resolves the folder.</param>
+    /// <param name="folder">A fully qualified folder.</param>
+    /// <returns>The real path, or <see langword="null"/> when it cannot be resolved or does not exist.</returns>
+    private static string? TryGetRealFolder(Scope trusted, string folder)
+    {
+        try
+        {
+            // A missing entry resolves to the path as written, so the folder must also exist: a missing
+            // root would make the caller's contained scope fail for every file
+            return trusted.TryGetRealPath(folder, out var real, out _) && real is not null && Directory.Exists(real)
+                ? Path.TrimEndingDirectorySeparator(real)
+                : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     ///     Trims the patterns, skips the empty ones, and drops an absolute wildcard-free pattern whose
@@ -507,7 +567,8 @@ public static class GlobFileCollector
     ///     FileScope returns the folder part of a match as the pattern spelled it, so two patterns that
     ///     spell one folder in different case would otherwise yield two strings for one file. Sorting the
     ///     forward-slash form gives the same order on every operating system, and removing other names of
-    ///     one file after sorting keeps the name that sorts first, whatever the order of the patterns.
+    ///     one file after sorting keeps the first name that is not a link (see
+    ///     <see cref="RemoveOtherNamesOfSameFile"/>), whatever the order of the patterns.
     /// </remarks>
     /// <param name="fullPaths">The full paths of the matches.</param>
     /// <returns>The ordered, distinct, normalized paths, one per file.</returns>
@@ -521,7 +582,10 @@ public static class GlobFileCollector
         return RemoveOtherNamesOfSameFile(ordered);
     }
 
-    /// <summary>Keeps the first name of each file, comparing files by their identity.</summary>
+    /// <summary>
+    ///     Keeps one name of each file, comparing files by their identity: the first name that is not itself
+    ///     a symbolic link or junction, or the first name when every name is one.
+    /// </summary>
     /// <remarks>
     ///     <para>
     ///         Names cannot tell that two paths are one file: a file reached through a link and through
@@ -532,19 +596,33 @@ public static class GlobFileCollector
     ///         every name of one file.
     ///     </para>
     ///     <para>
+    ///         A name that is itself a link gives way to another name of its file (with <c>src/alias.vhd</c>
+    ///         a link to <c>src/real.vhd</c>, <c>src/real.vhd</c> is kept although the link sorts first), so
+    ///         the pages name the real file and the folder that holds it is a folder of a selected file that
+    ///         is not a link (<see cref="GetReadRoots"/>). Only a file with more than one name is checked for
+    ///         links. When no name is a link (a folder reached through a link and through its real folder,
+    ///         or two hard links), the name that sorts first is kept. The names kept are sorted again,
+    ///         because a later name may have been kept.
+    ///     </para>
+    ///     <para>
     ///         A name whose identity cannot be read (the file vanished or cannot be opened), or whose file
     ///         system reports no file index, is kept: a duplicate is less harmful than a file silently
     ///         dropped because two different files were taken for one.
     ///     </para>
     /// </remarks>
     /// <param name="orderedPaths">The fully qualified paths, in result order.</param>
-    /// <returns>The paths in the same order, without the later names of a file already listed.</returns>
+    /// <returns>One name of each file, sorted by the ordinal order of their forward-slash form.</returns>
     private static List<string> RemoveOtherNamesOfSameFile(IEnumerable<string> orderedPaths) =>
-        // DistinctBy keeps the first path of each key, in order. A known identity is the key, so later
-        // names of one file are dropped; a path whose identity is unknown (unreadable, or no file index)
-        // is its own key, and the paths are already distinct, so it is always kept
+        // GroupBy keeps the order of first appearance and the order of the names in each group. A known
+        // identity is the key, so the names of one file form one group; a path whose identity is unknown
+        // (unreadable, or no file index) is its own key, and the paths are already distinct, so it is
+        // always kept. Of several names, keep the first that is not a link, or the first when all are
         orderedPaths
-            .DistinctBy(GetIdentityKey)
+            .GroupBy(GetIdentityKey)
+            .Select(names => names.Skip(1).Any()
+                ? names.FirstOrDefault(name => !IsLink(name)) ?? names.First()
+                : names.First())
+            .OrderBy(ToForwardSlashes, StringComparer.Ordinal)
             .ToList();
 
     /// <summary>Returns the key that groups the names of one file.</summary>

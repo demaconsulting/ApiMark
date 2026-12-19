@@ -230,7 +230,8 @@ with gitignore-style patterns. The same rules apply to all of them:
   fine. A pattern that cannot be read (for example `a**.h`, an unclosed `[`, or, on Windows, the
   drive-relative `C:a.h`) stops the run with an `Error:` that names it.
 - A file reached in two ways, through a symbolic link or junction and through its own folder,
-  or through two hard links, is used once, under the name that comes first in the order below.
+  or through two hard links, is used once, under the name that comes first in the order below;
+  a name that is itself a symbolic link is used only when the file has no other name.
 - The selected files are processed in a fixed order: the ordinal order of their paths written
   with `/`, the same on every operating system.
 

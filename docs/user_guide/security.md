@@ -46,11 +46,11 @@ ApiMark reads the input files you name and writes the generated Markdown (and th
 files) to the paths you name. When it expands the C++ `--includes` and `--api-headers` and the VHDL `--source` patterns,
 it does not enter a symbolic link or junction to a folder that it finds while searching (it names each in a warning),
 so a link cannot add files from elsewhere or make the search loop; a folder you name yourself is used even when it is
-a link. It reads a VHDL source only when its real location, with links resolved, is inside a folder that an include
-`--source` pattern names before its first wildcard (an ignored pattern, such as an absolute path to a file that is not
-VHDL, names none), deciding on the file it opened; a source that is a link to a file
-elsewhere is reported as an error and not read, so a link committed to a source tree cannot make ApiMark read, and
-echo into its error messages, a file outside the folders you named. C++ headers are read by clang, which follows
+a link. It reads a VHDL source only when its real location, with links resolved, is inside, at any depth, the folder of
+a selected source file that is not itself a link, deciding on the file it opened, so no `--source` pattern (excluded,
+ignored, or naming a folder) can widen what is read; a source that is a link to a file elsewhere is reported as an
+error and not read, so a link committed to a source tree cannot make ApiMark read, and echo into its error messages, a
+file outside the folders of the files you selected. C++ headers are read by clang, which follows
 `#include` wherever it leads. In the output folder it also writes its page list, the list of the pages it wrote:
 `.apimark-manifest`, or `.apimark-manifest-<key>` with `--manifest-key` (each MSBuild `ApiMarkOutput` item passes a key
 derived from its name). A key is 1 to 64 ASCII letters, digits, `-` or `_`, starting with a letter or digit, so a page

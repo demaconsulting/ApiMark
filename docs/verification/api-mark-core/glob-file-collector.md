@@ -4,7 +4,7 @@
 
 `GlobFileCollector` is verified through direct unit tests that create an isolated
 FileScope `ScratchDirectory` per test, populate it with files, folders, and links,
-invoke `Collect`, `CollectBelow`, or `GetPatternFolders`, and assert on the returned
+invoke `Collect`, `CollectBelow`, or `GetReadRoots`, and assert on the returned
 list and on the warnings written to an `InMemoryContext`. The real FileScope package
 is used, not a stand-in, so the tests also verify the glob features GlobFileCollector
 relies on. The scratch folder is removed after each test without following links, so a
@@ -15,7 +15,12 @@ link loop left in it cannot break the cleanup.
 Folder links are created with `ScratchDirectory.TryCreateLink`: a junction on Windows,
 which needs no privilege, and a symbolic link elsewhere. A test that needs a kind of
 link the machine cannot create is skipped, or fails when `FILESCOPE_REQUIRE_LINKS=1`
-is set, as in CI. Tests use isolated scratch folders so they are safe to run in
+is set, as in CI. Hard links need no privilege. Symbolic links to files are created only
+where the machine allows it (on Windows, with Developer Mode or the symbolic-link
+privilege); otherwise the test is skipped, or fails under `FILESCOPE_REQUIRE_LINKS=1`.
+Expected real folders are found through a trusted FileScope scope, so short 8.3 names,
+on-disk case, and the macOS `/private` prefix of the temporary folder do not affect the
+comparison. Tests use isolated scratch folders so they are safe to run in
 parallel. The Windows-only scenarios (the drive-root pattern, and a pattern folder spelled in
 another case) are skipped on other platforms.
 
@@ -41,7 +46,7 @@ another case) are skipped on other platforms.
   pattern that selects its files; an exclusion that names a folder is ignored.
 - A file reached under two names (through a folder link and its real folder, by `Collect` or
   `CollectBelow`, or through two hard links) is returned once, under the name that sorts first,
-  without a warning.
+  without a warning; a name that is itself a symbolic link gives way to another name of the file.
 - Overlapping patterns produce a deduplicated, sorted result, in the ordinal order of the
   forward-slash form whatever the order of the patterns.
 - The last matching pattern decides; an include after an exclusion brings a file back.
@@ -53,9 +58,10 @@ another case) are skipped on other platforms.
   part is searched.
 - `CollectBelow` takes folder names literally, searches a folder that is itself a link, and
   warns once about a link below folders that overlap.
-- `GetPatternFolders` returns the existing folders the include patterns kept for the language
-  name; an absolute pattern of another language, which `Collect` ignores, names no folder, and
-  neither does a pattern without wildcards that names a folder or a missing file.
+- `GetReadRoots` returns the real folders of the files that are not links, each once. A file
+  link adds no folder. A file named through a linked folder gives the real target folder, and a
+  hard link gives its own folder. A folder whose pattern an exclusion emptied, or that an ignored
+  pattern names, is not returned. Null or relative files throw.
 - An invalid pattern throws `ArgumentException` naming it.
 - `Collect` throws `ArgumentNullException` for null `patterns`, `languageExtensions`,
   `workingDirectory`, or `context`.
@@ -136,6 +142,11 @@ missing. Tested by
 **Two hard links of one file are returned once**: Verifies that with `src/a.vhd` a hard link of
 `src/b.vhd`, `src/*.vhd` returns only `src/a.vhd`. Tested by
 `GlobFileCollector_Collect_TwoHardLinksOfOneFile_ReturnsFirstNameOnly`.
+
+**A file link and its target give the target's name**: Verifies that with `src/alias.vhd` a
+symbolic link to `src/real.vhd`, `src/*.vhd` returns only `src/real.vhd`, although the link
+sorts first, and writes no warning. Needs a symbolic link to a file. Tested by
+`GlobFileCollector_Collect_FileSymbolicLinkAndItsTarget_ReturnsTargetName`.
 
 **Overlapping patterns produce sorted, deduplicated result**: Verifies that
 supplying two identical patterns that both match the same files returns each
@@ -251,18 +262,36 @@ although both walks meet it. Tested by
 through `inc`, without a warning. Tested by
 `GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce`.
 
-**Pattern folders**: Verifies that `src/**/*.vhd`, `../lib/a.vhd` (an existing file),
-an absolute `x/*.vhd`, `!tb/**`, `missing/**`, and a repeated `src/*.vhd` give `src`, `lib`,
-and `x`, fully qualified, once each and in order. Tested by
-`GlobFileCollector_GetPatternFolders_IncludePatterns_ReturnsExistingNamedFolders`.
+**Read roots of regular files**: Verifies that `work/src/a.vhd`, `work/src/b.vhd`,
+`work/src/sub/c.vhd`, and `lib/d.vhd` give the real folders `work/src`, `work/src/sub`, and
+`lib`, once each and in the order of their first file. Needs no link, so it runs on every
+machine. Tested by `GlobFileCollector_GetReadRoots_RegularFiles_ReturnsTheirRealFoldersOnce`.
 
-**Ignored pattern names no folder**: Verifies that an absolute `outside/allowed.txt`,
-`src/*.vhd`, and an absolute `lib/a.vhd` with the VHDL extensions give `src` and `lib` but not
-`outside`. Tested by
-`GlobFileCollector_GetPatternFolders_IgnoredAbsolutePatternOfOtherLanguage_NamesNoFolder`.
+**Folder of an excluded pattern is not a root**: Verifies that `src/*.vhd`, `outside/*.vhd`,
+and `!outside/**` select only `src/good.vhd`, and that its read roots are only `src`, so a
+pattern whose files an exclusion removed cannot widen what may be read. Needs no link, so it
+runs on every machine. Tested by
+`GlobFileCollector_GetReadRoots_FolderOfExcludedPattern_AddsNoRoot`.
 
-**Pattern without wildcards that names no file names no folder**: Verifies that `src/*.vhd`,
-`rtl` and `../outside` (existing folders), an absolute `outside`, and `missing/typo.vhd` give
-only `src`: not the working folder (the folder of `rtl`) and not the parent of `outside`. Needs
-no link, so it runs on every machine. Tested by
-`GlobFileCollector_GetPatternFolders_LiteralFolderOrMissingFile_NamesNoFolder`.
+**Folder of an ignored pattern is not a root**: Verifies that an absolute
+`outside/allowed.txt` (ignored, because it is not VHDL) and `src/*.vhd` give the read roots
+`src` only. Needs no link, so it runs on every machine. Tested by
+`GlobFileCollector_GetReadRoots_FolderOfIgnoredPattern_AddsNoRoot`.
+
+**File in a named linked folder gives the target folder**: Verifies that with `ip` a folder
+link to `outside/ip`, the file `ip/core.vhd` selected by `ip/*.vhd` gives the real folder
+`outside/ip` and not the link. Tested by
+`GlobFileCollector_GetReadRoots_FileInNamedLinkedFolder_ReturnsTargetFolder`.
+
+**Hard link gives its own folder**: Verifies that `src/h.vhd`, a hard link of
+`outside/h.vhd`, gives the read root `src`. Tested by
+`GlobFileCollector_GetReadRoots_HardLink_ReturnsItsOwnFolder`.
+
+**File symbolic link adds no root**: Verifies that `src/evil.vhd`, a symbolic link to
+`outside/secret.vhd`, gives no read root on its own, and that with the regular file
+`other/r.vhd` the read roots are only `other`. Needs a symbolic link to a file. Tested by
+`GlobFileCollector_GetReadRoots_FileSymbolicLink_AddsNoRoot`.
+
+**Null or relative files are refused**: Verifies that a null list or a null file throws
+`ArgumentNullException` and a relative file throws `ArgumentException`. Tested by
+`GlobFileCollector_GetReadRoots_NullOrRelativeFile_Throws`.

@@ -37,7 +37,7 @@ written, a page or page list written through a link, a page read or deleted thro
 entry taken for an inaccessible one (or the reverse), a page path that leaves the output folder, or a
 scratch folder whose cleanup follows a link, is a failure. So is a pattern walk that hangs on a link loop,
 returns a file twice or through a link it found, or ignores the order of the patterns, and a VHDL source
-read through a link to a file outside the folders the patterns name.
+read through a link to a file outside the folders of the selected files.
 
 ### Test Scenarios
 
@@ -185,8 +185,10 @@ is returned once. Tested by
 `GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce`.
 
 **Within Links** (`FileScope-Scope-WithinLinks`): a VHDL source that is a symbolic link to a file outside
-the folders the patterns name is refused and its content never read, while a link to a file inside them and
-a pattern folder that is itself a link are read. Tested by
+the folders of the selected files is refused and its content never read, also when an excluded pattern
+names the target's folder, while a link to a file inside the folder of a selected file and a pattern folder
+that is itself a link are read. Tested by
 `VhdlGenerator_Parse_SourceFileLinkToOutside_ReportsErrorWithoutReading`,
-`VhdlGenerator_Parse_SourceFileLinkInsidePatternFolder_IsRead`, and
+`VhdlGenerator_Parse_SourceFileLinkIntoFolderOfExcludedPattern_ReportsErrorWithoutReading`,
+`VhdlGenerator_Parse_SourceFileLinkIntoFolderOfSelectedFile_IsRead`, and
 `VhdlGenerator_Parse_SourceFolderIsLink_ReadsSources`.

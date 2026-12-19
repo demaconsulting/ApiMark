@@ -61,9 +61,10 @@ ordered pattern list selects.
   - `IContext context` — receives the warnings of the walk.
 - *Returns*: `IReadOnlyList<string>` — the fully qualified selected files, each
   once (also by file identity: a file reached through a link and its real
-  folder, or through two hard links, is returned under the name that sorts
-  first), every existing name in its on-disk case, sorted by ordinal comparison
-  of their forward-slash form.
+  folder, through a link to the file, or through two hard links, is returned
+  under the first name that is not itself a link, or the name that sorts first
+  when every name is one), every existing name in its on-disk case, sorted by
+  ordinal comparison of their forward-slash form.
 - *Preconditions*: no argument and no pattern is null.
 - *Algorithm*:
   1. Clean the patterns (`CleanPatterns`): trim, split off `!`, skip empty
@@ -111,24 +112,43 @@ language extension below each given folder.
   and the matches of all walks are ordered together, keeping one name per file
   (two folders that are one folder through a link give each file once).
 
-**GlobFileCollector.GetPatternFolders** (public static): Returns the existing
-folders that the include patterns kept by `Collect` name before their first
-wildcard.
+**GlobFileCollector.GetReadRoots** (public static): Returns the real paths of
+the folders that hold a given file that is not itself a symbolic link or
+junction: the folders a caller may read the selected files from.
 
-- *Parameters*: `IEnumerable<string> patterns`,
-  `IEnumerable<string> languageExtensions`, `string workingDirectory`.
-- *Returns*: fully qualified folders in pattern order, each once (ordinal).
-- *Algorithm*: for every include pattern that `CleanPatterns` keeps with the
-  same `languageExtensions` as `Collect` (an absolute wildcard-free pattern of
-  another language, which `Collect` ignores, names no folder), skip a
-  wildcard-free pattern whose path is not an existing file (a folder such as
-  `rtl` or `../outside`, or a missing file, which `Collect` refuses), take
-  `GlobPattern.Parse(body).LiteralBase` (`src` for `src/**/*.vhd`, the file's
-  folder for a wildcard-free pattern, empty for `**/*.vhd`), resolve it against
-  `workingDirectory` unless rooted (`ResolvePath`), and keep it when the folder
-  exists.
-- *Purpose*: VhdlGenerator reads the selected sources only inside these folders,
-  so a pattern that selects no file cannot widen what may be read.
+- *Parameters*: `IEnumerable<string> files` — the fully qualified files that
+  `Collect` or `CollectBelow` returned.
+- *Returns*: the real folders, each once by `PathIdentity.Comparer`, in the
+  order of their first file.
+- *Algorithm*: check every file first (`ArgumentNullException` for a null
+  file, `ArgumentException` for one that is not fully qualified); skip a file
+  whose last name is a link (`IsLink`); take the distinct folders the remaining
+  files are named in (`Path.GetDirectoryName`); resolve each to its real path
+  through one trusted scope (`TryGetRealFolder`: `Scope.TryGetRealPath`, which
+  resolves links and junctions, expands short 8.3 names, gives every name its
+  on-disk case, and on macOS spells `/var` as `/private/var`), keeping only
+  folders that exist; then keep each real folder once.
+- *Purpose*: VhdlGenerator reads the selected sources only inside these
+  folders. The folders come from the files the selection kept, never from the
+  patterns, so a pattern that selects nothing (an exclusion removed its files,
+  the pattern was ignored, or it names a folder) cannot widen what may be read.
+  A link adds no folder, so a link is read only when it points into the folder
+  of a selected file that is not a link, or below it. The root is the real
+  path of the folder the file is named in, never the folder of a link's target,
+  so even a misclassified file can only add a folder that holds a selected
+  name. A file named through a linked folder (`ip/*.vhd` with `ip` a junction)
+  is not a link, and its root is the real folder the link points at; a hard
+  link is not a link, and its root is the folder it is named in.
+- *Why `FileSystemInfo.LinkTarget`*: FileScope's trusted scope follows a final
+  link when it reports a single entry and reports `EntryKind.Link` only in a
+  listing, matched by the stored name, which misses a short 8.3 name. .NET's
+  `FileInfo.LinkTarget` looks at the final name only (links in the folder part
+  are followed), recognizes symbolic links and junctions on Windows and uses
+  `readlink` elsewhere, and is null for a regular file, a hard link, an 8.3
+  alias, and a missing file. A query that throws `IOException` or
+  `UnauthorizedAccessException` counts as a link, so it never adds a folder.
+- The answer is a snapshot: the caller reads through a contained scope rooted
+  at these folders, which decides again on the file it opened.
 
 **GlobFileCollector.ReportDiagnostics** (private static): Writes one
 `Warning:` line through `IContext.WriteLine` per distinct diagnostic of a call
@@ -163,14 +183,23 @@ normalization keeps two spellings of one folder from yielding two strings for
 one file; sorting the forward-slash form gives the same order on every
 operating system.
 
-**GlobFileCollector.RemoveOtherNamesOfSameFile** (private static): Keeps the
-first path of each key in the sorted order (`DistinctBy`). The key
-(`GetIdentityKey`) is the file identity from `FileId.TryGet`; a path whose identity cannot be read (the
-file vanished or cannot be opened), or whose identity has no file index
+**GlobFileCollector.RemoveOtherNamesOfSameFile** (private static): Groups the
+sorted paths by key (`GroupBy`, which keeps the order of first appearance and
+the order of the names in each group). The key (`GetIdentityKey`) is the file
+identity from `FileId.TryGet`; a path whose identity cannot be read (the file
+vanished or cannot be opened), or whose identity has no file index
 (`Index == 0`, reported by some file systems), is its own key, so it is always
-kept (the paths are already distinct). So the first name of a file in result
-order is kept, whatever the order of the patterns, and an unknown identity
-never merges two files.
+kept (the paths are already distinct). Of a group with more than one name, the
+first name that is not itself a symbolic link or junction (`IsLink`) is kept,
+or the first name when every name is one; only such groups are checked for
+links, so a file with one name costs no extra query. The names kept are sorted
+again, because a later name may have been kept. So a link and its target
+(`src/alias.vhd` → `src/real.vhd`) give the target's name, which keeps the
+file's own folder among the read roots (`GetReadRoots`) and names the real file
+in the pages; when no name is a link (a folder reached through a link and its
+real folder, or two hard links), the first name in result order is kept,
+whatever the order of the patterns, and an unknown identity never merges two
+files.
 FileScope's walk enters each folder once within one `Glob` (a folder reached
 again is a `CycleSkipped` diagnostic), but files reached by separate patterns
 (a wildcard-free pattern through a link and a wildcard pattern through the
@@ -183,12 +212,18 @@ entities twice. The cost is one handle opened and closed per selected file,
 small next to parsing it.
 
 **GlobFileCollector.ExpandForLanguage**, **GetLastSegment**, **ToFullPath**,
-**ResolvePath**, **ToForwardSlashes**, **GetIdentityKey** (private static): helpers for the steps
-above; the last segment is split on `/` and, on Windows, `\`.
+**ToForwardSlashes**, **GetIdentityKey**, **IsLink**, **TryGetRealFolder**
+(private static): helpers for the steps above; the last segment is split on
+`/` and, on Windows, `\`.
 
 ### Error Handling
 
-- `ArgumentNullException` when an argument or a pattern is null.
+- `ArgumentNullException` when an argument, a pattern, or a file given to
+  `GetReadRoots` is null; `ArgumentException` when a file given to
+  `GetReadRoots` is not fully qualified.
+- `GetReadRoots` does not throw for the file system: a file whose link state
+  cannot be read counts as a link, and a folder that cannot be resolved or no
+  longer exists is left out.
 - `ArgumentException` (FileScope's `PathException`) when a pattern cannot be
   parsed (`**` inside a name, an unclosed `[`, a drive-relative `C:foo.h`, a
   root-relative `\foo.h`, `..` after a wildcard); the message names the
@@ -211,7 +246,10 @@ above; the last segment is split on `/` and, on Windows, `\`.
 
 - **FileScope** (Shared Package) — `Scope.Trusted`, `Scope.Glob`, `GlobOptions`,
   `PatternList`, `GlobPattern`, the glob diagnostics, `GlobResult.MissingLiterals`,
-  and `FileId.TryGet`; see *FileScope*.
+  `FileId.TryGet`, `Scope.TryGetRealPath`, and `PathIdentity.Comparer`; see
+  *FileScope*.
+- **.NET `FileSystemInfo.LinkTarget`** — whether the last name of a path is a
+  symbolic link or junction.
 - **PathHelpers** — on-disk case of the matches and the ordinal comparer.
 - **IContext** — output channel of the warnings.
 
@@ -224,5 +262,5 @@ above; the last segment is split on `/` and, on Windows, `\`.
   passed to clang and documented.
 - **VhdlGenerator** — calls `GlobFileCollector.Collect` with VHDL extensions
   (`.vhd`, `.vhdl`) and the configured `Sources` patterns to discover which
-  VHDL files are parsed, and `GlobFileCollector.GetPatternFolders` with the
-  same extensions to find the folders it may read them from.
+  VHDL files are parsed, and `GlobFileCollector.GetReadRoots` with the
+  selected files to find the folders it may read them from.

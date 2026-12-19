@@ -10,7 +10,8 @@
 VhdlGenerator is the public entry point for VHDL API documentation generation.
 It implements `IApiGenerator`, accepts `VhdlGeneratorOptions`, evaluates all
 configured glob patterns to enumerate VHDL source files, reads each selected file
-only inside the folders the patterns name, delegates parsing to `VhdlAstParser`,
+only inside the folders of the selected files that are not links, delegates parsing
+to `VhdlAstParser`,
 and returns a `VhdlEmitter` ready to produce Markdown output.
 
 ### Data Model
@@ -64,16 +65,18 @@ returns a ready-to-emit `VhdlEmitter`.
   3. When no files are matched, emit `"Error: no .vhd or .vhdl files matched the
      --source patterns."` via `context.WriteError` and return an empty `VhdlEmitter`.
   4. Read the files (`ReadSourceFiles`, an iterator, so one text is held at a time):
-     take the folders the include patterns kept by the selection name
-     (`GlobFileCollector.GetPatternFolders` with the VHDL extensions, so an ignored
-     pattern, or a pattern without wildcards that names no existing file, adds no folder),
-     resolve each to its real path with `TryGetRealPath` through a trusted FileScope
-     scope over `cwd`, and create one read-only scope (`CreateSourceScope`:
+     take the real folders of the selected files that are not links
+     (`GlobFileCollector.GetReadRoots`), so no pattern, whether excluded, ignored, or
+     naming a folder, widens them, and a link adds no folder. When there are none
+     (every selected file is a link), report each file as `Error: did not read <file>
+     — every selected file is a link, so no source folder may be read.` with the hint
+     below, and read nothing. Otherwise create one read-only scope (`CreateSourceScope`:
      `LinkMode.Within`, `ReadOnly`, `AllowHardLinks`, `AcceptReducedGuarantees`, the real
-     folders as roots). For each file, resolve its real path the same way and read it
-     there with `TryReadAllText` (`TryReadSource`). The scope decides on the file it
-     opened: a file whose real location is outside every root (a symbolic link to a
-     file elsewhere, also one swapped in after the patterns were expanded) is refused.
+     folders as roots). For each file, resolve its real path with `TryGetRealPath`
+     through a trusted FileScope scope over `cwd` and read it there with
+     `TryReadAllText` (`TryReadSource`). The scope decides on the file it opened: a
+     file whose real location is outside every root, at any depth (a symbolic link to a
+     file elsewhere, also one swapped in after the patterns were expanded), is refused.
      The real paths are used because a contained scope refuses 8.3 short names, which
      the temporary folder of some hosts contains.
   5. Call `VhdlAstParser.Parse(filePath, sourceText)` for each file read, emitting
@@ -126,12 +129,15 @@ for the scan algorithm and the public-interface-only scope decision.
   the process ends with the runtime's crash code. Either way the defect is not passed off
   as a syntax error of the user's file.
 - A file the source scope refuses is reported as `Error: did not read <file> — <reason>`
-  via `context.WriteError` (with a hint to add a `--source` pattern for the folder a link
-  points into when the reason is a location outside the roots), and an operating-system
-  error while reading as `Error: could not read <file> — <reason>`; the file is skipped and
-  the others are read. When no source folder can be resolved or the scope cannot be
-  created, one `Error: could not read the VHDL sources: <reason>` is written and no file
-  is read. Each of these errors makes the tool exit with code 1.
+  via `context.WriteError` (with the hint `To read it, add a --source pattern that
+  selects the file it points to.` when the reason is a location outside the roots, a
+  refused link, or an escape), and an operating-system error while reading as
+  `Error: could not read <file> — <reason>`; the file is skipped and the others are
+  read. When every selected file is a link, each is reported as `Error: did not read
+  <file> — every selected file is a link, so no source folder may be read.` with the
+  same hint, and no file is read. When the scope cannot be created, one
+  `Error: could not read the VHDL sources: <reason>` is written and no file is read.
+  Each of these errors makes the tool exit with code 1.
 - `InvalidOperationException` — thrown by `CheckDocumentationCoverage` when called
   before `Parse`, or when no enforcement tier is configured via either the
   parameter or `VhdlGeneratorOptions.EnforceDocsVisibility`.
@@ -146,8 +152,8 @@ for the scan algorithm and the public-interface-only scope decision.
 - **DocumentationCoverageChecker** (internal) — performs the actual scan on
   behalf of `CheckDocumentationCoverage`.
 - **GlobFileCollector** (ApiMarkCore) — used to evaluate `Sources` glob patterns
-  and return sorted, deduplicated file paths, and to name the folders the patterns
-  point at.
+  and return sorted, deduplicated file paths, and to name the real folders of the
+  selected files that are not links (`GetReadRoots`).
 - **FileScope** (Shared Package) — `Scope.Trusted`, `TryGetRealPath`, `Scope.Create`
   with `LinkMode.Within`, and `TryReadAllText` read the sources only inside those
   folders; see *FileScope*.

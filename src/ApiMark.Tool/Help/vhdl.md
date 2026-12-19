@@ -82,7 +82,7 @@ A glob ending in `*` or `**` selects .vhd and .vhdl files. Names match
 ignoring case; `?` and `[abc]` match one character. Links to folders found
 while searching are skipped with a warning. A file reached twice, such as
 through a link and its folder, is read once. A file is read only inside the
-folders the globs name before their first wildcard: a link to a file
+folders of the selected files that are not links: a link to a file
 elsewhere is an error and is not read. Quote globs so that the shell does
 not expand them.
 
