@@ -169,20 +169,24 @@ ApiMark parses header files using Clang and produces documentation for the follo
 constructs.
 
 - **Namespaces** — all public namespaces containing at least one documented declaration; declarations inside
-  `extern "C"` and `extern "C++"` blocks (nested or not) belong to the enclosing namespace
+  `extern "C"` and `extern "C++"` blocks (nested or not) belong to the enclosing namespace. A doc comment on a
+  namespace block (`/// @brief Rendering.` before `namespace gfx {`) documents the namespace: its summary is the
+  description in `api.md`, and the whole comment is shown on the namespace page and under the namespace heading of
+  the single file. The first documented block of a namespace wins. The comment of a nested namespace definition
+  (`namespace gfx::detail {`) documents the innermost namespace (`gfx::detail`) only
 - **Template parameters** — every class, function, alias, variable, and concept template shows its template
   header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as
   `std::size_t N`, template template parameters, packs, and defaults) and a *Template Parameters* table with
   each named parameter's `@tparam` description
 - **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier; an unnamed struct,
   union, or enum declared by a `typedef` (`typedef struct { ... } point_t;`, also in a class) is documented as the class
-  or enum `point_t` with its fields or values, and the `typedef` is not listed as an alias as well;
-  union members follow the same visibility rules as struct members (public by default). Public nested
-  classes, enums, `using` aliases, and `typedef`s are documented with the class (nested enums get a page in
-  the class folder); the members of an anonymous union or struct are documented as fields of the enclosing
-  class, with the access in effect where the anonymous member is declared. A field is shown as declared, with
-  its name inside a function-pointer, member-pointer, or array declarator (`void (*callback)(int);`,
-  `int values[4];`)
+  or enum `point_t` with its fields or values, and the `typedef` is not listed as an alias as well; union members follow
+  the same visibility rules as struct members (public by default). Public nested classes, enums, `using` aliases, and
+  `typedef`s are documented with the class (nested enums get a page in the class folder); the members of an anonymous
+  union or struct are documented as fields of the enclosing class, with the access in effect where the anonymous member
+  is declared, and the doc comment of the anonymous member is shown with each of them as an *Anonymous union* (or
+  *Anonymous struct*) note. A field is shown as declared, with its name inside a function-pointer, member-pointer, or
+  array declarator (`void (*callback)(int);`, `int values[4];`)
 - **Functions** — free functions and member functions, including member function templates and constructor templates
   (each with its template header and *Template Parameters* table), and conversion functions (`operator bool() const`,
   documented with the class's operators). A conversion function is named with its conversion type as declared, with
@@ -217,7 +221,8 @@ constructs.
   instantiations (`template struct traits<long>;`) are not documented, and neither is a specialization written with a
   qualified name outside its namespace (`template <> struct std::hash<W>`)
 - **Using-declarations** — `using Base::member;` in a class documents the named base methods and fields as
-  members of the class, with the access of the using-declaration and its doc comment (else the member's own).
+  members of the class, with the access of the using-declaration and its doc comment (else the member's own; for a
+  member of a class template base such as `using Base<Derived>::impl;`, the comment of the template's member).
   `using Base::value_type;` documents the base type alias, typedef, class, or enum as a type alias of the class
   (`using value_type = Base::value_type`). An inheriting-constructor declaration (`using Base::Base;`) lists the
   constructors the class inherits as its own constructors, with the parameters and access of the base constructors;
@@ -339,21 +344,38 @@ Block form:
  */
 ```
 
-| Tag | Purpose |
-| --- | --- |
-| `@brief` | One-line description shown in index tables and at the top of detail pages |
-| `@param <name>` | Description for a function parameter |
-| `@tparam <name>` | Description for a template parameter, shown in the *Template Parameters* table |
-| `@return` | Description for the return value |
-| `@throws <type>` | Documents an exception the function may throw |
+Every supported command is rendered in both output formats, in this order: the summary, the detailed
+description, the labeled blocks, the example, the template parameters, the parameters, the return value, the
+return values, the exceptions, and the see-also references.
 
-Missing `@brief` tags render as *No description provided.* in the output.
+| Command | Rendered as |
+| --- | --- |
+| `@brief`, `@short`, or the first paragraph | The summary: in index tables and at the top of the page or section |
+| Later paragraphs, `@details`, `@remarks`, `@remark` | The detailed description, with lists kept |
+| `@param <name>` | The description in the parameters table |
+| `@tparam <name>` | The description in the *Template Parameters* table |
+| `@return`, `@returns`, `@result` | *Returns* (gradual) or a `**Returns:**` line (single file) |
+| `@retval <value>` | A *Return Values* table of value and meaning |
+| `@throws <type>`, `@throw`, `@exception` | An *Exceptions* table of exception type and condition |
+| `@see`, `@sa` | *See Also*: a list (gradual) or a `**See also:**` line (single file); C++ names as code |
+| `@note`, `@warning`, `@attention` | A blockquote labeled *Note*, *Warning*, or *Attention* |
+| `@pre`, `@post`, `@invariant` | A blockquote labeled *Precondition*, *Postcondition*, or *Invariant* |
+| `@deprecated`, `@since`, `@todo`, `@bug` | A blockquote labeled *Deprecated*, *Since*, *To do*, or *Bug* |
+| `@author`, `@version`, `@date`, `@copyright` | A blockquote labeled *Author*, *Version*, *Date*, or *Copyright* |
+| `@par Title` | A blockquote labeled with the title; `@par` without a title adds a paragraph |
+| `@code` ... `@endcode` | A fenced code block (see *Example Code Blocks*) |
+
+A declaration without a summary renders *No description provided.* in the output; a namespace without a doc
+comment shows nothing. Labeled blocks appear in the order you wrote them, each on one line. A plain paragraph
+written before `@brief` becomes the first paragraph of the detailed description. `@deprecated` only documents: a
+declaration is treated as deprecated (and left out unless deprecated declarations are included) only when it has
+the `[[deprecated]]` attribute. Other Doxygen commands, such as structural ones (`@file`, `@class`), are ignored.
 
 A comment written between the start of a declaration and its name (`explicit /* note */ Widget(short s);`,
 `int /* units */ size();`) hides the doc comment above it: clang attaches no comment to the declaration, so it has no
 description.
 
-### Emphasis
+### Inline Markup
 
 | Markup | Rendered as |
 | --- | --- |
@@ -362,12 +384,21 @@ description.
 | `@c word`, `@p word` | `code` span |
 | `<b>…</b>`, `<strong>…</strong>` | **bold** |
 | `<i>…</i>`, `<em>…</em>` | *italic* |
+| `<tt>…</tt>`, `<code>…</code>` | `code` span |
+| `<a href="url">text</a>` | a link `[text](url)` |
+| `@ref name`, `\ref name` | `` `name` `` |
+| `@ref name "label"` | ``label (`name`)`` |
+| `\f$x^2\f$`, `\f(…\f)`, `\f[…\f]`, `\f{env}…\f}` | the formula as a `code` span, with the text after it kept |
 
-Inline commands take a single word; trailing punctuation stays outside the markers.
+Inline commands take a single word; trailing punctuation stays outside the markers, while a parenthesized argument list
+or a `::` stays inside (`@c f()` is `` `f()` ``). An HTML tag that is never closed leaves its text as written, and so
+does a link whose target holds a space or uses a script scheme such as `javascript:`. References are shown as code, not
+as links.
 
 ### Lists
 
-Lists in `@details` and `@remarks` text are kept as Markdown lists. A line that starts with `-`,
+Lists in the detailed description (the paragraphs after the summary, and `@details`, `@remarks`, and `@remark`
+text) are kept as Markdown lists. A line that starts with `-`,
 `*`, or `+`, or with a number followed by `.` or `)`, and then a space is a list item, also when
 the item text starts with an inline command or HTML tag (`- @c json`, `- <b>xml</b>`). The list
 gets a blank line before it, each item stays on its own line, and a nested item keeps its
@@ -385,7 +416,7 @@ bool parse(const char* text);
 Inside a list, a line indented past the first item continues that item. A line that is not
 indented past the first item ends the list and starts a new paragraph, so a second list after
 that prose is a list of its own. Other lines are joined into one line, as before. Summary,
-parameter, return, and note texts are always one line.
+parameter, return, exception, see-also, and labeled-block texts are always one line.
 
 ## Example Code Blocks
 
@@ -436,12 +467,12 @@ A hierarchy of Markdown files designed for incremental context loading.
 | File | Description |
 | --- | --- |
 | `api.md` | Root index — lists all namespaces with type counts and one-line summaries |
-| `{namespace}.md` | Namespace summary — types, enums, aliases, concepts, functions, and variables with summaries |
+| `{namespace}.md` | Namespace summary — its doc comment, then its declarations by kind, with summaries |
 | `{namespace}/{type}.md` | Type page — members grouped by kind with signatures and doc comment details |
 | `{namespace}/{alias}.md` | Type alias page — `using` declaration (or `typedef`), underlying type, and doc comment |
 | `{namespace}/{concept}.md` | Concept page — template header, constraint expression, and doc comment |
 | `{namespace}/{variable}.md` | Variable page — declaration with qualifiers and value, and doc comment |
-| `{namespace}/{type}/{member}.md` | Member detail page — full signature, parameters, return value, remarks, example |
+| `{namespace}/{type}/{member}.md` | Member detail page — signature, doc comment, parameters, returns, exceptions |
 | `{namespace}/{type}/{nested-type}.md` | Nested type page — same structure as a top-level type page |
 | `{namespace}/{type}/{alias}.md` | Class-scoped type alias page — alias declared inside a class body |
 | `{namespace}/{type}/operators.md` | Class operator overloads page — all operator overloads for a type on one page |

@@ -117,8 +117,8 @@ examples:
         --clang-arg -isystem --clang-arg "$FRAMEWORK_INCLUDE"
 ---
 `{{tool}} cpp` runs clang to read C++ headers with Doxygen comments, such as
-`///` or `/** */` with @brief, @param, @tparam, @return, and @throws (full file:
-[[#header]]). Install LLVM clang first to generate pages.
+`///` or `/** */` with @brief, @param, @return, @throws, @see, and @warning
+(full file: [[#header]]). Install LLVM clang first to generate pages.
 
 ```shell
 {{tool}} cpp --includes include --output api
@@ -197,8 +197,7 @@ The tool runs --clang-path, else the APIMARK_CLANG_PATH environment
 variable, else `clang` on the PATH, else `xcrun clang` on macOS, else on
 Windows the LLVM clang of Visual Studio, then
 `C:\Program Files\LLVM\bin\clang.exe`. --clang-path and APIMARK_CLANG_PATH
-name the clang program itself, not its folder, and a missing path is an
-error, not skipped. On the PATH, only `clang` is found, so name `clang-18`
+name clang itself, not its folder; a missing path is an error. On the PATH, only `clang` is found, so name `clang-18`
 etc. with the variable (example: [[#clang-path]]). For clang in another folder, such as a
 versioned `C:\Program Files\LLVM\VERSION\bin`, point the variable or
 --clang-path at clang.exe in that folder (example: [[#clang-path-windows]]),

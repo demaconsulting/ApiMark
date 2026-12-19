@@ -15,6 +15,7 @@ sections:
               content into one file simplifies indexing and search.
             children:
               - ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
+              - ApiMarkCpp-CppEmitterSingleFile-RenderDocCommentSections
               - ApiMarkCpp-CppEmitterSingleFile-EmitsLibraryNameHeading
               - ApiMarkCpp-CppEmitterSingleFile-EmitsNamespaceHeading
               - ApiMarkCpp-CppEmitterSingleFile-EmitsClassSection
@@ -33,6 +34,20 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-CompletePage
               - ApiMarkCpp-CppEmitterSingleFile-RenderNamesLiterally
             tests: [CppEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter]
+          - id: ApiMarkCpp-CppEmitterSingleFile-RenderDocCommentSections
+            title: >-
+              CppEmitterSingleFile shall write the full documentation of every namespace, class, member,
+              free function (including its returns), enum, alias, concept, and variable section (details,
+              labeled sections, returns, return values, exceptions, and see-also references), also for members
+              written as compact entries.
+            justification: |
+              The single file must show the same documentation as the gradual-disclosure pages; sections that
+              wrote only the summary dropped returns, notes, and examples from the single-file output.
+            tests:
+              - CppEmitterSingleFile_Emit_FreeFunctionWithReturn_WritesReturnsLine
+              - CppEmitterSingleFile_Emit_MemberWithDocSections_WritesAllSections
+              - CppEmitterSingleFile_Emit_CompactMembersWithDocSections_WritesSectionsUnderEntry
+              - CppEmitterSingleFile_Emit_NamespaceDoc_WritesDocUnderHeading
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
               CppEmitterSingleFile shall create exactly one writer keyed as api.

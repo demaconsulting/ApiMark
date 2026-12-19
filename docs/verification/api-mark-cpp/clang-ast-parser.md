@@ -8,26 +8,26 @@ clang invocation, AST parsing, and representative namespace/type/member extracti
 
 ### Test Environment
 
-Tests require fixture headers in `test/ApiMark.Cpp.Fixtures/include/` and a system clang
-installation accessible on PATH. When clang is not available, integration tests are skipped.
-Concept tests parse the separate `test/ApiMark.Cpp.Fixtures/include-cpp20/` root with `c++20`,
-because the shared root is parsed with the default C++17 standard, where `concept` is an error.
-Additional-argument tests parse the separate `test/ApiMark.Cpp.Fixtures/include-arm/` root, whose
-header calls an ARM builtin; they skip when `clang --print-targets` lists no `arm` target.
-Macro tests parse the separate `test/ApiMark.Cpp.Fixtures/include-macros/` root, whose
-`MacroTestFixtures.h` declares tests with the macros of the self-contained framework header
-`MacroFramework.h` under `test/ApiMark.Cpp.Fixtures/macro-framework/`. That folder is passed as a
-system include path and is never a public include root, like a real test framework; the tests
-need neither Visual Studio nor GoogleTest. The framework header expands a namespace from its own
-header, pastes tokens into reserved helper names, nests macros, and generates defaulted and deleted
-special members, as the Microsoft C++ unit test framework and GoogleTest do. The fixture header also
-spells one class name through its own `#define`, with hand-written special members.
-`CallingConventionFixtures.h` and the macro fixture parse without errors with clang 18 (Ubuntu) and clang 22 (Windows),
-which print the same type spellings for them; on targets that do not support a calling convention, clang prints only
-`-Wignored-attributes` warnings. `DefaultParamFixtures.h`, `VariadicFunction.h`, and `FunctionDeclaratorFixtures.h`
-also give the same function type spellings, default-argument ranges, and specifier properties with both versions,
-except that clang 18 qualifies the class of a returned member pointer with its namespace, so those tests compare only
-the unqualified tail.
+Tests require fixture headers in `test/ApiMark.Cpp.Fixtures/include/` and a system clang installation accessible on
+PATH. When clang is not available, integration tests are skipped. Concept tests parse the separate
+`test/ApiMark.Cpp.Fixtures/include-cpp20/` root with `c++20`, because the shared root is parsed with the default C++17
+standard, where `concept` is an error. Additional-argument tests parse the separate
+`test/ApiMark.Cpp.Fixtures/include-arm/` root, whose header calls an ARM builtin; they skip when `clang --print-targets`
+lists no `arm` target. Macro tests parse the separate `test/ApiMark.Cpp.Fixtures/include-macros/` root, whose
+`MacroTestFixtures.h` declares tests with the macros of the self-contained framework header `MacroFramework.h` under
+`test/ApiMark.Cpp.Fixtures/macro-framework/`. That folder is passed as a system include path and is never a public
+include root, like a real test framework; the tests need neither Visual Studio nor GoogleTest. The framework header
+expands a namespace from its own header, pastes tokens into reserved helper names, nests macros, and generates defaulted
+and deleted special members, as the Microsoft C++ unit test framework and GoogleTest do. The fixture header also spells
+one class name through its own `#define`, with hand-written special members. `CallingConventionFixtures.h` and the macro
+fixture parse without errors with clang 18 (Ubuntu) and clang 22 (Windows), which print the same type spellings for
+them; on targets that do not support a calling convention, clang prints only `-Wignored-attributes` warnings.
+`DefaultParamFixtures.h`, `VariadicFunction.h`, and `FunctionDeclaratorFixtures.h` also give the same function type
+spellings, default-argument ranges, and specifier properties with both versions, except that clang 18 qualifies the
+class of a returned member pointer with its namespace, so those tests compare only the unqualified tail. The doc-comment
+tests (exceptions, return values, labeled blocks, `@par` titles, formulas, HTML tags, references, namespace comments,
+using-declarations of a class template base) give the same results with clang 18 and 22, although clang 18 gives the
+`@throws`/`@exception` type and the `@par` title as text rather than as a command argument.
 
 The streaming tests need no fixture files. Each creates its own folder in the temporary folder and deletes it, with
 everything in it, when it ends. Four of them replace clang with a small script (a `.cmd` file on Windows, an
@@ -98,12 +98,28 @@ large-include test generates headers with thousands of declarations and parses t
   enclosing namespace.
 - A public nested enum and public class-scope `typedef` are returned with the class, and protected ones are not;
   the members of an anonymous union or struct are fields of the enclosing class with the access at the anonymous
-  member, and a named field of an unnamed struct type stays one field.
+  member, each with the anonymous member's summary as an `Anonymous union` or `Anonymous struct` section (a field
+  without a comment gains no summary), and a named field of an unnamed struct type stays one field.
 - Explicit and partial specializations of a namespace-scope class template are returned as specializations named
   with their template arguments as written (a partial one with its own parameters), and an explicit instantiation
   is not returned.
 - A using-declaration in a class adds the named base methods and field with the using-declaration's access; the
-  methods take the using-declaration's comment and the field keeps its own.
+  methods take the using-declaration's comment and the field keeps its own; a method, member function template, or
+  field of a class template base (`using Base<Derived>::impl;`) takes the comment of the template's member.
+- `@throws`, `@throw`, and `@exception` entries are returned named by exception type, `@retval` entries by value, and
+  `@see`/`@sa` texts as see-also references, in source order; the admonition commands are returned as sections with
+  their display labels in source order, a titled `@par` as a section labeled with its title and an untitled one as a
+  details paragraph. The results are identical with clang 18 (Linux and macOS CI) and clang 22 (Windows), whose
+  `@throws`/`@exception`/`@par` nodes differ.
+- Every untagged paragraph after the summary, with its list, is a details paragraph, in source order with the
+  `@details`, `@remarks`, and `@remark` text; a plain paragraph before `@brief` is the first details paragraph.
+- A formula is a code span inside the text it is written in (summary, parameter, details, or the start of a comment),
+  and the text after it is kept; `<tt>` and `<code>` are code spans, `<a href>` a Markdown link (in angle brackets when
+  the target has parentheses; the text as written when the target has a space; the target as text when the link has
+  none), an unclosed tag leaves its text; `@ref x` is `` `x` `` and `@ref x "label"` is `label (`x`)`; `@c`/`@p` keep
+  balanced parentheses and `::` inside the code span.
+- The doc comment of the first documented block of a namespace documents it, an undocumented namespace has none, and
+  the comment of `namespace a::b` documents `b` only.
 - Template parameters are returned with their declarations as written (`class T`, `unsigned long N = 4`,
   `Integral I = int`, `template <typename> class C = Box`, `typename... Ts`), a pack flag, and `@tparam`
   descriptions; function templates keep their parameters, and unnamed parameters are kept with an empty name.
@@ -879,6 +895,53 @@ single-file output for a header that includes GoogleTest (`#include <gtest/gtest
 compare the output files byte for byte; also time the `ApiMark.Cpp.Tests` suite. The numbers are kept in the change's
 report.
 
+**Exceptions**: Verifies that `@throws std::out_of_range ...`, `@exception std::bad_alloc ...`, and a bare
+`@throw MyError` are returned in that order named by type, the last with an empty description. Tested by
+`ClangAstParser_Parse_ThrowsAndException_ReturnsExceptions`.
+
+**Return values and see also**: Verifies that `@retval 0` and `@retval -1` are returned named by value and that
+`@see close_file` and `@sa reopen_file, the user guide` are returned as written. Tested by
+`ClangAstParser_Parse_RetvalAndSeeAlso_ReturnsStructuredEntries`.
+
+**Labeled blocks**: Verifies that the fourteen admonition commands are returned as sections with their labels
+(`Precondition`, `To do`, ...) in source order and that `@remark` is details text. Tested by
+`ClangAstParser_Parse_LabeledBlockCommands_ReturnsSectionsInSourceOrder`.
+
+**Paragraph titles**: Verifies that `@par Thread safety` is a section labeled `Thread safety` and that `@par` followed
+by a line break is a details paragraph. Tested by `ClangAstParser_Parse_ParTitle_ReturnsTitledSection`.
+
+**Detailed description**: Verifies that a paragraph with a list and a wrapped paragraph after `@brief` and the
+`@details` text form the details in order, and that a plain comment's second paragraph is its details. Tested by
+`ClangAstParser_Parse_UntaggedParagraphsAfterBrief_BecomeDetailsWithLists`.
+
+**Paragraph before brief**: Verifies that `Plain first.` before `@brief Real brief.` is the first details paragraph.
+Tested by `ClangAstParser_Parse_PlainParagraphBeforeBrief_MovesToDetails`.
+
+**Formulas**: Verifies that `\f$x^2\f$` in a brief, `(\f$x > 0\f$)` in a parameter, `\f[ a + b \f]` in a details
+paragraph, and a formula that starts a comment become code spans with the surrounding text and spacing kept. Tested by
+`ClangAstParser_Parse_InlineFormula_KeepsTextAfterFormula`.
+
+**HTML code and links**: Verifies `<tt>`, `<code>` with backticks, `<a href>` links (plain, with parentheses, with an
+invalid target, with a `javascript:` target, without text), and an unclosed `<code>`. Tested by
+`ClangAstParser_Parse_HtmlCodeAndLinkTags_RenderCodeSpansAndLinks`.
+
+**References**: Verifies `@ref other "the other function"` and `\ref widget.`. Tested by
+`ClangAstParser_Parse_RefCommand_RendersCodeSpanAndLabel`.
+
+**Namespace comments**: Verifies that the first documented block of `lib` documents it and that `bare` has no doc.
+Tested by `ClangAstParser_Parse_NamespaceDocComment_SetsNamespaceDoc`.
+
+**Nested namespace definition comment**: Verifies that the comment of `namespace outer::inner` documents `outer::inner`
+and not `outer`. Tested by `ClangAstParser_Parse_NestedNamespaceDefinitionDoc_AppliesToInnermostOnly`.
+
+**Using-declaration of a class template base**: Verifies that `using Base<Derived>::impl;`, `::as`, and `::count` take
+the comments of the template's method, member function template, and field. Tested by
+`ClangAstParser_Parse_UsingDeclarationOfClassTemplateBaseMember_TakesTemplateMemberDoc`.
+
+**Anonymous member comments**: Verifies that the fields of a documented anonymous union and struct carry its summary
+as an `Anonymous union` or `Anonymous struct` section, and that an undocumented field gains no summary. Tested by
+`ClangAstParser_Parse_AnonymousUnionDoc_AddsSectionToFlattenedFields`.
+
 ### ClangDiscovery
 
 `ClangDiscovery.IsAvailable` is unit-tested in
@@ -899,3 +962,6 @@ always matches whether `Parse` would succeed or throw for the same inputs.
   `ClangAstParser_Parse_InlineEmphasis_RendersMarkdownEmphasis`.
 - `@code{.py}` yields example language `py` with the hint line removed; an invalid hint or no hint yields
   `cpp`. Tested by `ClangAstParser_Parse_CodeBlockLanguage_HonorsHintAndDefaults`.
+- `@c f()`, `@p g(x).`, `@c std::`, and ``@c a`b`` keep their parentheses and scope operator inside the code span
+  with the sentence punctuation outside, and a backtick gets a longer fence. Tested by
+  `ClangAstParser_Parse_InlineCodeWithParentheses_KeepsParenthesesInCodeSpan`.

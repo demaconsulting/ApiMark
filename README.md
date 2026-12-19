@@ -45,7 +45,8 @@ and give the resulting Markdown to an AI agent or ship it with your package.
 - 📝 **Documentation Coverage Enforcement** - opt-in `--enforce-docs` warns or fails the build on undocumented API
   surface (.NET, C++, VHDL)
 - ➕ **C++ Support** - `clang -ast-dump=json` + Doxygen-style comments, including test classes and methods
-  declared with unit-test framework macros such as `TEST_CLASS`/`TEST_METHOD`
+  declared with unit-test framework macros such as `TEST_CLASS`/`TEST_METHOD`; `@throws`, `@retval`, `@see`,
+  `@warning`, `@pre`, and the other Doxygen commands are rendered as sections
 - 🔶 **VHDL Support** - Entities, packages, and subprograms from a built-in VHDL-2008 parser + `--!` doc comments,
   including `@test` lists for test benches, `@file` descriptions, and documented architecture internals
 - 🔧 **MSBuild Integration** - Auto-documents `.csproj` and `.vcxproj` builds

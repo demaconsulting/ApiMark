@@ -50,8 +50,12 @@ sections:
             justification: |
               Doxygen @brief, @param, and @return comments are the primary source of
               developer-authored descriptions in C++ code. Clang must expose these so ClangAstParser
-              can render them as human-readable paragraphs in the markdown output.
-            tests: [CppGenerator_Generate_TypeWithDocComment_WritesSummaryToParagraph]
+              can render them as human-readable paragraphs in the markdown output. Comments on namespaces
+              and every block command (such as @throws, @retval, and @par) must be included too.
+            tests:
+              - CppGenerator_Generate_TypeWithDocComment_WritesSummaryToParagraph
+              - ClangAstParser_Parse_ThrowsAndException_ReturnsExceptions
+              - ClangAstParser_Parse_NamespaceDocComment_SetsNamespaceDoc
           - id: Clang-AstDump-ExposesTypesAndMembers
             title: >-
               Clang shall expose classes, enums, functions, and their members with

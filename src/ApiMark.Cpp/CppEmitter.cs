@@ -274,51 +274,6 @@ internal sealed partial class CppEmitter : IApiEmitter
     internal static string? GetSummary(CppDocComment? doc) => doc?.Summary;
 
     /// <summary>
-    ///     Returns the extended details text from a <see cref="CppDocComment"/>.
-    /// </summary>
-    /// <param name="doc">The doc comment to inspect. May be null.</param>
-    /// <returns>The details string, or <see langword="null"/> when absent.</returns>
-    internal static string? GetDetails(CppDocComment? doc) => doc?.Details;
-
-    /// <summary>
-    ///     Extracts the <c>@note</c> text from a <see cref="CppDocComment"/>, or returns
-    ///     <see langword="null"/> when no note is present.
-    /// </summary>
-    /// <param name="doc">The doc comment to inspect. May be null.</param>
-    /// <returns>The note string, or <see langword="null"/> when absent.</returns>
-    internal static string? GetNote(CppDocComment? doc) => doc?.Note;
-
-    /// <summary>Gets the example code from a doc comment, or <see langword="null"/> when absent.</summary>
-    /// <param name="doc">The doc comment to read, or <see langword="null"/>.</param>
-    /// <returns>The example code string, or <see langword="null"/>.</returns>
-    internal static string? GetExample(CppDocComment? doc) => doc?.Example;
-
-    /// <summary>Gets the fenced-code language of the example, defaulting to <c>cpp</c>.</summary>
-    /// <param name="doc">The doc comment to read, or <see langword="null"/>.</param>
-    /// <returns>The language identifier.</returns>
-    internal static string GetExampleLanguage(CppDocComment? doc) => doc?.ExampleLanguage ?? "cpp";
-
-    /// <summary>
-    ///     Looks up the description for a named parameter in a <see cref="CppDocComment"/>.
-    /// </summary>
-    /// <param name="doc">The doc comment containing the <c>@param</c> entries. May be null.</param>
-    /// <param name="paramName">The exact parameter name to look up.</param>
-    /// <returns>The trimmed description, or <see langword="null"/> when no matching entry exists.</returns>
-    internal static string? GetParamDescription(CppDocComment? doc, string paramName)
-    {
-        return doc?.Params
-            .FirstOrDefault(p => string.Equals(p.Name, paramName, StringComparison.Ordinal))
-            ?.Description;
-    }
-
-    /// <summary>
-    ///     Returns the return description from a <see cref="CppDocComment"/>.
-    /// </summary>
-    /// <param name="doc">The doc comment to inspect. May be null.</param>
-    /// <returns>The return description, or <see langword="null"/> when absent.</returns>
-    internal static string? GetReturnDescription(CppDocComment? doc) => doc?.Returns;
-
-    /// <summary>
     ///     Derives a one-line description for a namespace from its doc comment, used as the
     ///     description in <c>api.md</c>.
     /// </summary>
@@ -1000,6 +955,13 @@ internal sealed partial class CppEmitter : IApiEmitter
             .Replace("basic_string", "string");
     }
 
+    /// <summary>
+    ///     Renders a C++ type for the single-file format, which has no type links: simplified and escaped.
+    /// </summary>
+    /// <param name="typeName">The type as recorded.</param>
+    /// <returns>The Markdown of the type.</returns>
+    internal static string RenderEscapedType(string typeName) => MarkdownEscaper.Escape(SimplifyTypeName(typeName));
+
     // =========================================================================
     // Shared member pages
     // =========================================================================
@@ -1069,7 +1031,7 @@ internal sealed partial class CppEmitter : IApiEmitter
 
                 case CppField field:
                     writer.WriteHeading(2, $"{MarkdownEscaper.Escape(field.Name)} (Field)");
-                    CppEmitterGradualDisclosure.WriteFieldContent(writer, nsDisplayName, cls.Name, field);
+                    CppEmitterGradualDisclosure.WriteFieldContent(writer, field, new CppFunctionWriteContext(nsDisplayName, cls.Name, cppResolver, combinedCurrentFolder, externalTypes, 3));
                     break;
             }
         }

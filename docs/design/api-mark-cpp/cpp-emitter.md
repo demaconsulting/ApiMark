@@ -10,7 +10,9 @@
 CppEmitter implements `IApiEmitter` for C++ documentation. It stores the parsed
 namespace declarations, dispatches to the format-specific emitter selected by
 `EmitConfig.Format`, and centralizes the shared helper methods used by both the
-single-file and gradual-disclosure layouts.
+single-file and gradual-disclosure layouts. The unit spans two source files: `CppEmitter.cs` and the partial
+`CppEmitter.Documentation.cs`, which holds the doc-comment rendering both layouts share, so the two output
+formats cannot drift apart in what documentation they show.
 
 The shared sections it writes escape every C++ name with `MarkdownEscaper.Escape`: the H1 and H2
 headings of a combined member page (`\_M_get(int \*) (Method)`), the names of a Template
@@ -43,8 +45,8 @@ member page and table generation.
 - `Class`: `CppClass`
 - `CppResolver`: `CppTypeLinkResolver`
 
-**CppFunctionWriteContext** (internal record): bundles function-page constants used
-by `WriteFunctionContent`.
+**CppFunctionWriteContext** (internal record): bundles member-page constants used
+by `WriteFunctionContent` and `WriteFieldContent`.
 
 - `NsDisplayName`: `string`
 - `ClassName`: `string`
@@ -104,14 +106,39 @@ supplies non-null values).
 
 #### Comment extraction helpers
 
-- **GetSummary** — returns the `@brief` or first-paragraph summary.
-- **GetDetails** — returns `@details` / `@remarks` text.
-- **GetNote** — returns `@note` text.
-- **GetExample** — returns `@code` / `@endcode` example text.
-- **GetParamDescription** — resolves a parameter description by name.
-- **GetReturnDescription** — returns `@return` / `@returns` text.
+- **GetSummary** — returns the `@brief` or first-paragraph summary (used for table description cells and bullet
+  entries).
 - **GetNamespaceDescription** — returns the namespace summary or the standard
   no-description placeholder.
+
+#### Shared documentation rendering (`CppEmitter.Documentation.cs`)
+
+- **WriteDocumentation(writer, doc, layout)** — the one writer of a declaration's documentation in both formats:
+  every gradual-disclosure page (namespace, type, member, combined member, operators, free function, enum, alias,
+  concept, variable) and every single-file section and compact member call it once. It writes, in a fixed order:
+  the summary (or `NoDescriptionPlaceholder` when `layout.WritePlaceholder`), the details, each `Sections` entry as
+  `> **Label:** text` (`> **Label**` when the text is empty) in source order, the `@code` example
+  (`WriteCodeBlock` with `ExampleLanguage`), the template parameters (`WriteTemplateParametersSection` with
+  `layout.TemplateParams`), and for a `layout.Function` its parameters table (`Parameter`, `Type`, `Description`;
+  name escaped, type through `layout.RenderType`, `@param` text or the placeholder) and its returns (only when it
+  is not a constructor and its simplified return type is not `void`: the `@return` text, else the rendered return
+  type, which is rendered either way so a linking renderer tracks it), then the return values (value escaped),
+  the exceptions (type through `layout.RenderType`), with the placeholder for an empty description, and the
+  see-also references.
+  - *Heading layout* (`SectionHeadingLevel` > 0, gradual pages): each of Template Parameters, Parameters,
+    Returns (paragraph), Return Values (`Value`, `Description`), Exceptions (`Exception`, `Description`), and See
+    Also (a `- item` bullet list) is under a heading at that level.
+  - *Inline layout* (`SectionHeadingLevel` 0, single file and compact members): no headings; tables headed by
+    `Template Parameter`, `Parameter`, `Return Value`, `Exception`; `**Returns:** text`; `**See also:** a, b`.
+  - *See-also formatting* (`FormatSeeAlso`): a reference that is a comma-separated list of C++ names
+    (`CppNameReferenceRegex`: optionally `::`-rooted identifiers joined by `::` or Doxygen's `#`, each optionally a
+    destructor name, optionally one parameter list without nested parentheses; linear, with no backtracking
+    ambiguity) is written as code spans, anything else as the doc Markdown it is.
+  - Doc text is Markdown and written as it is; only code-derived text goes through `MarkdownEscaper`.
+- **CppDocLayout** (internal record): `SectionHeadingLevel` and `RenderType` (positional), and the init
+  properties `TemplateParams`, `Function`, and `WritePlaceholder` (default `true`; `false` for a namespace).
+- **RenderEscapedType** (in `CppEmitter.cs`) — the single-file type renderer: `SimplifyTypeName` then
+  `MarkdownEscaper.Escape`.
 
 #### Signature builders
 

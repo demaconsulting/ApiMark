@@ -1368,4 +1368,158 @@ public partial class CppEmitterGradualDisclosureTests
         var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
         return (new CppEmitter(options, nsDecls, resolver), nsDecls, resolver);
     }
+
+    /// <summary>A doc comment with a labeled section, an exception, a return value, and a see-also reference.</summary>
+    /// <param name="summary">The summary.</param>
+    /// <returns>The doc comment.</returns>
+    private static CppDocComment TaggedDoc(string summary) => new(summary, "Details.", [new CppParamDoc("size", "The size.")], "The result.")
+    {
+        Exceptions = [new CppParamDoc("testlib::Widget", "When it fails.")],
+        ReturnValues = [new CppParamDoc("0", "Nothing done.")],
+        SeeAlso = ["other"],
+        Sections = [new CppDocSection("Note", $"{summary} note.")],
+    };
+
+    /// <summary>
+    ///     Builds a model whose every declaration kind (namespace, class, method, field, free function, enum,
+    ///     alias, concept, variable) carries a <see cref="TaggedDoc"/> comment.
+    /// </summary>
+    private static (CppEmitter emitter, SortedDictionary<string, CppEmitter.NamespaceDeclarations> nsDecls, CppTypeLinkResolver resolver) BuildTaggedData()
+    {
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var widget = new CppClass(
+            "Widget",
+            [],
+            [],
+            [new CppFunction("Resize", "int", [new CppParameter("size", "int")], CppAccessibility.Public, false, false, false, false, false, false, null, TaggedDoc("Resize"))],
+            [new CppField("Size", "int", CppAccessibility.Public, false, false, null, TaggedDoc("Size"))],
+            [],
+            [],
+            false,
+            false,
+            null,
+            TaggedDoc("Widget"));
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", TaggedDoc("Library"));
+        ns.Classes.Add(widget);
+        ns.FreeFunctions.Add(new CppFunction("Make", "int", [new CppParameter("size", "int")], CppAccessibility.Public, false, false, false, false, false, false, null, TaggedDoc("Make")));
+        ns.Enums.Add(new CppEnum("Color", [], false, null, TaggedDoc("Color")));
+        ns.TypeAliases.Add(new CppTypeAlias("id_t", "int", false, null, TaggedDoc("Alias")));
+        ns.Concepts.Add(new CppConcept("Small", [new CppTemplateParam("T")], "template <typename T>", "sizeof(T) < 4", false, null, TaggedDoc("Concept")));
+        ns.Variables.Add(new CppVariable("limit", "int", [], false, false, null, null, false, null, TaggedDoc("Variable")));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal) { { "testlib::Widget", "testlib/Widget" } });
+        return (new CppEmitter(options, nsDecls, resolver), nsDecls, resolver);
+    }
+
+    /// <summary>Returns the text of every operation of a page, one string per paragraph, heading, and table cell.</summary>
+    /// <param name="factory">The factory that holds the page.</param>
+    /// <param name="folder">The page folder.</param>
+    /// <param name="name">The page name.</param>
+    /// <returns>The texts, in write order.</returns>
+    private static List<string> PageTexts(InMemoryMarkdownWriterFactory factory, string folder, string name) =>
+        factory.GetWriter(folder, name).Operations.SelectMany(op => op switch
+        {
+            HeadingOperation h => [$"# {h.Text}"],
+            ParagraphOperation p => [p.Text],
+            TableOperation t => t.Rows.SelectMany(r => r),
+            _ => Enumerable.Empty<string>(),
+        }).ToList();
+
+    /// <summary>
+    ///     Validates that a function page writes the exceptions (types linked), return values, see-also
+    ///     references, and labeled blocks of its doc comment under their own headings, after the returns.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_FunctionWithDocSections_WritesExceptionsReturnValuesSeeAlsoAndLabeledBlocks()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildTaggedData();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var texts = PageTexts(factory, "testlib", "Make")
+            .Select(t => t.Contains("[Widget](Widget.md)", StringComparison.Ordinal) ? "<linked Widget>" : t)
+            .ToList();
+        var expectedOrder = new[] { "Make", "Details.", "> **Note:** Make note.", "# Parameters", "# Returns", "The result.", "# Return Values", "0", "# Exceptions", "<linked Widget>", "When it fails.", "# See Also", "- `other`" };
+        Assert.Equal(expectedOrder, texts.Where(expectedOrder.Contains));
+    }
+
+    /// <summary>
+    ///     Validates that the class, method, field, enum, alias, concept, and variable pages all write the labeled
+    ///     blocks and exceptions of their doc comments through the shared writer.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_ClassFieldEnumAliasConceptVariableDocSections_Written()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildTaggedData();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        foreach (var (folder, name, label) in new[]
+        {
+            ("testlib", "Widget", "Widget"),
+            ("testlib/Widget", "Resize", "Resize"),
+            ("testlib/Widget", "Size", "Size"),
+            ("testlib", "Color", "Color"),
+            ("testlib", "id_t", "Alias"),
+            ("testlib", "Small", "Concept"),
+            ("testlib", "limit", "Variable"),
+        })
+        {
+            var texts = PageTexts(factory, folder, name);
+            Assert.Contains($"> **Note:** {label} note.", texts);
+            Assert.Contains("# Exceptions", texts);
+            Assert.Contains("- `other`", texts);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a namespace's doc comment is the description in api.md and is written in full (summary,
+    ///     details, and sections) under the heading of the namespace page.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_NamespaceWithDoc_WritesDocOnNamespacePageAndApiIndex()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildTaggedData();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Equal("Library", factory.GetWriter("", "api").Operations.OfType<TableOperation>().First().Rows[0][2]);
+        var texts = PageTexts(factory, "", "testlib");
+        Assert.Equal(["# testlib Namespace", "Library", "Details.", "> **Note:** Library note."], texts.Take(4));
+    }
+
+    /// <summary>
+    ///     Validates that a namespace without a doc comment gets no description placeholder on its page.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_NamespaceWithoutDoc_WritesNoPlaceholderUnderHeading()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("bare");
+        ns.FreeFunctions.Add(new CppFunction("f", "void", [], CppAccessibility.Public, false, false, false, false, false, false, null, null));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["bare"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterGradualDisclosure(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "bare").Operations;
+        Assert.IsType<HeadingOperation>(operations[0]);
+        Assert.Equal(new HeadingOperation(2, "Functions"), operations[1]);
+    }
 }

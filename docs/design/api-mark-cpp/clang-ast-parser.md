@@ -23,7 +23,15 @@ records.
   `: fatal error:` by `CollectStderrErrors`.
 
 **NamespaceBuilder** (private inner class): mutable namespace accumulator used
-while walking the JSON AST.
+while walking the JSON AST; `Build(doc)` freezes it with the namespace's doc comment.
+
+**_namespaceDocs** (private field): `Dictionary<string, CppDocComment>` keyed by qualified namespace
+name: the doc comment of the first documented block of each namespace in an owned header, filled by
+`WalkNamespace` and passed to `NamespaceBuilder.Build` by `BuildNamespaces`.
+
+**_patternMembersById** (private field): `Dictionary<string, JsonElement>` mapping the `id` of each
+member of an implicit class template instantiation to the member of the template definition it was
+instantiated from, built with the declaration index by `RecordPatternMembers`; used by `ReadPatternDoc`.
 
 **_sourceCache** (private field): `Dictionary<string, byte[]?>` of header bytes
 read while recovering concept, template-parameter, and default-argument source text or the doc comment above a
@@ -394,7 +402,12 @@ to a member function a macro declares together with a hidden helper (for example
   reported it uses `<...>`. The checks and naming are in `BuildClassSpecialization`, shared with the class-body walk, so
   a public explicit or partial specialization of a member class template is a nested class of the enclosing class.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace
-  with a reserved name is skipped with its contents.
+  with a reserved name is skipped with its contents. A namespace block in an owned header records its own
+  `FullComment` (`ReadOwnDoc`) in `_namespaceDocs` when the namespace has none yet, so the first documented
+  block wins. clang attaches the comment of a nested namespace definition (`namespace a::b`) to `a` and to
+  the nested `b`, which it marks `isNested`; the author wrote it for `b`, so a block whose children include an
+  `isNested` namespace (`HasNestedNamespaceDefinition`) does not take it. The streaming pruner keeps the `inner`
+  of every namespace, so its `FullComment` is in the pruned document.
 - **WalkClassTemplate** — collects template parameters before delegating the
   primary `CXXRecordDecl`.
 
@@ -433,7 +446,15 @@ to a member function a macro declares together with a hidden helper (for example
   file when a target is in a header that is not owned (see *Streaming input*). A `CXXMethodDecl`/`CXXConversionDecl`
   target goes through
   `ParseMethod` and a `FieldDecl`/`VarDecl` target through `ParseField`, with the current access (that
-  of the using-declaration), and the member takes the using-declaration's comment, else its own. The
+  of the using-declaration), and the member takes the using-declaration's comment, else its own, else the comment
+  of the class template member it was instantiated from (`ReadPatternDoc`): clang attaches no comment to the
+  methods of an implicit instantiation, so `using Base<Derived>::impl;` would otherwise lose the comment of
+  `Base::impl`. `RecordPatternMembers`, run for each `ClassTemplateDecl` while the declaration index is built,
+  maps each member of the template's implicit `ClassTemplateSpecializationDecl` children to the member of the
+  definition with the same kind, name, and location offset (`TryGetDeclarationOffset`, the expansion offset for
+  a macro-produced member); clang 22 also prints `TemplateInstantiationPattern`, but clang 18 does not, while the
+  offsets match in both. Only templates whose definition is in an owned header can be matched: the pruned
+  document holds no members of other class templates. The
   origin is not refreshed from the target, so the member stays attributed to the derived class. The base may be written
   in another header, and clang's JSON names a file only where it changes, so every target is parsed through
   `ReadInSourceFileOf`, which reads source text (such as template parameters) from the file the replay recorded for the
@@ -471,7 +492,11 @@ to a member function a macro declares together with a hidden helper (for example
   implicit field, the record's non-implicit `FieldDecl`s are added through `ParseField` to the
   enclosing class's fields with the access in effect at the anonymous member, recursing into nested
   anonymous members. Any other next child (such as the named field of `struct { int x; } named;`)
-  drops the pending record, so a named field of an unnamed type stays one field.
+  drops the pending record, so a named field of an unnamed type stays one field. The anonymous record's own
+  comment has no declaration of its own to document, so its summary (else its details) is added to the front of
+  the `Sections` of every field flattened out of it as a `CppDocSection` labeled `Anonymous union` or
+  `Anonymous struct` (from `tagUsed`); a field without a comment gets one with only that section, so its summary,
+  which documentation coverage checks, stays missing.
 - **HandleClassTemplate** — parses public nested class templates.
 - **HandleTypeAliasInClass / HandleTypeAliasTemplateInClass** — parse public class-scoped aliases and alias
   templates through `BuildTypeAlias` / `BuildTypeAliasTemplate`.
@@ -692,19 +717,65 @@ to a member function a macro declares together with a hidden helper (for example
 
 #### Comment and text handling
 
-- **ParseFullComment** — converts `FullComment` nodes into `CppDocComment`.
-- **HandleBlockCommandComment** — processes `@brief`, `@details`, `@remarks`,
-  `@return`, `@returns`, and `@note`. Only `@details`/`@remarks` text is collected with
-  `preserveLists: true`.
+- **ParseFullComment** — converts `FullComment` nodes into `CppDocComment` by walking their children in
+  source order into a `FullCommentState`, whose slots are `DocText` accumulators frozen by `Build` (which
+  returns `null` when every slot is empty). The first plain `ParagraphComment` is the summary and every later
+  one a details paragraph (collected with `preserveLists: true`); a whitespace-only paragraph adds nothing.
+  `CppDocComment.Details` joins the details paragraphs with blank lines.
+- **Formula continuation** — clang ends the paragraph a formula is written in: `\f$...\f$`, `\f(...\f)`,
+  `\f[...\f]`, and `\f{env}...\f}` become a `VerbatimBlockComment` named `f$`, `f(`, `f[`, or `f{` (with
+  `VerbatimBlockLineComment` children), and the text after it a new top-level `ParagraphComment`.
+  `FullCommentState.Current` is the `DocText` the last node was collected into (the summary, a details
+  paragraph, the returns text, or the last parameter, exception, return value, see-also, or section entry);
+  `HandleVerbatimBlockComment` appends the formula to it as `MarkdownEscaper.CodeSpan` of its trimmed lines
+  (starting the summary or a details paragraph when there is none) and sets `ContinueAfterFormula`, so the next
+  paragraph is appended to the same text instead of starting a new one. `CollectTextPiece` reports whether the
+  source text started and ended with whitespace (`CollectedText`), so `DocText` puts a space between two pieces
+  only where the source had one: `(\f$x\f$)` stays `(`x`)`. Any node that ends a text (a whitespace-only
+  paragraph, a structural command) clears `Current`.
+- **HandleBlockCommandComment** — dispatches on the command name (ignoring case): `brief`/`short` →
+  `HandleBriefCommand` (the summary; a plain paragraph taken as the summary before it moves to the front of the
+  details, as Doxygen keeps it in the detailed description; a second brief extends the summary);
+  `details`/`remarks`/`remark` → a details paragraph with lists kept; `return`/`returns`/`result` → the returns
+  text; `throws`/`throw`/`exception` → `Exceptions` and `retval` → `ReturnValues` through `AddNamedEntry`;
+  `see`/`sa` → `SeeAlso`; `par` → `HandleParCommand`; the commands of `SectionLabels` (`note` Note, `warning`
+  Warning, `attention` Attention, `pre` Precondition, `post` Postcondition, `invariant` Invariant, `deprecated`
+  Deprecated, `since` Since, `todo` To do, `bug` Bug, `author`/`authors` Author, `version` Version, `date` Date,
+  `copyright` Copyright) → a labeled `CppDocSection`, in source order. Every other command is ignored. Only the
+  details text keeps lists; the other texts are one line. A `@deprecated` block is documentation only: it does not
+  mark the declaration deprecated (only `[[deprecated]]` does).
+- **AddNamedEntry** — clang versions print `@throws`/`@exception` differently: clang 22 gives the exception type
+  in the command's `args` and the rest as its paragraph, clang 18 gives no `args` and the type is the first word
+  of the paragraph (`GetFirstArgument`, else a split at the first space). `@retval` has `args` in both. An entry
+  keeps an empty description; one without a name is dropped.
+- **HandleParCommand** — clang 22 gives the title of `@par Title` in `args`; clang 18 gives none, and the title
+  is the paragraph's first `TextComment` when it starts exactly where the command name ends
+  (`TryGetSameLineTitle`, comparing `loc.offset` with the command's `loc.offset + tokLen`, `TryGetLocationOffset`),
+  because `@par` followed by a line break has its text on a later line. A titled block is a section labeled with
+  its title (the title text node skipped); an untitled one is a details paragraph.
 - **HandleParamCommandComment** — extracts `@param` entries and, for `TParamCommandComment`
-  nodes, `@tparam` entries into `CppDocComment.TemplateParams`.
-- **CollectText / CollectTextNodes** — flatten text-comment content; render `InlineCommandComment`
-  (`b` → `**`, `em`/`e`/`a` → `*`, `c`/`p` → backticks, trailing punctuation kept outside markers, the
-  argument word is never dropped) and flat `HTMLStartTagComment`/`HTMLEndTagComment` pairs for
-  `b`/`strong`/`i`/`em` (each tag instance is tracked on a stack so nested same-family tags match
-  one-for-one; unmatched end tags are ignored and unclosed tags have their markers removed).
-  By default every whitespace run collapses to one space (`WhitespaceRunRegex`).
-- **List-preserving mode** (`CollectText(node, preserveLists: true)`, `CommentTextState.PreserveLists`,
+  nodes, `@tparam` entries into `CppDocComment.TemplateParams`; an entry without text is dropped when the
+  comment is built.
+- **CollectTextPiece / CollectTextNodes / AppendTextNode** — flatten text-comment content; render
+  `InlineCommandComment` through `AppendInlineCommand` (`b` → `**`, `em`/`e`/`a` → `*`, `c`/`p` →
+  `MarkdownEscaper.CodeSpan`, other commands by clang's `renderKind`; the argument word is never dropped and
+  `SplitTrailingPunctuation` keeps sentence punctuation outside the markup, but not a `)` that closes a `(` of the
+  word or the `:` of a `::`, so `@c f()` is `` `f()` `` and `@c std::` stays whole); `@ref target` →
+  `AppendReference` (a code span of the target, or `label (`target`)` when the next `TextComment` starts with a
+  quoted label, `RefLabelRegex`, whose rest replaces that node's text); flat
+  `HTMLStartTagComment`/`HTMLEndTagComment` pairs for `b`/`strong`/`i`/`em` (each tag instance is tracked on a
+  stack so nested same-family tags match one-for-one; unmatched end tags are ignored and unclosed tags have their
+  markers removed); and `tt`/`code`/`a` through `HandleHtmlSpanTag` (`CommentTextState.OpenSpans`): the start tag
+  records where its content starts (and, for `a`, its `href` from `attrs`, `GetHtmlAttribute`, which accepts
+  clang's `[["name", n], ["value", v]]` pairs and an object shape), and the matching end tag replaces the content
+  with a code span or `[text](url)` (`<url>` in angle brackets when it has parentheses; the URL as text when the
+  content is empty), removing emphasis markers still open inside it. A tag that is never closed, or a link whose
+  target is empty or holds whitespace, a control character, `<`, or `>`, or uses a `javascript:`, `vbscript:`, or
+  `data:` scheme (`IsScriptUrl`), leaves its text as written.
+  By default every whitespace run collapses to one space (`WhitespaceRunRegex`). Inserted code spans and links are
+  Markdown; the doc text around them is written as it is (escaping raw doc text is a separate concern, so a later
+  escaping step must not escape them again).
+- **List-preserving mode** (`CollectTextPiece(node, preserveLists: true)`, `CommentTextState.PreserveLists`,
   `InList`, `ListBaseIndent`, `AppendListItem`, `NormalizeListText`) — clang emits one `TextComment` per
   source line of a paragraph, so a `TextComment` directly after another one, the first text of the
   block, or a `TextComment` whose `loc` carries a `line` (clang's JSON dump writes `line` only when it
@@ -720,7 +791,7 @@ to a member function a macro declares together with a hidden helper (for example
   later list starts a new list block with its own base indentation. Other text is joined with a space as
   before. `NormalizeListText` then collapses whitespace runs per line, keeping each line's leading
   indentation. Text without list items gives the same result as the default mode.
-- **CollectVerbatimBlockText** — captures `@code` blocks as multi-line examples. clang exposes
+- **CollectVerbatimBlockText / CollectVerbatimLines** — capture `@code` blocks as multi-line examples. clang exposes
   `@code{.py}` as a first verbatim line `{.py}`; it is removed from the code and its language,
   sanitized to letters, digits, and `+#-_`, is stored in the `CppDocComment.ExampleLanguage` init
   property (default

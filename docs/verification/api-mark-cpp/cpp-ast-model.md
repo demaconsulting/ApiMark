@@ -14,8 +14,9 @@ Tests run with the standard xUnit.net test runner.
 ### Acceptance Criteria
 
 - Every record type stores its constructor parameters in the correct properties.
-- `CppParameter.DefaultValue`, `CppDocComment.Note`, and `CppDocComment.Example` are `null`
-  when omitted.
+- `CppParameter.DefaultValue` and `CppDocComment.Example` are `null` when omitted, and
+  `CppDocComment.Exceptions`, `ReturnValues`, `SeeAlso`, and `Sections` are empty unless supplied and keep the
+  supplied order; `CppDocSection` stores its label and text.
 - `CppDocComment` implements value equality.
 - `CppAccessibility` contains exactly `Public`, `Protected`, and `Private`.
 - `CppField`, `CppFunction`, and `CppClass` expose their core behavioral flags correctly.
@@ -45,10 +46,17 @@ empty `Qualifiers` and `ExplicitSpecifier` and `false` `HasTrailingReturn`, `IsO
 name, template parameters, template header, constraint expression, and deprecated flag. Tested by
 `CppConcept_Construction_SetsNameTemplateAndConstraint`.
 
-**CppDocComment note/example default to null**: Verifies that constructing `CppDocComment`
-without `Note` or `Example` leaves both properties `null`, matching the documented optional
-metadata contract. Tested by
-`CppDocComment_NoteAndExample_WhenNotProvided_AreNull`.
+**CppDocComment optional slots default to empty**: Verifies that constructing `CppDocComment`
+without an example leaves `Example` `null` with language `cpp`, and its template parameters, exceptions, return
+values, see-also references, and sections empty, matching the documented optional metadata contract. Tested by
+`CppDocComment_OptionalSlots_WhenNotProvided_AreEmpty`.
+
+**CppDocComment stores its structured slots**: Verifies that the example, exceptions, return values, see-also
+references, and sections given to a `CppDocComment` are stored in order. Tested by
+`CppDocComment_Construction_SetsStructuredSlots`.
+
+**CppDocSection stores its label and text**: Verifies that `CppDocSection` stores `Precondition` and its text.
+Tested by `CppDocSection_Construction_SetsLabelAndText`.
 
 **Record types store constructor parameters**: Verifies that `CppField`, `CppFunction`, and
 `CppClass` each store their constructor arguments in the correct properties. Tested by

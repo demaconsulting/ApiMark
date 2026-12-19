@@ -178,6 +178,12 @@ internal sealed partial class ClangAstParser
         new(StringComparer.Ordinal);
 
     /// <summary>
+    ///     The doc comment of each namespace, keyed by fully-qualified namespace name: the comment of the first
+    ///     documented block of the namespace in an owned header, filled by <see cref="WalkNamespace"/>.
+    /// </summary>
+    private readonly Dictionary<string, CppDocComment> _namespaceDocs = new(StringComparer.Ordinal);
+
+    /// <summary>
     ///     Caches the raw bytes of each header file read while recovering concept, template-parameter, and
     ///     default-argument source text or the doc comment above a macro use, keyed by the file path exactly as
     ///     clang reports it.
@@ -208,6 +214,17 @@ internal sealed partial class ClangAstParser
     ///     <c>id</c>, built together with <see cref="_memberDeclarationsById"/>; <see langword="null"/> until then.
     /// </summary>
     private Dictionary<string, CppAccessibility>? _memberAccessById;
+
+    /// <summary>
+    ///     The member of a class template's definition (its pattern) that each member of an implicit
+    ///     instantiation of the template was instantiated from, keyed by the instantiated member's clang node
+    ///     <c>id</c>, built together with <see cref="_memberDeclarationsById"/>; <see langword="null"/> until then.
+    /// </summary>
+    /// <remarks>
+    ///     clang attaches no doc comment to an instantiated method, so a using-declaration that names a member
+    ///     of a class template base (<c>using Base&lt;Derived&gt;::impl;</c>) finds the comment on the pattern.
+    /// </remarks>
+    private Dictionary<string, JsonElement>? _patternMembersById;
 
     /// <summary>
     ///     The id of the first declaration of the entity of each namespace-scope declaration walked so far whose
@@ -1992,8 +2009,26 @@ internal sealed partial class ClangAstParser
             return;
         }
 
+        // The doc comment of a namespace in an owned header documents it; the first documented block wins.
+        // clang attaches the comment of "namespace a::b" to a and to the nested b, and it documents b only.
+        if (IsOwned(_currentFile) && !_namespaceDocs.ContainsKey(qualName) && !HasNestedNamespaceDefinition(inner) &&
+            ReadOwnDoc(node) is { } doc)
+        {
+            _namespaceDocs[qualName] = doc;
+        }
+
         WalkNodes(inner, qualName);
     }
+
+    /// <summary>
+    ///     Returns whether a namespace's children include the inner namespace of a nested namespace definition
+    ///     (<c>namespace a::b</c>), which clang marks <c>isNested</c>.
+    /// </summary>
+    /// <param name="inner">The namespace's <c>inner</c> array.</param>
+    /// <returns><see langword="true"/> when the namespace is the outer part of a nested namespace definition.</returns>
+    private static bool HasNestedNamespaceDefinition(JsonElement inner) =>
+        inner.ValueKind == JsonValueKind.Array &&
+        inner.EnumerateArray().Any(child => GetKind(child) == "NamespaceDecl" && GetBoolProperty(child, "isNested"));
 
     /// <summary>
     ///     Processes a <c>ClassTemplateDecl</c> node by extracting the template type
@@ -3047,7 +3082,9 @@ internal sealed partial class ClangAstParser
     ///     clang follows each <c>UsingDecl</c> with one implicit <c>UsingShadowDecl</c> per named
     ///     declaration, whose <c>target</c> gives the declaration's <c>id</c>, <c>kind</c>, and <c>name</c>
     ///     (see <see cref="ResolveShadowTarget"/>). A method or field takes the using-declaration's comment,
-    ///     else its own, and a member function template target is documented like a declared member template
+    ///     else its own, else, for a member of a class template base (<c>using Base&lt;Derived&gt;::impl;</c>),
+    ///     the comment of the template member it was instantiated from (<see cref="ReadPatternDoc"/>), and a
+    ///     member function template target is documented like a declared member template
     ///     (<see cref="ParseMemberFunctionTemplate"/>). A type (an alias, typedef, class, or enum) is
     ///     documented as a public class type alias <c>using type = Base::type</c>, named after the target and
     ///     aliasing the name of the using-declaration as written, with the using-declaration's comment, else
@@ -3082,7 +3119,7 @@ internal sealed partial class ClangAstParser
                 if (resolved is { } methodNode &&
                     ReadInSourceFileOf(methodNode, () => ParseMethod(methodNode, state.Access, className)) is { } method)
                 {
-                    state.Members.Add(method with { Doc = usingDoc ?? method.Doc });
+                    state.Members.Add(method with { Doc = usingDoc ?? method.Doc ?? ReadPatternDoc(methodNode) });
                 }
 
                 break;
@@ -3092,7 +3129,7 @@ internal sealed partial class ClangAstParser
                 if (resolved is { } templateNode &&
                     ReadInSourceFileOf(templateNode, () => ParseMemberFunctionTemplate(templateNode, state.Access, className, refreshOrigin: false)) is { } memberTemplate)
                 {
-                    state.Members.Add(memberTemplate with { Doc = usingDoc ?? memberTemplate.Doc });
+                    state.Members.Add(memberTemplate with { Doc = usingDoc ?? memberTemplate.Doc ?? ReadPatternDoc(templateNode) });
                 }
 
                 break;
@@ -3101,7 +3138,7 @@ internal sealed partial class ClangAstParser
             case "VarDecl":
                 if (resolved is { } fieldNode && ReadInSourceFileOf(fieldNode, () => ParseField(fieldNode, state.Access)) is { } field)
                 {
-                    state.Fields.Add(field with { Doc = usingDoc ?? field.Doc });
+                    state.Fields.Add(field with { Doc = usingDoc ?? field.Doc ?? ReadPatternDoc(fieldNode) });
                 }
 
                 break;
@@ -3438,6 +3475,7 @@ internal sealed partial class ClangAstParser
 
         _memberDeclarationsById = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         _memberAccessById = new Dictionary<string, CppAccessibility>(StringComparer.Ordinal);
+        _patternMembersById = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
 
         // Index the pruned document, noting the declarations its using-declarations name
         var targets = new Dictionary<string, bool>(StringComparer.Ordinal);
@@ -3518,6 +3556,10 @@ internal sealed partial class ClangAstParser
             {
                 RecordMemberAccess(node, inner);
             }
+            else if (kind == "ClassTemplateDecl")
+            {
+                RecordPatternMembers(inner);
+            }
 
             foreach (var child in inner.EnumerateArray())
             {
@@ -3558,13 +3600,122 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
+    ///     Records in <see cref="_patternMembersById"/> the pattern member of each member of the implicit
+    ///     instantiations a <c>ClassTemplateDecl</c> lists.
+    /// </summary>
+    /// <remarks>
+    ///     An instantiated member has the kind, name, and source location of the member of the template
+    ///     definition it was instantiated from, in every supported clang version (recent ones also print a
+    ///     <c>TemplateInstantiationPattern</c>, older ones such as clang 18 do not), so the two are matched by
+    ///     kind, name, and location offset. Only templates whose definition is in the dump are matched: the
+    ///     pruned document holds no members of a class template in a header that is not owned.
+    /// </remarks>
+    /// <param name="inner">The <c>inner</c> array of the <c>ClassTemplateDecl</c>.</param>
+    private void RecordPatternMembers(JsonElement inner)
+    {
+        // The template definition is the complete record among the template's children
+        var pattern = inner.EnumerateArray().FirstOrDefault(child =>
+            GetKind(child) == CxxRecordDeclKind && GetBoolProperty(child, CompleteDefinitionProperty));
+        if (pattern.ValueKind != JsonValueKind.Object ||
+            !pattern.TryGetProperty(InnerProperty, out var patternInner) ||
+            patternInner.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        var patternMembers = new Dictionary<(string Kind, string Name, long Offset), JsonElement>();
+        foreach (var member in patternInner.EnumerateArray())
+        {
+            if (GetName(member) is { } name && TryGetDeclarationOffset(member, out var offset))
+            {
+                patternMembers.TryAdd((GetKind(member), name, offset), member);
+            }
+        }
+
+        // Map each member of each implicit instantiation to the pattern member at the same place
+        foreach (var specialization in inner.EnumerateArray())
+        {
+            if (GetKind(specialization) != "ClassTemplateSpecializationDecl" ||
+                !specialization.TryGetProperty(InnerProperty, out var members) ||
+                members.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var member in members.EnumerateArray())
+            {
+                if (member.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String &&
+                    GetName(member) is { } name && TryGetDeclarationOffset(member, out var offset) &&
+                    patternMembers.TryGetValue((GetKind(member), name, offset), out var patternMember))
+                {
+                    _patternMembersById!.TryAdd(id.GetString()!, patternMember);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Reads the byte offset of a declaration's location: its own <c>loc.offset</c>, or for a declaration
+    ///     produced by a macro the offset of the macro use (<c>loc.expansionLoc.offset</c>).
+    /// </summary>
+    /// <param name="node">The declaration node.</param>
+    /// <param name="offset">The offset, when found.</param>
+    /// <returns><see langword="true"/> when the declaration's location has an offset.</returns>
+    private static bool TryGetDeclarationOffset(JsonElement node, out long offset)
+    {
+        offset = 0;
+        if (!node.TryGetProperty("loc", out var loc) || loc.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        if (loc.TryGetProperty("expansionLoc", out var expansion) && expansion.ValueKind == JsonValueKind.Object)
+        {
+            loc = expansion;
+        }
+
+        return loc.TryGetProperty("offset", out var value) && value.TryGetInt64(out offset);
+    }
+
+    /// <summary>
+    ///     Returns the doc comment of the class template member that an instantiated member was instantiated
+    ///     from, for a using-declaration that names a member of a class template base.
+    /// </summary>
+    /// <remarks>
+    ///     A member function template's comment is attached to its templated function, so that is read when the
+    ///     template itself has none.
+    /// </remarks>
+    /// <param name="member">The instantiated member declaration node.</param>
+    /// <returns>The pattern member's doc comment, or <see langword="null"/> when there is none.</returns>
+    private CppDocComment? ReadPatternDoc(JsonElement member)
+    {
+        EnsureDeclarationIndex();
+        if (!member.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String ||
+            !_patternMembersById!.TryGetValue(id.GetString()!, out var pattern))
+        {
+            return null;
+        }
+
+        return ReadOwnDoc(pattern) ??
+            (pattern.TryGetProperty(InnerProperty, out var inner) && inner.ValueKind == JsonValueKind.Array
+                ? inner.EnumerateArray()
+                    .Where(child => GetKind(child) is "CXXMethodDecl" or "CXXConversionDecl" or "CXXConstructorDecl")
+                    .Select(ReadOwnDoc)
+                    .FirstOrDefault(doc => doc != null)
+                : null);
+    }
+
+    /// <summary>
     ///     Adds the members of an anonymous union or struct to the fields of the enclosing class.
     /// </summary>
     /// <remarks>
     ///     The members of an anonymous union or struct are named directly through the enclosing
     ///     class (<c>v.i</c>), so they are documented as its fields, with the access in effect where
     ///     the anonymous member is declared. Anonymous members nested inside it are flattened the
-    ///     same way.
+    ///     same way. The doc comment of the anonymous member has no declaration of its own to go on, so
+    ///     its summary (else its details) is added to each flattened field as a labeled section
+    ///     (<c>Anonymous union</c> or <c>Anonymous struct</c>), the outermost first; a field without a
+    ///     comment gets one with only that section, so its summary stays missing.
     /// </remarks>
     /// <param name="record">The unnamed <c>CXXRecordDecl</c> JSON node of the anonymous member.</param>
     /// <param name="access">The access in effect at the anonymous member.</param>
@@ -3576,6 +3727,7 @@ internal sealed partial class ClangAstParser
             return;
         }
 
+        var firstField = fields.Count;
         JsonElement? pending = null;
         foreach (var child in inner.EnumerateArray())
         {
@@ -3599,6 +3751,20 @@ internal sealed partial class ClangAstParser
                 case CxxRecordDeclKind when GetName(child) == null && GetBoolProperty(child, CompleteDefinitionProperty):
                     pending = child;
                     break;
+            }
+        }
+
+        // The anonymous member's own comment describes every field flattened out of it
+        if (ReadOwnDoc(record) is { } recordDoc && (recordDoc.Summary ?? recordDoc.Details) is { } description)
+        {
+            var label = record.TryGetProperty("tagUsed", out var tag) && tag.ValueEquals("struct")
+                ? "Anonymous struct"
+                : "Anonymous union";
+            var section = new CppDocSection(label, description);
+            for (var i = firstField; i < fields.Count; i++)
+            {
+                var doc = fields[i].Doc ?? new CppDocComment(null, null, [], null);
+                fields[i] = fields[i] with { Doc = doc with { Sections = [section, .. doc.Sections] } };
             }
         }
     }
@@ -5757,14 +5923,45 @@ internal sealed partial class ClangAstParser
     // =========================================================================
 
     /// <summary>
+    ///     Maps the Doxygen block commands rendered as labeled sections (<c>&gt; **Label:** text</c>) to their labels.
+    /// </summary>
+    /// <remarks>
+    ///     A titled <c>@par</c> block is a labeled section too, labeled with its title (see
+    ///     <see cref="HandleParCommand"/>). Matching ignores case, like the other command names.
+    /// </remarks>
+    private static readonly Dictionary<string, string> SectionLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["note"] = "Note",
+        ["warning"] = "Warning",
+        ["attention"] = "Attention",
+        ["pre"] = "Precondition",
+        ["post"] = "Postcondition",
+        ["invariant"] = "Invariant",
+        ["deprecated"] = "Deprecated",
+        ["since"] = "Since",
+        ["todo"] = "To do",
+        ["bug"] = "Bug",
+        ["author"] = "Author",
+        ["authors"] = "Author",
+        ["version"] = "Version",
+        ["date"] = "Date",
+        ["copyright"] = "Copyright",
+    };
+
+    /// <summary>
     ///     Converts a <c>FullComment</c> JSON node into a <see cref="CppDocComment"/>.
     /// </summary>
     /// <remarks>
-    ///     Recognizes <c>@brief</c> (or first plain paragraph) as the summary,
-    ///     <c>@details</c> / <c>@remarks</c> as extended details, <c>@param</c> as parameter
-    ///     docs, <c>@tparam</c> as template parameter docs, and <c>@return</c> / <c>@returns</c> as
-    ///     the return description. Text is
-    ///     collected recursively from nested <c>TextComment</c> nodes.
+    ///     The children are walked in source order. The first plain paragraph (or <c>@brief</c>/<c>@short</c>)
+    ///     is the summary and every later plain paragraph a paragraph of the details; a plain paragraph
+    ///     displaced by a later <c>@brief</c> moves to the front of the details. Block commands fill the
+    ///     slot their name selects (see <see cref="HandleBlockCommandComment"/>), <c>@param</c> and
+    ///     <c>@tparam</c> the parameter tables, and <c>@code</c> the example. clang splits the paragraph a
+    ///     formula (<c>\f$...\f$</c>, <c>\f(...\f)</c>, <c>\f[...\f]</c>, <c>\f{env}...\f}</c>) is written in:
+    ///     the formula becomes a sibling node and the text after it a new top-level paragraph. So the
+    ///     formula is appended, as a code span, to the text it was written in (the "current target"), and
+    ///     the paragraph right after it continues that text instead of starting a new paragraph. Text is
+    ///     collected with inline markup converted to Markdown (see <see cref="CollectTextNodes"/>).
     /// </remarks>
     /// <param name="node">The <c>FullComment</c> JSON node.</param>
     /// <returns>
@@ -5782,12 +5979,14 @@ internal sealed partial class ClangAstParser
 
         foreach (var child in inner.EnumerateArray())
         {
-            var kind = child.TryGetProperty("kind", out var k) ? k.GetString() : null;
+            // Only the node right after a formula continues the text the formula was written in
+            var continuesFormula = state.ContinueAfterFormula;
+            state.ContinueAfterFormula = false;
 
-            switch (kind)
+            switch (GetKind(child))
             {
                 case "ParagraphComment":
-                    HandleParagraphComment(child, state);
+                    HandleParagraphComment(child, state, continuesFormula);
                     break;
 
                 case "BlockCommandComment":
@@ -5795,65 +5994,94 @@ internal sealed partial class ClangAstParser
                     break;
 
                 case "ParamCommandComment":
-                    HandleParamCommandComment(child, state.ParamDocs);
+                    HandleParamCommandComment(child, state, state.ParamDocs);
                     break;
 
                 case "TParamCommandComment":
-                    HandleParamCommandComment(child, state.TemplateParamDocs);
+                    HandleParamCommandComment(child, state, state.TemplateParamDocs);
                     break;
 
                 case "VerbatimBlockComment":
                     HandleVerbatimBlockComment(child, state);
                     break;
+
+                default:
+                    // Any other node (such as a one-line verbatim command) ends the current text
+                    state.Current = null;
+                    break;
             }
         }
 
-        // Return null when the comment block carried no extractable documentation
-        if (state.IsEmpty)
-        {
-            return null;
-        }
-
-        return new CppDocComment(state.Summary, state.Details, state.ParamDocs, state.Returns, state.Note, state.Example)
-        {
-            ExampleLanguage = state.ExampleLanguage,
-            TemplateParams = state.TemplateParamDocs,
-        };
+        return state.Build();
     }
 
     /// <summary>
-    ///     Processes a single <c>ParagraphComment</c> child node, setting <paramref name="state"/>'s
-    ///     summary when no explicit <c>@brief</c> command has already supplied one.
+    ///     Processes a top-level <c>ParagraphComment</c>: the continuation of the text a formula split, the
+    ///     summary when none has been found yet, or else a new paragraph of the details.
     /// </summary>
+    /// <remarks>
+    ///     A whitespace-only paragraph (clang writes one before a leading command and between blank lines) adds
+    ///     nothing and ends the current text, so a formula after it starts a new paragraph.
+    /// </remarks>
     /// <param name="child">The <c>ParagraphComment</c> JSON node to process.</param>
     /// <param name="state">The accumulator to update.</param>
-    private static void HandleParagraphComment(JsonElement child, FullCommentState state)
+    /// <param name="continuesFormula">Whether the paragraph directly follows a formula.</param>
+    private static void HandleParagraphComment(JsonElement child, FullCommentState state, bool continuesFormula)
     {
-        // A plain paragraph without a preceding command becomes the summary when
-        // no explicit @brief has been found yet
-        if (state.Summary != null)
+        // The text after a formula belongs to the text the formula was written in
+        if (continuesFormula && state.Current is { } target)
         {
+            target.Append(CollectTextPiece(child, target.PreserveLists));
             return;
         }
 
-        var text = CollectText(child);
-        if (!string.IsNullOrEmpty(text))
+        // A plain paragraph is the summary until one is found; every later one is a details paragraph
+        var isSummary = state.Summary == null;
+        var piece = CollectTextPiece(child, preserveLists: !isSummary);
+        if (piece.Text.Length == 0)
         {
-            state.Summary = NormalizeSingleLine(text);
+            state.Current = null;
+            return;
         }
+
+        var text = new DocText { PreserveLists = !isSummary };
+        text.Append(piece);
+        if (isSummary)
+        {
+            state.Summary = text;
+        }
+        else
+        {
+            state.Details.Add(text);
+        }
+
+        state.Current = text;
     }
 
     /// <summary>
-    ///     Processes a single <c>VerbatimBlockComment</c> child node, capturing its text as
-    ///     <paramref name="state"/>'s code example when the block is a <c>@code</c>/<c>@endcode</c> block.
+    ///     Processes a single <c>VerbatimBlockComment</c> child node: a <c>@code</c>/<c>@endcode</c> block becomes
+    ///     the code example, and a formula is appended to the current text as a code span.
     /// </summary>
     /// <param name="child">The <c>VerbatimBlockComment</c> JSON node to process.</param>
     /// <param name="state">The accumulator to update.</param>
     private static void HandleVerbatimBlockComment(JsonElement child, FullCommentState state)
     {
-        // Only capture @code/@endcode blocks as examples; other verbatim
-        // commands (e.g. @verbatim) are not code examples.
-        if (!string.Equals(GetName(child), "code", StringComparison.OrdinalIgnoreCase))
+        var name = GetName(child);
+
+        // A formula is inline text: it joins the text it was written in, and so does the text after it
+        if (name is "f$" or "f(" or "f[" or "f{")
+        {
+            var formula = CollectVerbatimLines(child);
+            var target = state.Current ?? state.StartText();
+            target.AppendCode(string.Join(" ", formula.Select(line => line.Trim()).Where(line => line.Length > 0)));
+            state.Current = target;
+            state.ContinueAfterFormula = true;
+            return;
+        }
+
+        // Only @code/@endcode blocks are code examples; other verbatim blocks (e.g. @verbatim) are not
+        state.Current = null;
+        if (!string.Equals(name, "code", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -5867,26 +6095,109 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
+    ///     The text a comment part is collected into: the inline Markdown of one or more pieces, joined with
+    ///     the whitespace the source had between them.
+    /// </summary>
+    /// <remarks>
+    ///     A part of the comment is collected in pieces when a formula splits it (see
+    ///     <see cref="ParseFullComment"/>): the text before the formula, the formula, and the text after it.
+    ///     A space separates two pieces only when the source had whitespace between them, so
+    ///     <c>(\f$x\f$)</c> stays <c>(`x`)</c>.
+    /// </remarks>
+    private sealed class DocText
+    {
+        /// <summary>The pieces collected so far.</summary>
+        private readonly StringBuilder _text = new();
+
+        /// <summary>Whether the source had whitespace after the last piece.</summary>
+        private bool _trailingSpace;
+
+        /// <summary>
+        ///     Gets a value indicating whether Markdown list items keep their own lines (details paragraphs);
+        ///     otherwise the text is one line.
+        /// </summary>
+        public bool PreserveLists { get; init; }
+
+        /// <summary>Gets the collected text, or <see langword="null"/> when it is empty.</summary>
+        public string? Text
+        {
+            get
+            {
+                var text = PreserveLists ? _text.ToString().Trim() : NormalizeSingleLine(_text.ToString());
+                return text.Length == 0 ? null : text;
+            }
+        }
+
+        /// <summary>Appends a collected text piece.</summary>
+        /// <param name="piece">The piece.</param>
+        public void Append(CollectedText piece)
+        {
+            // A whitespace-only piece only records that whitespace separates its neighbors
+            if (piece.Text.Length == 0)
+            {
+                _trailingSpace |= piece.LeadingSpace || piece.TrailingSpace;
+                return;
+            }
+
+            if (_text.Length > 0 && (_trailingSpace || piece.LeadingSpace))
+            {
+                _text.Append(' ');
+            }
+
+            _text.Append(piece.Text);
+            _trailingSpace = piece.TrailingSpace;
+        }
+
+        /// <summary>Appends code, such as a formula, as an inline code span.</summary>
+        /// <param name="code">The code; nothing is appended when it is empty.</param>
+        public void AppendCode(string code)
+        {
+            var span = MarkdownEscaper.CodeSpan(code);
+            if (span.Length == 0)
+            {
+                return;
+            }
+
+            if (_text.Length > 0 && _trailingSpace)
+            {
+                _text.Append(' ');
+            }
+
+            _text.Append(span);
+            _trailingSpace = false;
+        }
+    }
+
+    /// <summary>
+    ///     The inline Markdown of a comment node, with whether the source text started and ended with
+    ///     whitespace (which the normalized <paramref name="Text"/> no longer shows).
+    /// </summary>
+    /// <param name="Text">The normalized text; empty when the node holds only whitespace.</param>
+    /// <param name="LeadingSpace">Whether the source text started with whitespace.</param>
+    /// <param name="TrailingSpace">Whether the source text ended with whitespace.</param>
+    private readonly record struct CollectedText(string Text, bool LeadingSpace, bool TrailingSpace);
+
+    /// <summary>
     ///     Mutable accumulator for the pieces of documentation extracted while walking the
     ///     children of a <c>FullComment</c> JSON node in <see cref="ParseFullComment"/>.
     /// </summary>
     /// <remarks>
-    ///     Bundling these fields avoids passing several <see langword="ref"/> parameters
-    ///     through the per-child handler methods (for example <see cref="HandleBlockCommandComment"/>).
+    ///     Every slot holds a <see cref="DocText"/>, so the text after a formula can still be appended to the
+    ///     slot the formula was written in (<see cref="Current"/>). <see cref="Build"/> freezes the slots.
     /// </remarks>
     private sealed class FullCommentState
     {
-        /// <summary>Gets or sets the accumulated summary text, or <see langword="null"/> when none has been found.</summary>
-        public string? Summary { get; set; }
+        /// <summary>Gets or sets the summary text, or <see langword="null"/> when none has been found.</summary>
+        public DocText? Summary { get; set; }
 
-        /// <summary>Gets or sets the accumulated details text, or <see langword="null"/> when none has been found.</summary>
-        public string? Details { get; set; }
+        /// <summary>Gets or sets a value indicating whether <see cref="Summary"/> comes from <c>@brief</c>.</summary>
+        public bool SummaryIsBrief { get; set; }
 
-        /// <summary>Gets or sets the accumulated returns text, or <see langword="null"/> when none has been found.</summary>
-        public string? Returns { get; set; }
+        /// <summary>Gets the details paragraphs, in source order.</summary>
+        public List<DocText> Details { get; } = [];
 
-        /// <summary>Gets or sets the accumulated note text, or <see langword="null"/> when none has been found.</summary>
-        public string? Note { get; set; }
+        /// <summary>Gets or sets the returns text, or <see langword="null"/> when none has been found.</summary>
+        public DocText? Returns { get; set; }
 
         /// <summary>Gets or sets the accumulated code example text, or <see langword="null"/> when none has been found.</summary>
         public string? Example { get; set; }
@@ -5894,16 +6205,97 @@ internal sealed partial class ClangAstParser
         /// <summary>Gets or sets the fenced-code language of <see cref="Example"/>.</summary>
         public string ExampleLanguage { get; set; } = "cpp";
 
-        /// <summary>Gets the accumulated parameter documentation entries.</summary>
-        public List<CppParamDoc> ParamDocs { get; } = [];
+        /// <summary>Gets the <c>@param</c> entries.</summary>
+        public List<(string Name, DocText Text)> ParamDocs { get; } = [];
 
-        /// <summary>Gets the accumulated <c>@tparam</c> documentation entries.</summary>
-        public List<CppParamDoc> TemplateParamDocs { get; } = [];
+        /// <summary>Gets the <c>@tparam</c> entries.</summary>
+        public List<(string Name, DocText Text)> TemplateParamDocs { get; } = [];
 
-        /// <summary>Gets whether no extractable documentation was accumulated.</summary>
-        public bool IsEmpty =>
-            Summary == null && Details == null && Returns == null && Note == null &&
-            Example == null && ParamDocs.Count == 0 && TemplateParamDocs.Count == 0;
+        /// <summary>Gets the <c>@throws</c>/<c>@exception</c> entries, named by exception type.</summary>
+        public List<(string Name, DocText Text)> Exceptions { get; } = [];
+
+        /// <summary>Gets the <c>@retval</c> entries, named by value.</summary>
+        public List<(string Name, DocText Text)> ReturnValues { get; } = [];
+
+        /// <summary>Gets the <c>@see</c>/<c>@sa</c> entries.</summary>
+        public List<DocText> SeeAlso { get; } = [];
+
+        /// <summary>Gets the labeled sections, in source order.</summary>
+        public List<(string Label, DocText Text)> Sections { get; } = [];
+
+        /// <summary>
+        ///     Gets or sets the text the last node was collected into, which a following formula and the text
+        ///     after it continue, or <see langword="null"/> when the last node ended its text.
+        /// </summary>
+        public DocText? Current { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the next node directly follows a formula.</summary>
+        public bool ContinueAfterFormula { get; set; }
+
+        /// <summary>
+        ///     Starts the text a formula that follows no text begins: the summary when none has been found,
+        ///     else a new details paragraph.
+        /// </summary>
+        /// <returns>The new text.</returns>
+        public DocText StartText()
+        {
+            if (Summary == null)
+            {
+                Summary = new DocText();
+                return Summary;
+            }
+
+            var paragraph = new DocText { PreserveLists = true };
+            Details.Add(paragraph);
+            return paragraph;
+        }
+
+        /// <summary>Freezes the collected slots into a <see cref="CppDocComment"/>.</summary>
+        /// <returns>The doc comment, or <see langword="null"/> when nothing was collected.</returns>
+        public CppDocComment? Build()
+        {
+            var summary = Summary?.Text;
+            var detailParagraphs = Details.Select(d => d.Text).OfType<string>().ToList();
+            var details = detailParagraphs.Count > 0 ? string.Join("\n\n", detailParagraphs) : null;
+            var returns = Returns?.Text;
+
+            // Parameters without a description document nothing; an exception or value is meaningful alone
+            var paramDocs = Named(ParamDocs, requireText: true);
+            var templateParamDocs = Named(TemplateParamDocs, requireText: true);
+            var exceptions = Named(Exceptions, requireText: false);
+            var returnValues = Named(ReturnValues, requireText: false);
+            var seeAlso = SeeAlso.Select(s => s.Text).OfType<string>().ToList();
+            var sections = Sections.Select(s => new CppDocSection(s.Label, s.Text.Text ?? string.Empty)).ToList();
+
+            // Return null when the comment block carried no extractable documentation
+            if (summary == null && details == null && returns == null && Example == null &&
+                paramDocs.Count == 0 && templateParamDocs.Count == 0 && exceptions.Count == 0 &&
+                returnValues.Count == 0 && seeAlso.Count == 0 && sections.Count == 0)
+            {
+                return null;
+            }
+
+            return new CppDocComment(summary, details, paramDocs, returns, Example)
+            {
+                ExampleLanguage = ExampleLanguage,
+                TemplateParams = templateParamDocs,
+                Exceptions = exceptions,
+                ReturnValues = returnValues,
+                SeeAlso = seeAlso,
+                Sections = sections,
+            };
+        }
+
+        /// <summary>Freezes named entries into <see cref="CppParamDoc"/> records.</summary>
+        /// <param name="entries">The entries.</param>
+        /// <param name="requireText">Whether entries without text are dropped.</param>
+        /// <returns>The frozen entries, in order.</returns>
+        private static List<CppParamDoc> Named(List<(string Name, DocText Text)> entries, bool requireText) =>
+            entries
+                .Select(e => (e.Name, Text: e.Text.Text))
+                .Where(e => !requireText || e.Text != null)
+                .Select(e => new CppParamDoc(e.Name, e.Text ?? string.Empty))
+                .ToList();
     }
 
     /// <summary>
@@ -5911,74 +6303,284 @@ internal sealed partial class ClangAstParser
     ///     <paramref name="state"/> accumulator based on the command name.
     /// </summary>
     /// <remarks>
-    ///     Recognized commands: <c>@brief</c> (overrides plain paragraph summary),
-    ///     <c>@details</c> / <c>@remarks</c> (extended description),
-    ///     <c>@return</c> / <c>@returns</c> (return description), and
-    ///     <c>@note</c> (blockquote note). Unknown commands are silently ignored.
+    ///     <c>@brief</c>/<c>@short</c> set the summary (moving a plain paragraph found before them to the
+    ///     details; a second one extends it); <c>@details</c>/<c>@remarks</c>/<c>@remark</c> add a details
+    ///     paragraph with Markdown lists kept; <c>@return</c>/<c>@returns</c>/<c>@result</c> set the returns
+    ///     text; <c>@throws</c>/<c>@throw</c>/<c>@exception</c> and <c>@retval</c> add a named entry;
+    ///     <c>@see</c>/<c>@sa</c> a see-also entry; the commands of <see cref="SectionLabels"/> and a titled
+    ///     <c>@par</c> a labeled section (an untitled <c>@par</c> adds a details paragraph). Other commands,
+    ///     such as structural ones, are ignored.
     /// </remarks>
     /// <param name="child">The <c>BlockCommandComment</c> JSON node to process.</param>
     /// <param name="state">The accumulator to update.</param>
     private static void HandleBlockCommandComment(JsonElement child, FullCommentState state)
     {
-        var cmdName = child.TryGetProperty("name", out var cn) ? cn.GetString() : null;
-        var isDetails = string.Equals(cmdName, "details", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(cmdName, "remarks", StringComparison.OrdinalIgnoreCase);
+        var name = (GetName(child) ?? string.Empty).ToLowerInvariant();
+        DocText? target;
+        switch (name)
+        {
+            case "brief":
+            case "short":
+                target = HandleBriefCommand(child, state);
+                break;
 
-        // Only @details/@remarks text keeps Markdown list lines; every other command is single-line text
-        var cmdText = CollectText(child, preserveLists: isDetails);
+            case "details":
+            case "remarks":
+            case "remark":
+                target = new DocText { PreserveLists = true };
+                target.Append(CollectTextPiece(child, preserveLists: true));
+                state.Details.Add(target);
+                break;
 
-        if (string.Equals(cmdName, "brief", StringComparison.OrdinalIgnoreCase))
-        {
-            // @brief overrides any plain paragraph already captured as summary
-            if (!string.IsNullOrEmpty(cmdText))
-            {
-                state.Summary = NormalizeSingleLine(cmdText);
-            }
+            case "return":
+            case "returns":
+            case "result":
+                state.Returns ??= new DocText();
+                target = state.Returns;
+                target.Append(CollectTextPiece(child, preserveLists: false));
+                break;
+
+            case "throws":
+            case "throw":
+            case "exception":
+                target = AddNamedEntry(child, state.Exceptions);
+                break;
+
+            case "retval":
+                target = AddNamedEntry(child, state.ReturnValues);
+                break;
+
+            case "see":
+            case "sa":
+                target = new DocText();
+                target.Append(CollectTextPiece(child, preserveLists: false));
+                state.SeeAlso.Add(target);
+                break;
+
+            case "par":
+                target = HandleParCommand(child, state);
+                break;
+
+            default:
+                target = null;
+                if (SectionLabels.TryGetValue(name, out var label))
+                {
+                    target = new DocText();
+                    target.Append(CollectTextPiece(child, preserveLists: false));
+                    state.Sections.Add((label, target));
+                }
+
+                break;
         }
-        else if (isDetails)
-        {
-            // Preserve internal structure for @details so multi-sentence text reads well
-            if (!string.IsNullOrEmpty(cmdText))
-            {
-                state.Details = cmdText.Trim();
-            }
-        }
-        else if ((string.Equals(cmdName, "return", StringComparison.OrdinalIgnoreCase) ||
-                  string.Equals(cmdName, "returns", StringComparison.OrdinalIgnoreCase)) &&
-                 !string.IsNullOrEmpty(cmdText))
-        {
-            state.Returns = NormalizeSingleLine(cmdText);
-        }
-        else if (string.Equals(cmdName, "note", StringComparison.OrdinalIgnoreCase) &&
-                 !string.IsNullOrEmpty(cmdText))
-        {
-            state.Note = NormalizeSingleLine(cmdText);
-        }
+
+        state.Current = target;
     }
 
     /// <summary>
-    ///     Processes a single <c>ParamCommandComment</c> child node, appending a new
-    ///     <see cref="CppParamDoc"/> entry to <paramref name="paramDocs"/> when both a
-    ///     parameter name and description text are present.
+    ///     Applies a <c>@brief</c> or <c>@short</c> command: its text is the summary, and a plain paragraph
+    ///     taken as the summary before it moves to the front of the details.
     /// </summary>
-    /// <param name="child">The <c>ParamCommandComment</c> JSON node to process.</param>
+    /// <param name="child">The block command node.</param>
+    /// <param name="state">The accumulator to update.</param>
+    /// <returns>The summary text, which a following formula continues.</returns>
+    private static DocText HandleBriefCommand(JsonElement child, FullCommentState state)
+    {
+        if (state.Summary is { } plain && !state.SummaryIsBrief)
+        {
+            // Doxygen keeps a plain paragraph before @brief in the detailed description
+            state.Details.Insert(0, plain);
+            state.Summary = null;
+        }
+
+        if (state.Summary == null)
+        {
+            state.Summary = new DocText();
+            state.SummaryIsBrief = true;
+        }
+
+        state.Summary.Append(CollectTextPiece(child, preserveLists: false));
+        return state.Summary;
+    }
+
+    /// <summary>
+    ///     Adds an entry named by the command's first argument, such as the exception type of
+    ///     <c>@throws std::out_of_range when ...</c> or the value of <c>@retval 0 on success</c>.
+    /// </summary>
+    /// <remarks>
+    ///     clang versions differ: recent ones give the name in the command's <c>args</c> and the rest as its
+    ///     paragraph, while older ones (such as clang 18) give no <c>args</c> for <c>@throws</c> and
+    ///     <c>@exception</c>, so the name is the first word of the paragraph. A command with neither is
+    ///     ignored.
+    /// </remarks>
+    /// <param name="child">The block command node.</param>
+    /// <param name="entries">The entries to add to.</param>
+    /// <returns>The entry's text, or <see langword="null"/> when the command names nothing.</returns>
+    private static DocText? AddNamedEntry(JsonElement child, List<(string Name, DocText Text)> entries)
+    {
+        var piece = CollectTextPiece(child, preserveLists: false);
+        var name = GetFirstArgument(child);
+        if (name == null)
+        {
+            // The name is the first word of the text
+            var split = piece.Text.IndexOf(' ', StringComparison.Ordinal);
+            name = split < 0 ? piece.Text : piece.Text[..split];
+            piece = piece with { Text = split < 0 ? string.Empty : piece.Text[(split + 1)..], LeadingSpace = true };
+        }
+
+        if (name.Length == 0)
+        {
+            return null;
+        }
+
+        var text = new DocText();
+        text.Append(piece);
+        entries.Add((name, text));
+        return text;
+    }
+
+    /// <summary>
+    ///     Applies a <c>@par</c> command: a titled block becomes a labeled section, an untitled one a details
+    ///     paragraph.
+    /// </summary>
+    /// <remarks>
+    ///     Recent clang versions give the title (the rest of the command's line) in the command's <c>args</c>.
+    ///     Older ones (such as clang 18) give no <c>args</c>, and the title is the paragraph's first text node
+    ///     when it starts right after the command name, on the command's line; text that starts on a later
+    ///     line is the block of an untitled <c>@par</c>.
+    /// </remarks>
+    /// <param name="child">The block command node.</param>
+    /// <param name="state">The accumulator to update.</param>
+    /// <returns>The text of the section or paragraph.</returns>
+    private static DocText HandleParCommand(JsonElement child, FullCommentState state)
+    {
+        var title = GetFirstArgument(child);
+        var skip = 0;
+        JsonElement paragraph = child;
+        if (title == null && TryGetSameLineTitle(child, out var paragraphNode, out var sameLineTitle))
+        {
+            title = sameLineTitle;
+            paragraph = paragraphNode;
+            skip = 1;
+        }
+
+        title = title == null ? string.Empty : NormalizeSingleLine(title);
+        if (title.Length == 0)
+        {
+            var details = new DocText { PreserveLists = true };
+            details.Append(CollectTextPiece(child, preserveLists: true));
+            state.Details.Add(details);
+            return details;
+        }
+
+        var text = new DocText();
+        text.Append(CollectTextPiece(paragraph, preserveLists: false, skip));
+        state.Sections.Add((title, text));
+        return text;
+    }
+
+    /// <summary>
+    ///     Finds the title of a <c>@par</c> command in the shape older clang versions print: the first text
+    ///     node of the command's paragraph, when it starts right after the command name.
+    /// </summary>
+    /// <param name="command">The <c>@par</c> block command node.</param>
+    /// <param name="paragraph">The command's paragraph node, when found.</param>
+    /// <param name="title">The title text, when found.</param>
+    /// <returns><see langword="true"/> when the paragraph starts with a title on the command's line.</returns>
+    private static bool TryGetSameLineTitle(JsonElement command, out JsonElement paragraph, out string title)
+    {
+        paragraph = default;
+        title = string.Empty;
+        if (!command.TryGetProperty(InnerProperty, out var inner) || inner.GetArrayLength() == 0 ||
+            !inner[0].TryGetProperty(InnerProperty, out var lines) || lines.GetArrayLength() == 0)
+        {
+            return false;
+        }
+
+        // The title starts where the command name ends, so it is on the command's line
+        var first = lines[0];
+        if (GetKind(first) != "TextComment" ||
+            !TryGetLocationOffset(command, out var commandOffset, out var commandLength) ||
+            !TryGetLocationOffset(first, out var textOffset, out _) ||
+            textOffset != commandOffset + commandLength ||
+            !first.TryGetProperty("text", out var text) ||
+            string.IsNullOrWhiteSpace(text.GetString()))
+        {
+            return false;
+        }
+
+        paragraph = inner[0];
+        title = text.GetString()!.Trim();
+        return true;
+    }
+
+    /// <summary>Reads the byte offset and token length of a comment node's own location.</summary>
+    /// <param name="node">The comment node.</param>
+    /// <param name="offset">The offset, when present.</param>
+    /// <param name="tokenLength">The token length, or 0 when absent.</param>
+    /// <returns><see langword="true"/> when the node's location has an offset.</returns>
+    private static bool TryGetLocationOffset(JsonElement node, out long offset, out long tokenLength)
+    {
+        offset = 0;
+        tokenLength = 0;
+        if (!node.TryGetProperty("loc", out var loc) || loc.ValueKind != JsonValueKind.Object ||
+            !loc.TryGetProperty("offset", out var offsetElement) || !offsetElement.TryGetInt64(out offset))
+        {
+            return false;
+        }
+
+        if (loc.TryGetProperty("tokLen", out var length) && length.TryGetInt64(out var value))
+        {
+            tokenLength = value;
+        }
+
+        return true;
+    }
+
+    /// <summary>Returns the first argument of a comment command node, trimmed, when it has a non-empty one.</summary>
+    /// <param name="node">The command node.</param>
+    /// <returns>The argument, or <see langword="null"/>.</returns>
+    private static string? GetFirstArgument(JsonElement node)
+    {
+        if (!node.TryGetProperty("args", out var args) || args.ValueKind != JsonValueKind.Array ||
+            args.GetArrayLength() == 0 || args[0].ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var argument = args[0].GetString()?.Trim();
+        return string.IsNullOrEmpty(argument) ? null : argument;
+    }
+
+    /// <summary>
+    ///     Processes a single <c>ParamCommandComment</c> or <c>TParamCommandComment</c> child node, appending a
+    ///     new entry to <paramref name="paramDocs"/> when it names a parameter.
+    /// </summary>
+    /// <remarks>An entry without description text is dropped when the comment is built.</remarks>
+    /// <param name="child">The command JSON node to process.</param>
+    /// <param name="state">The accumulator whose current text is updated.</param>
     /// <param name="paramDocs">The accumulator list to append to when a valid param is found.</param>
     private static void HandleParamCommandComment(
         JsonElement child,
-        List<CppParamDoc> paramDocs)
+        FullCommentState state,
+        List<(string Name, DocText Text)> paramDocs)
     {
         // @param name Description — the param name comes from the "param" property
         var paramName = child.TryGetProperty("param", out var pn) ? pn.GetString() : null;
-        var paramText = CollectText(child);
-        if (!string.IsNullOrEmpty(paramName) && !string.IsNullOrEmpty(paramText))
+        if (string.IsNullOrEmpty(paramName))
         {
-            paramDocs.Add(new CppParamDoc(paramName, NormalizeSingleLine(paramText)));
+            state.Current = null;
+            return;
         }
+
+        var text = new DocText();
+        text.Append(CollectTextPiece(child, preserveLists: false));
+        paramDocs.Add((paramName, text));
+        state.Current = text;
     }
 
     /// <summary>
     ///     Recursively collects all <c>TextComment</c> leaf node text values from a node
-    ///     subtree, rendering bold/italic/monospace inline commands and HTML emphasis tags as Markdown.
+    ///     subtree, rendering inline commands and HTML tags as Markdown (see <see cref="CollectTextNodes"/>).
     /// </summary>
     /// <param name="node">The JSON node whose subtree to harvest for text.</param>
     /// <param name="preserveLists">
@@ -5987,21 +6589,23 @@ internal sealed partial class ClangAstParser
     ///     into one line; a line indented past the first item continues the current item, while a line that
     ///     is not ends the list and starts a new paragraph. Other text is still joined with single spaces.
     /// </param>
-    /// <returns>
-    ///     A joined string of all text node values, or <see langword="null"/> when none
-    ///     are found.
-    /// </returns>
-    private static string? CollectText(JsonElement node, bool preserveLists = false)
+    /// <param name="skipChildren">The number of leading children of <paramref name="node"/> to leave out.</param>
+    /// <returns>The collected text, empty when the subtree holds only whitespace.</returns>
+    private static CollectedText CollectTextPiece(JsonElement node, bool preserveLists, int skipChildren = 0)
     {
         var builder = new StringBuilder();
         var state = new CommentTextState(builder) { PreserveLists = preserveLists };
-        CollectTextNodes(node, state);
+        CollectTextNodes(node, state, skipChildren);
         state.CloseUnterminatedTags();
 
+        var raw = builder.ToString();
         var text = preserveLists
-            ? NormalizeListText(builder.ToString())
-            : WhitespaceRunRegex().Replace(builder.ToString(), " ").Trim();
-        return text.Length == 0 ? null : text;
+            ? NormalizeListText(raw)
+            : WhitespaceRunRegex().Replace(raw, " ").Trim();
+        return new CollectedText(
+            text,
+            raw.Length > 0 && char.IsWhiteSpace(raw[0]),
+            raw.Length > 0 && char.IsWhiteSpace(raw[^1]));
     }
 
     /// <summary>Matches a run of whitespace characters.</summary>
@@ -6020,6 +6624,14 @@ internal sealed partial class ClangAstParser
     private static partial Regex ListItemRegex();
 
     /// <summary>
+    ///     Matches the quoted label that follows a <c>@ref</c> command in the next text node
+    ///     (<c>@ref target "label"</c>): optional whitespace, the label in double quotes, and the rest.
+    /// </summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^\s*""([^""\r\n]*)""")]
+    private static partial Regex RefLabelRegex();
+
+    /// <summary>
     ///     Normalizes list-preserving text line by line: each line keeps its leading indentation, inner
     ///     whitespace runs collapse to one space and trailing whitespace is removed.
     /// </summary>
@@ -6036,9 +6648,6 @@ internal sealed partial class ClangAstParser
         });
         return string.Join("\n", lines).Trim();
     }
-
-    /// <summary>Characters treated as trailing punctuation that is kept outside emphasis markers.</summary>
-    private static readonly char[] TrailingPunctuation = [',', '.', ';', ':', '!', '?', ')'];
 
     /// <summary>
     ///     Mutable state used while rendering the inline content of a comment node to Markdown.
@@ -6070,16 +6679,34 @@ internal sealed partial class ClangAstParser
         public List<(string Marker, int Index, bool Ignored)> OpenTags { get; } = [];
 
         /// <summary>
+        ///     Gets the stack of currently open <c>&lt;tt&gt;</c>, <c>&lt;code&gt;</c>, and <c>&lt;a&gt;</c> tags:
+        ///     where the content starts in <see cref="Builder"/>, and the link target of an <c>&lt;a&gt;</c> tag
+        ///     (<see langword="null"/> for a code tag). They write nothing until they are closed.
+        /// </summary>
+        public List<(string Name, int Index, string? Url)> OpenSpans { get; } = [];
+
+        /// <summary>
         ///     Removes the markers of any HTML emphasis tags that were never closed.
         /// </summary>
         public void CloseUnterminatedTags()
         {
-            foreach (var (marker, index, _) in OpenTags.Where(t => !t.Ignored).OrderByDescending(t => t.Index))
+            RemoveOpenTagMarkersFrom(0);
+            OpenSpans.Clear();
+        }
+
+        /// <summary>
+        ///     Removes the markers of the HTML emphasis tags still open at or after an index, and stops tracking
+        ///     them, because the content they started in is being replaced or ends.
+        /// </summary>
+        /// <param name="index">The index in <see cref="Builder"/>.</param>
+        public void RemoveOpenTagMarkersFrom(int index)
+        {
+            foreach (var (marker, start, _) in OpenTags.Where(t => !t.Ignored && t.Index >= index).OrderByDescending(t => t.Index))
             {
-                Builder.Remove(index, marker.Length);
+                Builder.Remove(start, marker.Length);
             }
 
-            OpenTags.Clear();
+            OpenTags.RemoveAll(t => t.Index >= index);
         }
     }
 
@@ -6096,11 +6723,57 @@ internal sealed partial class ClangAstParser
     };
 
     /// <summary>
-    ///     Renders an <c>InlineCommandComment</c> (e.g. <c>@b</c>, <c>@em</c>, <c>@c</c>) to Markdown.
+    ///     Splits the trailing sentence punctuation off a word that an inline command applies to, so
+    ///     <c>@c value,</c> renders <c>`value`,</c>.
     /// </summary>
+    /// <remarks>
+    ///     <c>,</c>, <c>.</c>, <c>;</c>, <c>!</c>, and <c>?</c> are punctuation; a <c>:</c> only when it does
+    ///     not end a <c>::</c> scope operator, and a <c>)</c> only when it has no matching <c>(</c> in the word,
+    ///     so <c>@c f()</c> renders <c>`f()`</c> and <c>@c std::</c> stays whole.
+    /// </remarks>
+    /// <param name="word">The word.</param>
+    /// <returns>The word without its trailing punctuation, and that punctuation.</returns>
+    private static (string Core, string Trailing) SplitTrailingPunctuation(string word)
+    {
+        var end = word.Length;
+        while (end > 0)
+        {
+            var c = word[end - 1];
+            var isPunctuation = c switch
+            {
+                ',' or '.' or ';' or '!' or '?' => true,
+                ':' => end < 2 || word[end - 2] != ':',
+                ')' => word.AsSpan(0, end).Count('(') < word.AsSpan(0, end).Count(')'),
+                _ => false,
+            };
+            if (!isPunctuation)
+            {
+                break;
+            }
+
+            end--;
+        }
+
+        return (word[..end], word[end..]);
+    }
+
+    /// <summary>
+    ///     Renders an <c>InlineCommandComment</c> (e.g. <c>@b</c>, <c>@em</c>, <c>@c</c>, <c>@ref</c>) to Markdown.
+    /// </summary>
+    /// <remarks>
+    ///     <c>@b</c> renders bold, <c>@em</c>/<c>@e</c>/<c>@a</c> italic, and <c>@c</c>/<c>@p</c> a code span; other
+    ///     commands use clang's <c>renderKind</c>. <c>@ref target</c> renders the target as a code span, and
+    ///     <c>@ref target "label"</c> as <c>label (`target`)</c>, taking the quoted label from the next text node.
+    ///     Trailing sentence punctuation stays outside the markup (see <see cref="SplitTrailingPunctuation"/>).
+    /// </remarks>
     /// <param name="node">The inline command node.</param>
+    /// <param name="next">The node after it, or <see langword="null"/>.</param>
     /// <param name="state">The rendering state.</param>
-    private static void AppendInlineCommand(JsonElement node, CommentTextState state)
+    /// <returns>
+    ///     The rest of <paramref name="next"/> after the quoted label of a <c>@ref</c>, which the caller writes in
+    ///     place of that node, or <see langword="null"/> when the next node is not consumed.
+    /// </returns>
+    private static string? AppendInlineCommand(JsonElement node, JsonElement? next, CommentTextState state)
     {
         var name = GetName(node);
         var renderKind = node.TryGetProperty("renderKind", out var rk) ? rk.GetString() : null;
@@ -6108,6 +6781,20 @@ internal sealed partial class ClangAstParser
         if (node.TryGetProperty("args", out var args) && args.ValueKind == JsonValueKind.Array)
         {
             word = string.Join(" ", args.EnumerateArray().Select(a => a.GetString() ?? string.Empty));
+        }
+
+        var (core, trailing) = SplitTrailingPunctuation(word);
+        var builder = state.Builder;
+        state.LastWasText = false;
+        if (core.Length == 0)
+        {
+            builder.Append(word);
+            return null;
+        }
+
+        if (name == "ref")
+        {
+            return AppendReference(core, trailing, next, state);
         }
 
         var marker = name switch
@@ -6118,20 +6805,48 @@ internal sealed partial class ClangAstParser
             _ => renderKind switch { "bold" => "**", "emphasized" => "*", "monospaced" => "`", _ => null }
         };
 
-        // Keep trailing punctuation outside the markers
-        var core = word.TrimEnd(TrailingPunctuation);
-        var trailing = word[core.Length..];
-        var builder = state.Builder;
-        if (marker == null || core.Length == 0 || (marker == "`" && core.Contains('`')))
+        // Keep trailing punctuation outside the markers; code goes through the shared code-span rule
+        if (marker == null)
         {
             builder.Append(word);
+        }
+        else if (marker == "`")
+        {
+            builder.Append(MarkdownEscaper.CodeSpan(core)).Append(trailing);
         }
         else
         {
             builder.Append(marker).Append(core).Append(marker).Append(trailing);
         }
 
-        state.LastWasText = false;
+        return null;
+    }
+
+    /// <summary>
+    ///     Renders a <c>@ref</c> command: the target as a code span, or <c>label (`target`)</c> when the next text
+    ///     node starts with a quoted label.
+    /// </summary>
+    /// <param name="target">The reference target, without trailing punctuation.</param>
+    /// <param name="trailing">The trailing punctuation of the target word.</param>
+    /// <param name="next">The node after the command, or <see langword="null"/>.</param>
+    /// <param name="state">The rendering state.</param>
+    /// <returns>The rest of the next text node after the label, or <see langword="null"/> when there is no label.</returns>
+    private static string? AppendReference(string target, string trailing, JsonElement? next, CommentTextState state)
+    {
+        var builder = state.Builder;
+        var code = MarkdownEscaper.CodeSpan(target);
+        if (next is { } nextNode && GetKind(nextNode) == "TextComment" &&
+            nextNode.TryGetProperty("text", out var textElement) &&
+            textElement.GetString() is { } nextText &&
+            RefLabelRegex().Match(nextText) is { Success: true } match &&
+            match.Groups[1].Value.Trim().Length > 0)
+        {
+            builder.Append(match.Groups[1].Value.Trim()).Append(" (").Append(code).Append(')').Append(trailing);
+            return nextText[match.Length..];
+        }
+
+        builder.Append(code).Append(trailing);
+        return null;
     }
 
     /// <summary>
@@ -6187,73 +6902,181 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
+    ///     Handles an HTML <c>&lt;tt&gt;</c>, <c>&lt;code&gt;</c>, or <c>&lt;a href="..."&gt;</c> tag: the start tag
+    ///     records where the content starts, and the matching end tag replaces the content with a code span or a
+    ///     Markdown link.
+    /// </summary>
+    /// <remarks>
+    ///     A tag that is never closed leaves its content as plain text, like an unclosed emphasis tag. Emphasis
+    ///     markers still open inside a closed span are removed. A link whose target is empty or holds whitespace,
+    ///     <c>&lt;</c>, or <c>&gt;</c> cannot be written as a Markdown link, so its text stays plain; a target with
+    ///     parentheses is written in angle brackets. A link without text shows its target.
+    /// </remarks>
+    /// <param name="name">The lowercase tag name: <c>tt</c>, <c>code</c>, or <c>a</c>.</param>
+    /// <param name="tag">The tag node.</param>
+    /// <param name="isStart">Whether the tag is a start tag.</param>
+    /// <param name="state">The rendering state.</param>
+    private static void HandleHtmlSpanTag(string name, JsonElement tag, bool isStart, CommentTextState state)
+    {
+        var builder = state.Builder;
+        if (isStart)
+        {
+            state.OpenSpans.Add((name, builder.Length, name == "a" ? GetHtmlAttribute(tag, "href") : null));
+            return;
+        }
+
+        var openIndex = state.OpenSpans.FindLastIndex(s => s.Name == name);
+        if (openIndex < 0)
+        {
+            return;
+        }
+
+        var (_, index, url) = state.OpenSpans[openIndex];
+        state.OpenSpans.RemoveRange(openIndex, state.OpenSpans.Count - openIndex);
+        state.RemoveOpenTagMarkersFrom(index);
+
+        var content = builder.ToString(index, builder.Length - index);
+        var core = WhitespaceRunRegex().Replace(content, " ").Trim();
+        string replacement;
+        if (name != "a")
+        {
+            replacement = MarkdownEscaper.CodeSpan(core);
+        }
+        else if (string.IsNullOrEmpty(url) || url.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c is '<' or '>') ||
+                 IsScriptUrl(url))
+        {
+            // A target that cannot be written as a link destination, or that runs script, leaves the text as written
+            return;
+        }
+        else
+        {
+            var destination = url.Contains('(') || url.Contains(')') ? $"<{url}>" : url;
+            var text = core.Length > 0 ? core : MarkdownEscaper.Escape(url);
+            replacement = $"[{text}]({destination})";
+        }
+
+        // Keep the whitespace around the content outside the replacement
+        var lead = content.Length - content.TrimStart().Length;
+        var trail = core.Length == 0 ? 0 : content.Length - content.TrimEnd().Length;
+        builder.Remove(index + lead, content.Length - lead - trail);
+        builder.Insert(index + lead, replacement);
+    }
+
+    /// <summary>
+    ///     Returns whether a link target uses a scheme that runs script or embeds content when followed
+    ///     (<c>javascript:</c>, <c>vbscript:</c>, <c>data:</c>), which a documentation page must not link to.
+    /// </summary>
+    /// <param name="url">The link target.</param>
+    /// <returns><see langword="true"/> for such a target, matched ignoring case.</returns>
+    private static bool IsScriptUrl(string url) =>
+        url.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase) ||
+        url.StartsWith("vbscript:", StringComparison.OrdinalIgnoreCase) ||
+        url.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    ///     Returns the value of an attribute of an HTML start tag node, accepting both shapes clang prints
+    ///     <c>attrs</c> in: an array of <c>{ "name": ..., "value": ... }</c> objects, or of
+    ///     <c>[["name", n], ["value", v]]</c> pairs.
+    /// </summary>
+    /// <param name="tag">The <c>HTMLStartTagComment</c> node.</param>
+    /// <param name="attribute">The attribute name, matched ignoring case.</param>
+    /// <returns>The trimmed attribute value, or <see langword="null"/> when absent.</returns>
+    private static string? GetHtmlAttribute(JsonElement tag, string attribute)
+    {
+        if (!tag.TryGetProperty("attrs", out var attrs) || attrs.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        foreach (var attr in attrs.EnumerateArray())
+        {
+            string? name = null;
+            string? value = null;
+            if (attr.ValueKind == JsonValueKind.Object)
+            {
+                name = attr.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+                value = attr.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            }
+            else if (attr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var pair in attr.EnumerateArray())
+                {
+                    if (pair.ValueKind != JsonValueKind.Array || pair.GetArrayLength() != 2 ||
+                        pair[0].ValueKind != JsonValueKind.String || pair[1].ValueKind != JsonValueKind.String)
+                    {
+                        continue;
+                    }
+
+                    if (pair[0].ValueEquals("name"))
+                    {
+                        name = pair[1].GetString();
+                    }
+                    else if (pair[0].ValueEquals("value"))
+                    {
+                        value = pair[1].GetString();
+                    }
+                }
+            }
+
+            if (string.Equals(name, attribute, StringComparison.OrdinalIgnoreCase))
+            {
+                return value?.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     ///     Depth-first recursion that appends every <c>TextComment</c> text value to
-    ///     <paramref name="state"/>, converting inline emphasis nodes and descending into all other child nodes.
+    ///     <paramref name="state"/>, converting inline commands and HTML tags and descending into all other child nodes.
     /// </summary>
     /// <param name="node">The current JSON node to inspect.</param>
     /// <param name="state">The rendering state to append to.</param>
-    private static void CollectTextNodes(JsonElement node, CommentTextState state)
+    /// <param name="skipChildren">The number of leading children of <paramref name="node"/> to leave out.</param>
+    private static void CollectTextNodes(JsonElement node, CommentTextState state, int skipChildren = 0)
     {
-        if (!node.TryGetProperty(InnerProperty, out var inner))
+        if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
         {
             return;
         }
 
         var builder = state.Builder;
-        foreach (var child in inner.EnumerateArray())
+        var count = inner.GetArrayLength();
+        string? replacedText = null;
+        for (var i = skipChildren; i < count; i++)
         {
-            var kind = child.TryGetProperty("kind", out var k) ? k.GetString() : null;
+            var child = inner[i];
+            var kind = GetKind(child);
+
+            // The rest of a text node whose start an inline command consumed replaces that node's text
+            var textOverride = replacedText;
+            replacedText = null;
             switch (kind)
             {
                 case "TextComment":
-                    // Append the raw text so punctuation adjacent to inline nodes is preserved;
-                    // separate consecutive text lines that carry no whitespace of their own.
-                    if (child.TryGetProperty("text", out var textEl))
+                    if (textOverride != null || child.TryGetProperty("text", out _))
                     {
-                        var text = textEl.GetString() ?? string.Empty;
-
-                        // Clang emits one text node per source line, so a text node directly after another
-                        // one, at the very start, or on a new source line after an inline node begins a line
-                        // and may be a Markdown list item
-                        var startsLine = state.LastWasText || IsWhiteSpaceOnly(builder) || StartsNewSourceLine(child);
-                        if (state.PreserveLists && startsLine && ListItemRegex().IsMatch(text))
-                        {
-                            AppendListItem(text, state);
-                        }
-                        else if (state.PreserveLists && startsLine && state.InList &&
-                                 GetIndent(text) <= state.ListBaseIndent)
-                        {
-                            // A line not indented past the first item is prose that ends the list: it starts
-                            // its own paragraph, and a later list starts a new list block
-                            state.InList = false;
-                            builder.Append("\n\n").Append(text.TrimStart());
-                        }
-                        else
-                        {
-                            if (state.LastWasText && builder.Length > 0 && !char.IsWhiteSpace(builder[^1]) &&
-                                text.Length > 0 && !char.IsWhiteSpace(text[0]))
-                            {
-                                builder.Append(' ');
-                            }
-
-                            builder.Append(text);
-                        }
-
-                        state.LastWasText = true;
+                        AppendTextNode(child, textOverride ?? child.GetProperty("text").GetString() ?? string.Empty, state);
                     }
 
                     break;
 
                 case "InlineCommandComment":
-                    AppendInlineCommand(child, state);
+                    replacedText = AppendInlineCommand(child, i + 1 < count ? inner[i + 1] : null, state);
                     break;
 
                 case "HTMLStartTagComment":
                 case "HTMLEndTagComment":
-                    var marker = GetHtmlEmphasisMarker(GetName(child));
-                    if (marker != null)
+                    var tagName = GetName(child)?.ToLowerInvariant();
+                    var isStart = kind == "HTMLStartTagComment";
+                    if (GetHtmlEmphasisMarker(tagName) is { } marker)
                     {
-                        HandleHtmlEmphasisTag(marker, kind == "HTMLStartTagComment", state);
+                        HandleHtmlEmphasisTag(marker, isStart, state);
+                    }
+                    else if (tagName is "tt" or "code" or "a")
+                    {
+                        HandleHtmlSpanTag(tagName, child, isStart, state);
                     }
 
                     // A tag is not a line break: keep adjacent text concatenated as-is
@@ -6272,6 +7095,47 @@ internal sealed partial class ClangAstParser
                     break;
             }
         }
+    }
+
+    /// <summary>
+    ///     Appends the text of a <c>TextComment</c>, keeping Markdown list item lines apart in list-preserving
+    ///     mode and separating consecutive text lines that carry no whitespace of their own.
+    /// </summary>
+    /// <param name="child">The <c>TextComment</c> node.</param>
+    /// <param name="text">The text to append: the node's text, or the rest of it after a consumed <c>@ref</c> label.</param>
+    /// <param name="state">The rendering state to append to.</param>
+    private static void AppendTextNode(JsonElement child, string text, CommentTextState state)
+    {
+        var builder = state.Builder;
+
+        // Clang emits one text node per source line, so a text node directly after another
+        // one, at the very start, or on a new source line after an inline node begins a line
+        // and may be a Markdown list item
+        var startsLine = state.LastWasText || IsWhiteSpaceOnly(builder) || StartsNewSourceLine(child);
+        if (state.PreserveLists && startsLine && ListItemRegex().IsMatch(text))
+        {
+            AppendListItem(text, state);
+        }
+        else if (state.PreserveLists && startsLine && state.InList &&
+                 GetIndent(text) <= state.ListBaseIndent)
+        {
+            // A line not indented past the first item is prose that ends the list: it starts
+            // its own paragraph, and a later list starts a new list block
+            state.InList = false;
+            builder.Append("\n\n").Append(text.TrimStart());
+        }
+        else
+        {
+            if (state.LastWasText && builder.Length > 0 && !char.IsWhiteSpace(builder[^1]) &&
+                text.Length > 0 && !char.IsWhiteSpace(text[0]))
+            {
+                builder.Append(' ');
+            }
+
+            builder.Append(text);
+        }
+
+        state.LastWasText = true;
     }
 
     /// <summary>
@@ -6354,22 +7218,7 @@ internal sealed partial class ClangAstParser
     private static string? CollectVerbatimBlockText(JsonElement node, out string language)
     {
         language = "cpp";
-        if (!node.TryGetProperty(InnerProperty, out var inner))
-        {
-            return null;
-        }
-
-        var lines = new List<string>();
-        foreach (var child in inner.EnumerateArray())
-        {
-            var kind = child.TryGetProperty("kind", out var k) ? k.GetString() : null;
-            if (kind == "VerbatimBlockLineComment" &&
-                child.TryGetProperty("text", out var textEl))
-            {
-                lines.Add(textEl.GetString() ?? string.Empty);
-            }
-        }
-
+        var lines = CollectVerbatimLines(node);
         if (lines.Count == 0)
         {
             return null;
@@ -6394,6 +7243,28 @@ internal sealed partial class ClangAstParser
     /// <summary>Matches a Doxygen <c>{.lang}</c> hint line that follows <c>@code</c>.</summary>
     [GeneratedRegex(@"^\s*\{\s*\.?([^\s{}]+)\s*\}\s*$")]
     private static partial Regex CodeHintRegex();
+
+    /// <summary>Returns the text of each <c>VerbatimBlockLineComment</c> of a verbatim block, in order.</summary>
+    /// <param name="node">The <c>VerbatimBlockComment</c> JSON node.</param>
+    /// <returns>The lines; empty when the block has none.</returns>
+    private static List<string> CollectVerbatimLines(JsonElement node)
+    {
+        var lines = new List<string>();
+        if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
+        {
+            return lines;
+        }
+
+        foreach (var child in inner.EnumerateArray())
+        {
+            if (GetKind(child) == "VerbatimBlockLineComment" && child.TryGetProperty("text", out var textEl))
+            {
+                lines.Add(textEl.GetString() ?? string.Empty);
+            }
+        }
+
+        return lines;
+    }
 
     /// <summary>
     ///     Collapses a multi-line string into a single space-separated line by splitting on
@@ -7123,7 +7994,7 @@ internal sealed partial class ClangAstParser
     private List<CppNamespaceDecl> BuildNamespaces()
     {
         return _nsBuilders.Values
-            .Select(b => b.Build())
+            .Select(b => b.Build(_namespaceDocs.GetValueOrDefault(b.QualifiedName)))
             .ToList();
     }
 
@@ -7171,12 +8042,11 @@ internal sealed partial class ClangAstParser
         ///     Builds an immutable <see cref="CppNamespaceDecl"/> from the accumulated
         ///     declarations.
         /// </summary>
+        /// <param name="doc">The namespace's doc comment, or <see langword="null"/> when it has none.</param>
         /// <returns>A frozen <see cref="CppNamespaceDecl"/>.</returns>
-        public CppNamespaceDecl Build()
+        public CppNamespaceDecl Build(CppDocComment? doc)
         {
-            // Namespace-level doc comments are not reliably exposed in the clang JSON
-            // AST dump for plain namespace declarations, so Doc is always null here
-            return new CppNamespaceDecl(QualifiedName, Classes, FreeFunctions, Enums, TypeAliases, Doc: null)
+            return new CppNamespaceDecl(QualifiedName, Classes, FreeFunctions, Enums, TypeAliases, doc)
             {
                 Concepts = Concepts,
                 Variables = Variables,

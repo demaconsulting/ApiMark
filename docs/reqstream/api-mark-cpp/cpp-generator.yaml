@@ -120,13 +120,22 @@ sections:
               insufficient for an AI-readable reference. Specifically: @brief is rendered as a
               description paragraph; @param and @return are rendered in their respective sections;
               @code/@endcode blocks are rendered as fenced code blocks; missing doc comments emit a
-              standard placeholder.
+              standard placeholder; the detailed description, exceptions, return values, see-also
+              references, labeled blocks, inline markup, and namespace comments are rendered with the
+              same text in both output formats.
             children:
               - ApiMarkCpp-CppGenerator-RenderBriefDocComment
               - ApiMarkCpp-CppGenerator-RenderParamAndReturnDocComments
               - ApiMarkCpp-CppGenerator-RenderCodeExampleDocComments
               - ApiMarkCpp-CppGenerator-RenderMissingCommentPlaceholder
               - ApiMarkCpp-CppGenerator-RenderDetailsLists
+              - ApiMarkCpp-CppGenerator-RenderDetailedDescription
+              - ApiMarkCpp-CppGenerator-RenderExceptionDocComments
+              - ApiMarkCpp-CppGenerator-RenderReturnValueDocComments
+              - ApiMarkCpp-CppGenerator-RenderSeeAlsoDocComments
+              - ApiMarkCpp-CppGenerator-RenderLabeledBlockDocComments
+              - ApiMarkCpp-CppGenerator-RenderInlineDocMarkup
+              - ApiMarkCpp-CppGenerator-RenderNamespaceDocComments
           - id: ApiMarkCpp-CppGenerator-RenderBriefDocComment
             title: CppGenerator shall render @brief text as the declaration summary paragraph.
             justification: |
@@ -135,12 +144,16 @@ sections:
               - CppGenerator_Generate_TypeWithDocComment_WritesSummaryToParagraph
               - CppGenerator_Generate_MethodWithDocComment_WritesSummaryToParagraph
           - id: ApiMarkCpp-CppGenerator-RenderParamAndReturnDocComments
-            title: CppGenerator shall render @param and @return text in their corresponding sections.
+            title: >-
+              CppGenerator shall render @param and @return text in their corresponding sections, for
+              member and free functions, in both output formats.
             justification: |
-              Parameter and return documentation are necessary for correct API consumption.
+              Parameter and return documentation are necessary for correct API consumption, whichever
+              output format a reader uses.
             tests:
               - CppGenerator_Generate_MethodWithParameters_CreatesMemberPage
               - CppGenerator_Generate_IntraLibraryReturnType_EmitsMarkdownLinkInReturnsCell
+              - CppGenerator_Generate_FreeFunctionReturn_SingleFileWritesReturns
           - id: ApiMarkCpp-CppGenerator-RenderCodeExampleDocComments
             title: CppGenerator shall render @code/@endcode blocks as fenced code examples.
             justification: |
@@ -161,6 +174,84 @@ sections:
             children:
               - ApiMarkCpp-ClangAstParser-PreserveDetailsLists
             tests: [CppGenerator_Generate_DetailsWithList_EmitsMarkdownList]
+          - id: ApiMarkCpp-CppGenerator-RenderDetailedDescription
+            title: >-
+              CppGenerator shall render the untagged paragraphs after the summary and the text of @details,
+              @remarks, and @remark blocks as the detailed description, in both output formats.
+            justification: |
+              Doxygen authors write the detailed description as plain paragraphs below the brief; dropping
+              them hides the explanation readers need.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseDetailedDescription
+            tests:
+              - CppGenerator_Generate_DocTags_GradualAndSingleFileRenderSameText
+          - id: ApiMarkCpp-CppGenerator-RenderExceptionDocComments
+            title: >-
+              CppGenerator shall render the @throws, @throw, and @exception entries of a declaration as an
+              exceptions table of exception type and condition, in both output formats.
+            justification: |
+              Callers must know which exceptions a function throws and when, to handle them; the help card
+              and user guide list @throws as supported.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseDocCommentSections
+            tests:
+              - CppGenerator_Generate_DocTags_GradualAndSingleFileRenderSameText
+          - id: ApiMarkCpp-CppGenerator-RenderReturnValueDocComments
+            title: >-
+              CppGenerator shall render the @retval entries of a declaration as a return-values table of
+              value and meaning, in both output formats.
+            justification: |
+              Functions that report status through return codes document each code with @retval; callers
+              need the meaning of each value.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseDocCommentSections
+            tests:
+              - CppGenerator_Generate_DocTags_GradualAndSingleFileRenderSameText
+          - id: ApiMarkCpp-CppGenerator-RenderSeeAlsoDocComments
+            title: >-
+              CppGenerator shall render the @see and @sa references of a declaration as see-also references,
+              with C++ names as code, in both output formats.
+            justification: |
+              See-also references point readers to related declarations; dropping them breaks the
+              navigation the author intended.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseDocCommentSections
+            tests:
+              - CppGenerator_Generate_DocTags_GradualAndSingleFileRenderSameText
+          - id: ApiMarkCpp-CppGenerator-RenderLabeledBlockDocComments
+            title: >-
+              CppGenerator shall render the @note, @warning, @attention, @pre, @post, @invariant, @deprecated,
+              @since, @todo, @bug, @author, @version, @date, @copyright, and titled @par blocks of a
+              declaration as labeled block quotes in source order, in both output formats.
+            justification: |
+              Warnings, preconditions, postconditions, and deprecation notes are contracts that callers must
+              see; they must not be lost or reordered.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseDocCommentSections
+            tests:
+              - CppGenerator_Generate_DocTags_GradualAndSingleFileRenderSameText
+          - id: ApiMarkCpp-CppGenerator-RenderInlineDocMarkup
+            title: >-
+              CppGenerator shall render formulas, HTML tt, code, and a tags, and @ref references in doc
+              comments as code spans and links without losing the surrounding text, in both output formats.
+            justification: |
+              Inline markup carries code names and links that must stay readable and navigable; a formula
+              must not cut the sentence it is written in.
+            children:
+              - ApiMarkCpp-ClangAstParser-RenderInlineMarkup
+            tests:
+              - CppGenerator_Generate_DocTags_GradualAndSingleFileRenderSameText
+          - id: ApiMarkCpp-CppGenerator-RenderNamespaceDocComments
+            title: >-
+              CppGenerator shall render a namespace's doc comment as its description in api.md, on its
+              namespace page, and under its heading in the single file.
+            justification: |
+              Readers choose a namespace from the index by its description; without it every namespace
+              reads "No description provided" even when the author documented it.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseNamespaceDocComments
+            tests:
+              - CppGenerator_Generate_NamespaceDoc_ShownInApiIndexAndNamespacePage
           - id: ApiMarkCpp-CppGenerator-ProduceConsistentOutputFileStructure
             title: CppGenerator shall produce output files following a consistent naming convention.
             justification: |
@@ -364,7 +455,7 @@ sections:
               CppGenerator shall document the public enums and the public typedef declarations declared
               inside a class, in both output formats, and shall document the members of an anonymous
               union or struct as fields of the enclosing class with the access in effect where the
-              anonymous member is declared.
+              anonymous member is declared, each showing the anonymous member's doc comment.
             justification: |
               Classes commonly scope their enums and typedefs (for example a Kind enum or a size_type
               typedef); skipping them hid part of the class's API. The members of an anonymous union
@@ -378,6 +469,7 @@ sections:
               - CppGenerator_Generate_NestedEnumAndTypedef_ListedOnTypePage
               - CppGenerator_Generate_AnonymousMembers_DocumentedAsFields
               - CppGenerator_SingleFile_NestedEnum_AppearsInOutput
+              - CppGenerator_Generate_AnonymousUnionDoc_ShownWithEachField
           - id: ApiMarkCpp-CppGenerator-RenderFieldDeclaratorsAsWritten
             title: >-
               CppGenerator shall show the declaration of a class field whose type is a function
@@ -596,7 +688,8 @@ sections:
             title: >-
               CppGenerator shall document the base-class methods (including member function templates) and
               fields that a using-declaration names inside a class as members of that class, with the access
-              of the using-declaration.
+              of the using-declaration and the comment of the named member, also when the base is a class
+              template specialization.
             justification: |
               using Base::member; makes a base member part of the derived class's interface, often
               changing its access (for example public members of a private base). Without it the derived
@@ -605,6 +698,7 @@ sections:
               - ApiMarkCpp-ClangAstParser-ParseUsingDeclarations
             tests:
               - CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage
+              - CppGenerator_Generate_UsingDeclarationOfTemplateBase_TakesBaseMemberDoc
           - id: ApiMarkCpp-CppGenerator-DocumentTypeUsingDeclarations
             title: >-
               CppGenerator shall document a using-declaration in a class that names a base-class type

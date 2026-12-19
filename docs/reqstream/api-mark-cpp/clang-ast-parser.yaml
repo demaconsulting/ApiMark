@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten, ApiMarkCpp-ClangAstParser-SplitFunctionTypes, ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers, ApiMarkCpp-ClangAstParser-ParseConversionFunctions, ApiMarkCpp-ClangAstParser-ParseExplicitSpecifiers, ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseLargeAstOutput]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten, ApiMarkCpp-ClangAstParser-SplitFunctionTypes, ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers, ApiMarkCpp-ClangAstParser-ParseConversionFunctions, ApiMarkCpp-ClangAstParser-ParseExplicitSpecifiers, ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseLargeAstOutput, ApiMarkCpp-ClangAstParser-ParseDocCommentSections, ApiMarkCpp-ClangAstParser-ParseDetailedDescription, ApiMarkCpp-ClangAstParser-RenderInlineMarkup, ApiMarkCpp-ClangAstParser-ParseNamespaceDocComments]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -115,6 +115,69 @@ sections:
               dropped from the generated documentation.
             tests:
               - ClangAstParser_Parse_InlineEmphasis_RendersMarkdownEmphasis
+              - ClangAstParser_Parse_InlineCodeWithParentheses_KeepsParenthesesInCodeSpan
+          - id: ApiMarkCpp-ClangAstParser-ParseDocCommentSections
+            title: >-
+              ClangAstParser shall return the @throws, @throw, and @exception entries of a doc comment named by
+              exception type, the @retval entries named by value, the @see and @sa references, and the @note,
+              @warning, @attention, @pre, @post, @invariant, @deprecated, @since, @todo, @bug, @author, @authors,
+              @version, @date, @copyright, and titled @par blocks as labeled sections, each in source order, with
+              the same result whether clang gives the exception type or @par title as a command argument or as
+              the first text of the block.
+            justification: |
+              Authors document error conditions, result codes, related declarations, and contracts with these
+              commands; dropping them loses the information a caller needs. clang 18 (on Linux and macOS CI)
+              and newer clang versions print the exception type and @par title differently, and the
+              documentation must not depend on the clang version.
+            children:
+              - Clang-AstDump-ExposesDocComments
+            tests:
+              - ClangAstParser_Parse_ThrowsAndException_ReturnsExceptions
+              - ClangAstParser_Parse_RetvalAndSeeAlso_ReturnsStructuredEntries
+              - ClangAstParser_Parse_LabeledBlockCommands_ReturnsSectionsInSourceOrder
+              - ClangAstParser_Parse_ParTitle_ReturnsTitledSection
+          - id: ApiMarkCpp-ClangAstParser-ParseDetailedDescription
+            title: >-
+              ClangAstParser shall return every untagged paragraph after the summary, the text of @details,
+              @remarks, and @remark blocks, and untitled @par blocks as the detailed description, in source
+              order, moving a plain paragraph written before @brief to its start.
+            justification: |
+              Doxygen treats every paragraph after the brief as part of the detailed description; dropping
+              them loses the explanation, lists, and examples the author wrote below the brief.
+            tests:
+              - ClangAstParser_Parse_UntaggedParagraphsAfterBrief_BecomeDetailsWithLists
+              - ClangAstParser_Parse_PlainParagraphBeforeBrief_MovesToDetails
+              - ClangAstParser_Parse_LabeledBlockCommands_ReturnsSectionsInSourceOrder
+              - ClangAstParser_Parse_ParTitle_ReturnsTitledSection
+          - id: ApiMarkCpp-ClangAstParser-RenderInlineMarkup
+            title: >-
+              ClangAstParser shall render formulas (\f$, \f(, \f[, \f{) as code spans inside the text they are
+              written in and keep the text after them, HTML tt and code tags as code spans, HTML a tags with an
+              href that can be a link destination as Markdown links, @ref target as a code span, and
+              @ref target "label" as the label followed by the target as a code span, leaving the text of an
+              unclosed tag as written.
+            justification: |
+              clang splits the paragraph a formula is written in, so without special handling the text after a
+              formula is lost; and code, links, and references written as HTML or Doxygen markup would otherwise
+              show as plain text without their targets.
+            tests:
+              - ClangAstParser_Parse_InlineFormula_KeepsTextAfterFormula
+              - ClangAstParser_Parse_HtmlCodeAndLinkTags_RenderCodeSpansAndLinks
+              - ClangAstParser_Parse_RefCommand_RendersCodeSpanAndLabel
+          - id: ApiMarkCpp-ClangAstParser-ParseNamespaceDocComments
+            title: >-
+              ClangAstParser shall return the doc comment of the first documented block of a namespace in an
+              owned header as the namespace's doc comment, applying the comment of a nested namespace
+              definition (namespace a::b) to the innermost namespace only.
+            justification: |
+              A namespace comment describes the namespace in the index and on its page. clang attaches the
+              comment of a nested namespace definition to every namespace it names, but the author wrote it
+              for the innermost one.
+            children:
+              - Clang-AstDump-ExposesDocComments
+            tests:
+              - ClangAstParser_Parse_NamespaceDocComment_SetsNamespaceDoc
+              - ClangAstParser_Parse_NestedNamespaceDefinitionDoc_AppliesToInnermostOnly
           - id: ApiMarkCpp-ClangAstParser-CodeBlockLanguage
             title: ClangAstParser shall use the sanitized language from a Doxygen code{.lang} hint for example code blocks, defaulting to cpp, and exclude the hint from the code.
             justification: |
@@ -278,8 +341,9 @@ sections:
             title: >-
               ClangAstParser shall return the public enums and public typedef declarations of a class
               body, and shall return the members of an anonymous union or struct as fields of the
-              enclosing class with the access in effect at the anonymous member, while a named field
-              of an unnamed type stays one field.
+              enclosing class with the access in effect at the anonymous member, each with the summary of
+              the anonymous member's doc comment as a labeled section, while a named field of an unnamed type
+              stays one field.
             justification: |
               The generator documents nested enums, class-scope typedefs, and anonymous members from
               the parse result, so the parser must report them as part of the class with the access
@@ -288,6 +352,7 @@ sections:
               - ClangAstParser_Parse_NestedEnum_ReturnsPublicEnumOnly
               - ClangAstParser_Parse_ClassScopeTypedef_ReturnsPublicAliases
               - ClangAstParser_Parse_AnonymousMembers_FlattenedIntoEnclosingClass
+              - ClangAstParser_Parse_AnonymousUnionDoc_AddsSectionToFlattenedFields
           - id: ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations
             title: >-
               ClangAstParser shall return each owned explicit and partial specialization of a
@@ -319,7 +384,9 @@ sections:
             title: >-
               ClangAstParser shall return the base-class methods (including member function templates) and
               fields named by a using-declaration in a class as members of that class with the access of the
-              using-declaration, documented by the using-declaration's comment when it has one.
+              using-declaration, documented by the using-declaration's comment when it has one, else by the
+              member's own comment, else, for a member of a class template base, by the comment of the template
+              member it was instantiated from.
             justification: |
               The generator documents the members a using-declaration brings in from the parse result,
               so the parser must report them as members of the derived class.
@@ -327,6 +394,7 @@ sections:
               - ClangAstParser_Parse_UsingDeclarations_AddBaseMembersWithUsingAccess
               - ClangAstParser_Parse_UsingDeclaration_MemberFunctionTemplate_AddedToDerived
               - ClangAstParser_Parse_UsingDeclaration_BaseTemplateInOtherHeader_ReadsParametersFromBaseHeader
+              - ClangAstParser_Parse_UsingDeclarationOfClassTemplateBaseMember_TakesTemplateMemberDoc
           - id: ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten
             title: >-
               ClangAstParser shall return the template parameters of every class, function, alias,

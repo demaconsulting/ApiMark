@@ -22,7 +22,8 @@ through the ApiMarkCore interfaces. The system contains the following units:
   fields whose initializer is a single simple-literal expression (integer,
   floating-point, character, boolean, or string), leaving the value unset for
   computed expressions so compound initializers are never folded.
-- **CppEmitter** — format dispatcher and shared-helper hub.
+- **CppEmitter** — format dispatcher and shared-helper hub, including the one doc-comment writer both output
+  formats use, so gradual-disclosure pages and the single file show the same documentation in the same order.
 - **CppEmitterGradualDisclosure** — writes namespace, type, member, operator,
   enum, alias, nested-type, and class-scoped alias pages. Shows each field's
   declaration with the name inside its declarator and appends `= <value>`

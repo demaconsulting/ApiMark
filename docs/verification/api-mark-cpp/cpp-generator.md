@@ -100,6 +100,13 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   in a class; specializations of a member class template get nested class pages after their primary; explicit and
   partial variable template specializations get pages with their template header and value after their primary, in
   both formats, and instantiations get none.
+- With the doc-tag fixture, the formula, detailed description with its list, HTML code and link tags, references,
+  labeled blocks, parameter, return value, and exception texts are rendered identically on the gradual-disclosure page
+  and in the single file, with the returns and see-also entries in each format's layout; a free function's `@return`
+  text is in the single file; the `namespace fixtures::doc_tags` comment is its api.md description and is on its
+  namespace page and in the single file while `fixtures` keeps no description; `using DocTagBase<DocTagDerived>::impl;`
+  and `::count` take the template members' comments; and both fields of a documented anonymous union show its comment in
+  both formats.
 
 ### Test Scenarios
 
@@ -619,3 +626,19 @@ table listing `using DependentBase<T>::run;`, `using typename DependentBase<T>::
 Declarations table listing `using DependentBase<T>::run;`. Tested by
 `CppGenerator_Generate_DependentUsingDeclarations_ShownAsWritten` and
 `CppGenerator_SingleFile_DependentUsingDeclarations_ShownAsWritten`.
+
+**Doc tags in both formats**: Verifies that every supported command and inline markup of `documented_tags` renders
+the same text on its page and in the single file. Tested by
+`CppGenerator_Generate_DocTags_GradualAndSingleFileRenderSameText`.
+
+**Single-file free-function returns**: Verifies `**Returns:** The ratio of the two values.` in the single file.
+Tested by `CppGenerator_Generate_FreeFunctionReturn_SingleFileWritesReturns`.
+
+**Namespace comment**: Verifies the api.md descriptions of `fixtures::doc_tags` and `fixtures` and the comment on the
+namespace page and in the single file. Tested by `CppGenerator_Generate_NamespaceDoc_ShownInApiIndexAndNamespacePage`.
+
+**Using-declaration of a class template base**: Verifies the comments of `DocTagDerived::impl` and
+`DocTagDerived::count`. Tested by `CppGenerator_Generate_UsingDeclarationOfTemplateBase_TakesBaseMemberDoc`.
+
+**Anonymous union comment**: Verifies the `Anonymous union` section on the `i` and `f` pages and twice in the single
+file. Tested by `CppGenerator_Generate_AnonymousUnionDoc_ShownWithEachField`.

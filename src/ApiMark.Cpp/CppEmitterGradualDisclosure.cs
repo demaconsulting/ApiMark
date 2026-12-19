@@ -234,32 +234,14 @@ internal sealed class CppEmitterGradualDisclosure
         writer.WriteHeading(1, MarkdownEscaper.Escape(displayName));
         WriteClassSignatureBlock(writer, ctx.Class, qualifiedClassName);
 
-        // Emit summary from doc comment, or placeholder when no comment is present
-        var typeSummary = CppEmitter.GetSummary(ctx.Class.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(typeSummary) ? typeSummary : CppEmitter.NoDescriptionPlaceholder);
+        // Accumulate external type references found in type-column cells on this page
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
 
-        // Emit extended details when the doc comment contains a @details or @remarks block
-        var typeDetails = CppEmitter.GetDetails(ctx.Class.Doc);
-        if (!string.IsNullOrEmpty(typeDetails))
-        {
-            writer.WriteParagraph(typeDetails);
-        }
-
-        // Emit @note as a blockquote when present
-        var typeNote = CppEmitter.GetNote(ctx.Class.Doc);
-        if (!string.IsNullOrEmpty(typeNote))
-        {
-            writer.WriteParagraph($"> **Note:** {typeNote}");
-        }
-
-        // Emit @code example block when present
-        var typeExample = CppEmitter.GetExample(ctx.Class.Doc);
-        if (!string.IsNullOrEmpty(typeExample))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(ctx.Class.Doc), typeExample);
-        }
-
-        CppEmitter.WriteTemplateParametersSection(writer, 2, ctx.Class.TemplateParams, ctx.Class.Doc);
+        // Emit the class documentation and its template parameters with the shared doc-comment writer
+        CppEmitter.WriteDocumentation(
+            writer,
+            ctx.Class.Doc,
+            CreateLayout(2, ctx.CppResolver, ctx.PageDirectory, externalTypes) with { TemplateParams = ctx.Class.TemplateParams });
         WriteClassBaseTypesParagraph(writer, ctx.Class);
 
         // Collect visible constructors, methods, and fields; sorted alphabetically for deterministic output
@@ -268,15 +250,13 @@ internal sealed class CppEmitterGradualDisclosure
         var visibleFields = _emitter.GetVisibleFields(ctx.Class).OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
         var visibleUsingDeclarations = _emitter.GetVisibleUsingDeclarations(ctx.Class).ToList();
 
-        // Accumulate external type references found in type-column cells on this page
-        var externalTypes = new SortedSet<CppExternalTypeInfo>();
-
         // Early exit when the class has no members, no nested classes, no type aliases, and no
         // using-declarations — emitting an empty page with only the signature and summary is still valid output
         if (visibleCtors.Count == 0 && visibleMethods.Count == 0 && visibleFields.Count == 0
             && ctx.Class.NestedClasses.Count == 0 && ctx.Class.TypeAliases.Count == 0 && ctx.Class.Enums.Count == 0
             && visibleUsingDeclarations.Count == 0)
         {
+            CppEmitter.WriteExternalTypesSection(writer, externalTypes);
             writer.Complete();
             return;
         }
@@ -768,56 +748,11 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteSignature("cpp", $"// {qualifiedName}\n{signature}");
         }
 
-        // Emit summary from doc comment or placeholder when no comment is present
-        var summary = CppEmitter.GetSummary(fn.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
-
-        // Emit extended details when the doc comment contains a @details or @remarks block
-        var details = CppEmitter.GetDetails(fn.Doc);
-        if (!string.IsNullOrEmpty(details))
-        {
-            writer.WriteParagraph(details);
-        }
-
-        // Emit @note as a blockquote when present
-        var note = CppEmitter.GetNote(fn.Doc);
-        if (!string.IsNullOrEmpty(note))
-        {
-            writer.WriteParagraph($"> **Note:** {note}");
-        }
-
-        // Emit @code example block when present
-        var example = CppEmitter.GetExample(fn.Doc);
-        if (!string.IsNullOrEmpty(example))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(fn.Doc), example);
-        }
-
-        CppEmitter.WriteTemplateParametersSection(writer, parametersHeadingLevel, fn.TemplateParams, fn.Doc);
-
-        // Emit parameter table when the function has at least one parameter
-        if (fn.Parameters.Count > 0)
-        {
-            writer.WriteHeading(parametersHeadingLevel, "Parameters");
-            var paramHeaders = new[] { "Parameter", "Type", CppEmitter.DescriptionColumnHeader };
-
-            // Linkify parameter type cells; resolver tracks external types encountered
-            var paramRows = fn.Parameters.Select(p =>
-                new[] { MarkdownEscaper.Escape(p.Name), cppResolver.Linkify(CppEmitter.SimplifyTypeName(p.TypeName), currentFolder, externalTypes)!, CppEmitter.GetParamDescription(fn.Doc, p.Name) ?? CppEmitter.NoDescriptionPlaceholder });
-            writer.WriteTable(paramHeaders, paramRows);
-        }
-
-        // Emit return description when the function is not void
-        var returnTypeName = CppEmitter.SimplifyTypeName(fn.ReturnTypeName);
-        if (!string.Equals(returnTypeName, "void", StringComparison.Ordinal))
-        {
-            // Always linkify/track the return type even when a doc description is present
-            var linkedReturnType = cppResolver.Linkify(returnTypeName, currentFolder, externalTypes)!;
-            writer.WriteHeading(parametersHeadingLevel, ReturnsLabel);
-            var returnDescription = CppEmitter.GetReturnDescription(fn.Doc);
-            writer.WriteParagraph(!string.IsNullOrEmpty(returnDescription) ? returnDescription : linkedReturnType);
-        }
-
+        // Emit the documentation, template parameters, parameters, and returns with the shared doc-comment writer
+        CppEmitter.WriteDocumentation(
+            writer,
+            fn.Doc,
+            CreateLayout(parametersHeadingLevel, cppResolver, currentFolder, externalTypes) with { TemplateParams = fn.TemplateParams, Function = fn });
     }
 
     /// <summary>
@@ -845,7 +780,7 @@ internal sealed class CppEmitterGradualDisclosure
                 break;
 
             case CppField field:
-                WriteFieldPage(memberWriter, nsDisplayName, cls.Name, field);
+                WriteFieldPage(memberWriter, field, new CppFunctionWriteContext(nsDisplayName, cls.Name, cppResolver, memberCurrentFolder, externalTypes));
                 break;
         }
 
@@ -887,59 +822,15 @@ internal sealed class CppEmitterGradualDisclosure
         var signature = CppEmitter.BuildFunctionDeclaration(method);
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{signature}");
 
-        // Emit summary from doc comment or placeholder
-        var summary = CppEmitter.GetSummary(method.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
-
-        // Emit extended details when the doc comment contains a @details or @remarks block
-        var details = CppEmitter.GetDetails(method.Doc);
-        if (!string.IsNullOrEmpty(details))
-        {
-            writer.WriteParagraph(details);
-        }
-
-        // Emit @note as a blockquote when present
-        var note = CppEmitter.GetNote(method.Doc);
-        if (!string.IsNullOrEmpty(note))
-        {
-            writer.WriteParagraph($"> **Note:** {note}");
-        }
-
-        // Emit @code example block when present
-        var example = CppEmitter.GetExample(method.Doc);
-        if (!string.IsNullOrEmpty(example))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(method.Doc), example);
-        }
-
-        CppEmitter.WriteTemplateParametersSection(writer, ctx.ParametersHeadingLevel, method.TemplateParams, method.Doc);
-
-        // Emit parameter table when the method has at least one parameter
-        if (method.Parameters.Count > 0)
-        {
-            writer.WriteHeading(ctx.ParametersHeadingLevel, "Parameters");
-            var paramHeaders = new[] { "Parameter", "Type", CppEmitter.DescriptionColumnHeader };
-
-            // Linkify parameter type cells; resolver tracks external types encountered
-            var paramRows = method.Parameters.Select(p =>
-                new[] { MarkdownEscaper.Escape(p.Name), ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(p.TypeName), ctx.CurrentFolder, ctx.ExternalTypes)!, CppEmitter.GetParamDescription(method.Doc, p.Name) ?? CppEmitter.NoDescriptionPlaceholder });
-            writer.WriteTable(paramHeaders, paramRows);
-        }
-
-        // Emit return description when the method is not void and is not a constructor;
-        // constructors have no return type so the return section would be meaningless
-        if (!method.IsConstructor)
-        {
-            var returnTypeName = CppEmitter.SimplifyTypeName(method.ReturnTypeName);
-            if (!string.Equals(returnTypeName, "void", StringComparison.Ordinal))
+        // Emit the documentation, template parameters, parameters, and returns with the shared doc-comment writer
+        CppEmitter.WriteDocumentation(
+            writer,
+            method.Doc,
+            CreateLayout(ctx.ParametersHeadingLevel, ctx.CppResolver, ctx.CurrentFolder, ctx.ExternalTypes) with
             {
-                // Always linkify/track the return type even when a doc description is present
-                var linkedReturnType = ctx.CppResolver.Linkify(returnTypeName, ctx.CurrentFolder, ctx.ExternalTypes)!;
-                writer.WriteHeading(ctx.ParametersHeadingLevel, ReturnsLabel);
-                var returnDescription = CppEmitter.GetReturnDescription(method.Doc);
-                writer.WriteParagraph(!string.IsNullOrEmpty(returnDescription) ? returnDescription : linkedReturnType);
-            }
-        }
+                TemplateParams = method.TemplateParams,
+                Function = method,
+            });
     }
 
     /// <summary>
@@ -947,58 +838,56 @@ internal sealed class CppEmitterGradualDisclosure
     /// </summary>
     private static void WriteFieldPage(
         IMarkdownWriter writer,
-        string nsDisplayName,
-        string className,
-        CppField field)
+        CppField field,
+        CppFunctionWriteContext ctx)
     {
-        writer.WriteHeading(1, MarkdownEscaper.Escape($"{className}.{field.Name}"));
-        WriteFieldContent(writer, nsDisplayName, className, field);
+        writer.WriteHeading(1, MarkdownEscaper.Escape($"{ctx.ClassName}.{field.Name}"));
+        WriteFieldContent(writer, field, ctx);
     }
 
     /// <summary>
     ///     Writes the body content for a field member page without the heading.
     ///     Also called from <see cref="CppEmitter.WriteCombinedMemberPage"/>.
     /// </summary>
+    /// <param name="writer">The Markdown writer of the page.</param>
+    /// <param name="field">The field.</param>
+    /// <param name="ctx">The member writing context (scope names, resolver, folder, external types, heading level).</param>
     internal static void WriteFieldContent(
         IMarkdownWriter writer,
-        string nsDisplayName,
-        string className,
-        CppField field)
+        CppField field,
+        CppFunctionWriteContext ctx)
     {
         // Build the fully-qualified name comment so readers know the exact symbol to reference
-        var qualifiedName = string.IsNullOrEmpty(nsDisplayName)
-            ? $"{className}::{field.Name}"
-            : $"{nsDisplayName}::{className}::{field.Name}";
+        var qualifiedName = string.IsNullOrEmpty(ctx.NsDisplayName)
+            ? $"{ctx.ClassName}::{field.Name}"
+            : $"{ctx.NsDisplayName}::{ctx.ClassName}::{field.Name}";
         // The name goes inside the declarator, and a literal value of a constexpr/literal-initialized
         // constant is appended so readers can see compile-time values without opening the header
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildFieldDeclaration(field)}");
 
-        // Emit summary from doc comment or placeholder
-        var summary = CppEmitter.GetSummary(field.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
-
-        // Emit extended details when the doc comment contains a @details or @remarks block
-        var details = CppEmitter.GetDetails(field.Doc);
-        if (!string.IsNullOrEmpty(details))
-        {
-            writer.WriteParagraph(details);
-        }
-
-        // Emit @note as a blockquote when present
-        var note = CppEmitter.GetNote(field.Doc);
-        if (!string.IsNullOrEmpty(note))
-        {
-            writer.WriteParagraph($"> **Note:** {note}");
-        }
-
-        // Emit @code example block when present
-        var example = CppEmitter.GetExample(field.Doc);
-        if (!string.IsNullOrEmpty(example))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(field.Doc), example);
-        }
-
+        // Emit the documentation with the shared doc-comment writer
+        CppEmitter.WriteDocumentation(
+            writer,
+            field.Doc,
+            CreateLayout(ctx.ParametersHeadingLevel, ctx.CppResolver, ctx.CurrentFolder, ctx.ExternalTypes));
     }
+
+    /// <summary>
+    ///     Creates the doc-comment layout of a gradual-disclosure page: sections under headings at
+    ///     <paramref name="headingLevel"/>, and types linked relative to the page folder with external types
+    ///     tracked for the page's External Types section.
+    /// </summary>
+    /// <param name="headingLevel">The heading level of the doc sections.</param>
+    /// <param name="cppResolver">The type link resolver.</param>
+    /// <param name="currentFolder">The folder of the page, which links are relative to.</param>
+    /// <param name="externalTypes">Receives the external types referenced.</param>
+    /// <returns>The layout.</returns>
+    private static CppDocLayout CreateLayout(
+        int headingLevel,
+        CppTypeLinkResolver cppResolver,
+        string currentFolder,
+        ISet<CppExternalTypeInfo> externalTypes) =>
+        new(headingLevel, type => cppResolver.Linkify(CppEmitter.SimplifyTypeName(type), currentFolder, externalTypes)!);
 
     /// <summary>
     ///     Writes the detail page for a single C++ enum.
@@ -1028,30 +917,9 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteSignature("cpp", $"// {qualifiedName}");
         }
 
-        // Emit summary from doc comment or placeholder
-        var enumSummary = CppEmitter.GetSummary(cppEnum.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(enumSummary) ? enumSummary : CppEmitter.NoDescriptionPlaceholder);
-
-        // Emit extended details when the doc comment contains a @details or @remarks block
-        var enumDetails = CppEmitter.GetDetails(cppEnum.Doc);
-        if (!string.IsNullOrEmpty(enumDetails))
-        {
-            writer.WriteParagraph(enumDetails);
-        }
-
-        // Emit @note as a blockquote when present
-        var enumNote = CppEmitter.GetNote(cppEnum.Doc);
-        if (!string.IsNullOrEmpty(enumNote))
-        {
-            writer.WriteParagraph($"> **Note:** {enumNote}");
-        }
-
-        // Emit @code example block when present
-        var enumExample = CppEmitter.GetExample(cppEnum.Doc);
-        if (!string.IsNullOrEmpty(enumExample))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(cppEnum.Doc), enumExample);
-        }
+        // Emit the documentation with the shared doc-comment writer
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+        CppEmitter.WriteDocumentation(writer, cppEnum.Doc, CreateLayout(2, _cppResolver, _names.Directory(enumKey), externalTypes));
 
         // Emit a values table so readers can see all valid values and their meanings
         if (cppEnum.Values.Count > 0)
@@ -1066,6 +934,7 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteTable(headers, rows);
         }
 
+        CppEmitter.WriteExternalTypesSection(writer, externalTypes);
         writer.Complete();
     }
 
@@ -1104,32 +973,11 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteSignature("cpp", $"// {qualifiedName}\n{declaration}");
         }
 
-        // Emit summary from doc comment or placeholder
-        var summary = CppEmitter.GetSummary(alias.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
-
-        // Emit extended details when the doc comment contains a @details or @remarks block
-        var details = CppEmitter.GetDetails(alias.Doc);
-        if (!string.IsNullOrEmpty(details))
-        {
-            writer.WriteParagraph(details);
-        }
-
-        // Emit @note as a blockquote when present
-        var aliasNote = CppEmitter.GetNote(alias.Doc);
-        if (!string.IsNullOrEmpty(aliasNote))
-        {
-            writer.WriteParagraph($"> **Note:** {aliasNote}");
-        }
-
-        // Emit @code example block when present
-        var aliasExample = CppEmitter.GetExample(alias.Doc);
-        if (!string.IsNullOrEmpty(aliasExample))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(alias.Doc), aliasExample);
-        }
-
-        CppEmitter.WriteTemplateParametersSection(writer, 2, alias.TemplateParams, alias.Doc);
+        // Emit the documentation and template parameters with the shared doc-comment writer
+        CppEmitter.WriteDocumentation(
+            writer,
+            alias.Doc,
+            CreateLayout(2, cppResolver, aliasFolder, externalTypes) with { TemplateParams = alias.TemplateParams });
 
         // Resolve the underlying type to track any non-std external type references
         cppResolver.Linkify(simplifiedUnderlying, aliasFolder, externalTypes);
@@ -1174,32 +1022,13 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteSignature("cpp", $"// {qualifiedName}\n{declaration}");
         }
 
-        // Emit summary from doc comment or placeholder
-        var summary = CppEmitter.GetSummary(concept.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
-
-        // Emit extended details when the doc comment contains a @details or @remarks block
-        var details = CppEmitter.GetDetails(concept.Doc);
-        if (!string.IsNullOrEmpty(details))
-        {
-            writer.WriteParagraph(details);
-        }
-
-        // Emit @note as a blockquote when present
-        var note = CppEmitter.GetNote(concept.Doc);
-        if (!string.IsNullOrEmpty(note))
-        {
-            writer.WriteParagraph($"> **Note:** {note}");
-        }
-
-        // Emit @code example block when present
-        var example = CppEmitter.GetExample(concept.Doc);
-        if (!string.IsNullOrEmpty(example))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(concept.Doc), example);
-        }
-
-        CppEmitter.WriteTemplateParametersSection(writer, 2, concept.TemplateParams, concept.Doc);
+        // Emit the documentation and template parameters with the shared doc-comment writer
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+        CppEmitter.WriteDocumentation(
+            writer,
+            concept.Doc,
+            CreateLayout(2, _cppResolver, _names.Directory(conceptKey), externalTypes) with { TemplateParams = concept.TemplateParams });
+        CppEmitter.WriteExternalTypesSection(writer, externalTypes);
         writer.Complete();
     }
 
@@ -1243,44 +1072,17 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteSignature("cpp", $"// {qualifiedName}\n{declaration}");
         }
 
-        WriteDocBody(writer, variable.Doc);
-        CppEmitter.WriteTemplateParametersSection(writer, 2, variable.TemplateParams, variable.Doc);
+        // Emit the documentation and template parameters with the shared doc-comment writer
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+        CppEmitter.WriteDocumentation(
+            writer,
+            variable.Doc,
+            CreateLayout(2, cppResolver, variableFolder, externalTypes) with { TemplateParams = variable.TemplateParams });
 
         // Resolve the variable type to track any non-std external type references
-        var externalTypes = new SortedSet<CppExternalTypeInfo>();
         cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), variableFolder, externalTypes);
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
         writer.Complete();
-    }
-
-    /// <summary>
-    ///     Writes the summary (or the no-description placeholder), details, note, and code example of
-    ///     a doc comment, in the order every declaration page uses.
-    /// </summary>
-    /// <param name="writer">The Markdown writer for the current page.</param>
-    /// <param name="doc">The doc comment, or <see langword="null"/> when the declaration has none.</param>
-    private static void WriteDocBody(IMarkdownWriter writer, CppDocComment? doc)
-    {
-        var summary = CppEmitter.GetSummary(doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
-
-        var details = CppEmitter.GetDetails(doc);
-        if (!string.IsNullOrEmpty(details))
-        {
-            writer.WriteParagraph(details);
-        }
-
-        var note = CppEmitter.GetNote(doc);
-        if (!string.IsNullOrEmpty(note))
-        {
-            writer.WriteParagraph($"> **Note:** {note}");
-        }
-
-        var example = CppEmitter.GetExample(doc);
-        if (!string.IsNullOrEmpty(example))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(doc), example);
-        }
     }
 
     /// <summary>
@@ -1302,6 +1104,12 @@ internal sealed class CppEmitterGradualDisclosure
 
         // Accumulate external type references found in type-column cells on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // The namespace's own documentation, when it has a doc comment
+        CppEmitter.WriteDocumentation(
+            writer,
+            nsDecls.Doc,
+            CreateLayout(2, cppResolver, string.Empty, externalTypes) with { WritePlaceholder = false });
 
         // Type table — one row per owned class or struct, sorted alphabetically with each
         // specialization right after its primary template

@@ -3440,4 +3440,121 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             "`using DependentBase<T>::run;`",
             Assert.IsType<TableOperation>(operations[headingIndex + 1]).Rows.Select(r => r[0]));
     }
+
+    /// <summary>Returns every paragraph text and table cell written to a page, in write order.</summary>
+    /// <param name="factory">The factory holding the page.</param>
+    /// <param name="page">The page key.</param>
+    /// <returns>The texts.</returns>
+    private static List<string> GetPageTexts(InMemoryMarkdownWriterFactory factory, string page)
+    {
+        Assert.True(factory.Writers.TryGetValue(page, out var writer), $"Expected page '{page}'");
+        return writer.Operations.SelectMany(op => op switch
+        {
+            ParagraphOperation p => [p.Text],
+            TableOperation t => t.Rows.SelectMany(r => r),
+            _ => Enumerable.Empty<string>(),
+        }).ToList();
+    }
+
+    /// <summary>
+    ///     Validates that every supported Doxygen command and inline markup of the doc-tag fixture is rendered with
+    ///     the same text on the gradual-disclosure page and in the single-file section of the function.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DocTags_GradualAndSingleFileRenderSameText()
+    {
+        // Arrange
+        var expected = new[]
+        {
+            "Parses a value `x^2` and keeps the text after the formula.",
+            "The detailed description starts here.\n\n- first item\n- second item\n\n" +
+                "Text with `TT`, `CC`, [the docs](https://example.com/doc), `documented_tags`, and the widget (`DocTagWidget`).",
+            "> **Warning:** Not thread-safe.",
+            "> **Precondition:** The value is initialized.",
+            "> **Postcondition:** The value is unchanged.",
+            "> **Deprecated:** Use DocTagWidget instead.",
+            "> **Since:** 2.0",
+            "> **Performance:** Linear in the input size.",
+            "The value to parse.",
+            "Parsing failed.",
+            "Parsing succeeded.",
+            "When the value is out of range.",
+            "When memory runs out.",
+        };
+
+        // Act
+        var gradual = GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/documented_tags");
+        var singleFile = GetPageTexts(_fixture.PublicSingleFileFactory, "api");
+
+        // Assert
+        foreach (var text in expected)
+        {
+            Assert.Contains(text, gradual);
+            Assert.Contains(text, singleFile);
+        }
+
+        Assert.Contains("The parsed value.", gradual);
+        Assert.Contains("**Returns:** The parsed value.", singleFile);
+        Assert.Contains("- `DocTagWidget`\n- `documented_tags`", gradual);
+        Assert.Contains("**See also:** `DocTagWidget`, `documented_tags`", singleFile);
+    }
+
+    /// <summary>Validates that the single-file section of a free function writes its <c>@return</c> text.</summary>
+    [Fact]
+    public void CppGenerator_Generate_FreeFunctionReturn_SingleFileWritesReturns()
+    {
+        // Act
+        var singleFile = GetPageTexts(_fixture.PublicSingleFileFactory, "api");
+
+        // Assert
+        Assert.Contains("**Returns:** The ratio of the two values.", singleFile);
+    }
+
+    /// <summary>
+    ///     Validates that the doc comment of a nested namespace definition (<c>namespace fixtures::doc_tags</c>) is
+    ///     the description of that namespace in api.md and is written on its namespace page and in the single file,
+    ///     while the outer namespace keeps no description.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_NamespaceDoc_ShownInApiIndexAndNamespacePage()
+    {
+        // Arrange
+        const string summary = "Declarations that show every supported Doxygen command.";
+
+        // Act
+        var rows = _fixture.PublicFactory.Writers["api"].Operations.OfType<TableOperation>().First().Rows;
+
+        // Assert
+        Assert.Contains(rows, r => r[0].StartsWith("[fixtures::doc_tags]", StringComparison.Ordinal) && r[2] == summary);
+        Assert.Contains(rows, r => r[0].StartsWith("[fixtures]", StringComparison.Ordinal) && r[2] == "*No description provided.*");
+        Assert.Contains(summary, GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags"));
+        Assert.Contains(summary, GetPageTexts(_fixture.PublicSingleFileFactory, "api"));
+    }
+
+    /// <summary>
+    ///     Validates that a using-declaration that names a method or field of a class template base
+    ///     (<c>using DocTagBase&lt;DocTagDerived&gt;::impl;</c>) documents the member with the base member's comment.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_UsingDeclarationOfTemplateBase_TakesBaseMemberDoc()
+    {
+        // Act / Assert
+        Assert.Contains("Implements the operation for the derived class.", GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/DocTagDerived/impl"));
+        Assert.Contains("The shared count.", GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/DocTagDerived/count"));
+    }
+
+    /// <summary>
+    ///     Validates that the doc comment of an anonymous union is shown with each of its fields in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_AnonymousUnionDoc_ShownWithEachField()
+    {
+        // Arrange
+        const string section = "> **Anonymous union:** The value storage, one member at a time.";
+
+        // Act / Assert
+        Assert.Contains(section, GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/DocTagWidget/i"));
+        Assert.Contains(section, GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/DocTagWidget/f"));
+        Assert.Equal(2, GetPageTexts(_fixture.PublicSingleFileFactory, "api").Count(t => t == section));
+    }
 }

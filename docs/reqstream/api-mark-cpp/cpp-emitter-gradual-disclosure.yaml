@@ -17,6 +17,7 @@ sections:
               deterministic.
             children:
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderDocCommentSections
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceSummaryPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-OrderSpecializationsInTypesTable
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitTypePage
@@ -36,6 +37,20 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-CompleteEveryPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderNamesLiterally
             tests: [CppEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage]
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderDocCommentSections
+            title: >-
+              CppEmitterGradualDisclosure shall write the full documentation of every namespace, type,
+              member, free function, enum, alias, concept, and variable page (details, labeled sections,
+              returns, return values, exceptions with linked types, and see-also references, under their own
+              headings), and the namespace's doc comment under the namespace page heading.
+            justification: |
+              Every page kind must show all of the author's documentation; a page kind that wrote only the
+              summary hid warnings, exceptions, and references from readers.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_FunctionWithDocSections_WritesExceptionsReturnValuesSeeAlsoAndLabeledBlocks
+              - CppEmitterGradualDisclosure_Emit_ClassFieldEnumAliasConceptVariableDocSections_Written
+              - CppEmitterGradualDisclosure_Emit_NamespaceWithDoc_WritesDocOnNamespacePageAndApiIndex
+              - CppEmitterGradualDisclosure_Emit_NamespaceWithoutDoc_WritesNoPlaceholderUnderHeading
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
             title: >-
               CppEmitterGradualDisclosure shall produce an api index page listing

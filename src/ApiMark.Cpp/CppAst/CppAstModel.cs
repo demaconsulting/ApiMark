@@ -32,32 +32,44 @@ public record CppSourceLocation(string File, int Line);
 public record CppParamDoc(string Name, string Description);
 
 /// <summary>
+///     A labeled block of a Doxygen comment, such as a <c>@note</c>, <c>@warning</c>, <c>@pre</c>, or titled
+///     <c>@par</c> block, rendered as a <c>&gt; **Label:** text</c> admonition.
+/// </summary>
+/// <param name="Label">
+///     The display label, such as <c>Note</c>, <c>Warning</c>, <c>Precondition</c>, or the title of a
+///     <c>@par</c> block. Never empty.
+/// </param>
+/// <param name="Text">The normalized one-line block text, as Markdown.</param>
+public record CppDocSection(string Label, string Text);
+
+/// <summary>
 ///     Holds the structured documentation extracted from a Doxygen comment block attached
 ///     to a C++ declaration.
 /// </summary>
 /// <remarks>
 ///     All text fields are pre-normalized: leading and trailing whitespace has been removed
 ///     and embedded newlines have been collapsed to single spaces where appropriate.
-///     <see langword="null"/> means no documentation was found for that slot.
+///     <see langword="null"/> means no documentation was found for that slot, and an empty
+///     list means no entry of that kind was found. Text is Markdown: inline markup of the
+///     comment (emphasis, code, links, references, formulas) is already converted.
 /// </remarks>
 /// <param name="Summary">
 ///     The brief description from <c>@brief</c>, or the first plain paragraph when
 ///     <c>@brief</c> is absent.
 /// </param>
 /// <param name="Details">
-///     Extended description from a <c>@details</c> or <c>@remarks</c> block, preserved
-///     with internal whitespace intact.
+///     The detailed description: every paragraph after the summary, the text of <c>@details</c>,
+///     <c>@remarks</c>, and <c>@remark</c> blocks, and untitled <c>@par</c> blocks, in source order,
+///     separated by blank lines. Markdown list items keep their own lines.
 /// </param>
 /// <param name="Params">One entry for each <c>@param</c> tag found on the declaration.</param>
-/// <param name="Returns">Return description from a <c>@return</c> or <c>@returns</c> tag.</param>
-/// <param name="Note">Contextual note from a <c>@note</c> tag, or <see langword="null"/> when absent.</param>
+/// <param name="Returns">Return description from a <c>@return</c>, <c>@returns</c>, or <c>@result</c> tag.</param>
 /// <param name="Example">Example code from a <c>@code</c>/<c>@endcode</c> block, or <see langword="null"/> when absent.</param>
 public record CppDocComment(
     string? Summary,
     string? Details,
     IReadOnlyList<CppParamDoc> Params,
     string? Returns,
-    string? Note = null,
     string? Example = null)
 {
     /// <summary>
@@ -68,6 +80,28 @@ public record CppDocComment(
 
     /// <summary>Gets one entry for each <c>@tparam</c> tag found on the declaration.</summary>
     public IReadOnlyList<CppParamDoc> TemplateParams { get; init; } = [];
+
+    /// <summary>
+    ///     Gets one entry for each <c>@throws</c>, <c>@throw</c>, or <c>@exception</c> tag, in source order:
+    ///     <see cref="CppParamDoc.Name"/> is the exception type as written and
+    ///     <see cref="CppParamDoc.Description"/> the condition (may be empty).
+    /// </summary>
+    public IReadOnlyList<CppParamDoc> Exceptions { get; init; } = [];
+
+    /// <summary>
+    ///     Gets one entry for each <c>@retval</c> tag, in source order: <see cref="CppParamDoc.Name"/> is the
+    ///     value as written and <see cref="CppParamDoc.Description"/> its meaning (may be empty).
+    /// </summary>
+    public IReadOnlyList<CppParamDoc> ReturnValues { get; init; } = [];
+
+    /// <summary>Gets the text of each <c>@see</c> or <c>@sa</c> tag, in source order.</summary>
+    public IReadOnlyList<string> SeeAlso { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the labeled blocks (<c>@note</c>, <c>@warning</c>, <c>@pre</c>, <c>@post</c>, <c>@deprecated</c>,
+    ///     a titled <c>@par</c>, and the other admonition commands), in source order.
+    /// </summary>
+    public IReadOnlyList<CppDocSection> Sections { get; init; } = [];
 }
 
 /// <summary>Names a base type in a C++ class inheritance list.</summary>
@@ -472,7 +506,11 @@ public record CppVariable(
 /// <param name="FreeFunctions">All owned free function declarations contributed to this namespace.</param>
 /// <param name="Enums">All owned enum declarations contributed to this namespace.</param>
 /// <param name="TypeAliases">All owned <c>using</c> type alias declarations contributed to this namespace.</param>
-/// <param name="Doc">Doxygen documentation attached to the namespace, or <see langword="null"/> when absent.</param>
+/// <param name="Doc">
+///     Doxygen documentation attached to the namespace (the first documented <c>namespace</c> block in an
+///     owned header; for <c>namespace a::b</c> the comment documents <c>b</c> only), or
+///     <see langword="null"/> when absent.
+/// </param>
 public record CppNamespaceDecl(
     string QualifiedName,
     IReadOnlyList<CppClass> Classes,

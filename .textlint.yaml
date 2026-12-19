@@ -119,6 +119,7 @@ words:
   - REQDOC
   - REQIMP
   - REQTEST
+  - retval
   - RPAREN
   - sarif
   - Sensmetry

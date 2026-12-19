@@ -19,7 +19,8 @@ the C++ type and expression spellings those records hold.
 | `CppAccessibility` | Enum: `Public`, `Protected`, `Private`. |
 | `CppSourceLocation` | File path and line number of a declaration. |
 | `CppParamDoc` | Documented parameter name and description. |
-| `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Note, Example. |
+| `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Example (members listed below). |
+| `CppDocSection` | Labeled block of a doc comment (`@note`, `@warning`, `@pre`, titled `@par`, ...): label and text. |
 | `CppBaseType` | Direct base-class display name. |
 | `CppTemplateParam` | Template parameter: name (empty when unnamed), declaration as written, pack flag. |
 | `CppEnumValue` | Enumerator name and optional doc comment. |
@@ -40,7 +41,14 @@ The members of the larger model types are:
 - `CppField`: name, type, accessibility, static/deprecated flags, location, doc, optional compile-time literal value.
 - `CppFunction`: name, return type, parameters, accessibility, static/virtual/constructor/variadic/deprecated/deleted
   flags, location, doc.
-- `CppDocComment`: also `TemplateParams` (init property, default empty) for `@tparam` entries.
+- `CppDocComment`: also `TemplateParams` (init property, default empty) for `@tparam` entries, and the init
+  properties `Exceptions` (`@throws`/`@throw`/`@exception` entries as `CppParamDoc` named by exception type),
+  `ReturnValues` (`@retval` entries named by value), `SeeAlso` (`@see`/`@sa` texts), and `Sections`
+  (`CppDocSection` labeled blocks), each default empty and in source order. `Details` holds every paragraph after
+  the summary, separated by blank lines, with Markdown list items on their own lines. All text is Markdown with
+  inline markup already converted.
+- `CppNamespaceDecl`: `Doc` holds the comment of the first documented block of the namespace in an owned header
+  (`namespace a::b` documents `b` only), or `null`.
 - `CppFunction`: also `TemplateParams` (init property, default empty) for a function template: a free function
   template, a member function template, or a constructor or conversion template.
 - `CppFunction`: also the declarator details, init properties defaulting to undeclared so existing positional

@@ -55,6 +55,13 @@ Tests run with the standard xUnit.net test runner.
 - `GetIncludePath` rejects a null `sourceFile` with `ArgumentNullException`.
 - `WriteExternalTypesSection` writes an H2 "External Types" heading and a table row per entry when the set is non-empty;
   writes nothing when the set is empty.
+- `WriteDocumentation` writes a declaration's documentation in one fixed order (summary or placeholder, details,
+  labeled sections, example, template parameters, parameters, returns, return values, exceptions, see also): under
+  headings in the heading layout, and as column-headed tables and `**Returns:**`/`**See also:**` lines without
+  headings in the inline layout; a value-returning non-constructor function always gets a returns entry (its text,
+  else its rendered type); exception and parameter types go through the layout's type renderer, values and names are
+  escaped, empty descriptions get the placeholder, and see-also references that are C++ names are code spans; a
+  missing comment writes only the placeholder, or nothing for a namespace layout.
 
 ### Test Scenarios
 
@@ -318,3 +325,25 @@ and `template <typename T>` followed by `constexpr int size_v<T*> = 8;`. Tested 
 **External Types cells are escaped**: Verifies that the External Types rows for `_Impl` in
 `__detail` and `Holder<T>` in `acme` are `\_Impl` / `\_\_detail` and `Holder\<T\>` / `acme`. Tested by
 `CppEmitter_WriteExternalTypesSection_UnderscoredOrTemplateType_EscapesCells`.
+
+**Heading layout order**: Verifies the full sequence of operations for a comment that fills every slot, with every
+table and reference section under a level-2 heading. Tested by
+`CppEmitter_WriteDocumentation_HeadingLayout_WritesSectionsInOrder`.
+
+**Inline layout without headings**: Verifies the same content and order without headings, with escaped types,
+`Template Parameter`/`Return Value`/`Exception` column headers, and one-line returns and see-also entries. Tested by
+`CppEmitter_WriteDocumentation_InlineLayout_WritesLabelsWithoutHeadings`.
+
+**Returns without text**: Verifies that a value-returning function without `@return` shows its rendered type and
+that a `void` function and a constructor get no returns entry. Tested by
+`CppEmitter_WriteDocumentation_ReturnsWithoutText_WritesRenderedTypeOnlyForValueReturningFunctions`.
+
+**See-also names**: Verifies qualified names with parameters, comma-separated names, a destructor, Doxygen's `#`
+member separator, and prose. Tested by `CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans`.
+
+**Missing comment**: Verifies the placeholder-only output and the empty output of a namespace layout. Tested by
+`CppEmitter_WriteDocumentation_NullDoc_WritesPlaceholderOnly`.
+
+**Exception types rendered**: Verifies that exception types go through the type renderer while return values are
+escaped and empty descriptions get the placeholder. Tested by
+`CppEmitter_WriteDocumentation_ExceptionTypes_UseTypeRenderer`.
