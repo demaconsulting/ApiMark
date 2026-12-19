@@ -1525,7 +1525,8 @@ public partial class CppEmitterGradualDisclosureTests
 
     /// <summary>
     ///     Builds a model with the global namespace (key <c>global-namespace</c>, no qualifier) holding a class and a
-    ///     function that takes it, next to a real namespace named <c>global</c>.
+    ///     function that takes it, next to a real namespace named <c>global</c> holding a class of the same name and a
+    ///     function that takes and returns it unqualified.
     /// </summary>
     private static (CppEmitter emitter, SortedDictionary<string, CppEmitter.NamespaceDeclarations> nsDecls, CppTypeLinkResolver resolver) BuildGlobalData()
     {
@@ -1535,6 +1536,8 @@ public partial class CppEmitterGradualDisclosureTests
         globalNs.FreeFunctions.Add(new CppFunction("c_api", "int", [new CppParameter("w", "Widget")], CppAccessibility.Public, false, false, false, false, false, false, null, null));
         var named = new CppEmitter.NamespaceDeclarations("global");
         named.FreeFunctions.Add(new CppFunction("in_global", "void", [], CppAccessibility.Public, false, false, false, false, false, false, null, null));
+        named.Classes.Add(new CppClass("Widget", [], [], [], [], [], [], false, false, null, null));
+        named.FreeFunctions.Add(new CppFunction("f", "Widget *", [new CppParameter("w", "Widget *")], CppAccessibility.Public, false, false, false, false, false, false, null, null));
         var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal)
         {
             [CppEmitter.GlobalNamespaceKey] = globalNs,
@@ -1589,5 +1592,35 @@ public partial class CppEmitterGradualDisclosureTests
         Assert.Equal("global Namespace", factory.GetWriter("", "global").Operations.OfType<HeadingOperation>().First().Text);
         Assert.StartsWith("// global::in_global\n", Assert.Single(factory.GetWriter("global", "in_global").Operations.OfType<SignatureOperation>()).Code, StringComparison.Ordinal);
         Assert.True(factory.HasWriter("", "global-namespace"));
+    }
+
+    /// <summary>
+    ///     Validates that an unqualified type written in the namespace named <c>global</c> links the type of that
+    ///     namespace on the function page and in the namespace page's Functions table, while the same name written in
+    ///     the global namespace still links the global type.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the global type, known by its plain name, won over C++ name lookup, so <c>Widget *</c> in
+    ///     <c>global::f</c> linked <c>../global-namespace/Widget.md</c>.
+    /// </remarks>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildGlobalData();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var parameterRow = factory.GetWriter("global", "f").Operations.OfType<TableOperation>().First().Rows[0];
+        Assert.Equal(@"[Widget](Widget.md) \*", parameterRow[1]);
+        var functionRow = factory.GetWriter("", "global").Operations.OfType<TableOperation>()
+            .SelectMany(t => t.Rows)
+            .Single(r => r[0].StartsWith("[f]", StringComparison.Ordinal));
+        Assert.Equal(@"[Widget](global/Widget.md) \*", functionRow[1]);
+        var globalParameterRow = factory.GetWriter("global-namespace", "c_api").Operations.OfType<TableOperation>().First().Rows[0];
+        Assert.Equal("[Widget](Widget.md)", globalParameterRow[1]);
     }
 }

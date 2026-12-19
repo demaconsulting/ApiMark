@@ -1192,6 +1192,12 @@ internal sealed record CppTypePageWriteContext(
 
     /// <summary>Gets the relative link from the class page to the page of <paramref name="targetKey"/>.</summary>
     public string Link(string targetKey) => Names.Link(PageDirectory, targetKey);
+
+    /// <summary>
+    ///     Gets the C++ scope of the class's members: the class's qualified name, from which the type link resolver
+    ///     looks up the types its page names.
+    /// </summary>
+    public string Scope => CppEmitter.Qualify(NsDisplayName, Class.Name);
 }
 
 /// <summary>
@@ -1205,4 +1211,11 @@ internal sealed record CppFunctionWriteContext(
     CppTypeLinkResolver CppResolver,
     string CurrentFolder,
     ISet<CppExternalTypeInfo> ExternalTypes,
-    int ParametersHeadingLevel = 2);
+    int ParametersHeadingLevel = 2)
+{
+    /// <summary>
+    ///     Gets the C++ scope of the member: the qualified name of its class, from which the type link resolver looks
+    ///     up the types the member's documentation names.
+    /// </summary>
+    public string Scope => CppEmitter.Qualify(NsDisplayName, ClassName);
+}

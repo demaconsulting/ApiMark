@@ -59,10 +59,14 @@ private `_knownTypes` field.
   looked up and tracked without the leading `::` and, being fully qualified, matches a known type only exactly
   (`::Widget` never links to `acme::Widget`), so it never gives an External Types row in a namespace such as
   `::acme` or `::std`;
-  resolves exact
-  qualified matches first; falls back to an unambiguous short-name match; when no
+  resolves the name from the enclosing scope outward first (`FindPageKey`); falls back to an unambiguous short-name
+  match; when no
   known type matches and the stripped name has a non-empty non-`std` namespace,
   records a `CppExternalTypeInfo` entry.
+  The optional `scope` argument is the C++ scope the type is written in: the qualified name of the enclosing class or
+  namespace, empty (the default) for the global namespace. The page folder cannot be turned back into the scope
+  (namespace keys are flat `a.b` folders, names are sanitized and may get `-2` suffixes, and namespace-page rows use
+  the folder `""`), so every caller passes it; it is passed on to `LinkifyMemberPointer` and the pointee `Linkify`.
   For qualified type strings, the splice uses a position-aware algorithm to prevent
   template-argument prefix corruption: derives `startIdx` as the position after the
   last `::` in the original string (or 0 for unqualified types), calls
@@ -96,11 +100,19 @@ private `_knownTypes` field.
   `acme::Value`); otherwise all text but the classes is escaped, as for any type with a declarator group.
 - **FormatLink** — formats `[Escape(shortName)](path)`, with the path of the page relative to the current folder
   (`LinkPath.Relative`); shared by the base-type and member-pointer-class links.
-- **FindPageKey** — performs exact qualified lookup first, then a short-name scan
-  that returns null when the short name is ambiguous.
+- **FindPageKey** — looks the name up from the scope outward (`FindInEnclosingScopes`), then performs a short-name
+  scan that returns null when the short name is ambiguous.
+- **FindInEnclosingScopes** — looks a name up the way C++ looks up a name written in a scope: `SplitScope` splits the
+  scope at the `::` outside template arguments (`CppSpellingScanner.MaskNestedText`) and drops each component's
+  template arguments (`ns::Box<std::pair<int, int>>::Inner` gives `ns`, `Box`, `Inner`); the name is then tried
+  qualified with the innermost scope, each enclosing scope outward, and as written (the global namespace) last. In
+  `ns::Outer`, `Inner` is tried as `ns::Outer::Inner`, `ns::Inner`, then `Inner`. The known types hold a global type
+  under its plain name, so it is found only when no enclosing scope declares the name: `Widget` written in
+  `namespace global` names `global::Widget`, not the global `Widget`, which an exact plain-name match used to link.
 - **FindMemberPointerClassPageKey** — looks up the class of a member pointer the way C++ looks a name up from the
-  scope it is written in, because the parser writes the class relative to the enclosing scopes: an exact qualified
-  match first; otherwise the candidates are the known types whose name ends with `::` and the class name
+  scope it is written in, because the parser writes the class relative to the enclosing scopes: from the scope
+  outward first (`FindInEnclosingScopes`, the global namespace last); otherwise the candidates are the known types
+  whose name ends with `::` and the class name
   (`Outer::Inner` matches `ns::Outer::Inner`). One candidate is the class; among several, the one whose page key
   shares the most leading folders with the current folder is the class (`Inner::*` on the page of
   `ns::Statics::Inner`, in the folder `ns/Statics`, names `ns::Statics::Inner` and not `other::Inner`), and a tie is
@@ -141,4 +153,5 @@ N/A - in-process utility class only.
 - **CppGenerator** — constructs the resolver from the flattened known-type map.
 - **CppEmitter** — stores and forwards the resolver.
 - **CppEmitterGradualDisclosure** — calls `Linkify` for return-type, parameter,
-  field-type, and alias-type cells and the Returns paragraph.
+  field-type, and alias-type cells and the Returns paragraph, always with the scope of the declaration that names
+  the type.

@@ -17,6 +17,7 @@ sections:
               and unresolvable external types prevents broken links and incorrect navigation.
             children:
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyExactQualifiedMatch
+              - ApiMarkCpp-CppTypeLinkResolver-ResolveFromEnclosingScope
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyUnambiguousShortName
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyAmbiguousShortName
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyPrimitiveType
@@ -34,11 +35,28 @@ sections:
               base type matches a known fully qualified type exactly.
             justification: |
               Exact qualified-name matching is the primary resolution path and must remain
-              deterministic even when short names are ambiguous.
+              deterministic even when short names are ambiguous. The names qualified with the
+              enclosing scopes are tried first (see ApiMarkCpp-CppTypeLinkResolver-ResolveFromEnclosingScope);
+              the name as written is the last scope tried, the global namespace.
             tests:
               - CppTypeLinkResolver_Linkify_ExactQualifiedMatch_EmitsLink
               - CppTypeLinkResolver_Linkify_QualifiedType_StripsQualifiersBeforeLookup
               - CppTypeLinkResolver_Linkify_QualifiedReferenceToAmbiguousType_EmitsCorrectLink
+          - id: ApiMarkCpp-CppTypeLinkResolver-ResolveFromEnclosingScope
+            title: >-
+              CppTypeLinkResolver.Linkify shall look up an unqualified or relatively qualified type name, and the
+              class of a member pointer, from the C++ scope it is written in outward (the enclosing class, then each
+              enclosing namespace, ignoring the template arguments of the scope), trying the global namespace last,
+              before falling back to a short-name or trailing-scope match.
+            justification: |
+              clang writes the types of a declaration as written, unqualified inside their namespace. The global
+              types are known by their plain names, so matching the plain name first linked Widget in
+              namespace global to the global Widget instead of global::Widget, which C++ finds; the page folder
+              cannot be turned back into the scope, so the caller passes it.
+            tests:
+              - CppTypeLinkResolver_Linkify_UnqualifiedNameInNamespaceNamedGlobal_LinksEnclosingNamespaceType
+              - CppTypeLinkResolver_Linkify_UnqualifiedName_ResolvesInnermostScopeFirst
+              - CppTypeLinkResolver_Linkify_MemberPointerClass_ResolvesEnclosingScopeBeforeGlobal
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyUnambiguousShortName
             title: >-
               CppTypeLinkResolver.Linkify shall emit a Markdown link for an unqualified

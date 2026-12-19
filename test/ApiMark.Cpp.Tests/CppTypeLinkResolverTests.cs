@@ -701,4 +701,111 @@ public class CppTypeLinkResolverTests
         // Assert
         Assert.Equal(@"const acme::[Box](Box.md)\<int \*\> \*", result);
     }
+
+    /// <summary>
+    ///     Validates that an unqualified type written in a namespace named <c>global</c> links the type of that
+    ///     namespace, not the global type of the same name, while the same name written in the global namespace links
+    ///     the global type.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the global type is known by its plain name, so an exact match on <c>Widget</c> won over
+    ///     C++ name lookup and <c>void f(Widget *)</c> in <c>namespace global</c> linked the global <c>Widget</c>.
+    /// </remarks>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_UnqualifiedNameInNamespaceNamedGlobal_LinksEnclosingNamespaceType()
+    {
+        // Arrange: a global Widget and a Widget in the namespace named global
+        var knownTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Widget"] = "global-namespace/Widget",
+            ["global::Widget"] = "global/Widget",
+        };
+        var resolver = new CppTypeLinkResolver(knownTypes);
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var inNamespace = resolver.Linkify("Widget *", "global", externalTypes, "global");
+        var inGlobalNamespace = resolver.Linkify("Widget *", "global-namespace", externalTypes, string.Empty);
+        var qualified = resolver.Linkify("global::Widget *", "global-namespace", externalTypes, string.Empty);
+
+        // Assert
+        Assert.Equal(@"[Widget](Widget.md) \*", inNamespace);
+        Assert.Equal(@"[Widget](Widget.md) \*", inGlobalNamespace);
+        Assert.Equal(@"global::[Widget](../global/Widget.md) \*", qualified);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>
+    ///     Validates that an unqualified or relatively qualified type name is looked up from the innermost enclosing
+    ///     scope outward (class, then namespace, then the global namespace), that template arguments of the scope are
+    ///     ignored, and that a name no enclosing scope declares still uses the unambiguous short-name fallback.
+    /// </summary>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_UnqualifiedName_ResolvesInnermostScopeFirst()
+    {
+        // Arrange: Widget in three scopes, Item twice (so its short name alone is ambiguous), Gadget once
+        var knownTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Widget"] = "global-namespace/Widget",
+            ["ns::Widget"] = "ns/Widget",
+            ["ns::Outer"] = "ns/Outer",
+            ["ns::Outer::Widget"] = "ns/Outer/Widget",
+            ["ns::Outer::Inner"] = "ns/Outer/Inner",
+            ["ns::Box::Item"] = "ns/Box/Item",
+            ["other::Item"] = "other/Item",
+            ["lib::Gadget"] = "lib/Gadget",
+        };
+        var resolver = new CppTypeLinkResolver(knownTypes);
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var inClass = resolver.Linkify("Widget", string.Empty, externalTypes, "ns::Outer");
+        var inOtherClass = resolver.Linkify("Widget", string.Empty, externalTypes, "ns::Other");
+        var inOtherNamespace = resolver.Linkify("Widget", string.Empty, externalTypes, "other");
+        var relative = resolver.Linkify("Outer::Inner", string.Empty, externalTypes, "ns::Outer");
+        var templateScope = resolver.Linkify("Item", string.Empty, externalTypes, "ns::Box<std::map<int, int>>");
+        var shortName = resolver.Linkify("Gadget", string.Empty, externalTypes, "ns");
+
+        // Assert
+        Assert.Equal("[Widget](ns/Outer/Widget.md)", inClass);
+        Assert.Equal("[Widget](ns/Widget.md)", inOtherClass);
+        Assert.Equal("[Widget](global-namespace/Widget.md)", inOtherNamespace);
+        Assert.Equal("Outer::[Inner](ns/Outer/Inner.md)", relative);
+        Assert.Equal("[Item](ns/Box/Item.md)", templateScope);
+        Assert.Equal("[Gadget](lib/Gadget.md)", shortName);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>
+    ///     Validates that the class of a member pointer written relative to its scope (<c>int Statics::*</c>) is
+    ///     looked up from the enclosing scope outward, so a class of the enclosing namespace wins over a global class
+    ///     of the same name, which is linked only from the global namespace.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the global class, known by its plain name, was an exact match and won over the class of
+    ///     the enclosing namespace.
+    /// </remarks>
+    [Fact]
+    public void CppTypeLinkResolver_Linkify_MemberPointerClass_ResolvesEnclosingScopeBeforeGlobal()
+    {
+        // Arrange
+        var knownTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Statics"] = "global-namespace/Statics",
+            ["ns::Statics"] = "ns/Statics",
+        };
+        var resolver = new CppTypeLinkResolver(knownTypes);
+        var externalTypes = new SortedSet<CppExternalTypeInfo>();
+
+        // Act
+        var inNamespace = resolver.Linkify("int Statics::*", string.Empty, externalTypes, "ns");
+        var inClass = resolver.Linkify("void (Statics::*)(int)", string.Empty, externalTypes, "ns::Statics");
+        var inGlobalNamespace = resolver.Linkify("int Statics::*", string.Empty, externalTypes, string.Empty);
+
+        // Assert
+        Assert.Equal(@"int [Statics](ns/Statics.md)::\*", inNamespace);
+        Assert.Equal(@"void ([Statics](ns/Statics.md)::\*)(int)", inClass);
+        Assert.Equal(@"int [Statics](global-namespace/Statics.md)::\*", inGlobalNamespace);
+        Assert.Empty(externalTypes);
+    }
 }

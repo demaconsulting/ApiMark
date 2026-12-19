@@ -11,10 +11,20 @@ extern "C" int spelling_c_api(int x);
 /// @brief A function in the global namespace.
 void spelling_global_function();
 
+/// @brief A class in the global namespace, with the same name as a class of the namespace named global.
+struct Widget {};
+
 /// @brief A namespace named global, which is not the global namespace.
 namespace global {
 /// @brief A function in the namespace named global.
 void in_namespace_global();
+
+/// @brief A class in the namespace named global, with the same name as a class of the global namespace.
+struct Widget {};
+
+/// @brief A function that names the class unqualified, which C++ finds in this namespace, not the global one.
+/// @param widget The widget.
+void f(Widget* widget);
 } // namespace global
 
 namespace fixtures::spelling {

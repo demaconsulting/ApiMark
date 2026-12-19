@@ -47,6 +47,8 @@ Tests run with the standard xUnit.net test runner.
 - The global namespace is written on `global-namespace.md` headed `(global namespace)` and listed in api.md by that
   name, its declarations are unqualified in signature comments and linked by their plain names, and a namespace named
   `global` keeps its own page, heading, and qualifier.
+- Every page and table row resolves its type links from the C++ scope of the declaration that names the type, so an
+  unqualified `Widget` in the namespace named `global` links `global::Widget`, not the global `Widget`.
 
 ### Test Scenarios
 
@@ -256,3 +258,10 @@ type link of a global class, and the api.md row. Tested by
 
 **Namespace named global**: Verifies the separate `global` page with its qualified signature. Tested by
 `CppEmitterGradualDisclosure_Emit_GlobalNamespaceAndNamespaceNamedGlobal_DoNotCollide`.
+
+**Types resolved from the declaration's scope**: Verifies that, with a global `Widget` and a `Widget` in the
+namespace named `global`, the parameter `Widget *` of `global::f` is `[Widget](Widget.md) \*` on its page and its
+return type is `[Widget](global/Widget.md) \*` in the `global` namespace page's Functions table, while the
+parameter `Widget` of the global `c_api` still links the global `Widget`. Regression test for the link to
+`../global-namespace/Widget.md`. Tested by
+`CppEmitterGradualDisclosure_Emit_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType`.

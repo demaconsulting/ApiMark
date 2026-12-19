@@ -172,7 +172,9 @@ internal sealed class CppNames
     /// </summary>
     /// <remarks>
     ///     Names are qualified with each namespace's <see cref="CppEmitter.NamespaceDeclarations.QualifiedName"/>, so a
-    ///     type in the global namespace is known by its plain name (<c>Foo</c>), as C++ names it.
+    ///     type in the global namespace is known by its plain name (<c>Foo</c>), as C++ names it. The resolver looks an
+    ///     unqualified name up from the scope it is written in outward and tries this plain name last, so a global
+    ///     <c>Widget</c> never hides the <c>global::Widget</c> that <c>Widget</c> names inside <c>namespace global</c>.
     /// </remarks>
     /// <param name="namespaces">The namespace declarations of the library, by namespace key.</param>
     /// <returns>The known intra-library types.</returns>

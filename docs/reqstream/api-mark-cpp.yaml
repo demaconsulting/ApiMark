@@ -63,6 +63,7 @@ sections:
           - ApiMarkCpp-CppGenerator-RenderMacroUseSiteDocComments
           - ApiMarkCpp-CppGenerator-OmitHostPathsFromTypes
           - ApiMarkCpp-CppGenerator-DocumentGlobalNamespace
+          - ApiMarkCpp-CppGenerator-LinkTypesByCppNameLookup
           - ApiMarkCpp-CppGenerator-RenderMemberPointerTypesConsistently
           - ApiMarkCpp-CppGenerator-EmitSingleFileOutput
           - ApiMarkCpp-CppAstModel

@@ -27,6 +27,9 @@ the standard xUnit.net test runner. No clang installation is needed.
   name) produces plain text and does not produce a link.
 - A fully-qualified reference to one of two ambiguously-named types resolves correctly
   via the exact-match path and produces the correct Markdown link.
+- An unqualified or relatively qualified name, and the class of a member pointer, is looked up from the scope it is
+  written in outward (class, then namespace, then the global namespace last, ignoring the scope's template
+  arguments), so `Widget` in `namespace global` links `global::Widget` even when a global `Widget` is known.
 - Every returned type text is Markdown-escaped (`*`, `<`, `>`, `[`, `]`, and edge underscores get a
   backslash), with the text around a link escaped on its own; a type without Markdown-significant
   characters is returned as written.
@@ -97,6 +100,24 @@ tracked. Regression test for the pointee `int ::` that gave an External Types ro
 to `acme::Widget`, and that `::other::Bag<int>` is tracked as `Bag` in the namespace `other` (not `::other`) as the
 only external type. Regression test for `::std::string` tracked in the namespace `::std`. Tested by
 `CppTypeLinkResolver_Linkify_GlobalQualifiedType_ResolvesWithoutQualifier`.
+
+**Unqualified name in a namespace named global**: Verifies that, with a global `Widget` (`global-namespace/Widget`)
+and `global::Widget` (`global/Widget`) known, `Widget *` written in the scope `global` links `global::Widget`
+(`[Widget](Widget.md) \*` from the folder `global`), that `Widget *` written in the global namespace links the
+global `Widget`, and that `global::Widget *` links `global::Widget` from the global namespace's folder. Regression
+test for the exact plain-name match that linked the global `Widget`. Tested by
+`CppTypeLinkResolver_Linkify_UnqualifiedNameInNamespaceNamedGlobal_LinksEnclosingNamespaceType`.
+
+**Innermost scope first**: Verifies that `Widget` links `ns::Outer::Widget` from the scope `ns::Outer`, `ns::Widget`
+from `ns::Other`, and the global `Widget` from `other`; that `Outer::Inner` from `ns::Outer` links
+`ns::Outer::Inner`; that `Item` from `ns::Box<std::map<int, int>>` links `ns::Box::Item` although `other::Item`
+shares its short name; and that `Gadget`, declared in no enclosing scope, links its only known type by short name.
+Tested by `CppTypeLinkResolver_Linkify_UnqualifiedName_ResolvesInnermostScopeFirst`.
+
+**Member-pointer class from the enclosing scope**: Verifies that, with a global `Statics` and `ns::Statics` known,
+`int Statics::*` from the scope `ns` and `void (Statics::*)(int)` from `ns::Statics` link `ns::Statics`, and
+`int Statics::*` from the global namespace links the global `Statics`. Tested by
+`CppTypeLinkResolver_Linkify_MemberPointerClass_ResolvesEnclosingScopeBeforeGlobal`.
 
 **Parentheses inside template arguments**: Verifies that `acme::Box<void (int)>` and `const acme::Box<(3 > 2)> &`
 link `Box` and keep the rest as written, that `std::function<void (int)>` is returned unchanged, and that no external

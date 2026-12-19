@@ -176,7 +176,10 @@ constructs.
   (`namespace gfx::detail {`) documents the innermost namespace (`gfx::detail`) only. Declarations at file
   scope, including `extern "C"` functions, are listed under *(global namespace)* (page `global-namespace.md`, folder
   `global-namespace/`, as in the .NET output) and are written unqualified everywhere (`int c_api(int x)`), as C++
-  names them; a namespace actually named `global` is documented separately as `global`. Earlier versions listed the
+  names them; a namespace actually named `global` is documented separately as `global`. In the gradual-disclosure
+  pages an unqualified type name links to the type C++ finds from where it is written, from the enclosing class and
+  namespace outward and the global namespace last: `void f(Widget* w);` inside `namespace global` links
+  `global::Widget`, even when the global namespace declares a `Widget` too. Earlier versions listed the
   global namespace as `global` (`global.md`); the old pages are removed on the next run
 - **Template parameters** — every class, function, alias, variable, and concept template shows its template
   header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as

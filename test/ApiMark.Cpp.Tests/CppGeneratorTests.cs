@@ -3706,4 +3706,29 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             factory.Writers.Values.SelectMany(w => w.Operations.OfType<SignatureOperation>()),
             s => s.Code.Contains("global::spelling", StringComparison.Ordinal) || s.Code.Contains("global::device_init", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Validates that <c>void f(Widget* widget)</c> in the namespace named <c>global</c> links the parameter type
+    ///     to <c>global::Widget</c>, the class C++ finds from that namespace, not to the global <c>Widget</c>, and
+    ///     writes no External Types section.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: clang writes the type unqualified (<c>Widget *</c>), and the global class, known by its
+    ///     plain name, won over C++ name lookup, so the cell linked <c>../global-namespace/Widget.md</c>.
+    /// </remarks>
+    [Fact]
+    public void CppGenerator_Generate_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Act
+        var parameterRows = factory.Writers["global/f"].Operations.OfType<TableOperation>().First().Rows;
+
+        // Assert
+        Assert.Contains(parameterRows, r => r[0] == "widget" && r[1] == @"[Widget](Widget.md) \*");
+        Assert.DoesNotContain(factory.Writers["global/f"].Operations.OfType<HeadingOperation>(), h => h.Text == "External Types");
+        Assert.True(factory.Writers.ContainsKey("global/Widget"), "Expected the page of global::Widget");
+        Assert.True(factory.Writers.ContainsKey("global-namespace/Widget"), "Expected the page of the global Widget");
+    }
 }

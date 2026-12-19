@@ -114,7 +114,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   `Box<T>::*` relative to their scope with clang 18 and 22, the gradual tables link each member pointer's class with
   no External Types section, and the global namespace (`global-namespace.md`, headed
   `(global namespace)`, with unqualified signatures such as `int spelling_c_api(int x)` and `device_init`) is
-  separate from the namespace named `global`.
+  separate from the namespace named `global`, where an unqualified `Widget` links `global::Widget` and not the global
+  `Widget`.
 
 ### Test Scenarios
 
@@ -676,3 +677,9 @@ the Statics, Inner, Box, apply, and Versioned pages have no External Types secti
 unqualified signature of a global function. Tested by
 `CppGenerator_Generate_NamespaceNamedGlobal_SeparateFromGlobalNamespace` and
 `CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace`.
+
+**Unqualified type in the namespace named global**: Verifies that `void f(Widget* widget)` in `namespace global`, next
+to a global `struct Widget`, writes the parameter row `widget` | `[Widget](Widget.md) \*` on the page `global/f`
+(linking `global::Widget`, as C++ looks the name up) with no External Types section, and that both `Widget` classes
+get their pages. Regression test for the link to the global `Widget`. Tested by
+`CppGenerator_Generate_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType`.

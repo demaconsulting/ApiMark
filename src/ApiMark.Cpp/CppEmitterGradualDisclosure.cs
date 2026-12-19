@@ -242,7 +242,7 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             ctx.Class.Doc,
-            CreateLayout(2, ctx.CppResolver, ctx.PageDirectory, externalTypes) with { TemplateParams = ctx.Class.TemplateParams });
+            CreateLayout(2, ctx.CppResolver, ctx.PageDirectory, externalTypes, ctx.Scope) with { TemplateParams = ctx.Class.TemplateParams });
         WriteClassBaseTypesParagraph(writer, ctx.Class);
 
         // Collect visible constructors, methods, and fields; sorted alphabetically for deterministic output
@@ -436,7 +436,7 @@ internal sealed class CppEmitterGradualDisclosure
         var methodSummary = CppEmitter.GetSummary(method.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
 
         // Linkify the return type cell using the type link resolver (folder of the type page)
-        var returnType = ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(method.ReturnTypeName), ctx.PageDirectory, externalTypes)!;
+        var returnType = ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(method.ReturnTypeName), ctx.PageDirectory, externalTypes, ctx.Scope)!;
 
         // Show simplified parameter types in the link text so readers can
         // distinguish overloaded methods at a glance
@@ -462,7 +462,7 @@ internal sealed class CppEmitterGradualDisclosure
         var fieldSummary = CppEmitter.GetSummary(field.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
 
         // Linkify the field type cell using the type link resolver (folder of the type page)
-        var typeName = ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(field.TypeName), ctx.PageDirectory, externalTypes)!;
+        var typeName = ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(field.TypeName), ctx.PageDirectory, externalTypes, ctx.Scope)!;
 
         fieldRows.Add(new[] { $"[{MarkdownEscaper.Escape(field.Name)}]({ctx.Link(memberKey)})", typeName, fieldSummary });
     }
@@ -548,7 +548,7 @@ internal sealed class CppEmitterGradualDisclosure
                 .Select(alias =>
                 {
                     var summary = CppEmitter.GetSummary(alias.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                    var underlying = ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName), ctx.PageDirectory, externalTypes)!;
+                    var underlying = ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName), ctx.PageDirectory, externalTypes, ctx.Scope)!;
                     return new[] { $"[{MarkdownEscaper.Escape(alias.Name)}]({ctx.Link(CppNames.AliasKey(ctx.ClassKey, alias.Name))})", underlying, summary };
                 });
             writer.WriteTable(aliasHeaders, aliasRows);
@@ -754,7 +754,7 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             fn.Doc,
-            CreateLayout(parametersHeadingLevel, cppResolver, currentFolder, externalTypes) with { TemplateParams = fn.TemplateParams, Function = fn });
+            CreateLayout(parametersHeadingLevel, cppResolver, currentFolder, externalTypes, nsDisplayName) with { TemplateParams = fn.TemplateParams, Function = fn });
     }
 
     /// <summary>
@@ -828,7 +828,7 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             method.Doc,
-            CreateLayout(ctx.ParametersHeadingLevel, ctx.CppResolver, ctx.CurrentFolder, ctx.ExternalTypes) with
+            CreateLayout(ctx.ParametersHeadingLevel, ctx.CppResolver, ctx.CurrentFolder, ctx.ExternalTypes, ctx.Scope) with
             {
                 TemplateParams = method.TemplateParams,
                 Function = method,
@@ -871,25 +871,30 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             field.Doc,
-            CreateLayout(ctx.ParametersHeadingLevel, ctx.CppResolver, ctx.CurrentFolder, ctx.ExternalTypes));
+            CreateLayout(ctx.ParametersHeadingLevel, ctx.CppResolver, ctx.CurrentFolder, ctx.ExternalTypes, ctx.Scope));
     }
 
     /// <summary>
     ///     Creates the doc-comment layout of a gradual-disclosure page: sections under headings at
-    ///     <paramref name="headingLevel"/>, and types linked relative to the page folder with external types
-    ///     tracked for the page's External Types section.
+    ///     <paramref name="headingLevel"/>, and types linked relative to the page folder, looked up from the
+    ///     declaration's scope, with external types tracked for the page's External Types section.
     /// </summary>
     /// <param name="headingLevel">The heading level of the doc sections.</param>
     /// <param name="cppResolver">The type link resolver.</param>
     /// <param name="currentFolder">The folder of the page, which links are relative to.</param>
     /// <param name="externalTypes">Receives the external types referenced.</param>
+    /// <param name="scope">
+    ///     The C++ scope the documented declaration's types are written in (its class, or its namespace's qualified
+    ///     name; empty for the global namespace), from which unqualified type names are looked up.
+    /// </param>
     /// <returns>The layout.</returns>
     private static CppDocLayout CreateLayout(
         int headingLevel,
         CppTypeLinkResolver cppResolver,
         string currentFolder,
-        ISet<CppExternalTypeInfo> externalTypes) =>
-        new(headingLevel, type => cppResolver.Linkify(CppEmitter.SimplifyTypeName(type), currentFolder, externalTypes)!);
+        ISet<CppExternalTypeInfo> externalTypes,
+        string scope) =>
+        new(headingLevel, type => cppResolver.Linkify(CppEmitter.SimplifyTypeName(type), currentFolder, externalTypes, scope)!);
 
     /// <summary>
     ///     Writes the detail page for a single C++ enum.
@@ -921,7 +926,7 @@ internal sealed class CppEmitterGradualDisclosure
 
         // Emit the documentation with the shared doc-comment writer
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
-        CppEmitter.WriteDocumentation(writer, cppEnum.Doc, CreateLayout(2, _cppResolver, _names.Directory(enumKey), externalTypes));
+        CppEmitter.WriteDocumentation(writer, cppEnum.Doc, CreateLayout(2, _cppResolver, _names.Directory(enumKey), externalTypes, nsDisplayName));
 
         // Emit a values table so readers can see all valid values and their meanings
         if (cppEnum.Values.Count > 0)
@@ -979,10 +984,10 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             alias.Doc,
-            CreateLayout(2, cppResolver, aliasFolder, externalTypes) with { TemplateParams = alias.TemplateParams });
+            CreateLayout(2, cppResolver, aliasFolder, externalTypes, nsDisplayName) with { TemplateParams = alias.TemplateParams });
 
         // Resolve the underlying type to track any non-std external type references
-        cppResolver.Linkify(simplifiedUnderlying, aliasFolder, externalTypes);
+        cppResolver.Linkify(simplifiedUnderlying, aliasFolder, externalTypes, nsDisplayName);
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
         writer.Complete();
     }
@@ -1029,7 +1034,7 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             concept.Doc,
-            CreateLayout(2, _cppResolver, _names.Directory(conceptKey), externalTypes) with { TemplateParams = concept.TemplateParams });
+            CreateLayout(2, _cppResolver, _names.Directory(conceptKey), externalTypes, nsDisplayName) with { TemplateParams = concept.TemplateParams });
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
         writer.Complete();
     }
@@ -1079,10 +1084,10 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             variable.Doc,
-            CreateLayout(2, cppResolver, variableFolder, externalTypes) with { TemplateParams = variable.TemplateParams });
+            CreateLayout(2, cppResolver, variableFolder, externalTypes, nsDisplayName) with { TemplateParams = variable.TemplateParams });
 
         // Resolve the variable type to track any non-std external type references
-        cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), variableFolder, externalTypes);
+        cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), variableFolder, externalTypes, nsDisplayName);
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
         writer.Complete();
     }
@@ -1114,7 +1119,7 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             nsDecls.Doc,
-            CreateLayout(2, cppResolver, string.Empty, externalTypes) with { WritePlaceholder = false });
+            CreateLayout(2, cppResolver, string.Empty, externalTypes, nsDecls.QualifiedName) with { WritePlaceholder = false });
 
         // Type table — one row per owned class or struct, sorted alphabetically with each
         // specialization right after its primary template
@@ -1156,7 +1161,7 @@ internal sealed class CppEmitterGradualDisclosure
                 .Select(alias =>
                 {
                     var summary = CppEmitter.GetSummary(alias.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                    var underlying = cppResolver.Linkify(CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName), string.Empty, externalTypes)!;
+                    var underlying = cppResolver.Linkify(CppEmitter.SimplifyTypeName(alias.UnderlyingTypeName), string.Empty, externalTypes, nsDecls.QualifiedName)!;
                     return new[] { $"[{MarkdownEscaper.Escape(alias.Name)}]({_names.Link(nsDir, CppNames.AliasKey(nsRegistryKey, alias.Name))})", underlying, summary };
                 });
             writer.WriteTable(aliasHeaders, aliasRows);
@@ -1205,7 +1210,7 @@ internal sealed class CppEmitterGradualDisclosure
 
                     // Linkify the return type cell; namespace page folder is "" (root)
                     var returnType = cppResolver.Linkify(
-                        CppEmitter.SimplifyTypeName(fn.ReturnTypeName), string.Empty, externalTypes)!;
+                        CppEmitter.SimplifyTypeName(fn.ReturnTypeName), string.Empty, externalTypes, nsDecls.QualifiedName)!;
                     var linkText = overloadedNames.Contains(fn.Name)
                         ? $"{fn.Name}({CppEmitter.BuildParameterTypeList(fn)})"
                         : fn.Name;
@@ -1234,7 +1239,7 @@ internal sealed class CppEmitterGradualDisclosure
                 .Select(variable =>
                 {
                     var summary = CppEmitter.GetSummary(variable.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                    var type = cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), string.Empty, externalTypes)!;
+                    var type = cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), string.Empty, externalTypes, nsDecls.QualifiedName)!;
                     return new[] { $"[{MarkdownEscaper.Escape(variable.Name)}]({_names.Link(nsDir, CppNames.VariableKey(nsRegistryKey, variable.Name))})", type, summary };
                 });
             writer.WriteTable(variableHeaders, variableRows);

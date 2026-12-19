@@ -47,6 +47,9 @@ member page and table generation.
 - `NsDisplayName`: `string`
 - `Class`: `CppClass`
 - `CppResolver`: `CppTypeLinkResolver`
+- `Scope` (computed): `Qualify(NsDisplayName, Class.Name)` — the class's qualified name, the C++ scope from which
+  the type links of the class page, its member rows, and its member pages are resolved (for a nested class,
+  `NsDisplayName` is already the enclosing class's qualified name).
 
 **CppFunctionWriteContext** (internal record): bundles member-page constants used
 by `WriteFunctionContent` and `WriteFieldContent`.
@@ -56,6 +59,8 @@ by `WriteFunctionContent` and `WriteFieldContent`.
 - `CppResolver`: `CppTypeLinkResolver`
 - `CurrentFolder`: `string`
 - `ExternalTypes`: `ISet<CppExternalTypeInfo>`
+- `Scope` (computed): `Qualify(NsDisplayName, ClassName)` — the member's class, the C++ scope from which its type
+  links are resolved.
 - `ParametersHeadingLevel`: `int`
 
 **CppEmitter instance fields** (private): state carried from construction through dispatch.

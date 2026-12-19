@@ -19,6 +19,7 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderDocCommentSections
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitGlobalNamespacePage
+              - ApiMarkCpp-CppEmitterGradualDisclosure-ResolveTypesFromDeclarationScope
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceSummaryPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-OrderSpecializationsInTypesTable
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitTypePage
@@ -63,6 +64,19 @@ sections:
             tests:
               - CppEmitterGradualDisclosure_Emit_GlobalNamespace_WritesGlobalNamespacePageWithUnqualifiedSignatures
               - CppEmitterGradualDisclosure_Emit_GlobalNamespaceAndNamespaceNamedGlobal_DoNotCollide
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-ResolveTypesFromDeclarationScope
+            title: >-
+              CppEmitterGradualDisclosure shall resolve the type links of every page and table row from the C++
+              scope of the declaration that names the type: the class for a type page and its member rows and member
+              pages, and the enclosing namespace or class for a free function, operator, enum, alias, concept,
+              variable, and namespace page.
+            justification: |
+              The type link resolver looks an unqualified name up from the scope it is given; without it, a page
+              resolved names from the global namespace, so Widget in namespace global linked the global Widget.
+            children:
+              - ApiMarkCpp-CppTypeLinkResolver-ResolveFromEnclosingScope
+            tests:
+              - CppEmitterGradualDisclosure_Emit_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
             title: >-
               CppEmitterGradualDisclosure shall produce an api index page listing

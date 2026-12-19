@@ -21,6 +21,15 @@ them. A pipe is left for the table writer. Using-declaration cells are code span
 (`MarkdownEscaper.CodeSpan`). Doc-comment text and the configured title and description are
 Markdown and are written as they are.
 
+Every `Linkify` call and every doc-comment layout (`CreateLayout(headingLevel, resolver, folder, externalTypes,
+scope)`, whose `scope` is required so no page can silently resolve from the global namespace) passes the C++ scope
+of the declaration that names the type, so an unqualified name links the type C++ finds from there outward: the
+class (`CppTypePageWriteContext.Scope`) for the type page, its member rows, and its operators page; the member's
+class (`CppFunctionWriteContext.Scope`) for member pages; the namespace's `QualifiedName` (empty for the global
+namespace) for free-function, namespace-operator, and namespace pages; and the parent namespace or class
+(`nsDisplayName`) for enum, alias, concept, and variable pages. `Widget *` on the page of `global::f` therefore links
+`global::Widget`, not the global `Widget`.
+
 ### Data Model
 
 **PathConventionRows** (private static): path-convention table shown on `api.md`.

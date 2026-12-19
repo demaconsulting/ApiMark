@@ -478,6 +478,21 @@ sections:
             tests:
               - CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace
               - CppGenerator_Generate_NamespaceNamedGlobal_SeparateFromGlobalNamespace
+          - id: ApiMarkCpp-CppGenerator-LinkTypesByCppNameLookup
+            title: >-
+              CppGenerator shall link an unqualified type name in the gradual-disclosure pages to the documented
+              type C++ finds from the scope the name is written in, from the enclosing class and namespace outward
+              and the global namespace last, so Widget written in namespace global links global::Widget even when
+              the global namespace declares a Widget too.
+            justification: |
+              clang writes a parameter type as written (Widget *), unqualified. Linking the global type of the same
+              name sends readers to the wrong page; the reviewer found void f(Widget*) in namespace global linked to
+              the global Widget.
+            children:
+              - ApiMarkCpp-CppTypeLinkResolver-ResolveFromEnclosingScope
+              - ApiMarkCpp-CppEmitterGradualDisclosure-ResolveTypesFromDeclarationScope
+            tests:
+              - CppGenerator_Generate_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType
           - id: ApiMarkCpp-CppGenerator-RenderMemberPointerTypesConsistently
             title: >-
               CppGenerator shall write the class of a member-pointer type relative to the enclosing namespaces and
