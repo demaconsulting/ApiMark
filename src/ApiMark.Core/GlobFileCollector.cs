@@ -226,16 +226,25 @@ public static class GlobFileCollector
     }
 
     /// <summary>
-    ///     Returns the existing folders that the include patterns name before their first wildcard.
+    ///     Returns the existing folders that the include patterns kept by <see cref="Collect"/> name before
+    ///     their first wildcard.
     /// </summary>
     /// <remarks>
     ///     These are the folders a user pointed at: for <c>src/**/*.vhd</c> the folder <c>src</c>, for a
     ///     pattern without wildcards the folder of the file it names, and for <c>**/*.vhd</c> the working
     ///     directory itself. A caller that reads the selected files can allow reads only inside these
-    ///     folders, so a link that points elsewhere is not read. Exclusions, empty patterns, and folders
-    ///     that do not exist are left out. Reads only whether each folder exists.
+    ///     folders, so a link that points elsewhere is not read. The patterns are cleaned exactly as
+    ///     <see cref="Collect"/> cleans them for the same <paramref name="languageExtensions"/>: an absolute
+    ///     pattern without wildcards whose extension is not a language extension, which <see cref="Collect"/>
+    ///     ignores, names no folder, so a pattern the selection ignores cannot widen the folders a caller may
+    ///     read. Exclusions, empty patterns, and folders that do not exist are left out. Reads only whether
+    ///     each folder exists.
     /// </remarks>
     /// <param name="patterns">The patterns, as given to <see cref="Collect"/>. Must not be null.</param>
+    /// <param name="languageExtensions">
+    ///     The extensions given to <see cref="Collect"/> for the same patterns, with the leading dot,
+    ///     compared ignoring case. Must not be null.
+    /// </param>
     /// <param name="workingDirectory">
     ///     The fully qualified folder relative patterns are resolved against. Must not be null.
     /// </param>
@@ -244,18 +253,26 @@ public static class GlobFileCollector
     ///     comparison).
     /// </returns>
     /// <exception cref="ArgumentNullException">
-    ///     Thrown when <paramref name="patterns"/>, <paramref name="workingDirectory"/>, or a pattern is null.
+    ///     Thrown when <paramref name="patterns"/>, <paramref name="languageExtensions"/>,
+    ///     <paramref name="workingDirectory"/>, or a pattern is null.
     /// </exception>
     /// <exception cref="ArgumentException">Thrown when a pattern cannot be parsed, naming the pattern.</exception>
-    public static IReadOnlyList<string> GetPatternFolders(IEnumerable<string> patterns, string workingDirectory)
+    public static IReadOnlyList<string> GetPatternFolders(
+        IEnumerable<string> patterns,
+        IEnumerable<string> languageExtensions,
+        string workingDirectory)
     {
         // Guard against null arguments
         ArgumentNullException.ThrowIfNull(patterns);
+        ArgumentNullException.ThrowIfNull(languageExtensions);
         ArgumentNullException.ThrowIfNull(workingDirectory);
 
+        // Keep only the include patterns that Collect keeps for the same extensions, so a pattern the
+        // selection ignores (an absolute file of another language) cannot add a folder that may be read
         var folders = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var pattern in CleanPatterns(patterns, extensions: null).Where(p => !p.IsExclusion))
+        var extensions = languageExtensions.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var pattern in CleanPatterns(patterns, extensions).Where(p => !p.IsExclusion))
         {
             // The literal base is the folder part before the first wildcard, in forward-slash form
             var literalBase = GlobPattern.Parse(pattern.Body).LiteralBase;
@@ -280,11 +297,11 @@ public static class GlobFileCollector
     ///     ignored rather than passed on to the parser of the language.
     /// </remarks>
     /// <param name="patterns">The patterns as given. Must not contain null.</param>
-    /// <param name="extensions">The language extensions, or <see langword="null"/> to keep every pattern.</param>
+    /// <param name="extensions">The language extensions, with the leading dot, compared ignoring case.</param>
     /// <returns>The cleaned patterns, in order.</returns>
     /// <exception cref="ArgumentNullException">Thrown when a pattern is null.</exception>
     /// <exception cref="ArgumentException">Thrown when a pattern cannot be parsed, naming the pattern.</exception>
-    private static List<CleanPattern> CleanPatterns(IEnumerable<string> patterns, IReadOnlyCollection<string>? extensions)
+    private static List<CleanPattern> CleanPatterns(IEnumerable<string> patterns, IReadOnlyCollection<string> extensions)
     {
         var cleaned = new List<CleanPattern>();
         foreach (var pattern in patterns)
@@ -304,8 +321,7 @@ public static class GlobFileCollector
             }
 
             // Ignore an absolute file path of another language
-            if (extensions is not null &&
-                Path.IsPathFullyQualified(body) &&
+            if (Path.IsPathFullyQualified(body) &&
                 !GlobPattern.Parse(body).HasWildcard &&
                 !extensions.Contains(Path.GetExtension(body), StringComparer.OrdinalIgnoreCase))
             {

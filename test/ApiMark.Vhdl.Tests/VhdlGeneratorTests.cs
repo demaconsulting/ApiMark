@@ -363,6 +363,40 @@ public class VhdlGeneratorTests
     }
 
     /// <summary>
+    ///     Validates that a <c>--source</c> pattern the selection ignores (an absolute path to a file that is
+    ///     not VHDL) does not allow reads in its folder: a source that links to a file there is reported and
+    ///     not read.
+    /// </summary>
+    /// <remarks>
+    ///     The linked file is valid VHDL with a distinctive entity name, so a read would show as a page or
+    ///     as that name in a message; neither may appear.
+    /// </remarks>
+    [Fact]
+    public void VhdlGenerator_Parse_SourceFileLinkIntoFolderOfIgnoredPattern_ReportsErrorWithoutReading()
+    {
+        // Arrange: an absolute pattern names a text file in outside, and src holds a link to a file there
+        using var scratch = ScratchDirectory.Create("ApiMarkVhdlTests_");
+        scratch.WriteText("src/good.vhd", EntityText("good_unit"));
+        var allowed = scratch.WriteText("outside/allowed.txt", "not VHDL");
+        scratch.WriteText("outside/secret.vhd", EntityText("secret_marker"));
+        CreateLink(scratch, LinkKind.SymbolicLinkFile, "src/evil.vhd", "outside/secret.vhd");
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib", WorkingDirectory = scratch.Path, Sources = [allowed, "src/*.vhd"] };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        new VhdlGenerator(options).Parse(context).Emit(factory, new EmitConfig(), context);
+
+        // Assert: one error names the link, nothing of the linked file is read, and the real source is documented
+        var error = Assert.Single(context.Errors);
+        Assert.StartsWith("Error: did not read", error, StringComparison.Ordinal);
+        Assert.Contains("evil.vhd", error, StringComparison.Ordinal);
+        Assert.DoesNotContain(context.Errors.Concat(context.Lines), m => m.Contains("secret_marker", StringComparison.Ordinal));
+        Assert.DoesNotContain(factory.Writers.Keys, k => k.Contains("secret_marker", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(factory.Writers.Keys, k => k.Contains("good_unit", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     ///     Validates that a source file that is a symbolic link to a file inside a folder the patterns name
     ///     is read.
     /// </summary>

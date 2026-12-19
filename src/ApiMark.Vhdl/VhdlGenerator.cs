@@ -46,7 +46,8 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
     ///         The files the <see cref="VhdlGeneratorOptions.Sources"/> patterns select (see
     ///         <see cref="GlobFileCollector.Collect"/>) are read through a read-only DemaConsulting.FileScope
     ///         scope in the within link mode, whose roots are the real paths of the existing folders the
-    ///         include patterns name before their first wildcard. A file is read only when the file opened
+    ///         include patterns kept by the selection name before their first wildcard (a pattern the
+    ///         selection ignores names none). A file is read only when the file opened
     ///         is inside one of them, so a symbolic link committed in a source folder that points elsewhere
     ///         (or one swapped in after the patterns were expanded) is not read: it is reported as one
     ///         <c>Error:</c> line and the run continues with the other files. Files with more than one hard
@@ -180,12 +181,15 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
 
     /// <summary>
     ///     Reads the selected source files through a read-only scope in the within link mode whose roots
-    ///     are the folders the include patterns name, yielding the text of each file that may be read.
+    ///     are the folders the kept include patterns name, yielding the text of each file that may be read.
     /// </summary>
     /// <remarks>
     ///     The roots are the real paths (links resolved, short 8.3 names expanded) of the existing folders
-    ///     named by the include patterns before their first wildcard, and each file is read at its real
-    ///     path, because a contained scope refuses short names and decides on the file it opened. A file
+    ///     named, before their first wildcard, by the include patterns the selection kept
+    ///     (<see cref="GlobFileCollector.GetPatternFolders"/> with the same extensions as
+    ///     <see cref="CollectSourceFiles"/>, so an ignored pattern, such as an absolute path to a file that
+    ///     is not VHDL, adds no folder). Each file is read at its real path, because a contained scope
+    ///     refuses short names and decides on the file it opened. A file
     ///     whose real location is outside every root is not read and is reported as an <c>Error:</c> line
     ///     through <paramref name="context"/>, as is a file the operating system refuses; the other files
     ///     are still read. When the scope cannot be created no file is read and one error says why. The
@@ -197,10 +201,11 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <returns>The path and text of each file read, in the order of <paramref name="files"/>.</returns>
     private IEnumerable<(string File, string Text)> ReadSourceFiles(IReadOnlyList<string> files, string cwd, IContext context)
     {
-        // Resolve the folders the patterns name to their real paths through a trusted scope
+        // Resolve the folders the kept include patterns name (the same patterns and extensions as the
+        // selection, so an ignored pattern adds no folder) to their real paths through a trusted scope
         using var trusted = Scope.Trusted(cwd);
         var roots = new List<string>();
-        foreach (var folder in GlobFileCollector.GetPatternFolders(_options.Sources, cwd))
+        foreach (var folder in GlobFileCollector.GetPatternFolders(_options.Sources, VhdlExtensions, cwd))
         {
             if (TryGetRealPath(trusted, folder, out var realFolder, out _) &&
                 !roots.Contains(realFolder, PathIdentity.Comparer))

@@ -101,12 +101,14 @@ in *Glob Patterns*.
   parsed once.
 - A source file is read only when its real location is inside a folder that an include
   pattern names before its first wildcard (`src` for `src/**/*.vhd`; the current folder for
-  `**/*.vhd`). A source file that is a symbolic link to a file elsewhere is not read: it is
-  reported as `Error: did not read <file> — <reason>`, the other files are still documented,
-  and the run exits with code 1. To document such a file, add a `--source` pattern for the
-  folder it points into. Links that stay inside the folders, folders you name that are
-  themselves links, and files with several hard links are read normally. A volume mounted
-  inside a source folder is not crossed; name the mounted folder in a pattern of its own.
+  `**/*.vhd`). A pattern that is ignored, an absolute path to a file that is not a `.vhd` or
+  `.vhdl` file, names no folder. A source file that is a symbolic link to a file elsewhere is
+  not read: it is reported as `Error: did not read <file> — <reason>`, the other files are
+  still documented, and the run exits with code 1. To document such a file, add a `--source`
+  pattern for the folder it points into. Links that stay inside the folders, folders you name
+  that are themselves links, and files with several hard links are read normally. A volume
+  mounted inside a source folder is not crossed; name the mounted folder in a pattern of its
+  own.
 
 ### Examples
 

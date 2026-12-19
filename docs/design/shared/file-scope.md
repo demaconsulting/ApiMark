@@ -197,8 +197,9 @@ analyzer. ApiMark does not use them and does not claim them.
   `FileId.TryGet` identity keeps only the first name of a file (a file reached through a link and its real
   folder, by separate patterns or by separate `CollectBelow` walks, or through two hard links), and a path
   whose identity cannot be read, or has no file index, is kept.
-- **VHDL source reads.** `VhdlGenerator` takes the folders the include `--source` patterns name
-  (`GlobFileCollector.GetPatternFolders`, from `GlobPattern.LiteralBase`), resolves each with
+- **VHDL source reads.** `VhdlGenerator` takes the folders the include `--source` patterns kept by the
+  selection name (`GlobFileCollector.GetPatternFolders` with the VHDL extensions, from
+  `GlobPattern.LiteralBase`), resolves each with
   `TryGetRealPath` through a trusted scope, and creates one scope per run with `Scope.Create(new
   ScopeOptions { BaseDirectory = roots[0], Roots = roots, LinkMode = LinkMode.Within, ReadOnly = true,
   AllowHardLinks = true, AcceptReducedGuarantees = true })`. Each selected file is resolved with

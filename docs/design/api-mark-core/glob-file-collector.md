@@ -106,15 +106,20 @@ language extension below each given folder.
   (two folders that are one folder through a link give each file once).
 
 **GlobFileCollector.GetPatternFolders** (public static): Returns the existing
-folders that the include patterns name before their first wildcard.
+folders that the include patterns kept by `Collect` name before their first
+wildcard.
 
-- *Parameters*: `IEnumerable<string> patterns`, `string workingDirectory`.
+- *Parameters*: `IEnumerable<string> patterns`,
+  `IEnumerable<string> languageExtensions`, `string workingDirectory`.
 - *Returns*: fully qualified folders in pattern order, each once (ordinal).
-- *Algorithm*: for every cleaned include pattern, take
+- *Algorithm*: for every include pattern that `CleanPatterns` keeps with the
+  same `languageExtensions` as `Collect` (an absolute wildcard-free pattern of
+  another language, which `Collect` ignores, names no folder), take
   `GlobPattern.Parse(body).LiteralBase` (`src` for `src/**/*.vhd`, the file's
   folder for a wildcard-free pattern, empty for `**/*.vhd`), resolve it against
   `workingDirectory` unless rooted, and keep it when the folder exists.
-- *Purpose*: VhdlGenerator reads the selected sources only inside these folders.
+- *Purpose*: VhdlGenerator reads the selected sources only inside these folders,
+  so a pattern the selection ignores cannot widen what may be read.
 
 **GlobFileCollector.ReportDiagnostics** (private static): Writes one
 `Warning:` line through `IContext.WriteLine` per distinct diagnostic of a call
@@ -204,5 +209,5 @@ segment is split on `/` and, on Windows, `\`.
   passed to clang and documented.
 - **VhdlGenerator** — calls `GlobFileCollector.Collect` with VHDL extensions
   (`.vhd`, `.vhdl`) and the configured `Sources` patterns to discover which
-  VHDL files are parsed, and `GlobFileCollector.GetPatternFolders` to find the
-  folders it may read them from.
+  VHDL files are parsed, and `GlobFileCollector.GetPatternFolders` with the
+  same extensions to find the folders it may read them from.

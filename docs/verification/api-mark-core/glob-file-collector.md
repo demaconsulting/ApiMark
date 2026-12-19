@@ -50,7 +50,8 @@ another case) are skipped on other platforms.
   part is searched.
 - `CollectBelow` takes folder names literally, searches a folder that is itself a link, and
   warns once about a link below folders that overlap.
-- `GetPatternFolders` returns the existing folders the include patterns name.
+- `GetPatternFolders` returns the existing folders the include patterns kept for the language
+  name; an absolute pattern of another language, which `Collect` ignores, names no folder.
 - An invalid pattern throws `ArgumentException` naming it.
 - `Collect` throws `ArgumentNullException` for null `patterns`, `languageExtensions`,
   `workingDirectory`, or `context`.
@@ -234,3 +235,8 @@ through `inc`, without a warning. Tested by
 `!tb/**`, `missing/**`, and a repeated `src/*.vhd` give `src`, `lib`, and `x`, fully
 qualified, once each and in order. Tested by
 `GlobFileCollector_GetPatternFolders_IncludePatterns_ReturnsExistingNamedFolders`.
+
+**Ignored pattern names no folder**: Verifies that an absolute `outside/allowed.txt`,
+`src/*.vhd`, and an absolute `lib/a.vhd` with the VHDL extensions give `src` and `lib` but not
+`outside`. Tested by
+`GlobFileCollector_GetPatternFolders_IgnoredAbsolutePatternOfOtherLanguage_NamesNoFolder`.

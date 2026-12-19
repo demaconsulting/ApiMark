@@ -33,6 +33,9 @@ skipped, or fails when `FILESCOPE_REQUIRE_LINKS=1` is set, as in CI.
 - A source file that is a symbolic link to a file outside the folders the `--source` patterns
   name is reported as one `Error: did not read` naming it, its content appears in no message and
   no page, and the other sources are documented.
+- A `--source` pattern the selection ignores (an absolute path to a file that is not VHDL)
+  allows no reads: a source that links into its folder is reported as one `Error: did not read`
+  and its content appears nowhere.
 - A symbolic link to a file inside a pattern folder, a pattern folder that is itself a link, and
   a source with a second hard link elsewhere are read without an error.
 - A link loop below a source folder parses each file once and is reported as a warning, not an
@@ -88,6 +91,14 @@ link to `outside/secret.vhd` (a valid entity named `secret_marker`) and the patt
 exactly one error starting with `Error: did not read` names `evil.vhd`, no message and no page
 mentions `secret_marker`, and the real source in `src` is documented.
 This scenario is tested by `VhdlGenerator_Parse_SourceFileLinkToOutside_ReportsErrorWithoutReading`.
+
+**Ignored pattern does not widen reads**: Verifies that with the patterns
+`<abs>/outside/allowed.txt` and `src/*.vhd`, and `src/evil.vhd` a symbolic link to
+`outside/secret.vhd` (entity `secret_marker`), exactly one error starting with
+`Error: did not read` names `evil.vhd`, no message and no page mentions `secret_marker`, and
+`good_unit` is documented.
+This scenario is tested by
+`VhdlGenerator_Parse_SourceFileLinkIntoFolderOfIgnoredPattern_ReportsErrorWithoutReading`.
 
 **Source file linked inside a pattern folder is read**: Verifies that `src/alias.vhd`, a symbolic
 link to `src/lib/e.vhd`, is read through the pattern `src/*.vhd` and its entity documented without

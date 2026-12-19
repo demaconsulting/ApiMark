@@ -833,10 +833,36 @@ public sealed class GlobFileCollectorTests : IDisposable
         string[] patterns = ["src/**/*.vhd", "../lib/a.vhd", Path.Join(abs, "*.vhd"), "!tb/**", "missing/**", "src/*.vhd"];
 
         // Act
-        var folders = GlobFileCollector.GetPatternFolders(patterns, cwd);
+        var folders = GlobFileCollector.GetPatternFolders(patterns, VhdlExtensions, cwd);
 
         // Assert: src, lib, and the absolute folder, each once, in pattern order
         Assert.Equal([Path.GetFullPath(src), Path.GetFullPath(lib), Path.GetFullPath(abs)], folders);
+    }
+
+    /// <summary>
+    ///     Verifies that an absolute pattern without wildcards for a file of another language, which
+    ///     <see cref="GlobFileCollector.Collect"/> ignores, names no folder, while an absolute file of the
+    ///     language still names its folder.
+    /// </summary>
+    /// <remarks>
+    ///     A folder returned here may be read by the caller, so an ignored pattern must not widen it; this
+    ///     needs no link, so it runs on every machine.
+    /// </remarks>
+    [Fact]
+    public void GlobFileCollector_GetPatternFolders_IgnoredAbsolutePatternOfOtherLanguage_NamesNoFolder()
+    {
+        // Arrange: a working folder with src, a text file outside it, and a VHDL file in a sibling lib
+        var cwd = _scratch.CreateFolder("work");
+        var src = _scratch.CreateFolder("work/src");
+        var allowed = _scratch.WriteText("outside/allowed.txt", string.Empty);
+        var kept = _scratch.WriteText("lib/a.vhd", string.Empty);
+        string[] patterns = [allowed, "src/*.vhd", kept];
+
+        // Act
+        var folders = GlobFileCollector.GetPatternFolders(patterns, VhdlExtensions, cwd);
+
+        // Assert: src and lib, but not the folder of the ignored text file
+        Assert.Equal([Path.GetFullPath(src), Path.GetFullPath(Path.GetDirectoryName(kept)!)], folders);
     }
 
     // =========================================================================

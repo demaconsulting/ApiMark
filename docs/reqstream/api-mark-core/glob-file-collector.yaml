@@ -166,14 +166,17 @@ sections:
               - GlobFileCollector_CollectBelow_FolderIsLinkWithLoopInside_ReturnsEachFileOnce
               - GlobFileCollector_CollectBelow_OverlappingFoldersWithLink_WarnsOnce
           - id: ApiMarkCore-GlobFileCollector-NamePatternFolders
-            title: GlobFileCollector shall name the existing folders that the include patterns name before their first wildcard, fully qualified and each once.
+            title: GlobFileCollector shall name the existing folders that the include patterns it keeps for the given language extensions name before their first wildcard, fully qualified and each once, so that a pattern Collect ignores names no folder.
             justification: |
               A generator that reads the selected files allows reads only inside the
               folders the user pointed at, so a link committed in a source folder cannot
               make it read a file elsewhere; it needs those folders from the same
-              patterns.
+              patterns. The folders come from the patterns the selection kept, cleaned by
+              the same rule, so a pattern the selection ignores (an absolute path to a file
+              of another language) cannot widen what may be read.
             tests:
               - GlobFileCollector_GetPatternFolders_IncludePatterns_ReturnsExistingNamedFolders
+              - GlobFileCollector_GetPatternFolders_IgnoredAbsolutePatternOfOtherLanguage_NamesNoFolder
           - id: ApiMarkCore-GlobFileCollector-RejectInvalidPatterns
             title: GlobFileCollector shall throw ArgumentException naming a pattern that cannot be parsed, before any folder is searched.
             justification: |

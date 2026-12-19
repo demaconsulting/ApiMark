@@ -64,7 +64,9 @@ returns a ready-to-emit `VhdlEmitter`.
   3. When no files are matched, emit `"Error: no .vhd or .vhdl files matched the
      --source patterns."` via `context.WriteError` and return an empty `VhdlEmitter`.
   4. Read the files (`ReadSourceFiles`, an iterator, so one text is held at a time):
-     take the folders the include patterns name (`GlobFileCollector.GetPatternFolders`),
+     take the folders the include patterns kept by the selection name
+     (`GlobFileCollector.GetPatternFolders` with the VHDL extensions, so an ignored
+     pattern adds no folder),
      resolve each to its real path with `TryGetRealPath` through a trusted FileScope
      scope over `cwd`, and create one read-only scope (`CreateSourceScope`:
      `LinkMode.Within`, `ReadOnly`, `AllowHardLinks`, `AcceptReducedGuarantees`, the real

@@ -317,8 +317,9 @@ files on the filesystem using gitignore-style glob patterns.
   IEnumerable<string> languageExtensions, string workingDirectory, IContext context)` — evaluates
   the ordered inclusion and exclusion patterns against the filesystem and returns the matching
   absolute paths; `CollectBelow(folders, languageExtensions, context)` returns every language file
-  below the given folders; `GetPatternFolders(patterns, workingDirectory)` names the existing
-  folders the include patterns point at. Links to folders found while searching are not entered and
+  below the given folders; `GetPatternFolders(patterns, languageExtensions, workingDirectory)` names
+  the existing folders that the kept include patterns point at. Links to folders found while
+  searching are not entered and
   are reported as `Warning:` lines through the context.
 - *Constraints*: Non-existent roots are silently skipped; the last matching pattern decides and
   `!`-prefixed patterns exclude; include patterns ending in `*` or `**` select only language files;
