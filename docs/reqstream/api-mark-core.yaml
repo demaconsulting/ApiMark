@@ -196,13 +196,15 @@ sections:
         tests:
           - ApiMarkCore_CompactPage_HeadingsAndAnchors_AllIdsUnique
       - id: ApiMarkCore-MarkdownEscaper-ProvideMarkdownEscaping
-        title: ApiMark Core shall provide one Markdown escaper that makes code-derived text render literally in headings, paragraphs, link texts, and table cells and writes code as inline code spans, without changing the GitHub id of an escaped heading and without escaping a table cell's pipes twice.
+        title: ApiMark Core shall provide one Markdown escaper that makes code-derived text render literally in headings, paragraphs, link texts, and table cells and writes code as inline code spans, without changing the GitHub id of an escaped heading and without escaping a table cell's pipes twice, and that keeps Markdown prose from rendering headings.
         tags: [system]
         justification: |
           C++, .NET, and VHDL names, signatures, identifiers, and rendered default values contain
           characters that Markdown reads as emphasis, HTML, links, math, or escapes. Every emitter
           needs the same, tested rules, and escaping must not change the ids that links and anchors
           use, break the link labels names are written in, or break the cells the table writer escapes.
+          Doc-comment prose stays Markdown, but a heading in it would add an id that the emitters'
+          anchor numbering does not know.
         children:
           - ApiMarkCore-MarkdownEscaper-EscapeInlineText
           - ApiMarkCore-MarkdownEscaper-KeepInWordUnderscores
@@ -211,6 +213,7 @@ sections:
           - ApiMarkCore-MarkdownEscaper-EscapeClosingHashes
           - ApiMarkCore-MarkdownEscaper-CompactBalancedBrackets
           - ApiMarkCore-MarkdownEscaper-CodeSpanFence
+          - ApiMarkCore-MarkdownEscaper-NeutralizeProseHeadings
           - ApiMarkCore-MarkdownEscaper-RejectNull
         tests:
           - ApiMarkCore_MarkdownEscaping_EscapedHeading_KeepsSlugOfRawText

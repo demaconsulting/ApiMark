@@ -156,6 +156,10 @@ checked operator methods those tests reference.
 - A `<see cref>` carrying an explicit display label that targets a constructor is never linked, even when the
   constructor's declaring type is a resolvable, emitted intra-assembly type — constructors are never linked regardless
   of whether the reference has an explicit label.
+- A heading line or a `---`/`===` underline under text in remarks, a summary, a parameter description, or example
+  prose gets a backslash and keeps its words; heading lines and angle brackets inside code are unchanged.
+- XML-escaped angle brackets in text and explicit `<see>` labels, and an ampersand that would start a character
+  reference, render literally (backslash-escaped); an ampersand that cannot start a reference is unchanged.
 
 ### Test Scenarios
 
@@ -987,3 +991,34 @@ type-argument list. Tested by
 `XmlDocReader_GetSummary_ExtensionMemberCrefs_LabelsByStaticClassAndReceiver`,
 `XmlDocReader_GetSummary_UnresolvedExtensionMemberCref_DropsGroupingSegment`, and
 `XmlDocReader_GetSummary_UnresolvedGenericExtensionMemberCref_DeclaresBlockTypeParameters`.
+
+**Heading lines in remarks render as text**: Arrange remarks with `# Usage` and `## Process` lines between text
+lines. Expected: `Intro.\n\# Usage\nCall it.\n\## Process\nThen wait.`. Tested by
+`XmlDocReader_GetRemarks_HeadingLines_RenderAsText`.
+
+**Setext underlines in remarks render as text**: Arrange remarks with `Title` over `---` and `Other title` over
+`===`. Expected: both underlines get a backslash (`\---`, `\===`). Tested by
+`XmlDocReader_GetRemarks_SetextUnderline_RendersAsText`.
+
+**Single-line text that opens a heading**: Arrange a summary `# Starts like a heading.`, a parameter description
+`## Also like a heading.`, and an example whose prose `# Steps` precedes a code block. Expected: `\#` and `\##`
+openings, and the code part unchanged. Tested by `XmlDocReader_GetSummary_HeadingOpening_RendersAsText`.
+
+**XML-escaped angle brackets render literally**: Arrange the summary `Returns a List&lt;T&gt; when a &gt; b.`.
+Expected: `Returns a List\<T\> when a \> b.`. Tested by
+`XmlDocReader_GetSummary_XmlEscapedAngleBrackets_RenderLiterally`.
+
+**XML-escaped HTML heading renders as text**: Arrange remarks with `&lt;h2&gt;Raw&lt;/h2&gt;` and an XML
+`<h3>Element</h3>` element. Expected: `\<h2\>Raw\</h2\> and Element.`. Tested by
+`XmlDocReader_GetRemarks_EscapedHtmlHeading_RendersAsText`.
+
+**Character references render literally**: Arrange a summary with the texts `&amp;`, `&#35;`, `&#x23;`, `A & B`,
+`&&`, and `&nope`. Expected: the first three get a backslash before the ampersand; the others are unchanged.
+Tested by `XmlDocReader_GetSummary_EscapedCharacterReference_RendersLiterally`.
+
+**Explicit see labels render literally**: Arrange `<see cref="T:Foo.Baz">the List&lt;T&gt; wrapper</see>`.
+Expected: `the List\<T\> wrapper`. Tested by `XmlDocReader_GetSummary_SeeLabelWithAngleBrackets_RendersLiterally`.
+
+**Code is never escaped**: Arrange remarks with `<c>List&lt;T&gt; &amp;amp;</c>` and a multi-line `<code>` block
+holding `# comment`, `List&lt;int&gt;`, and `---`. Expected: `` `List<T> &amp;` `` and the fenced block with its
+lines unchanged. Tested by `XmlDocReader_GetRemarks_CodeWithHeadingAndAngleBrackets_IsUnchanged`.

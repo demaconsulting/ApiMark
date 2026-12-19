@@ -249,6 +249,8 @@ sections:
           - ApiMarkDotNet-XmlDocReader-EscapeProseCrefLabels
           - ApiMarkDotNet-XmlDocReader-FunctionPointerCrefLabels
           - ApiMarkDotNet-XmlDocReader-LabelExtensionMemberCrefs
+          - ApiMarkDotNet-XmlDocReader-ProseCreatesNoHeadings
+          - ApiMarkDotNet-XmlDocReader-RenderXmlEscapedCharactersLiterally
           - ApiMarkDotNet-ExternalXmlDocResolver-LocateAndCacheReferencedAssemblyDocs
           - ApiMarkDotNet-ExternalXmlDocResolver-RejectNullReferencePaths
           - ApiMarkDotNet-ExternalXmlDocResolver-ProbeHintedAssemblyBeforeFullScan

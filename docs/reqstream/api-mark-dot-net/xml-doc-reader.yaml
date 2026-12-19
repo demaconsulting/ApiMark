@@ -457,3 +457,29 @@ sections:
               - XmlDocReader_GetSummary_ExtensionMemberCrefs_LabelsByStaticClassAndReceiver
               - XmlDocReader_GetSummary_UnresolvedExtensionMemberCref_DropsGroupingSegment
               - XmlDocReader_GetSummary_UnresolvedGenericExtensionMemberCref_DeclaresBlockTypeParameters
+          - id: ApiMarkDotNet-XmlDocReader-ProseCreatesNoHeadings
+            title: XmlDocReader shall render every line of summary, remarks, returns, parameter, type-parameter, exception, and example prose text that would be a Markdown ATX heading or a setext underline under text as paragraph text that keeps its words, and shall leave code in code spans and code blocks unchanged.
+            justification: |
+              Doc text is written on pages whose heading ids the emitters number from the headings they
+              write; links to overload and member sections are computed before the page is written. A
+              "# Usage" or "## Process" line, or a "---" line under text, in a doc comment would add a
+              heading the numbering does not know, so links could land on the wrong section and the
+              page outline would gain sections that are not members.
+            tests:
+              - XmlDocReader_GetRemarks_HeadingLines_RenderAsText
+              - XmlDocReader_GetRemarks_SetextUnderline_RendersAsText
+              - XmlDocReader_GetSummary_HeadingOpening_RendersAsText
+              - XmlDocReader_GetRemarks_CodeWithHeadingAndAngleBrackets_IsUnchanged
+          - id: ApiMarkDotNet-XmlDocReader-RenderXmlEscapedCharactersLiterally
+            title: XmlDocReader shall render the angle brackets of doc text and of explicit see labels, and every ampersand there that would start a character reference, as the literal characters, and shall leave the angle brackets and ampersands of code unchanged.
+            justification: |
+              An XML documentation file holds a literal less-than sign or ampersand only as the
+              references lt and amp, so the text List<T> written in a doc comment must show as
+              List<T>, not be dropped as an unknown HTML tag; an escaped HTML heading tag must not
+              become a heading; and the text "&amp;" must not render as a single ampersand.
+            tests:
+              - XmlDocReader_GetSummary_XmlEscapedAngleBrackets_RenderLiterally
+              - XmlDocReader_GetRemarks_EscapedHtmlHeading_RendersAsText
+              - XmlDocReader_GetSummary_EscapedCharacterReference_RendersLiterally
+              - XmlDocReader_GetSummary_SeeLabelWithAngleBrackets_RendersLiterally
+              - XmlDocReader_GetRemarks_CodeWithHeadingAndAngleBrackets_IsUnchanged

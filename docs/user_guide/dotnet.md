@@ -684,6 +684,20 @@ Tag details:
 - `<code>`: the `lang` attribute (or `language` alias) selects the fence language using letters, digits, and `+#-_`;
   without it, or with an invalid value, the fence uses `csharp`.
 
+Doc comment text is written as Markdown (emphasis, lists, links, and code spans you type render as such), with two
+exceptions that keep each page's headings and links correct:
+
+- Lines that would render as headings show as text: a line starting with `#` to `######` and a space (also after a
+  list or quote marker), and a line of only `---` or `===` directly under text, get a backslash. ApiMark numbers the
+  heading ids of every page from the headings it writes, and links to overloads and members on other pages are built
+  from those ids before the page is written; a heading in your text would add an id that shifts them. The words are
+  kept. Lines inside a fenced code block, in `<c>`, or in `<code>` are never changed. A `---` after a blank line
+  stays a horizontal rule, but one directly under a list item shows as text.
+- Characters written with XML escapes show as typed: `List&lt;T&gt;` shows as `List<T>` (it is written `List\<T\>`)
+  instead of disappearing as an HTML tag, `&lt;h2&gt;` shows as text instead of becoming a heading, and `&amp;amp;`
+  shows as `&amp;`. Every `<` and `>` of the text (and of a `<see>` label) is escaped, so raw HTML and `>` block
+  quotes cannot be written in doc text. XML elements that are not doc tags, such as `<h2>`, keep only their text.
+
 Missing `<summary>` tags render as *No description provided.* in the output, except for a
 compiler-generated parameterless constructor, which gets a standard description (see *Members*). Missing
 `<param>` descriptions render as *No description provided.* in parameter tables.

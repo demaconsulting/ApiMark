@@ -215,6 +215,7 @@ public sealed class MarkdownEscaperTests
         Assert.Throws<ArgumentNullException>(() => MarkdownEscaper.Escape(null!));
         Assert.Throws<ArgumentNullException>(() => MarkdownEscaper.EscapeCompact(null!));
         Assert.Throws<ArgumentNullException>(() => MarkdownEscaper.CodeSpan(null!));
+        Assert.Throws<ArgumentNullException>(() => MarkdownEscaper.EscapeHeadingSyntax(null!));
     }
 
     /// <summary>
@@ -320,7 +321,163 @@ public sealed class MarkdownEscaperTests
     }
 
     /// <summary>
-    ///     Validates the system-level guarantee that escaping never changes a heading id: the GitHub
+    ///     Validates that an ATX heading line of doc prose gets a backslash before its first number
+    ///     sign, for one to six number signs followed by a space, a tab, or the end of the line, after
+    ///     up to three spaces of indentation, and that the other lines are kept.
+    /// </summary>
+    /// <param name="raw">The prose.</param>
+    /// <param name="expected">The expected prose.</param>
+    [Theory]
+    [InlineData("# Usage", @"\# Usage")]
+    [InlineData("Intro\n## Process\nMore", "Intro\n\\## Process\nMore")]
+    [InlineData("   ###### Six", @"   \###### Six")]
+    [InlineData("#\tTabbed", "\\#\tTabbed")]
+    [InlineData("#", @"\#")]
+    [InlineData("## Closed ##", @"\## Closed ##")]
+    [InlineData("a\r\n# b\r\nc", "a\r\n\\# b\r\nc")]
+    [InlineData("a\r# b", "a\r\\# b")]
+    public void MarkdownEscaper_EscapeHeadingSyntax_AtxHeadingLine_IsEscaped(string raw, string expected)
+    {
+        // Act
+        var escaped = MarkdownEscaper.EscapeHeadingSyntax(raw);
+
+        // Assert
+        Assert.Equal(expected, escaped);
+    }
+
+    /// <summary>
+    ///     Validates that a line of only equals signs or only hyphens directly under paragraph text
+    ///     (including a heading line just escaped, an escaped underline, and quoted text) gets a
+    ///     backslash before its first character, so it cannot turn that text into a heading.
+    /// </summary>
+    /// <param name="raw">The prose.</param>
+    /// <param name="expected">The expected prose.</param>
+    [Theory]
+    [InlineData("Title\n---", "Title\n\\---")]
+    [InlineData("Title\n=", "Title\n\\=")]
+    [InlineData("Title\n  ===  ", "Title\n  \\===  ")]
+    [InlineData("# Title\n---", "\\# Title\n\\---")]
+    [InlineData("Title\n---\n---", "Title\n\\---\n\\---")]
+    [InlineData("> Title\n> ---", "> Title\n> \\---")]
+    [InlineData("- item\n---", "- item\n\\---")]
+    public void MarkdownEscaper_EscapeHeadingSyntax_SetextUnderline_IsEscaped(string raw, string expected)
+    {
+        // Act
+        var escaped = MarkdownEscaper.EscapeHeadingSyntax(raw);
+
+        // Assert
+        Assert.Equal(expected, escaped);
+    }
+
+    /// <summary>
+    ///     Validates that heading syntax inside a fenced code block (backtick or tilde fence, closed or
+    ///     running to the end of the text) is kept, and that lines after the closing fence are escaped
+    ///     again.
+    /// </summary>
+    [Fact]
+    public void MarkdownEscaper_EscapeHeadingSyntax_HeadingInsideFence_IsKept()
+    {
+        // Arrange: a backtick fence with a heading and an underline, a heading after it, and an
+        // unclosed tilde fence
+        const string raw = "```csharp\n# comment\nx\n---\n```\n# After\n~~~~\n# code\n~~~\n# still code";
+
+        // Act
+        var escaped = MarkdownEscaper.EscapeHeadingSyntax(raw);
+
+        // Assert: only the heading between the two fences is escaped
+        Assert.Equal("```csharp\n# comment\nx\n---\n```\n\\# After\n~~~~\n# code\n~~~\n# still code", escaped);
+    }
+
+    /// <summary>
+    ///     Validates that text that cannot form a heading is returned unchanged: a number sign not
+    ///     followed by a space, seven number signs, a line indented by four columns (indented code or a
+    ///     continuation line), a backtick run with a backtick in its info string (not a fence), and
+    ///     prose without a number sign, equals sign, or hyphen.
+    /// </summary>
+    /// <param name="raw">The prose, which needs no escape.</param>
+    [Theory]
+    [InlineData("#1 issue")]
+    [InlineData("#region Setup")]
+    [InlineData("####### Seven")]
+    [InlineData("    # indented code")]
+    [InlineData("\t# tabbed code")]
+    [InlineData("Text\n    ---")]
+    [InlineData("C# and F#")]
+    [InlineData("a = b - c")]
+    [InlineData("Plain prose.")]
+    [InlineData("")]
+    public void MarkdownEscaper_EscapeHeadingSyntax_HashWithoutSpaceAndIndentedCode_AreKept(string raw)
+    {
+        // Act
+        var escaped = MarkdownEscaper.EscapeHeadingSyntax(raw);
+
+        // Assert
+        Assert.Equal(raw, escaped);
+    }
+
+    /// <summary>
+    ///     Validates that a heading that starts a block quote or a list item is escaped after the
+    ///     container markers, and that a heading in indented code inside a list item is kept.
+    /// </summary>
+    /// <param name="raw">The prose.</param>
+    /// <param name="expected">The expected prose.</param>
+    [Theory]
+    [InlineData("> # Quoted", @"> \# Quoted")]
+    [InlineData(">> ## Nested", @">> \## Nested")]
+    [InlineData("- # Item", @"- \# Item")]
+    [InlineData("* > ## Mixed", @"* > \## Mixed")]
+    [InlineData("1. # First", @"1. \# First")]
+    [InlineData("2) # Second", @"2) \# Second")]
+    [InlineData("-      # code in item", "-      # code in item")]
+    [InlineData("-# not an item", "-# not an item")]
+    public void MarkdownEscaper_EscapeHeadingSyntax_BlockQuoteAndListItemHeadings_AreEscaped(string raw, string expected)
+    {
+        // Act
+        var escaped = MarkdownEscaper.EscapeHeadingSyntax(raw);
+
+        // Assert
+        Assert.Equal(expected, escaped);
+    }
+
+    /// <summary>
+    ///     Validates that a line of hyphens or equals signs that follows a blank line, a thematic
+    ///     break, a fence, or indented code (no paragraph text above it) is kept, so a thematic break
+    ///     stays a thematic break.
+    /// </summary>
+    /// <param name="raw">The prose, which needs no escape.</param>
+    [Theory]
+    [InlineData("Text\n\n---")]
+    [InlineData("---\nText")]
+    [InlineData("***\n---")]
+    [InlineData("```\ncode\n```\n---")]
+    [InlineData("    code\n---")]
+    [InlineData("Text\n\n===")]
+    public void MarkdownEscaper_EscapeHeadingSyntax_ThematicBreakAfterBlankLine_IsKept(string raw)
+    {
+        // Act
+        var escaped = MarkdownEscaper.EscapeHeadingSyntax(raw);
+
+        // Assert
+        Assert.Equal(raw, escaped);
+    }
+
+    /// <summary>
+    ///     Validates that escaping heading syntax twice gives the result of escaping it once, so a
+    ///     caller can apply it to text that may already be escaped.
+    /// </summary>
+    [Fact]
+    public void MarkdownEscaper_EscapeHeadingSyntax_AppliedTwice_SameAsOnce()
+    {
+        // Arrange
+        const string raw = "# A\nB\n---\n---\n> C\n> ===\n\n- ## D\n```\n# E\n```";
+
+        // Act
+        var once = MarkdownEscaper.EscapeHeadingSyntax(raw);
+        var twice = MarkdownEscaper.EscapeHeadingSyntax(once);
+
+        // Assert
+        Assert.Equal(once, twice);
+    }
     ///     slug of each escaped heading equals the slug of the raw text it renders.
     /// </summary>
     /// <param name="raw">A raw C++ or VHDL name or signature.</param>

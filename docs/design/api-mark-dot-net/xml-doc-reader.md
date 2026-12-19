@@ -789,6 +789,38 @@ assembly (a type of it, or a member of one of its types, whether or not that mem
 never passed to `TryLinkifyExternalCref`: it stays a plain code span, because a mapped assembly's namespaces
 may be a prefix of the documented assembly's own.
 
+#### Doc prose escaping (no headings, literal XML-escaped characters)
+
+Doc text is Markdown, with two exceptions that make it show what the author wrote and keep it from
+adding a heading to the page it is written on:
+
+- *Heading syntax*: `GetDocumentationText` (summary, remarks, returns), `GetSingleLineDocumentationText`
+  (single-line summary, parameter, type-parameter, and exception text), and the prose parts of
+  `BuildMixedExampleParts` pass their normalized text through `MarkdownEscaper.EscapeHeadingSyntax`
+  (see *MarkdownEscaper*), so an ATX heading line (`# Usage`, `- ## Step`) or a `---`/`===` line under
+  text gets a backslash and renders as paragraph text. The call is made before
+  `RestoreCodeBlockPlaceholders`, while every fenced block and protected code span is still a
+  single-line placeholder token, so code can never be touched; a Markdown fence typed in the prose
+  itself is honored by `EscapeHeadingSyntax`'s own fence tracking. A single line can only open an ATX
+  heading, so for single-line text only that rule can fire.
+- *XML-escaped characters* (`EscapeXmlText`): an XML documentation file can hold `<` and `&` in text
+  only as `&lt;` and `&amp;`, so each one the parser returns is a literal character the author wrote.
+  Every XML text node (`AppendNodeText`) and every explicit `<see>`/`<seealso>` label
+  (`GetInlineReferenceText`) gets a backslash before each `<` and `>` and before each `&` that starts a
+  character reference (`StartsCharacterReference`: `&` then an ASCII letter and up to 31 more letters
+  or digits, `#` and 1 to 7 digits, or `#x` and 1 to 6 hex digits, then `;`). So `List&lt;T&gt;` renders
+  as `List<T>` instead of being dropped as an HTML tag, `&lt;h2&gt;Raw&lt;/h2&gt;` cannot become a raw
+  HTML heading, and `&amp;amp;` renders as `&amp;`, while `A & B` and `&&` stay as written. Code is never
+  escaped: `<c>`, `<code>`, `<paramref>`, and `langword` text is read from the element value, and cref
+  labels are built from identifiers (escaped once with `EscapeCompact` where written as prose), so none
+  passes through `EscapeXmlText`.
+
+An XML element such as `<h2>` is not a known doc tag and keeps only its text (the default case of
+`AppendElementText`), so it creates no heading either. Escaping was chosen over registering prose
+headings with the page's anchor allocator; see *MarkdownEscaper* for the rationale. The invariant this
+gives the emitters: no doc text the reader returns renders a heading, so every heading of a page is
+one the emitter wrote and counted.
+
 #### Emphasis and code-block language
 
 `b`/`strong` render as `**…**` and `i`/`em` as `*…*` (`AppendEmphasisElementText`). Leading and trailing
@@ -833,6 +865,8 @@ degrades to `null`/empty identically to a purely local miss.
   instance is referenced.
 - **Mono.Cecil** — the `MethodDefinition` a resolved cref names is read for its
   declaring type, type parameters, and parameters.
+- **MarkdownEscaper** (ApiMarkCore) — `EscapeCompact` escapes cref labels written as prose, and
+  `EscapeHeadingSyntax` escapes the heading syntax of rendered doc text (see "Doc prose escaping").
 
 ### Callers
 

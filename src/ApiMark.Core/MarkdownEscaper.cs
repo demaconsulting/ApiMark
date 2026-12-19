@@ -14,7 +14,14 @@ namespace ApiMark.Core;
 ///         HTML tag, and the backslash escapes the next character. <see cref="Escape"/> backslash-escapes
 ///         the characters that would change the rendering, and <see cref="CodeSpan"/> wraps code in a
 ///         code span whose fence cannot be closed by the code. Neither is for doc-comment text, which is
-///         Markdown and is written as it is.
+///         Markdown and is written as Markdown.
+///     </para>
+///     <para>
+///         Doc-comment text gets <see cref="EscapeHeadingSyntax"/> instead: it keeps the text Markdown
+///         (emphasis, lists, links, and code stay as written) but turns every line that would render
+///         as a heading into paragraph text. The emitters number heading ids per page from the
+///         headings they write (see <see cref="PageAnchorAllocator"/>); a heading inside doc prose
+///         would take an id the allocator never saw and could shift the ids of the headings after it.
 ///     </para>
 ///     <para>
 ///         There are two bracket policies. <see cref="Escape"/> (C++ and VHDL) escapes every square
@@ -209,6 +216,406 @@ public static class MarkdownEscaper
         var allSpaces = line.AsSpan().TrimStart(' ').IsEmpty;
         var pad = line[0] == '`' || line[^1] == '`' || (line[0] == ' ' && line[^1] == ' ' && !allSpaces);
         return pad ? $"{fence} {line} {fence}" : $"{fence}{line}{fence}";
+    }
+
+    /// <summary>
+    ///     Returns the Markdown prose <paramref name="markdown"/> with a backslash added to every line
+    ///     that would otherwise render as a heading, so it renders as paragraph text and every other
+    ///     Markdown construct stays as written.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Doc comments are Markdown, but a heading inside them takes a heading id on the page the
+    ///         emitter writes, an id that the emitter's anchor allocator (see
+    ///         <see cref="PageAnchorAllocator"/>) never registered: links computed before the page is
+    ///         written could land on the wrong section, and the page outline would gain sections the
+    ///         emitter did not write. Escaping the heading syntax keeps every id unique by
+    ///         construction, and the words are kept.
+    ///     </para>
+    ///     <para>
+    ///         Lines are scanned in order, outside fenced code blocks (a run of at least three
+    ///         <c>`</c> or <c>~</c> after at most three spaces, closed by a run of the same character
+    ///         at least as long; an unclosed fence runs to the end), which are copied unchanged:
+    ///     </para>
+    ///     <list type="bullet">
+    ///         <item>
+    ///             An ATX heading line gets a backslash before its first <c>#</c>: after at most three
+    ///             spaces and any block-quote (<c>&gt;</c>) and list-item (<c>-</c>, <c>+</c>,
+    ///             <c>*</c>, <c>1.</c>, <c>1)</c>) markers, a run of one to six <c>#</c> followed by a
+    ///             space, a tab, or the end of the line. <c># Usage</c> becomes <c>\# Usage</c> and
+    ///             <c>- ## Step</c> becomes <c>- \## Step</c>; <c>#1</c>, <c>#region</c>, and
+    ///             <c>#######</c> are not headings and stay unchanged.
+    ///         </item>
+    ///         <item>
+    ///             A setext underline gets a backslash before its first character: a line of only
+    ///             <c>=</c> or only <c>-</c> characters (after at most three spaces and any
+    ///             block-quote markers, followed only by spaces or tabs) directly under a line of
+    ///             paragraph text, which it would turn into a heading. <c>Title</c> over <c>---</c>
+    ///             becomes <c>Title</c> over <c>\---</c>. Every non-blank line that is not a fence, a
+    ///             thematic break, or indented code counts as paragraph text, including an escaped
+    ///             heading or underline and a list-item or block-quote line; so a <c>---</c> directly
+    ///             under a list item, which would have been a thematic break, also shows as text. A
+    ///             <c>---</c> after a blank line stays a thematic break.
+    ///         </item>
+    ///         <item>
+    ///             A line indented by four or more columns can be neither (it is indented code or
+    ///             paragraph continuation) and stays unchanged, as do raw HTML heading tags such as
+    ///             <c>&lt;h2&gt;</c>: a caller that must keep them from rendering escapes <c>&lt;</c>
+    ///             in its text (doc text in XML has its angle brackets XML-escaped).
+    ///         </item>
+    ///     </list>
+    ///     <para>
+    ///         Only backslashes are added, each before an ASCII punctuation character, so the text
+    ///         renders with the same characters. Line endings (<c>\n</c>, <c>\r\n</c>, <c>\r</c>) are
+    ///         kept. Applying the method twice gives the same result as applying it once. Pure and
+    ///         thread-safe.
+    ///     </para>
+    /// </remarks>
+    /// <param name="markdown">Markdown prose, on one or more lines. Must not be null; may be empty.</param>
+    /// <returns>
+    ///     The prose with its heading syntax escaped; the same instance when no line needs a backslash.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="markdown"/> is null.</exception>
+    public static string EscapeHeadingSyntax(string markdown)
+    {
+        ArgumentNullException.ThrowIfNull(markdown);
+
+        // Prose without a number sign, equals sign, or hyphen cannot hold heading syntax
+        if (markdown.AsSpan().IndexOfAny('#', '=', '-') < 0)
+        {
+            return markdown;
+        }
+
+        StringBuilder? builder = null;
+        var fenceCharacter = '\0';
+        var fenceLength = 0;
+        var inParagraph = false;
+        var position = 0;
+        while (position < markdown.Length)
+        {
+            // Split off the next line and its line ending
+            var end = markdown.AsSpan(position).IndexOfAny('\r', '\n');
+            end = end < 0 ? markdown.Length : position + end;
+            var next = end;
+            if (next < markdown.Length)
+            {
+                next += markdown[next] == '\r' && next + 1 < markdown.Length && markdown[next + 1] == '\n' ? 2 : 1;
+            }
+
+            var line = markdown.AsSpan(position, end - position);
+            var insertAt = -1;
+            if (fenceCharacter != '\0')
+            {
+                // Inside a fenced code block every line is code; only the closing fence ends it
+                if (IsClosingFence(line, fenceCharacter, fenceLength))
+                {
+                    fenceCharacter = '\0';
+                }
+
+                inParagraph = false;
+            }
+            else if (line.IsWhiteSpace())
+            {
+                // A blank line ends the paragraph, so a following underline is a thematic break
+                inParagraph = false;
+            }
+            else if (IndentColumns(line) >= 4)
+            {
+                // Indented code, or a continuation line of the paragraph: never a heading
+            }
+            else if (TryOpenFence(line, out fenceCharacter, out fenceLength))
+            {
+                inParagraph = false;
+            }
+            else
+            {
+                // An underline only matters under paragraph text; an ATX heading needs no context.
+                // Either way the escaped line is paragraph text, which a next underline would raise.
+                insertAt = inParagraph ? FindSetextUnderline(line) : -1;
+                if (insertAt < 0)
+                {
+                    insertAt = FindAtxHeading(line);
+                }
+
+                inParagraph = insertAt >= 0 || !IsThematicBreak(line);
+            }
+
+            if (insertAt >= 0)
+            {
+                builder ??= new StringBuilder(markdown.Length + 8).Append(markdown, 0, position);
+                builder.Append(markdown, position, insertAt).Append('\\');
+                builder.Append(markdown, position + insertAt, next - position - insertAt);
+            }
+            else
+            {
+                builder?.Append(markdown, position, next - position);
+            }
+
+            position = next;
+        }
+
+        return builder?.ToString() ?? markdown;
+    }
+
+    /// <summary>
+    ///     Returns the indentation of <paramref name="line"/> in columns, with tab stops every four
+    ///     columns.
+    /// </summary>
+    /// <param name="line">The line to measure.</param>
+    /// <returns>The number of columns before the first character that is not a space or tab.</returns>
+    /// <remarks>Four or more columns make the line indented code or a continuation line.</remarks>
+    private static int IndentColumns(ReadOnlySpan<char> line)
+    {
+        var columns = 0;
+        foreach (var c in line)
+        {
+            if (c == ' ')
+            {
+                columns++;
+            }
+            else if (c == '\t')
+            {
+                columns += 4 - (columns % 4);
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return columns;
+    }
+
+    /// <summary>Counts the spaces and tabs at the start of <paramref name="text"/>.</summary>
+    /// <param name="text">The text to scan.</param>
+    /// <returns>The number of leading space and tab characters.</returns>
+    private static int CountBlanks(ReadOnlySpan<char> text)
+    {
+        var count = 0;
+        while (count < text.Length && text[count] is ' ' or '\t')
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    ///     Determines whether <paramref name="line"/> opens a fenced code block, and with which fence.
+    /// </summary>
+    /// <param name="line">A line indented by fewer than four columns.</param>
+    /// <param name="fenceCharacter">The fence character (<c>`</c> or <c>~</c>), or <c>\0</c>.</param>
+    /// <param name="fenceLength">The length of the opening fence run, or 0.</param>
+    /// <returns><see langword="true"/> when the line opens a fence.</returns>
+    /// <remarks>
+    ///     By the CommonMark rules a fence is a run of at least three backticks or tildes; the info
+    ///     string after a backtick fence must not contain a backtick (it would be an inline code span).
+    /// </remarks>
+    private static bool TryOpenFence(ReadOnlySpan<char> line, out char fenceCharacter, out int fenceLength)
+    {
+        var rest = line[CountBlanks(line)..];
+        var length = rest.Length > 0 && rest[0] is '`' or '~' ? CountRun(rest, rest[0]) : 0;
+        if (length >= 3 && (rest[0] == '~' || !rest[length..].Contains('`')))
+        {
+            fenceCharacter = rest[0];
+            fenceLength = length;
+            return true;
+        }
+
+        fenceCharacter = '\0';
+        fenceLength = 0;
+        return false;
+    }
+
+    /// <summary>
+    ///     Determines whether <paramref name="line"/> closes the open fence of
+    ///     <paramref name="fenceCharacter"/> characters.
+    /// </summary>
+    /// <param name="line">A line inside the fenced code block.</param>
+    /// <param name="fenceCharacter">The open fence's character.</param>
+    /// <param name="fenceLength">The open fence's length.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the line is, after at most three columns of indentation, a run
+    ///     of the fence character at least as long as the open fence, followed only by spaces or tabs.
+    /// </returns>
+    private static bool IsClosingFence(ReadOnlySpan<char> line, char fenceCharacter, int fenceLength)
+    {
+        if (IndentColumns(line) >= 4)
+        {
+            return false;
+        }
+
+        var rest = line[CountBlanks(line)..];
+        var length = CountRun(rest, fenceCharacter);
+        return length >= fenceLength && rest[length..].IsWhiteSpace();
+    }
+
+    /// <summary>Counts the leading run of <paramref name="character"/> in <paramref name="text"/>.</summary>
+    /// <param name="text">The text to scan.</param>
+    /// <param name="character">The character of the run.</param>
+    /// <returns>The length of the run; 0 when the text does not start with the character.</returns>
+    private static int CountRun(ReadOnlySpan<char> text, char character)
+    {
+        var length = 0;
+        while (length < text.Length && text[length] == character)
+        {
+            length++;
+        }
+
+        return length;
+    }
+
+    /// <summary>
+    ///     Returns the index of the first <c>#</c> of the ATX heading opening of <paramref name="line"/>,
+    ///     or -1 when the line is not an ATX heading.
+    /// </summary>
+    /// <param name="line">A line indented by fewer than four columns, outside a fence.</param>
+    /// <returns>The index of the first <c>#</c>, or -1.</returns>
+    /// <remarks>
+    ///     Block-quote markers (<c>&gt;</c> and one optional space or tab) and list-item markers
+    ///     (<c>-</c>, <c>+</c>, <c>*</c>, or one to nine digits and <c>.</c> or <c>)</c>, followed by a
+    ///     space or tab) are skipped first, because a heading can start a block quote or a list item.
+    ///     Content indented by four or more columns after a block-quote marker, or five or more after a
+    ///     list marker, is indented code inside the container and never a heading.
+    /// </remarks>
+    private static int FindAtxHeading(ReadOnlySpan<char> line)
+    {
+        var position = CountBlanks(line);
+        while (position < line.Length)
+        {
+            if (line[position] == '>')
+            {
+                // A block-quote marker, its optional space, and the quoted line's indentation
+                position++;
+                if (position < line.Length && line[position] is ' ' or '\t')
+                {
+                    position++;
+                }
+
+                if (IndentColumns(line[position..]) >= 4)
+                {
+                    return -1;
+                }
+
+                position += CountBlanks(line[position..]);
+                continue;
+            }
+
+            var markerEnd = FindListMarkerEnd(line, position);
+            if (markerEnd < 0)
+            {
+                break;
+            }
+
+            // An empty list item holds no heading; five columns or more after the marker is code
+            if (markerEnd == line.Length || IndentColumns(line[markerEnd..]) >= 5)
+            {
+                return -1;
+            }
+
+            position = markerEnd + CountBlanks(line[markerEnd..]);
+        }
+
+        // One to six number signs, followed by a space, a tab, or the end of the line
+        var run = CountRun(line[position..], '#');
+        var after = position + run;
+        return run is >= 1 and <= 6 && (after == line.Length || line[after] is ' ' or '\t') ? position : -1;
+    }
+
+    /// <summary>
+    ///     Returns the index just past the list-item marker at <paramref name="position"/>, or -1 when
+    ///     no marker starts there.
+    /// </summary>
+    /// <param name="line">The line being scanned.</param>
+    /// <param name="position">The index where a marker may start.</param>
+    /// <returns>
+    ///     The index after a <c>-</c>, <c>+</c>, or <c>*</c> bullet or after the <c>.</c> or <c>)</c> of
+    ///     one to nine digits, when that index is the end of the line or holds a space or tab; else -1.
+    /// </returns>
+    private static int FindListMarkerEnd(ReadOnlySpan<char> line, int position)
+    {
+        var end = position;
+        if (line[end] is '-' or '+' or '*')
+        {
+            end++;
+        }
+        else
+        {
+            // An ordered-list marker: one to nine digits and a period or closing parenthesis
+            while (end < line.Length && end - position < 10 && char.IsAsciiDigit(line[end]))
+            {
+                end++;
+            }
+
+            var digits = end - position;
+            if (digits is < 1 or > 9 || end >= line.Length || line[end] is not ('.' or ')'))
+            {
+                return -1;
+            }
+
+            end++;
+        }
+
+        return end == line.Length || line[end] is ' ' or '\t' ? end : -1;
+    }
+
+    /// <summary>
+    ///     Returns the index of the first character of the setext underline of
+    ///     <paramref name="line"/>, or -1 when the line is not an underline.
+    /// </summary>
+    /// <param name="line">A line indented by fewer than four columns, under paragraph text.</param>
+    /// <returns>The index of the first <c>=</c> or <c>-</c>, or -1.</returns>
+    /// <remarks>
+    ///     Block-quote markers are skipped first, because the paragraph may be quoted; list markers
+    ///     are not, because a list item starts a new block that no underline can follow.
+    /// </remarks>
+    private static int FindSetextUnderline(ReadOnlySpan<char> line)
+    {
+        var position = CountBlanks(line);
+        while (position < line.Length && line[position] == '>')
+        {
+            position++;
+            position += CountBlanks(line[position..]);
+        }
+
+        if (position == line.Length || line[position] is not ('=' or '-'))
+        {
+            return -1;
+        }
+
+        var run = CountRun(line[position..], line[position]);
+        return line[(position + run)..].IsWhiteSpace() ? position : -1;
+    }
+
+    /// <summary>Determines whether <paramref name="line"/> is a thematic break.</summary>
+    /// <param name="line">A line indented by fewer than four columns.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the line holds three or more of one of <c>*</c>, <c>-</c>, or
+    ///     <c>_</c>, with only spaces or tabs between and around them.
+    /// </returns>
+    /// <remarks>A thematic break ends a paragraph, so an underline after it is another break.</remarks>
+    private static bool IsThematicBreak(ReadOnlySpan<char> line)
+    {
+        var rest = line[CountBlanks(line)..];
+        if (rest.IsEmpty || rest[0] is not ('*' or '-' or '_'))
+        {
+            return false;
+        }
+
+        var count = 0;
+        foreach (var c in rest)
+        {
+            if (c == rest[0])
+            {
+                count++;
+            }
+            else if (c is not (' ' or '\t'))
+            {
+                return false;
+            }
+        }
+
+        return count >= 3;
     }
 
     /// <summary>

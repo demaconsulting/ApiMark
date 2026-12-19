@@ -5018,4 +5018,252 @@ public class XmlDocReaderTests
             Assert.Equal("See `ExplicitNestedImpl.NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed`.", changed);
         }
     }
+
+    #region Doc prose headings and XML-escaped characters
+
+    /// <summary>
+    ///     Validates that ATX heading lines in remarks get a backslash before their first number sign,
+    ///     so they render as paragraph text rather than headings the page's anchors do not know.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_HeadingLines_RenderAsText()
+    {
+        // Arrange: remarks with an H1 and an H2 line between text lines
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>
+                Intro.
+                # Usage
+                Call it.
+                ## Process
+                Then wait.
+              </remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("Intro.\n\\# Usage\nCall it.\n\\## Process\nThen wait.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a line of hyphens or equals signs under remarks text gets a backslash, so it
+    ///     cannot turn the text above it into a setext heading.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_SetextUnderline_RendersAsText()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>
+                Title
+                ---
+                Other title
+                ===
+                Body.
+              </remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("Title\n\\---\nOther title\n\\===\nBody.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a single-line summary, a parameter description, and an example's prose that
+    ///     start with a heading opening get a backslash before the number sign.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_HeadingOpening_RendersAsText()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Go(System.Int32)">
+              <summary># Starts like a heading.</summary>
+              <param name="x">## Also like a heading.</param>
+              <example># Steps<code>var x = 1;</code></example>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+            var summary = reader.GetSummary("M:Foo.Bar.Go(System.Int32)");
+            var parameter = Assert.Single(reader.GetParams("M:Foo.Bar.Go(System.Int32)"));
+            var example = reader.GetExampleParts("M:Foo.Bar.Go(System.Int32)");
+
+            // Assert
+            Assert.Equal(@"\# Starts like a heading.", summary);
+            Assert.Equal(@"\## Also like a heading.", parameter.Description);
+            Assert.Equal((false, @"\# Steps"), example[0]);
+            Assert.Equal((true, "var x = 1;"), example[1]);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that XML-escaped angle brackets in a summary render literally (backslash-escaped),
+    ///     so a generic name such as <c>List&lt;T&gt;</c> is not dropped as an HTML tag.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_XmlEscapedAngleBrackets_RenderLiterally()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Returns a List&lt;T&gt; when a &gt; b.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"Returns a List\<T\> when a \> b.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an XML-escaped HTML heading tag in remarks renders as text rather than as a raw
+    ///     HTML heading, and that an XML heading element keeps only its text.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_EscapedHtmlHeading_RendersAsText()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>&lt;h2&gt;Raw&lt;/h2&gt; and <h3>Element</h3>.</remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"\<h2\>Raw\</h2\> and Element.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an ampersand that would start a character reference renders literally, while
+    ///     an ampersand that cannot start one stays as written.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_EscapedCharacterReference_RendersLiterally()
+    {
+        // Arrange: &amp;amp; is the text "&amp;", &amp;#35; is "&#35;", &amp;#x23; is "&#x23;"
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Write &amp;amp;, &amp;#35;, and &amp;#x23;; A &amp; B, a &amp;&amp; b, and &amp;nope.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"Write \&amp;, \&#35;, and \&#x23;; A & B, a && b, and &nope.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an explicit <c>&lt;see&gt;</c> label is escaped like other text, so
+    ///     <c>List&lt;T&gt;</c> renders literally in the label.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SeeLabelWithAngleBrackets_RendersLiterally()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see cref="T:Foo.Baz">the List&lt;T&gt; wrapper</see>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"See the List\<T\> wrapper.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that code is never escaped: a fenced <c>&lt;code&gt;</c> block keeps its heading
+    ///     lines and angle brackets, and a <c>&lt;c&gt;</c> code span keeps its angle brackets and
+    ///     ampersand reference.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_CodeWithHeadingAndAngleBrackets_IsUnchanged()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>
+                Use <c>List&lt;T&gt; &amp;amp;</c>:
+                <code>
+                # comment
+                var list = new List&lt;int&gt;();
+                ---
+                </code>
+              </remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("Use `List<T> &amp;`:\n\n```csharp\n# comment\nvar list = new List<int>();\n---\n```", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    #endregion
 }

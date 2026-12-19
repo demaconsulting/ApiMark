@@ -373,12 +373,15 @@ sections:
               all slug to processint, and Process() slugs to the page heading's process. GitHub keeps
               the first occurrence and numbers each repeat; a link to the plain slug lands on the first
               section, so the reader reads the documentation of a different overload. Anchors that do
-              not collide keep the form existing links use.
+              not collide keep the form existing links use. The numbering holds only while the page
+              has no other headings, so heading lines in the overloads' doc prose must not render as
+              headings.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_CollidingOverloadHeadingCrefs_LinkToNumberedAnchors
               - DotNetEmitterGradualDisclosure_BuildOverloadAnchors_CollidingHeadings_NumberedLikeGitHub
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
               - DotNetEmitterGradualDisclosure_Emit_OverloadCref_LinksToOverloadHeadingAnchor
+              - DotNetEmitterGradualDisclosure_Emit_OverloadProseWithHeadingLines_PageHasOnlyComputedHeadings
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueCombinedPageAnchors
             title: DotNetEmitterGradualDisclosure shall give every member section of a page that several members share (indexer overloads, and same-named members of different kinds or of different extension blocks) its own heading and anchor, numbered as GitHub numbers repeated heading ids, and shall link each member's overview row and every cref to the member to that anchor.
             justification: |

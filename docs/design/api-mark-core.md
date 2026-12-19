@@ -271,13 +271,14 @@ no two ids of a Markdown page are equal.
   `InvalidOperationException`); not thread-safe; one instance per page.
 
 **MarkdownEscaper (public)**: Stateless static utility that makes code-derived text render
-literally in Markdown.
+literally in Markdown and keeps Markdown prose from rendering headings.
 
 - *Type*: In-process .NET public API.
 - *Role*: Shared utility — the C++ and VHDL emitters and `CppTypeLinkResolver` escape every
   name, signature, and type they write into headings, lists, link texts, paragraphs, and table
   cells with `Escape`; the .NET emitters (through `DotNetEmitter.EscapeMarkdownHeading`) and
-  `XmlDocReader` escape every name, default value, and prose cref label with `EscapeCompact`.
+  `XmlDocReader` escape every name, default value, and prose cref label with `EscapeCompact`;
+  `XmlDocReader` escapes the heading syntax of doc-comment prose with `EscapeHeadingSyntax`.
 - *Contract*: `static string Escape(string text)` backslash-escapes the characters that would
   change the rendering, leaves `|` for the table writer and in-word `_` as written, and joins
   line breaks; `static string EscapeCompact(string text)` applies the same rules except that it
@@ -285,9 +286,13 @@ literally in Markdown.
   link-shaped pairs), so `int[]` stays compact and the text stays intact inside a link label;
   `static string CodeSpan(string code)` returns an inline code span with a fence the code cannot
   close. The slug of escaped text equals the slug of the raw text, so escaping never changes a
-  heading id. See `docs/design/api-mark-core/markdown-escaper.md`.
-- *Constraints*: not for doc-comment text, which is Markdown; apply once, to raw text, and never to
-  text placed in a code span; pure and thread-safe.
+  heading id. `static string EscapeHeadingSyntax(string markdown)` adds a backslash to every ATX
+  heading line and setext underline of Markdown prose outside fenced code blocks, keeping every
+  other construct and every line ending, so prose never adds a heading (and heading id) to a page.
+  See `docs/design/api-mark-core/markdown-escaper.md`.
+- *Constraints*: `Escape`, `EscapeCompact`, and `CodeSpan` are not for doc-comment text, which is
+  Markdown; apply them once, to raw text, and never to text placed in a code span.
+  `EscapeHeadingSyntax` is for Markdown prose and is idempotent. All are pure and thread-safe.
 
 **GlobFileCollector (public utility)**: Stateless public static utility for discovering
 files on the filesystem using gitignore-style glob patterns.

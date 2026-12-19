@@ -79,6 +79,22 @@ sections:
               - MarkdownEscaper_CodeSpan_BacktickRun_UsesLongerFenceAndPadding
               - MarkdownEscaper_CodeSpan_BackslashesAndAsterisks_AreNotEscaped
               - MarkdownEscaper_CodeSpan_Empty_ReturnsEmpty
+          - id: ApiMarkCore-MarkdownEscaper-NeutralizeProseHeadings
+            title: MarkdownEscaper shall provide an escaping for Markdown prose that backslash-escapes the first number sign of every ATX heading line (also one that starts a block quote or a list item) and the first character of every line of only equals signs or only hyphens directly under a line of text, outside fenced code blocks, and leaves every other character, line, and line ending unchanged.
+            justification: |
+              Doc comments are Markdown and are written on the pages the emitters number heading ids
+              for; a heading line or setext underline in them would render a heading, and an id, that
+              no emitter registered, so links computed before the page is written could land on the
+              wrong section. Escaping keeps the words as text and leaves the rest of the Markdown
+              (lists, emphasis, links, and code) rendering as written.
+            tests:
+              - MarkdownEscaper_EscapeHeadingSyntax_AtxHeadingLine_IsEscaped
+              - MarkdownEscaper_EscapeHeadingSyntax_SetextUnderline_IsEscaped
+              - MarkdownEscaper_EscapeHeadingSyntax_HeadingInsideFence_IsKept
+              - MarkdownEscaper_EscapeHeadingSyntax_HashWithoutSpaceAndIndentedCode_AreKept
+              - MarkdownEscaper_EscapeHeadingSyntax_BlockQuoteAndListItemHeadings_AreEscaped
+              - MarkdownEscaper_EscapeHeadingSyntax_ThematicBreakAfterBlankLine_IsKept
+              - MarkdownEscaper_EscapeHeadingSyntax_AppliedTwice_SameAsOnce
           - id: ApiMarkCore-MarkdownEscaper-RejectNull
             title: MarkdownEscaper shall reject null input with ArgumentNullException.
             justification: |

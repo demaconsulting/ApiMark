@@ -232,6 +232,14 @@ All three allocators use `PageAnchorAllocator` (the github-slugger `Slug` and it
 allocator `CompactHeadingMarkdownWriter` also uses, so anchors are numbered alike in every output format;
 the emitter has no slug or numbering function of its own.
 
+*No prose heading reaches a page.* The allocators count only the headings the emitter writes, and their
+ids feed links written before the page (other pages' rows and cref links). Doc-comment text is written on
+the same pages, so a heading inside it (`## Process` in an overload's remarks, or `Title` over `---`)
+would take an id the allocator never saw and renumber every later heading of the same slug. The emitter
+relies on `XmlDocReader` returning doc text whose heading syntax is escaped and whose XML-escaped `<` is
+escaped (see *XmlDocReader*, "Doc prose escaping"), so every heading of a page is one the emitter wrote
+and the computed ids hold whatever the prose contains.
+
 *Anchor ids that changed when the emitter moved to `PageAnchorAllocator`.* The earlier slug kept only
 UTF-16 letters and digits (`char.IsLetterOrDigit`), `-`, and `_`; github-slugger, which GitHub uses, also
 keeps the characters below. An overload, combined-page, or operator anchor (and so the overload and

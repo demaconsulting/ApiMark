@@ -375,6 +375,15 @@ overload anchors. Expected: the ids github-slugger gives the headings, with the 
 where the earlier slug dropped them (`""` and `int` for `Ⅻ`). Tested by
 `DotNetEmitterGradualDisclosure_BuildOverloadAnchors_NonAsciiIdentifierCharacters_MatchGitHubIds`.
 
+**Doc prose adds no heading to an overload page**: Arrange the `DocProseShapes` fixture, whose `Process()`
+remarks hold `# Usage`, `## Process`, `Title` over `---`, an XML-escaped `<h2>` tag, `List<T>`, and `&amp;`, and
+whose `Process(int)` parameter and remarks hold `## The value to process.`, `Steps` over `===`, and `# Done`. Act
+by emitting the fixture and reading the `Process` overload page. Expected: no paragraph line or table cell is an
+ATX heading line (also after list or quote markers), an underline below text, or an unescaped HTML heading tag;
+the words are kept with the heading openings, underlines, angle brackets, and reference ampersand escaped; and the
+ids of the page's headings, numbered in page order, include every anchor `BuildOverloadAnchors` computes for the
+group. Tested by `DotNetEmitterGradualDisclosure_Emit_OverloadProseWithHeadingLines_PageHasOnlyComputedHeadings`.
+
 **Indexer parameters**: Arrange the `CrefLinkingClass` indexer, which documents its `index` parameter, and
 `ImplicitIndexerClass`, whose indexer inherits the interface indexer's documentation. Act by emitting gradual
 disclosure. Expected: each indexer page has a Parameters table with the single row `index`, `int`, and the

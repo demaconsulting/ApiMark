@@ -56,6 +56,17 @@ namespace ApiMark.DotNet;
 ///     identifier's <c>~</c> return suffix. Property (including indexer), field, and event crefs
 ///     are labeled <c>Type.Name</c> without parameters, matching their headings.
 ///     </para>
+///     <para>
+///     Doc text is rendered as Markdown with two exceptions, so that it shows what the author wrote
+///     and never adds a heading to the page it is written on (whose heading ids the emitters
+///     number themselves, see <see cref="PageAnchorAllocator"/>): a line that would render as a
+///     heading (<c># Usage</c>, or a <c>---</c> or <c>===</c> line under text) gets a backslash
+///     and shows as text (<see cref="MarkdownEscaper.EscapeHeadingSyntax"/>), and the
+///     <c>&lt;</c>, <c>&gt;</c>, and reference-starting <c>&amp;</c> characters of text nodes and
+///     explicit <c>&lt;see&gt;</c> labels are backslash-escaped (see <see cref="EscapeXmlText"/>),
+///     so <c>List&amp;lt;T&amp;gt;</c> shows as <c>List&lt;T&gt;</c> and an escaped
+///     <c>&amp;lt;h2&amp;gt;</c> cannot become an HTML heading. Code is never escaped.
+///     </para>
 /// </remarks>
 public sealed partial class XmlDocReader
 {
@@ -669,10 +680,11 @@ public sealed partial class XmlDocReader
         var parts = new List<(bool IsCode, string Content, string Language)>();
         var proseBuilder = new StringBuilder();
 
-        // Flushes any accumulated prose content to the parts list and resets the builder
+        // Flushes any accumulated prose content to the parts list and resets the builder; the
+        // prose is written as a paragraph, so a leading heading opening is escaped
         void FlushProse()
         {
-            var text = NormalizeSingleLine(proseBuilder.ToString());
+            var text = MarkdownEscaper.EscapeHeadingSyntax(NormalizeSingleLine(proseBuilder.ToString()));
             proseBuilder.Clear();
             if (text.Length > 0)
             {
@@ -931,7 +943,11 @@ public sealed partial class XmlDocReader
         var codeBlocks = new Dictionary<string, string>(StringComparer.Ordinal);
         var builder = new StringBuilder();
         AppendNodeText(builder, element.Nodes(), singleLine: false, codeBlocks, linkContext);
-        var text = RestoreCodeBlockPlaceholders(NormalizeDocumentationText(builder.ToString()), codeBlocks);
+
+        // Escape heading syntax while code blocks and code spans are still placeholders, so code
+        // is never touched and no prose line becomes a heading the page's anchors do not know
+        var prose = MarkdownEscaper.EscapeHeadingSyntax(NormalizeDocumentationText(builder.ToString()));
+        var text = RestoreCodeBlockPlaceholders(prose, codeBlocks);
         return text.Length == 0 ? null : text;
     }
 
@@ -958,7 +974,11 @@ public sealed partial class XmlDocReader
         var codeBlocks = new Dictionary<string, string>(StringComparer.Ordinal);
         var builder = new StringBuilder();
         AppendNodeText(builder, element.Nodes(), singleLine: true, codeBlocks, linkContext);
-        var text = RestoreCodeBlockPlaceholders(NormalizeSingleLine(builder.ToString()), codeBlocks);
+
+        // A single line can only be an ATX heading (a summary written as a paragraph, or a list
+        // item); escape it before the code spans are restored, so code is never touched
+        var prose = MarkdownEscaper.EscapeHeadingSyntax(NormalizeSingleLine(builder.ToString()));
+        var text = RestoreCodeBlockPlaceholders(prose, codeBlocks);
         return text.Length == 0 ? null : text;
     }
 
@@ -997,7 +1017,7 @@ public sealed partial class XmlDocReader
             switch (node)
             {
                 case XText text:
-                    builder.Append(text.Value);
+                    builder.Append(EscapeXmlText(text.Value));
                     break;
                 case XElement element:
                     AppendElementText(builder, element, singleLine, codeBlocks, linkContext);
@@ -1026,12 +1046,116 @@ public sealed partial class XmlDocReader
         switch (node)
         {
             case XText text:
-                builder.Append(text.Value);
+                builder.Append(EscapeXmlText(text.Value));
                 break;
             case XElement element:
                 AppendElementText(builder, element, singleLine, codeBlocks, linkContext);
                 break;
         }
+    }
+
+    /// <summary>
+    ///     Returns the text of an XML text node (or an explicit <c>&lt;see&gt;</c> label) with the
+    ///     characters that would turn it into raw HTML or a character reference backslash-escaped,
+    ///     so it renders as the characters the author wrote.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Doc text is Markdown, but an XML documentation file can only hold <c>&lt;</c> and
+    ///         <c>&amp;</c> in text as the references <c>&amp;lt;</c> and <c>&amp;amp;</c>, so every
+    ///         such character the parser returns was written by the author as a literal character:
+    ///         <c>List&amp;lt;T&amp;gt;</c> means the text <c>List&lt;T&gt;</c>, which GitHub would
+    ///         otherwise drop as an unknown HTML tag, and <c>&amp;lt;h2&amp;gt;</c> would become a raw
+    ///         HTML heading that takes a heading id the emitter never registered. Every <c>&lt;</c>
+    ///         and <c>&gt;</c> gets a backslash (as in names, see
+    ///         <see cref="MarkdownEscaper.EscapeCompact"/>), and an <c>&amp;</c> gets one only when it
+    ///         starts a character reference (<c>&amp;name;</c>, <c>&amp;#35;</c>, <c>&amp;#x23;</c>),
+    ///         so <c>A &amp; B</c> and <c>&amp;&amp;</c> stay readable. Every other character, including
+    ///         Markdown emphasis, links, and code spans written in the text, is kept as Markdown.
+    ///     </para>
+    ///     <para>
+    ///         Applied once, to text nodes only: code (<c>&lt;c&gt;</c>, <c>&lt;code&gt;</c>), names in
+    ///         code spans, and cref labels built from identifiers are rendered elsewhere and never pass
+    ///         through here. Pure and thread-safe.
+    ///     </para>
+    /// </remarks>
+    /// <param name="text">The decoded text of the node. Not null.</param>
+    /// <returns>The text with its angle brackets and reference-starting ampersands escaped.</returns>
+    private static string EscapeXmlText(string text)
+    {
+        // Most text has no angle bracket or ampersand, so it is returned without copying
+        if (text.AsSpan().IndexOfAny('<', '>', '&') < 0)
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length + 8);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c is '<' or '>' || (c == '&' && StartsCharacterReference(text, i)))
+            {
+                builder.Append('\\');
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Determines whether the <c>&amp;</c> at <paramref name="index"/> starts a Markdown character
+    ///     reference: an entity name, a decimal reference, or a hexadecimal reference, closed by
+    ///     <c>;</c>.
+    /// </summary>
+    /// <param name="text">The text being escaped.</param>
+    /// <param name="index">The index of an <c>&amp;</c> in <paramref name="text"/>.</param>
+    /// <returns>
+    ///     <see langword="true"/> for <c>&amp;</c> followed by an ASCII letter and up to 31 more
+    ///     letters or digits, by <c>#</c> and 1 to 7 digits, or by <c>#x</c> (or <c>#X</c>) and 1 to 6
+    ///     hexadecimal digits, then <c>;</c>.
+    /// </returns>
+    /// <remarks>
+    ///     The limits are the CommonMark reference lengths; a name that is not a real HTML entity is
+    ///     still escaped, which only adds a backslash that does not show.
+    /// </remarks>
+    private static bool StartsCharacterReference(string text, int index)
+    {
+        var i = index + 1;
+        if (i < text.Length && text[i] == '#')
+        {
+            // A numeric reference: decimal digits, or x and hexadecimal digits
+            i++;
+            var hex = i < text.Length && text[i] is 'x' or 'X';
+            if (hex)
+            {
+                i++;
+            }
+
+            var digitsStart = i;
+            while (i < text.Length && (hex ? char.IsAsciiHexDigit(text[i]) : char.IsAsciiDigit(text[i])))
+            {
+                i++;
+            }
+
+            var digits = i - digitsStart;
+            return digits >= 1 && digits <= (hex ? 6 : 7) && i < text.Length && text[i] == ';';
+        }
+
+        // An entity name: an ASCII letter, then letters or digits
+        if (i >= text.Length || !char.IsAsciiLetter(text[i]))
+        {
+            return false;
+        }
+
+        var nameStart = i;
+        while (i < text.Length && char.IsAsciiLetterOrDigit(text[i]))
+        {
+            i++;
+        }
+
+        return i - nameStart <= 32 && i < text.Length && text[i] == ';';
     }
 
     /// <summary>
@@ -1747,8 +1871,9 @@ public sealed partial class XmlDocReader
         // label — otherwise a valid in-assembly reference with a custom label (e.g.
         // <see cref="ArgumentValidator">the validator</see>) would never become a clickable
         // link. TryLinkifyCref returns the label unchanged when there is no link context or the
-        // cref does not resolve, preserving the existing fallback exactly.
-        var explicitText = NormalizeDocumentationText(element.Value);
+        // cref does not resolve, preserving the existing fallback exactly. The label is author
+        // text, so its angle brackets and references are escaped like any other text node.
+        var explicitText = NormalizeDocumentationText(EscapeXmlText(element.Value));
         if (explicitText.Length > 0)
         {
             var explicitCref = element.Attribute("cref")?.Value;

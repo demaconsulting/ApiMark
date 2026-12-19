@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 // cspell:ignore resetint resetstring undertie Bint Fyint xint
 
+using System.Text.RegularExpressions;
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
 using ApiMark.DotNet;
@@ -1448,6 +1449,54 @@ public class DotNetEmitterGradualDisclosureTests
         Assert.Equal("resetint-1", anchors[vector]);
         Assert.Equal("resetint-2", anchors[nullable]);
         Assert.Equal("resetstring", anchors[text]);
+    }
+
+    /// <summary>
+    ///     Validates that heading syntax and XML-escaped HTML in the doc prose of an overload page render
+    ///     as text: no paragraph line or table cell opens an ATX heading, underlines a text line, or
+    ///     holds a raw HTML heading tag, so the page's only headings are the ones the emitter writes,
+    ///     and the ids of the overload headings equal the anchors computed before the page is written.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_OverloadProseWithHeadingLines_PageHasOnlyComputedHeadings()
+    {
+        // Arrange: the fixture's overload group, whose remarks and parameter text hold heading syntax
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.DocProse.DocProseShapes");
+        var overloads = type.Methods.Where(m => m.Name == "Process").OrderBy(m => m.Parameters.Count).ToList();
+        var computed = DotNetEmitterGradualDisclosure.BuildOverloadAnchors(overloads);
+
+        // Act
+        var page = EmitFixture().Writers["ApiMark.DotNet.Fixtures/DocProse/DocProseShapes/Process"].Operations;
+
+        // Assert: no prose line or cell is a heading line, an underline below text, or an HTML heading
+        var atxHeading = new Regex(@"^ {0,3}(>\s?)*([-+*]\s+|\d+[.)]\s+)*#{1,6}(\s|$)");
+        var underline = new Regex(@"^ {0,3}(=+|-+)[ \t]*$");
+        var htmlHeading = new Regex(@"(?<!\\)<h[1-6]", RegexOptions.IgnoreCase);
+        var blocks = page.OfType<ParagraphOperation>().Select(p => p.Text)
+            .Concat(page.OfType<TableOperation>().SelectMany(t => t.Rows.SelectMany(r => r)))
+            .ToList();
+        foreach (var lines in blocks.Select(b => b.Split('\n')))
+        {
+            for (var i = 0; i < lines.Length; i++)
+            {
+                Assert.False(atxHeading.IsMatch(lines[i]), $"Prose line is a heading: {lines[i]}");
+                Assert.False(i > 0 && lines[i - 1].Trim().Length > 0 && underline.IsMatch(lines[i]), $"Prose line underlines text: {lines[i]}");
+                Assert.False(htmlHeading.IsMatch(lines[i]), $"Prose line holds an HTML heading: {lines[i]}");
+            }
+        }
+
+        // Assert: the words are kept, escaped
+        var prose = string.Join("\n", blocks);
+        Assert.Contains("\\# Usage\nCall it once.\n\\## Process\nTitle\n\\---", prose, StringComparison.Ordinal);
+        Assert.Contains(@"\<h2\>Raw\</h2\> returns a List\<T\> and writes \&amp;.", prose, StringComparison.Ordinal);
+        Assert.Contains("Steps\n\\===\n\\# Done", prose, StringComparison.Ordinal);
+        Assert.Contains(@"\## The value to process.", prose, StringComparison.Ordinal);
+
+        // Assert: the ids of the page's headings, numbered in page order, include every computed anchor
+        var allocator = new PageAnchorAllocator();
+        var ids = page.OfType<HeadingOperation>().Select(h => allocator.AddHeading(h.Text)).ToList();
+        Assert.All(overloads, o => Assert.Contains(computed[o], ids));
     }
 
     /// <summary>

@@ -13,8 +13,19 @@ entries, link text, paragraphs, and table cells. Written raw, the `*` of
 `int* operator*(int* a, int* b)` starts emphasis, the `<int>` of `std::vector<int>` or `List<int>`
 is swallowed as an HTML tag, the `_` of `__Reset__()` starts emphasis, and the backslashes of the
 VHDL extended identifier `\my*name\` escape the next character. One shared escaper gives every
-emitter the same, tested rules. It is not for doc-comment text, which is Markdown and is written
-as it is.
+emitter the same, tested rules. `Escape`, `EscapeCompact`, and `CodeSpan` are not for doc-comment
+text, which is Markdown and is written as Markdown.
+
+Doc-comment text gets `EscapeHeadingSyntax` instead: the text stays Markdown, but every line that
+would render as a heading gets a backslash and renders as paragraph text. The emitters number the
+heading ids of a page from the headings they write (see *PageAnchorAllocator*), and some of those
+ids feed links on other pages before the page is written; a heading inside doc prose would take an
+id no allocator registered and could renumber the headings after it. Escaping was chosen over
+teaching the allocator to find prose headings because it keeps ids unique by construction: the
+allocator would need the exact rendered prose of every member before any page is written and a
+CommonMark block parser (lists, block quotes, fences, HTML blocks), and the id of a raw HTML heading
+depends on the renderer, so it could never be exact. A heading inside a member's documentation
+would also add sections to the page outline ApiMark owns; the words are kept as text.
 
 The escaper has two bracket policies. `Escape` (C++ and VHDL) escapes every square bracket.
 `EscapeCompact` (.NET) applies every other rule unchanged but leaves the balanced brackets that
@@ -115,10 +126,55 @@ first `#` of the closing-sequence run, or -1 when the text has none.
 
 **LongestBacktickRun(text)** (private static): step 2 of `CodeSpan`.
 
+**EscapeHeadingSyntax(markdown)** (public static): returns Markdown prose with a backslash added to
+every line that would render as a heading.
+
+- *Parameters*: `string markdown` — Markdown prose on one or more lines; not null, may be empty.
+- *Algorithm*: text without `#`, `=`, or `-` is returned as it is. Otherwise each line is split off
+  with its line ending (`\n`, `\r\n`, or `\r`, all kept) and classified in order, tracking whether
+  the previous line was paragraph text:
+  1. Inside a fenced code block, the line is copied; a closing fence (at most three columns of
+     indentation, a run of the opening fence character at least as long as the opening run,
+     followed only by spaces or tabs) ends the block (`IsClosingFence`). An unclosed fence runs to
+     the end of the text, as in CommonMark.
+  2. A blank line ends the paragraph.
+  3. A line indented by four or more columns (tab stops every four columns, `IndentColumns`) is
+     indented code or a paragraph continuation; neither can be a heading, so it is copied and the
+     paragraph state is unchanged.
+  4. A line that opens a fence (`TryOpenFence`: at least three `` ` `` or `~`; a backtick fence's
+     info string holds no backtick) starts a fenced code block.
+  5. Under paragraph text, a setext underline (`FindSetextUnderline`: after spaces and any `>`
+     block-quote markers, a run of only `=` or only `-`, followed only by spaces or tabs) gets a
+     backslash before its first character.
+  6. Otherwise an ATX heading (`FindAtxHeading`: after at most three spaces and any block-quote
+     markers (`>` and an optional space) and list-item markers (`-`, `+`, `*`, or one to nine
+     digits with `.` or `)`, followed by a space or tab, see `FindListMarkerEnd`), one to six `#`
+     followed by a space, a tab, or the end of the line) gets a backslash before its first `#`.
+     Content indented four or more columns after a `>`, or five or more after a list marker, is
+     indented code in the container and is kept.
+  7. An escaped line is paragraph text; an unescaped line is paragraph text unless it is a thematic
+     break (`IsThematicBreak`: three or more of one of `*`, `-`, `_`, with only spaces or tabs).
+- *Postconditions*: no line outside a fence is an ATX heading or a setext underline under text; all
+  other characters, lines, and line endings are unchanged, so the result renders with the same
+  characters. The method is idempotent: an escaped line starts with `\` and matches neither rule.
+  The instance passed in is returned when no line needs a backslash.
+- *Deliberate simplifications*: every non-blank line that is not a fence, a thematic break, or
+  indented code counts as paragraph text, including a list-item or block-quote line, so a `---`
+  directly under a list item (a thematic break in CommonMark) also shows as text; a `---` after a
+  blank line stays a thematic break. Fences are recognized at the top level only (a fence inside a
+  list item or block quote is scanned as prose). Raw HTML heading tags are not handled here: the
+  caller escapes `<` in text that should not hold HTML (see *XmlDocReader*). These choices err on
+  the side of showing text instead of a heading, never the reverse.
+
+**IndentColumns**, **CountBlanks**, **CountRun**, **TryOpenFence**, **IsClosingFence**,
+**FindAtxHeading**, **FindListMarkerEnd**, **FindSetextUnderline**, **IsThematicBreak** (private
+static): the line classifiers of `EscapeHeadingSyntax` named above; each takes the line as a
+`ReadOnlySpan<char>` and is pure.
+
 ### Error Handling
 
-- `Escape`, `EscapeCompact`, and `CodeSpan` throw `ArgumentNullException` for null input. Nothing
-  else is detected; every string has an escaped form.
+- `Escape`, `EscapeCompact`, `CodeSpan`, and `EscapeHeadingSyntax` throw `ArgumentNullException`
+  for null input. Nothing else is detected; every string has an escaped form.
 
 ### Dependencies
 
@@ -138,4 +194,5 @@ N/A - the unit uses only the .NET base class library.
   breadcrumb, link label, table cell, or paragraph.
 - **XmlDocReader** (ApiMarkDotNet) — `EscapeCompact` for the labels of crefs written as prose
   rather than as code spans (a constructor, an unresolved `!:` cref, the type cell of an exception
-  table).
+  table), and `EscapeHeadingSyntax` for every rendered doc-comment text (multi-line, single-line,
+  and example prose), applied while code blocks and code spans are still placeholders.
