@@ -245,6 +245,9 @@ public static class ObsoleteExtensions
 /// <summary>A class with indexer overloads that share the metadata name Item.</summary>
 public class IndexerOverloads
 {
+    /// <summary>The text most recently stored through the key-and-position indexer.</summary>
+    private string? _text;
+
     /// <summary>Gets the value at an index.</summary>
     /// <param name="index">The index.</param>
     /// <returns>The index.</returns>
@@ -258,11 +261,11 @@ public class IndexerOverloads
     /// <summary>Gets or sets the text at a key and position.</summary>
     /// <param name="key">The key.</param>
     /// <param name="position">The position.</param>
-    /// <returns>The key.</returns>
+    /// <returns>The stored text, or the key when no text was stored.</returns>
     public string this[string key, int position]
     {
-        get => key;
-        set { }
+        get => _text ?? key;
+        set => _text = value;
     }
 }
 
