@@ -170,6 +170,10 @@ internal sealed class CppNames
     ///     Builds the map from fully qualified C++ type names to approved page paths used by
     ///     <see cref="CppTypeLinkResolver"/>.
     /// </summary>
+    /// <remarks>
+    ///     Names are qualified with each namespace's <see cref="CppEmitter.NamespaceDeclarations.QualifiedName"/>, so a
+    ///     type in the global namespace is known by its plain name (<c>Foo</c>), as C++ names it.
+    /// </remarks>
     /// <param name="namespaces">The namespace declarations of the library, by namespace key.</param>
     /// <returns>The known intra-library types.</returns>
     internal Dictionary<string, string> BuildKnownTypes(IReadOnlyDictionary<string, CppEmitter.NamespaceDeclarations> namespaces)
@@ -177,7 +181,7 @@ internal sealed class CppNames
         var known = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (nsKey, decls) in namespaces)
         {
-            var display = nsKey.Replace(".", "::", StringComparison.Ordinal);
+            var display = decls.QualifiedName;
             var key = NamespaceKey(nsKey);
             foreach (var cls in decls.Classes)
             {
@@ -186,12 +190,12 @@ internal sealed class CppNames
 
             foreach (var name in decls.Enums.Select(en => en.Name))
             {
-                known.TryAdd($"{display}::{name}", Path(EnumKey(key, name)));
+                known.TryAdd(CppEmitter.Qualify(display, name), Path(EnumKey(key, name)));
             }
 
             foreach (var name in decls.TypeAliases.Select(alias => alias.Name))
             {
-                known.TryAdd($"{display}::{name}", Path(AliasKey(key, name)));
+                known.TryAdd(CppEmitter.Qualify(display, name), Path(AliasKey(key, name)));
             }
         }
 
@@ -200,7 +204,7 @@ internal sealed class CppNames
 
     /// <summary>Adds a class, its scoped aliases, its nested classes and its nested enums to the known-type map.</summary>
     /// <param name="known">The map to extend.</param>
-    /// <param name="parentDisplay">The qualified display name of the parent.</param>
+    /// <param name="parentDisplay">The qualified name of the parent; empty for the global namespace.</param>
     /// <param name="parentKey">The registry key of the parent.</param>
     /// <param name="cls">The class.</param>
     private void AddClass(Dictionary<string, string> known, string parentDisplay, string parentKey, CppClass cls)
@@ -211,7 +215,7 @@ internal sealed class CppNames
             return;
         }
 
-        var display = $"{parentDisplay}::{TemplateFreeName(cls.Name)}";
+        var display = CppEmitter.Qualify(parentDisplay, TemplateFreeName(cls.Name));
         var key = ClassKey(parentKey, cls.Name);
         known.TryAdd(display, Path(key));
 

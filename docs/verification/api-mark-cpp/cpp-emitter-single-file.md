@@ -33,6 +33,8 @@ Tests run with the standard xUnit.net test runner.
   documentation of its declaration with the shared writer, without headings: a free function gets its `**Returns:**`
   line, a member its details, labeled sections, returns, return values, exceptions, and see-also line, also as a
   compact entry, and a namespace's comment is written under its heading without a placeholder.
+- The global namespace section is headed `(global namespace)` with unqualified signatures, and a namespace named
+  `global` keeps its own section and qualifier.
 
 ### Test Scenarios
 
@@ -216,3 +218,7 @@ exceptions, and see-also line of a method section. Tested by
 
 **Namespace comment**: Verifies the summary, details, and section under the namespace heading. Tested by
 `CppEmitterSingleFile_Emit_NamespaceDoc_WritesDocUnderHeading`.
+
+**Global namespace section**: Verifies both headings and the signatures `int c_api(int x)`, `// Widget::size`, and
+`void global::in_global()`. Tested by
+`CppEmitterSingleFile_Emit_GlobalNamespace_WritesGlobalNamespaceHeadingAndUnqualifiedSignatures`.

@@ -107,6 +107,13 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   namespace page and in the single file while `fixtures` keeps no description; `using DocTagBase<DocTagDerived>::impl;`
   and `::count` take the template members' comments; and both fields of a documented anonymous union show its comment in
   both formats.
+- With the type-spelling fixture, no page in either format holds the fixture's path or a `lambda at` location, the
+  lambda variables are declared `auto`, the member pointers read `Statics::*` (also when written with a global
+  qualifier), `Inner::*`, `Thing::*`, and
+  `Box<T>::*` relative to their scope with clang 18 and 22, the gradual tables link each member pointer's class with
+  no External Types section, and the global namespace (`global-namespace.md`, headed
+  `(global namespace)`, with unqualified signatures such as `int spelling_c_api(int x)` and `device_init`) is
+  separate from the namespace named `global`.
 
 ### Test Scenarios
 
@@ -642,3 +649,24 @@ namespace page and in the single file. Tested by `CppGenerator_Generate_Namespac
 
 **Anonymous union comment**: Verifies the `Anonymous union` section on the `i` and `f` pages and twice in the single
 file. Tested by `CppGenerator_Generate_AnonymousUnionDoc_ShownWithEachField`.
+
+**No host path**: Verifies that no page of the gradual or single-file output contains the fixture include path or
+`lambda at`, and that the lambda variables are declared `auto`. Tested by
+`CppGenerator_Generate_LambdaVariable_NoHostPathInAnyPage`.
+
+**Member pointers**: Verifies the member-pointer signatures of the type-spelling fixture, including `rooted_member`,
+written `int ::fixtures::spelling::Statics::*` and shown `int Statics::*rooted_member;`. Tested by
+`CppGenerator_Generate_MemberPointerTypes_WrittenRelativeToScope`.
+
+**Member-pointer classes linked**: Verifies that the gradual tables of the type-spelling fixture link the class of
+each member pointer (`int [Statics](Statics.md)::\*`, also for `rooted_member`, `int [Thing](Thing.md)::\*`,
+`int [Inner](Inner.md)::\*`,
+`T [Box](Box.md)\<T\>::\*`, `int [Versioned](Versioned.md)::\*`, the `Method` alias, and the `apply` parameter), that
+the Statics, Inner, Box, apply, and Versioned pages have no External Types section, and that the single file writes
+`int Statics::\*` for the parameter. Regression test for the External Types rows with no type and the namespace
+`int Statics`. Tested by `CppGenerator_Generate_MemberPointerTypes_LinkClassWithoutExternalTypes`.
+
+**Namespace named global**: Verifies the separate `global` and `global-namespace` pages, their api.md rows, and the
+unqualified signature of a global function. Tested by
+`CppGenerator_Generate_NamespaceNamedGlobal_SeparateFromGlobalNamespace` and
+`CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace`.

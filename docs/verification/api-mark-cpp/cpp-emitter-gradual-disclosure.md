@@ -44,6 +44,9 @@ Tests run with the standard xUnit.net test runner.
   documentation of its declaration: details, labeled sections, returns, return values, exceptions with linked types,
   and see-also references under their own headings; a namespace's comment is the api.md description and is written
   under the namespace page heading, and a namespace without one gets no placeholder there.
+- The global namespace is written on `global-namespace.md` headed `(global namespace)` and listed in api.md by that
+  name, its declarations are unqualified in signature comments and linked by their plain names, and a namespace named
+  `global` keeps its own page, heading, and qualifier.
 
 ### Test Scenarios
 
@@ -246,3 +249,10 @@ heading. Tested by `CppEmitterGradualDisclosure_Emit_NamespaceWithDoc_WritesDocO
 **Undocumented namespace**: Verifies that the namespace page of a namespace without a comment goes from its heading
 straight to its tables. Tested by
 `CppEmitterGradualDisclosure_Emit_NamespaceWithoutDoc_WritesNoPlaceholderUnderHeading`.
+
+**Global namespace page**: Verifies the heading, the unqualified signature comments of a function and a member, the
+type link of a global class, and the api.md row. Tested by
+`CppEmitterGradualDisclosure_Emit_GlobalNamespace_WritesGlobalNamespacePageWithUnqualifiedSignatures`.
+
+**Namespace named global**: Verifies the separate `global` page with its qualified signature. Tested by
+`CppEmitterGradualDisclosure_Emit_GlobalNamespaceAndNamespaceNamedGlobal_DoNotCollide`.

@@ -1302,4 +1302,40 @@ public class CppEmitterSingleFileTests
         var heading = texts.IndexOf("# testlib");
         Assert.Equal(["A test library.", "Library details.", "> **Since:** 2.0", "# Widget"], texts.Skip(heading + 1).Take(4));
     }
+
+    /// <summary>
+    ///     Validates that the global namespace section is headed <c>(global namespace)</c> and its declarations are
+    ///     written unqualified, while a real namespace named <c>global</c> keeps its own heading and qualifier.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_GlobalNamespace_WritesGlobalNamespaceHeadingAndUnqualifiedSignatures()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var globalNs = new CppEmitter.NamespaceDeclarations(CppEmitter.GlobalNamespaceDisplayName, null, string.Empty);
+        globalNs.FreeFunctions.Add(new CppFunction("c_api", "int", [new CppParameter("x", "int")], CppAccessibility.Public, false, false, false, false, false, false, null, null));
+        globalNs.Classes.Add(new CppClass("Widget", [], [], [new CppFunction("size", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, null)], [], [], [], false, false, null, null));
+        var named = new CppEmitter.NamespaceDeclarations("global");
+        named.FreeFunctions.Add(new CppFunction("in_global", "void", [], CppAccessibility.Public, false, false, false, false, false, false, null, null));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal)
+        {
+            [CppEmitter.GlobalNamespaceKey] = globalNs,
+            ["global"] = named,
+        };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver)
+            .Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(2, "(global namespace)"), operations);
+        Assert.Contains(new HeadingOperation(2, "global"), operations);
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        Assert.Contains("int c_api(int x)", signatures);
+        Assert.Contains("// Widget::size\nint size()", signatures);
+        Assert.Contains("void global::in_global()", signatures);
+    }
 }

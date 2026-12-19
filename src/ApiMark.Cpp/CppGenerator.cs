@@ -359,12 +359,13 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
         CppNamespaceDecl ns,
         SortedDictionary<string, CppEmitter.NamespaceDeclarations> result)
     {
-        // Derive the file-path-compatible key (:: -> .) and the display name
+        // Derive the file-path-compatible key (:: -> .) and the display name; the global namespace has the
+        // reserved key and display name, and its declarations stay unqualified (an empty qualified name)
         var qualName = ns.QualifiedName;
         var nsKey = string.IsNullOrEmpty(qualName)
             ? CppEmitter.GlobalNamespaceKey
             : qualName.Replace("::", ".", StringComparison.Ordinal);
-        var displayName = string.IsNullOrEmpty(qualName) ? CppEmitter.GlobalNamespaceKey : qualName;
+        var displayName = string.IsNullOrEmpty(qualName) ? CppEmitter.GlobalNamespaceDisplayName : qualName;
 
         CollectNamespaceClasses(ns, result, nsKey, displayName);
         CollectNamespaceFreeFunctions(ns, result, nsKey, displayName);
@@ -378,7 +379,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <param name="ns">The namespace declaration to collect from.</param>
     /// <param name="result">Dictionary that accumulates declarations grouped by namespace key.</param>
     /// <param name="nsKey">The file-path-compatible namespace key.</param>
-    /// <param name="displayName">The C++ qualified namespace name used as the Markdown page heading.</param>
+    /// <param name="displayName">The name shown for the namespace, used as the Markdown page heading.</param>
     private void CollectNamespaceClasses(
         CppNamespaceDecl ns,
         SortedDictionary<string, CppEmitter.NamespaceDeclarations> result,
@@ -392,7 +393,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
                 continue;
             }
 
-            EnsureNamespace(result, nsKey, displayName, ns.Doc);
+            EnsureNamespace(result, nsKey, displayName, ns);
             result[nsKey].Classes.Add(cls);
         }
     }
@@ -401,7 +402,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <param name="ns">The namespace declaration to collect from.</param>
     /// <param name="result">Dictionary that accumulates declarations grouped by namespace key.</param>
     /// <param name="nsKey">The file-path-compatible namespace key.</param>
-    /// <param name="displayName">The C++ qualified namespace name used as the Markdown page heading.</param>
+    /// <param name="displayName">The name shown for the namespace, used as the Markdown page heading.</param>
     private void CollectNamespaceFreeFunctions(
         CppNamespaceDecl ns,
         SortedDictionary<string, CppEmitter.NamespaceDeclarations> result,
@@ -415,7 +416,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
                 continue;
             }
 
-            EnsureNamespace(result, nsKey, displayName, ns.Doc);
+            EnsureNamespace(result, nsKey, displayName, ns);
             result[nsKey].FreeFunctions.Add(fn);
         }
     }
@@ -424,7 +425,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <param name="ns">The namespace declaration to collect from.</param>
     /// <param name="result">Dictionary that accumulates declarations grouped by namespace key.</param>
     /// <param name="nsKey">The file-path-compatible namespace key.</param>
-    /// <param name="displayName">The C++ qualified namespace name used as the Markdown page heading.</param>
+    /// <param name="displayName">The name shown for the namespace, used as the Markdown page heading.</param>
     private void CollectNamespaceEnums(
         CppNamespaceDecl ns,
         SortedDictionary<string, CppEmitter.NamespaceDeclarations> result,
@@ -438,7 +439,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
                 continue;
             }
 
-            EnsureNamespace(result, nsKey, displayName, ns.Doc);
+            EnsureNamespace(result, nsKey, displayName, ns);
             result[nsKey].Enums.Add(en);
         }
     }
@@ -447,7 +448,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <param name="ns">The namespace declaration to collect from.</param>
     /// <param name="result">Dictionary that accumulates declarations grouped by namespace key.</param>
     /// <param name="nsKey">The file-path-compatible namespace key.</param>
-    /// <param name="displayName">The C++ qualified namespace name used as the Markdown page heading.</param>
+    /// <param name="displayName">The name shown for the namespace, used as the Markdown page heading.</param>
     private void CollectNamespaceTypeAliases(
         CppNamespaceDecl ns,
         SortedDictionary<string, CppEmitter.NamespaceDeclarations> result,
@@ -461,7 +462,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
                 continue;
             }
 
-            EnsureNamespace(result, nsKey, displayName, ns.Doc);
+            EnsureNamespace(result, nsKey, displayName, ns);
             result[nsKey].TypeAliases.Add(alias);
         }
     }
@@ -475,7 +476,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <param name="ns">The namespace declaration to collect from.</param>
     /// <param name="result">Dictionary that accumulates declarations grouped by namespace key.</param>
     /// <param name="nsKey">The file-path-compatible namespace key.</param>
-    /// <param name="displayName">The C++ qualified namespace name used as the Markdown page heading.</param>
+    /// <param name="displayName">The name shown for the namespace, used as the Markdown page heading.</param>
     private void CollectNamespaceConcepts(
         CppNamespaceDecl ns,
         SortedDictionary<string, CppEmitter.NamespaceDeclarations> result,
@@ -489,7 +490,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
                 continue;
             }
 
-            EnsureNamespace(result, nsKey, displayName, ns.Doc);
+            EnsureNamespace(result, nsKey, displayName, ns);
             result[nsKey].Concepts.Add(concept);
         }
     }
@@ -498,7 +499,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <param name="ns">The namespace declaration to collect from.</param>
     /// <param name="result">Dictionary that accumulates declarations grouped by namespace key.</param>
     /// <param name="nsKey">The file-path-compatible namespace key.</param>
-    /// <param name="displayName">The C++ qualified namespace name used as the Markdown page heading.</param>
+    /// <param name="displayName">The name shown for the namespace, used as the Markdown page heading.</param>
     private void CollectNamespaceVariables(
         CppNamespaceDecl ns,
         SortedDictionary<string, CppEmitter.NamespaceDeclarations> result,
@@ -512,7 +513,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
                 continue;
             }
 
-            EnsureNamespace(result, nsKey, displayName, ns.Doc);
+            EnsureNamespace(result, nsKey, displayName, ns);
             result[nsKey].Variables.Add(variable);
         }
     }
@@ -523,17 +524,17 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// </summary>
     /// <param name="result">The dictionary to update in-place.</param>
     /// <param name="key">The file-path-compatible namespace key.</param>
-    /// <param name="displayName">The C++ qualified namespace name used as the Markdown page heading.</param>
-    /// <param name="doc">Optional doc comment from the namespace declaration.</param>
+    /// <param name="displayName">The name shown for the namespace, used as the Markdown page heading.</param>
+    /// <param name="ns">The parsed namespace, which gives the doc comment and the qualified name.</param>
     private static void EnsureNamespace(
         SortedDictionary<string, CppEmitter.NamespaceDeclarations> result,
         string key,
         string displayName,
-        CppDocComment? doc = null)
+        CppNamespaceDecl ns)
     {
         if (!result.ContainsKey(key))
         {
-            result[key] = new CppEmitter.NamespaceDeclarations(displayName, doc);
+            result[key] = new CppEmitter.NamespaceDeclarations(displayName, ns.Doc, ns.QualifiedName);
         }
     }
 }

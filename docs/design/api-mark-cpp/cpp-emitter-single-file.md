@@ -68,7 +68,9 @@ single `api.md` file.
   (`config.Title`, or `{LibraryName} API Reference` when it is `null`) unless
   `OmitTitle` is set, the optional description paragraph, and
   iterates over namespaces. Within each namespace iteration, writes an H{depth+1}
-  namespace heading (`nsDecls.DisplayName`) and the namespace's doc comment (`WriteDocumentation` without the
+  namespace heading (`nsDecls.DisplayName`, `(global namespace)` for the global namespace; declarations are
+  qualified with `nsDecls.QualifiedName`, which is empty for the global namespace, so they read unqualified) and the
+  namespace's doc comment (`WriteDocumentation` without the
   placeholder; nothing when it has none), then calls `WriteSingleFileClassSection`,
   `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`,
   `WriteSingleFileTypeAliasSection`, `WriteSingleFileConceptSection` (concepts

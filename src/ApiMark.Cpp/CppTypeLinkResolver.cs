@@ -1,6 +1,7 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text;
 using ApiMark.Core;
 using ApiMark.Cpp.CppAst;
 
@@ -40,6 +41,8 @@ namespace ApiMark.Cpp;
 ///         </description>
 ///       </item>
 ///     </list>
+///     In a member pointer (<c>int Widget::*</c>, <c>void (Widget::*)(int)</c>), the class written before
+///     each <c>::*</c> is linked when it is a known type and is never tracked as an external type.
 ///     Stateless with respect to type-link resolution itself; mutable state is
 ///     carried only via the caller-supplied <see cref="ISet{T}"/> parameter.
 ///     Thread-safe for concurrent resolution when each caller supplies its own
@@ -106,8 +109,10 @@ internal sealed class CppTypeLinkResolver
     /// <returns>
     ///     Returns the Markdown-escaped type text with the base type token replaced by a link if the
     ///     type is a known intra-library type; otherwise returns the Markdown-escaped value, which is
-    ///     also what a type written with a declarator group (a function pointer, member pointer, or
-    ///     array reference) gets, without external tracking. The result is ready for a table cell or
+    ///     also what a type written with a declarator group (a function pointer or array reference)
+    ///     gets, without external tracking. In a member pointer (<c>int Widget::*</c>,
+    ///     <c>void (Widget::*)(int)</c>) the class is linked when it is a known type and is never tracked
+    ///     as an external type (see <see cref="LinkifyMemberPointer"/>). The result is ready for a table cell or
     ///     paragraph and must not be escaped again. Returns null, empty, or whitespace input unchanged.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="externalTypes"/> is null.</exception>
@@ -126,8 +131,17 @@ internal sealed class CppTypeLinkResolver
         // Treat null currentFolder as an empty string (root-level file)
         currentFolder ??= string.Empty;
 
-        // A type written with a declarator group, such as a function pointer (void (*)(int)), a member
-        // pointer (void (Widget::*)(int)), or an array reference (int (&)[3]), has no single base name
+        // A member pointer (int Widget::*, void (Widget::*)(int)) names its class before a ::* outside template
+        // arguments; that class is linked in place, and the rest is never split at its last ::, which gave an External
+        // Types row with no type and the namespace "int Widget"
+        var masked = CppSpellingScanner.MaskNestedText(cppTypeString);
+        if (masked.Contains("::*", StringComparison.Ordinal))
+        {
+            return LinkifyMemberPointer(cppTypeString, masked, currentFolder, externalTypes);
+        }
+
+        // A type written with a declarator group, such as a function pointer (void (*)(int)) or an array
+        // reference (int (&)[3]), has no single base name
         // to strip down to, so it is shown as written and never tracked as an external type. The check
         // runs on the whole spelling, because stripping cuts at the first '<' and would hide the group
         // of Box<int> (*)(int)
@@ -136,8 +150,16 @@ internal sealed class CppTypeLinkResolver
             return MarkdownEscaper.Escape(cppTypeString);
         }
 
-        // Strip qualifiers to isolate the base type name for lookup
+        // Strip qualifiers to isolate the base type name for lookup; a name written with a global qualifier
+        // (::std::string, ::acme::Widget, as clang 22 keeps it) is fully qualified, so it is looked up and tracked
+        // without the leading ::, which would otherwise give an External Types row in the namespace "::acme"
         var stripped = StripQualifiers(cppTypeString);
+        var isGlobal = stripped.StartsWith("::", StringComparison.Ordinal);
+        if (isGlobal)
+        {
+            stripped = stripped[2..];
+        }
+
         if (string.IsNullOrEmpty(stripped))
         {
             return MarkdownEscaper.Escape(cppTypeString);
@@ -158,8 +180,9 @@ internal sealed class CppTypeLinkResolver
             return MarkdownEscaper.Escape(cppTypeString);
         }
 
-        // Check for an exact qualified-name match first, then fall back to short-name matching
-        var pageKey = FindPageKey(stripped);
+        // Check for an exact qualified-name match first, then fall back to short-name matching; a globally qualified
+        // name is fully qualified, so only an exact match is the type
+        var pageKey = isGlobal ? _knownTypes.GetValueOrDefault(stripped) : FindPageKey(stripped);
         if (pageKey != null)
         {
             // Intra-library type: replace only the base type token in the original string,
@@ -188,11 +211,10 @@ internal sealed class CppTypeLinkResolver
     private static string BuildIntraLibraryLink(string cppTypeString, string currentFolder, string stripped, string pageKey)
     {
         // Both the current folder and the page key are approved registry paths; no mapping happens here
-        var relativePath = LinkPath.Relative(currentFolder, pageKey + ".md");
         var shortName = stripped.Contains("::", StringComparison.Ordinal)
             ? stripped[(stripped.LastIndexOf("::", StringComparison.Ordinal) + 2)..]
             : stripped;
-        var linked = $"[{MarkdownEscaper.Escape(shortName)}]({relativePath})";
+        var linked = FormatLink(shortName, currentFolder, pageKey);
 
         // Position-aware single-site replacement: search for shortName only in the
         // portion of cppTypeString before the first '<'. This prevents looking inside
@@ -210,6 +232,196 @@ internal sealed class CppTypeLinkResolver
 
         // Escape the text around the link, so qualifiers and template arguments render literally
         return MarkdownEscaper.Escape(cppTypeString[..idx]) + linked + MarkdownEscaper.Escape(cppTypeString[(idx + shortName.Length)..]);
+    }
+
+    /// <summary>
+    ///     Formats the Markdown link to the page of a known type: the escaped short name as the link text and the
+    ///     path of the page relative to <paramref name="currentFolder"/> as the target.
+    /// </summary>
+    /// <param name="shortName">The unqualified name of the type, without template arguments.</param>
+    /// <param name="currentFolder">The folder path of the Markdown file that will contain the link.</param>
+    /// <param name="pageKey">The documentation page key of the type.</param>
+    /// <returns>The Markdown link, such as <c>[Widget](../Widget.md)</c>.</returns>
+    private static string FormatLink(string shortName, string currentFolder, string pageKey) =>
+        $"[{MarkdownEscaper.Escape(shortName)}]({LinkPath.Relative(currentFolder, pageKey + ".md")})";
+
+    /// <summary>
+    ///     Resolves a type spelling that holds a member pointer (a <c>::*</c> outside template arguments) to Markdown,
+    ///     linking the class of each member pointer when it names a known type.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         For each <c>::*</c> of <paramref name="masked"/>, <see cref="CppSpellingScanner.ReadQualifierChain"/>
+    ///         reads the class written before it (<c>Widget</c>, <c>Outer::Inner</c>, <c>Box&lt;T&gt;</c>,
+    ///         <c>ns::Widget</c>). A global qualifier before it (<c>::ns::Widget::*</c>, which clang 22 keeps as written)
+    ///         belongs to the class: it is escaped with it, never passed on as part of the pointee type, and the class is
+    ///         looked up without it. The class's name without template arguments is looked up from the page's scope
+    ///         (<see cref="FindMemberPointerClassPageKey"/>), because the parser writes the class relative to the
+    ///         enclosing namespaces and classes (<c>Inner::*</c> inside <c>ns::Outer</c>). A known class has its last
+    ///         component replaced by a link and keeps its qualifiers and template arguments as written.
+    ///     </para>
+    ///     <para>
+    ///         The class is never tracked as an external type: the chain may be relative to the enclosing scopes, so
+    ///         the text before its last <c>::</c> is not a reliable namespace. A <c>std::</c> class is not linked.
+    ///         When the spelling has no declarator group (<c>acme::Widget Statics::*</c>), the text before the first
+    ///         class is the pointee type and is resolved by <see cref="Linkify"/> like any type; inside a declarator
+    ///         group (<c>void (Widget::*)(int)</c>) everything but the classes is escaped as written, as for any type
+    ///         with a declarator group.
+    ///     </para>
+    /// </remarks>
+    /// <param name="cppTypeString">The type spelling.</param>
+    /// <param name="masked">The spelling masked by <see cref="CppSpellingScanner.MaskNestedText"/>.</param>
+    /// <param name="currentFolder">The folder path of the Markdown file that will contain the link.</param>
+    /// <param name="externalTypes">Mutable set that accumulates external type references of the pointee type.</param>
+    /// <returns>The Markdown-escaped spelling with each known member-pointer class linked.</returns>
+    private string LinkifyMemberPointer(
+        string cppTypeString,
+        string masked,
+        string currentFolder,
+        ISet<CppExternalTypeInfo> externalTypes)
+    {
+        var hasDeclaratorGroup = masked.Contains('(');
+        var result = new StringBuilder();
+        var written = 0;
+        var star = masked.IndexOf("::*", StringComparison.Ordinal);
+        var isFirst = true;
+        while (star >= 0)
+        {
+            var components = CppSpellingScanner.ReadQualifierChain(masked, star, out var chainStart);
+
+            // A global qualifier (int ::Thing::*) belongs to the class, so it is never part of the pointee type
+            var classStart = CppSpellingScanner.HasGlobalQualifier(masked, chainStart) ? chainStart - 2 : chainStart;
+            if (components.Count > 0 && classStart >= written)
+            {
+                // The text before the first class of a member pointer without a declarator group is its pointee type
+                var before = cppTypeString[written..classStart];
+                result.Append(isFirst && !hasDeclaratorGroup && !string.IsNullOrWhiteSpace(before)
+                    ? Linkify(before, currentFolder, externalTypes)
+                    : MarkdownEscaper.Escape(before));
+                var isGlobal = classStart < chainStart;
+                result.Append(MarkdownEscaper.Escape(cppTypeString[classStart..chainStart]));
+                result.Append(LinkMemberPointerClass(cppTypeString, masked, components, isGlobal, currentFolder));
+                written = star;
+            }
+
+            isFirst = false;
+            star = masked.IndexOf("::*", star + 3, StringComparison.Ordinal);
+        }
+
+        result.Append(MarkdownEscaper.Escape(cppTypeString[written..]));
+        return result.ToString();
+    }
+
+    /// <summary>
+    ///     Returns the Markdown for the class of a member pointer: its last component linked when the class is a known
+    ///     type, and the rest escaped as written.
+    /// </summary>
+    /// <param name="cppTypeString">The type spelling.</param>
+    /// <param name="masked">The spelling masked by <see cref="CppSpellingScanner.MaskNestedText"/>.</param>
+    /// <param name="components">The class's components, outermost first, as offsets into the spelling.</param>
+    /// <param name="isGlobal">
+    ///     Whether the class is written with a global qualifier (<c>::ns::Widget::*</c>), so it is fully qualified and
+    ///     only an exact match is the class.
+    /// </param>
+    /// <param name="currentFolder">The folder path of the Markdown file that will contain the link.</param>
+    /// <returns>The Markdown for the class, from its first component to the end of its last.</returns>
+    private string LinkMemberPointerClass(
+        string cppTypeString,
+        string masked,
+        List<(int Start, int End)> components,
+        bool isGlobal,
+        string currentFolder)
+    {
+        // The name of each component ends at its template arguments, which are masked, so the first < is theirs
+        var nameEnds = components
+            .Select(c =>
+            {
+                var lt = masked.IndexOf('<', c.Start, c.End - c.Start);
+                return lt >= 0 ? lt : c.End;
+            })
+            .ToList();
+        var name = string.Join("::", components.Select((c, i) => cppTypeString[c.Start..nameEnds[i]]));
+        var classStart = components[0].Start;
+        var classEnd = components[^1].End;
+
+        // A globally qualified class is written fully qualified, so it is never resolved relative to the page's scope
+        string? pageKey;
+        if (name.StartsWith("std::", StringComparison.Ordinal))
+        {
+            pageKey = null;
+        }
+        else if (isGlobal)
+        {
+            pageKey = _knownTypes.GetValueOrDefault(name);
+        }
+        else
+        {
+            pageKey = FindMemberPointerClassPageKey(name, currentFolder);
+        }
+
+        if (pageKey == null)
+        {
+            return MarkdownEscaper.Escape(cppTypeString[classStart..classEnd]);
+        }
+
+        var last = components[^1];
+        var lastNameEnd = nameEnds[^1];
+        return MarkdownEscaper.Escape(cppTypeString[classStart..last.Start])
+            + FormatLink(cppTypeString[last.Start..lastNameEnd], currentFolder, pageKey)
+            + MarkdownEscaper.Escape(cppTypeString[lastNameEnd..classEnd]);
+    }
+
+    /// <summary>
+    ///     Looks up the page key of the class of a member pointer, written relative to the enclosing namespaces and
+    ///     classes (<c>Inner</c> or <c>Outer::Inner</c> for <c>ns::Outer::Inner</c>), the way C++ looks a name up from
+    ///     the scope it is written in.
+    /// </summary>
+    /// <remarks>
+    ///     An exact qualified match wins. Otherwise the candidates are the known types whose qualified name ends with
+    ///     <c>::</c> and <paramref name="name"/>; one candidate is the class. Among several, the one whose page key
+    ///     shares the most leading folders with <paramref name="currentFolder"/> is the class, because the page that
+    ///     shows the member pointer is in or next to the scope it is declared in (<c>Inner::*</c> on the page of
+    ///     <c>ns::Statics::Inner</c> names <c>ns::Statics::Inner</c>, not <c>other::Outer::Inner</c>). A tie is
+    ///     ambiguous and gives no link.
+    /// </remarks>
+    /// <param name="name">The class name without template arguments, its components joined by <c>::</c>.</param>
+    /// <param name="currentFolder">The folder path of the Markdown file that will contain the link.</param>
+    /// <returns>The page key when one known type is the class; <see langword="null"/> otherwise.</returns>
+    private string? FindMemberPointerClassPageKey(string name, string currentFolder)
+    {
+        // Exact match on the fully-qualified name
+        if (_knownTypes.TryGetValue(name, out var key))
+        {
+            return key;
+        }
+
+        // Every known type whose trailing scopes are the name, ranked by the folders its page shares with this page
+        var suffix = "::" + name;
+        var folders = currentFolder.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        string? bestKey = null;
+        var bestShared = -1;
+        var tied = false;
+        foreach (var (knownQualified, knownKey) in _knownTypes)
+        {
+            if (!knownQualified.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var shared = knownKey.Split('/').Zip(folders).TakeWhile(pair => pair.First == pair.Second).Count();
+            if (shared > bestShared)
+            {
+                bestKey = knownKey;
+                bestShared = shared;
+                tied = false;
+            }
+            else if (shared == bestShared)
+            {
+                tied = true;
+            }
+        }
+
+        return tied ? null : bestKey;
     }
 
     /// <summary>

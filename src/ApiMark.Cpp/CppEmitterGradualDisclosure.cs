@@ -104,12 +104,13 @@ internal sealed class CppEmitterGradualDisclosure
         // one detail page per owned free function, and one detail page per owned enum
         foreach (var (nsKey, nsDecls) in _namespaceDecls)
         {
+            // Declarations are qualified with the namespace's qualified name, which is empty for the global namespace
             var nsRegistryKey = CppNames.NamespaceKey(nsKey);
             WriteNamespacePage(factory, nsKey, nsDecls, _cppResolver);
             foreach (var cls in nsDecls.Classes)
             {
-                WriteTypePage(new CppTypePageWriteContext(factory, nsRegistryKey, nsDecls.DisplayName, cls, _cppResolver, _names));
-                WriteNestedTypePages(factory, nsRegistryKey, nsDecls.DisplayName, cls, _cppResolver);
+                WriteTypePage(new CppTypePageWriteContext(factory, nsRegistryKey, nsDecls.QualifiedName, cls, _cppResolver, _names));
+                WriteNestedTypePages(factory, nsRegistryKey, nsDecls.QualifiedName, cls, _cppResolver);
             }
 
             // Partition free functions into regular functions and operator overloads; all operator
@@ -123,36 +124,36 @@ internal sealed class CppEmitterGradualDisclosure
                 .Where(fn => !IsOperatorName(fn.Name))
                 .GroupBy(fn => fn.Name, StringComparer.Ordinal))
             {
-                WriteFreeFunctionPage(factory, nsRegistryKey, nsDecls.DisplayName, overloads.ToList(), _cppResolver);
+                WriteFreeFunctionPage(factory, nsRegistryKey, nsDecls.QualifiedName, overloads.ToList(), _cppResolver);
             }
 
             if (nsOperatorFunctions.Count > 0)
             {
-                WriteNamespaceOperatorsPage(factory, nsRegistryKey, nsDecls.DisplayName, nsOperatorFunctions, _cppResolver);
+                WriteNamespaceOperatorsPage(factory, nsRegistryKey, nsDecls.QualifiedName, nsOperatorFunctions, _cppResolver);
             }
 
             // Write one enum detail page per owned enum declared in this namespace
             foreach (var en in nsDecls.Enums)
             {
-                WriteEnumPage(factory, nsRegistryKey, nsDecls.DisplayName, en);
+                WriteEnumPage(factory, nsRegistryKey, nsDecls.QualifiedName, en);
             }
 
             // Write one type alias page per owned using-alias declared in this namespace
             foreach (var alias in nsDecls.TypeAliases)
             {
-                WriteTypeAliasPage(factory, nsRegistryKey, nsDecls.DisplayName, alias, _cppResolver);
+                WriteTypeAliasPage(factory, nsRegistryKey, nsDecls.QualifiedName, alias, _cppResolver);
             }
 
             // Write one concept page per owned C++20 concept declared in this namespace
             foreach (var concept in nsDecls.Concepts)
             {
-                WriteConceptPage(factory, nsRegistryKey, nsDecls.DisplayName, concept);
+                WriteConceptPage(factory, nsRegistryKey, nsDecls.QualifiedName, concept);
             }
 
             // Write one variable page per owned namespace-scope variable or variable template
             foreach (var variable in nsDecls.Variables)
             {
-                WriteVariablePage(factory, nsRegistryKey, nsDecls.DisplayName, variable, _cppResolver);
+                WriteVariablePage(factory, nsRegistryKey, nsDecls.QualifiedName, variable, _cppResolver);
             }
         }
     }
@@ -578,7 +579,7 @@ internal sealed class CppEmitterGradualDisclosure
     {
         // The class key and display name form the base for all children of this class
         var clsKey = CppNames.ClassKey(parentKey, cls.Name);
-        var clsDisplayName = $"{parentDisplayName}::{cls.Name}";
+        var clsDisplayName = CppEmitter.Qualify(parentDisplayName, cls.Name);
 
         // Write one type alias page per public class-scoped using-alias
         foreach (var alias in cls.TypeAliases)
@@ -667,8 +668,9 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteSignature("cpp", $"// {qualifiedName}\n#include \"{includePath}\"");
         }
 
-        var displayNs = string.IsNullOrEmpty(nsDisplayName) ? CppEmitter.GlobalNamespaceKey : nsDisplayName;
-        writer.WriteParagraph($"Operator overloads in the {MarkdownEscaper.Escape(displayNs)} namespace.");
+        writer.WriteParagraph(string.IsNullOrEmpty(nsDisplayName)
+            ? "Operator overloads in the global namespace."
+            : $"Operator overloads in the {MarkdownEscaper.Escape(nsDisplayName)} namespace.");
 
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
 
@@ -1100,7 +1102,10 @@ internal sealed class CppEmitterGradualDisclosure
         var nsRegistryKey = CppNames.NamespaceKey(nsKey);
         using var writer = factory.CreateMarkdown(_names.Directory(nsRegistryKey), _names.Name(nsRegistryKey));
         var nsDir = _names.Directory(nsRegistryKey);
-        writer.WriteHeading(1, $"{MarkdownEscaper.Escape(nsDecls.DisplayName)} Namespace");
+        // The global namespace has no name, so its heading is its display name alone
+        writer.WriteHeading(1, string.IsNullOrEmpty(nsDecls.QualifiedName)
+            ? MarkdownEscaper.Escape(nsDecls.DisplayName)
+            : $"{MarkdownEscaper.Escape(nsDecls.DisplayName)} Namespace");
 
         // Accumulate external type references found in type-column cells on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();

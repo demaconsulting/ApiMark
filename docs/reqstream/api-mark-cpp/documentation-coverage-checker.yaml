@@ -30,7 +30,8 @@ sections:
               functions must each carry a distinct, unambiguous display name
               (including their parameter-type signature) so distinct
               overloads never collapse into a single, indistinguishable
-              violation.
+              violation. A declaration in the global namespace is named
+              unqualified, as C++ names it.
             tests:
               - Check_VariousDeclarationKinds_ReportsExpectedKindLabels
               - Check_UndocumentedConcept_ReportsConceptKind
@@ -41,6 +42,7 @@ sections:
               - Check_OverloadedUndocumentedMethod_ReportsDistinctParameterSignature
               - Check_OverloadedUndocumentedFreeFunction_ReportsDistinctParameterSignature
               - Check_UndocumentedMemberFunctionTemplate_ReportsFunctionKind
+              - DocumentationCoverageChecker_Check_GlobalNamespaceFunction_ReportsUnqualifiedName
               - Check_UndocumentedTypedefNamedRecord_ReportsClassAndFieldKinds
               - Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind
               - DocumentationCoverageChecker_Check_UndocumentedVariadicFunction_DisplayNameEndsWithEllipsis

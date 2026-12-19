@@ -59,6 +59,8 @@ enforcement.
 - An undocumented member function template is reported as a `Function`; documented templates whose parameters have
   no `@param` text and whose template parameters have no `@tparam` text are not reported.
 - An undocumented unnamed record named by `typedef` is reported as a `Class` under the typedef name, with its fields.
+- An undocumented declaration of the global namespace is reported unqualified (`c_api(int)`, `Widget`), while one in a
+  namespace named `global` is reported as `global::in_global()`.
 
 ### Test Scenarios
 
@@ -203,3 +205,7 @@ Tested by `Check_DocumentedTemplateWithoutParamOrTparam_ReportsNoViolation`.
 `using UndocumentedDependentBase<T>::step;` of `UndocumentedDependentDerived` in `UndocumentedKindsFixture.h` is
 reported as `UsingDeclaration: fixtures::UndocumentedDependentDerived::step`. Tested by
 `Check_UndocumentedDependentUsingDeclaration_ReportsUsingDeclarationKind`.
+
+**Global namespace names**: Verifies the unqualified names of an undocumented global function and class and the
+qualified name in a namespace named `global`. Tested by
+`DocumentationCoverageChecker_Check_GlobalNamespaceFunction_ReportsUnqualifiedName`.

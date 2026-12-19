@@ -331,6 +331,91 @@ internal static class CppSpellingScanner
     }
 
     /// <summary>
+    ///     Reads the qualifier chain that ends just before a <c>::*</c> of a masked type spelling: the class of a member
+    ///     pointer, as its components (identifiers, each optionally followed by template arguments) from the outermost.
+    /// </summary>
+    /// <remarks>
+    ///     The chain of <c>int ns::Box&lt;_&gt;::Inner::*</c> has the components <c>ns</c>, <c>Box&lt;_&gt;</c>, and
+    ///     <c>Inner</c>. A leading global qualifier (<c>::Box::*</c>) is not a component and stays before the chain
+    ///     (see <see cref="HasGlobalQualifier"/>). The parser uses it to write member-pointer classes relative to the enclosing scopes, and the type-link
+    ///     resolver to link the class of a member pointer. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="masked">The spelling masked by <see cref="MaskNestedText"/>, so template arguments are masked.</param>
+    /// <param name="star">The offset of the <c>::*</c>, in <c>[0, masked.Length)</c>.</param>
+    /// <param name="chainStart">The offset where the chain starts; <paramref name="star"/> when there is no chain.</param>
+    /// <returns>The start and end offsets of each component, outermost first; empty when no chain precedes the <c>::*</c>.</returns>
+    internal static List<(int Start, int End)> ReadQualifierChain(string masked, int star, out int chainStart)
+    {
+        var components = new List<(int Start, int End)>();
+        var end = star;
+        chainStart = star;
+        while (true)
+        {
+            // A component's template arguments are masked, so the matching < is the last one before its >
+            var position = end;
+            if (position > 0 && masked[position - 1] == '>')
+            {
+                position = masked.LastIndexOf('<', position - 1);
+                if (position < 0)
+                {
+                    break;
+                }
+            }
+
+            var identifierEnd = position;
+            while (position > 0 && (char.IsLetterOrDigit(masked[position - 1]) || masked[position - 1] == '_'))
+            {
+                position--;
+            }
+
+            if (position == identifierEnd)
+            {
+                break;
+            }
+
+            components.Insert(0, (position, end));
+            chainStart = position;
+            if (position < 2 || masked[position - 1] != ':' || masked[position - 2] != ':')
+            {
+                break;
+            }
+
+            end = position - 2;
+        }
+
+        return components;
+    }
+
+    /// <summary>
+    ///     Returns whether the qualifier chain read by <see cref="ReadQualifierChain"/> starts with a global qualifier:
+    ///     a <c>::</c> just before it that follows no name, as in <c>int ::Box::*</c> or <c>void (::ns::Box::*)()</c>.
+    /// </summary>
+    /// <remarks>
+    ///     clang 22 keeps a global qualifier as written in a member-pointer class (<c>int ::ns::Widget::*</c>), and it is
+    ///     part of the class, not of the type before it. A <c>::</c> after a name, a template-argument list, or a group
+    ///     (<c>decltype(x)::Box::*</c>) is not a global qualifier. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="masked">The spelling masked by <see cref="MaskNestedText"/>.</param>
+    /// <param name="chainStart">The offset where the chain starts, as returned by <see cref="ReadQualifierChain"/>.</param>
+    /// <returns><see langword="true"/> when the two characters before <paramref name="chainStart"/> are a global <c>::</c>.</returns>
+    internal static bool HasGlobalQualifier(string masked, int chainStart)
+    {
+        if (chainStart < 2 || chainStart > masked.Length || masked[chainStart - 1] != ':' || masked[chainStart - 2] != ':')
+        {
+            return false;
+        }
+
+        // A :: that follows a name, template arguments, or a group qualifies what is before it, so it is not global
+        if (chainStart == 2)
+        {
+            return true;
+        }
+
+        var before = masked[chainStart - 3];
+        return !(char.IsLetterOrDigit(before) || before is '_' or '>' or ')' or ']' or ':');
+    }
+
+    /// <summary>
     ///     The nesting state of a left-to-right scan of a C++ type or expression spelling, or of the header bytes it is
     ///     sliced from: the template-argument lists, expressions, and declarator groups open at the scan position.
     /// </summary>

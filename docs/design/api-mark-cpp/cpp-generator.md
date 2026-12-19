@@ -101,7 +101,9 @@ parse-time deprecated filter, builds the known-type map, and returns a
   normalized roots; a temporary combined header includes every selected file;
   `ClangAstParser.Parse` returns `CppCompilationResult`; `CheckForErrors`
   separates public-header failures from system-header diagnostics;
-  `CollectResultNamespace` groups declarations by namespace key; the known-type
+  `CollectResultNamespace` groups declarations by namespace key (the qualified name with `::` replaced by `.`, or
+  `CppEmitter.GlobalNamespaceKey` for the global namespace, whose display name is `(global namespace)` and whose
+  qualified name stays empty, so its declarations are never qualified); the known-type
   map is flattened from namespaces, nested classes, and type aliases; a
   `CppTypeLinkResolver` and `CppEmitter` (constructed with the same
   normalized-roots options) are returned. The constructed `CppTypeLinkResolver`

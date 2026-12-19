@@ -18,8 +18,17 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <summary>Placeholder emitted in description cells when no doc comment summary is available.</summary>
     internal const string NoDescriptionPlaceholder = "*No description provided.*";
 
-    /// <summary>Reserved namespace key and heading used for declarations in the C++ global namespace.</summary>
-    internal const string GlobalNamespaceKey = "global";
+    /// <summary>
+    ///     Reserved namespace key, and so page and folder name, of the declarations in the C++ global namespace.
+    /// </summary>
+    /// <remarks>
+    ///     A C++ identifier cannot contain <c>-</c>, so the key never equals the key of a real namespace (such as
+    ///     <c>namespace global</c>), and the pages are named like the global namespace of the .NET output.
+    /// </remarks>
+    internal const string GlobalNamespaceKey = "global-namespace";
+
+    /// <summary>The heading and index name of the C++ global namespace, which has no name of its own.</summary>
+    internal const string GlobalNamespaceDisplayName = "(global namespace)";
 
     /// <summary>Configuration controlling which headers, roots, visibility, and other parse options to apply.</summary>
     private readonly CppGeneratorOptions _options;
@@ -86,6 +95,15 @@ internal sealed partial class CppEmitter : IApiEmitter
     // =========================================================================
     // Ownership and include-path helpers
     // =========================================================================
+
+    /// <summary>
+    ///     Qualifies a name with a C++ scope, leaving it unqualified in the global namespace, whose qualifier is empty.
+    /// </summary>
+    /// <param name="qualifier">The qualified scope name, such as <c>mylib::Widget</c>, or empty for the global namespace.</param>
+    /// <param name="name">The name to qualify.</param>
+    /// <returns><c>qualifier::name</c>, or <paramref name="name"/> when the qualifier is empty.</returns>
+    internal static string Qualify(string qualifier, string name) =>
+        string.IsNullOrEmpty(qualifier) ? name : $"{qualifier}::{name}";
 
     /// <summary>
     ///     Determines whether a C++ function name denotes an operator overload (<c>operator+</c>,
@@ -1100,24 +1118,35 @@ internal sealed partial class CppEmitter : IApiEmitter
     internal sealed class NamespaceDeclarations
     {
         /// <summary>
-        ///     Initializes a new instance with the given display name and optional doc comment.
+        ///     Initializes a new instance with the given display name, optional doc comment, and qualified name.
         /// </summary>
         /// <param name="displayName">
-        ///     The C++ qualified namespace name (e.g. <c>mylib::rendering</c>),
-        ///     used as the Markdown page heading.
+        ///     The name shown for the namespace: its C++ qualified name (e.g. <c>mylib::rendering</c>), or
+        ///     <see cref="GlobalNamespaceDisplayName"/> for the global namespace. Used as the Markdown heading.
         /// </param>
         /// <param name="doc">
         ///     The doc comment attached to the namespace declaration, or <see langword="null"/>
         ///     when no namespace-level comment is available.
         /// </param>
-        public NamespaceDeclarations(string displayName, CppDocComment? doc = null)
+        /// <param name="qualifiedName">
+        ///     The C++ qualifier of the namespace's declarations, empty for the global namespace, or
+        ///     <see langword="null"/> when it equals <paramref name="displayName"/>.
+        /// </param>
+        public NamespaceDeclarations(string displayName, CppDocComment? doc = null, string? qualifiedName = null)
         {
             DisplayName = displayName;
             Doc = doc;
+            QualifiedName = qualifiedName ?? displayName;
         }
 
-        /// <summary>Gets the C++ qualified namespace name used as the Markdown page heading.</summary>
+        /// <summary>Gets the name shown for the namespace, used as the Markdown page heading and in api.md.</summary>
         public string DisplayName { get; }
+
+        /// <summary>
+        ///     Gets the C++ qualified namespace name that qualifies the namespace's declarations in signatures,
+        ///     comments, type links, and reports; empty for the global namespace, whose declarations are unqualified.
+        /// </summary>
+        public string QualifiedName { get; }
 
         /// <summary>Gets the doc comment attached to the namespace declaration, if any.</summary>
         public CppDocComment? Doc { get; }

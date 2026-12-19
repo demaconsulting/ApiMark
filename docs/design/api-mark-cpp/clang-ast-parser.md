@@ -29,6 +29,10 @@ while walking the JSON AST; `Build(doc)` freezes it with the namespace's doc com
 name: the doc comment of the first documented block of each namespace in an owned header, filled by
 `WalkNamespace` and passed to `NamespaceBuilder.Build` by `BuildNamespaces`.
 
+**_enclosingScopes** (private field): `List<(string Name, bool IsInlineNamespace)>` of the namespaces and classes
+whose bodies are being walked, outermost first, pushed and popped by `WalkNamespace` (with clang's `isInline`) and
+`BuildClass` (the class name without template arguments); used by `NormalizeMemberPointerScopes`.
+
 **_patternMembersById** (private field): `Dictionary<string, JsonElement>` mapping the `id` of each
 member of an implicit class template instantiation to the member of the template definition it was
 instantiated from, built with the declaration index by `RecordPatternMembers`; used by `ReadPatternDoc`.
@@ -751,7 +755,10 @@ to a member function a macro declares together with a hidden helper (for example
 - **HandleParCommand** — clang 22 gives the title of `@par Title` in `args`; clang 18 gives none, and the title
   is the paragraph's first `TextComment` when it starts exactly where the command name ends
   (`TryGetSameLineTitle`, comparing `loc.offset` with the command's `loc.offset + tokLen`, `TryGetLocationOffset`),
-  because `@par` followed by a line break has its text on a later line. A titled block is a section labeled with
+  because `@par` followed by a line break has its text on a later line. `TryGetSameLineTitle` checks the JSON kind of
+  each value it reads (the command and its first paragraph and text node are objects, `inner` an array, `text` a
+  string, `offset` and `tokLen` numbers), so a node of any other shape has no title rather than throwing. A titled
+  block is a section labeled with
   its title (the title text node skipped); an untitled one is a details paragraph.
 - **HandleParamCommandComment** — extracts `@param` entries and, for `TParamCommandComment`
   nodes, `@tparam` entries into `CppDocComment.TemplateParams`; an entry without text is dropped when the
@@ -800,6 +807,33 @@ to a member function a macro declares together with a hidden helper (for example
 
 #### Type and location helpers
 
+- **GetQualType / ReadType** — `GetQualType` returns `type.qualType` without calling conventions and without source
+  locations (`RemoveSourceLocations`); `ReadType`, used for every return, parameter, field, variable, alias, and
+  non-type template parameter type, also applies `NormalizeMemberPointerScopes`.
+- **RemoveSourceLocations** — clang names a lambda's closure type and an unnamed type after its location,
+  `ns::(lambda at C:\Users\me\inc\p.hpp:18:19)`, which holds the absolute header path. At each `(`,
+  `SourceLocationStartRegex` (`\G\((lambda|unnamed|anonymous)(?: [a-z]+)? at `) finds such a name and
+  `SourceLocationEndRegex` (`:\d+:\d+\)`) its end, so a path with parentheses (`Program Files (x86)`) is removed whole;
+  the name becomes its first word (`(lambda)`, `(unnamed)`, `(anonymous)`), because clang 18 writes
+  `(unnamed struct at ...)` and clang 22 `(unnamed at ...)`, and the scope qualifier written before it is dropped. One
+  linear pass; text without `at` is returned unchanged.
+- **DeclareClosureTypeAuto** — a variable or static data member whose whole type, apart from cv-qualifiers, is
+  `(lambda)` is declared `auto` (`ClosureTypeRegex`), so `inline auto on_event = [](int) {};` shows
+  `inline auto on_event;` and a `constexpr` one `constexpr auto` (the emitter drops the implied `const`).
+- **NormalizeMemberPointerScopes** — clang 22 writes the class of a member pointer as written (`int Statics::*`),
+  clang 18 fully qualified without inline namespaces (`int conf::Statics::*`). For each `::*` outside template
+  arguments (searched in `CppSpellingScanner.MaskNestedText`, right to left), `CppSpellingScanner.ReadQualifierChain`
+  reads the chain of
+  components before it (identifiers, each with optional template arguments), and `CountEnclosingScopePrefix`
+  removes the longest leading run of components equal to `_enclosingScopes` from the outermost (skipping inline
+  namespaces the chain leaves out), never the last component. Both versions then give `Statics::*`, `Inner::*` for a
+  nested class, `other::Thing::*` for a foreign class, and `Box<T>::*` in a template. A global qualifier before the
+  chain (`CppSpellingScanner.HasGlobalQualifier`), which clang 22 keeps as written (`int ::conf::Statics::*`,
+  `int ::Thing::*`) and clang 18 leaves out, is removed too, in every scope including the global namespace, so the
+  output has clang 18's form: `Statics::*` and `Thing::*`, never the invalid `::Statics::*` that removing only the
+  enclosing scopes would leave. Like clang 18's spelling, `Thing::*` inside a namespace that also declares a `Thing`
+  then no longer tells the global `::Thing` from that namespace's `Thing`; this ambiguity is accepted so both clang
+  versions give the same documentation.
 - **SplitFunctionType** — splits a function `qualType` into the return type, the qualifiers after the parameter
   list, and whether the declaration used a trailing return type (`FunctionTypeParts`). clang spells a function type
   as an abstract declarator with the parameter list and qualifiers at the position of the name: `int (int) const`,

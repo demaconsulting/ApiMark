@@ -1522,4 +1522,72 @@ public partial class CppEmitterGradualDisclosureTests
         Assert.IsType<HeadingOperation>(operations[0]);
         Assert.Equal(new HeadingOperation(2, "Functions"), operations[1]);
     }
+
+    /// <summary>
+    ///     Builds a model with the global namespace (key <c>global-namespace</c>, no qualifier) holding a class and a
+    ///     function that takes it, next to a real namespace named <c>global</c>.
+    /// </summary>
+    private static (CppEmitter emitter, SortedDictionary<string, CppEmitter.NamespaceDeclarations> nsDecls, CppTypeLinkResolver resolver) BuildGlobalData()
+    {
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var globalNs = new CppEmitter.NamespaceDeclarations(CppEmitter.GlobalNamespaceDisplayName, null, string.Empty);
+        globalNs.Classes.Add(new CppClass("Widget", [], [], [new CppFunction("size", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, null)], [], [], [], false, false, null, null));
+        globalNs.FreeFunctions.Add(new CppFunction("c_api", "int", [new CppParameter("w", "Widget")], CppAccessibility.Public, false, false, false, false, false, false, null, null));
+        var named = new CppEmitter.NamespaceDeclarations("global");
+        named.FreeFunctions.Add(new CppFunction("in_global", "void", [], CppAccessibility.Public, false, false, false, false, false, false, null, null));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal)
+        {
+            [CppEmitter.GlobalNamespaceKey] = globalNs,
+            ["global"] = named,
+        };
+        var names = CppNames.Build(nsDecls);
+        var resolver = new CppTypeLinkResolver(names.BuildKnownTypes(nsDecls));
+        return (new CppEmitter(options, nsDecls, resolver, names), nsDecls, resolver);
+    }
+
+    /// <summary>
+    ///     Validates that the global namespace gets the page <c>global-namespace.md</c> headed
+    ///     <c>(global namespace)</c>, that its declarations are written unqualified (signature comments and type
+    ///     links), and that api.md lists it by its display name.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_GlobalNamespace_WritesGlobalNamespacePageWithUnqualifiedSignatures()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildGlobalData();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Equal("(global namespace)", factory.GetWriter("", "global-namespace").Operations.OfType<HeadingOperation>().First().Text);
+        Assert.StartsWith("// c_api\n", Assert.Single(factory.GetWriter("global-namespace", "c_api").Operations.OfType<SignatureOperation>()).Code, StringComparison.Ordinal);
+        Assert.StartsWith("// Widget::size\n", Assert.Single(factory.GetWriter("global-namespace/Widget", "size").Operations.OfType<SignatureOperation>()).Code, StringComparison.Ordinal);
+        var parameterRow = factory.GetWriter("global-namespace", "c_api").Operations.OfType<TableOperation>().First().Rows[0];
+        Assert.Equal("[Widget](Widget.md)", parameterRow[1]);
+        var rows = factory.GetWriter("", "api").Operations.OfType<TableOperation>().First().Rows;
+        Assert.Contains(rows, r => r[0] == "[(global namespace)](global-namespace.md)");
+        Assert.DoesNotContain(factory.Writers.Values.SelectMany(w => w.Operations.OfType<SignatureOperation>()), s => s.Code.Contains("global-namespace::", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a real namespace named <c>global</c> keeps its own page, heading, and qualifier, separate from
+    ///     the global namespace.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_GlobalNamespaceAndNamespaceNamedGlobal_DoNotCollide()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildGlobalData();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Equal("global Namespace", factory.GetWriter("", "global").Operations.OfType<HeadingOperation>().First().Text);
+        Assert.StartsWith("// global::in_global\n", Assert.Single(factory.GetWriter("global", "in_global").Operations.OfType<SignatureOperation>()).Code, StringComparison.Ordinal);
+        Assert.True(factory.HasWriter("", "global-namespace"));
+    }
 }

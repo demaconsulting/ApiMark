@@ -163,7 +163,8 @@ the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
 
 ## What is documented
 
-Namespaces (with `extern "C"` blocks); defined classes, structs, and
+Namespaces (with `extern "C"` blocks; file scope is `(global namespace)`);
+defined classes, structs, and
 unions (also `typedef`-named ones); class templates and their explicit
 and partial specializations, also in a class; enums; `using` and
 `typedef` aliases and alias templates; concepts (C++20); and functions,
@@ -198,10 +199,9 @@ variable, else `clang` on the PATH, else `xcrun clang` on macOS, else on
 Windows the LLVM clang of Visual Studio, then
 `C:\Program Files\LLVM\bin\clang.exe`. --clang-path and APIMARK_CLANG_PATH
 name clang itself, not its folder; a missing path is an error. On the PATH, only `clang` is found, so name `clang-18`
-etc. with the variable (example: [[#clang-path]]). For clang in another folder, such as a
-versioned `C:\Program Files\LLVM\VERSION\bin`, point the variable or
---clang-path at clang.exe in that folder (example: [[#clang-path-windows]]),
-or put the folder on the PATH. clang must finish within --clang-timeout-ms,
+etc. with the variable (example: [[#clang-path]]). For clang in another folder, such as
+`C:\Program Files\LLVM\VERSION\bin`, point the variable or --clang-path at
+clang.exe there (example: [[#clang-path-windows]]). clang must finish within --clang-timeout-ms,
 else APIMARK_CLANG_TIMEOUT_MS, else 120000 ms.
 
 ## CI

@@ -23,7 +23,10 @@ Parameters table, and the type and namespace cells of an External Types table.
 **CppEmitter.NamespaceDeclarations** (internal class): mutable namespace-grouping
 accumulator populated during `CppGenerator.Parse`.
 
-- `DisplayName`: `string` — qualified namespace display name using `::`.
+- `DisplayName`: `string` — the name shown in headings and api.md: the qualified namespace name using `::`, or
+  `GlobalNamespaceDisplayName` (`(global namespace)`) for the global namespace.
+- `QualifiedName`: `string` — the qualifier of the namespace's declarations in signatures, comments, type links,
+  and coverage reports; empty for the global namespace (defaults to `DisplayName` when not given).
 - `Doc`: `CppDocComment?` — optional namespace documentation.
 - `Classes`: `List<CppClass>` — owned classes and structs.
 - `Enums`: `List<CppEnum>` — owned enums.
@@ -103,6 +106,14 @@ supplies non-null values).
   `ApiVisibility` (they carry no deprecated flag).
 - **IsVisibleMember** — evaluates a single `CppAccessibility` against
   `CppGeneratorOptions.Visibility`.
+
+#### Naming helpers
+
+- **GlobalNamespaceKey** (`global-namespace`) and **GlobalNamespaceDisplayName** (`(global namespace)`) — the key
+  (page and folder name) and the display name of the C++ global namespace, matching the .NET output. The key holds
+  a `-`, which no C++ identifier can, so it never equals the key of a real namespace such as `global`.
+- **Qualify(qualifier, name)** — `qualifier::name`, or `name` alone when the qualifier is empty (the global
+  namespace), so no page invents a `global::` qualifier.
 
 #### Comment extraction helpers
 
@@ -257,10 +268,11 @@ supplies non-null values).
   kind order class, enum, alias, function, concept, variable (`ConceptKey` registers concept pages after functions and
   `VariableKey` variable pages after concepts). Concepts and variables are not types, so they are not added to the
   known-type map used for type links. Inside a class, nested enums are registered in the class folder after nested
-  classes (so no nested-class name changes) and added to the known-type map as `Class::Enum`. Whitespace is removed from
-  registered names, so a specialization `pair<int, T>` is the page `pair{int,T}`; specializations sort right after their
-  primary template (ordinal order) and are not added to the known-type map, so links resolve to the primary template.
-  Tests are clang-free (synthetic models).
+  classes (so no nested-class name changes) and added to the known-type map as `Class::Enum`. The known-type map
+  qualifies names with `NamespaceDeclarations.QualifiedName` (`Qualify`), so a global type is known as `Foo`. Whitespace
+  is removed from registered names, so a specialization `pair<int, T>` is the page `pair{int,T}`; specializations sort
+  right after their primary template (ordinal order) and are not added to the known-type map, so links resolve to the
+  primary template. Tests are clang-free (synthetic models).
 - **IsOperatorName** — true only for real operator overload names (`operator` followed by a symbol,
   space, or end), so identifiers such as `operators` or `operator_count` are ordinary members.
 - **WriteCombinedMemberPage** — writes one shared page for overloaded members; its folder and file name

@@ -24,7 +24,8 @@ fixture parse without errors with clang 18 (Ubuntu) and clang 22 (Windows), whic
 them; on targets that do not support a calling convention, clang prints only `-Wignored-attributes` warnings.
 `DefaultParamFixtures.h`, `VariadicFunction.h`, and `FunctionDeclaratorFixtures.h` also give the same function type
 spellings, default-argument ranges, and specifier properties with both versions, except that clang 18 qualifies the
-class of a returned member pointer with its namespace, so those tests compare only the unqualified tail. The doc-comment
+class of a returned member pointer with its namespace; the parser writes that class relative to the enclosing
+scopes, so the tests compare the whole type. The doc-comment
 tests (exceptions, return values, labeled blocks, `@par` titles, formulas, HTML tags, references, namespace comments,
 using-declarations of a class template base) give the same results with clang 18 and 22, although clang 18 gives the
 `@throws`/`@exception` type and the `@par` title as text rather than as a command argument.
@@ -177,6 +178,14 @@ large-include test generates headers with thousands of declarations and parses t
   exit code and clang's error output.
 - A failed write of clang's output to the temporary file, as on a full disk, is reported as an
   `InvalidOperationException` that names the temporary file and carries the write failure, not as a timeout.
+- No returned type holds a source location: the names clang gives lambdas and unnamed types are reduced to their first
+  word without the scope qualifier before them, whatever the path holds; a variable or static data member that holds a
+  lambda has the type `auto` (`const auto` when `constexpr`), and a field of an unnamed struct type `struct (unnamed)`.
+- Member-pointer types are relative to the enclosing namespaces and classes and identical with clang 18 and 22:
+  `int Statics::*` (also when written fully qualified), `int other::Thing::*`, `void (Statics::*)() const`,
+  `int Inner::*`, `T Box<T>::*`, and `int Versioned::*` inside an inline namespace. A global qualifier written before
+  the class (`int ::conf::Statics::*`, `int ::Thing::*`) is removed in every scope, including the global namespace,
+  giving clang 18's `int Statics::*` and `int Thing::*`.
 
 ### Test Scenarios
 
@@ -910,6 +919,11 @@ report.
 **Paragraph titles**: Verifies that `@par Thread safety` is a section labeled `Thread safety` and that `@par` followed
 by a line break is a details paragraph. Tested by `ClangAstParser_Parse_ParTitle_ReturnsTitledSection`.
 
+**Unexpected JSON in a `@par` node**: Verifies that `TryGetSameLineTitle` reads the title of a well-formed node and
+returns false without throwing when the node is not an object, `inner` is not an array, the paragraph or text node is
+not an object, the offset is not a number, or the text is not a string. Tested by
+`ClangAstParser_TryGetSameLineTitle_UnexpectedJsonKinds_ReturnsFalse`.
+
 **Detailed description**: Verifies that a paragraph with a list and a wrapped paragraph after `@brief` and the
 `@details` text form the details in order, and that a plain comment's second paragraph is its details. Tested by
 `ClangAstParser_Parse_UntaggedParagraphsAfterBrief_BecomeDetailsWithLists`.
@@ -941,6 +955,28 @@ the comments of the template's method, member function template, and field. Test
 **Anonymous member comments**: Verifies that the fields of a documented anonymous union and struct carry its summary
 as an `Anonymous union` or `Anonymous struct` section, and that an undocumented field gains no summary. Tested by
 `ClangAstParser_Parse_AnonymousUnionDoc_AddsSectionToFlattenedFields`.
+
+**Source locations removed**: Verifies that a Windows path with parentheses, a Linux path, both clang spellings of an
+unnamed struct, an anonymous union under a qualifier, two lambdas in one type, and a type without a location are
+reduced as specified. Tested by `ClangAstParser_RemoveSourceLocations_UnnamedEntityNames_KeepKindOnly`.
+
+**Lambda variables declared auto**: Verifies `auto` for an inline variable and a static data member and `const auto`
+for a `constexpr` variable. Tested by `ClangAstParser_Parse_LambdaVariable_TypeIsAutoWithoutSourcePath`.
+
+**Unnamed field type**: Verifies `struct (unnamed)`. Tested by
+`ClangAstParser_Parse_UnnamedStructFieldType_OmitsSourceLocation`.
+
+**Member pointers relative to scope**: Verifies the field, alias, nested class, parameter, template, and inline
+namespace member pointers with exact spellings. Tested by
+`ClangAstParser_Parse_MemberPointerTypes_RelativeToEnclosingScope` and, for a returned member-function pointer,
+`ClangAstParser_Parse_DeclaratorReturnTypes_ReturnTypeIsAbstractDeclarator`.
+
+**Member pointers with a global qualifier**: Verifies that `int ::conf::Statics::*`, `int ::other::Thing::*`,
+`int ::Thing::*`, and `void (::conf::Statics::*)(int)` inside `conf::Statics`, `int ::conf::v1::Versioned::*` inside
+an inline namespace, and the global variable `int ::Thing::*global_member` read `int Statics::*`,
+`int other::Thing::*`, `int Thing::*`, `void (Statics::*)(int)`, `int Versioned::*`, and `int Thing::*`, as clang 18
+writes them. Regression test for `int ::Statics::*`, the invalid type left when only the enclosing scopes were
+removed. Tested by `ClangAstParser_Parse_MemberPointerTypes_GlobalQualifierRemoved`.
 
 ### ClangDiscovery
 

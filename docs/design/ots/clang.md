@@ -76,6 +76,12 @@ users to control the exact compiler version used for parsing.
 - **Template parameter nodes** — `ClassTemplateDecl` nodes wrap `CXXRecordDecl` children and
   carry `TemplateTypeParmDecl` and `NonTypeTemplateParmDecl` children that describe template
   parameters.
+- **Unnamed-entity and member-pointer spellings** — clang names a lambda's closure type and an unnamed type after
+  its source location, with the absolute path of the header: `ns::(lambda at C:\src\p.hpp:18:19)`; clang 18 writes
+  `(unnamed struct at ...)` where clang 22 writes `(unnamed at ...)`. clang 18 also writes the class of a member
+  pointer fully qualified without inline namespaces (`int conf::Statics::*`) where clang 22 keeps it as written
+  (`int Statics::*`); a template class (`Box<T>::*`) and a class of another namespace are the same in both.
+  `ClangAstParser` removes the locations and writes member-pointer classes relative to the enclosing scopes.
 - **Doc comment nodes** — `FullComment`, `ParagraphComment`, `BlockCommandComment`,
   `ParamCommandComment`, and `TextComment` sub-nodes within each declaration carry the
   structured Doxygen documentation comment content. Inline markup is `InlineCommandComment` (with `args`; `@ref x`

@@ -37,7 +37,7 @@ internal static partial class Validation
                ?? CheckContains(
                    "output",
                    run.Log,
-                   "  [Undocumented] Field: global::ApiMarkEnforceSamplePoint::y\n",
+                   "  [Undocumented] Field: ApiMarkEnforceSamplePoint::y\n",
                    "Documentation coverage: 1 undocumented of 3 checked.",
                    "Error: 1 undocumented API item(s) found (--enforce-docs-severity Error).")
                ?? CheckDoesNotContain("output", run.Log, "ApiMarkEnforceSamplePoint::x");

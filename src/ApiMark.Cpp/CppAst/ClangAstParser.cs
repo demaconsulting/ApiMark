@@ -200,6 +200,14 @@ internal sealed partial class ClangAstParser
     /// </summary>
     private readonly List<IReadOnlyList<CppTemplateParam>> _enclosingTemplateParams = [];
 
+    /// <summary>
+    ///     The namespaces and classes whose bodies are being walked, outermost first: each name (a class template
+    ///     without its arguments) and whether it is an inline namespace. Pushed and popped by
+    ///     <see cref="WalkNamespace"/> and <see cref="BuildClass"/>; used to write member-pointer classes relative to
+    ///     the enclosing scopes (see <see cref="NormalizeMemberPointerScopes"/>).
+    /// </summary>
+    private readonly List<(string Name, bool IsInlineNamespace)> _enclosingScopes = [];
+
     /// <summary>The root element of the clang AST dump being walked, set by <see cref="WalkTranslationUnit"/>.</summary>
     private JsonElement _root;
 
@@ -2017,7 +2025,16 @@ internal sealed partial class ClangAstParser
             _namespaceDocs[qualName] = doc;
         }
 
-        WalkNodes(inner, qualName);
+        // The namespace is an enclosing scope of its declarations while its body is walked
+        _enclosingScopes.Add((name, GetBoolProperty(node, "isInline")));
+        try
+        {
+            WalkNodes(inner, qualName);
+        }
+        finally
+        {
+            _enclosingScopes.RemoveAt(_enclosingScopes.Count - 1);
+        }
     }
 
     /// <summary>
@@ -2678,13 +2695,15 @@ internal sealed partial class ClangAstParser
 
         var state = new ClassBodyState(baseTypes, hasTopLevelBases, currentAccess, isDeprecated);
 
-        // A template's parameters are in scope for its body, at the next template depth
+        // A template's parameters are in scope for its body, at the next template depth, and the class is an
+        // enclosing scope of its members
         var isTemplate = templateParams is { Count: > 0 };
         if (isTemplate)
         {
             _enclosingTemplateParams.Add(templateParams!);
         }
 
+        _enclosingScopes.Add((TemplateFreeName(name), false));
         try
         {
             if (node.TryGetProperty(InnerProperty, out var inner))
@@ -2697,6 +2716,7 @@ internal sealed partial class ClangAstParser
         }
         finally
         {
+            _enclosingScopes.RemoveAt(_enclosingScopes.Count - 1);
             if (isTemplate)
             {
                 _enclosingTemplateParams.RemoveAt(_enclosingTemplateParams.Count - 1);
@@ -3946,7 +3966,7 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var functionType = SplitFunctionType(GetQualType(node));
+        var functionType = SplitFunctionType(ReadType(node));
 
         var isVariadic = node.TryGetProperty("variadic", out var v) && v.GetBoolean();
         var isDeleted = node.TryGetProperty("explicitlyDeleted", out var del) && del.GetBoolean();
@@ -4316,7 +4336,7 @@ internal sealed partial class ClangAstParser
         }
 
         // A type alias a macro produces takes the comment above the macro use when clang attaches none
-        return new CppTypeAlias(name, GetQualType(node), isDeprecated, location, doc ?? fallbackDoc ?? GetUseSiteDoc())
+        return new CppTypeAlias(name, ReadType(node), isDeprecated, location, doc ?? fallbackDoc ?? GetUseSiteDoc())
         {
             TemplateParams = templateParams,
         };
@@ -4462,7 +4482,7 @@ internal sealed partial class ClangAstParser
         // A variable a macro produces takes the comment above the macro use when clang attaches none
         return new CppVariable(
             name,
-            GetQualType(node),
+            DeclareClosureTypeAuto(ReadType(node)),
             templateParams,
             isConstexpr,
             GetBoolProperty(node, "inline"),
@@ -4548,7 +4568,7 @@ internal sealed partial class ClangAstParser
         var declaration = ReadRangeSourceText(node) ?? (kind switch
         {
             "TemplateTypeParmDecl" => $"{(node.TryGetProperty("tagUsed", out var tag) ? tag.GetString() : "typename")}{(isPack ? "..." : string.Empty)} {name}",
-            "NonTypeTemplateParmDecl" => $"{GetQualType(node)}{(isPack ? "..." : string.Empty)} {name}",
+            "NonTypeTemplateParmDecl" => $"{ReadType(node)}{(isPack ? "..." : string.Empty)} {name}",
             _ => $"template <...> class{(isPack ? "..." : string.Empty)} {name}",
         }).TrimEnd();
 
@@ -4979,7 +4999,7 @@ internal sealed partial class ClangAstParser
 
         // The method type.qualType is "ReturnType (ArgType1, ArgType2) qualifiers", possibly with the name
         // position inside a declarator group; a constructor has no meaningful return type, so it is "void"
-        var qualType = GetQualType(node);
+        var qualType = ReadType(node);
         var functionType = SplitFunctionType(qualType);
         var returnTypeName = isConstructor ? "void" : functionType.ReturnType;
 
@@ -5073,7 +5093,8 @@ internal sealed partial class ClangAstParser
         var kind = GetKind(node);
         var isStatic = kind == "VarDecl" || GetStorageClass(node) == "static";
 
-        var typeName = GetQualType(node);
+        // A static data member holding a lambda is declared auto, since its closure type has no name
+        var typeName = kind == "VarDecl" ? DeclareClosureTypeAuto(ReadType(node)) : ReadType(node);
 
         var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
         var isConstexpr = GetBoolProperty(node, "constexpr");
@@ -5409,7 +5430,7 @@ internal sealed partial class ClangAstParser
     private CppParameter ParseParameter(JsonElement node)
     {
         var name = GetName(node) ?? string.Empty;
-        var typeName = GetQualType(node);
+        var typeName = ReadType(node);
 
         // When "init" is present the parameter has a default argument: its expression is the first child
         string? defaultValue = null;
@@ -6482,16 +6503,23 @@ internal sealed partial class ClangAstParser
     ///     Finds the title of a <c>@par</c> command in the shape older clang versions print: the first text
     ///     node of the command's paragraph, when it starts right after the command name.
     /// </summary>
-    /// <param name="command">The <c>@par</c> block command node.</param>
+    /// <param name="command">The <c>@par</c> block command node; a node of any other shape has no title.</param>
     /// <param name="paragraph">The command's paragraph node, when found.</param>
     /// <param name="title">The title text, when found.</param>
     /// <returns><see langword="true"/> when the paragraph starts with a title on the command's line.</returns>
-    private static bool TryGetSameLineTitle(JsonElement command, out JsonElement paragraph, out string title)
+    internal static bool TryGetSameLineTitle(JsonElement command, out JsonElement paragraph, out string title)
     {
         paragraph = default;
         title = string.Empty;
-        if (!command.TryGetProperty(InnerProperty, out var inner) || inner.GetArrayLength() == 0 ||
-            !inner[0].TryGetProperty(InnerProperty, out var lines) || lines.GetArrayLength() == 0)
+
+        // clang always writes inner as an array of objects; anything else is not the expected shape and has no title
+        if (command.ValueKind != JsonValueKind.Object ||
+            !command.TryGetProperty(InnerProperty, out var inner) ||
+            inner.ValueKind != JsonValueKind.Array || inner.GetArrayLength() == 0 ||
+            inner[0].ValueKind != JsonValueKind.Object ||
+            !inner[0].TryGetProperty(InnerProperty, out var lines) ||
+            lines.ValueKind != JsonValueKind.Array || lines.GetArrayLength() == 0 ||
+            lines[0].ValueKind != JsonValueKind.Object)
         {
             return false;
         }
@@ -6503,6 +6531,7 @@ internal sealed partial class ClangAstParser
             !TryGetLocationOffset(first, out var textOffset, out _) ||
             textOffset != commandOffset + commandLength ||
             !first.TryGetProperty("text", out var text) ||
+            text.ValueKind != JsonValueKind.String ||
             string.IsNullOrWhiteSpace(text.GetString()))
         {
             return false;
@@ -6523,12 +6552,14 @@ internal sealed partial class ClangAstParser
         offset = 0;
         tokenLength = 0;
         if (!node.TryGetProperty("loc", out var loc) || loc.ValueKind != JsonValueKind.Object ||
-            !loc.TryGetProperty("offset", out var offsetElement) || !offsetElement.TryGetInt64(out offset))
+            !loc.TryGetProperty("offset", out var offsetElement) || offsetElement.ValueKind != JsonValueKind.Number ||
+            !offsetElement.TryGetInt64(out offset))
         {
             return false;
         }
 
-        if (loc.TryGetProperty("tokLen", out var length) && length.TryGetInt64(out var value))
+        if (loc.TryGetProperty("tokLen", out var length) && length.ValueKind == JsonValueKind.Number &&
+            length.TryGetInt64(out var value))
         {
             tokenLength = value;
         }
@@ -7754,8 +7785,216 @@ internal sealed partial class ClangAstParser
     {
         return node.TryGetProperty("type", out var t) &&
                t.TryGetProperty(QualTypeProperty, out var qt)
-            ? RemoveCallingConventions(qt.GetString() ?? string.Empty)
+            ? RemoveSourceLocations(RemoveCallingConventions(qt.GetString() ?? string.Empty))
             : string.Empty;
+    }
+
+    /// <summary>
+    ///     Returns the type of a declaration for the documentation: <see cref="GetQualType"/> with every member-pointer
+    ///     class written relative to the scopes being walked (see <see cref="NormalizeMemberPointerScopes"/>).
+    /// </summary>
+    /// <param name="node">The declaration JSON node.</param>
+    /// <returns>The type, or an empty string when the node has none.</returns>
+    private string ReadType(JsonElement node) => NormalizeMemberPointerScopes(GetQualType(node));
+
+    /// <summary>
+    ///     Replaces each source location clang writes into the name of an unnamed entity, such as
+    ///     <c>ns::(lambda at C:\src\p.hpp:18:19)</c> or <c>(unnamed struct at /src/p.hpp:3:5)</c>, by the first word
+    ///     of the name alone (<c>(lambda)</c>, <c>(unnamed)</c>, <c>(anonymous)</c>), dropping the scope qualifier
+    ///     before it.
+    /// </summary>
+    /// <remarks>
+    ///     The location holds the absolute path of the header on the machine that ran clang, often with the user
+    ///     name, so it must never reach a page, and output must not depend on the machine. Only the first word is kept
+    ///     because clang versions differ in the rest (clang 18 writes <c>(unnamed struct at ...)</c>, clang 22
+    ///     <c>(unnamed at ...)</c>). The kind is matched by
+    ///     <see cref="SourceLocationStartRegex"/> at each <c>(</c>, and the location ends at the first
+    ///     <c>:line:column)</c> after it (<see cref="SourceLocationEndRegex"/>), so a path with parentheses
+    ///     (<c>Program Files (x86)</c>) is removed whole. Both expressions are linear, and the text is scanned once.
+    /// </remarks>
+    /// <param name="type">The type spelling as clang prints it.</param>
+    /// <returns>The spelling without source locations; the same instance when it has none.</returns>
+    internal static string RemoveSourceLocations(string type)
+    {
+        if (!type.Contains(" at ", StringComparison.Ordinal))
+        {
+            return type;
+        }
+
+        var builder = new StringBuilder(type.Length);
+        var copied = 0;
+        var position = 0;
+        while (position < type.Length)
+        {
+            var open = type.IndexOf('(', position);
+            if (open < 0)
+            {
+                break;
+            }
+
+            var start = SourceLocationStartRegex().Match(type, open);
+            if (!start.Success)
+            {
+                position = open + 1;
+                continue;
+            }
+
+            var end = SourceLocationEndRegex().Match(type, start.Index + start.Length);
+            if (!end.Success)
+            {
+                break;
+            }
+
+            // Drop the scope qualifier clang writes before the unnamed entity (ns::Widget::(lambda at ...))
+            var qualifierStart = open;
+            while (qualifierStart >= 2 && type[qualifierStart - 1] == ':' && type[qualifierStart - 2] == ':')
+            {
+                var identifierStart = qualifierStart - 2;
+                while (identifierStart > 0 && (char.IsLetterOrDigit(type[identifierStart - 1]) || type[identifierStart - 1] == '_'))
+                {
+                    identifierStart--;
+                }
+
+                if (identifierStart == qualifierStart - 2)
+                {
+                    break;
+                }
+
+                qualifierStart = identifierStart;
+            }
+
+            qualifierStart = Math.Max(qualifierStart, copied);
+            builder.Append(type, copied, qualifierStart - copied).Append('(').Append(start.Groups[1].Value).Append(')');
+            copied = end.Index + end.Length;
+            position = copied;
+        }
+
+        builder.Append(type, copied, type.Length - copied);
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Matches, at a <c>(</c>, the start of the name clang gives an unnamed entity: <c>(lambda at </c>,
+    ///     <c>(unnamed at </c>, <c>(unnamed struct at </c>, <c>(anonymous union at </c>, and so on, capturing the first
+    ///     word.
+    /// </summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"\G\((lambda|unnamed|anonymous)(?: [a-z]+)? at ")]
+    private static partial Regex SourceLocationStartRegex();
+
+    /// <summary>Matches the <c>:line:column)</c> that ends a source location in the name of an unnamed entity.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@":\d+:\d+\)")]
+    private static partial Regex SourceLocationEndRegex();
+
+    /// <summary>
+    ///     Returns the type of a variable or static data member whose type is a lambda's closure type as <c>auto</c>,
+    ///     keeping its cv-qualifiers, as it must be declared; any other type is returned unchanged.
+    /// </summary>
+    /// <remarks>
+    ///     A closure type has no name (clang writes <c>(lambda at path:line:column)</c>, which
+    ///     <see cref="RemoveSourceLocations"/> reduces to <c>(lambda)</c>), so a variable that holds a lambda is
+    ///     declared <c>auto</c> (<c>inline auto on_event = [](int) {};</c>, <c>constexpr auto square = ...</c>).
+    /// </remarks>
+    /// <param name="type">The variable type, with source locations already removed.</param>
+    /// <returns>The type, with a closure type written <c>auto</c>.</returns>
+    private static string DeclareClosureTypeAuto(string type) =>
+        ClosureTypeRegex().Replace(type, "${cv}auto");
+
+    /// <summary>Matches a whole type that is a closure type, optionally cv-qualified: <c>const (lambda)</c>.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^(?<cv>(?:(?:const|volatile) )*)\(lambda\)$")]
+    private static partial Regex ClosureTypeRegex();
+
+    /// <summary>
+    ///     Writes the class of every member-pointer type (<c>X::Y::*</c>) relative to the namespaces and classes being
+    ///     walked, the way the declaration is written inside them.
+    /// </summary>
+    /// <remarks>
+    ///     clang versions spell the class of a member pointer differently: clang 22 keeps it as written
+    ///     (<c>int Statics::*</c> inside <c>namespace conf { struct Statics { ... }; }</c>), clang 18 qualifies it
+    ///     fully and drops inline namespaces (<c>int conf::Statics::*</c>). For each qualifier chain that ends in
+    ///     <c>::*</c> outside template arguments (found in <see cref="CppSpellingScanner.MaskNestedText"/> and read by
+    ///     <see cref="CppSpellingScanner.ReadQualifierChain"/>), the longest
+    ///     leading run of components that names the enclosing scopes from the outermost (<see cref="_enclosingScopes"/>,
+    ///     whose inline namespaces may be left out) is removed, always keeping the last component. So both versions
+    ///     give <c>Statics::*</c>, a nested class's <c>Inner::*</c>, and a foreign <c>other::Thing::*</c> or a
+    ///     template's <c>Box&lt;T&gt;::*</c> unchanged. A global qualifier, which clang 22 keeps as written and clang 18
+    ///     leaves out (<c>int ::conf::Statics::*</c>, <c>int ::Thing::*</c>), is removed too, in every scope including
+    ///     the global namespace, so both versions give <c>Statics::*</c> and <c>Thing::*</c>. Like clang 18's spelling,
+    ///     <c>Thing::*</c> then no longer tells a global <c>::Thing</c> from a <c>Thing</c> of an enclosing namespace.
+    /// </remarks>
+    /// <param name="type">The type spelling.</param>
+    /// <returns>The spelling with member-pointer classes relative to the enclosing scopes.</returns>
+    private string NormalizeMemberPointerScopes(string type)
+    {
+        if (!type.Contains("::*", StringComparison.Ordinal))
+        {
+            return type;
+        }
+
+        // Work right to left, so the offsets of the chains still to visit stay valid
+        var masked = CppSpellingScanner.MaskNestedText(type);
+        var result = type;
+        var star = masked.LastIndexOf("::*", StringComparison.Ordinal);
+        while (star > 0)
+        {
+            var components = CppSpellingScanner.ReadQualifierChain(masked, star, out var chainStart);
+
+            // clang 22 keeps a global qualifier as written (int ::ns::Widget::*) where clang 18 leaves it out, so it is
+            // removed with the enclosing scopes; the chain is fully qualified, so they are matched from the outermost
+            var prefixStart = components.Count > 0 && CppSpellingScanner.HasGlobalQualifier(masked, chainStart)
+                ? chainStart - 2
+                : chainStart;
+            if (components.Count > 0)
+            {
+                var keep = 0;
+                if (components.Count > 1 && _enclosingScopes.Count > 0)
+                {
+                    var names = components.Select(c => type[c.Start..c.End]).ToList();
+                    keep = CountEnclosingScopePrefix(names);
+                }
+
+                if (keep > 0 || prefixStart < chainStart)
+                {
+                    result = result[..prefixStart] + result[components[keep].Start..];
+                }
+            }
+
+            star = prefixStart > 0 ? masked.LastIndexOf("::*", prefixStart - 1, StringComparison.Ordinal) : -1;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    ///     Counts the leading components of a member-pointer qualifier chain that name the enclosing scopes from the
+    ///     outermost, skipping inline namespaces the chain leaves out, and never the last component.
+    /// </summary>
+    /// <param name="components">The chain's components, outermost first, as written (with template arguments).</param>
+    /// <returns>The number of leading components to remove.</returns>
+    private int CountEnclosingScopePrefix(IReadOnlyList<string> components)
+    {
+        var component = 0;
+        var scope = 0;
+        while (component < components.Count - 1 && scope < _enclosingScopes.Count)
+        {
+            if (string.Equals(TemplateFreeName(components[component]), _enclosingScopes[scope].Name, StringComparison.Ordinal))
+            {
+                component++;
+                scope++;
+            }
+            else if (_enclosingScopes[scope].IsInlineNamespace)
+            {
+                scope++;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return component;
     }
 
     /// <summary>

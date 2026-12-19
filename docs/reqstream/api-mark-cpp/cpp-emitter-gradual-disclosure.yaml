@@ -18,6 +18,7 @@ sections:
             children:
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderDocCommentSections
+              - ApiMarkCpp-CppEmitterGradualDisclosure-EmitGlobalNamespacePage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceSummaryPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-OrderSpecializationsInTypesTable
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitTypePage
@@ -51,6 +52,17 @@ sections:
               - CppEmitterGradualDisclosure_Emit_ClassFieldEnumAliasConceptVariableDocSections_Written
               - CppEmitterGradualDisclosure_Emit_NamespaceWithDoc_WritesDocOnNamespacePageAndApiIndex
               - CppEmitterGradualDisclosure_Emit_NamespaceWithoutDoc_WritesNoPlaceholderUnderHeading
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitGlobalNamespacePage
+            title: >-
+              CppEmitterGradualDisclosure shall write the global namespace on the page global-namespace.md headed
+              (global namespace), with its declarations unqualified in signature comments and type links, and a
+              namespace named global on its own page.
+            justification: |
+              The global namespace has no name or qualifier; inventing one produced signatures that do not compile and
+              made it collide with a real namespace named global.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_GlobalNamespace_WritesGlobalNamespacePageWithUnqualifiedSignatures
+              - CppEmitterGradualDisclosure_Emit_GlobalNamespaceAndNamespaceNamedGlobal_DoNotCollide
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
             title: >-
               CppEmitterGradualDisclosure shall produce an api index page listing

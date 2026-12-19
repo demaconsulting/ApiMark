@@ -68,27 +68,27 @@ internal static class DocumentationCoverageChecker
         {
             foreach (var cls in ns.Classes.Where(c => includeDeprecated || !c.IsDeprecated))
             {
-                CheckClass(cls, ns.DisplayName, visibility, includeDeprecated, undocumented, ref checkedCount);
+                CheckClass(cls, ns.QualifiedName, visibility, includeDeprecated, undocumented, ref checkedCount);
             }
 
             foreach (var fn in ns.FreeFunctions.Where(f => includeDeprecated || !f.IsDeprecated))
             {
-                CheckFunction(fn, ns.DisplayName, undocumented, ref checkedCount);
+                CheckFunction(fn, ns.QualifiedName, undocumented, ref checkedCount);
             }
 
             foreach (var en in ns.Enums.Where(e => includeDeprecated || !e.IsDeprecated))
             {
-                CheckEnum(en, ns.DisplayName, undocumented, ref checkedCount);
+                CheckEnum(en, ns.QualifiedName, undocumented, ref checkedCount);
             }
 
             foreach (var alias in ns.TypeAliases.Where(a => includeDeprecated || !a.IsDeprecated))
             {
-                CheckTypeAlias(alias, ns.DisplayName, undocumented, ref checkedCount);
+                CheckTypeAlias(alias, ns.QualifiedName, undocumented, ref checkedCount);
             }
 
             foreach (var concept in ns.Concepts.Where(c => includeDeprecated || !c.IsDeprecated))
             {
-                CheckConcept(concept, ns.DisplayName, undocumented, ref checkedCount);
+                CheckConcept(concept, ns.QualifiedName, undocumented, ref checkedCount);
             }
 
             foreach (var variable in ns.Variables.Where(v => includeDeprecated || !v.IsDeprecated))
@@ -96,7 +96,7 @@ internal static class DocumentationCoverageChecker
                 checkedCount++;
                 if (string.IsNullOrWhiteSpace(variable.Doc?.Summary))
                 {
-                    undocumented.Add(new UndocumentedApiItem("Variable", $"{ns.DisplayName}::{variable.Name}"));
+                    undocumented.Add(new UndocumentedApiItem("Variable", CppEmitter.Qualify(ns.QualifiedName, variable.Name)));
                 }
             }
         }
@@ -110,7 +110,7 @@ internal static class DocumentationCoverageChecker
     ///     to public) nested enums and nested classes.
     /// </summary>
     /// <param name="cls">The class to check.</param>
-    /// <param name="scopeDisplay">The fully-qualified display name of the enclosing scope.</param>
+    /// <param name="scopeDisplay">The fully-qualified name of the enclosing scope; empty for the global namespace.</param>
     /// <param name="visibility">The enforcement visibility tier.</param>
     /// <param name="includeDeprecated">Whether deprecated declarations are included in the check.</param>
     /// <param name="undocumented">The accumulator list to append violations to.</param>
@@ -123,7 +123,7 @@ internal static class DocumentationCoverageChecker
         List<UndocumentedApiItem> undocumented,
         ref int checkedCount)
     {
-        var classDisplay = $"{scopeDisplay}::{cls.Name}";
+        var classDisplay = CppEmitter.Qualify(scopeDisplay, cls.Name);
 
         checkedCount++;
         if (string.IsNullOrWhiteSpace(cls.Doc?.Summary))
@@ -241,7 +241,7 @@ internal static class DocumentationCoverageChecker
 
     /// <summary>Checks a single free function for a missing summary.</summary>
     /// <param name="fn">The free function to check.</param>
-    /// <param name="scopeDisplay">The fully-qualified display name of the enclosing namespace.</param>
+    /// <param name="scopeDisplay">The fully-qualified name of the enclosing namespace; empty for the global namespace.</param>
     /// <param name="undocumented">The accumulator list to append violations to.</param>
     /// <param name="checkedCount">Running count of declarations checked, incremented by reference.</param>
     private static void CheckFunction(
@@ -253,13 +253,13 @@ internal static class DocumentationCoverageChecker
         checkedCount++;
         if (string.IsNullOrWhiteSpace(fn.Doc?.Summary))
         {
-            undocumented.Add(new UndocumentedApiItem("Function", $"{scopeDisplay}::{fn.Name}{FormatParameterSignature(fn)}"));
+            undocumented.Add(new UndocumentedApiItem("Function", CppEmitter.Qualify(scopeDisplay, fn.Name) + FormatParameterSignature(fn)));
         }
     }
 
     /// <summary>Checks a single enum, and each of its enumerator values, for a missing summary.</summary>
     /// <param name="en">The enum to check.</param>
-    /// <param name="scopeDisplay">The fully-qualified display name of the enclosing namespace.</param>
+    /// <param name="scopeDisplay">The fully-qualified name of the enclosing namespace; empty for the global namespace.</param>
     /// <param name="undocumented">The accumulator list to append violations to.</param>
     /// <param name="checkedCount">Running count of declarations checked, incremented by reference.</param>
     private static void CheckEnum(
@@ -268,7 +268,7 @@ internal static class DocumentationCoverageChecker
         List<UndocumentedApiItem> undocumented,
         ref int checkedCount)
     {
-        var enumDisplay = $"{scopeDisplay}::{en.Name}";
+        var enumDisplay = CppEmitter.Qualify(scopeDisplay, en.Name);
 
         checkedCount++;
         if (string.IsNullOrWhiteSpace(en.Doc?.Summary))
@@ -288,7 +288,7 @@ internal static class DocumentationCoverageChecker
 
     /// <summary>Checks a single type alias for a missing summary.</summary>
     /// <param name="alias">The type alias to check.</param>
-    /// <param name="scopeDisplay">The fully-qualified display name of the enclosing scope.</param>
+    /// <param name="scopeDisplay">The fully-qualified name of the enclosing scope; empty for the global namespace.</param>
     /// <param name="undocumented">The accumulator list to append violations to.</param>
     /// <param name="checkedCount">Running count of declarations checked, incremented by reference.</param>
     private static void CheckTypeAlias(
@@ -300,7 +300,7 @@ internal static class DocumentationCoverageChecker
         checkedCount++;
         if (string.IsNullOrWhiteSpace(alias.Doc?.Summary))
         {
-            undocumented.Add(new UndocumentedApiItem("TypeAlias", $"{scopeDisplay}::{alias.Name}"));
+            undocumented.Add(new UndocumentedApiItem("TypeAlias", CppEmitter.Qualify(scopeDisplay, alias.Name)));
         }
     }
 
@@ -310,7 +310,7 @@ internal static class DocumentationCoverageChecker
     ///     functions, they are checked at every visibility tier.
     /// </remarks>
     /// <param name="concept">The concept to check.</param>
-    /// <param name="scopeDisplay">The fully-qualified display name of the enclosing namespace.</param>
+    /// <param name="scopeDisplay">The fully-qualified name of the enclosing namespace; empty for the global namespace.</param>
     /// <param name="undocumented">The accumulator list to append violations to.</param>
     /// <param name="checkedCount">Running count of declarations checked, incremented by reference.</param>
     private static void CheckConcept(
@@ -322,7 +322,7 @@ internal static class DocumentationCoverageChecker
         checkedCount++;
         if (string.IsNullOrWhiteSpace(concept.Doc?.Summary))
         {
-            undocumented.Add(new UndocumentedApiItem("Concept", $"{scopeDisplay}::{concept.Name}"));
+            undocumented.Add(new UndocumentedApiItem("Concept", CppEmitter.Qualify(scopeDisplay, concept.Name)));
         }
     }
 

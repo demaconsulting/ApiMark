@@ -173,7 +173,11 @@ constructs.
   namespace block (`/// @brief Rendering.` before `namespace gfx {`) documents the namespace: its summary is the
   description in `api.md`, and the whole comment is shown on the namespace page and under the namespace heading of
   the single file. The first documented block of a namespace wins. The comment of a nested namespace definition
-  (`namespace gfx::detail {`) documents the innermost namespace (`gfx::detail`) only
+  (`namespace gfx::detail {`) documents the innermost namespace (`gfx::detail`) only. Declarations at file
+  scope, including `extern "C"` functions, are listed under *(global namespace)* (page `global-namespace.md`, folder
+  `global-namespace/`, as in the .NET output) and are written unqualified everywhere (`int c_api(int x)`), as C++
+  names them; a namespace actually named `global` is documented separately as `global`. Earlier versions listed the
+  global namespace as `global` (`global.md`); the old pages are removed on the next run
 - **Template parameters** — every class, function, alias, variable, and concept template shows its template
   header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as
   `std::size_t N`, template template parameters, packs, and defaults) and a *Template Parameters* table with
@@ -186,7 +190,15 @@ constructs.
   union or struct are documented as fields of the enclosing class, with the access in effect where the anonymous member
   is declared, and the doc comment of the anonymous member is shown with each of them as an *Anonymous union* (or
   *Anonymous struct*) note. A field is shown as declared, with its name inside a function-pointer, member-pointer, or
-  array declarator (`void (*callback)(int);`, `int values[4];`)
+  array declarator (`void (*callback)(int);`, `int values[4];`). A member-pointer type is written relative to the
+  enclosing namespace and class (`int Statics::*member;` inside `Statics`), the same with every clang version, and
+  without a leading global `::` (`int ::ns::Statics::*` and `int ::Thing::*` are shown as `int Statics::*` and
+  `int Thing::*`, as clang 18 writes them; inside a namespace that also declares a `Thing`, `Thing::*` therefore does
+  not tell the global `Thing` from that namespace's own); in the
+  gradual-disclosure tables its class links to the class page when the class is documented. A
+  variable or static data member that holds a lambda is shown as `auto` (`inline auto on_event;`), and a field of an
+  unnamed type as `struct (unnamed) field;`: clang names these types after the path of the header, which never
+  appears in the output
 - **Functions** — free functions and member functions, including member function templates and constructor templates
   (each with its template header and *Template Parameters* table), and conversion functions (`operator bool() const`,
   documented with the class's operators). A conversion function is named with its conversion type as declared, with

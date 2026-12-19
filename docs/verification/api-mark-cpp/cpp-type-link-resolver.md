@@ -7,7 +7,7 @@ using an `InMemoryMarkdownWriterFactory` substitute and pre-configured known-typ
 dictionaries. Tests cover: null/whitespace input pass-through, primitive-type
 pass-through, `std::` type pass-through, exact qualified-name match, unambiguous
 short-name fallback, ambiguous short-name non-link, qualified-reference
-disambiguation, external-type tracking, qualifier stripping
+disambiguation, external-type tracking, member-pointer class linking, qualifier stripping
 (`const`/`volatile`/pointer/reference), template-prefix corruption prevention,
 null `knownTypes` constructor rejection, and null `externalTypes` `Linkify`
 rejection.
@@ -34,9 +34,19 @@ the standard xUnit.net test runner. No clang installation is needed.
   the external-types set.
 - A non-std, non-library type whose stripped name carries a non-empty namespace is added
   to the caller's external-types set, and the string is returned without a link.
-- A type written with a declarator group (function pointer, member pointer into a namespaced class, array reference,
-  or function pointer returning a template specialization) is returned without a link and is not added to the
-  external-types set, even when its base type is a known type.
+- A type written with a declarator group (function pointer, array reference, or function pointer returning a template
+  specialization) is returned without a link and is not added to the external-types set, even when its base type is
+  a known type.
+- The class written before each `::*` of a member pointer is linked when it names a known type (relative, fully
+  qualified, nested, with template arguments, or inside a declarator group; a relative name shared by several known
+  types resolves to the one nearest the page's folder, and a tie gives no link), is escaped as written otherwise, and
+  is
+  never added to the external-types set; the pointee type of a member pointer without a declarator group is
+  resolved like any type. A global qualifier before the class (`int ::ns::Widget::*`) is escaped with the class, is
+  never resolved as part of the pointee type, and makes the class match a known type by its exact name only.
+- A type written with a global qualifier (`::std::string`, `::acme::Widget`, `::other::Bag<int>`) is resolved
+  without the leading `::`: a `std::` type or a primitive is not linked, a known type is linked only by its exact
+  name, and an external type is tracked in its namespace without the leading `::`.
 - A type whose only parentheses are inside its template arguments (a function type argument or a parenthesized
   comparison) is still linked by its base type.
 - Null input returns null; whitespace-only input returns unchanged — neither causes an
@@ -53,11 +63,40 @@ the standard xUnit.net test runner. No clang installation is needed.
 
 ### Test Scenarios
 
-**Declarator types left unlinked**: Verifies that, with `acme::Box` a known type, `void (acme::Target::*)(int)`,
+**Declarator types left unlinked**: Verifies that, with `acme::Box` a known type,
 `void (*)(int)`, `int (&)[3]`, `acme::Box<int> (*)(int)`, `Box<(3 > 2)> (*)(int)`, and `other::Bag<int> (*)(int)` are
 returned unchanged and that no external type is tracked. Regression test for the garbled External Types row of a
 function returning a member pointer (issue #139), and for a declarator type whose base type has template arguments
 being linked by that base type. Tested by `CppTypeLinkResolver_Linkify_DeclaratorType_ReturnsUnchangedWithoutTracking`.
+
+**Member-pointer classes linked**: Verifies that, with `ns::Statics`, `ns::Statics::Inner`, `other::Inner`, `ns::Box`,
+and `ns::Widget` known types, `int Statics::*`, `int ns::Statics::*`, `int Statics::Inner::*`, `int Inner::*` (from
+the folders `ns/Statics` and `other`), `T Box<T>::*`, `void (Statics::*)(int) const`, and
+`const ns::Widget Statics::* const` link the class (and the known pointee `Widget`) with the rest escaped as written,
+choosing the `Inner` nearest the page's folder, that `int Inner::*` from the root folder, where both are equally near,
+is not linked, and that no external type is tracked. Regression test for the
+External Types rows with no type and the namespace `int Statics` that splitting a member pointer at its last `::`
+gave. Tested by `CppTypeLinkResolver_Linkify_MemberPointerToKnownClass_LinksClassWithoutTracking`.
+
+**Member-pointer classes that are not known**: Verifies that `int Thing::*`, `int acme::Thing::*`, the ambiguous
+`int Inner::*`, `int std::pair<int, int>::*`, and the member-function pointer `void (acme::Target::*)(int)` (issue
+#139) are returned escaped as written, and that only the external pointee of
+`acme::Value Thing::*` is tracked. Tested by
+`CppTypeLinkResolver_Linkify_MemberPointerToUnknownClass_TracksOnlyPointee`.
+
+**Member-pointer classes with a global qualifier**: Verifies that, with `ns::Widget` and `ns::Thing` known types,
+`int ::Thing::*` is returned escaped as written without linking `ns::Thing`, that `int ::ns::Widget::*`,
+`void (::ns::Widget::*)(int)`, and `acme::Value ::ns::Widget::*` link `Widget` with the global qualifier escaped as
+written, that `int ::std::pair<int, int>::*` is not linked, and that only the external pointee `acme::Value` is
+tracked. Regression test for the pointee `int ::` that gave an External Types row with no type and the namespace
+`int` when clang 22 kept the global qualifier. Tested by
+`CppTypeLinkResolver_Linkify_MemberPointerWithGlobalQualifier_LinksClassWithoutTracking`.
+
+**Types with a global qualifier**: Verifies that, with `acme::Widget` a known type, `const ::std::string &` and
+`::size_t` are returned without a link, that `const ::acme::Widget &` links `Widget`, that `::Widget *` is not linked
+to `acme::Widget`, and that `::other::Bag<int>` is tracked as `Bag` in the namespace `other` (not `::other`) as the
+only external type. Regression test for `::std::string` tracked in the namespace `::std`. Tested by
+`CppTypeLinkResolver_Linkify_GlobalQualifiedType_ResolvesWithoutQualifier`.
 
 **Parentheses inside template arguments**: Verifies that `acme::Box<void (int)>` and `const acme::Box<(3 > 2)> &`
 link `Box` and keep the rest as written, that `std::function<void (int)>` is returned unchanged, and that no external

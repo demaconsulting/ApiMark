@@ -16,6 +16,7 @@ sections:
             children:
               - ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
               - ApiMarkCpp-CppEmitterSingleFile-RenderDocCommentSections
+              - ApiMarkCpp-CppEmitterSingleFile-EmitsGlobalNamespaceSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsLibraryNameHeading
               - ApiMarkCpp-CppEmitterSingleFile-EmitsNamespaceHeading
               - ApiMarkCpp-CppEmitterSingleFile-EmitsClassSection
@@ -48,6 +49,14 @@ sections:
               - CppEmitterSingleFile_Emit_MemberWithDocSections_WritesAllSections
               - CppEmitterSingleFile_Emit_CompactMembersWithDocSections_WritesSectionsUnderEntry
               - CppEmitterSingleFile_Emit_NamespaceDoc_WritesDocUnderHeading
+          - id: ApiMarkCpp-CppEmitterSingleFile-EmitsGlobalNamespaceSection
+            title: >-
+              CppEmitterSingleFile shall head the section of the global namespace (global namespace) and write its
+              declarations unqualified, and shall keep a namespace named global as a section of its own.
+            justification: |
+              The global namespace has no name or qualifier, so its signatures must read as C++ declares them.
+            tests:
+              - CppEmitterSingleFile_Emit_GlobalNamespace_WritesGlobalNamespaceHeadingAndUnqualifiedSignatures
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
               CppEmitterSingleFile shall create exactly one writer keyed as api.

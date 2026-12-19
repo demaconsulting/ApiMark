@@ -419,6 +419,53 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="ClangAstParser.TryGetSameLineTitle"/> reads a title on the <c>@par</c> line and
+    ///     returns <see langword="false"/>, without throwing, for a node whose <c>inner</c>, paragraph, text, or
+    ///     location is not of the JSON kind clang writes.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_TryGetSameLineTitle_UnexpectedJsonKinds_ReturnsFalse()
+    {
+        // Arrange: a well-formed @par node, then the same node with each value of an unexpected kind
+        const string valid = """
+            {"kind":"BlockCommandComment","loc":{"offset":10,"tokLen":4},
+             "inner":[{"kind":"ParagraphComment","inner":[{"kind":"TextComment","loc":{"offset":14},"text":" Safety"}]}]}
+            """;
+        string[] malformed =
+        [
+            "[]",
+            """{"inner":{"kind":"ParagraphComment"}}""",
+            """{"inner":["text"]}""",
+            """{"inner":[{"inner":"text"}]}""",
+            """{"inner":[{"inner":[42]}]}""",
+            """
+            {"loc":{"offset":"10","tokLen":4},
+             "inner":[{"inner":[{"kind":"TextComment","loc":{"offset":14},"text":" Safety"}]}]}
+            """,
+            """
+            {"loc":{"offset":10,"tokLen":4},
+             "inner":[{"inner":[{"kind":"TextComment","loc":{"offset":14},"text":7}]}]}
+            """,
+        ];
+
+        // Act
+        using var validDocument = JsonDocument.Parse(valid);
+        var found = ClangAstParser.TryGetSameLineTitle(validDocument.RootElement, out _, out var title);
+        var malformedResults = malformed
+            .Select(json =>
+            {
+                using var document = JsonDocument.Parse(json);
+                return ClangAstParser.TryGetSameLineTitle(document.RootElement, out _, out _);
+            })
+            .ToList();
+
+        // Assert
+        Assert.True(found);
+        Assert.Equal("Safety", title);
+        Assert.All(malformedResults, Assert.False);
+    }
+
+    /// <summary>
     ///     Validates that every untagged paragraph after the summary becomes a details paragraph, with Markdown list
     ///     items on their own lines, joined in source order with the text of <c>@details</c>.
     /// </summary>
@@ -3237,9 +3284,9 @@ public partial class ClangAstParserTests
         var functions = fixturesNs.FreeFunctions;
         var widget = fixturesNs.Classes.Single(c => c.Name == "DeclaratorReturnWidget");
 
-        // Assert: clang 18 qualifies the member-pointer class with its namespace, so only the tail is compared
+        // Assert: the member-pointer class is relative to the namespace with every clang version
         Assert.Equal("void (*)(int)", functions.Single(f => f.Name == "declarator_handler").ReturnTypeName);
-        Assert.EndsWith("DeclaratorReturnTarget::*)(int)", functions.Single(f => f.Name == "declarator_method").ReturnTypeName, StringComparison.Ordinal);
+        Assert.Equal("void (DeclaratorReturnTarget::*)(int)", functions.Single(f => f.Name == "declarator_method").ReturnTypeName);
         Assert.Equal("int (&)[3]", functions.Single(f => f.Name == "declarator_row").ReturnTypeName);
         Assert.Equal("void (*(*)(double))(char)", functions.Single(f => f.Name == "declarator_factory").ReturnTypeName);
         Assert.Equal("void (*)(int)", widget.Members.Single(m => m.Name == "handler").ReturnTypeName);
@@ -3265,9 +3312,8 @@ public partial class ClangAstParserTests
         // Arrange / Act
         var function = ParseFixtureHeader("FunctionDeclaratorFixtures.h").FreeFunctions.Single(f => f.Name == "declarator_box_method");
 
-        // Assert: only the tail is compared, in case a clang version qualifies the class with its namespace
-        Assert.StartsWith("void (", function.ReturnTypeName, StringComparison.Ordinal);
-        Assert.EndsWith("DeclaratorReturnBox<(1 > 2)>::*)(int)", function.ReturnTypeName, StringComparison.Ordinal);
+        // Assert: the member-pointer class is relative to the namespace with every clang version
+        Assert.Equal("void (DeclaratorReturnBox<(1 > 2)>::*)(int)", function.ReturnTypeName);
         Assert.Empty(function.Parameters);
         Assert.Equal(string.Empty, function.Qualifiers);
     }
@@ -3625,11 +3671,10 @@ public partial class ClangAstParserTests
             Assert.Equal(string.Empty, function.Qualifiers);
         }
 
-        // Assert: a member-function pointer (only the tail, in case a clang version qualifies the class), a
+        // Assert: a member-function pointer (its class relative to the namespace with every clang version), a
         // trailing return, and a method with qualifiers
         var method = Function("literal_method");
-        Assert.StartsWith("void (", method.ReturnTypeName, StringComparison.Ordinal);
-        Assert.EndsWith("LiteralBox<'('>::*)(int)", method.ReturnTypeName, StringComparison.Ordinal);
+        Assert.Equal("void (LiteralBox<'('>::*)(int)", method.ReturnTypeName);
         Assert.Empty(method.Parameters);
         var trailing = Function("literal_trailing");
         Assert.True(trailing.HasTrailingReturn);
@@ -3872,8 +3917,7 @@ public partial class ClangAstParserTests
         Assert.Equal("ComparisonBox<N < 2> (*)(double)", lessHandler.ReturnTypeName);
         Assert.Equal("int", Assert.Single(lessHandler.Parameters).TypeName);
         var greaterMethod = bounds.Single(m => m.Name == "greater_method");
-        Assert.StartsWith("void (", greaterMethod.ReturnTypeName, StringComparison.Ordinal);
-        Assert.EndsWith("ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*)(int)", greaterMethod.ReturnTypeName, StringComparison.Ordinal);
+        Assert.Equal("void (ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*)(int)", greaterMethod.ReturnTypeName);
         Assert.Empty(greaterMethod.Parameters);
         Assert.Equal(string.Empty, greaterMethod.Qualifiers);
 
@@ -5151,5 +5195,221 @@ public partial class ClangAstParserTests
         {
             Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    /// <summary>
+    ///     Validates that the source locations clang writes into the names of lambdas and unnamed types are removed with
+    ///     the scope qualifier before them, keeping only the first word of the name, whatever the path holds (Windows
+    ///     drive letters, parentheses, spaces), and that other text is unchanged.
+    /// </summary>
+    /// <param name="type">The type spelling as clang prints it.</param>
+    /// <param name="expected">The spelling without source locations.</param>
+    [Theory]
+    [InlineData(@"conf::(lambda at C:\Users\me\Program Files (x86)\p.hpp:18:19)", "(lambda)")]
+    [InlineData("const (lambda at /home/me/src/p.hpp:5:20)", "const (lambda)")]
+    [InlineData(@"struct (unnamed at C:\src\p.hpp:55:5)", "struct (unnamed)")]
+    [InlineData("struct (unnamed struct at /src/p.hpp:55:5)", "struct (unnamed)")]
+    [InlineData("ns::Outer::(anonymous union at /a b/p.h:3:5) *", "(anonymous) *")]
+    [InlineData("std::function<void (int)>", "std::function<void (int)>")]
+    [InlineData("(lambda at C:\\x.h:1:2), (lambda at C:\\y.h:3:4)", "(lambda), (lambda)")]
+    public void ClangAstParser_RemoveSourceLocations_UnnamedEntityNames_KeepKindOnly(string type, string expected)
+    {
+        // Act
+        var result = ClangAstParser.RemoveSourceLocations(type);
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
+
+    /// <summary>
+    ///     Validates that a namespace-scope variable and a static data member that hold a lambda have the type
+    ///     <c>auto</c> (keeping the <c>const</c> that <c>constexpr</c> implies), with no source path in any type.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_LambdaVariable_TypeIsAutoWithoutSourcePath()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace lib {
+            /// @brief L.
+            inline auto lam = [](int x) { return x; };
+
+            /// @brief S.
+            constexpr auto square = [](int x) { return x * x; };
+
+            /// @brief H.
+            struct Holder {
+                /// @brief C.
+                static inline auto callback = [] {};
+            };
+            }
+            """;
+
+        // Act
+        var lib = ParseInlineHeader(header).Namespaces.Single(ns => ns.QualifiedName == "lib");
+
+        // Assert
+        Assert.Equal("auto", lib.Variables.Single(v => v.Name == "lam").TypeName);
+        Assert.Equal("const auto", lib.Variables.Single(v => v.Name == "square").TypeName);
+        Assert.Equal("auto", lib.Classes.Single().Fields.Single(f => f.Name == "callback").TypeName);
+    }
+
+    /// <summary>
+    ///     Validates that the type of a field of an unnamed struct type is written without the source location clang
+    ///     puts in its name, identically with every clang version.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_UnnamedStructFieldType_OmitsSourceLocation()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace lib {
+            /// @brief H.
+            struct Holder {
+                struct {
+                    int a;
+                } named;
+            };
+            }
+            """;
+
+        // Act
+        var holder = ParseInlineHeader(header).Namespaces.Single(ns => ns.QualifiedName == "lib").Classes.Single();
+
+        // Assert
+        Assert.Equal("struct (unnamed)", holder.Fields.Single(f => f.Name == "named").TypeName);
+    }
+
+    /// <summary>
+    ///     Validates that member-pointer types are written relative to the enclosing namespaces and classes, the same
+    ///     with clang 18 (which qualifies the class fully and drops inline namespaces) and clang 22 (which keeps the
+    ///     spelling as written): fields, a nested class, an explicitly qualified class, another class, an inline
+    ///     namespace, a class template, an alias, and a free-function parameter.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_MemberPointerTypes_RelativeToEnclosingScope()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace other {
+            struct Thing { int value; };
+            }
+
+            namespace conf {
+            struct Statics {
+                int Statics::*self;
+                int conf::Statics::*qualified;
+                int other::Thing::*foreign;
+                using Method = void (Statics::*)() const;
+                struct Inner {
+                    int Inner::*inner;
+                };
+            };
+
+            int apply(int Statics::*member);
+
+            template <typename T>
+            struct Box {
+                T Box::*box;
+            };
+
+            inline namespace v1 {
+            struct Versioned {
+                int Versioned::*versioned;
+            };
+            }
+            }
+            """;
+
+        // Act
+        var namespaces = ParseInlineHeader(header).Namespaces;
+        var conf = namespaces.Single(ns => ns.QualifiedName == "conf");
+        var statics = conf.Classes.Single(c => c.Name == "Statics");
+
+        // Assert
+        Assert.Equal("int Statics::*", statics.Fields.Single(f => f.Name == "self").TypeName);
+        Assert.Equal("int Statics::*", statics.Fields.Single(f => f.Name == "qualified").TypeName);
+        Assert.Equal("int other::Thing::*", statics.Fields.Single(f => f.Name == "foreign").TypeName);
+        Assert.Equal("void (Statics::*)() const", statics.TypeAliases.Single(a => a.Name == "Method").UnderlyingTypeName);
+        Assert.Equal("int Inner::*", statics.NestedClasses.Single().Fields.Single().TypeName);
+        Assert.Equal("int Statics::*", conf.FreeFunctions.Single(f => f.Name == "apply").Parameters.Single().TypeName);
+        Assert.Equal("T Box<T>::*", conf.Classes.Single(c => c.Name == "Box").Fields.Single().TypeName);
+        Assert.Equal("int Versioned::*", namespaces.Single(ns => ns.QualifiedName == "conf::v1").Classes.Single().Fields.Single().TypeName);
+    }
+
+    /// <summary>
+    ///     Validates that a global qualifier before the class of a member-pointer type (<c>int ::conf::Statics::*</c>,
+    ///     <c>int ::Thing::*</c>), which clang 22 keeps as written and clang 18 leaves out, is removed with the
+    ///     enclosing scopes it names, in a class, an inline namespace, a member-function pointer, and the global
+    ///     namespace, so the type is the same with every clang version and never names a scope that does not exist.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the enclosing scopes were removed but the global qualifier was kept, so
+    ///     <c>int ::conf::Statics::*</c> inside <c>conf::Statics</c> became <c>int ::Statics::*</c>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MemberPointerTypes_GlobalQualifierRemoved()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            struct Thing { int value; };
+
+            int ::Thing::*global_member;
+
+            namespace other {
+            struct Thing { int value; };
+            }
+
+            namespace conf {
+            struct Statics {
+                int ::conf::Statics::*rooted;
+                int ::other::Thing::*foreign;
+                int ::Thing::*global;
+                void (::conf::Statics::*method)(int);
+            };
+
+            inline namespace v1 {
+            struct Versioned {
+                int ::conf::v1::Versioned::*versioned;
+            };
+            }
+            }
+            """;
+
+        // Act
+        var namespaces = ParseInlineHeader(header).Namespaces;
+        var statics = namespaces.Single(ns => ns.QualifiedName == "conf").Classes.Single(c => c.Name == "Statics");
+
+        // Assert
+        Assert.Equal("int Thing::*", namespaces.Single(ns => ns.QualifiedName.Length == 0).Variables.Single(v => v.Name == "global_member").TypeName);
+        Assert.Equal("int Statics::*", statics.Fields.Single(f => f.Name == "rooted").TypeName);
+        Assert.Equal("int other::Thing::*", statics.Fields.Single(f => f.Name == "foreign").TypeName);
+        Assert.Equal("int Thing::*", statics.Fields.Single(f => f.Name == "global").TypeName);
+        Assert.Equal("void (Statics::*)(int)", statics.Fields.Single(f => f.Name == "method").TypeName);
+        Assert.Equal("int Versioned::*", namespaces.Single(ns => ns.QualifiedName == "conf::v1").Classes.Single().Fields.Single().TypeName);
     }
 }

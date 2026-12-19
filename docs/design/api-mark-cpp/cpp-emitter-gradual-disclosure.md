@@ -45,7 +45,15 @@ member, enum, alias, function, concept, and variable names), so `Foo<int>` is wr
 `Aux` as `Aux_.md`. Relative links in tables use the same approved names while link text keeps the raw name. Names are
 escaped exactly once, when registered; collisions (case twins, a class and a function with one name, a declaration named
 `operators` or a namespace named `api`) are resolved up front by the registry using `-N` suffixes as a last resort. See
-`docs/design/api-mark-core/file-naming-rules.md`. The global namespace key (`global`) is already legal and unchanged.
+`docs/design/api-mark-core/file-naming-rules.md`. The global namespace has the key `global-namespace`
+(`CppEmitter.GlobalNamespaceKey`), so its page is `global-namespace.md` and its folder `global-namespace/`, as in the
+.NET output; a C++ identifier cannot hold `-`, so a real `namespace global` keeps `global.md` without a collision.
+
+Declarations are qualified (signature comments, nested-type display names) with
+`NamespaceDeclarations.QualifiedName`, which is empty for the global namespace, so its declarations read
+`// c_api` and `// Widget::size`, never with an invented qualifier; `CppEmitter.Qualify` joins scope and name.
+Headings and api.md use `DisplayName`: the namespace page is headed `{name} Namespace`, and the global namespace
+page `(global namespace)`; the namespace operators paragraph says "in the global namespace".
 
 **CppEmitterGradualDisclosure instance fields** (private): state supplied at construction.
 

@@ -108,9 +108,10 @@ internal sealed class CppEmitterSingleFile
 
         foreach (var (_, nsDecls) in _namespaceDecls)
         {
-            // H{depth+1} namespace heading
-            var nsDisplay = nsDecls.DisplayName;
-            writer.WriteHeading(depth + 1, MarkdownEscaper.Escape(nsDisplay));
+            // H{depth+1} namespace heading; declarations are qualified with the qualified name, which is empty
+            // for the global namespace
+            var nsDisplay = nsDecls.QualifiedName;
+            writer.WriteHeading(depth + 1, MarkdownEscaper.Escape(nsDecls.DisplayName));
 
             // The namespace's own documentation, when it has a doc comment
             CppEmitter.WriteDocumentation(writer, nsDecls.Doc, InlineLayout with { WritePlaceholder = false });

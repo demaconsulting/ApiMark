@@ -450,6 +450,47 @@ sections:
               - ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications
             tests:
               - CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace
+          - id: ApiMarkCpp-CppGenerator-OmitHostPathsFromTypes
+            title: >-
+              CppGenerator shall write no file-system path or source location in any type, in both output
+              formats, declaring a variable or static data member that holds a lambda as auto and writing an
+              unnamed type by its kind alone.
+            justification: |
+              clang names a lambda's closure type and an unnamed type after their source location, with the
+              absolute path of the header, which often holds the user name; written into the pages, it leaks the
+              path and makes the output differ from machine to machine.
+            children:
+              - ApiMarkCpp-ClangAstParser-OmitSourceLocationsFromTypes
+            tests:
+              - CppGenerator_Generate_LambdaVariable_NoHostPathInAnyPage
+          - id: ApiMarkCpp-CppGenerator-DocumentGlobalNamespace
+            title: >-
+              CppGenerator shall document the declarations of the C++ global namespace (including extern "C"
+              ones) under the name (global namespace), on the page global-namespace.md in the gradual-disclosure
+              format, with unqualified names in signatures, type links, and coverage reports, separately from a
+              namespace named global.
+            justification: |
+              The global namespace has no name; showing its declarations in a namespace called global invented a
+              qualifier (global::c_api) that does not compile and collided with a real namespace of that name.
+            tests:
+              - CppGenerator_Generate_ExternCDeclarations_DocumentedInEnclosingNamespace
+              - CppGenerator_Generate_NamespaceNamedGlobal_SeparateFromGlobalNamespace
+          - id: ApiMarkCpp-CppGenerator-RenderMemberPointerTypesConsistently
+            title: >-
+              CppGenerator shall write the class of a member-pointer type relative to the enclosing namespaces and
+              classes, so the output is the same with every supported clang version, and shall link that class in
+              the gradual-disclosure tables when it is a documented type, without an External Types entry.
+            justification: |
+              clang 18 qualifies the class of a member pointer fully while newer clang versions keep it as written,
+              so the same header produced different documentation on Linux and macOS CI than on Windows. The
+              relative class is not a namespace, so splitting the type at its last :: wrote External Types rows
+              with no type and a namespace such as "int Statics".
+            children:
+              - ApiMarkCpp-ClangAstParser-NormalizeMemberPointerScopes
+              - ApiMarkCpp-CppTypeLinkResolver-LinkMemberPointerClasses
+            tests:
+              - CppGenerator_Generate_MemberPointerTypes_WrittenRelativeToScope
+              - CppGenerator_Generate_MemberPointerTypes_LinkClassWithoutExternalTypes
           - id: ApiMarkCpp-CppGenerator-DocumentClassScopeEnumsTypedefsAndAnonymousMembers
             title: >-
               CppGenerator shall document the public enums and the public typedef declarations declared
