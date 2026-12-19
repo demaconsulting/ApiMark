@@ -50,7 +50,7 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
     ///         is inside one of them, so a symbolic link committed in a source folder that points elsewhere
     ///         (or one swapped in after the patterns were expanded) is not read: it is reported as one
     ///         <c>Error:</c> line and the run continues with the other files. Files with more than one hard
-    ///         link are read. A file that cannot be parsed is reported the same way. A missing file named
+    ///         link are read. A file with VHDL syntax errors is reported the same way. A missing file named
     ///         by a pattern without wildcards stops the run before any file is read.
     ///     </para>
     /// </remarks>
@@ -74,7 +74,7 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
             return new VhdlEmitter(_options, []);
         }
 
-        // Read and parse each file; a file that is refused or cannot be parsed is reported and skipped
+        // Read and parse each file; a file that is refused or has VHDL syntax errors is reported and skipped
         var fileModels = new List<VhdlFileModel>();
         foreach (var (file, text) in ReadSourceFiles(allFiles, cwd, context))
         {
@@ -83,8 +83,10 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
             {
                 fileModels.Add(VhdlAstParser.Parse(file, text));
             }
-            catch (Exception ex)
+            catch (InvalidOperationException ex)
             {
+                // VhdlAstParser reports syntax errors as InvalidOperationException; any other exception
+                // is a defect and stops the run instead of being reported as a syntax error of the file
                 context.WriteError($"Error: failed to parse {file} — {ex.Message}");
             }
         }

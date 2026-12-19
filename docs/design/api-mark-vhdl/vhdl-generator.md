@@ -75,7 +75,9 @@ returns a ready-to-emit `VhdlEmitter`.
      The real paths are used because a contained scope refuses 8.3 short names, which
      the temporary folder of some hosts contains.
   5. Call `VhdlAstParser.Parse(filePath, sourceText)` for each file read, emitting
-     `context.WriteLine($"Parsing {file}")` before each parse call.
+     `context.WriteLine($"Parsing {file}")` before each parse call. Only
+     `InvalidOperationException`, `VhdlAstParser`'s documented report of syntax
+     errors, is caught per file.
   6. Cache the parsed file models on the generator instance so
      `CheckDocumentationCoverage` can be called afterward without re-parsing.
   7. Construct and return `new VhdlEmitter(options, fileModels)`.
@@ -109,9 +111,13 @@ for the scan algorithm and the public-interface-only scope decision.
   source pattern without wildcards names a file that does not exist; the message
   names each such pattern. It is thrown before any file is read, so the tool
   reports it as an `Error:` line and exits 1 without writing or deleting pages.
-- File-level parse errors are caught per file: an error is emitted via
-  `context.WriteError` and the file is skipped, so a single malformed file does not
-  abort the entire parse run.
+- VHDL syntax errors are caught per file: `VhdlAstParser.Parse` reports them as
+  `InvalidOperationException`, which is caught, written as `Error: failed to parse <file> — <message>`
+  via `context.WriteError`, and the file is skipped, so a single malformed file does not
+  abort the entire parse run. Only that exception type is caught: the parser does no I/O
+  (the text is read before, by `ReadSourceFiles`), so any other exception from it is a
+  defect. It propagates to the tool, which reports `Error: <message>` and exits 1 without
+  writing pages, instead of passing the defect off as a syntax error of the user's file.
 - A file the source scope refuses is reported as `Error: did not read <file> — <reason>`
   via `context.WriteError` (with a hint to add a `--source` pattern for the folder a link
   points into when the reason is a location outside the roots), and an operating-system

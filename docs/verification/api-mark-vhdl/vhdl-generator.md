@@ -27,8 +27,9 @@ skipped, or fails when `FILESCOPE_REQUIRE_LINKS=1` is set, as in CI.
 - Running `Generate` against the fixture files produces at least one entity detail page.
 - Running `Generate` against all fixture files produces the expected output structure
   including entity pages, a package page, and no standalone architecture pages.
-- When one source file contains invalid VHDL, `Parse` reports an error via `context.WriteError`
-  and continues processing remaining valid files, which still produce output.
+- When one source file contains invalid VHDL, `Parse` reports exactly one error via
+  `context.WriteError` naming the file and its syntax errors, and continues processing remaining
+  valid files, which still produce output.
 - A source file that is a symbolic link to a file outside the folders the `--source` patterns
   name is reported as one `Error: did not read` naming it, its content appears in no message and
   no page, and the other sources are documented.
@@ -78,8 +79,8 @@ This scenario is tested by `VhdlGenerator_Generate_AllFixtures_ProducesExpectedO
 
 **Invalid file emits error and valid files still produce output**: Verifies that when
 the source file set contains one invalid VHDL file and one valid VHDL file, the generator
-reports an error via `context.WriteError` for the invalid file and still emits output for
-the valid file.
+reports exactly one error via `context.WriteError`, starting with `Error: failed to parse` and
+naming `invalid.vhd` and its VHDL syntax errors, and still emits the page of the valid entity.
 This scenario is tested by `VhdlGenerator_Parse_InvalidVhdlFile_EmitsErrorAndSkipsFile`.
 
 **Source file linked to outside is not read**: Verifies that with `src/evil.vhd` a symbolic

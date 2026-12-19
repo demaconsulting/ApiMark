@@ -262,9 +262,12 @@ public class VhdlGeneratorTests
             // Act: parse both files — invalid one should be skipped, valid one processed
             generator.Parse(context).Emit(factory, new EmitConfig(), context);
 
-            // Assert: error emitted for the invalid file; valid file still produced output
-            Assert.NotEmpty(context.Errors);
-            Assert.NotEmpty(factory.Writers);
+            // Assert: one error, naming the invalid file and its syntax errors; the valid file still produced output
+            var error = Assert.Single(context.Errors);
+            Assert.StartsWith("Error: failed to parse", error, StringComparison.Ordinal);
+            Assert.Contains("invalid.vhd", error, StringComparison.Ordinal);
+            Assert.Contains("VHDL syntax errors", error, StringComparison.Ordinal);
+            Assert.Contains(factory.Writers.Keys, k => k.Contains("minimal", StringComparison.OrdinalIgnoreCase));
         }
         finally
         {
