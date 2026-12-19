@@ -593,18 +593,25 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_IndexerOverloads_DistinctHeadingsAndAnchors
               - DotNetEmitterSingleFile_Emit_IndexerOverloads_DistinctHeadings
           - id: ApiMarkDotNet-DotNetEmitter-ListRecordSynthesizedMembers
-            title: DotNetEmitter shall list the Deconstruct method, the Equals method that takes the record itself, and the == and != operators that the C# compiler synthesizes for a record or record struct, and shall leave out the other synthesized members (the clone method, the copy constructor, EqualityContract, PrintMembers, the ToString, GetHashCode, and Equals(object) overrides, and a derived record's Equals override for its base record), while listing user-declared members of any of these names as usual.
+            title: DotNetEmitter shall list the Deconstruct method, the Equals method that takes the record itself, and the == and != operators that the C# compiler synthesizes for a record or record struct, and shall leave out the other synthesized members (the clone method, the copy constructor, EqualityContract, PrintMembers, the ToString, GetHashCode, and Equals(object) overrides, and a derived record's Equals override for its base record), shall leave out of a derived record's Inherited Members every member the compiler synthesizes for the base record except its Deconstruct, and shall list user-declared members of any of these names as usual, both among the record's own members and in a derived record's Inherited Members unless the derived record overrides them.
             justification: |
               Callers deconstruct a positional record and compare records with Equals, == and !=, so
               this public API must be documented although the compiler marks it as generated. The
               other synthesized members are either not callable from C# (the clone method, the copy
               constructor used only by with expressions), protected hooks of the record pattern C#
-              code never calls, or overrides with the contract of the members they override.
+              code never calls, or overrides with the contract of the members they override. A
+              user-declared overload such as Equals(string) or ToString(string) is ordinary API that a
+              derived record inherits, so review of PR #169 found that hiding a base record's members
+              by name alone dropped it from the derived record's Inherited Members.
             tests:
               - DotNetEmitter_GetCandidateMembers_Records_ListPublicSynthesizedMembersOnly
               - DotNetEmitter_GetCandidateMembers_UserDeclaredRecordMembers_Listed
+              - DotNetEmitter_GetCandidateMembers_RecordWithUserDeclaredOverloads_ListsOverloads
               - DotNetEmitterGradualDisclosure_Emit_Record_ListsSynthesizedMembers
               - DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsBaseDeconstruct
+              - DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsUserDeclaredOverloads
+              - DotNetEmitterGradualDisclosure_Emit_DerivedFromGenericRecord_HidesSynthesizedEquals
+              - DotNetEmitterSingleFile_Emit_DerivedRecord_InheritsUserDeclaredOverloads
           - id: ApiMarkDotNet-DotNetEmitter-RecordSynthesizedMemberSummaries
             title: DotNetEmitter shall describe each listed synthesized record member that has no documentation with a standard sentence naming the record and its kind (Deconstructs the `Point` record into its positional parameters; Returns whether this `Point` record and `other` have equal values; Returns whether two `Point` records have equal values or different values), record struct for a record struct.
             justification: |

@@ -68,6 +68,75 @@ public record HandWrittenRecord(int Value)
     }
 }
 
+/// <summary>
+///     A base record that declares overloads with the names of the record pattern's synthesized members, which a
+///     derived record lists as inherited.
+/// </summary>
+/// <param name="Value">The value.</param>
+public record OverloadingBaseRecord(int Value)
+{
+    /// <summary>Returns whether the value's text equals <paramref name="text"/>.</summary>
+    /// <param name="text">The text to compare with.</param>
+    /// <returns><see langword="true"/> when the texts are equal.</returns>
+    public virtual bool Equals(string? text) => string.Equals($"{Value}", text, StringComparison.Ordinal);
+
+    /// <summary>Prints the members with an indent.</summary>
+    /// <param name="builder">The builder to print to.</param>
+    /// <param name="indent">The number of spaces before the members.</param>
+    /// <returns>Always <see langword="true"/>.</returns>
+    protected virtual bool PrintMembers(StringBuilder builder, int indent)
+    {
+        builder.Append(' ', indent).Append(Value);
+        return true;
+    }
+
+    /// <summary>Deconstructs the record into its value and the value's text.</summary>
+    /// <param name="value">Receives the value.</param>
+    /// <param name="text">Receives the value's text.</param>
+    public void Deconstruct(out int value, out string text)
+    {
+        value = Value;
+        text = $"{Value}";
+    }
+
+    /// <summary>Formats the value with a prefix.</summary>
+    /// <param name="format">The prefix.</param>
+    /// <returns>The prefixed value.</returns>
+    public string ToString(string format) => $"{format}{Value}";
+
+    /// <summary>Returns a hash code of the value mixed with a seed.</summary>
+    /// <param name="seed">The seed.</param>
+    /// <returns>The hash code.</returns>
+    public int GetHashCode(int seed) => unchecked((seed * 31) + Value);
+}
+
+/// <summary>A record derived from <see cref="OverloadingBaseRecord"/>, which inherits its overloads.</summary>
+/// <param name="Value">The value.</param>
+/// <param name="Extra">The extra value.</param>
+public record OverloadingDerivedRecord(int Value, int Extra) : OverloadingBaseRecord(Value);
+
+/// <summary>A base record whose sealed ToString override stops derived records from synthesizing their own.</summary>
+/// <param name="Value">The value.</param>
+public record SealedToStringBaseRecord(int Value)
+{
+    /// <summary>Returns the value's text.</summary>
+    /// <returns>The value's text.</returns>
+    public sealed override string ToString() => $"{Value}";
+}
+
+/// <summary>A record derived from <see cref="SealedToStringBaseRecord"/>, which inherits its sealed ToString.</summary>
+/// <param name="Value">The value.</param>
+/// <param name="Extra">The extra value.</param>
+public record SealedToStringDerivedRecord(int Value, int Extra) : SealedToStringBaseRecord(Value);
+
+/// <summary>
+///     A record derived from the constructed generic record <see cref="ListedPair{T}"/>, whose synthesized
+///     Equals(ListedPair&lt;int&gt;) override the base's Equals(ListedPair&lt;T&gt;) signature does not match.
+/// </summary>
+/// <param name="First">The first element.</param>
+/// <param name="Second">The second element.</param>
+public record ListedIntPair(int First, int Second) : ListedPair<int>(First, Second);
+
 #pragma warning disable CS0612, CS0618 // Obsolete attributes are intentional fixtures for the [Obsolete] markers
 
 /// <summary>An obsolete type whose use is an error.</summary>

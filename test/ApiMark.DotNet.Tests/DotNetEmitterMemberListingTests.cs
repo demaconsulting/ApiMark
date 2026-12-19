@@ -241,6 +241,94 @@ public class DotNetEmitterMemberListingTests
     }
 
     /// <summary>
+    ///     Validates that a record's user-declared overloads of the record pattern's member names are listed
+    ///     like any other member, next to the listed synthesized members, while the synthesized
+    ///     <c>ToString()</c>, <c>PrintMembers(StringBuilder)</c>, <c>GetHashCode()</c>, and
+    ///     <c>Equals(object)</c> stay hidden.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_GetCandidateMembers_RecordWithUserDeclaredOverloads_ListsOverloads()
+    {
+        // Arrange
+        using var assembly = LoadFixture();
+        var type = FixtureType(assembly, "OverloadingBaseRecord");
+
+        // Act
+        var members = DotNetEmitter.GetCandidateMembers(type).Select(DotNetEmitter.GetMemberDisplayName).OrderBy(n => n, StringComparer.Ordinal);
+
+        // Assert
+        string[] expected =
+        [
+            "OverloadingBaseRecord(int)",
+            "Value",
+            "Deconstruct(out int)",
+            "Equals(OverloadingBaseRecord?)",
+            "operator !=(OverloadingBaseRecord?, OverloadingBaseRecord?)",
+            "operator ==(OverloadingBaseRecord?, OverloadingBaseRecord?)",
+            "Equals(string?)",
+            "PrintMembers(StringBuilder, int)",
+            "Deconstruct(out int, out string)",
+            "ToString(string)",
+            "GetHashCode(int)",
+        ];
+        Assert.Equal(expected.OrderBy(n => n, StringComparer.Ordinal), members);
+    }
+
+    /// <summary>
+    ///     Validates that a derived record lists its base record's user-declared overloads of the record
+    ///     pattern's member names (and a base's <c>sealed override ToString()</c>, which the derived record
+    ///     does not synthesize) as inherited, while the synthesized <c>EqualityContract</c> stays hidden.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsUserDeclaredOverloads()
+    {
+        // Arrange / Act
+        var baseRows = Rows("OverloadingBaseRecord");
+        var derivedRows = Rows("OverloadingDerivedRecord");
+        var sealedRows = Rows("SealedToStringDerivedRecord");
+
+        // Assert: the base record's own page links the overloads
+        Assert.Contains(baseRows, r => r[0] == "[Equals (2 overloads)](OverloadingBaseRecord/Equals.md)");
+        Assert.Contains(baseRows, r => r[0] == "[Deconstruct (2 overloads)](OverloadingBaseRecord/Deconstruct.md)");
+        Assert.Contains(baseRows, r => r[0] == "[protected PrintMembers(StringBuilder builder, int indent)](OverloadingBaseRecord/PrintMembers.md)");
+        Assert.Contains(baseRows, r => r[0] == "[ToString(string format)](OverloadingBaseRecord/ToString.md)");
+        Assert.Contains(baseRows, r => r[0] == "[GetHashCode(int seed)](OverloadingBaseRecord/GetHashCode.md)");
+
+        // Assert: the derived record lists the overloads as inherited methods
+        foreach (var name in new[] { "Deconstruct", "Equals", "GetHashCode", "PrintMembers", "ToString" })
+        {
+            Assert.Contains(derivedRows, r => r.Length == 2 && r[0] == name && r[1] == "Method");
+        }
+
+        Assert.Contains(derivedRows, r => r.Length == 2 && r[0] == "Value" && r[1] == "Property");
+        Assert.DoesNotContain(derivedRows, r => r.Length == 2 && r[0] == "EqualityContract");
+
+        // Assert: a base's sealed ToString override is inherited, because the derived record synthesizes none
+        Assert.Contains(sealedRows, r => r.Length == 2 && r[0] == "ToString" && r[1] == "Method");
+    }
+
+    /// <summary>
+    ///     Validates that a record derived from a constructed generic record lists the base's
+    ///     <c>Deconstruct</c> and positional properties as inherited, but not the base's synthesized
+    ///     <c>Equals(Base)</c>, which the derived record's <c>Equals(Base&lt;int&gt;)</c> overrides under a
+    ///     different metadata signature.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_DerivedFromGenericRecord_HidesSynthesizedEquals()
+    {
+        // Arrange / Act
+        var rows = Rows("ListedIntPair");
+
+        // Assert: the base's Deconstruct and positional properties are inherited
+        Assert.Contains(rows, r => r.Length == 2 && r[0] == "Deconstruct" && r[1] == "Method");
+        Assert.Contains(rows, r => r.Length == 2 && r[0] == "First" && r[1] == "Property");
+        Assert.Contains(rows, r => r.Length == 2 && r[0] == "Second" && r[1] == "Property");
+
+        // Assert: no synthesized equality or printing member of the base is inherited
+        Assert.DoesNotContain(rows, r => r.Length == 2 && r[0] is "Equals" or "ToString" or "GetHashCode" or "PrintMembers" or "EqualityContract");
+    }
+
+    /// <summary>
     ///     Validates that <c>--enforce-docs</c> never reports a listed synthesized record member, which C#
     ///     offers no place to document.
     /// </summary>
@@ -389,6 +477,37 @@ public class DotNetEmitterMemberListingTests
         Assert.Contains(rows, r => r[0] == "X" && r[^1] == "When this method returns, contains the value of the `X` property.");
         Assert.Contains(rows, r => r[0] == "Value" && r[^1] == "When this method returns, contains the value of the `Value` field.");
         Assert.Contains(rows, r => r[0] == "left" && r[^1] == "The first `ListedPoint` record to compare.");
+    }
+
+    /// <summary>
+    ///     Validates that the single-file Inherited Members table of a derived record lists its base record's
+    ///     user-declared overloads of the record pattern's member names.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_DerivedRecord_InheritsUserDeclaredOverloads()
+    {
+        // Arrange
+        var operations = SingleFile.Value.GetWriter("", "api").Operations;
+        var start = operations
+            .Select((o, i) => (Operation: o, Index: i))
+            .Where(e => e.Operation is ParagraphOperation p &&
+                        p.Text.StartsWith("**Inherited from ", StringComparison.Ordinal) &&
+                        p.Text.Contains("OverloadingBaseRecord", StringComparison.Ordinal))
+            .Select(e => e.Index)
+            .DefaultIfEmpty(-1)
+            .First();
+        Assert.True(start >= 0, "Missing the Inherited Members group of OverloadingDerivedRecord");
+
+        // Act
+        var rows = operations.Skip(start).OfType<TableOperation>().First().Rows;
+
+        // Assert
+        foreach (var name in new[] { "Deconstruct", "Equals", "GetHashCode", "PrintMembers", "ToString" })
+        {
+            Assert.Contains(rows, r => r.Length == 2 && r[0] == name && r[1] == "Method");
+        }
+
+        Assert.DoesNotContain(rows, r => r.Length == 2 && r[0] == "EqualityContract");
     }
 
     // =========================================================================

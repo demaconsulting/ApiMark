@@ -818,10 +818,18 @@ type reference to an XML documentation ID string suitable for member-key lookup 
 `CollectInheritedMembers` walks a type's base chain (or base interfaces for an interface) with
 `TryResolve` and returns one group per declaring type, each with the `Owner` that names that type (see
 Inherited Members below). It skips constructors, operators, `Finalize`,
-a base record's equality and printing members (`Equals`, `GetHashCode`, `ToString`, `PrintMembers`,
-`EqualityContract`, which a derived record redeclares; its `Deconstruct` stays listed, because it is
-callable on the derived record), members invisible at the active tier, obsolete members when not requested, and
-members overridden or hidden by a more-derived type (matched by name and parameter types). Implicit roots
+the members the compiler synthesized for a base record other than its `Deconstruct` (private
+`IsHiddenInheritedRecordMember`, which tests `CompilerGeneratedAttribute` rather than the member name; its
+`Deconstruct` stays listed, because it is callable on the derived record), members invisible at the active tier,
+obsolete members when not requested, and
+members overridden or hidden by a more-derived type (matched by name and parameter types). In practice the
+record rule hides the base's listed `Equals(Base)`: the derived record's sealed override is missed by the
+signature match when the base is a constructed generic record (`Equals(ListedPair<int>)` against
+`Equals(ListedPair<T>)`). The synthesized overrides a derived record redeclares (`ToString`, `GetHashCode`,
+`PrintMembers`, `EqualityContract`, `Equals(Base)`) fall to the signature match, and a user-declared member of a
+base record, such as an `Equals(string)`, `PrintMembers(StringBuilder, int)`, or `ToString(string)` overload or a
+`sealed override ToString()` that stops the derived record from synthesizing its own, is listed like any other
+inherited member. Implicit roots
 (`Object`, `ValueType`, `Enum`, `MulticastDelegate`) are not listed. A base that cannot be resolved produces
 an unresolved group, rendered as a note that names `--reference-paths`. The rows are written by both
 emitters as an "Inherited Members" section; they never enter `MemberPageIndex`, `CrefLinkIndices`, or
@@ -852,7 +860,8 @@ the declaring type, so a generic record's `Equals(ListedPair<T>)` qualifies), an
 `PrintMembers` (protected hooks of the record pattern C# code never calls), the `ToString`, `GetHashCode`, and
 `Equals(object)` overrides (the contract of the `System.Object` members), and a derived record's `Equals(Base)`
 override (its parameter is the base record). A user-declared member of any of these names is not
-compiler-generated and is listed as usual. The listed members keep their attribute, so
+compiler-generated and is listed as usual. In a derived record's Inherited Members the same rule applies (see
+*Inherited members* above). The listed members keep their attribute, so
 `DocumentationCoverageChecker` never reports them. When such a member has no documentation (C# offers no place
 for it), `GetMemberSummary` describes it with the private `BuildRecordMemberSummary`: "Deconstructs the `{Type}`
 record into its positional parameters.", "Returns whether this `{Type}` record and `other` have equal values.",

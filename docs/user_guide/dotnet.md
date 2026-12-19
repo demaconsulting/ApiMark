@@ -188,8 +188,9 @@ reports these members. The other members the compiler adds are not listed: the c
 the copy constructor (used only by `with` expressions), `EqualityContract` and `PrintMembers` (protected parts of the
 record pattern that C# code does not call), the `ToString`, `GetHashCode`, and `Equals(object)` overrides (they keep
 the meaning of the `Object` members they override), and a derived record's `Equals` override for its base record. A
-member with any of these names that you declare yourself is listed as usual. A derived record lists its base record's
-`Deconstruct` under Inherited Members.
+member with any of these names that you declare yourself is listed as usual, also under a derived record's Inherited
+Members unless the derived record overrides it (for example an `Equals(string)` or `ToString(string)` overload, or a
+`sealed override ToString()`). A derived record lists its base record's `Deconstruct` under Inherited Members too.
 
 The parameterless constructor that the compiler adds to a class or record that declares no constructor cannot carry a
 doc comment, so it is described as "Initializes a new instance of the `Type` class with default values." (`record` for a

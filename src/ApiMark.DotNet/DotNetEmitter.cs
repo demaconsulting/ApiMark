@@ -1025,7 +1025,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     {
         var members = GetCandidateMembers(baseDef)
             .Where(m => !(m is MethodDefinition method && (method.IsConstructor || IsOperator(method) || method.Name == "Finalize")))
-            .Where(m => !IsRecordSynthesizedMember(baseDef, m))
+            .Where(m => !IsHiddenInheritedRecordMember(baseDef, m))
             .Where(IsInheritableAtTier)
             .Where(m => Model.Options.IncludeObsolete || !IsObsolete(m))
             .Where(m => !seen.Contains(GetMemberSignatureKey(m)))
@@ -1075,20 +1075,33 @@ internal sealed class DotNetEmitter : IApiEmitter
 
     /// <summary>
     ///     Returns <see langword="true"/> for a base record's member that the inherited-members table leaves
-    ///     out: an equality or printing member of the record pattern.
+    ///     out: a member the compiler synthesized for the record, other than its <c>Deconstruct</c>.
     /// </summary>
     /// <remarks>
-    ///     A derived record redeclares the record pattern's equality and printing members itself, so listing
-    ///     the base's as inherited would only repeat them. A base record's <c>Deconstruct</c> (synthesized,
-    ///     see <see cref="IsListedRecordSynthesizedMember"/>, or user-declared) stays callable on the derived
-    ///     record with the base's positional parameters and is listed like any other inherited method.
+    ///     <para>
+    ///         Every member the compiler synthesizes for a record carries <c>CompilerGeneratedAttribute</c> and
+    ///         no user-declared member does, so the attribute (not the member name) decides. Only the listed
+    ///         synthesized members (see <see cref="IsListedRecordSynthesizedMember"/>) reach this predicate, and
+    ///         the operators are removed before it, so in practice it hides the base record's <c>Equals(Base)</c>:
+    ///         a derived record overrides it, but when the base is a constructed generic record the derived
+    ///         override names <c>Equals(Base&lt;int&gt;)</c> and the signature check misses it. The base's
+    ///         synthesized <c>Deconstruct</c> stays callable on the derived record with the base's positional
+    ///         parameters and is listed like any other inherited method.
+    ///     </para>
+    ///     <para>
+    ///         A user-declared member of a base record, such as an <c>Equals(string)</c>, <c>PrintMembers</c>,
+    ///         <c>Deconstruct</c> or <c>ToString(string)</c> overload, is not compiler-generated and is listed
+    ///         like any other inherited member unless the derived record overrides or hides it. Reads only
+    ///         metadata; thread-safe.
+    ///     </para>
     /// </remarks>
     /// <param name="declaringType">The type that declares the member.</param>
     /// <param name="member">The member to test.</param>
-    /// <returns><see langword="true"/> for record equality and printing members.</returns>
-    private static bool IsRecordSynthesizedMember(TypeDefinition declaringType, IMemberDefinition member) =>
+    /// <returns><see langword="true"/> for synthesized record members other than <c>Deconstruct</c>.</returns>
+    private static bool IsHiddenInheritedRecordMember(TypeDefinition declaringType, IMemberDefinition member) =>
         IsRecordType(declaringType) &&
-        member.Name is "PrintMembers" or "EqualityContract" or "Equals" or "GetHashCode" or "ToString" or "<Clone>$";
+        IsCompilerGenerated(member) &&
+        !(member is MethodDefinition method && GetListedRecordMember(method) == ListedRecordMember.Deconstruct);
 
     /// <summary>Records the signature key of every member declared on <paramref name="type"/>, whatever its visibility.</summary>
     /// <param name="type">The type whose members to record.</param>

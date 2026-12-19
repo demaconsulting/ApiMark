@@ -839,6 +839,25 @@ record), `operator ==`, and `operator !=`; never `<Clone>$`, the copy constructo
 `EqualityContract` are listed, the synthesized `ToString` and `GetHashCode` are not. Tested by
 `DotNetEmitter_GetCandidateMembers_UserDeclaredRecordMembers_Listed`.
 
+**User-declared record overloads are listed**: Arrange `OverloadingBaseRecord`, which declares `Equals(string?)`,
+`PrintMembers(StringBuilder, int)`, `Deconstruct(out int, out string)`, `ToString(string)`, and `GetHashCode(int)`
+overloads. Act by calling `GetCandidateMembers`. Expected: exactly the primary constructor, `Value`, the synthesized
+`Deconstruct(out int)`, `Equals(OverloadingBaseRecord?)`, `operator ==`, and `operator !=`, plus the five overloads;
+never the synthesized `ToString()`, `PrintMembers(StringBuilder)`, `GetHashCode()`, or `Equals(object)`. Tested by
+`DotNetEmitter_GetCandidateMembers_RecordWithUserDeclaredOverloads_ListsOverloads`.
+
+**Derived records inherit user-declared overloads**: Arrange the gradual-disclosure and single-file output at `All`.
+Expected: the `OverloadingBaseRecord` page links its overloads (`Equals` and `Deconstruct` as two-overload rows); the
+Inherited Members of `OverloadingDerivedRecord` list `Deconstruct`, `Equals`, `GetHashCode`, `PrintMembers`, and
+`ToString` as methods and `Value` as a property, never `EqualityContract`, in both formats;
+`SealedToStringDerivedRecord` inherits the base's `sealed override ToString()`, which it does not synthesize; and
+`ListedIntPair`, derived from the constructed generic `ListedPair<int>`, inherits `Deconstruct`, `First`, and `Second`
+but no `Equals`, `ToString`, `GetHashCode`, `PrintMembers`, or `EqualityContract`, although its `Equals` override's
+signature does not match the base's `Equals(ListedPair<T>)`. Tested by
+`DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsUserDeclaredOverloads`,
+`DotNetEmitterGradualDisclosure_Emit_DerivedFromGenericRecord_HidesSynthesizedEquals`, and
+`DotNetEmitterSingleFile_Emit_DerivedRecord_InheritsUserDeclaredOverloads`.
+
 **Record synthesized members get standard summaries**: Arrange the listed synthesized members of `ListedPoint`,
 `ListedPair<T>`, `ListedValue`, and `ListedMutable`, which have no documentation. Act by calling `GetMemberSummary`
 for a table cell and for a page. Expected, for both: "Deconstructs the `ListedPoint` record into its positional
