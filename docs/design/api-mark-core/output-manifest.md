@@ -344,7 +344,9 @@ this output's stale pages.
   remove mode no other earlier, unchanged page of this output is left, except pages that another list
   names. No page that another list names, and no page whose content changed since ApiMark wrote it, was
   deleted. When the earlier list or, with nothing written, the output folder could not be read or
-  checked, or the new list could not be written, the list is unchanged and nothing was deleted. When the run
+  checked, nothing was deleted and the list is unchanged. When the new list could not be written, nothing
+  was deleted; the list on disk is the earlier one, or the new one if the refusal came after it replaced the
+  earlier one, and either way it still names the stale pages for a later run. When the run
   stops at any moment after step 10, the list names every page this run wrote and every earlier page still
   on disk, so the next run deletes those that it does not write again and that are unchanged.
 
@@ -383,7 +385,8 @@ closes the held folder handle.
   normal output channel (`IContext.WriteLine`), in the same style as the tool's other warnings:
   - an unreadable own list, or one whose existence cannot be checked;
   - an output folder that cannot be checked when nothing was written;
-  - an own list that cannot be written (nothing is deleted, the earlier list is kept);
+  - an own list that cannot be written (nothing is deleted; the earlier or the new list is on disk, and
+    both still name the stale pages);
   - an unreadable other list, or a folder whose lists cannot be listed;
   - an invalid entry;
   - a page in a linked folder, or in a folder that cannot be checked;
@@ -394,7 +397,8 @@ closes the held folder handle.
   - a page that cannot be deleted;
   - unlisted Markdown files on the first run.
 - A list that cannot be written is a warning, not an error: the pages, which are what the user asked for,
-  are complete, and the earlier list keeps owning the earlier pages, so nothing is lost. The warning is
+  are complete, and whichever list is on disk, the earlier or the new one, still owns the earlier pages, so
+  nothing is lost. The warning is
   repeated on every run until the list can be written.
 - A second write of the list (step 12) that fails is silent: the first write already left a consistent
   list. It then still names the deleted pages, with the content ApiMark wrote, until the next run; if a
