@@ -204,15 +204,14 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
         // Resolve the folders the kept include patterns name (the same patterns and extensions as the
         // selection, so an ignored pattern adds no folder) to their real paths through a trusted scope
         using var trusted = Scope.Trusted(cwd);
-        var roots = new List<string>();
-        foreach (var folder in GlobFileCollector.GetPatternFolders(_options.Sources, VhdlExtensions, cwd))
-        {
-            if (TryGetRealPath(trusted, folder, out var realFolder, out _) &&
-                !roots.Contains(realFolder, PathIdentity.Comparer))
-            {
-                roots.Add(realFolder);
-            }
-        }
+        var roots = GlobFileCollector.GetPatternFolders(_options.Sources, VhdlExtensions, cwd)
+            .Select(folder => (
+                IsResolved: TryGetRealPath(trusted, folder, out var realFolder, out _),
+                RealFolder: realFolder))
+            .Where(resolved => resolved.IsResolved)
+            .Select(resolved => resolved.RealFolder)
+            .Distinct(PathIdentity.Comparer)
+            .ToList();
 
         // Create the read-only scope that allows reads inside those folders only
         using var sources = CreateSourceScope(roots, context);
@@ -221,13 +220,18 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
             yield break;
         }
 
-        // Read each file at its real path; a refusal is reported and the next file is read
-        foreach (var file in files)
+        // Read each file at its real path, one at a time as the caller asks for it (the query stays
+        // lazy, so one text is held at once and errors appear in file order); a refusal is reported
+        // and the next file is read
+        var reads = files
+            .Select(file => (
+                File: file,
+                IsRead: TryReadSource(trusted, sources, file, context, out var text),
+                Text: text))
+            .Where(read => read.IsRead);
+        foreach (var read in reads)
         {
-            if (TryReadSource(trusted, sources, file, context, out var text))
-            {
-                yield return (file, text);
-            }
+            yield return (read.File, read.Text);
         }
     }
 
