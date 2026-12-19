@@ -249,7 +249,11 @@ internal sealed partial class DotNetExtensionBlocks
     ///     receiver type comes from the marker method, whose type parameters are the marker type's
     ///     (<c>`k</c>, rewritten the same way). Backticks left by <see cref="DotNetEmitter.ToXmlDocTypeName(TypeReference)"/>
     ///     are always generic-parameter positions (arity suffixes are removed), so the rewrite is exact. The
-    ///     result is <c>M:{Container}.{name}[``(n+m)][({receiver,}{parameters})]</c>, the ID the compiler writes.
+    ///     result is <c>M:{Container}.{name}[``(n+m)][({receiver,}{parameters})][~{ReturnType}]</c>, the ID the
+    ///     compiler writes: a conversion operator (see <see cref="DotNetEmitter.IsConversionOperatorName"/>)
+    ///     gets the <c>~{ReturnType}</c> suffix <see cref="DotNetEmitter.BuildMethodId"/> writes, rewritten like
+    ///     the parameters. C# 14 compilers reject conversion operators in extension blocks (CS9282), so the
+    ///     suffix is defensive: it keeps this rule aligned with <see cref="DotNetEmitter.BuildMethodId"/>.
     /// </remarks>
     /// <param name="block">The block that declares <paramref name="skeleton"/>.</param>
     /// <param name="skeleton">A skeleton method or accessor of the block.</param>
@@ -276,7 +280,12 @@ internal sealed partial class DotNetExtensionBlocks
         var aritySuffix = arity > 0 ? $"``{arity}" : string.Empty;
         var parameterList = parameters.Count > 0 ? $"({string.Join(",", parameters)})" : string.Empty;
         var container = block.Container.FullName.Replace('/', '.');
-        return $"M:{container}.{DotNetEmitter.EscapeMetadataMemberName(skeleton.Name)}{aritySuffix}{parameterList}";
+        var id = $"M:{container}.{DotNetEmitter.EscapeMetadataMemberName(skeleton.Name)}{aritySuffix}{parameterList}";
+
+        // A conversion operator's ID carries its return type, exactly as BuildMethodId writes it
+        return DotNetEmitter.IsConversionOperatorName(skeleton.Name)
+            ? $"{id}~{Rewrite(DotNetEmitter.ToXmlDocTypeName(skeleton.ReturnType))}"
+            : id;
     }
 
     /// <summary>Matches a generic-parameter position in an XML documentation type name (<c>`0</c> or <c>``0</c>).</summary>
@@ -327,12 +336,13 @@ internal sealed partial class DotNetExtensionBlocks
     {
         // A grouping type holds one marker type per block; anything else is not an extension grouping
         var markers = new Dictionary<string, (TypeDefinition Marker, MethodDefinition Method)>(StringComparer.Ordinal);
-        foreach (var nested in grouping.NestedTypes.Where(IsMarkerCandidate))
+        var markerMethods = grouping.NestedTypes
+            .Where(IsMarkerCandidate)
+            .Select(TryGetMarkerMethod)
+            .OfType<MethodDefinition>();
+        foreach (var markerMethod in markerMethods)
         {
-            if (TryGetMarkerMethod(nested) is { } markerMethod)
-            {
-                markers[nested.Name] = (nested, markerMethod);
-            }
+            markers[markerMethod.DeclaringType.Name] = (markerMethod.DeclaringType, markerMethod);
         }
 
         if (markers.Count == 0)
@@ -341,27 +351,20 @@ internal sealed partial class DotNetExtensionBlocks
         }
 
         // Assign every skeleton property and method to the marker its ExtensionMarkerAttribute names
-        var skeletonsByMarker = markers.Keys.ToDictionary(k => k, _ => new List<IMemberDefinition>(), StringComparer.Ordinal);
         var accessors = grouping.Properties
             .SelectMany(p => new[] { p.GetMethod, p.SetMethod })
             .Where(a => a != null)
             .ToHashSet();
-        foreach (var property in grouping.Properties)
-        {
-            var name = GetMarkerName(property) ?? GetMarkerName(property.GetMethod) ?? GetMarkerName(property.SetMethod);
-            if (name != null && skeletonsByMarker.TryGetValue(name, out var list))
-            {
-                list.Add(property);
-            }
-        }
-
-        foreach (var method in grouping.Methods.Where(m => !accessors.Contains(m)))
-        {
-            if (GetMarkerName(method) is { } name && skeletonsByMarker.TryGetValue(name, out var list))
-            {
-                list.Add(method);
-            }
-        }
+        var propertiesByMarker = grouping.Properties.ToLookup(
+            p => GetMarkerName(p) ?? GetMarkerName(p.GetMethod) ?? GetMarkerName(p.SetMethod),
+            StringComparer.Ordinal);
+        var methodsByMarker = grouping.Methods
+            .Where(m => !accessors.Contains(m))
+            .ToLookup(m => GetMarkerName(m), StringComparer.Ordinal);
+        var skeletonsByMarker = markers.Keys.ToDictionary(
+            k => k,
+            k => propertiesByMarker[k].Concat<IMemberDefinition>(methodsByMarker[k]).ToList(),
+            StringComparer.Ordinal);
 
         // Index the container's static methods by documentation ID, the key implementations are matched by
         var containerMethods = new Dictionary<string, MethodDefinition>(StringComparer.Ordinal);

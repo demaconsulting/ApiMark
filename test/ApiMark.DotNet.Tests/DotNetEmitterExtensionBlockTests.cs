@@ -110,6 +110,80 @@ public class DotNetEmitterExtensionBlockTests
     /// <returns>The page's Markdown text.</returns>
     private static string Page(InMemoryMarkdownWriterFactory factory, string key) => Render(factory.Writers[key].Operations);
 
+    /// <summary>
+    ///     Adds synthesized extension conversion operators to the freshly loaded fixture, before any analysis:
+    ///     a skeleton <c>op_Implicit(ExtensionReceiver) : string</c> in the <c>extension(ExtensionReceiver receiver)</c>
+    ///     block and a skeleton <c>op_Explicit(IEnumerable&lt;T&gt;) : T</c> in the
+    ///     <c>extension&lt;T&gt;(IEnumerable&lt;T&gt; source)</c> block, each with the implementation method the
+    ///     compiler would generate on the static class.
+    /// </summary>
+    /// <remarks>
+    ///     C# 14 compilers reject conversion operators in extension blocks (CS9282), so the fixture cannot
+    ///     declare them; the model is built with Cecil in the shape the compiler uses for the other extension
+    ///     operators. The blocks are located structurally (marker method parameter name and type) rather than
+    ///     through <see cref="DotNetExtensionBlocks"/>, whose analysis is cached on first use.
+    /// </remarks>
+    /// <param name="assembly">A freshly loaded fixture assembly that has not been analyzed yet.</param>
+    /// <returns>The skeleton and implementation of the implicit and then the explicit conversion.</returns>
+    private static List<(MethodDefinition Skeleton, MethodDefinition Implementation)> AddConversionOperators(AssemblyDefinition assembly)
+    {
+        var operatorAttributes = MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig | MethodAttributes.SpecialName;
+        var module = assembly.MainModule;
+        var container = Shapes(assembly);
+        var markerMethods = container.NestedTypes
+            .SelectMany(g => g.NestedTypes)
+            .SelectMany(m => m.Methods)
+            .Where(m => m.Name == "<Extension>$" && m.Parameters.Count == 1)
+            .ToList();
+        var receiverMarker = markerMethods.Single(m => m.Parameters[0].Name == "receiver" && m.Parameters[0].ParameterType.Name == "ExtensionReceiver");
+        var sourceMarker = markerMethods.Single(m => m.Parameters[0].Name == "source" && m.Parameters[0].ParameterType.Name == "IEnumerable`1");
+
+        // Marks a skeleton method as a member of the block of the given marker method
+        void AddToBlock(MethodDefinition markerMethod, MethodDefinition skeleton)
+        {
+            var grouping = markerMethod.DeclaringType.DeclaringType;
+            var markerConstructor = grouping.Methods
+                .Concat(grouping.Properties.SelectMany(p => new[] { p.GetMethod, p.SetMethod }).OfType<MethodDefinition>())
+                .SelectMany(m => m.CustomAttributes)
+                .First(a => a.AttributeType.Name == "ExtensionMarkerAttribute")
+                .Constructor;
+            var marker = new CustomAttribute(markerConstructor);
+            marker.ConstructorArguments.Add(new CustomAttributeArgument(module.TypeSystem.String, markerMethod.DeclaringType.Name));
+            skeleton.CustomAttributes.Add(marker);
+            grouping.Methods.Add(skeleton);
+        }
+
+        // Non-generic block: implicit conversion of the receiver to string
+        var receiverType = receiverMarker.Parameters[0].ParameterType;
+        var implicitSkeleton = new MethodDefinition("op_Implicit", operatorAttributes, module.TypeSystem.String);
+        implicitSkeleton.Parameters.Add(new ParameterDefinition("receiver", ParameterAttributes.None, receiverType));
+        AddToBlock(receiverMarker, implicitSkeleton);
+        var implicitImplementation = new MethodDefinition("op_Implicit", operatorAttributes, module.TypeSystem.String);
+        implicitImplementation.Parameters.Add(new ParameterDefinition("receiver", ParameterAttributes.None, receiverType));
+        container.Methods.Add(implicitImplementation);
+
+        // Generic block: explicit conversion of IEnumerable<T> to T, with the block's type parameter
+        var openEnumerable = ((GenericInstanceType)sourceMarker.Parameters[0].ParameterType).ElementType;
+        var groupingParameter = sourceMarker.DeclaringType.DeclaringType.GenericParameters[0];
+        var explicitSkeleton = new MethodDefinition("op_Explicit", operatorAttributes, groupingParameter);
+        explicitSkeleton.Parameters.Add(new ParameterDefinition(
+            "source",
+            ParameterAttributes.None,
+            new GenericInstanceType(openEnumerable) { GenericArguments = { groupingParameter } }));
+        AddToBlock(sourceMarker, explicitSkeleton);
+        var explicitImplementation = new MethodDefinition("op_Explicit", operatorAttributes, module.TypeSystem.Void);
+        var methodParameter = new GenericParameter("T", explicitImplementation);
+        explicitImplementation.GenericParameters.Add(methodParameter);
+        explicitImplementation.ReturnType = methodParameter;
+        explicitImplementation.Parameters.Add(new ParameterDefinition(
+            "source",
+            ParameterAttributes.None,
+            new GenericInstanceType(openEnumerable) { GenericArguments = { methodParameter } }));
+        container.Methods.Add(explicitImplementation);
+
+        return [(implicitSkeleton, implicitImplementation), (explicitSkeleton, explicitImplementation)];
+    }
+
     // =========================================================================
     // Metadata recognition (DotNetExtensionBlocks)
     // =========================================================================
@@ -304,6 +378,59 @@ public class DotNetEmitterExtensionBlockTests
         Assert.All(memberIds, id => Assert.Contains(id, compilerIds));
         Assert.All(blockIds, id => Assert.Contains(id, compilerIds));
         Assert.Contains($"M:{ShapesName}.<G>$E09FCB5EB13C1AE2FC524F6744DE5322`1.Project``1(System.Func{{`0,``0}})", memberIds);
+    }
+
+    /// <summary>
+    ///     Validates that the implementation ID of an extension conversion operator carries the
+    ///     <c>~{ReturnType}</c> suffix, rewritten like the parameters, so it equals the ID the compiler writes
+    ///     for the implementation method (synthesized model: the compiler rejects conversions in extension
+    ///     blocks today).
+    /// </summary>
+    [Fact]
+    public void DotNetExtensionBlocks_BuildImplementationId_ConversionOperators_AppendsRewrittenReturnType()
+    {
+        // Arrange: synthesized implicit (non-generic block) and explicit (generic block) conversions
+        using var assembly = LoadFixture();
+        var conversions = AddConversionOperators(assembly);
+        var blocks = Blocks(assembly);
+        string ImplementationId(MethodDefinition skeleton) =>
+            DotNetExtensionBlocks.BuildImplementationId(blocks.Single(b => b.Members.Contains(skeleton)), skeleton);
+
+        // Act
+        var ids = conversions.Select(c => ImplementationId(c.Skeleton)).ToList();
+
+        // Assert
+        Assert.Equal(
+            [
+                $"M:{ShapesName}.op_Implicit(ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionReceiver)~System.String",
+                $"M:{ShapesName}.op_Explicit``1(System.Collections.Generic.IEnumerable{{``0}})~``0",
+            ],
+            ids);
+        Assert.Equal(conversions.Select(c => DotNetEmitter.BuildMemberId(c.Implementation)), ids);
+    }
+
+    /// <summary>
+    ///     Validates that the implementation methods of extension conversion operators are matched to their
+    ///     skeletons and hidden from the static class's own members (synthesized model).
+    /// </summary>
+    [Fact]
+    public void DotNetExtensionBlocks_For_ExtensionConversionOperators_MatchesAndHidesImplementations()
+    {
+        // Arrange
+        using var assembly = LoadFixture();
+        var conversions = AddConversionOperators(assembly);
+
+        // Act
+        var blocks = DotNetExtensionBlocks.For(assembly.MainModule);
+        var candidates = DotNetEmitter.GetCandidateMembers(Shapes(assembly)).ToList();
+
+        // Assert
+        Assert.All(conversions, c =>
+        {
+            Assert.True(blocks.IsImplementation(c.Implementation));
+            Assert.Equal([c.Implementation], blocks.GetImplementations(c.Skeleton));
+            Assert.DoesNotContain(c.Implementation, candidates);
+        });
     }
 
     /// <summary>Validates that analyzing a module twice returns the same analysis and leaves the signatures unchanged.</summary>
@@ -1193,6 +1320,30 @@ public class DotNetEmitterExtensionBlockTests
         Assert.All(sizes, size => Assert.Equal("Ns/ExtensionBlockShapes/Size", index[DotNetEmitter.BuildMemberId(size)]));
         Assert.All(sizes.SelectMany(blocks.GetImplementations), m => Assert.Equal("Ns/ExtensionBlockShapes/Size", index[DotNetEmitter.BuildMemberId(m)]));
         Assert.Equal(24 + 25 + 2, index.Count);
+    }
+
+    /// <summary>
+    ///     Validates that the cref-link index maps the implementation method of an extension conversion
+    ///     operator (a static-call cref) to the operator's section, as for the other extension members
+    ///     (synthesized model).
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionConversionOperators_IndexesImplementations()
+    {
+        // Arrange
+        using var assembly = LoadFixture();
+        var conversions = AddConversionOperators(assembly);
+
+        // Act
+        var index = DotNetEmitterGradualDisclosure.BuildMemberPageIndex(Shapes(assembly), "Ns", _ => true);
+
+        // Assert
+        Assert.All(conversions, c =>
+        {
+            var target = index[DotNetEmitter.BuildMemberId(c.Skeleton)];
+            Assert.StartsWith("Ns/ExtensionBlockShapes/", target, StringComparison.Ordinal);
+            Assert.Equal(target, index[DotNetEmitter.BuildMemberId(c.Implementation)]);
+        });
     }
 
     // =========================================================================

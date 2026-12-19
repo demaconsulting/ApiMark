@@ -550,6 +550,9 @@ the same-named properties of two blocks with different receivers. Expected: all 
 `ExtensionBlockShapes.extension(ExtensionReceiver).Doubled`, `ExtensionBlockShapes.Add(ExtensionReceiver, int)`,
 `ExtensionBlockShapes.get_Doubled(ExtensionReceiver)`, `ExtensionBlockShapes.extension(string?).Size`, and
 `ExtensionBlockShapes.extension(ref int).Size` (both on the shared `Size` page); the member page index maps the
-members and every implementation method to the same page or section (51 entries for the class). Tested by
-`DotNetEmitterGradualDisclosure_Emit_ExtensionMemberCrefs_LinkToMemberPages` and
-`DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations`.
+members and every implementation method to the same page or section (51 entries for the class). With extension
+conversion operators synthesized in the model (the compiler rejects them in extension blocks, CS9282), the index
+maps each conversion's implementation method to the conversion's section on the operators page. Tested by
+`DotNetEmitterGradualDisclosure_Emit_ExtensionMemberCrefs_LinkToMemberPages`,
+`DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations`, and
+`DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionConversionOperators_IndexesImplementations`.

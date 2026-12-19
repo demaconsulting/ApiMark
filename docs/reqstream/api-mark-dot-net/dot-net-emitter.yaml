@@ -554,7 +554,9 @@ sections:
               - DotNetExtensionBlocks_IsImplementation_BlockMembersAndClassicMethods_OnlyBlockImplementationsTrue
               - DotNetExtensionBlocks_GetImplementations_GetSetProperty_ReturnsGetterAndSetter
               - DotNetExtensionBlocks_BuildImplementationId_EveryDocumentedMember_MatchesCompilerXmlDoc
+              - DotNetExtensionBlocks_BuildImplementationId_ConversionOperators_AppendsRewrittenReturnType
               - DotNetExtensionBlocks_For_AfterRebinding_DocumentationIdsMatchCompiler
+              - DotNetExtensionBlocks_For_ExtensionConversionOperators_MatchesAndHidesImplementations
               - DotNetExtensionBlocks_For_CalledTwice_ReturnsSameAnalysis
               - DotNetExtensionBlocks_ForContainer_NonStaticClass_ReturnsNull
               - DotNetExtensionBlocks_IsExtensionArtifactSegment_GroupingMarkerAndTypeNames_OnlyArtifactsTrue

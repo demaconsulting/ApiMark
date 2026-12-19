@@ -485,3 +485,4 @@ sections:
             tests:
               - DotNetEmitterGradualDisclosure_Emit_ExtensionMemberCrefs_LinkToMemberPages
               - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations
+              - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionConversionOperators_IndexesImplementations

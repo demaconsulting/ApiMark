@@ -853,14 +853,22 @@ accessor the computed implementation ID is an entry of the compiler's XML docume
 names that member; after the analysis every member and block ID is still the compiler's; a second analysis returns
 the same instance; a non-static class has no analysis; the grouping and marker types are compiler-generated and
 their ID segments are recognized; the implementation methods are not candidate members; and the classic methods keep
-their names, rows, and signatures. Tested by
+their names, rows, and signatures. Because C# 14 compilers reject conversion operators in extension blocks
+(CS9282), a further case synthesizes them with Cecil before the analysis: an `op_Implicit` skeleton returning
+`string` in the `ExtensionReceiver` block and an `op_Explicit` skeleton returning `T` in the `IEnumerable<T>` block,
+each with the implementation method the compiler would generate. Expected: their implementation IDs carry the
+rewritten return-type suffix (`...op_Implicit(...ExtensionReceiver)~System.String` and
+```...op_Explicit``1(System.Collections.Generic.IEnumerable{``0})~``0```), equal to the implementations' own IDs; the
+implementations are matched to their skeletons and are not candidate members. Tested by
 `DotNetExtensionBlocks_GetBlocks_StaticClassWithBlocks_ReturnsOneBlockPerMarker`,
 `DotNetExtensionBlocks_GetBlocks_SameReceiverDifferentNames_ReturnsSeparateBlocks`,
 `DotNetExtensionBlocks_GetBlocks_UnnamedReceiver_HasEmptyReceiverName`,
 `DotNetExtensionBlocks_IsImplementation_BlockMembersAndClassicMethods_OnlyBlockImplementationsTrue`,
 `DotNetExtensionBlocks_GetImplementations_GetSetProperty_ReturnsGetterAndSetter`,
 `DotNetExtensionBlocks_BuildImplementationId_EveryDocumentedMember_MatchesCompilerXmlDoc`,
+`DotNetExtensionBlocks_BuildImplementationId_ConversionOperators_AppendsRewrittenReturnType`,
 `DotNetExtensionBlocks_For_AfterRebinding_DocumentationIdsMatchCompiler`,
+`DotNetExtensionBlocks_For_ExtensionConversionOperators_MatchesAndHidesImplementations`,
 `DotNetExtensionBlocks_For_CalledTwice_ReturnsSameAnalysis`,
 `DotNetExtensionBlocks_ForContainer_NonStaticClass_ReturnsNull`,
 `DotNetExtensionBlocks_IsExtensionArtifactSegment_GroupingMarkerAndTypeNames_OnlyArtifactsTrue`,

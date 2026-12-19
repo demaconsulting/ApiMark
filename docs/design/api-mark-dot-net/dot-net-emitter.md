@@ -802,9 +802,12 @@ blocks are ordered by their declaration text (ordinal) and then marker name. `Fo
 that the declaring type is nested and special-name, so the per-member hot paths stay cheap.
 
 *Implementation IDs* (`BuildImplementationId`): from a skeleton with `m` own type parameters in a block of
-`n`, the implementation ID is `M:{Container}.{name}[``(n+m)][({receiver,}{parameters})]`, where every block
-type-parameter position `` `k `` becomes ``` ``k ```, every member position ``` ``k ``` becomes ``` ``(k+n) ```, and
-the receiver (from the marker method, instance members only) is written the same way. Matching that ID against
+`n`, the implementation ID is `M:{Container}.{name}[``(n+m)][({receiver,}{parameters})][~{ReturnType}]`, where
+every block type-parameter position `` `k `` becomes ``` ``k ```, every member position ``` ``k ``` becomes
+``` ``(k+n) ```, and the receiver (from the marker method, instance members only) is written the same way. A
+conversion operator gets the `~{ReturnType}` suffix `BuildMethodId` writes, rewritten the same way; C# 14
+compilers reject conversion operators in extension blocks (CS9282), so the suffix is defensive and keeps the rule
+aligned with `BuildMethodId`. Matching that ID against
 the container's static methods links each member to its implementations (`GetImplementations`, the getter and
 setter for a property) and marks them (`IsImplementation`). An implementation that matches nothing stays an
 ordinary method, and a skeleton without an implementation is still documented, so an unexpected compiler
