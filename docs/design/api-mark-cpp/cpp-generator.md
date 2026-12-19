@@ -101,7 +101,9 @@ parse-time deprecated filter, builds the known-type map, and returns a
   extensions, which walks each root as the base of its own search (so a root name is
   never read as a pattern, and a root that is itself a link is searched) without
   entering links to folders found below it; with `ApiHeaderPatterns` it calls
-  `GlobFileCollector.Collect` with the patterns and the working directory. Each folder
+  `GlobFileCollector.Collect` with the patterns and the working directory, which throws
+  `FileNotFoundException` before clang runs when a pattern without wildcards names a
+  missing file. Each folder
   link that is not searched is written to `context` as a `Warning:` line, so a link loop
   cannot hang the run or document a header twice. `ClangAstParser` then writes a
   combined header that includes every selected file;
@@ -171,6 +173,9 @@ design document for the scan algorithm.
   exist and default header enumeration is used.
 - `ArgumentException` — propagated from `GlobFileCollector` when an
   `ApiHeaderPatterns` entry cannot be parsed; the message names the pattern.
+- `FileNotFoundException` — propagated from `GlobFileCollector` when an
+  `ApiHeaderPatterns` entry without wildcards names a file that does not exist;
+  thrown before clang runs, and the message names each such pattern.
 - `InvalidOperationException` — propagated when clang cannot be located, emits no
   usable JSON, or public headers produce hard parse failures; thrown by
   `CheckDocumentationCoverage` when called before `Parse`, or when neither

@@ -57,7 +57,9 @@ returns a ready-to-emit `VhdlEmitter`.
      otherwise `Directory.GetCurrentDirectory()`.
   2. Call `GlobFileCollector.Collect(_options.Sources, VhdlExtensions, cwd, context)` to
      build the sorted, deduplicated list of matched `.vhd` and `.vhdl` files; each
-     folder link not searched is written as a `Warning:` line.
+     folder link not searched is written as a `Warning:` line. A
+     `FileNotFoundException` for a pattern without wildcards that names a missing
+     file propagates from here, before any file is read or parsed.
   3. When no files are matched, emit `"Error: no .vhd or .vhdl files matched the
      --source patterns."` via `context.WriteError` and return an empty `VhdlEmitter`.
   4. Read the files (`ReadSourceFiles`, an iterator, so one text is held at a time):
@@ -102,6 +104,10 @@ for the scan algorithm and the public-interface-only scope decision.
   set but not one of `Public`, `PublicAndProtected`, or `All` (case-insensitive).
 - `ArgumentException` — propagated from `GlobFileCollector` by `Parse` when a source
   pattern cannot be parsed; the message names the pattern.
+- `FileNotFoundException` — propagated from `GlobFileCollector` by `Parse` when a
+  source pattern without wildcards names a file that does not exist; the message
+  names each such pattern. It is thrown before any file is read, so the tool
+  reports it as an `Error:` line and exits 1 without writing or deleting pages.
 - File-level parse errors are caught per file: an error is emitted via
   `context.WriteError` and the file is skipped, so a single malformed file does not
   abort the entire parse run.

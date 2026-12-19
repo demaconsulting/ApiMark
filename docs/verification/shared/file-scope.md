@@ -172,6 +172,11 @@ overlapping patterns return each file once. Tested by
 `GlobFileCollector_Collect_NonExistentRoot_ReturnsEmptyWithoutThrowing`, and
 `GlobFileCollector_Collect_OverlappingPatterns_ReturnsSortedDeduplicated`.
 
+**Missing Literals** (`FileScope-Glob-MissingLiterals`): an include pattern without wildcards that names a
+missing file, also one in a missing folder, is listed as written, once, and becomes the error that names it.
+Tested by `GlobFileCollector_Collect_MissingLiteralFile_ThrowsFileNotFoundExceptionNamingIt` and
+`GlobFileCollector_Collect_SeveralMissingLiteralFiles_NamesEachOnce`.
+
 **Within Links** (`FileScope-Scope-WithinLinks`): a VHDL source that is a symbolic link to a file outside
 the folders the patterns name is refused and its content never read, while a link to a file inside them and
 a pattern folder that is itself a link are read. Tested by

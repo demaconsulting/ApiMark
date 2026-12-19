@@ -222,7 +222,10 @@ with gitignore-style patterns. The same rules apply to all of them:
   link to a folder elsewhere does not add its files. A link that you name yourself (an
   `--includes` folder, or a folder in a pattern before its first wildcard, such as `ip` in
   `ip/**/*.vhd`) is searched.
-- A pattern whose folder or file does not exist selects nothing, without a message. A pattern
+- A pattern with a wildcard whose folder does not exist selects nothing, without a message, so
+  optional folders can stay in a shared configuration. A pattern without wildcards names one
+  file: when that file does not exist, the run stops with an `Error:` that names it, before
+  anything is written, and exits with code 1. An exclusion of a missing file is fine. A pattern
   that cannot be read (for example `a**.h`, an unclosed `[`, or, on Windows, the drive-relative
   `C:a.h`) stops the run with an `Error:` that names it.
 - The selected files are processed in a fixed order: the ordinal order of their paths written

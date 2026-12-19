@@ -399,6 +399,44 @@ public class IntegrationTests
             $"-- The {name} entity.\nENTITY {name} IS\n    PORT ( {name}_in : IN BIT );\nEND ENTITY {name};\n\n")));
 
     /// <summary>
+    ///     Test that a <c>--source</c> file named without wildcards that does not exist fails the run with an
+    ///     error that names it, before any page is written or deleted.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_VhdlSource_MissingNamedFile_FailsWithoutChangingPages()
+    {
+        // Arrange: a first run documents a.vhd
+        using var scratch = ScratchDirectory.Create("integration_test_");
+        var source = scratch.PathOf("a.vhd");
+        WriteVhdlSource(source, "alpha");
+        var api = scratch.PathOf("api");
+        var first = Runner.Run(out var firstOutput, "dotnet", _dllPath, "vhdl", "--source", source, "--output", api);
+        Assert.True(first == 0, firstOutput);
+        var pagesBefore = Pages(api);
+        var indexBefore = File.ReadAllText(Path.Join(api, "api.md"));
+
+        // Act: run again with a second source that does not exist
+        var exitCode = Runner.Run(
+            out var output,
+            "dotnet",
+            _dllPath,
+            "vhdl",
+            "--source",
+            source,
+            "--source",
+            scratch.PathOf("typo.vhd"),
+            "--output",
+            api);
+
+        // Assert: the run fails with the error naming the file, and the pages are unchanged
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: File not found", output, StringComparison.Ordinal);
+        Assert.Contains("typo.vhd", output, StringComparison.Ordinal);
+        Assert.Equal(pagesBefore, Pages(api));
+        Assert.Equal(indexBefore, File.ReadAllText(Path.Join(api, "api.md")));
+    }
+
+    /// <summary>
     ///     Test that a page whose path is a hard link to a file outside the output folder is replaced as a
     ///     name and never written through: the other name keeps its content. A hard link needs no
     ///     privilege on any operating system.

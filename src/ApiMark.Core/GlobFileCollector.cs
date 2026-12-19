@@ -25,7 +25,10 @@ namespace ApiMark.Core;
 ///         reported as a warning), so a link loop cannot hang the walk or select a file twice; a link
 ///         named in the folder part of a pattern, or given as a folder to <see cref="CollectBelow"/>, is
 ///         used.</item>
-///         <item>A pattern that names nothing (a missing folder or file) selects nothing, silently.</item>
+///         <item>A pattern with a wildcard whose folder is missing selects nothing, silently, so optional
+///         folders can stay in a shared configuration; an include pattern without wildcards names one file,
+///         and when that file does not exist <see cref="Collect"/> throws
+///         <see cref="FileNotFoundException"/>.</item>
 ///     </list>
 ///     <para>
 ///         All members are stateless and thread-safe; each call creates and disposes its own scope.
@@ -70,8 +73,11 @@ public static class GlobFileCollector
     ///         A symbolic link or junction to a folder found while walking is not entered, and one
     ///         <c>Warning:</c> line per link is written to <paramref name="context"/> through
     ///         <see cref="IContext.WriteLine"/>; folders that cannot be read, folders reached twice, and
-    ///         entries that are refused are reported the same way. A missing folder or file selects
-    ///         nothing, without a message. Reads the file system; writes nothing.
+    ///         entries that are refused are reported the same way. A pattern with a wildcard whose folder
+    ///         is missing selects nothing, without a message. An include pattern without wildcards names
+    ///         one file that the user expects to be documented, so when that file does not exist the call
+    ///         throws <see cref="FileNotFoundException"/> naming every such pattern; an exclusion of a
+    ///         missing file is fine. Reads the file system; writes nothing.
     ///     </para>
     /// </remarks>
     /// <param name="patterns">
@@ -100,6 +106,12 @@ public static class GlobFileCollector
     ///     <c>[</c>, or a drive-relative <c>C:foo.h</c>), with a message that names the pattern, or when
     ///     <paramref name="workingDirectory"/> is not fully qualified while a pattern is given; the caller
     ///     reports it to the user, who corrects the pattern.
+    /// </exception>
+    /// <exception cref="FileNotFoundException">
+    ///     Thrown when an include pattern without wildcards names a file that does not exist (also when its
+    ///     folder is missing), with a message that names each such pattern once, as written, and its full
+    ///     path; <see cref="FileNotFoundException.FileName"/> is the full path of the first. The caller
+    ///     reports it to the user, who corrects the pattern or the current folder.
     /// </exception>
     public static IReadOnlyList<string> Collect(
         IEnumerable<string> patterns,
@@ -131,6 +143,7 @@ public static class GlobFileCollector
         using var scope = Scope.Trusted(workingDirectory);
         var result = scope.Glob(PatternList.Of(expanded), WalkOptions);
         ReportDiagnostics(result, workingDirectory, context, new HashSet<string>(StringComparer.Ordinal));
+        ThrowIfLiteralFilesMissing(result, workingDirectory);
         return OrderFiles(result.Matches.Select(m => m.FullPath));
     }
 
@@ -332,14 +345,48 @@ public static class GlobFileCollector
     }
 
     /// <summary>
+    ///     Throws when an include pattern without wildcards names a file that does not exist.
+    /// </summary>
+    /// <remarks>
+    ///     A file named exactly is never optional: a misspelled name would otherwise leave the file out of
+    ///     the documentation without a message, and a later step would delete its pages as stale. Every
+    ///     such pattern is named in one message, once and as written, with its full path, so the user can
+    ///     correct them all in one pass. FileScope lists only include patterns, so an exclusion of a
+    ///     missing file is not reported.
+    /// </remarks>
+    /// <param name="result">The outcome of the walk.</param>
+    /// <param name="workingDirectory">The folder relative patterns were resolved against.</param>
+    /// <exception cref="FileNotFoundException">
+    ///     Thrown when <see cref="GlobResult.MissingLiterals"/> is not empty; the file name is the full path
+    ///     of the first missing pattern.
+    /// </exception>
+    private static void ThrowIfLiteralFilesMissing(GlobResult result, string workingDirectory)
+    {
+        var missing = result.MissingLiterals.Distinct(StringComparer.Ordinal).ToList();
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        // Name each pattern as written, followed by the full path it was resolved to
+        var fullPaths = missing.Select(pattern => ToFullPath(pattern, workingDirectory)).ToList();
+        var names = string.Join(", ", missing.Select((pattern, i) => $"'{pattern}' ({fullPaths[i]})"));
+        var message = missing.Count == 1
+            ? $"File not found: {names}. A pattern without wildcards must name an existing file."
+            : $"Files not found: {names}. A pattern without wildcards must name an existing file.";
+        throw new FileNotFoundException(message, fullPaths[0]);
+    }
+
+    /// <summary>
     ///     Writes one <c>Warning:</c> line for each thing the walk could not do, ignoring patterns that
     ///     matched nothing.
     /// </summary>
     /// <remarks>
     ///     A link not entered gets a message of its own that tells the user how to include its files; the
     ///     other kinds (a folder reached twice, a folder that cannot be read, an entry refused, a depth
-    ///     limit) use FileScope's message. A pattern or literal path without a match is not reported,
-    ///     because optional folders are common in shared configurations. Each message is written once
+    ///     limit) use FileScope's message. A pattern with a wildcard without a match is not reported,
+    ///     because optional folders are common in shared configurations, and a missing literal path is
+    ///     not a warning because <see cref="Collect"/> throws for it. Each message is written once
     ///     per call of <see cref="Collect"/> or <see cref="CollectBelow"/>, and a link is named by its
     ///     full path in its on-disk case, so a pattern that spells a folder in another case, or folders
     ///     that overlap, do not repeat a link warning. The other kinds name a path relative to the walk's

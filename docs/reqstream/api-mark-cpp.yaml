@@ -26,6 +26,7 @@ sections:
           - ApiMarkCpp-CppGenerator-EmitIntraDocLinksInTableCells
           - ApiMarkCpp-CppGenerator-ApplyGitignoreStylePatternSelectionToHeaders
           - ApiMarkCpp-CppGenerator-SearchIncludeFoldersWithoutFollowingFoundLinks
+          - ApiMarkCpp-CppGenerator-RejectMissingApiHeaderFiles
           - ApiMarkCpp-CppGenerator-SupportAbsoluteHeaderPatterns
           - ApiMarkCpp-CppGenerator-WorkingDirectory
           - ApiMarkCpp-CppGenerator-RejectNullContext

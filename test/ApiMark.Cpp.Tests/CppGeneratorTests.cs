@@ -248,6 +248,33 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates that a header pattern without wildcards that names a missing file stops the parse with
+    ///     <see cref="FileNotFoundException"/> naming it, before clang runs.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ApiHeaderPatterns_MissingNamedHeader_ThrowsFileNotFoundException()
+    {
+        // Arrange: include/w.h exists, include/typo.h does not
+        using var scratch = ScratchDirectory.Create("ApiMarkCppGeneratorTests_");
+        var include = scratch.CreateFolder("include");
+        scratch.WriteText("include/w.h", "#pragma once\nnamespace typo {\n/// A widget.\nclass Widget {};\n}\n");
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Typo",
+            PublicIncludeRoots = [include],
+            ApiHeaderPatterns = ["include/w.h", "include/typo.h"],
+            WorkingDirectory = scratch.Path,
+        };
+        var context = new InMemoryContext();
+
+        // Act
+        var ex = Assert.Throws<FileNotFoundException>(() => new CppGenerator(options).Parse(context));
+
+        // Assert: the missing header is named
+        Assert.Contains("include/typo.h", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Creates a link to a folder below a scratch folder: a junction on Windows, which needs no
     ///     privilege, and a symbolic link elsewhere. Skips the test when the machine cannot create it
     ///     (and fails it when the run requires links with <c>FILESCOPE_REQUIRE_LINKS=1</c>).

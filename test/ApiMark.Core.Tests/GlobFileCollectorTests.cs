@@ -463,6 +463,87 @@ public sealed class GlobFileCollectorTests : IDisposable
     }
 
     // =========================================================================
+    // Missing literal file tests
+    // =========================================================================
+
+    /// <summary>
+    ///     Verifies that an include pattern without wildcards that names a missing file throws
+    ///     <see cref="FileNotFoundException"/> naming the pattern as written and its full path.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_Collect_MissingLiteralFile_ThrowsFileNotFoundExceptionNamingIt()
+    {
+        // Arrange: src/a.vhd exists, src/typo.vhd does not
+        _scratch.WriteText("src/a.vhd", string.Empty);
+        var missingFullPath = Path.GetFullPath(Path.Join(_root, "src", "typo.vhd"));
+
+        // Act
+        var ex = Assert.Throws<FileNotFoundException>(() =>
+            GlobFileCollector.Collect(["src/*.vhd", "src/typo.vhd"], VhdlExtensions, _root, _context));
+
+        // Assert: the message names the pattern as written and the full path, and the file name is the full path
+        Assert.Contains("'src/typo.vhd'", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(missingFullPath, ex.Message, StringComparison.Ordinal);
+        Assert.Equal(missingFullPath, ex.FileName);
+    }
+
+    /// <summary>
+    ///     Verifies that every missing file named without wildcards, also one in a missing folder, is named
+    ///     in one message, each once.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_Collect_SeveralMissingLiteralFiles_NamesEachOnce()
+    {
+        // Arrange: nothing exists; one pattern is given twice, and one names a file in a missing folder
+        string[] patterns = ["a_missing.vhd", "gone_folder/b_missing.vhd", "a_missing.vhd"];
+
+        // Act
+        var ex = Assert.Throws<FileNotFoundException>(() =>
+            GlobFileCollector.Collect(patterns, VhdlExtensions, _root, _context));
+
+        // Assert: both patterns are named, the repeated one once
+        Assert.Contains("'gone_folder/b_missing.vhd'", ex.Message, StringComparison.Ordinal);
+        var first = ex.Message.IndexOf("'a_missing.vhd'", StringComparison.Ordinal);
+        Assert.True(first >= 0, ex.Message);
+        Assert.Equal(-1, ex.Message.IndexOf("'a_missing.vhd'", first + 1, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that an exclusion of a missing file is ignored, without an exception or a message.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_Collect_MissingLiteralExclusion_IsIgnored()
+    {
+        // Arrange: a.vhd exists, gone.vhd does not
+        var a = _scratch.WriteText("a.vhd", string.Empty);
+
+        // Act
+        var result = GlobFileCollector.Collect(["*.vhd", "!gone.vhd"], VhdlExtensions, _root, _context);
+
+        // Assert: the existing file only, and nothing reported
+        Assert.Equal([Path.GetFullPath(a)], result);
+        Assert.Empty(_context.Lines);
+    }
+
+    /// <summary>
+    ///     Verifies that a missing absolute file without wildcards whose extension is not a language
+    ///     extension is ignored rather than reported as missing.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_Collect_MissingAbsoluteLiteralOfOtherLanguage_IsIgnored()
+    {
+        // Arrange: a.vhd exists, notes.txt does not
+        var a = _scratch.WriteText("a.vhd", string.Empty);
+        var notes = Path.Join(_root, "notes.txt");
+
+        // Act
+        var result = GlobFileCollector.Collect(["*.vhd", notes], VhdlExtensions, _root, _context);
+
+        // Assert: the VHDL file only, and no exception
+        Assert.Equal([Path.GetFullPath(a)], result);
+    }
+
+    // =========================================================================
     // Deduplication and normalization tests
     // =========================================================================
 

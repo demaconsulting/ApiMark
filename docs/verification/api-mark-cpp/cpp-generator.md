@@ -44,6 +44,8 @@ on Windows and a symbolic link elsewhere, and the test is skipped where it canno
   only header files.
 - An include folder holding a link loop is searched once: the run completes, each header is
   documented once, and a warning names the link.
+- An `ApiHeaderPatterns` entry without wildcards that names a missing file stops generation with
+  `FileNotFoundException` naming it, before clang runs.
 - Absolute `ApiHeaderPatterns` glob patterns are forwarded directly to `GlobFileCollector`
   without WorkingDirectory resolution, allowing headers outside the project tree to be
   documented.
@@ -282,6 +284,11 @@ to clang (which would fail on it). Tested by
 **Include folder with a link loop**: Verifies that with `include/loop` linking back to `include` and no
 `ApiHeaderPatterns`, generation completes, the class page is written once, and a warning names the
 link. Tested by `CppGenerator_Generate_IncludeFolderWithLinkLoop_DocumentsEachHeaderOnce`.
+
+**Missing header named without wildcards stops the parse**: Verifies that with `include/w.h`
+present and the `ApiHeaderPatterns` `include/w.h` and `include/typo.h`, `Parse` throws
+`FileNotFoundException` whose message names `include/typo.h`, before clang runs. Tested by
+`CppGenerator_Generate_ApiHeaderPatterns_MissingNamedHeader_ThrowsFileNotFoundException`.
 
 **Single-file output writes one api.md**: Verifies that selecting `OutputFormat.SingleFile`
 produces exactly one writer keyed `api` containing all namespace and type documentation in a

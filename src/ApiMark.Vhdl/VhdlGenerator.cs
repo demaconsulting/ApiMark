@@ -50,11 +50,16 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
     ///         is inside one of them, so a symbolic link committed in a source folder that points elsewhere
     ///         (or one swapped in after the patterns were expanded) is not read: it is reported as one
     ///         <c>Error:</c> line and the run continues with the other files. Files with more than one hard
-    ///         link are read. A file that cannot be parsed is reported the same way.
+    ///         link are read. A file that cannot be parsed is reported the same way. A missing file named
+    ///         by a pattern without wildcards stops the run before any file is read.
     ///     </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="context"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when a source pattern cannot be parsed, naming the pattern.</exception>
+    /// <exception cref="FileNotFoundException">
+    ///     Thrown when a <see cref="VhdlGeneratorOptions.Sources"/> pattern without wildcards names a file
+    ///     that does not exist, naming each such pattern; thrown before any file is read or parsed.
+    /// </exception>
     public IApiEmitter Parse(IContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -165,6 +170,9 @@ public sealed class VhdlGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <param name="context">Receives a warning for each folder link that is not searched.</param>
     /// <returns>Sorted, deduplicated list of absolute file paths selected for documentation.</returns>
     /// <exception cref="ArgumentException">Thrown when a source pattern cannot be parsed, naming the pattern.</exception>
+    /// <exception cref="FileNotFoundException">
+    ///     Thrown when a source pattern without wildcards names a file that does not exist.
+    /// </exception>
     private List<string> CollectSourceFiles(string cwd, IContext context) =>
         GlobFileCollector.Collect(_options.Sources, VhdlExtensions, cwd, context).ToList();
 

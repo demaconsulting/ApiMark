@@ -146,10 +146,10 @@ include folder is documented, and each folder must exist (example:
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
 --includes and --api-headers may be repeated. --api-headers globs are
-relative to the current folder; the last one that matches a file decides,
-and `!` excludes (example: [[#api-headers]]). A glob ending in `*` or `**`
-selects only header files. Folder links found while searching are
-skipped. Quote globs.
+relative to the current folder; the last matching one decides, and `!`
+excludes (example: [[#api-headers]]). A glob ending in `*` or `**` selects
+only headers; one without wildcards must name a file. Folder links found
+are skipped. Quote globs.
 
 ## Arguments for clang
 

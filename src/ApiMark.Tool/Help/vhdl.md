@@ -45,6 +45,13 @@ examples:
     content: '{{tool}} vhdl --source "rtl/**/*.vhd" --output api'
     exit: 1
     expect: 'Error: no .vhd or .vhdl files matched the --source patterns.'
+  - name: missing-file
+    kind: command
+    language: shell
+    description: A file named without wildcards must exist. Exits 1.
+    content: '{{tool}} vhdl --source rtl/top.vhd --output api'
+    exit: 1
+    expect: "Error: File not found: 'rtl/top.vhd'"
 ---
 `{{tool}} vhdl` documents VHDL entities with their generics, ports, and
 architectures, and packages with their types, constants, components, and
@@ -57,7 +64,8 @@ generics or ports.
 ```
 
 The tool prints `Parsing FILE` for each file, and fails when no file
-matches (example: [[#no-match]]).
+matches (example: [[#no-match]]) or when a glob without wildcards names a
+missing file (example: [[#missing-file]]).
 
 ## Options
 

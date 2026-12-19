@@ -97,6 +97,9 @@ Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
   once; `GlobResult.Diagnostics` reports every link not entered (`LinkNotEntered`), folder reached twice
   (`CycleSkipped`), folder that cannot be read (`Unreadable`), and entry refused (`Refused`), and a pattern
   whose base does not exist as `NoMatch` or `MissingLiteral`, never as an exception.
+- **Missing literals** (`FileScope-Glob-MissingLiterals`) — `GlobResult.MissingLiterals` lists each
+  wildcard-free include pattern whose path does not exist, as written (also when its folder is missing);
+  whether that is an error is the caller's decision. An exclusion is never listed.
 - **Within link mode** (`FileScope-Scope-WithinLinks`) — `Scope.Create` with `LinkMode.Within` and
   `ReadOnly` gives a scope that follows a link only when its final target is under an allowed root, reached
   from a held folder handle; `TryReadAllText` reads a file through it (UTF-8 unless a byte-order mark says
@@ -181,8 +184,10 @@ analyzer. ApiMark does not use them and does not claim them.
   `FollowLinks = false`, `Braces = false`, `DotEntriesLiteralOnly = false`, no `MaxDepth`).
   `GlobFileCollector.CollectBelow` walks `**/*<ext>` from each C++ include folder as the base of its own
   trusted scope, so a folder name is never read as a pattern. Each `LinkNotEntered`, `CycleSkipped`,
-  `Unreadable`, `Refused`, and `DepthLimited` diagnostic becomes one `Warning:` line; `NoMatch` and
-  `MissingLiteral` are ignored, as optional folders are common. `GlobMatch.FullPath` is normalized with
+  `Unreadable`, `Refused`, and `DepthLimited` diagnostic becomes one `Warning:` line; `NoMatch` is ignored,
+  as optional folders are common. Each entry of `GlobResult.MissingLiterals` (a file named without
+  wildcards that does not exist) makes `Collect` throw one `FileNotFoundException` that names them all,
+  so the run stops before any file is read. `GlobMatch.FullPath` is normalized with
   `PathHelpers.NormalizeCase`, deduplicated, and sorted by its forward-slash form.
 - **VHDL source reads.** `VhdlGenerator` takes the folders the include `--source` patterns name
   (`GlobFileCollector.GetPatternFolders`, from `GlobPattern.LiteralBase`), resolves each with

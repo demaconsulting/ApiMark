@@ -51,6 +51,8 @@ needed.
   code 1 and no `Unexpected error`.
 - An option of the tool given in place of the `--log` value is reported as a missing value with
   no parameter-name suffix, and no file is created.
+- A `--source` file named without wildcards that does not exist fails the run with exit code 1
+  and an `Error:` naming it, and leaves the pages of the earlier run unchanged.
 - The SBOM embedded in the packed tool package names a package for every third-party assembly the
   package ships.
 - Rerunning the built tool after a type was removed, and again after a switch to single-file output,
@@ -181,6 +183,13 @@ whose folder name is taken by an existing file; asserts exit code 1, output that
 the self-tests ran, that the output contains `Error: Failed to write results file:` and no
 `Unexpected error`, and exit code 1. This scenario is tested by
 `ApiMarkTool_ResultsFlag_FolderCannotBeCreated_ReportsError`.
+
+**A missing source file named without wildcards keeps the pages**: Runs the compiled tool once on
+a VHDL source, then again with a second `--source` naming a file that does not exist; asserts
+exit code 1, output that contains `Error: File not found` and the file name, and that the list
+of pages and the text of `api.md` are those of the first run (requirement
+`ApiMarkTool-ReportExpectedErrors`). This scenario is tested by
+`ApiMarkTool_VhdlSource_MissingNamedFile_FailsWithoutChangingPages`.
 
 **An option given as the `--log` value is a missing value**: Runs the compiled tool with
 `--log --silent` in an empty working folder; asserts exit code 1, output that is exactly

@@ -77,7 +77,15 @@ ordered pattern list selects.
   5. Create a trusted scope at `workingDirectory` (`Scope.Trusted`) and walk
      once with `Scope.Glob` and `WalkOptions`.
   6. Report the diagnostics (`ReportDiagnostics`).
-  7. Order the matches (`OrderFiles`).
+  7. Throw `FileNotFoundException` when `GlobResult.MissingLiterals` is not
+     empty (`ThrowIfLiteralFilesMissing`), naming each missing pattern once,
+     as written, with its full path (`ToFullPath`); the exception's
+     `FileName` is the full path of the first. A file named without wildcards
+     is never optional: a misspelling would otherwise leave the file out of the
+     documentation silently, and a later step would delete its pages as
+     stale. FileScope lists only include patterns, so an exclusion of a
+     missing file is not reported.
+  8. Order the matches (`OrderFiles`).
 
 **GlobFileCollector.CollectBelow** (public static): Collects every file with a
 language extension below each given folder.
@@ -115,8 +123,15 @@ because FileScope spells the folder part as the pattern wrote it) and how to
 include its files (name the folder itself before the
 first wildcard, or as an include folder); a folder reached twice, a folder that
 cannot be read, an entry refused, and a depth limit use FileScope's message.
-`NoMatch` and `MissingLiteral` are not reported, because optional folders are
-common in shared configurations.
+`NoMatch` is not reported, because optional folders are common in shared
+configurations; `MissingLiteral` is not a warning because `Collect` throws for
+it.
+
+**GlobFileCollector.ThrowIfLiteralFilesMissing** (private static): Throws the
+`FileNotFoundException` of step 7 of `Collect`, with the message
+`File not found: 'PATTERN' (FULL PATH). A pattern without wildcards must name
+an existing file.` (`Files not found:` and a comma-separated list when more
+than one pattern is missing).
 
 **GlobFileCollector.OrderFiles** (private static): Normalizes each match with
 `PathHelpers.NormalizeCase` (one directory-entry cache per call), removes
@@ -139,7 +154,13 @@ segment is split on `/` and, on Windows, `\`.
   pattern. It propagates to the generator and from there to the tool, which
   prints it as an `Error:` line. A working directory or folder that is not
   fully qualified is reported the same way.
-- Missing folders and files select nothing without a message.
+- `FileNotFoundException` from `Collect` when an include pattern without
+  wildcards names a file that does not exist (also when its folder is
+  missing); it propagates to the generator before any file is read, and from
+  there to the tool, which prints it as an `Error:` line and exits 1 without
+  writing pages.
+- A pattern with a wildcard whose folder is missing selects nothing without a
+  message.
 - Links not entered, unreadable folders, and refused entries are warnings; the
   walk continues and never throws for them.
 - I/O errors while normalizing the case of a match are handled by

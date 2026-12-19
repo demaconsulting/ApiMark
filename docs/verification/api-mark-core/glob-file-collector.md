@@ -28,9 +28,14 @@ another case) are skipped on other platforms.
 - Explicit-extension patterns (`**/*.vhd`) select only that extension.
 - Absolute patterns are supported and ignore the working directory.
 - Absolute patterns with no glob metacharacters are treated as literal file paths
-  and select exactly the named file when it exists and has a matching extension.
+  and select exactly the named file when it exists and has a matching extension; one of
+  another language is ignored, also when it does not exist.
 - `!`-prefixed exclusion patterns remove matching files from the result.
-- Non-existent pattern roots return an empty result without throwing.
+- Patterns with a wildcard whose folder does not exist return an empty result without
+  throwing.
+- An include pattern without wildcards that names a missing file throws
+  `FileNotFoundException` naming each such pattern once, as written, with its full path; an
+  exclusion of a missing file is ignored.
 - Overlapping patterns produce a deduplicated, sorted result, in the ordinal order of the
   forward-slash form whatever the order of the patterns.
 - The last matching pattern decides; an include after an exclusion brings a file back.
@@ -79,6 +84,25 @@ subtree. Tested by
 whose root directory does not exist is silently skipped and contributes no
 files, with no exception raised. Tested by
 `GlobFileCollector_Collect_NonExistentRoot_ReturnsEmptyWithoutThrowing`.
+
+**Missing file named without wildcards is an error**: Verifies that `["src/*.vhd",
+"src/typo.vhd"]`, with only `src/a.vhd` present, throws `FileNotFoundException` whose message
+names `'src/typo.vhd'` and its full path, and whose `FileName` is that full path. Tested by
+`GlobFileCollector_Collect_MissingLiteralFile_ThrowsFileNotFoundExceptionNamingIt`.
+
+**Several missing files are named once each**: Verifies that `["a_missing.vhd",
+"gone_folder/b_missing.vhd", "a_missing.vhd"]` throws one `FileNotFoundException` naming both
+patterns, the one in a missing folder included, and the repeated one only once. Tested by
+`GlobFileCollector_Collect_SeveralMissingLiteralFiles_NamesEachOnce`.
+
+**Exclusion of a missing file is ignored**: Verifies that `["*.vhd", "!gone.vhd"]` returns the
+existing file without an exception or a message. Tested by
+`GlobFileCollector_Collect_MissingLiteralExclusion_IsIgnored`.
+
+**Missing absolute file of another language is ignored**: Verifies that an absolute
+`notes.txt` that does not exist, given with `*.vhd`, is dropped rather than reported as
+missing. Tested by
+`GlobFileCollector_Collect_MissingAbsoluteLiteralOfOtherLanguage_IsIgnored`.
 
 **Overlapping patterns produce sorted, deduplicated result**: Verifies that
 supplying two identical patterns that both match the same files returns each

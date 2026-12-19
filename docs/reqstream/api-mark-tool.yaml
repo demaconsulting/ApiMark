@@ -70,7 +70,9 @@ sections:
           A one-line message that names the problem lets users correct their input, and exit
           code 1 lets CI/CD pipelines detect the failure. A stack trace or a runtime crash code
           hides the cause and looks like a defect in the tool. An option of the tool given in
-          place of a value is such an argument error, not a value.
+          place of a value is such an argument error, not a value. An input file named without
+          wildcards that does not exist is such a failure too, and stops the run before any page
+          is written or deleted.
         children:
           - ApiMarkTool-Program-ReportExpectedErrors
           - ApiMarkTool-Cli-Context-ArgumentErrorMessage
@@ -79,6 +81,7 @@ sections:
           - ApiMarkTool_LogFlag_FollowedByOption_ReportsMissingValue
           - ApiMarkTool_LogFlag_FolderCannotBeCreated_ReportsError
           - ApiMarkTool_ResultsFlag_FolderCannotBeCreated_ReportsError
+          - ApiMarkTool_VhdlSource_MissingNamedFile_FailsWithoutChangingPages
       - id: ApiMarkTool-CreateOutputFolders
         title: ApiMarkTool shall create the missing folder of a log or results file before writing it, and report an error with exit code 1 when the folder cannot be created.
         tags: [system]

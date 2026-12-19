@@ -95,6 +95,8 @@ in *Glob Patterns*.
 - Prefix a pattern with `!` to exclude matching files. Patterns apply in order and the last
   pattern that matches a file decides, so a later include brings an excluded file back.
 - Links to folders found while searching are not entered; each is named in a `Warning:`.
+- A pattern without wildcards must name an existing file; otherwise the run stops with
+  `Error: File not found: ...` and exit code 1, and no file is read.
 - A source file is read only when its real location is inside a folder that an include
   pattern names before its first wildcard (`src` for `src/**/*.vhd`; the current folder for
   `**/*.vhd`). A source file that is a symbolic link to a file elsewhere is not read: it is

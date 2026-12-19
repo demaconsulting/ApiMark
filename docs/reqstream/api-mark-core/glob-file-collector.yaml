@@ -57,7 +57,7 @@ sections:
               - GlobFileCollector_Collect_ExclusionPattern_RemovesMatchedFiles
               - GlobFileCollector_Collect_ExclusionThenInclusion_LastMatchingPatternDecides
           - id: ApiMarkCore-GlobFileCollector-SkipNonExistentRoots
-            title: GlobFileCollector shall return an empty result when a pattern's root directory does not exist, without throwing an exception or writing a message.
+            title: GlobFileCollector shall select nothing for a pattern with a wildcard whose folder before the first wildcard does not exist, without throwing an exception or writing a message.
             justification: |
               Callers may supply patterns for directories that do not yet exist on the
               current machine (e.g., optional SDK paths). Silent skipping prevents
@@ -66,8 +66,22 @@ sections:
               - FileScope-Glob-ReportDiagnostics
             tests:
               - GlobFileCollector_Collect_NonExistentRoot_ReturnsEmptyWithoutThrowing
+          - id: ApiMarkCore-GlobFileCollector-RejectMissingLiteralFiles
+            title: GlobFileCollector.Collect shall throw FileNotFoundException naming, once each and with its full path, every include pattern without wildcards whose file does not exist, and shall not report an exclusion of a missing file.
+            justification: |
+              A file named exactly is never optional, unlike a folder searched with a
+              wildcard; a misspelled name must not silently leave the file out of the
+              documentation. Naming every missing file in one message lets the user fix
+              them all in one pass, while excluding a file that is not there harms
+              nothing.
+            children:
+              - FileScope-Glob-MissingLiterals
+            tests:
+              - GlobFileCollector_Collect_MissingLiteralFile_ThrowsFileNotFoundExceptionNamingIt
+              - GlobFileCollector_Collect_SeveralMissingLiteralFiles_NamesEachOnce
+              - GlobFileCollector_Collect_MissingLiteralExclusion_IsIgnored
           - id: ApiMarkCore-GlobFileCollector-SupportLiteralAbsolutePaths
-            title: GlobFileCollector shall treat an absolute pattern with no glob metacharacters as a literal file path and add or remove it directly without directory traversal, when the file exists and its extension appears in languageExtensions.
+            title: GlobFileCollector shall treat an absolute pattern with no glob metacharacters as a literal file path that selects or removes exactly that file when its extension appears in languageExtensions, and shall ignore it, also when the file does not exist, when its extension does not.
             justification: |
               Callers need to include or exclude individual files by exact path without
               glob syntax. Literal-path support covers this use case and avoids the
@@ -77,6 +91,7 @@ sections:
               - GlobFileCollector_Collect_LiteralAbsoluteExclusionPath_RemovesExactFile
               - GlobFileCollector_Collect_LiteralAbsoluteFilePath_NonCanonicalPath_NormalizesAndSelectsFile
               - GlobFileCollector_Collect_LiteralAbsoluteExclusionPath_WrongExtension_IsNoOp
+              - GlobFileCollector_Collect_MissingAbsoluteLiteralOfOtherLanguage_IsIgnored
           - id: ApiMarkCore-GlobFileCollector-RejectNullArguments
             title: GlobFileCollector.Collect shall throw ArgumentNullException when patterns, languageExtensions, workingDirectory, or context is null.
             justification: |

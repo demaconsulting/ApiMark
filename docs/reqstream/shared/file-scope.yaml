@@ -190,6 +190,15 @@ sections:
               - GlobFileCollector_Collect_LinkLoopBelowPatternFolder_ReturnsEachFileOnceAndWarns
               - GlobFileCollector_Collect_NonExistentRoot_ReturnsEmptyWithoutThrowing
               - GlobFileCollector_Collect_OverlappingPatterns_ReturnsSortedDeduplicated
+          - id: FileScope-Glob-MissingLiterals
+            title: FileScope shall list, for a glob, each include pattern without wildcards whose path does not exist, as written.
+            justification: |
+              ApiMark stops a run when a file named exactly does not exist, naming the
+              pattern the user wrote; it needs the missing patterns from the same walk
+              that selects the files, without checking each path again.
+            tests:
+              - GlobFileCollector_Collect_MissingLiteralFile_ThrowsFileNotFoundExceptionNamingIt
+              - GlobFileCollector_Collect_SeveralMissingLiteralFiles_NamesEachOnce
           - id: FileScope-Scope-WithinLinks
             title: FileScope shall provide a read-only contained scope in the within link mode that reads a file only when the file it opened, after links, is under one of its roots, deciding on the opened handle, and that reports a refusal as a decision instead of throwing.
             justification: |
