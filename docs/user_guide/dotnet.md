@@ -254,7 +254,8 @@ Two blocks that differ only in their `where` clause (`extension<T>(List<T> list)
 `... where T : struct`) get the same sub-section heading; the declaration shown under each heading tells them apart.
 
 Blocks whose declarations are identical (same type parameters, receiver type, and receiver name) are merged by the
-compiler, together with their doc comments; only the first block's `<summary>` and `<remarks>` are shown.
+compiler, together with their doc comments, into one sub-section: their `<summary>` and `<remarks>` texts are all
+shown, in declaration order, as separate paragraphs, and the members of every merged block are listed.
 
 ### Signature Details
 
@@ -677,6 +678,9 @@ ApiMark reads standard C# XML doc comments (`///`).
 
 Tag details:
 
+- `<summary>`, `<remarks>`: when a member's documentation holds several of them (a partial type documented on more
+  than one part, or merged extension blocks), all are shown in declaration order: as separate paragraphs on detail
+  pages, and joined by a space in index tables and lists. Empty ones are skipped.
 - `<example>`: a `<code lang="xml">` attribute selects the fence language; without it, or with an invalid value, the
   fence uses `csharp`.
 - `<list>`: bullet (`type="bullet"`), numbered (`type="number"`), and table (`type="table"`) lists are supported;

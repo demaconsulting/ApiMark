@@ -160,6 +160,8 @@ checked operator methods those tests reference.
   prose gets a backslash and keeps its words; heading lines and angle brackets inside code are unchanged.
 - XML-escaped angle brackets in text and explicit `<see>` labels, and an ampersand that would start a character
   reference, render literally (backslash-escaped); an ampersand that cannot start a reference is unchanged.
+- Several `<summary>` or `<remarks>` elements of one entry are all rendered in document order, empty ones left out:
+  as separate paragraphs in multi-line text and joined by a space in the single-line summary.
 
 ### Test Scenarios
 
@@ -1022,3 +1024,20 @@ Expected: `the List\<T\> wrapper`. Tested by `XmlDocReader_GetSummary_SeeLabelWi
 **Code is never escaped**: Arrange remarks with `<c>List&lt;T&gt; &amp;amp;</c>` and a multi-line `<code>` block
 holding `# comment`, `List&lt;int&gt;`, and `---`. Expected: `` `List<T> &amp;` `` and the fenced block with its
 lines unchanged. Tested by `XmlDocReader_GetRemarks_CodeWithHeadingAndAngleBrackets_IsUnchanged`.
+
+**Repeated summaries join on one line**: Arrange an entry with two `<summary>` elements (the second holding a
+`<c>` span) around a `<remarks>`. Expected: `GetSummary` returns ``First part. Second `part`.``. Tested by
+`XmlDocReader_GetSummary_RepeatedSummaries_JoinedInDocumentOrder`.
+
+**Repeated summaries are separate paragraphs**: Arrange an entry with two `<summary>` elements. Expected:
+`GetSummaryMarkdown` returns `First part.\n\nSecond part.`. Tested by
+`XmlDocReader_GetSummaryMarkdown_RepeatedSummaries_SeparateParagraphs`.
+
+**Repeated remarks are separate paragraphs**: Arrange an entry with a two-line `<remarks>`, a whitespace-only one,
+and a third. Expected: `First block.\nMore of the first block.\n\nThird block.`. Tested by
+`XmlDocReader_GetRemarks_RepeatedRemarks_SeparateParagraphs`.
+
+**An empty first summary does not hide a later one**: Arrange an entry with `<summary/>` then
+`<summary>Later.</summary>`, and an entry whose two summaries are empty. Expected: both summary accessors return
+`Later.` for the first entry and `null` for the second. Tested by
+`XmlDocReader_GetSummary_EmptyFirstSummary_UsesLaterSummary`.

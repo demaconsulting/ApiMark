@@ -260,7 +260,9 @@ public sealed partial class XmlDocReader
     ///     numbered markers (e.g. <c>(1) item one (2) item two</c>) rather than a real list — see
     ///     <see cref="GetSummaryMarkdown(string)"/> for the full multi-line rendering used in member-detail
     ///     page bodies. When the member carries an <c>&lt;inheritdoc /&gt;</c> element, the summary
-    ///     is resolved from the referenced or inherited base member recursively.
+    ///     is resolved from the referenced or inherited base member recursively. When the entry holds
+    ///     several <c>&lt;summary&gt;</c> elements (merged C# 14 extension blocks, partial types), their
+    ///     texts are joined in document order, separated by one space.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier (e.g. <c>T:MyNamespace.MyClass</c>).</param>
     /// <returns>Single-line trimmed summary text, or <c>null</c>.</returns>
@@ -293,8 +295,12 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        // Use single-line normalization — summaries must fit on one line by convention
-        return GetSingleLineDocumentationText(member.Element("summary"), linkContext ?? _displayContext);
+        // Use single-line normalization — summaries must fit on one line by convention; repeated
+        // <summary> elements (merged extension blocks, partial types) are joined in order
+        var context = linkContext ?? _displayContext;
+        return JoinRepeatedTexts(
+            member.Elements("summary").Select(e => GetSingleLineDocumentationText(e, context)),
+            SingleLineSeparator);
     }
 
     /// <summary>The summary text rendered for a member whose <c>&lt;inheritdoc /&gt;</c> could not be resolved.</summary>
@@ -349,7 +355,8 @@ public sealed partial class XmlDocReader
     ///     already renders lists. Intended for member-detail-page bodies, where the summary is the
     ///     primary prose rather than a compact table cell. When the member carries an
     ///     <c>&lt;inheritdoc /&gt;</c> element, the summary is resolved from the referenced or
-    ///     inherited base member recursively, matching <see cref="GetSummary(string)"/>.
+    ///     inherited base member recursively, matching <see cref="GetSummary(string)"/>. Several
+    ///     <c>&lt;summary&gt;</c> elements are joined in document order as separate paragraphs.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier (e.g. <c>T:MyNamespace.MyClass</c>).</param>
     /// <returns>Multi-line Markdown summary text, or <c>null</c>.</returns>
@@ -370,13 +377,19 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        return GetDocumentationText(member.Element("summary"), linkContext ?? _displayContext);
+        // Repeated <summary> elements become separate paragraphs, in document order
+        var context = linkContext ?? _displayContext;
+        return JoinRepeatedTexts(
+            member.Elements("summary").Select(e => GetDocumentationText(e, context)),
+            ParagraphSeparator);
     }
 
     /// <summary>Returns the trimmed remarks text for <paramref name="memberId"/>, or <c>null</c> if absent.</summary>
     /// <remarks>
     ///     When the member carries an <c>&lt;inheritdoc /&gt;</c> element, the remarks are
-    ///     resolved from the referenced or inherited base member recursively.
+    ///     resolved from the referenced or inherited base member recursively. Several
+    ///     <c>&lt;remarks&gt;</c> elements (merged C# 14 extension blocks, partial types) are joined
+    ///     in document order as separate paragraphs.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier.</param>
     /// <returns>Trimmed remarks text, or <c>null</c>.</returns>
@@ -397,7 +410,42 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        return GetDocumentationText(member.Element("remarks"), linkContext ?? _displayContext);
+        // Repeated <remarks> elements become separate paragraphs, in document order
+        var context = linkContext ?? _displayContext;
+        return JoinRepeatedTexts(
+            member.Elements("remarks").Select(e => GetDocumentationText(e, context)),
+            ParagraphSeparator);
+    }
+
+    /// <summary>The separator between the texts of repeated elements rendered on one line.</summary>
+    private const string SingleLineSeparator = " ";
+
+    /// <summary>
+    ///     The separator between the texts of repeated elements rendered as Markdown blocks: a blank
+    ///     line, so each element's text is its own paragraph.
+    /// </summary>
+    private const string ParagraphSeparator = "\n\n";
+
+    /// <summary>
+    ///     Joins the rendered texts of every occurrence of a repeated documentation element, in
+    ///     document order, leaving out the occurrences that render empty.
+    /// </summary>
+    /// <remarks>
+    ///     A member's XML entry can hold the same element more than once: the compiler merges the
+    ///     doc comments of C# 14 extension blocks with identical declarations (which share one marker
+    ///     type) and of the parts of a partial type, and an <c>&lt;inheritdoc path&gt;</c> filter can
+    ///     match several elements. Each occurrence is part of the author's documentation, so all are
+    ///     shown: as separate paragraphs (<see cref="ParagraphSeparator"/>) where Markdown blocks can
+    ///     be written, and separated by one space (<see cref="SingleLineSeparator"/>) in single-line
+    ///     contexts such as table cells and list entries.
+    /// </remarks>
+    /// <param name="texts">The rendered text of each occurrence, <see langword="null"/> when empty.</param>
+    /// <param name="separator">The separator written between two texts.</param>
+    /// <returns>The joined text, or <see langword="null"/> when every occurrence is empty or there is none.</returns>
+    private static string? JoinRepeatedTexts(IEnumerable<string?> texts, string separator)
+    {
+        var parts = texts.Where(text => !string.IsNullOrEmpty(text)).ToList();
+        return parts.Count == 0 ? null : string.Join(separator, parts);
     }
 
     /// <summary>Returns all <c>cref</c> attribute values from <c>&lt;exception&gt;</c> elements for <paramref name="memberId"/>.</summary>

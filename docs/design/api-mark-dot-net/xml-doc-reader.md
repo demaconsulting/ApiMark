@@ -87,6 +87,8 @@ contexts such as table cells and bullet quick-index lines. Resolves
 number, or table), the list is rendered inline using single-line numbered
 markers (`(1) item one (2) item two`) via `AppendInlineMarkerList` rather than
 losing item separation — see "Single-line vs. multi-line list rendering" below.
+See "Repeated summary and remarks elements" below for an entry with several
+`<summary>` elements.
 
 **GetSummaryMarkdown**: Returns the full multi-line Markdown rendering of the
 `<summary>` element for `memberId`, or `null` if absent. Unlike `GetSummary`,
@@ -100,6 +102,21 @@ single-line contract for table cells. Resolves `<inheritdoc />` first.
 
 **GetRemarks**: Returns trimmed remarks text for `memberId`, or `null` if
 absent. May contain multiple lines. Resolves `<inheritdoc />` first.
+
+**Repeated summary and remarks elements** (`JoinRepeatedTexts`): a member entry
+can hold the same element more than once — the compiler merges the doc comments
+of C# 14 extension blocks with identical declarations (one marker type, one
+entry) and of the parts of a partial type, and an `<inheritdoc path>` filter can
+match several elements. `GetSummary`, `GetSummaryMarkdown`, and `GetRemarks`
+render every `<summary>` (or `<remarks>`) element of the resolved entry
+(`member.Elements(name)`, document order) with their usual renderer, drop those
+that render empty, and join the rest: with a blank line (`ParagraphSeparator`,
+`"\n\n"`) in the multi-line accessors, so each element is its own paragraph, and
+with one space (`SingleLineSeparator`) in `GetSummary`, whose text goes into
+table cells and list entries. They return `null` when no element has text, so an
+empty first `<summary/>` no longer hides a later one, and
+`DocumentationCoverageChecker` (through `GetSummary`) accepts it. Other elements
+(`<returns>`, `<example>`, and so on) are still read from their first occurrence.
 
 **GetParams**: Returns parameter names and descriptions for `memberId` as
 `IReadOnlyList<(string Name, string? Description)>`. Returns an empty list

@@ -554,6 +554,17 @@ no Operators section and no implementation method. The internal member is listed
 `DotNetEmitterGradualDisclosure_Emit_ExtensionBlocks_TypePageListsBlocksUnderExtensionMembers` and
 `DotNetEmitterGradualDisclosure_Emit_InternalExtensionMember_ListedOnlyAtAllTier`.
 
+**Merged extension blocks show every block's documentation**: Arrange the `RepeatedExtensionBlocks` fixture, whose
+two `extension(string text)` blocks have identical declarations and their own summary and remarks. Expected: one
+`extension(string text)` sub-section whose signature is followed by both summaries and then both remarks, each as its
+own paragraph in declaration order, then one Receiver row, and the members of both blocks. Tested by
+`DotNetEmitterGradualDisclosure_Emit_MergedExtensionBlocks_ShowEveryBlockSummaryAndRemarks`.
+
+**Partial type documented on two parts**: Arrange the `RepeatedDocPartial` fixture, a partial class with a summary
+and remarks on each part. Expected: the type page has one paragraph with both summaries and one with both remarks,
+separated by a blank line in declaration order, and the namespace page row reads both summaries joined by a space.
+Tested by `DotNetEmitterGradualDisclosure_Emit_PartialTypeSummaries_ShowEveryPart`.
+
 **Extension member pages**: Expected exact pages: an instance property with the receiver-prefixed heading, the
 scoped signature, and the Receiver table; a generic method of a generic block with the block's type parameter
 before the method's own, the Receiver table, and the Parameters table; a static method and a static property

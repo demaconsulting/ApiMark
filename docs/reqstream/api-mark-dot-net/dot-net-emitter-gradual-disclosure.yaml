@@ -480,10 +480,13 @@ sections:
             justification: |
               Extension members belong to their receiver, not to the static class; grouping them by
               block shows what each block extends and keeps them apart from the class's own methods,
-              including classic extension methods, whose rows stay unchanged.
+              including classic extension methods, whose rows stay unchanged. Blocks with identical
+              declarations are merged by the compiler, so the merged block's documentation must show
+              every block's summary and remarks.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_ExtensionBlocks_TypePageListsBlocksUnderExtensionMembers
               - DotNetEmitterGradualDisclosure_Emit_InternalExtensionMember_ListedOnlyAtAllTier
+              - DotNetEmitterGradualDisclosure_Emit_MergedExtensionBlocks_ShowEveryBlockSummaryAndRemarks
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-WriteExtensionMemberPages
             title: DotNetEmitterGradualDisclosure shall write the page of each extension member in the folder of its static class, allocated together with the class's own members, with the member's signature inside its block, the block's type parameters before the member's own, and a Receiver table for an instance member, and shall document extension operators on the class's operators page.
             justification: |

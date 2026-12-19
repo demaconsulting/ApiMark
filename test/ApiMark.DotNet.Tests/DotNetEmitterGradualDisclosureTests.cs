@@ -1500,6 +1500,29 @@ public class DotNetEmitterGradualDisclosureTests
     }
 
     /// <summary>
+    ///     Validates that a partial type documented on two of its parts shows both parts' summaries and
+    ///     remarks on its type page as separate paragraphs in declaration order, and both summaries,
+    ///     joined on one line, in its namespace page row.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_PartialTypeSummaries_ShowEveryPart()
+    {
+        // Arrange / Act
+        var factory = EmitFixture();
+
+        // Assert: the type page's paragraphs after the breadcrumb hold every part's text in order
+        var paragraphs = factory.Writers["ApiMark.DotNet.Fixtures/RepeatedDocs/RepeatedDocPartial"].Operations
+            .OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains("The first part's summary.\n\nThe second part's summary.", paragraphs);
+        Assert.Contains("The first part's remarks.\n\nThe second part's remarks.", paragraphs);
+
+        // Assert: the namespace page row joins the summaries on one line
+        var row = factory.Writers["ApiMark.DotNet.Fixtures/RepeatedDocs"].Operations.OfType<TableOperation>()
+            .SelectMany(t => t.Rows).Single(r => r[0].Contains("RepeatedDocPartial", StringComparison.Ordinal));
+        Assert.Equal("The first part's summary. The second part's summary.", row[^1]);
+    }
+
+    /// <summary>
     ///     Validates that the overload anchors of names holding C# identifier characters outside ASCII (a
     ///     letter number, connector punctuation, a capital I with dot above, and a combining mark) are
     ///     the ids github-slugger gives the overload headings: the characters are kept (lower-cased),

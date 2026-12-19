@@ -5266,4 +5266,130 @@ public class XmlDocReaderTests
     }
 
     #endregion
+
+    #region Repeated summary and remarks
+
+    /// <summary>
+    ///     Validates that several <c>&lt;summary&gt;</c> elements of one entry are all rendered by the
+    ///     single-line accessor, joined by one space in document order.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_RepeatedSummaries_JoinedInDocumentOrder()
+    {
+        // Arrange: the shape the compiler writes for a partial type documented on two parts
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>First part.</summary>
+              <remarks>First remarks.</remarks>
+              <summary>Second <c>part</c>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("First part. Second `part`.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that several <c>&lt;summary&gt;</c> elements of one entry render as separate
+    ///     paragraphs in the multi-line summary, in document order.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummaryMarkdown_RepeatedSummaries_SeparateParagraphs()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>First part.</summary>
+              <summary>Second part.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummaryMarkdown("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("First part.\n\nSecond part.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that several <c>&lt;remarks&gt;</c> elements of one entry render as separate
+    ///     paragraphs in document order, leaving out an empty one.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_RepeatedRemarks_SeparateParagraphs()
+    {
+        // Arrange: the shape the compiler writes for merged extension blocks, with an empty middle element
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>First block.
+              More of the first block.</remarks>
+              <remarks>   </remarks>
+              <remarks>Third block.</remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("First block.\nMore of the first block.\n\nThird block.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an empty first <c>&lt;summary&gt;</c> does not hide a later one: both summary
+    ///     accessors return the later text, and an entry whose summaries are all empty has none.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_EmptyFirstSummary_UsesLaterSummary()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary/>
+              <summary>Later.</summary>
+            </member>
+            <member name="T:Foo.Empty">
+              <summary/>
+              <summary>  </summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Equal("Later.", reader.GetSummary("T:Foo.Bar"));
+            Assert.Equal("Later.", reader.GetSummaryMarkdown("T:Foo.Bar"));
+            Assert.Null(reader.GetSummary("T:Foo.Empty"));
+            Assert.Null(reader.GetSummaryMarkdown("T:Foo.Empty"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    #endregion
 }

@@ -483,3 +483,15 @@ sections:
               - XmlDocReader_GetSummary_EscapedCharacterReference_RendersLiterally
               - XmlDocReader_GetSummary_SeeLabelWithAngleBrackets_RendersLiterally
               - XmlDocReader_GetRemarks_CodeWithHeadingAndAngleBrackets_IsUnchanged
+          - id: ApiMarkDotNet-XmlDocReader-JoinRepeatedSummaryAndRemarks
+            title: XmlDocReader shall render every summary and every remarks element of a member's documentation, in document order and leaving out empty ones, as separate paragraphs in multi-line text and separated by one space in single-line text.
+            justification: |
+              The compiler writes several summary and remarks elements into one documentation entry
+              when C# 14 extension blocks with identical declarations are merged and when a partial
+              type is documented on more than one part. Each is documentation the author wrote, so
+              showing only the first loses the rest, and an empty first summary would hide a later one.
+            tests:
+              - XmlDocReader_GetSummary_RepeatedSummaries_JoinedInDocumentOrder
+              - XmlDocReader_GetSummaryMarkdown_RepeatedSummaries_SeparateParagraphs
+              - XmlDocReader_GetRemarks_RepeatedRemarks_SeparateParagraphs
+              - XmlDocReader_GetSummary_EmptyFirstSummary_UsesLaterSummary

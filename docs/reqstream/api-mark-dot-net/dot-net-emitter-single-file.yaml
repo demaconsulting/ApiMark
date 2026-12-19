@@ -274,6 +274,9 @@ sections:
             justification: |
               Single-file output must carry the same information as the gradual pages without adding
               a heading level, so the configured heading depth and compact-members limits still hold.
+              Blocks with identical declarations are merged by the compiler, so the merged block's
+              documentation must show every block's summary and remarks.
             tests:
               - DotNetEmitterSingleFile_Emit_GenericExtensionBlock_WritesBlockAndMemberSections
               - DotNetEmitterSingleFile_Emit_ExtensionBlocks_HeadingsFollowTypeMembers
+              - DotNetEmitterSingleFile_Emit_MergedExtensionBlocks_ShowEveryBlockSummaryAndRemarks

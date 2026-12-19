@@ -662,6 +662,45 @@ public class DotNetEmitterExtensionBlockTests
     // =========================================================================
 
     /// <summary>
+    ///     Validates that the type page of two extension blocks with identical declarations, which the
+    ///     compiler merges with their doc comments, shows one sub-section with every block's summary and
+    ///     remarks as separate paragraphs in declaration order, and every block's members.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_MergedExtensionBlocks_ShowEveryBlockSummaryAndRemarks()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        var page = Page(factory, "ApiMark.DotNet.Fixtures/RepeatedDocs/RepeatedExtensionBlocks");
+        Assert.Contains(
+            """
+            ### extension(string text)
+
+            ```csharp
+            extension(string text)
+            ```
+
+            The first block's summary.
+
+            The second block's summary.
+
+            The first block's remarks.
+
+            The second block's remarks.
+
+            | Receiver | Type | Description |
+            | --- | --- | --- |
+            | text | string | The extended string. |
+            """.ReplaceLineEndings("\n"),
+            page,
+            StringComparison.Ordinal);
+        Assert.Contains("[CharacterCount](RepeatedExtensionBlocks/CharacterCount.md)", page, StringComparison.Ordinal);
+        Assert.Contains("[HasNoCharacters](RepeatedExtensionBlocks/HasNoCharacters.md)", page, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Validates the exact type page of a static class with extension blocks: classic methods in the
     ///     Methods table, then one Extension Members sub-section per block with its declaration, docs, type
     ///     parameters, receiver, members (including a mixed overload group's anchor), and operators, and no
@@ -1354,6 +1393,37 @@ public class DotNetEmitterExtensionBlockTests
     // =========================================================================
     // Single-file output
     // =========================================================================
+
+    /// <summary>
+    ///     Validates that the single-file section of two extension blocks with identical declarations,
+    ///     which the compiler merges with their doc comments, shows every block's summary and remarks as
+    ///     separate paragraphs in declaration order.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_MergedExtensionBlocks_ShowEveryBlockSummaryAndRemarks()
+    {
+        // Arrange
+        var operations = EmitSingle();
+        var start = operations.FindIndex(o => o is HeadingOperation { Text: "extension(string text)" });
+        var end = operations.FindIndex(start + 1, o => o is TableOperation);
+
+        // Act
+        var section = Render(operations.Skip(start).Take(end - start));
+
+        // Assert
+        Assert.Contains(
+            """
+            The first block's summary.
+
+            The second block's summary.
+
+            The first block's remarks.
+
+            The second block's remarks.
+            """.ReplaceLineEndings("\n"),
+            section,
+            StringComparison.Ordinal);
+    }
 
     /// <summary>
     ///     Validates the exact single-file section of a generic extension block: the block heading at the

@@ -359,3 +359,8 @@ Receiver table of instance members. Same-named members of different blocks keep 
 names its receiver (`extension(ref int).Size` and `extension(string?).Size`). Tested by
 `DotNetEmitterSingleFile_Emit_GenericExtensionBlock_WritesBlockAndMemberSections` and
 `DotNetEmitterSingleFile_Emit_ExtensionBlocks_HeadingsFollowTypeMembers`.
+
+**Merged extension blocks show every block's documentation**: Arrange the `RepeatedExtensionBlocks` fixture, whose
+two `extension(string text)` blocks have identical declarations and their own summary and remarks. Expected: the
+`extension(string text)` section holds both summaries and then both remarks, each as its own paragraph, in
+declaration order. Tested by `DotNetEmitterSingleFile_Emit_MergedExtensionBlocks_ShowEveryBlockSummaryAndRemarks`.
