@@ -17,7 +17,9 @@ the output folder cannot redirect a page write. The self-validation scratch fold
 following links. Two residual risks remain: folders emptied by stale-page deletion are left in place,
 because FileScope has no race-safe deletion of an empty folder (demaconsulting/FileScope#30), and a stale
 page is deleted by name after its identity re-check, leaving a short window in which a swapped-in file
-would be deleted unchecked (demaconsulting/FileScope#31).
+would be deleted unchecked (demaconsulting/FileScope#31). The page list is written with the stream form
+`TryWrite`, not `TryWriteAllText`, to work around demaconsulting/FileScope#42 (see *Assumptions and Known
+Limits*).
 
 ### Advertised Features Consumed
 
@@ -26,9 +28,11 @@ Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
 - **Trusted scope** (`FileScope-Scope-TrustedScope`) — `Scope.Trusted()` and `Scope.Trusted(string)`
   create a scope that follows symbolic links and junctions, enforces no roots, and resolves a relative
   path against the base folder captured when the scope was created (`Scope.Resolve`).
-- **Atomic page list writes** (`FileScope-Write-AtomicReplace`) — `Scope.TryWriteAllText` writes a
-  temporary file next to the page list and renames it over the list in one step, and leaves the list as
-  it was when the write fails (the temporary file is removed on every failure except a killed process).
+- **Atomic page list writes** (`FileScope-Write-AtomicReplace`) — `Scope.TryWrite(string,
+  Action<Stream>, out PathDecision)` writes a temporary file next to the page list, closes it, and renames
+  it over the list in one step, and leaves the list as it was when the write fails before the rename (the
+  temporary file is removed on every failure except a killed process). A `PathFault.Changed` refusal from
+  the check after the rename can come when the list was already replaced.
 - **Exclusive creation** (`FileScope-Write-CreateNew`) — `Scope.CreateNew` creates a new file, creating
   missing folders, and refuses an existing name, a link included; in the block link mode the folders on
   the way are reached on handles from the held root, so a link inside the root is refused.
@@ -104,7 +108,8 @@ does not use them yet (input reading and globbing stay on their current code) an
   LinkMode.Block, AllowHardLinks = true, AcceptReducedGuarantees = true })`, disposed at the end of the
   update. Every read of a page list (`TryReadAllText`), listing (`TryList`), existence probe
   (`TryGetInfo`), content hash of a stale page (`TryOpenRead`, hashed on the very handle that was
-  decided on), write of the page list (`TryWriteAllText`), and deletion (`TryDelete`) goes through it.
+  decided on), write of the page list (`TryWrite` with the UTF-8 bytes of the text, no byte-order mark),
+  and deletion (`TryDelete`) goes through it.
   Right before a stale page is read for its hash, `TryGetInfo` gives its stamp (`FileId`, `Length`,
   `LastWriteTimeUtc`); right before it is deleted, `TryGetInfo` is asked again, and the page is deleted
   only when the stamp is unchanged, so a file that replaced or changed the page after the check is kept.
@@ -156,8 +161,8 @@ never fails the run:
   existing "could not read / write / delete" warning.
 - **A failed `Scope.Create` or `TryGetRealPath` of the output folder** gives the "could not check the output
   folder" warning; nothing is deleted and the page list is unchanged.
-- **A failed `TryWriteAllText` of the page list** gives the "could not write the ApiMark page list" warning;
-  nothing is deleted.
+- **A failed `TryWrite` of the page list** gives the "could not write the ApiMark page list" warning;
+  nothing is deleted. The list on disk is then the earlier or the new one, and both name every stale page.
 - **A failed `TryDelete`** with another fault than `NotFound` gives the "could not delete stale page" warning;
   the entry stays listed.
 - **A stamp that differs at the re-check before `TryDelete`** (another `FileId`, length, or last write time,
@@ -192,6 +197,14 @@ never fails the run:
   rename then fails, unless the link's target holds a file with the temporary file's random name. Pages
   are not flushed to storage, so a power loss can lose the pages of the last run but never leaves a
   half-written page.
+- **Text write refused on WSL DrvFs.** In FileScope 0.1.0, `TryWriteAllText` and `TryWriteFile` confirm
+  the destination by name after the rename while the temporary file is still open. On WSL2 DrvFs (9p,
+  `/mnt/c/...`) a renamed file that is still open cannot be found by name for a short moment, so every
+  such write was refused as `PathFault.Changed` although it had replaced the file, and stale pages were
+  never deleted there (demaconsulting/ApiMark#167). `TryWrite` with a stream callback closes the
+  temporary file before it renames and confirms, and works there, so `OutputManifest` writes the page list
+  through it with the same bytes. When demaconsulting/FileScope#42 is fixed, `TryWriteAllText` can be used
+  again.
 - **Link segment.** `PathFault.LinkRefused` does not say which name on the way is the link, so
   `OutputManifest` probes the folders above a refused page to tell "inside a linked folder" from "the page
   itself is a link". Reporting the refused component is requested in demaconsulting/FileScope#34.
