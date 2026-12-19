@@ -9,6 +9,7 @@ package ApiMarkVhdl {
     public import ApiMarkVhdl_VhdlGenerator::*;
     public import ApiMarkVhdl_VhdlLexer::*;
     private import OtsDependencies::*;
+    private import SharedPackages::*;
     private import SoftwareItemMetadata::*;
 
 
@@ -35,6 +36,7 @@ package ApiMarkVhdl {
         part vhdlEmitterGradualDisclosure : VhdlEmitterGradualDisclosure;
         part vhdlEmitterSingleFile : VhdlEmitterSingleFile;
         part antlr4RuntimeStandard : Antlr4RuntimeStandard;
+        part fileScope : FileScope;
         part documentationCoverageChecker : DocumentationCoverageChecker;
     }
 }

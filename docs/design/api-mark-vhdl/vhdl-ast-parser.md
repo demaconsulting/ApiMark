@@ -138,20 +138,23 @@ first token to the end of its last token, so case, spacing, and line breaks are 
 
 ### Key Methods
 
-**VhdlAstParser.Parse** (internal static): Parses a single VHDL source file and
-returns its declaration model.
+**VhdlAstParser.Parse** (internal static): Parses the text of a single VHDL source
+file and returns its declaration model. The parser never reads the file system: the
+caller reads the file (VhdlGenerator reads it through the scope that decides which
+files may be read) and passes its text.
 
-- *Parameters*: `string filePath` — absolute or working-directory-relative path to a
-  `.vhd` or `.vhdl` source file.
+- *Parameters*: `string filePath` — the path of the `.vhd` or `.vhdl` source file, used
+  only to name the file in error messages and in the returned model; `string
+  sourceText` — the text of the file.
 - *Returns*: `VhdlFileModel` — all entities, architectures, and packages found in the
   file.
-- *Preconditions*: `filePath` is not null and refers to a readable file.
+- *Preconditions*: `filePath` and `sourceText` are not null (`ArgumentNullException`
+  otherwise).
 - *Postconditions*: the returned `VhdlFileModel` contains all top-level entity,
   architecture, and package declarations found in the file, in source order, with
   associated doc comments; never returns null.
 - *Algorithm*:
-  1. Read the file content as `string sourceText`; split it into `string[] lines`
-     after normalizing line endings to LF.
+  1. Split `sourceText` into `string[] lines` after normalizing line endings to LF.
   2. Create one `CollectingErrorListener` that collects the errors of every stage.
   3. Lex: create a `VhdlLexer` over `new AntlrInputStream(sourceText)` (UTF-16
      indexes, matching the string slicing of `GetSourceRange`), replace its error
@@ -364,8 +367,8 @@ structured for declaration extraction and named independently. The statement of 
   never overflow the call stack, which in .NET would end the whole process.
 - Statements inside design-unit bodies are not parsed, so statement-level syntax
   errors there are not reported.
-- File I/O exceptions (e.g., `FileNotFoundException`, `IOException`) are not caught
-  by `VhdlAstParser` and propagate to `VhdlGenerator`, which logs them via
+- `ArgumentNullException` when `filePath` or `sourceText` is null. The parser does no
+  file I/O; read failures are handled by `VhdlGenerator`, which logs them via
   `context.WriteError` and skips the file.
 - Malformed or missing doc-comment blocks produce `null` optional fields in the
   resulting records rather than throwing.
@@ -388,5 +391,5 @@ structured for declaration extraction and named independently. The statement of 
 
 ### Callers
 
-- **VhdlGenerator** — calls `VhdlAstParser.Parse(filePath)` once per matched source
-  file.
+- **VhdlGenerator** — calls `VhdlAstParser.Parse(filePath, sourceText)` once per matched
+  source file it read.

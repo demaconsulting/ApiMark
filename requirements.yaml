@@ -70,7 +70,6 @@ includes:
   - docs/reqstream/ots/clang.yaml
   - docs/reqstream/ots/antlr4.yaml
   - docs/reqstream/ots/dema-consulting-test-results.yaml
-  - docs/reqstream/ots/file-system-globbing.yaml
   - docs/reqstream/ots/help-cards.yaml
   - docs/reqstream/shared/file-scope.yaml
   - docs/reqstream/ots/tools/buildmark.yaml

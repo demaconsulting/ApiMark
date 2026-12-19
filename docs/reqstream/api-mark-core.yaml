@@ -275,15 +275,24 @@ sections:
           based on caller-supplied glob patterns. Providing a shared, tested utility
           in ApiMarkCore avoids duplicated pattern-evaluation logic and ensures
           consistent behavior (absolute/relative patterns, bare-star extension
-          inference, exclusion semantics, deduplication) across all generators.
+          inference, exclusion semantics, link-safe traversal, deduplication and
+          ordering) across all generators.
         children:
           - ApiMarkCore-GlobFileCollector-CollectFilesViaGlobPatterns
           - ApiMarkCore-GlobFileCollector-SupportAbsolutePatterns
           - ApiMarkCore-GlobFileCollector-InferExtensionsFromBareStar
           - ApiMarkCore-GlobFileCollector-SupportExclusionPatterns
           - ApiMarkCore-GlobFileCollector-SkipNonExistentRoots
+          - ApiMarkCore-GlobFileCollector-RejectMissingLiteralFiles
+          - ApiMarkCore-GlobFileCollector-ReturnEachFileOnce
           - ApiMarkCore-GlobFileCollector-SupportLiteralAbsolutePaths
           - ApiMarkCore-GlobFileCollector-RejectNullArguments
+          - ApiMarkCore-GlobFileCollector-DoNotFollowFoundLinks
+          - ApiMarkCore-GlobFileCollector-IgnoreCaseInWildcardPart
+          - ApiMarkCore-GlobFileCollector-SupportCharacterWildcards
+          - ApiMarkCore-GlobFileCollector-CollectBelowFolders
+          - ApiMarkCore-GlobFileCollector-NameReadRoots
+          - ApiMarkCore-GlobFileCollector-RejectInvalidPatterns
         tests:
           - GlobFileCollector_Collect_EmptyPatterns_ReturnsEmptyList
           - GlobFileCollector_Collect_RelativeVhdPattern_FindsVhdFiles

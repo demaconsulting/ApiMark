@@ -9,8 +9,10 @@
 
 VhdlGenerator is the public entry point for VHDL API documentation generation.
 It implements `IApiGenerator`, accepts `VhdlGeneratorOptions`, evaluates all
-configured glob patterns to enumerate VHDL source files, delegates parsing to
-`VhdlAstParser`, and returns a `VhdlEmitter` ready to produce Markdown output.
+configured glob patterns to enumerate VHDL source files, reads each selected file
+only inside the folders of the selected files that are not links, delegates parsing
+to `VhdlAstParser`,
+and returns a `VhdlEmitter` ready to produce Markdown output.
 
 ### Data Model
 
@@ -54,15 +56,36 @@ returns a ready-to-emit `VhdlEmitter`.
 - *Algorithm*:
   1. Resolve the working directory: use `options.WorkingDirectory` when non-null,
      otherwise `Directory.GetCurrentDirectory()`.
-  2. Call `GlobFileCollector.Collect(_options.Sources, vhdlExtensions, cwd)` to build
-     the sorted, deduplicated list of matched `.vhd` and `.vhdl` files.
+  2. Call `GlobFileCollector.Collect(_options.Sources, VhdlExtensions, cwd, context)` to
+     build the sorted, deduplicated list of matched `.vhd` and `.vhdl` files (a file
+     reached through a link and through its folder, or through two hard links, once);
+     each folder link not searched is written as a `Warning:` line. A
+     `FileNotFoundException` for a pattern without wildcards that names a missing
+     file or a folder propagates from here, before any file is read or parsed.
   3. When no files are matched, emit `"Error: no .vhd or .vhdl files matched the
      --source patterns."` via `context.WriteError` and return an empty `VhdlEmitter`.
-  4. Call `VhdlAstParser.Parse(filePath)` for each matched file path, emitting
-     `context.WriteLine($"Parsing {file}")` before each parse call.
-  5. Cache the parsed file models on the generator instance so
+  4. Read the files (`ReadSourceFiles`, an iterator, so one text is held at a time):
+     take the real folders of the selected files that are not links
+     (`GlobFileCollector.GetReadRoots`), so no pattern, whether excluded, ignored, or
+     naming a folder, widens them, and a link adds no folder. When there are none
+     (every selected file is a link), report each file as `Error: did not read <file>
+     — every selected file is a link, so no source folder may be read.` with the hint
+     below, and read nothing. Otherwise create one read-only scope (`CreateSourceScope`:
+     `LinkMode.Within`, `ReadOnly`, `AllowHardLinks`, `AcceptReducedGuarantees`, the real
+     folders as roots). For each file, resolve its real path with `TryGetRealPath`
+     through a trusted FileScope scope over `cwd` and read it there with
+     `TryReadAllText` (`TryReadSource`). The scope decides on the file it opened: a
+     file whose real location is outside every root, at any depth (a symbolic link to a
+     file elsewhere, also one swapped in after the patterns were expanded), is refused.
+     The real paths are used because a contained scope refuses 8.3 short names, which
+     the temporary folder of some hosts contains.
+  5. Call `VhdlAstParser.Parse(filePath, sourceText)` for each file read, emitting
+     `context.WriteLine($"Parsing {file}")` before each parse call. Only
+     `InvalidOperationException`, `VhdlAstParser`'s documented report of syntax
+     errors, is caught per file.
+  6. Cache the parsed file models on the generator instance so
      `CheckDocumentationCoverage` can be called afterward without re-parsing.
-  6. Construct and return `new VhdlEmitter(options, fileModels)`.
+  7. Construct and return `new VhdlEmitter(options, fileModels)`.
 
 **VhdlGenerator.CheckDocumentationCoverage** (`IDocumentationCoverageCapable`):
 scans the file models cached by the most recent `Parse` call for entities,
@@ -87,9 +110,34 @@ for the scan algorithm and the public-interface-only scope decision.
 - `ArgumentException` — thrown by the constructor when `LibraryName` is null or
   whitespace; thrown by `CheckDocumentationCoverage` when the enforcement tier is
   set but not one of `Public`, `PublicAndProtected`, or `All` (case-insensitive).
-- File-level parse errors are caught per file: a warning is emitted via
-  `context.WriteError` and the file is skipped, so a single malformed file does not
-  abort the entire parse run.
+- `ArgumentException` — propagated from `GlobFileCollector` by `Parse` when a source
+  pattern cannot be parsed; the message names the pattern.
+- `FileNotFoundException` — propagated from `GlobFileCollector` by `Parse` when a
+  source pattern without wildcards names a file that does not exist or names a folder;
+  the message names each such pattern (and for a folder the pattern that selects its
+  files). It is thrown before any file is read, so the tool
+  reports it as an `Error:` line and exits 1 without writing or deleting pages.
+- VHDL syntax errors are caught per file: `VhdlAstParser.Parse` reports them as
+  `InvalidOperationException`, which is caught, written as `Error: failed to parse <file> — <message>`
+  via `context.WriteError`, and the file is skipped, so a single malformed file does not
+  abort the entire parse run. Only that exception type is caught: the parser does no I/O
+  (the text is read before, by `ReadSourceFiles`), so any other exception from it is a
+  defect. It propagates to the tool, which stops the run without writing pages: an
+  exception type the tool expects (see `Program.IsExpectedError`) is reported as
+  `Error: <message>` with exit code 1, and any other (for example a
+  `NullReferenceException`) is reported as `Unexpected error: <message>` and rethrown, so
+  the process ends with the runtime's crash code. Either way the defect is not passed off
+  as a syntax error of the user's file.
+- A file the source scope refuses is reported as `Error: did not read <file> — <reason>`
+  via `context.WriteError` (with the hint `To read it, add a --source pattern that
+  selects the file it points to.` when the reason is a location outside the roots, a
+  refused link, or an escape), and an operating-system error while reading as
+  `Error: could not read <file> — <reason>`; the file is skipped and the others are
+  read. When every selected file is a link, each is reported as `Error: did not read
+  <file> — every selected file is a link, so no source folder may be read.` with the
+  same hint, and no file is read. When the scope cannot be created, one
+  `Error: could not read the VHDL sources: <reason>` is written and no file is read.
+  Each of these errors makes the tool exit with code 1.
 - `InvalidOperationException` — thrown by `CheckDocumentationCoverage` when called
   before `Parse`, or when no enforcement tier is configured via either the
   parameter or `VhdlGeneratorOptions.EnforceDocsVisibility`.
@@ -104,7 +152,11 @@ for the scan algorithm and the public-interface-only scope decision.
 - **DocumentationCoverageChecker** (internal) — performs the actual scan on
   behalf of `CheckDocumentationCoverage`.
 - **GlobFileCollector** (ApiMarkCore) — used to evaluate `Sources` glob patterns
-  and return sorted, deduplicated file paths.
+  and return sorted, deduplicated file paths, and to name the real folders of the
+  selected files that are not links (`GetReadRoots`).
+- **FileScope** (Shared Package) — `Scope.Trusted`, `TryGetRealPath`, `Scope.Create`
+  with `LinkMode.Within`, and `TryReadAllText` read the sources only inside those
+  folders; see *FileScope*.
 
 ### Callers
 

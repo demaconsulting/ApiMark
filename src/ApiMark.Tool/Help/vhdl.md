@@ -45,6 +45,13 @@ examples:
     content: '{{tool}} vhdl --source "rtl/**/*.vhd" --output api'
     exit: 1
     expect: 'Error: no .vhd or .vhdl files matched the --source patterns.'
+  - name: missing-file
+    kind: command
+    language: shell
+    description: A file named without wildcards must exist. Exits 1.
+    content: '{{tool}} vhdl --source rtl/top.vhd --output api'
+    exit: 1
+    expect: "Error: File not found: 'rtl/top.vhd'"
 ---
 `{{tool}} vhdl` documents VHDL entities with their generics, ports, and
 architectures, and packages with their types, constants, components, and
@@ -57,7 +64,9 @@ generics or ports.
 ```
 
 The tool prints `Parsing FILE` for each file, and fails when no file
-matches (example: [[#no-match]]).
+matches (example: [[#no-match]]) or when a glob without wildcards names a
+missing file (example: [[#missing-file]]) or a folder (write `rtl/**`, not
+`rtl`).
 
 ## Options
 
@@ -67,10 +76,15 @@ matches (example: [[#no-match]]).
 - --library-description TEXT: The text at the top of api.md.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
---source may be repeated. Globs are relative to the current folder, and a
-`!` pattern removes files from those that the other patterns select. A glob
-ending in a bare `*` selects .vhd and .vhdl files. Quote globs so that the
-shell does not expand them.
+--source may be repeated. Globs are relative to the current folder and
+apply in order: the last one that matches a file decides, and `!` excludes.
+A glob ending in `*` or `**` selects .vhd and .vhdl files. Names match
+ignoring case; `?` and `[abc]` match one character. Links to folders found
+while searching are skipped with a warning. A file reached twice, such as
+through a link and its folder, is read once. A file is read only inside the
+folders of the selected files that are not links: a link to a file
+elsewhere is an error and is not read. Quote globs so that the shell does
+not expand them.
 
 ## Comments
 

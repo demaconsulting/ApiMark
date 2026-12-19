@@ -197,6 +197,44 @@ wrong help argument prints a hint and exits with code 2 (see *Exit Codes*).
 See the *.NET Documentation*, *C++ Documentation*, and *VHDL Documentation* sections for
 the full option reference and usage details for each language subcommand.
 
+## Glob Patterns
+
+The C++ options `--includes` and `--api-headers` and the VHDL option `--source` select files
+with gitignore-style patterns. The same rules apply to all of them:
+
+- `/` separates folders (`\` also works on Windows). `*` matches any characters within one
+  name, `**` as a whole segment matches any number of folders, `?` matches one character, and
+  `[abc]`, `[a-z]`, and `[!abc]` match one character of, or not of, a set. Write `[[]` for a
+  literal `[`. Braces (`{a,b}`) are literal characters.
+- Patterns apply in the order given. A leading `!` excludes. The last pattern that matches a
+  file decides, so `"**/*.vhd" "!tb/**" "tb/top_tb.vhd"` keeps `tb/top_tb.vhd`.
+- An include pattern whose last segment is `*` or `**` (`src/*`, `include/**`) selects only the
+  files of the language: `.h`, `.hpp`, `.hxx`, and `.h++` for C++, `.vhd` and `.vhdl` for VHDL.
+  Any other pattern is taken as written. An exclusion removes every file it matches.
+- Names from the first wildcard on are matched ignoring case on every operating system, so
+  `*.VHD` finds `a.vhd`. The folder part before the first wildcard is a path, and its case
+  follows the operating system (exact on Linux).
+- `*` and `**` also match names that start with a dot.
+- Relative patterns are resolved from the current directory; absolute patterns are searched
+  from their own folder.
+- A symbolic link or junction to a folder that ApiMark finds while searching is not entered,
+  and a `Warning:` line names it. So a link loop cannot hang a run or list a file twice, and a
+  link to a folder elsewhere does not add its files. A link that you name yourself (an
+  `--includes` folder, or a folder in a pattern before its first wildcard, such as `ip` in
+  `ip/**/*.vhd`) is searched.
+- A pattern with a wildcard whose folder does not exist selects nothing, without a message, so
+  optional folders can stay in a shared configuration. A pattern without wildcards names one
+  file: when that file does not exist, or the pattern names a folder (write `rtl/**`, not
+  `rtl`, to select the files in a folder), the run stops with an `Error:` that names it, before
+  anything is written, and exits with code 1. An exclusion of a missing file or of a folder is
+  fine. A pattern that cannot be read (for example `a**.h`, an unclosed `[`, or, on Windows, the
+  drive-relative `C:a.h`) stops the run with an `Error:` that names it.
+- A file reached in two ways, through a symbolic link or junction and through its own folder,
+  or through two hard links, is used once, under the name that comes first in the order below;
+  a name that is itself a symbolic link is used only when the file has no other name.
+- The selected files are processed in a fixed order: the ordinal order of their paths written
+  with `/`, the same on every operating system.
+
 ## Self-Validation
 
 The `--validate` flag runs ApiMark's built-in self-validation suite without generating

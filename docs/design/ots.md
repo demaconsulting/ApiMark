@@ -5,8 +5,8 @@
 OTS items fall into two categories:
 
 - **Runtime OTS items** are used by the product at run time: the NuGet packages Mono.Cecil,
-  Antlr4.Runtime.Standard, Microsoft.Extensions.FileSystemGlobbing, DemaConsulting.TestResults, and
-  DemaConsulting.HelpCards, which ship with the tool and the MSBuild package, and the clang executable,
+  Antlr4.Runtime.Standard, DemaConsulting.TestResults, and DemaConsulting.HelpCards, which ship with the
+  tool and the MSBuild package, and the clang executable,
   which the user installs. They are parts of the systems that use them in
   `docs/sysml2/model/ots.sysml`, and their design documents are in `ots/`.
 - **OTS tools** build, test, document, and check ApiMark but never ship. They are the parts of the
@@ -48,7 +48,6 @@ version of every bundled package.
 | --- | --- |
 | Mono.Cecil | MIT |
 | Antlr4.Runtime.Standard | BSD-3-Clause |
-| Microsoft.Extensions.FileSystemGlobbing | MIT |
 | DemaConsulting.TestResults | MIT |
 | DemaConsulting.HelpCards | MIT |
 | clang (LLVM) | Apache-2.0 with LLVM exceptions; user-installed, not redistributed |
@@ -93,8 +92,8 @@ OTS version upgrades in ApiMark are managed as follows:
 
 OTS items are consumed in two ways, depending on their delivery mechanism:
 
-- **NuGet packages** (Mono.Cecil, Antlr4.Runtime.Standard, Microsoft.Extensions.FileSystemGlobbing,
-  DemaConsulting.TestResults, DemaConsulting.HelpCards): consumed via their public NuGet package API.
+- **NuGet packages** (Mono.Cecil, Antlr4.Runtime.Standard, DemaConsulting.TestResults,
+  DemaConsulting.HelpCards): consumed via their public NuGet package API.
   No wrapper classes are
   introduced unless the OTS API surface is too broad or its error model is incompatible with ApiMark
   conventions.
@@ -117,9 +116,6 @@ error-handling responsibility described above:
 - **Antlr4.Runtime.Standard**: consumed by ApiMarkVhdl (`VhdlLexer`, `VhdlBodySkipper`, and
   `VhdlAstParser`) to execute the lexer and parser generated from ApiMark's own VHDL grammars; see the
   Antlr4 OTS design.
-- **Microsoft.Extensions.FileSystemGlobbing**: consumed by ApiMarkCore (`GlobFileCollector`) for
-  glob-based file discovery, shared by the VHDL generator; see the Microsoft.Extensions.FileSystemGlobbing
-  OTS design.
 - **DemaConsulting.TestResults**: consumed by ApiMarkTool (`Program`, via the SelfTest subsystem's
   `Validation` unit) to serialize `--validate` self-validation results to TRX or JUnit XML; see the
   DemaConsulting.TestResults OTS design.

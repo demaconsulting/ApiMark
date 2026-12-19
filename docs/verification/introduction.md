@@ -140,9 +140,6 @@ OTS items:
 - **Antlr4.Runtime.Standard**: integration verification that the ANTLR4 runtime correctly executes the
   lexer and parser generated from ApiMark's own VHDL grammars, verified indirectly through the
   VhdlLexer, VhdlBodySkipper, and VhdlAstParser test suites.
-- **Microsoft.Extensions.FileSystemGlobbing**: integration verification that the glob
-  pattern matching APIs used by GlobFileCollector correctly match and exclude files,
-  verified indirectly through the GlobFileCollector test suite.
 - **OTS tools** (BuildMark, CanvasNet, FileAssert, LintMark, Pandoc, ReqStream, ReviewMark,
   SarifMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and
   YamlLint): verified by the evidence they produce in CI, namely their self-validation results,
@@ -150,9 +147,9 @@ OTS items:
 
 Shared Packages:
 
-- **DemaConsulting.FileScope**: verification through the tests of ApiMarkCore and ApiMarkTool that
-  use its link-safe page creation, atomic page list writes, link-safe checks and deletions, path
-  containment, and scratch folders.
+- **DemaConsulting.FileScope**: verification through the tests of ApiMarkCore, ApiMarkCpp, ApiMarkVhdl,
+  and ApiMarkTool that use its link-safe page creation, atomic page list writes, link-safe checks and
+  deletions, path containment, scratch folders, loop-safe glob expansion, and contained source reads.
 
 ## Companion Artifact Structure
 
@@ -309,14 +306,14 @@ Local items have parallel artifacts in:
 
 OTS items have integration and usage artifacts parallel to the system folders: `docs/reqstream/ots/mono-cecil.yaml`,
   `docs/reqstream/ots/dema-consulting-test-results.yaml`, `docs/reqstream/ots/antlr4.yaml`,
-  `docs/reqstream/ots/file-system-globbing.yaml`, `docs/reqstream/ots/help-cards.yaml`
+  `docs/reqstream/ots/help-cards.yaml`
 
 - Design: `docs/design/ots/clang.md`, `docs/design/ots/mono-cecil.md`,
   `docs/design/ots/dema-consulting-test-results.md`, `docs/design/ots/antlr4.md`,
-  `docs/design/ots/file-system-globbing.md`, `docs/design/ots/help-cards.md`
+  `docs/design/ots/help-cards.md`
 - Verification: `docs/verification/ots/clang.md`, `docs/verification/ots/mono-cecil.md`,
   `docs/verification/ots/dema-consulting-test-results.md`, `docs/verification/ots/antlr4.md`,
-  `docs/verification/ots/file-system-globbing.md`, `docs/verification/ots/help-cards.md`
+  `docs/verification/ots/help-cards.md`
 
 OTS tools have the same artifacts in an `ots/tools/` folder: `docs/reqstream/ots/tools/{tool-name}.yaml`,
 `docs/design/ots/tools/{tool-name}.md`, and `docs/verification/ots/tools/{tool-name}.md`.

@@ -8,13 +8,25 @@ on and how ApiMark consumes them, not the design of the package.
 ### Where ApiMark Uses FileScope
 
 ApiMark uses FileScope only where a file operation has a provenance or location concern, and plain .NET
-I/O everywhere else (the `--log` file, the `--results` file, and all input reading). Stale pages are
-deleted through a block-mode scope, so a link inside the output folder never redirects a deletion. The
-page lists that drive those deletions are read, written, and checked through the same scope, and the
-content hash of each page this run wrote is read back through FileScope. The `--page-list-peer` check
-compares real paths. Each page's temporary file is created through a block-mode scope, so a link inside
-the output folder cannot redirect a page write. The self-validation scratch folder is deleted without
-following links. Two residual risks remain: folders emptied by stale-page deletion are left in place,
+I/O everywhere else (the `--log` file, the `--results` file, the .NET inputs (assemblies, XML
+documentation files, and reference folders), `@file` response files, and the C++ headers, which clang
+itself reads). Stale pages are deleted through a block-mode scope, so a link inside the output folder never
+redirects a deletion. The page lists that drive those deletions are read, written, and checked through the
+same scope, and the content hash of each page this run wrote is read back through FileScope. The
+`--page-list-peer` check compares real paths. Each page's temporary file is created through a block-mode
+scope, so a link inside the output folder cannot redirect a page write. The self-validation scratch folder
+is deleted without following links.
+
+On the input side, the C++ `--includes` and `--api-headers` options and the VHDL `--source` option are expanded with
+FileScope's glob (`GlobFileCollector`), which never enters a link to a folder that it finds while walking (each is
+reported as a warning), so a link loop cannot hang a run or select a file twice and a link to a folder elsewhere cannot
+pull in its files; a link the user names (an include folder, or the folder part of a pattern) is used. The VHDL sources
+are read through a read-only within-mode scope rooted at the real folders of the selected `--source` files that are not
+links, so a source file that is a link to a file elsewhere is not read, whatever the patterns. The files ApiMark creates
+for clang (the combined header, the comment header, and clang's output) are kept in a scratch folder of their own,
+removed without following links.
+
+Two residual risks remain on the output side: folders emptied by stale-page deletion are left in place,
 because FileScope has no race-safe deletion of an empty folder (demaconsulting/FileScope#30), and a stale
 page is deleted by name after its identity re-check, leaving a short window in which a swapped-in file
 would be deleted unchecked (demaconsulting/FileScope#31). The page list is written with the stream form
@@ -71,7 +83,33 @@ Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
   macOS).
 - **Scratch workspaces** (`FileScope-Scratch-Workspace`) — `ScratchDirectory.Create` creates a uniquely
   named folder under the system temporary folder (readable only by its owner on Linux and macOS), and
-  disposal deletes it with `Scope.DeleteTree`, never following a link and never throwing.
+  disposal deletes it with `Scope.DeleteTree`, never following a link and never throwing;
+  `ScratchDirectory.WriteText` writes a file in it.
+- **Ordered glob patterns** (`FileScope-Glob-OrderedPatterns`) — `PatternList.Of` builds an ordered
+  pattern list (`!` excludes, the last matching pattern decides) and refuses a malformed pattern with a
+  `PathException` that names it; `GlobPattern.Parse` tells whether a pattern `HasWildcard`;
+  with the default `GlobOptions` names are compared ignoring case from the first wildcard on, braces are
+  literal, and wildcards match names that start with a dot.
+- **Loop-safe traversal** (`FileScope-Glob-LoopSafeTraversal`) — `Scope.Glob` walks from each pattern's
+  literal base (entered even when it is a link), does not enter a link to a folder found while walking
+  unless `GlobOptions.FollowLinks` is set, and never enters a folder twice.
+- **Glob diagnostics** (`FileScope-Glob-ReportDiagnostics`) — `GlobResult.Matches` holds each selected file
+  once; `GlobResult.Diagnostics` reports every link not entered (`LinkNotEntered`), folder reached twice
+  (`CycleSkipped`), folder that cannot be read (`Unreadable`), and entry refused (`Refused`), and a pattern
+  whose base does not exist as `NoMatch` or `MissingLiteral`, never as an exception.
+- **Missing literals** (`FileScope-Glob-MissingLiterals`) — `GlobResult.MissingLiterals` lists each
+  wildcard-free include pattern whose path does not exist, as written (also when its folder is missing);
+  whether that is an error is the caller's decision. An exclusion is never listed.
+- **File identity by path** (`FileScope-Path-FileIdentity`) — `FileId.TryGet` reads, for a fully qualified
+  path and without a scope, the identity of the entry it names after links (volume serial and file index on
+  Windows, device and inode on Linux and macOS), the same for every name of one file, hard links included,
+  and returns false when the entry does not exist or cannot be opened. `FileId` is a record struct with
+  value equality, so it is a set key.
+- **Within link mode** (`FileScope-Scope-WithinLinks`) — `Scope.Create` with `LinkMode.Within` and
+  `ReadOnly` gives a scope that follows a link only when its final target is under an allowed root, reached
+  from a held folder handle; `TryReadAllText` reads a file through it (UTF-8 unless a byte-order mark says
+  otherwise), deciding on the handle it opened, and returns a refusal as a `PathDecision`
+  (`PathFault.OutsideRoots`, for example) instead of throwing.
 
 The tests also use the link fixtures of `ScratchDirectory` (`TryCreateLink`, `RequireLink`, `LinkKind`,
 `LinkUnavailableException`, and the `FILESCOPE_REQUIRE_LINKS` variable) and its fixture helpers
@@ -79,9 +117,9 @@ The tests also use the link fixtures of `ScratchDirectory` (`TryCreateLink`, `Re
 state, so they have no requirement of their own; the CI test step sets `FILESCOPE_REQUIRE_LINKS=1`, so a
 test that cannot create a link it needs fails instead of skipping.
 
-FileScope also offers glob matching, input reads for tools, replace-on-open streams, path-to-path identity
-comparison (`FileId.IsSameFile`, `FileId.TryGet`), and a banned-API list for the Roslyn analyzer. ApiMark
-does not use them yet (input reading and globbing stay on their current code) and does not claim them.
+FileScope also offers replace-on-open streams, path-to-path identity comparison (`FileId.IsSameFile`),
+brace expansion and depth limits for globs, and a banned-API list for the Roslyn
+analyzer. ApiMark does not use them and does not claim them.
 
 ### Integration Pattern
 
@@ -144,6 +182,40 @@ does not use them yet (input reading and globbing stay on their current code) an
   private `TemporaryDirectory` helper), so the cleanup never follows a link. As for every
   `ScratchDirectory`, setting the environment variable `DEMA_KEEP_TEMP` to `1` keeps the workspaces on
   disposal, for inspecting what a failed self-test left; the user guide states this.
+- **Input patterns.** `GlobFileCollector.Collect` validates the patterns as written with
+  `PatternList.Of`, expands an include pattern ending in `*` or `**` into one pattern per language
+  extension, and walks once with `Scope.Glob` through a `Scope.Trusted(workingDirectory)`, disposed at the
+  end of the call, with `GlobOptions` that spell out the defaults (`CaseSensitive = false`,
+  `FollowLinks = false`, `Braces = false`, `DotEntriesLiteralOnly = false`, no `MaxDepth`).
+  `GlobFileCollector.CollectBelow` walks `**/*<ext>` from each C++ include folder as the base of its own
+  trusted scope, so a folder name is never read as a pattern. Each `LinkNotEntered`, `CycleSkipped`,
+  `Unreadable`, `Refused`, and `DepthLimited` diagnostic becomes one `Warning:` line; `NoMatch` is ignored,
+  as optional folders are common. Each entry of `GlobResult.MissingLiterals` (a file named without
+  wildcards that does not exist) makes `Collect` throw one `FileNotFoundException` that names them all,
+  together with each include pattern without wildcards that names an existing folder (which the walk
+  does not list, as the path exists), so the run stops before any file is read. `GlobMatch.FullPath` is
+  normalized with `PathHelpers.NormalizeCase`, deduplicated, and sorted by its forward-slash form; then each
+  path's `FileId.TryGet` identity keeps only the first name of a file (a file reached through a link and its
+  real folder, by separate patterns or by separate `CollectBelow` walks, or through two hard links), and a
+  path whose identity cannot be read, or has no file index, is kept.
+- **VHDL source reads.** `VhdlGenerator` takes the real folders of the selected files that are not links
+  (`GlobFileCollector.GetReadRoots`, which resolves the folder each such file is named in with `TryGetRealPath` through
+  a trusted scope and compares them with `PathIdentity.Comparer`), so no pattern widens them and a link adds no folder,
+  and creates one scope per run with
+  `Scope.Create(new ScopeOptions { BaseDirectory = roots[0], Roots = roots, LinkMode = LinkMode.Within, ReadOnly = true, AllowHardLinks = true, AcceptReducedGuarantees = true })`.
+  Each selected file is resolved with `TryGetRealPath` and read at that real path with `TryReadAllText`; a refusal
+  becomes one `Error: did not read <file> — <reason>` line, and the other files are still read. When every selected file
+  is a link there is no root, so no scope is created: each file is reported as `Error: did not read` and none is read. A
+  scope that cannot be created gives one error and no file is read. Hard links are allowed (a hard-linked source tree is
+  the user's own files) and reduced guarantees are accepted for the same reasons as for the output folder.
+  `LinkMode.Within` rather than `Block` is used because links inside the source folders (a file alias, a folder that is
+  a link) are common and harmless.
+- **clang scratch folder.** `ClangAstParser.Parse` creates one `ScratchDirectory` with the prefix
+  `apimark_clang_` per parse, writes the combined header (`apimark_combined.h`) and, when needed, the
+  comment header (`apimark_comments.h`) with `ScratchDirectory.WriteText`, creates the temporary file of
+  clang's output (`apimark_ast_<guid>.json`) in it, and disposes it when the parse ends or fails, which
+  removes everything in it without following links (`DEMA_KEEP_TEMP=1` keeps the folder and its headers;
+  clang's output is deleted when its temporary file closes either way).
 
 ### Fault Mapping
 
@@ -205,6 +277,20 @@ never fails the run:
   temporary file before it renames and confirms, and works there, so `OutputManifest` writes the page list
   through it with the same bytes. When demaconsulting/FileScope#42 is fixed, `TryWriteAllText` can be used
   again.
+- **Match paths are lexical.** `GlobMatch.FullPath` is the literal base as written joined with the names
+  as stored, with links not resolved, so a file reached through a linked folder is named through the link;
+  ApiMark relies on this to show the paths the user wrote. In the follow mode of a trusted scope, a link to
+  a file that a pattern selects is returned like a file; for VHDL the within-mode read decides whether it is
+  read.
+- **File identities.** On a file system that reports no file index (identity `Index` 0) or whose entries
+  cannot be opened, the identity of a match is unknown and its name is kept, so such a file reached under
+  two names can be listed twice; two different files are never taken for one.
+- **Short names.** A contained scope refuses a path with an 8.3 short name in it (`PathFault.ShortName`), and
+  the temporary folder of GitHub's Windows runners has one (`C:\Users\RUNNER~1\...`). The VHDL source scope
+  is therefore rooted at real paths and reads each file at its real path, which never contains a short name.
+- **Nested mounts.** A volume mounted inside a VHDL source folder is refused by the within-mode scope
+  (`PathFault.MountCrossing`); its sources are reported as not read. Naming the mounted folder in its own
+  `--source` pattern makes it a root of its own.
 - **Link segment.** `PathFault.LinkRefused` does not say which name on the way is the link, so
   `OutputManifest` probes the folders above a refused page to tell "inside a linked folder" from "the page
   itself is a link". Reporting the refused component is requested in demaconsulting/FileScope#34.

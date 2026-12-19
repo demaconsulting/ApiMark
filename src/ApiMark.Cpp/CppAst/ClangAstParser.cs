@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ApiMark.Core;
+using DemaConsulting.FileScope;
 
 namespace ApiMark.Cpp.CppAst;
 
@@ -290,10 +291,14 @@ internal sealed partial class ClangAstParser
     ///       <item>When owned macro-produced declarations have a doc comment directly above the
     ///         macro use, parse those comments with one comment-only clang run.</item>
     ///       <item>Walk the pruned <c>TranslationUnitDecl</c> JSON tree, filtering by public include
-    ///         root ownership, and delete the temporary file.</item>
+    ///         root ownership.</item>
     ///       <item>Return merged namespaces and any stderr error lines.</item>
     ///     </list>
-    ///     The temporary file needs free space of about the size of clang's output.
+    ///     Every file created for clang (the combined header, the comment header of the comment-only
+    ///     run, and clang's output) is written to one private scratch folder under the system temporary
+    ///     folder, which is removed with everything in it, without following a link left inside it,
+    ///     when this method returns or throws. The folder needs free space of about the size of clang's
+    ///     output.
     /// </remarks>
     /// <param name="headers">
     ///     Absolute paths of the header files to parse. These paths also define the
@@ -310,7 +315,12 @@ internal sealed partial class ClangAstParser
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the clang executable cannot be located, when clang exits non-zero and
     ///     produces no usable JSON, when the JSON output cannot be parsed (including output that
-    ///     ends early), or when the temporary file for clang's output cannot be created, written, or read.
+    ///     ends early), or when the scratch folder or the temporary file for clang's output cannot be
+    ///     created, written, or read.
+    /// </exception>
+    /// <exception cref="IOException">Thrown when the combined header cannot be written to the scratch folder.</exception>
+    /// <exception cref="UnauthorizedAccessException">
+    ///     Thrown when the operating system denies writing the combined header to the scratch folder.
     /// </exception>
     public static CppCompilationResult Parse(
         IReadOnlyList<string> headers,
@@ -343,78 +353,104 @@ internal sealed partial class ClangAstParser
         // Create a temporary combined header that #includes every header file so that
         // clang processes them as a single translation unit and produces a single JSON
         // object. Passing multiple files directly would produce one JSON object per TU,
-        // making the output unsuitable for a single-document JSON parser.
-        var tempFile = Path.Join(
-            Path.GetTempPath(),
-            $"apimark_combined_{Guid.NewGuid():N}.h");
+        // making the output unsuitable for a single-document JSON parser. Every file created for
+        // clang (this header, the comment header, and clang's output) lives in one private folder
+        // of its own, removed with everything in it when parsing ends, without following a link
+        // left inside it, also after a failure.
+        using var scratch = CreateScratchFolder();
+
+        // Forward slashes in #include paths are portable across all platforms
+        var includeLines = headers.Select(h => $"#include \"{h.Replace('\\', '/')}\"");
+        var combinedHeader = scratch.WriteText(CombinedHeaderName, string.Join(Environment.NewLine, includeLines));
+
+        // Build argument list targeting only the combined temp file
+        var args = BuildArguments(prefix, [combinedHeader], normalizedOptions);
+
+        // Resolve the clang subprocess timeout: explicit option > env var > built-in
+        // default, with the thread-local test seam taking precedence over all of them
+        var timeoutMilliseconds = TimeoutOverrideMillisecondsForTests
+            ?? ResolveClangTimeoutMilliseconds(normalizedOptions.ClangTimeoutMilliseconds);
+
+        // Invoke clang, fail clearly when it produces no JSON, and collect its error lines.
+        // clang's JSON goes to a temporary file in the scratch folder, deleted when this method
+        // ends, because it can be longer than the longest string
+        var errors = new List<string>();
+        using var spool = RunClangForJson(fileName, args, timeoutMilliseconds, errors, scratch.Path);
+
+        // Build the normalized set of selected header paths so that IsOwned() can
+        // restrict output to declarations physically defined in those files.
+        // Headers that are only transitively included (and therefore not in this set)
+        // are excluded even when their paths fall under a PublicIncludeRoot. Each path is
+        // resolved to its actual on-disk casing via PathHelpers.NormalizeCase (rather than
+        // guessing case sensitivity from the operating system) so that a declaration's
+        // source file path — itself normalized the same way in IsOwned — reliably matches
+        // regardless of platform or file-system case sensitivity. The directory-entry cache
+        // is shared with IsOwned's PublicIncludeRoots resolution for the lifetime of the
+        // constructed parser instance.
+        var selectedHeaders = headers
+            .Select(h => PathHelpers.NormalizeCase(Path.GetFullPath(h), directoryEntryCache))
+            .ToHashSet(PathHelpers.Comparer);
+
+        // Stream the JSON once, replaying its locations and keeping only what the walk reads,
+        // then walk the AST. The replay recovers the file of every declaration (clang prints a
+        // location's file only when it changes) before the walk reads it. When owned
+        // declarations produced by macros have a doc comment directly above the macro use,
+        // those comments are parsed by one more, comment-only, clang run. The walk may read
+        // base-class declarations back from the temporary file, so it lives until the walk ends.
+        var parser = new ClangAstParser(normalizedOptions, selectedHeaders, directoryEntryCache);
         try
         {
-            // Forward slashes in #include paths are portable across all platforms
-            var includeLines = headers.Select(h => $"#include \"{h.Replace('\\', '/')}\"");
-            File.WriteAllText(tempFile, string.Join(Environment.NewLine, includeLines));
+            using var doc = parser.ReadAstDocument(spool);
 
-            // Build argument list targeting only the combined temp file
-            var args = BuildArguments(prefix, [tempFile], normalizedOptions);
-
-            // Resolve the clang subprocess timeout: explicit option > env var > built-in
-            // default, with the thread-local test seam taking precedence over all of them
-            var timeoutMilliseconds = TimeoutOverrideMillisecondsForTests
-                ?? ResolveClangTimeoutMilliseconds(normalizedOptions.ClangTimeoutMilliseconds);
-
-            // Invoke clang, fail clearly when it produces no JSON, and collect its error lines.
-            // clang's JSON goes to a temporary file, deleted when this block ends, because it can be
-            // longer than the longest string
-            var errors = new List<string>();
-            using var spool = RunClangForJson(fileName, args, timeoutMilliseconds, errors);
-
-            // Build the normalized set of selected header paths so that IsOwned() can
-            // restrict output to declarations physically defined in those files.
-            // Headers that are only transitively included (and therefore not in this set)
-            // are excluded even when their paths fall under a PublicIncludeRoot. Each path is
-            // resolved to its actual on-disk casing via PathHelpers.NormalizeCase (rather than
-            // guessing case sensitivity from the operating system) so that a declaration's
-            // source file path — itself normalized the same way in IsOwned — reliably matches
-            // regardless of platform or file-system case sensitivity. The directory-entry cache
-            // is shared with IsOwned's PublicIncludeRoots resolution for the lifetime of the
-            // constructed parser instance.
-            var selectedHeaders = headers
-                .Select(h => PathHelpers.NormalizeCase(Path.GetFullPath(h), directoryEntryCache))
-                .ToHashSet(PathHelpers.Comparer);
-
-            // Stream the JSON once, replaying its locations and keeping only what the walk reads,
-            // then walk the AST. The replay recovers the file of every declaration (clang prints a
-            // location's file only when it changes) before the walk reads it. When owned
-            // declarations produced by macros have a doc comment directly above the macro use,
-            // those comments are parsed by one more, comment-only, clang run. The walk may read
-            // base-class declarations back from the temporary file, so it lives until the walk ends.
-            var parser = new ClangAstParser(normalizedOptions, selectedHeaders, directoryEntryCache);
-            try
-            {
-                using var doc = parser.ReadAstDocument(spool);
-
-                parser.LoadUseSiteDocs(fileName, prefix, timeoutMilliseconds, errors);
-                parser.WalkTranslationUnit(doc.RootElement);
-            }
-            catch (JsonException ex)
-            {
-                throw new InvalidOperationException(
-                    $"Failed to parse clang JSON AST output: {ex.Message}", ex);
-            }
-            finally
-            {
-                parser.ReleaseDeclarationDocuments();
-            }
-
-            // Merge namespace builders into immutable records and return
-            return new CppCompilationResult(parser.BuildNamespaces(), errors);
+            parser.LoadUseSiteDocs(fileName, prefix, timeoutMilliseconds, errors, scratch);
+            parser.WalkTranslationUnit(doc.RootElement);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException(
+                $"Failed to parse clang JSON AST output: {ex.Message}", ex);
         }
         finally
         {
-            // Remove the temporary combined header regardless of success or failure
-            if (File.Exists(tempFile))
-            {
-                File.Delete(tempFile);
-            }
+            parser.ReleaseDeclarationDocuments();
+        }
+
+        // Merge namespace builders into immutable records and return
+        return new CppCompilationResult(parser.BuildNamespaces(), errors);
+    }
+
+    /// <summary>The name of the combined header, in the scratch folder, that includes every selected header.</summary>
+    private const string CombinedHeaderName = "apimark_combined.h";
+
+    /// <summary>The name of the header, in the scratch folder, that holds the comments of the comment-only run.</summary>
+    private const string CommentHeaderName = "apimark_comments.h";
+
+    /// <summary>The name prefix of the scratch folder that holds the files created for clang.</summary>
+    private const string ScratchFolderPrefix = "apimark_clang_";
+
+    /// <summary>
+    ///     Creates the private scratch folder for the files of one parse, under the system temporary folder.
+    /// </summary>
+    /// <remarks>
+    ///     A DemaConsulting.FileScope <see cref="ScratchDirectory"/>: uniquely named, readable only by its
+    ///     owner on Linux and macOS, and deleted on dispose without following links and without throwing
+    ///     (kept with its headers when <c>DEMA_KEEP_TEMP</c> is <c>1</c>, for inspecting a failed run;
+    ///     clang's output is deleted when its spool closes either way). A folder that cannot
+    ///     be created is reported like the other failures of the parse.
+    /// </remarks>
+    /// <returns>The scratch folder; the caller disposes it.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when the folder cannot be created, naming the reason.</exception>
+    private static ScratchDirectory CreateScratchFolder()
+    {
+        try
+        {
+            return ScratchDirectory.Create(ScratchFolderPrefix);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(
+                $"Failed to create a temporary folder for clang's files under '{Path.GetTempPath()}': {ex.Message}",
+                ex);
         }
     }
 
@@ -930,6 +966,7 @@ internal sealed partial class ClangAstParser
     ///     <see cref="ResolveClangTimeoutMilliseconds"/> (and the
     ///     <see cref="TimeoutOverrideMillisecondsForTests"/> test seam, which always wins).
     /// </param>
+    /// <param name="spoolFolder">The scratch folder the temporary file of stdout is created in.</param>
     /// <returns>A tuple of (the temporary file holding stdout, stderr, exitCode); the caller disposes the file.</returns>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the temporary file cannot be created or written, when the process cannot be
@@ -938,7 +975,8 @@ internal sealed partial class ClangAstParser
     private static (AstSpool Stdout, string Stderr, int ExitCode) RunProcess(
         string fileName,
         IReadOnlyList<string> arguments,
-        int timeoutMilliseconds)
+        int timeoutMilliseconds,
+        string spoolFolder)
     {
         var psi = new ProcessStartInfo
         {
@@ -958,7 +996,7 @@ internal sealed partial class ClangAstParser
 
         // Create the temporary file before starting the process, so a file that cannot be created
         // never leaves a running clang behind
-        var spool = new AstSpool();
+        var spool = new AstSpool(spoolFolder);
         try
         {
             var stopwatch = Stopwatch.StartNew();
@@ -1345,6 +1383,7 @@ internal sealed partial class ClangAstParser
     /// <param name="arguments">The complete clang argument list.</param>
     /// <param name="timeoutMilliseconds">The maximum time to wait for clang to exit.</param>
     /// <param name="errors">Receives the error lines clang printed to stderr.</param>
+    /// <param name="spoolFolder">The scratch folder the temporary file of the JSON is created in.</param>
     /// <returns>The temporary file holding the JSON clang wrote to stdout; the caller disposes it, which deletes it.</returns>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the temporary file cannot be created or written, or clang cannot be started,
@@ -1354,10 +1393,11 @@ internal sealed partial class ClangAstParser
         string fileName,
         IReadOnlyList<string> arguments,
         int timeoutMilliseconds,
-        List<string> errors)
+        List<string> errors,
+        string spoolFolder)
     {
         // Capture stdout (JSON) and stderr (diagnostics) without deadlock
-        var (spool, stderr, exitCode) = RunProcess(fileName, arguments, timeoutMilliseconds);
+        var (spool, stderr, exitCode) = RunProcess(fileName, arguments, timeoutMilliseconds, spoolFolder);
         try
         {
             // Surface a clear error when clang fails and produces no JSON — the empty check
@@ -1555,20 +1595,22 @@ internal sealed partial class ClangAstParser
     /// <param name="prefix">Arguments to prepend before all clang flags (may be empty).</param>
     /// <param name="timeoutMilliseconds">The maximum time to wait for clang to exit.</param>
     /// <param name="errors">Receives the error lines clang printed to stderr.</param>
+    /// <param name="scratch">The scratch folder of the parse, which receives the comment header and clang's output.</param>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the comment-only clang run cannot be started, times out, or exits non-zero
     ///     without writing JSON.
     /// </exception>
-    /// <exception cref="IOException">Thrown when the temporary header cannot be written or deleted.</exception>
+    /// <exception cref="IOException">Thrown when the comment header cannot be written.</exception>
     /// <exception cref="UnauthorizedAccessException">
-    ///     Thrown when access to the temporary header is denied.
+    ///     Thrown when access to the comment header is denied.
     /// </exception>
     /// <exception cref="JsonException">Thrown when the comment-only clang run's output is not valid JSON.</exception>
     private void LoadUseSiteDocs(
         string fileName,
         IReadOnlyList<string> prefix,
         int timeoutMilliseconds,
-        List<string> errors)
+        List<string> errors,
+        ScratchDirectory scratch)
     {
         var sites = new List<(string File, int Offset)>();
         var comments = new List<string>();
@@ -1588,7 +1630,7 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var docs = ParseUseSiteComments(fileName, prefix, comments, timeoutMilliseconds, errors);
+        var docs = ParseUseSiteComments(fileName, prefix, comments, timeoutMilliseconds, errors, scratch);
         for (var i = 0; i < sites.Count; i++)
         {
             if (docs[i] is { } doc)
@@ -1755,23 +1797,24 @@ internal sealed partial class ClangAstParser
     ///     Parses doc comments with one comment-only clang run and returns the documentation of each.
     /// </summary>
     /// <remarks>
-    ///     A temporary header holds each comment followed by a placeholder declaration
-    ///     (<c>void __apimark_doc_N();</c>) that clang attaches it to; the resulting
+    ///     A header in the scratch folder of the parse holds each comment followed by a placeholder
+    ///     declaration (<c>void __apimark_doc_N();</c>) that clang attaches it to; the resulting
     ///     <c>FullComment</c> nodes are converted by <see cref="ParseFullComment"/>. No include
-    ///     paths are passed: the file includes nothing. The temporary header is always deleted.
+    ///     paths are passed: the file includes nothing. The header is removed with the scratch folder.
     /// </remarks>
     /// <param name="fileName">The clang executable (or <c>xcrun</c>).</param>
     /// <param name="prefix">Arguments to prepend before all clang flags (may be empty).</param>
     /// <param name="comments">The raw comment texts.</param>
     /// <param name="timeoutMilliseconds">The maximum time to wait for clang to exit.</param>
     /// <param name="errors">Receives the error lines clang printed to stderr.</param>
+    /// <param name="scratch">The scratch folder of the parse, which receives the header and clang's output.</param>
     /// <returns>The documentation of each comment, by index; <see langword="null"/> where a comment has no content.</returns>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when clang cannot be started, times out, or exits non-zero without writing JSON.
     /// </exception>
-    /// <exception cref="IOException">Thrown when the temporary header cannot be written or deleted.</exception>
+    /// <exception cref="IOException">Thrown when the comment header cannot be written.</exception>
     /// <exception cref="UnauthorizedAccessException">
-    ///     Thrown when access to the temporary header is denied.
+    ///     Thrown when access to the comment header is denied.
     /// </exception>
     /// <exception cref="JsonException">Thrown when clang's output is not valid JSON.</exception>
     private static CppDocComment?[] ParseUseSiteComments(
@@ -1779,62 +1822,53 @@ internal sealed partial class ClangAstParser
         IReadOnlyList<string> prefix,
         IReadOnlyList<string> comments,
         int timeoutMilliseconds,
-        List<string> errors)
+        List<string> errors,
+        ScratchDirectory scratch)
     {
+        // Each comment is followed by its own placeholder declaration
         var docs = new CppDocComment?[comments.Count];
-        var tempFile = Path.Join(Path.GetTempPath(), $"apimark_comments_{Guid.NewGuid():N}.h");
-        try
+        var text = new StringBuilder();
+        for (var i = 0; i < comments.Count; i++)
         {
-            // Each comment is followed by its own placeholder declaration
-            var text = new StringBuilder();
-            for (var i = 0; i < comments.Count; i++)
-            {
-                text.Append(comments[i]).Append('\n')
-                    .Append("void ").Append(UseSitePlaceholderPrefix)
-                    .Append(i.ToString(CultureInfo.InvariantCulture)).Append("();\n\n");
-            }
+            text.Append(comments[i]).Append('\n')
+                .Append("void ").Append(UseSitePlaceholderPrefix)
+                .Append(i.ToString(CultureInfo.InvariantCulture)).Append("();\n\n");
+        }
 
-            File.WriteAllText(tempFile, text.ToString());
+        var commentHeader = scratch.WriteText(CommentHeaderName, text.ToString());
 
-            var args = new List<string>(prefix);
-            args.AddRange(["-Xclang", "-ast-dump=json", "-fparse-all-comments", "-fsyntax-only", "-x", "c++", tempFile]);
-            using var spool = RunClangForJson(fileName, args, timeoutMilliseconds, errors);
-            using var doc = ParseClangJson(spool.ReadAllBytes());
-            if (!doc.RootElement.TryGetProperty(InnerProperty, out var inner))
-            {
-                return docs;
-            }
-
-            foreach (var node in inner.EnumerateArray())
-            {
-                var name = GetName(node);
-                if (GetKind(node) == "FunctionDecl" &&
-                    name != null &&
-                    name.StartsWith(UseSitePlaceholderPrefix, StringComparison.Ordinal) &&
-                    int.TryParse(
-                        name.AsSpan(UseSitePlaceholderPrefix.Length),
-                        NumberStyles.None,
-                        CultureInfo.InvariantCulture,
-                        out var index) &&
-                    index < docs.Length &&
-                    node.TryGetProperty(InnerProperty, out var functionInner))
-                {
-                    docs[index] = functionInner.EnumerateArray()
-                        .Where(child => GetKind(child) == FullCommentKind)
-                        .Select(ParseFullComment)
-                        .FirstOrDefault();
-                }
-            }
-
+        // Run clang on the comment header alone and read the comment of each placeholder
+        var args = new List<string>(prefix);
+        args.AddRange(["-Xclang", "-ast-dump=json", "-fparse-all-comments", "-fsyntax-only", "-x", "c++", commentHeader]);
+        using var spool = RunClangForJson(fileName, args, timeoutMilliseconds, errors, scratch.Path);
+        using var doc = ParseClangJson(spool.ReadAllBytes());
+        if (!doc.RootElement.TryGetProperty(InnerProperty, out var inner))
+        {
             return docs;
         }
-        finally
+
+        foreach (var node in inner.EnumerateArray())
         {
-            if (File.Exists(tempFile))
+            var name = GetName(node);
+            if (GetKind(node) == "FunctionDecl" &&
+                name != null &&
+                name.StartsWith(UseSitePlaceholderPrefix, StringComparison.Ordinal) &&
+                int.TryParse(
+                    name.AsSpan(UseSitePlaceholderPrefix.Length),
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var index) &&
+                index < docs.Length &&
+                node.TryGetProperty(InnerProperty, out var functionInner))
             {
-                File.Delete(tempFile);
+                docs[index] = functionInner.EnumerateArray()
+                    .Where(child => GetKind(child) == FullCommentKind)
+                    .Select(ParseFullComment)
+                    .FirstOrDefault();
             }
         }
+
+        return docs;
     }
 
     /// <summary>

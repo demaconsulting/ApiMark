@@ -2,8 +2,10 @@
 # FileScope Shared Package requirements
 #
 # Requirements for the DemaConsulting.FileScope package, through which ApiMarkCore and ApiMarkTool create
-# pages, read, write, and check the page lists, delete stale pages, and compare output folders, and through
-# which the self-validation and the tests create their scratch folders. FileScope is produced by
+# pages, read, write, and check the page lists, delete stale pages, and compare output folders; through
+# which ApiMarkCore expands the C++ and VHDL input patterns, ApiMarkVhdl reads the VHDL sources, and
+# ApiMarkCpp keeps the files it creates for clang in a scratch folder; and through which the
+# self-validation and the tests create their scratch folders. FileScope is produced by
 # another repository of the same program, so these requirements name only the advertised features that
 # ApiMark relies on, never the internal design of the package. Each one is a child of the ApiMark unit
 # requirement that uses the feature, and is verified by tests of this repository that exercise the feature
@@ -25,6 +27,8 @@ sections:
               - FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile
               - OutputManifest_Update_OutputFolderIsLink_DeletesStalePages
               - OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer
+              - GlobFileCollector_Collect_RelativeVhdPattern_FindsVhdFiles
+              - GlobFileCollector_CollectBelow_FolderNameWithPatternCharacters_FindsFiles
           - id: FileScope-Write-AtomicReplace
             title: FileScope shall write a file by writing a temporary file next to it and replacing the file in one step, and leave the earlier file unchanged when the write fails before the replacement.
             justification: |
@@ -70,6 +74,7 @@ sections:
               every run.
             tests:
               - OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName
+              - VhdlGenerator_Parse_SourceWithSecondHardLink_IsRead
           - id: FileScope-Query-AnswersAndRefusals
             title: FileScope shall answer a query, listing, or read for a missing entry as not found, never as an access refusal, shall report every refusal with a stable fault, and shall throw operating-system errors that are not decisions.
             justification: |
@@ -133,6 +138,9 @@ sections:
             tests:
               - ValidationWorkspace_Dispose_LinkInside_RemovesFolderAndKeepsLinkTarget
               - Validation_Run_WithValidContext_ExitsZero
+              - ClangAstParser_Parse_ClangFiles_AreInOwnTemporaryFolderRemovedAfterParse
+              - ClangAstParser_Parse_ClangFailsWithoutOutput_RemovesTemporaryFolder
+              - ClangAstParser_Parse_LinkLeftInTemporaryFolder_RemovesLinkAndKeepsTarget
           - id: FileScope-Path-RealPath
             title: FileScope shall report the real path of a path, with symbolic links and junctions resolved, short 8.3 names expanded, and every existing name in its on-disk case, also for a path whose last names do not exist yet, and shall compare paths with the rule of the platform.
             justification: |
@@ -148,3 +156,67 @@ sections:
               - windows@OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer
               - ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting
               - FileMarkdownWriterFactory_CreateMarkdown_OutputFolderIsLink_WritesPageInTarget
+              - VhdlGenerator_Parse_SourceFolderIsLink_ReadsSources
+          - id: FileScope-Glob-OrderedPatterns
+            title: FileScope shall select files with an ordered list of glob patterns in which '*' matches within a name, '**' as a whole segment matches any number of folders, '?' matches one character, and '[abc]', '[a-z]', and '[!abc]' match one character of, or not of, a set, the last pattern that matches a file deciding and a leading '!' excluding, comparing names from the first wildcard on ignoring case, with braces literal, and shall refuse a malformed pattern with an error that names it.
+            justification: |
+              The C++ and VHDL input options take gitignore-style pattern lists that are committed to
+              shared build configurations, so one pattern language, applied in order and selecting the
+              same files on every operating system, is needed for all of them; a malformed pattern must
+              be reported rather than silently select nothing.
+            tests:
+              - GlobFileCollector_Collect_ExclusionThenInclusion_LastMatchingPatternDecides
+              - GlobFileCollector_Collect_WildcardPart_IgnoresCase
+              - GlobFileCollector_Collect_QuestionMarkAndCharacterClass_MatchOneCharacter
+              - GlobFileCollector_Collect_InvalidPattern_ThrowsArgumentException
+          - id: FileScope-Glob-LoopSafeTraversal
+            title: FileScope shall, while walking for a glob, not enter a symbolic link or junction to a folder that it finds unless asked to, shall enter a link that a pattern names before its first wildcard or that is the base folder, and shall never enter a folder twice.
+            justification: |
+              Source trees contain link loops and links to folders elsewhere; a walk that followed them
+              would hang, select files twice, or pull in files the user did not name. Links the user names
+              must still work.
+            tests:
+              - GlobFileCollector_Collect_LinkLoopBelowPatternFolder_ReturnsEachFileOnceAndWarns
+              - GlobFileCollector_Collect_FolderLinkToOutside_IsNotSearchedAndWarns
+              - GlobFileCollector_Collect_PatternNamesLinkedFolder_SearchesIt
+              - GlobFileCollector_CollectBelow_FolderIsLinkWithLoopInside_ReturnsEachFileOnce
+              - CppGenerator_Generate_IncludeFolderWithLinkLoop_DocumentsEachHeaderOnce
+          - id: FileScope-Glob-ReportDiagnostics
+            title: FileScope shall return each file a glob selects once and shall report every link not entered, folder that cannot be read, and entry refused instead of failing or silently returning fewer files, while a pattern whose folder does not exist only matches nothing.
+            justification: |
+              ApiMark warns about every link it did not search, so a user can see why a file is missing,
+              while optional folders that do not exist on a machine must not fail a run.
+            tests:
+              - GlobFileCollector_Collect_LinkLoopBelowPatternFolder_ReturnsEachFileOnceAndWarns
+              - GlobFileCollector_Collect_NonExistentRoot_ReturnsEmptyWithoutThrowing
+              - GlobFileCollector_Collect_OverlappingPatterns_ReturnsSortedDeduplicated
+          - id: FileScope-Glob-MissingLiterals
+            title: FileScope shall list, for a glob, each include pattern without wildcards whose path does not exist, as written.
+            justification: |
+              ApiMark stops a run when a file named exactly does not exist, naming the
+              pattern the user wrote; it needs the missing patterns from the same walk
+              that selects the files, without checking each path again.
+            tests:
+              - GlobFileCollector_Collect_MissingLiteralFile_ThrowsFileNotFoundExceptionNamingIt
+              - GlobFileCollector_Collect_SeveralMissingLiteralFiles_NamesEachOnce
+          - id: FileScope-Path-FileIdentity
+            title: FileScope shall read, for a fully qualified path and without a scope, the identity of the file it names after symbolic links and junctions (volume and file index, or device and inode), the same for every name of one file including hard links, and shall report when the identity cannot be read.
+            justification: |
+              ApiMark lists a file reached under two names once; names cannot tell that two
+              paths are one file, while the identity of the file can, on every host.
+            tests:
+              - GlobFileCollector_Collect_FileReachedThroughLinkAndRealFolder_ReturnsFirstNameOnly
+              - GlobFileCollector_Collect_TwoHardLinksOfOneFile_ReturnsFirstNameOnly
+              - GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce
+          - id: FileScope-Scope-WithinLinks
+            title: FileScope shall provide a read-only contained scope in the within link mode that reads a file only when the file it opened, after links, is under one of its roots, deciding on the opened handle, and that reports a refusal as a decision instead of throwing.
+            justification: |
+              The VHDL generator reads every file a source pattern selects; a link committed in a source
+              folder must not make it read a file outside the folders of the files the user selected, also
+              when the link appears after the patterns were expanded, and a refused file must be reported
+              without stopping the run.
+            tests:
+              - VhdlGenerator_Parse_SourceFileLinkToOutside_ReportsErrorWithoutReading
+              - VhdlGenerator_Parse_SourceFileLinkIntoFolderOfExcludedPattern_ReportsErrorWithoutReading
+              - VhdlGenerator_Parse_SourceFileLinkIntoFolderOfSelectedFile_IsRead
+              - VhdlGenerator_Parse_SourceFolderIsLink_ReadsSources

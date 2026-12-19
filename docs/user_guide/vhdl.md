@@ -67,7 +67,7 @@ apimark vhdl [options]
 
 | Option | Description |
 | --- | --- |
-| `--source <glob>` | Source glob pattern — repeatable, prefix with `!` to exclude (required) |
+| `--source <glob>` | Source glob pattern — repeatable, ordered, prefix with `!` to exclude (required) |
 | `--output <dir>` | Output directory for Markdown files (required) |
 | `--format <value>` | Output format: `gradual` (file-per-entity) or `single-file` (one `api.md`); default `gradual` |
 | `--library-name <name>` | Library name in the top heading (default: output directory name); see also `--title` |
@@ -85,15 +85,29 @@ Option details:
 
 ### `--source <pattern>` (repeatable, at least one required)
 
-Glob patterns that select which VHDL source files are documented.
+Glob patterns that select which VHDL source files are documented. The full pattern rules are
+in *Glob Patterns*.
 
 - Patterns may be **absolute** (e.g. `/data/hdl/**/*.vhd`, `C:\projects\hdl\**\*`)
   or **relative** (resolved from the current working directory).
-- Patterns ending with a bare `*` (no extension) automatically select both `.vhd` and
-  `.vhdl` files.
+- Patterns ending with `*` or `**` (no extension) select both `.vhd` and `.vhdl` files.
 - Patterns ending with a specific extension (e.g. `**/*.vhd`) select only that extension.
-- Prefix a pattern with `!` to exclude matching files. All include patterns are applied
-  first to build the file set; exclusion patterns then remove files from the result.
+- Prefix a pattern with `!` to exclude matching files. Patterns apply in order and the last
+  pattern that matches a file decides, so a later include brings an excluded file back.
+- Links to folders found while searching are not entered; each is named in a `Warning:`.
+- A pattern without wildcards must name an existing file; otherwise the run stops with
+  `Error: File not found: ...` and exit code 1, and no file is read. A folder named without
+  wildcards stops the run the same way: write `rtl/**`, not `rtl`, to select the files in it.
+- A file reached twice (through a link and through its folder, or through two hard links) is
+  parsed once, under the name that is not a link.
+- A source file is read only when its real location is inside, at any depth, the folder of a
+  selected source file that is not itself a link, so no pattern can widen what is read. A
+  source file that is a symbolic link to a file elsewhere is not read: it is reported as
+  `Error: did not read <file> — <reason>`, the other files are still documented, and the run
+  exits with code 1. To document such a file, add a `--source` pattern that selects the file
+  it points to. Links into those folders, folders you name that are themselves links, and
+  files with several hard links are read normally. A volume mounted inside a source folder is
+  not crossed; name the mounted folder in a pattern of its own.
 
 ### Examples
 

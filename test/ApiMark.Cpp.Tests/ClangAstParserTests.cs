@@ -1,5 +1,6 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
+// cspell:ignore mklink nmklink
 
 using System.Diagnostics;
 using System.Globalization;
@@ -8,6 +9,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ApiMark.Cpp;
 using ApiMark.Cpp.CppAst;
+using DemaConsulting.FileScope;
 using Xunit;
 
 namespace ApiMark.Cpp.Tests;
@@ -5006,6 +5008,164 @@ public partial class ClangAstParserTests
         {
             Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    /// <summary>
+    ///     Skips a test that checks the removal of the folder created for clang when
+    ///     <c>DEMA_KEEP_TEMP=1</c> asks to keep scratch folders, because that folder is then kept.
+    /// </summary>
+    private static void SkipWhenKeepingTemporaryFolders()
+    {
+        if (Environment.GetEnvironmentVariable("DEMA_KEEP_TEMP") == "1")
+        {
+            Assert.Skip("DEMA_KEEP_TEMP=1 keeps scratch folders on disposal.");
+        }
+    }
+
+    /// <summary>The JSON of an empty translation unit, printed by the stand-ins for clang below.</summary>
+    private const string EmptyTranslationUnitJson =
+        "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[]}";
+
+    /// <summary>
+    ///     Writes a stand-in for clang that records the file it is given (its last argument) in
+    ///     <paramref name="recordPath"/>, runs the extra lines, and then either prints an empty
+    ///     translation unit and exits with 0, or prints nothing and exits with 1.
+    /// </summary>
+    /// <param name="scratch">The test's scratch folder, which receives the script and its JSON.</param>
+    /// <param name="recordPath">The file that receives the path of the file clang is given.</param>
+    /// <param name="windowsExtra">Extra <c>cmd</c> lines, run with the given file in <c>%last%</c>.</param>
+    /// <param name="shellExtra">Extra <c>sh</c> lines, run with the given file in <c>$last</c>.</param>
+    /// <param name="succeed">Whether the stand-in prints JSON and succeeds.</param>
+    /// <returns>The absolute path of the script.</returns>
+    private static string CreateRecordingClangScript(
+        ScratchDirectory scratch,
+        string recordPath,
+        string windowsExtra,
+        string shellExtra,
+        bool succeed)
+    {
+        var jsonPath = scratch.WriteText("tu.json", EmptyTranslationUnitJson);
+        var windowsEnd = succeed ? $"type \"{jsonPath}\"\nexit /b 0\n" : "exit /b 1\n";
+        var shellEnd = succeed ? $"cat \"{jsonPath}\"\nexit 0\n" : "exit 1\n";
+        return CreateFakeClangScript(
+            scratch.Path,
+            ":next\nif \"%~1\"==\"\" goto done\nset \"last=%~1\"\nshift\ngoto next\n:done\n" +
+            $">\"{recordPath}\" echo %last%\n" + windowsExtra + windowsEnd,
+            $"for last; do :; done\nprintf '%s\\n' \"$last\" > \"{recordPath}\"\n" + shellExtra + shellEnd);
+    }
+
+    /// <summary>
+    ///     Validates that the files ApiMark creates for clang are in a new folder of their own under the
+    ///     system temporary folder, which is removed when parsing ends.
+    /// </summary>
+    /// <remarks>
+    ///     A stand-in for clang records the file it is given and copies it while it runs. The test is
+    ///     skipped when <c>DEMA_KEEP_TEMP=1</c> asks to keep scratch folders.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ClangFiles_AreInOwnTemporaryFolderRemovedAfterParse()
+    {
+        // Arrange: a header, and a stand-in for clang that records and copies the file it is given
+        SkipWhenKeepingTemporaryFolders();
+        using var scratch = ScratchDirectory.Create("ApiMarkClangScratchTests_");
+        var header = scratch.WriteText("include/widget.h", "class Widget {};\n");
+        var recordPath = scratch.PathOf("given.txt");
+        var copyPath = scratch.PathOf("copy.h");
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Scratch",
+            PublicIncludeRoots = [],
+            ClangPath = CreateRecordingClangScript(
+                scratch,
+                recordPath,
+                $"copy /y \"%last%\" \"{copyPath}\" >nul\n",
+                $"cp \"$last\" \"{copyPath}\"\n",
+                succeed: true),
+        };
+
+        // Act
+        ClangAstParser.Parse([header], options);
+
+        // Assert: clang was given the combined header, in its own apimark_clang_ folder under the
+        // temporary folder, and that folder is gone. The folders are compared by their real paths,
+        // because the temporary folder may be reached through a link (/var is /private/var on macOS).
+        var given = File.ReadAllText(recordPath).Trim();
+        var folder = Path.GetDirectoryName(given)!;
+        Assert.StartsWith("apimark_clang_", Path.GetFileName(folder), StringComparison.Ordinal);
+        using var trusted = Scope.Trusted(Path.GetTempPath());
+        Assert.Equal(
+            Path.TrimEndingDirectorySeparator(trusted.GetRealPath(Path.GetTempPath())),
+            Path.TrimEndingDirectorySeparator(trusted.GetRealPath(Path.GetDirectoryName(folder)!)));
+        Assert.Contains(header.Replace('\\', '/'), File.ReadAllText(copyPath), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(folder), $"The temporary folder '{folder}' should have been removed.");
+    }
+
+    /// <summary>
+    ///     Validates that the folder of the files created for clang is removed when clang fails.
+    /// </summary>
+    /// <remarks>
+    ///     The test is skipped when <c>DEMA_KEEP_TEMP=1</c> asks to keep scratch folders.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ClangFailsWithoutOutput_RemovesTemporaryFolder()
+    {
+        // Arrange: a stand-in for clang that records the file it is given and fails without output
+        SkipWhenKeepingTemporaryFolders();
+        using var scratch = ScratchDirectory.Create("ApiMarkClangScratchTests_");
+        var header = scratch.WriteText("include/widget.h", "class Widget {};\n");
+        var recordPath = scratch.PathOf("given.txt");
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Scratch",
+            PublicIncludeRoots = [],
+            ClangPath = CreateRecordingClangScript(scratch, recordPath, string.Empty, string.Empty, succeed: false),
+        };
+
+        // Act
+        Assert.Throws<InvalidOperationException>(() => ClangAstParser.Parse([header], options));
+
+        // Assert: the folder of the file clang was given is gone
+        var folder = Path.GetDirectoryName(File.ReadAllText(recordPath).Trim())!;
+        Assert.False(Directory.Exists(folder), $"The temporary folder '{folder}' should have been removed.");
+    }
+
+    /// <summary>
+    ///     Validates that a link to a folder left in the temporary folder is removed as a link, without
+    ///     deleting the files of the folder it points to.
+    /// </summary>
+    /// <remarks>
+    ///     The test is skipped when <c>DEMA_KEEP_TEMP=1</c> asks to keep scratch folders.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_LinkLeftInTemporaryFolder_RemovesLinkAndKeepsTarget()
+    {
+        // Arrange: a folder with a file, and a stand-in for clang that plants a link to it next to the
+        // file it is given (a junction on Windows, a symbolic link elsewhere)
+        SkipWhenKeepingTemporaryFolders();
+        using var scratch = ScratchDirectory.Create("ApiMarkClangScratchTests_");
+        var header = scratch.WriteText("include/widget.h", "class Widget {};\n");
+        var keep = scratch.WriteText("target/keep.txt", "keep me");
+        var target = Path.GetDirectoryName(keep)!;
+        var recordPath = scratch.PathOf("given.txt");
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Scratch",
+            PublicIncludeRoots = [],
+            ClangPath = CreateRecordingClangScript(
+                scratch,
+                recordPath,
+                $"for %%F in (\"%last%\") do set \"dir=%%~dpF\"\nmklink /J \"%dir%planted\" \"{target}\" >nul\n",
+                $"ln -s \"{target}\" \"$(dirname \"$last\")/planted\"\n",
+                succeed: true),
+        };
+
+        // Act
+        ClangAstParser.Parse([header], options);
+
+        // Assert: the folder (and the link in it) is gone, and the link's target is untouched
+        var folder = Path.GetDirectoryName(File.ReadAllText(recordPath).Trim())!;
+        Assert.False(Directory.Exists(folder), $"The temporary folder '{folder}' should have been removed.");
+        Assert.Equal("keep me", File.ReadAllText(keep));
     }
 
     /// <summary>The message of the write failure that <see cref="FullDiskStream"/> reports.</summary>

@@ -67,7 +67,6 @@ input-files:
   - docs/design/ots/mono-cecil.md
   - docs/design/ots/clang.md
   - docs/design/ots/antlr4.md
-  - docs/design/ots/file-system-globbing.md
   - docs/design/ots/dema-consulting-test-results.md
   - docs/design/ots/help-cards.md
   - docs/design/ots/tools/buildmark.md

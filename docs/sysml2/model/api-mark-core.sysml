@@ -51,7 +51,6 @@ package ApiMarkCore {
         part outputManifest : OutputManifest;
         part symbolNameRegistry : SymbolNameRegistry;
         part globFileCollector : GlobFileCollector;
-        part fileSystemGlobbing : FileSystemGlobbing;
         part fileScope : FileScope;
         part iDocumentationCoverageCapable : IDocumentationCoverageCapable;
     }

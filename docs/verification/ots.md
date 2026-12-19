@@ -19,9 +19,7 @@ documents:
 ApiMark verifies OTS software items by testing the exact externally supplied behavior that the
 repository depends on rather than attempting to re-validate the full third-party product. For the
 current scope, Mono.Cecil is exercised through ApiMark.DotNet integration tests that open fixture
-assemblies, enumerate metadata, and feed that metadata into Markdown generation.
-`Microsoft.Extensions.FileSystemGlobbing` is exercised through `GlobFileCollector` unit tests
-that match patterns against real temporary directories. The ANTLR4 runtime
+assemblies, enumerate metadata, and feed that metadata into Markdown generation. The ANTLR4 runtime
 (`Antlr4.Runtime.Standard`) is exercised indirectly by every `VhdlLexer`, `VhdlBodySkipper`, and
 `VhdlAstParser` test.
 Local evidence is preferred because ApiMark depends on a specific subset of each OTS library's
@@ -96,14 +94,6 @@ The ANTLR4 runtime (`Antlr4.Runtime.Standard`) is verified indirectly through th
 `VhdlAstParser` unit tests in `test/ApiMark.Vhdl.Tests/`, which run the lexer and parser generated from ApiMark's own
 VHDL grammars. The ANTLR4 tool is used only on developer machines to generate committed C# source files, so there is no
 build-time tool dependency to verify. See `docs/verification/ots/antlr4.md` for detailed test scenarios.
-
-## Microsoft.Extensions.FileSystemGlobbing
-
-`Microsoft.Extensions.FileSystemGlobbing` is verified through `GlobFileCollector` unit tests in
-`test/ApiMark.Core.Tests/GlobFileCollectorTests.cs`. These tests operate against real temporary
-directories and confirm that the `Matcher` API correctly handles include patterns, exclude patterns,
-and non-existent roots. See `docs/verification/ots/file-system-globbing.md` for detailed test
-scenarios.
 
 ## DemaConsulting.TestResults
 

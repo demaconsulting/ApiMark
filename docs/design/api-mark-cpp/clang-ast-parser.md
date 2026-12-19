@@ -8,8 +8,8 @@
 ### Purpose
 
 ClangAstParser is the internal C++ parsing unit used by `CppGenerator`. It builds
-a temporary combined header, invokes `clang -ast-dump=json`, streams the returned
-JSON through a temporary file into a pruned `TranslationUnitDecl` that keeps only what
+a combined header in a private scratch folder, invokes `clang -ast-dump=json`, streams the returned
+JSON through a temporary file in that folder into a pruned `TranslationUnitDecl` that keeps only what
 the walk reads, walks it, and converts owned declarations into `CppAstModel`
 records.
 
@@ -66,7 +66,17 @@ by the first-declaration `id`: the namespace builder and list position of the en
 that entity, so a later declaration merges into it (`AddOrMerge`). It is global rather than per
 namespace builder, so a declaration in a reopened namespace block also merges.
 
-**AstSpool** (private inner class): the temporary file `apimark_ast_{guid}.json` in the temporary
+**Scratch folder** (a FileScope `ScratchDirectory` local to `Parse`): a new folder
+`apimark_clang_<random>` under the system temporary folder, readable only by its owner on Linux and
+macOS, that holds every file `Parse` creates for clang: the combined header `apimark_combined.h`, the
+comment header `apimark_comments.h` of the comment-only run, and the temporary files of clang's output.
+`Parse` disposes it when it returns or throws, which deletes it with everything in it without following
+a link left inside it, and never throws; setting `DEMA_KEEP_TEMP=1` keeps the folder and its headers for
+inspection, but not clang's output, which `AstSpool` always deletes when it closes. A folder that
+cannot be created is reported as an `InvalidOperationException` (`CreateScratchFolder`). `PruneAstForTests`
+uses a scratch folder of its own.
+
+**AstSpool** (private inner class): the temporary file `apimark_ast_{guid}.json` in the scratch
 folder that holds clang's stdout byte for byte. It never outlives the process, even one that is
 killed: on Windows it is opened with delete-on-close, so the system deletes it when its handle
 closes; on Linux and macOS its name is removed right after it is opened, so the system frees it
@@ -91,22 +101,24 @@ temporary file by `ExtractDeclarations`; disposed by `ReleaseDeclarationDocument
 #### Process orchestration
 
 - **Parse** (`IReadOnlyList<string> headers`, `CppGeneratorOptions options`) →
-  `CppCompilationResult` — validates the header list, resolves clang, builds the
-  temporary combined header, runs the process with stdout in a temporary file
+  `CppCompilationResult` — validates the header list, resolves clang, creates the
+  scratch folder, writes the combined header into it (`ScratchDirectory.WriteText`),
+  runs the process with stdout in a temporary file in the scratch folder
   (`AstSpool`), reads the pruned document while replaying its locations
   (`ReadAstDocument`), loads use-site doc comments (`LoadUseSiteDocs`), walks the
-  pruned document, and returns `CppCompilationResult`. The temporary file, the pruned
-  document, and the documents read back by `ExtractDeclarations` are disposed in
-  `finally` blocks on every path.
+  pruned document, and returns `CppCompilationResult`. The scratch folder, the temporary
+  file, the pruned document, and the documents read back by `ExtractDeclarations` are
+  disposed (`using` declarations and `finally` blocks) on every path.
 
   - *Preconditions*: `headers` must not be null or empty; each entry must be
     non-whitespace. `options` must not be null.
   - *Postconditions*: returned `Namespaces` contains only declarations from the
     supplied header files; `Errors` contains only stderr `error` or `fatal error`
-    lines; no temporary file remains.
+    lines; no temporary file or folder remains.
 - **FindClangExecutable** — resolves clang from explicit path, environment,
   PATH, `xcrun clang`, or Windows LLVM discovery.
-- **RunProcess** — creates the temporary file first (an `InvalidOperationException` naming
+- **RunProcess** — creates the temporary file first, in the scratch folder it is given (an
+  `InvalidOperationException` naming
   it when that fails), launches the clang subprocess, and concurrently copies stdout byte for
   byte into the file (`CopyToAsync`) and reads stderr into a string, so neither pipe can
   deadlock; bounds the wait by a timeout resolved in precedence order (test
@@ -211,7 +223,7 @@ declarations rather than the size of clang's output: it is bounded by the read b
 frame stack (at most 2048 open containers), the pruned document (owned declarations in full
 plus the properties of namespace-scope declarations), `_nodeOrigins`, and any base classes
 read back. The cost is temporary disk space of about the size of clang's output in the
-temporary folder, freed when `Parse` ends. This property is measured by hand, not by a
+scratch folder under the system temporary folder, freed when `Parse` ends. This property is measured by hand, not by a
 requirement-linked test. Measured when streaming was introduced, generating single-file output
 for a header that includes GoogleTest (the example of the issue that motivated the change), on
 Windows with the MSVC standard library and `net10.0`:
@@ -313,12 +325,12 @@ to a member function a macro declares together with a hidden helper (for example
   `///` or `//!` line (`////` and trailing `///<` excluded); consecutive line
   comments are collected upward. A blank line or other text ends the comment. A UTF-8
   byte-order mark and CRLF line endings are handled.
-- **ParseUseSiteComments** (static) — writes a temporary `apimark_comments_{guid}.h`
+- **ParseUseSiteComments** (static) — writes `apimark_comments.h` in the scratch folder
   holding each comment followed by `void __apimark_doc_{i}();`, runs clang on it with
   `-Xclang -ast-dump=json -fparse-all-comments -fsyntax-only -x c++` (same executable
   and prefix, no include paths) through `RunClangForJson`, and converts each
   placeholder's `FullComment` with `ParseFullComment`, so Doxygen commands are handled
-  exactly like any other comment. The temporary file is deleted in a `finally` block.
+  exactly like any other comment. The header is removed with the scratch folder.
 - **GetUseSiteDoc** — returns the use-site doc of the declaration being walked when
   it comes from a macro. Declaration parsers apply it only when clang attached no
   comment of their own (`doc ??= GetUseSiteDoc()`), in `BuildClass` (read before the
@@ -936,11 +948,16 @@ to a member function a macro declares together with a hidden helper (for example
   clang's output cannot be created or written (for example because the temporary
   folder is full). The comment-only run of `ParseUseSiteComments` fails the same way,
   through `RunClangForJson`; its stderr error lines are appended to `Errors`.
-- Temporary combined-header and comment-header cleanup occurs in `finally` blocks
-  regardless of success or failure. The temporary file of clang's output is deleted on
-  close and is disposed on every path: by `RunProcess` or `RunClangForJson` when they
-  fail, and by `Parse` (with the pruned document and the documents read back by
-  `ExtractDeclarations`) when the walk ends or fails.
+- Also thrown when the scratch folder cannot be created under the system temporary
+  folder (the message names the folder and the reason). A combined header or comment
+  header that cannot be written throws the `IOException` or
+  `UnauthorizedAccessException` of the write.
+- The scratch folder, with the combined header and the comment header in it, is
+  removed when `Parse` returns or throws, without following a link left inside it and
+  without throwing (a cleanup failure never hides the result). The temporary file of
+  clang's output is deleted on close and is disposed on every path: by `RunProcess` or
+  `RunClangForJson` when they fail, and by `Parse` (with the pruned document and the
+  documents read back by `ExtractDeclarations`) when the walk ends or fails.
 - An unreadable header loses only the use-site doc comments (or concept text) read
   from it; parsing continues.
 
@@ -957,9 +974,10 @@ to a member function a macro declares together with a hidden helper (for example
   expansion locations for macro expansions and printing a location's `file` and
   `line` only when they differ from the previously printed location's. When owned
   macro-produced declarations have a doc comment above the macro use, clang runs a
-  second time, on a temporary header of those comments only.
-- *Constraints*: must be discoverable at runtime. The temporary folder needs free
-  space of about the size of clang's output while `Parse` runs.
+  second time, on a header of those comments only in the scratch folder.
+- *Constraints*: must be discoverable at runtime and able to read the scratch folder
+  under the system temporary folder, which needs free space of about the size of
+  clang's output while `Parse` runs.
 
 ### Dependencies
 
@@ -970,6 +988,8 @@ to a member function a macro declares together with a hidden helper (for example
   traversed by the walk.
 - **PathHelpers** — `NormalizeCase` and `NormalizeCaseDirectory` resolve source files and
   public include roots to their actual on-disk casing for the ownership check.
+- **FileScope** (Shared Package) — `ScratchDirectory` creates, writes, and removes the scratch
+  folder of the files created for clang; see *FileScope*.
 
 ### Callers
 

@@ -7,6 +7,14 @@ namespace ApiMark.Vhdl.Tests;
 /// <summary>Unit tests for <see cref="VhdlAstParser"/>.</summary>
 public class VhdlAstParserTests
 {
+    /// <summary>
+    ///     Reads a VHDL file and parses its text, as <see cref="VhdlGenerator"/> does after reading the file
+    ///     through its source scope.
+    /// </summary>
+    /// <param name="path">The path of the file to parse.</param>
+    /// <returns>The parsed file model.</returns>
+    private static VhdlFileModel ParseFile(string path) => VhdlAstParser.Parse(path, File.ReadAllText(path));
+
     /// <summary>Validates that inline Doxygen emphasis commands are converted to Markdown in doc comments.</summary>
     [Fact]
     public void VhdlAstParser_Parse_InlineEmphasisCommands_ConvertedToMarkdown()
@@ -29,7 +37,7 @@ public class VhdlAstParserTests
         try
         {
             // Act
-            var model = VhdlAstParser.Parse(path);
+            var model = ParseFile(path);
 
             // Assert
             var entity = Assert.Single(model.Entities);
@@ -72,7 +80,7 @@ public class VhdlAstParserTests
         try
         {
             // Act
-            var entity = Assert.Single(VhdlAstParser.Parse(path).Entities);
+            var entity = Assert.Single(ParseFile(path).Entities);
 
             // Assert
             Assert.NotNull(entity.Doc?.Details);
@@ -102,7 +110,7 @@ public class VhdlAstParserTests
         try
         {
             // Act
-            var entity = Assert.Single(VhdlAstParser.Parse(path).Entities);
+            var entity = Assert.Single(ParseFile(path).Entities);
 
             // Assert
             Assert.NotNull(entity.Doc);
@@ -123,7 +131,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.InverterTbVhd;
 
         // Act
-        var entity = Assert.Single(VhdlAstParser.Parse(path).Entities);
+        var entity = Assert.Single(ParseFile(path).Entities);
 
         // Assert: the tests are collected in order and the abstract stays as its own details paragraph
         Assert.NotNull(entity.Doc);
@@ -249,7 +257,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CounterVhd;
 
         // Act
-        var entity = Assert.Single(VhdlAstParser.Parse(path).Entities);
+        var entity = Assert.Single(ParseFile(path).Entities);
 
         // Assert
         Assert.NotNull(entity.Doc);
@@ -264,7 +272,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.GetFixtureFilePath("counter.vhd");
 
         // Act: invoke parser on the fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: result must contain at least one entity
         Assert.NotEmpty(model.Entities);
@@ -278,7 +286,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.GetFixtureFilePath("counter.vhd");
 
         // Act: invoke parser on the fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: single entity must have at least one generic
         var entity = Assert.Single(model.Entities);
@@ -293,7 +301,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.GetFixtureFilePath("counter.vhd");
 
         // Act: invoke parser on the fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: single entity must have at least one port
         var entity = Assert.Single(model.Entities);
@@ -308,7 +316,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.GetFixtureFilePath("counter.vhd");
 
         // Act: invoke parser on the fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: entity doc comment Summary field must be populated
         var entity = Assert.Single(model.Entities);
@@ -324,7 +332,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.GetFixtureFilePath("counter.vhd");
 
         // Act: invoke parser on the fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: at least one port must have an inline --! trailing comment
         var entity = Assert.Single(model.Entities);
@@ -339,7 +347,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.MuxVhd;
 
         // Act: invoke parser on the mux fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: mux.vhd contains two architecture bodies
         Assert.Equal(2, model.Architectures.Count);
@@ -353,7 +361,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.MuxVhd;
 
         // Act: invoke parser on the mux fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: single entity name must be "mux"
         var entity = Assert.Single(model.Entities);
@@ -368,7 +376,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: at least one package must be present
         Assert.NotEmpty(model.Packages);
@@ -382,7 +390,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: single package must have exactly two type declarations
         var pkg = Assert.Single(model.Packages);
@@ -397,7 +405,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: single package must have exactly two constant declarations
         var pkg = Assert.Single(model.Packages);
@@ -412,7 +420,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: DATA_WIDTH constant must have a non-empty Summary in its doc comment
         var pkg = Assert.Single(model.Packages);
@@ -430,7 +438,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: single package must have exactly one component declaration
         var pkg = Assert.Single(model.Packages);
@@ -445,7 +453,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: single package must have exactly two subprogram declarations
         var pkg = Assert.Single(model.Packages);
@@ -460,7 +468,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: to_natural subprogram kind must be Function
         var pkg = Assert.Single(model.Packages);
@@ -477,7 +485,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: clear_vector subprogram kind must be Procedure
         var pkg = Assert.Single(model.Packages);
@@ -494,7 +502,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: to_natural must have one parameter named "v" of type STD_LOGIC_VECTOR with empty mode
         var pkg = Assert.Single(model.Packages);
@@ -516,7 +524,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: to_natural return type must be "NATURAL"
         var pkg = Assert.Single(model.Packages);
@@ -533,7 +541,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: clear_vector must have one parameter with combined SIGNAL OUT mode
         var pkg = Assert.Single(model.Packages);
@@ -558,7 +566,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: procedure must have a null ReturnType
         var pkg = Assert.Single(model.Packages);
@@ -575,7 +583,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: to_natural doc must contain a @param entry for "v"
         var pkg = Assert.Single(model.Packages);
@@ -593,7 +601,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CommonTypesVhd;
 
         // Act: invoke parser on the common types fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: to_natural doc must have a non-empty Returns field from @return tag
         var pkg = Assert.Single(model.Packages);
@@ -614,7 +622,7 @@ public class VhdlAstParserTests
             File.WriteAllText(tempFile, "this is not valid vhdl syntax!!!");
 
             // Act / Assert: parsing invalid VHDL must throw InvalidOperationException
-            Assert.Throws<InvalidOperationException>(() => VhdlAstParser.Parse(tempFile));
+            Assert.Throws<InvalidOperationException>(() => ParseFile(tempFile));
         }
         finally
         {
@@ -634,7 +642,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CounterVhd;
 
         // Act: invoke parser on the counter fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: the single entity must be named "counter"
         var entity = Assert.Single(model.Entities);
@@ -649,7 +657,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.CounterVhd;
 
         // Act: invoke parser on the counter fixture
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert: at least one generic must have a non-empty inline doc comment
         var entity = Assert.Single(model.Entities);
@@ -667,7 +675,7 @@ public class VhdlAstParserTests
         File.WriteAllText(path, string.Join("\n", lines));
         try
         {
-            return VhdlAstParser.Parse(path);
+            return ParseFile(path);
         }
         finally
         {
@@ -1931,7 +1939,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.SequencerVhd;
 
         // Act
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert
         var arch = Assert.Single(model.Architectures);
@@ -2030,7 +2038,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.SequencerVhd;
 
         // Act
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert
         Assert.NotNull(model.FileDoc);
@@ -2082,7 +2090,7 @@ public class VhdlAstParserTests
         var path = FixturePaths.ModeSelectVhd;
 
         // Act
-        var model = VhdlAstParser.Parse(path);
+        var model = ParseFile(path);
 
         // Assert
         var entity = Assert.Single(model.Entities);

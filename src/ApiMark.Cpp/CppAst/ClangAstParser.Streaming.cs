@@ -102,7 +102,8 @@ internal sealed partial class ClangAstParser
     ///     back with positioned reads by the streaming passes.
     /// </summary>
     /// <remarks>
-    ///     The file never outlives the process, even one that is killed: on Windows it is opened with
+    ///     The file is created in the scratch folder of the parse and never outlives the process, even
+    ///     one that is killed: on Windows it is opened with
     ///     <see cref="FileOptions.DeleteOnClose"/>, so the system deletes it when its handle closes; on
     ///     Linux and macOS, where .NET can only emulate that flag on a normal dispose, its name is removed
     ///     right after it is opened, so the system frees it when the last descriptor closes. All reads and
@@ -114,14 +115,18 @@ internal sealed partial class ClangAstParser
     private sealed class AstSpool : IDisposable
     {
         /// <summary>
-        ///     Creates and opens a new, empty temporary file in <see cref="Path.GetTempPath"/>.
+        ///     Creates and opens a new, empty temporary file in the given folder.
         /// </summary>
+        /// <param name="folder">
+        ///     The fully qualified scratch folder of the parse (see <see cref="Parse"/>); the file is
+        ///     given a unique name in it.
+        /// </param>
         /// <exception cref="InvalidOperationException">
         ///     Thrown when the temporary file cannot be created, naming the file and the reason.
         /// </exception>
-        public AstSpool()
+        public AstSpool(string folder)
         {
-            FilePath = Path.Join(Path.GetTempPath(), $"{SpoolFilePrefix}{Guid.NewGuid():N}.json");
+            FilePath = Path.Join(folder, $"{SpoolFilePrefix}{Guid.NewGuid():N}.json");
             try
             {
                 // A buffer size of 1 disables FileStream buffering; reads use RandomAccess directly
@@ -321,7 +326,7 @@ internal sealed partial class ClangAstParser
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // Best effort: the file is in the temporary folder, which the system cleans
+                    // Best effort: the file is in the scratch folder of the parse, which is removed next
                 }
             }
         }
@@ -452,7 +457,8 @@ internal sealed partial class ClangAstParser
         var selectedHeaders = headers
             .Select(h => PathHelpers.NormalizeCase(Path.GetFullPath(h), directoryEntryCache))
             .ToHashSet(PathHelpers.Comparer);
-        using var spool = new AstSpool();
+        using var scratch = CreateScratchFolder();
+        using var spool = new AstSpool(scratch.Path);
         spool.Stream.Write(Encoding.UTF8.GetBytes(json));
         var parser = new ClangAstParser(options, selectedHeaders, directoryEntryCache);
         using var doc = parser.ReadAstDocument(spool);

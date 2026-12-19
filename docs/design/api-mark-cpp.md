@@ -46,7 +46,10 @@ through the ApiMarkCore interfaces. The system contains the following units:
 ```mermaid
 flowchart TD
     CppGenerator --> ClangAstParser
+    CppGenerator --> GlobFileCollector["GlobFileCollector (ApiMarkCore)"]
+    GlobFileCollector --> FileScope["FileScope (Shared Package)"]
     ClangAstParser --> clang["clang -ast-dump=json (OTS)"]
+    ClangAstParser --> FileScope
     ClangAstParser --> CppAstModel
     CppGenerator --> CppAstModel
     CppGenerator --> CppEmitter
@@ -142,6 +145,9 @@ flowchart TD
 - **ApiMarkCore** — provides `IApiGenerator`, `IApiEmitter`, `EmitConfig`,
   `IContext`, `IMarkdownWriterFactory`, `GlobFileCollector`, `CompactHeadingMarkdownWriter`,
   and `MarkdownEscaper`.
+- **FileScope** (Shared Package) — expands the header selection through `GlobFileCollector`
+  without entering links to folders found below the include roots, and gives `ClangAstParser`
+  the private scratch folder of the files it creates for clang; see *FileScope*.
 
 ## Risk Control Measures
 
@@ -151,9 +157,11 @@ N/A - not a safety-classified software item.
 
 1. The caller builds `CppGeneratorOptions` and calls `CppGenerator.Parse(context)`.
    `CppGenerator` resolves `ApiHeaderPatterns` using `WorkingDirectory` or the
-   process CWD, enumerates the selected headers, and invokes `ClangAstParser`.
-2. `ClangAstParser` invokes clang on a temporary combined header, streams the JSON
-   AST from a temporary file into a pruned document, walks it, and returns
+   process CWD, enumerates the selected headers (writing a warning for each folder
+   link it does not search), and invokes `ClangAstParser`.
+2. `ClangAstParser` invokes clang on a combined header in its private scratch folder,
+   streams the JSON AST from a temporary file in that folder into a pruned document,
+   walks it, removes the scratch folder, and returns
    `CppCompilationResult` containing only declarations whose
    source files are both selected headers and under configured public include
    roots.
@@ -198,6 +206,9 @@ N/A - not a safety-classified software item.
   JSON output, which can exceed a billion characters for a test file that includes a
   large framework; the output is held in a temporary file instead, which needs free
   space of about its size in the temporary folder while a parse runs.
+- Links: links to folders found below the include roots or while expanding
+  `ApiHeaderPatterns` are not searched, so a link loop cannot hang a run; an include
+  root, or the folder part of a pattern, that is a link is searched.
 - Validation: constructor misuse raises `ArgumentNullException` or
   `ArgumentException`; missing default include roots raise
   `DirectoryNotFoundException`; clang discovery or AST failures raise
