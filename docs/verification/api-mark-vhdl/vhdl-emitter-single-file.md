@@ -15,6 +15,11 @@ configuration are required.
 
 ### Acceptance Criteria
 
+- Extended identifiers are escaped in headings, bold entries, and cells, and a pipe is left for
+  the table writer; heading and compact anchor ids are the slugs of the identifiers as declared.
+- An entity section lists only the architectures of the same VHDL identifier.
+- Each parameter row shows the `@param` description of the same VHDL identifier: extended identifiers
+  differing in case keep their own descriptions, and a basic identifier matches regardless of case.
 - `VhdlEmitterSingleFile.Emit` creates exactly one writer in the writer factory output,
   confirming that all content is consolidated into a single Markdown file.
 - The single output file is keyed as `"api"`, confirming it is the expected api file.
@@ -23,8 +28,9 @@ configuration are required.
 - Subprogram sections start with the signature code block and have no sub-headings: the
   parameters table and the bold Returns paragraph follow without headings, so the
   subprogram heading (depth+3) is the deepest heading and `--depth 3` stays within H6.
-- With compact members, sections and subprograms are anchored bold entries and no heading is
-  deeper than the entity or package level; by default no anchors are written.
+- With compact members, sections and subprograms are anchored bold entries whose ids are unique
+  among every heading and anchor id of the page, and no heading is deeper than the entity or
+  package level; by default no anchors are written.
 - An entity's Generics and Ports sections are written only when the entity declares at least
   one generic or port, respectively; no empty-section placeholder is written.
 - The `@test` descriptions of an entity or package are written as a bulleted list under a Tests
@@ -181,6 +187,11 @@ the subprogram is written as `<a id="to_natural"></a>**to\_natural**`, with the 
 escaped and kept in the id. This scenario is tested
 by `VhdlEmitterSingleFile_Emit_CompactMembers_SectionsAreAnchoredEntries`.
 
+**Section named like a later package gets a unique anchor**: Verifies that with compact members
+the Ports section of an entity is anchored `ports-1`, because the later package heading `ports`
+has the id `ports`, so no id of the page repeats. This scenario is tested by
+`VhdlEmitterSingleFile_Emit_CompactSectionNamedLikeLaterPackage_AllIdsUnique`.
+
 **Default output has no anchors**: Verifies that without compact members the subprogram is an
 H4 heading and no paragraph contains an explicit anchor, so the default output is unchanged.
 This scenario is tested by `VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted`.
@@ -206,3 +217,24 @@ also follow the description of the package declared in the same file. This scena
 **The api.md page is completed**: Emits a package with subprograms with and without compact members and
 verifies that the single `api.md` writer was completed. Tested by
 `VhdlEmitterSingleFile_Emit_PackageWithSubprograms_CompletesPage`.
+
+**Extended identifiers render literally**: Emits the extended-identifier model and verifies the
+headings `\\my\*name\\`, `\\my|pkg\\`, and `\\my\*func\\`, the bold entries of the architecture,
+type, constant, and component, and the cells `\\w|d\\`, `\\a|b\\`, and `\\x\*\\`. Tested by
+`VhdlEmitterSingleFile_Emit_ExtendedIdentifiers_EscapesHeadingsEntriesAndCells`.
+
+**Anchors of extended identifiers**: Verifies that with compact members the function `\my*func\`
+is written `**\\my\*func\\**`, escaped once, with the anchor that is the slug of the raw
+identifier. Tested by `VhdlEmitterSingleFile_Emit_ExtendedIdentifiers_AnchorsAreSlugOfIdentifier`.
+
+**Entities differing in case keep their architectures**: Verifies that the sections of `\Bus\`
+and `\bus\` each list only their own architecture. Tested by
+`VhdlEmitterSingleFile_Emit_ExtendedEntitiesDifferingInCase_ListOwnArchitecturesOnly`.
+
+**Parameters differing in case keep their descriptions**: Verifies that the parameters `\Bus\` and
+`\bus\`, each documented with its own `@param`, show `Upper bus.` and `Lower bus.` in their rows.
+Tested by `VhdlEmitterSingleFile_Emit_ExtendedParametersDifferingInCase_DescribeOwnParameters`.
+
+**Basic parameter matches regardless of case**: Verifies that the parameter `Count` shows the
+description of `@param COUNT`. Tested by
+`VhdlEmitterSingleFile_Emit_BasicParameterDifferingInCase_ShowsDescription`.

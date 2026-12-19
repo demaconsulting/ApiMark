@@ -281,7 +281,11 @@ after the marker as the summary.
 lines into a `VhdlDocComment`, recognizing `@brief`, `@param`, `@return`, and `@test` tags.
 
 - `@brief <text>` → `Summary`
-- `@param <name> <description>` → `VhdlParamDoc` entry in `Params`
+- `@param <name> <description>` → `VhdlParamDoc` entry in `Params`. The name ends at the first space
+  (`FindParamNameEnd`), except that a name starting with `\` is an extended identifier, which may contain
+  spaces: it ends just after its closing backslash, and a doubled `\\` inside it is part of the name. So
+  `@param \my name\ The value.` documents the parameter `\my name\`. An extended name without a closing
+  backslash falls back to the first-space rule.
 - `@return <text>` → `Returns`
 - `@test <text>` → one entry in `Tests`, in source order (`IsTestTag` accepts `@test` alone or followed
   by whitespace, so `@testing` stays text); a `@test` line without text is dropped. `@test` lines never

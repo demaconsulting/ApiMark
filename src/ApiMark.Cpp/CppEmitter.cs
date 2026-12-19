@@ -935,7 +935,7 @@ internal sealed partial class CppEmitter : IApiEmitter
 
         var rows = named.Select(tp => new[]
         {
-            tp.Name,
+            MarkdownEscaper.Escape(tp.Name),
             doc?.TemplateParams.FirstOrDefault(p => string.Equals(p.Name, tp.Name, StringComparison.Ordinal))?.Description
                 ?? NoDescriptionPlaceholder,
         });
@@ -1049,7 +1049,7 @@ internal sealed partial class CppEmitter : IApiEmitter
         var combinedCurrentFolder = names.Directory(memberKey);
         using var writer = factory.CreateMarkdown(combinedCurrentFolder, names.Name(memberKey));
 
-        writer.WriteHeading(1, pageName);
+        writer.WriteHeading(1, MarkdownEscaper.Escape(pageName));
 
         // Accumulate external types across all members on this shared page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
@@ -1062,12 +1062,13 @@ internal sealed partial class CppEmitter : IApiEmitter
                     // Constructors and methods both use WriteFunctionContent but need distinct labels.
                     // Include parameter types in the heading so overloaded functions are distinguishable.
                     var fnKind = fn.IsConstructor ? "Constructor" : "Method";
-                    writer.WriteHeading(2, $"{fn.Name}({BuildParameterTypeList(fn)}) ({fnKind})");
+                    var signature = MarkdownEscaper.Escape($"{fn.Name}({BuildParameterTypeList(fn)})");
+                    writer.WriteHeading(2, $"{signature} ({fnKind})");
                     CppEmitterGradualDisclosure.WriteFunctionContent(writer, fn, new CppFunctionWriteContext(nsDisplayName, cls.Name, cppResolver, combinedCurrentFolder, externalTypes, 3));
                     break;
 
                 case CppField field:
-                    writer.WriteHeading(2, $"{field.Name} (Field)");
+                    writer.WriteHeading(2, $"{MarkdownEscaper.Escape(field.Name)} (Field)");
                     CppEmitterGradualDisclosure.WriteFieldContent(writer, nsDisplayName, cls.Name, field);
                     break;
             }
@@ -1123,7 +1124,7 @@ internal sealed partial class CppEmitter : IApiEmitter
         writer.WriteHeading(2, "External Types");
         writer.WriteTable(
             ["Type", "Namespace"],
-            externalTypes.Select(t => new[] { t.TypeString, t.Namespace }));
+            externalTypes.Select(t => new[] { MarkdownEscaper.Escape(t.TypeString), MarkdownEscaper.Escape(t.Namespace) }));
     }
 
     // =========================================================================

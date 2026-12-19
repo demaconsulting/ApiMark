@@ -20,10 +20,10 @@ heading, link label, table cell, and paragraph, and is the one place to review i
 
 The unit also owns the GitHub heading id: `MarkdownText.BuildHeadingAnchor` computes the slug of a
 heading, and **HeadingAnchorTable** (`src/ApiMark.Core/HeadingAnchorTable.cs`) numbers repeated ids
-on one page as GitHub does. Every writer that links to its own headings or writes explicit anchors
-next to them (`CompactHeadingMarkdownWriter`, the .NET gradual-disclosure overload and operator
-pages) uses these two, so ids are computed once, in one way, and an explicit anchor can be kept from
-repeating any heading id of its page.
+on one page as GitHub does. The .NET gradual-disclosure overload and operator pages use these two,
+so an explicit anchor can be kept from repeating any heading id of its page.
+`CompactHeadingMarkdownWriter` allocates its ids with **PageAnchorAllocator** instead, which holds
+the github-slugger character rules and numbers entry anchors past headings written after them.
 
 ### Data Model
 
@@ -140,7 +140,6 @@ N/A - MarkdownText and HeadingAnchorTable use only the .NET base class library.
   into a heading, breadcrumb, link label, table cell, or paragraph.
 - **XmlDocReader** — the labels of crefs written as prose rather than as code spans (a
   constructor, an unresolved `!:` cref, the type cell of an exception table).
-- **CompactHeadingMarkdownWriter** — `HeadingAnchorTable` for its document-wide ids, and
-  `TrimHeadingContent` for its entry text.
+- **CompactHeadingMarkdownWriter** — `TrimHeadingContent` for its entry text.
 - **DotNetEmitterGradualDisclosure** — `HeadingAnchorTable` and `BuildHeadingAnchor` for the anchors
   of overload sections and operators.

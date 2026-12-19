@@ -12,6 +12,19 @@ package plus an `api.md` index page, enabling gradual disclosure navigation
 from the index to individual declaration pages. Package subprograms each get
 their own detail page under a per-package subfolder.
 
+Every VHDL name the emitter writes into Markdown is escaped with `MarkdownEscaper.Escape`, so an
+extended identifier such as `\my*name\` is written `\\my\*name\\` and renders as declared, while a
+pipe is left for the table writer (`\a|b\` is written `\\a|b\\`, and the table writer escapes the
+pipe in a cell). File names, package names in attributions, type definitions, types, and values
+in bold entries are code spans (`MarkdownEscaper.CodeSpan`). Table cells are joined into one line,
+so a generic type or default value written over several source lines does not break the row.
+Doc-comment text is Markdown and is written as it is. The architectures of an entity are those
+whose entity name `VhdlEmitter.IdentifiersEqual` matches, so `\Bus\` and `\bus\` keep their own
+architectures. The same rule finds the `@param` description of each subprogram parameter, so the
+parameters `\Bus\` and `\bus\` keep their own descriptions while `Count` still finds `@param COUNT`.
+
+Gradual pages are addressed by file name (see *VhdlNames*) and carry no anchors of their own.
+
 ### Data Model
 
 **VhdlEmitterGradualDisclosure** (internal sealed class):
@@ -104,9 +117,11 @@ exception propagates.
 
 - **VhdlEmitter** (internal) — instantiates this class and supplies `Options` and
   shared helpers (`GetSummary`, `WriteTests`, `WriteFileDescription`, `FormatArchitectureInternals`,
-  `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
+  `IdentifiersEqual`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create each per-file Markdown
   writer.
+- **MarkdownEscaper** (ApiMarkCore) — escapes VHDL names and builds code spans; the unit tests
+  use the real escaper.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,
   `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlSubprogramDecl`, and
   `VhdlParamDecl` record types.

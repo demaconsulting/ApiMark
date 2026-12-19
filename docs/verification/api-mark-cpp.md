@@ -20,6 +20,8 @@ configuration beyond a standard clang installation is required.
 ## Acceptance Criteria
 
 - All ApiMarkCpp tests pass with zero failures.
+- C++ names, signatures, and types with Markdown-significant characters render literally in every
+  output format, and compact anchors are the slugs of the raw signatures.
 - The generator discovers namespaces, types, free functions, enums, and type aliases from the fixture headers.
 - Doxygen `@brief` comments appear as description paragraphs in generated output.
 - Visibility filtering (Public, PublicAndProtected, All) correctly includes and excludes class
@@ -301,3 +303,12 @@ declared in headers that are only transitively included (not directly matched by
 `ApiHeaderPatterns`) are excluded from the generated documentation, preventing unintended API
 surface expansion. Tested by
 `CppGenerator_Generate_ApiHeaderPatterns_TransitiveInclude_ExcludesNonSelectedSymbols`.
+
+**Markdown-significant signatures render literally**: Parses a temporary header declaring
+`bool operator|(Flags, Flags)`, a member `int* operator*(int* b) const`, the class template `Box`,
+and `void take(Box<int>* p)` (legal C++ that older clang versions parse too), and verifies in
+gradual, single-file, and compact single-file output that the pointer operator heading is
+`operator\*(int \*)`, the pipe operator heading is unchanged, the parameter type keeps
+`\<int\> \*`, and the compact entry is anchored with the slug of the raw signature (requirement
+`ApiMarkCpp-RenderMarkdownLiterally`). Tested by
+`CppGenerator_Generate_MarkdownSignificantSignatures_RenderLiterally`.

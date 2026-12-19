@@ -213,3 +213,17 @@ the no-description placeholder, and not the private one. Tested by
 **Every page is completed**: Emits the rich synthetic model (including a class without members, whose
 page ends early) and the empty model (whose index page ends early) and verifies that every page writer
 was completed. Tested by `CppEmitterGradualDisclosure_Emit_RichAndEmptyData_CompletesEveryPage`.
+
+**Markdown-significant names render literally**: Emits a model with the specialization `Box<int>`,
+the member `int *operator*(int *)`, the free functions `operator|(Flags, Flags)` and
+`take(Box<int> *)`, the enum value `_None`, and a using-declaration containing a backtick, and
+verifies that the headings are `Box\<int\>`, `operator\*(int \*)`, and `operator|(Flags, Flags)`
+(the pipe is left for the table writer), the Returns paragraph is `int \*`, the Types link text is
+`Box\<int\>`, the cells are `Box\<int\> \*`, `int \*`, and `\_None`, and the using-declaration
+cell is a code span with a two-backtick fence. Tested by
+`CppEmitterGradualDisclosure_Emit_MarkdownSignificantNames_EscapesHeadingsLinkTextAndCells`.
+
+**Template base keeps its angle brackets**: Verifies that the page of the class template `Derived`
+deriving from `Base<T>` has the heading `Derived\<T\>` and the paragraph
+`**Inherits**: Base\<T\>`. Tested by
+`CppEmitterGradualDisclosure_Emit_TemplateBase_InheritsShowsAngleBrackets`.

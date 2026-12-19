@@ -12,4 +12,7 @@ package ApiMarkVhdl_VhdlEmitterGradualDisclosure {
             requirementFiles = ("docs/reqstream/api-mark-vhdl/vhdl-emitter-gradual-disclosure.yaml");
         }
     }
+
+    // Escapes VHDL names, including extended identifiers, so they render literally in Markdown
+    dependency VhdlEmitterGradualDisclosure to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
 }

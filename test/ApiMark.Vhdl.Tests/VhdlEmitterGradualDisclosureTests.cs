@@ -886,4 +886,205 @@ public partial class VhdlEmitterGradualDisclosureTests
             Assert.All(factory.Writers, pair => Assert.True(pair.Value.IsCompleted, $"Page '{pair.Key}' was not completed."));
         }
     }
+
+    /// <summary>
+    ///     Validates that extended identifiers render literally on gradual-disclosure pages: headings,
+    ///     link texts, bold entries, and table cells escape their backslashes and asterisks, a pipe is left
+    ///     for the table writer, and the package of a subprogram is named in a code span.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_ExtendedIdentifiers_EscapesHeadingsLinkTextAndCells()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildExtendedIdentifierData();
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: page headings
+        var operations = factory.Writers.Values.SelectMany(w => w.Operations).ToList();
+        Assert.Contains(new HeadingOperation(1, @"\\my\*name\\"), operations);
+        Assert.Contains(new HeadingOperation(1, @"\\my|pkg\\"), operations);
+        Assert.Contains(new HeadingOperation(1, @"\\my\*func\\"), operations);
+
+        // Assert: index link texts and table cells
+        var cells = operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(cells, c => c.StartsWith(@"[\\my\*name\\](", StringComparison.Ordinal));
+        Assert.Contains(cells, c => c.StartsWith(@"[\\my|pkg\\](", StringComparison.Ordinal));
+        Assert.Contains(@"\\w|d\\", cells);
+        Assert.Contains(@"\\a|b\\", cells);
+        Assert.Contains(@"\\x\*\\", cells);
+
+        // Assert: bold entries, the subprogram link, and the code span naming the package
+        var paragraphs = operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains(@"**\\rtl\*\\** (`ext.vhd`): Documented.", paragraphs);
+        Assert.Contains(@"**\\t\*\\** — `(a, b)`", paragraphs);
+        Assert.Contains(paragraphs, p => p.StartsWith(@"**[\\my\*func\\](", StringComparison.Ordinal));
+        Assert.Contains(@"*Function in `\my|pkg\`*", paragraphs);
+    }
+
+    /// <summary>
+    ///     Validates that a generic whose type and default value span several source lines is written as
+    ///     one table row, each cell on one line.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_MultiLineGenericType_WritesOneLineCell()
+    {
+        // Arrange: the type and default as the parser slices them from the source
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var generic = new VhdlGenericDoc("INIT", "std_logic_vector(\n        7 downto 0)", "(others =>\r\n        '0')", null);
+        var fileModels = new List<VhdlFileModel> { new("reg.vhd", [new VhdlEntityDecl("reg", [generic], [], null)], [], []) };
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new VhdlEmitterGradualDisclosure(new VhdlEmitter(options, fileModels), fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: each line break and its indentation became one space
+        var row = Assert.Single(
+            factory.Writers.Values.SelectMany(w => w.Operations).OfType<TableOperation>().SelectMany(t => t.Rows),
+            r => r[0] == "INIT");
+        Assert.Equal("std_logic_vector( 7 downto 0)", row[1]);
+        Assert.Equal(@"(others =\> '0')", row[2]);
+    }
+
+    /// <summary>
+    ///     Validates that the pages of two extended-identifier entities that differ only in case each list
+    ///     only their own architecture, because extended identifiers are case-sensitive.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_ExtendedEntitiesDifferingInCase_ListOwnArchitecturesOnly()
+    {
+        // Arrange: \Bus\ and \bus\, each with one architecture
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var doc = new VhdlDocComment("Documented.", null, []);
+        var fileModels = new List<VhdlFileModel>
+        {
+            new(
+                "bus.vhd",
+                [new VhdlEntityDecl(@"\Bus\", [], [], doc), new VhdlEntityDecl(@"\bus\", [], [], doc)],
+                [new VhdlArchitectureDecl("upper_rtl", @"\Bus\", doc), new VhdlArchitectureDecl("lower_rtl", @"\bus\", doc)],
+                []),
+        };
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new VhdlEmitterGradualDisclosure(new VhdlEmitter(options, fileModels), fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: each entity page lists only its own architecture
+        List<string> PageParagraphs(string heading) => factory.Writers.Values
+            .Single(w => w.Operations.FirstOrDefault() is HeadingOperation { Level: 1 } h && h.Text == heading)
+            .Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        var upper = PageParagraphs(@"\\Bus\\");
+        var lower = PageParagraphs(@"\\bus\\");
+        Assert.Contains(upper, p => p.StartsWith("**upper_rtl**", StringComparison.Ordinal));
+        Assert.DoesNotContain(upper, p => p.StartsWith("**lower_rtl**", StringComparison.Ordinal));
+        Assert.Contains(lower, p => p.StartsWith("**lower_rtl**", StringComparison.Ordinal));
+        Assert.DoesNotContain(lower, p => p.StartsWith("**upper_rtl**", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that two extended-identifier parameters that differ only in case each show their own
+    ///     <c>@param</c> description on the subprogram page, because extended identifiers are case-sensitive.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_ExtendedParametersDifferingInCase_DescribeOwnParameters()
+    {
+        // Arrange: a procedure with parameters \Bus\ and \bus\, each with its own description
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildSubprogramWithParameters(
+            [new VhdlParamDecl(@"\Bus\", "IN", "std_logic"), new VhdlParamDecl(@"\bus\", "IN", "std_logic")],
+            [new VhdlParamDoc(@"\Bus\", "Upper bus."), new VhdlParamDoc(@"\bus\", "Lower bus.")]);
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: each row carries the description written for that exact identifier
+        var table = Assert.Single(factory.GetWriter("my_pkg", "p").Operations.OfType<TableOperation>());
+        Assert.Equal(2, table.Rows.Count);
+        Assert.Equal((@"\\Bus\\", "Upper bus."), (table.Rows[0][0], table.Rows[0][2]));
+        Assert.Equal((@"\\bus\\", "Lower bus."), (table.Rows[1][0], table.Rows[1][2]));
+    }
+
+    /// <summary>
+    ///     Validates that a basic-identifier parameter still finds its <c>@param</c> description when the
+    ///     description names it in a different case, because basic identifiers are case-insensitive.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_BasicParameterDifferingInCase_ShowsDescription()
+    {
+        // Arrange: parameter Count documented as COUNT
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildSubprogramWithParameters(
+            [new VhdlParamDecl("Count", "IN", "natural")],
+            [new VhdlParamDoc("COUNT", "The count.")]);
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the description is matched regardless of case
+        var table = Assert.Single(factory.GetWriter("my_pkg", "p").Operations.OfType<TableOperation>());
+        var row = Assert.Single(table.Rows);
+        Assert.Equal("The count.", row[2]);
+    }
+
+    /// <summary>
+    ///     Builds a package holding one procedure <c>p</c> with the given formal parameters and
+    ///     <c>@param</c> descriptions.
+    /// </summary>
+    /// <param name="parameters">The formal parameters of the procedure.</param>
+    /// <param name="paramDocs">The <c>@param</c> descriptions of the procedure.</param>
+    /// <returns>The emitter and the file models.</returns>
+    private static (VhdlEmitter Emitter, IReadOnlyList<VhdlFileModel> FileModels) BuildSubprogramWithParameters(
+        IReadOnlyList<VhdlParamDecl> parameters,
+        IReadOnlyList<VhdlParamDoc> paramDocs)
+    {
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var subprogram = new VhdlSubprogramDecl(
+            "p",
+            VhdlSubprogramKind.Procedure,
+            "PROCEDURE p",
+            parameters,
+            null,
+            new VhdlDocComment("Documented.", null, paramDocs));
+        var pkg = new VhdlPackageDecl("my_pkg", new VhdlDocComment("Pkg.", null, []), [], [], [], [subprogram]);
+        var fileModels = new List<VhdlFileModel> { new("test.vhd", [], [], [pkg]) };
+        return (new VhdlEmitter(options, fileModels), fileModels);
+    }
+
+    /// <summary>
+    ///     Builds a file model whose names are VHDL extended identifiers with Markdown-significant
+    ///     characters: the entity <c>\my*name\</c> with the generic <c>\w|d\</c> and the port <c>\a|b\</c>,
+    ///     its architecture <c>\rtl*\</c>, and the package <c>\my|pkg\</c> with the type <c>\t*\</c>, the
+    ///     constant <c>\k\</c>, the component <c>\comp*\</c>, and the function <c>\my*func\</c> whose
+    ///     parameter is <c>\x*\</c>.
+    /// </summary>
+    /// <returns>The emitter and the file models.</returns>
+    private static (VhdlEmitter Emitter, IReadOnlyList<VhdlFileModel> FileModels) BuildExtendedIdentifierData()
+    {
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var doc = new VhdlDocComment("Documented.", null, []);
+        var entity = new VhdlEntityDecl(
+            @"\my*name\",
+            [new VhdlGenericDoc(@"\w|d\", "natural", "8", doc)],
+            [new VhdlPortDoc(@"\a|b\", "IN", "std_logic", doc)],
+            doc);
+        var arch = new VhdlArchitectureDecl(@"\rtl*\", @"\my*name\", doc);
+        var function = new VhdlSubprogramDecl(
+            @"\my*func\",
+            VhdlSubprogramKind.Function,
+            @"function \my*func\ (\x*\ : natural) return natural",
+            [new VhdlParamDecl(@"\x*\", "IN", "natural")],
+            "natural",
+            doc);
+        var pkg = new VhdlPackageDecl(
+            @"\my|pkg\",
+            doc,
+            [new VhdlTypeDecl(@"\t*\", "(a, b)", doc)],
+            [new VhdlConstantDecl(@"\k\", "natural", "0", doc)],
+            [new VhdlComponentDecl(@"\comp*\", doc)],
+            [function]);
+        var fileModels = new List<VhdlFileModel> { new("ext.vhd", [entity], [arch], [pkg]) };
+        return (new VhdlEmitter(options, fileModels), fileModels);
+    }
 }

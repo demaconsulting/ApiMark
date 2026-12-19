@@ -26,7 +26,9 @@ flowchart TD
     FileMarkdownWriterFactory --> |implements| IMarkdownWriterFactory
     FileMarkdownWriter --> |implements| IMarkdownWriter
     CompactHeadingMarkdownWriter --> |decorates| IMarkdownWriter
-    CompactHeadingMarkdownWriter --> |numbers ids with| MarkdownText
+    CompactHeadingMarkdownWriter --> |strips heading content with| MarkdownText
+    CompactHeadingMarkdownWriter --> |allocates ids with| PageAnchorAllocator
+    MarkdownEscaper
     IMarkdownWriterFactory --> |creates| IMarkdownWriter
     FileMarkdownWriterFactory --> |writes through| FileScope
     FileMarkdownWriterFactory --> |validates with| FileNameRules
@@ -237,8 +239,8 @@ stale pages.
   (the new list is written before any page is deleted); one run at a time per folder.
 
 **CompactHeadingMarkdownWriter (public)**: `IMarkdownWriter` decorator that writes
-headings below a maximum level as `<a id="{id}"></a>**{text}**` entries, with the ids
-GitHub would give those headings, and forwards everything else to the wrapped writer.
+headings below a maximum level as `<a id="{id}"></a>**{text}**` entries, with ids unique among
+every heading id and anchor id of the page, and forwards everything else to the wrapped writer.
 
 - *Type*: In-process .NET public API.
 - *Role*: Shared utility — the single-file emitters of ApiMarkCpp, ApiMarkDotNet, and
@@ -248,7 +250,24 @@ GitHub would give those headings, and forwards everything else to the wrapped wr
   constructor's level check (0 to `MaxHeadingLevelLimit`, which is 6) on its own, so a caller
   can reject a level before opening the writer to wrap. See
   `docs/design/api-mark-core/compact-heading-markdown-writer.md`.
-- *Constraints*: Not thread-safe, like every `IMarkdownWriter`; one instance per file.
+- *Constraints*: Not thread-safe, like every `IMarkdownWriter`; one instance per file. The page
+  is held in memory until `Complete`, when the entry ids are allocated and the page is written to
+  `inner`.
+
+**PageAnchorAllocator (public)**: Per-page allocator of heading and explicit anchor ids, so that
+no two ids of a Markdown page are equal.
+
+- *Type*: In-process .NET public API.
+- *Role*: Shared utility — `CompactHeadingMarkdownWriter` uses it for every heading and anchor of
+  a compact single-file page; the language emitters can use it for any page that mixes headings
+  and explicit anchors.
+- *Contract*: `static string Slug(string text)` returns the GitHub (github-slugger) base id of
+  raw or Markdown-escaped text; `string AddHeading(string text)` records a heading in page order
+  and returns the id a renderer gives it; `string AddAnchor(string text)` returns an anchor id
+  numbered past every heading id and earlier anchor id, or `""` when no anchor is to be written.
+  See `docs/design/api-mark-core/page-anchor-allocator.md`.
+- *Constraints*: every heading must be added before the first anchor (`AddHeading` then throws
+  `InvalidOperationException`); not thread-safe; one instance per page.
 
 **MarkdownText (public)**: Public static utility that turns raw API text into inline Markdown
 that renders exactly as written and computes the id GitHub gives a heading, with
@@ -257,8 +276,8 @@ that renders exactly as written and computes the id GitHub gives a heading, with
 - *Type*: In-process .NET public API.
 - *Role*: Shared utility — the .NET emitters escape every name and default value they place in
   a heading, breadcrumb, link label, table cell, or prose with it, so every name is escaped by
-  one rule; `CompactHeadingMarkdownWriter` and the .NET gradual-disclosure emitter compute and
-  number their anchors with it, so ids agree in every output format.
+  one rule; the .NET gradual-disclosure emitter computes and numbers its anchors with it, and
+  `CompactHeadingMarkdownWriter` strips heading content with it.
 - *Contract*: `string EscapeInline(string text)` backslash-escapes `\`, `` ` ``, `*`, `<`, `>`,
   and `~`; a run of `_` unless it is between two letters or digits; `&` only where it starts a
   character reference; and `[` and `]` without a partner, or paired around a `]` that `(` follows, so
@@ -270,6 +289,20 @@ that renders exactly as written and computes the id GitHub gives a heading, with
   heading id is unchanged, and must be applied once, to raw text, and never to text placed in a code
   span. A `HeadingAnchorTable` belongs to one page and is not thread-safe; a page with explicit anchors
   registers all of its headings before them.
+
+**MarkdownEscaper (public)**: Stateless static utility that makes code-derived text render
+literally in Markdown.
+
+- *Type*: In-process .NET public API.
+- *Role*: Shared utility — the C++ and VHDL emitters and `CppTypeLinkResolver` escape every
+  name, signature, and type they write into headings, lists, link texts, paragraphs, and table
+  cells.
+- *Contract*: `static string Escape(string text)` backslash-escapes the characters that would
+  change the rendering, leaves `|` for the table writer and in-word `_` as written, and joins
+  line breaks; `static string CodeSpan(string code)` returns an inline code span with a fence the
+  code cannot close. The slug of escaped text equals the slug of the raw text, so escaping never
+  changes a heading id. See `docs/design/api-mark-core/markdown-escaper.md`.
+- *Constraints*: not for doc-comment text, which is Markdown; pure and thread-safe.
 
 **GlobFileCollector (public utility)**: Stateless public static utility for discovering
 files on the filesystem using gitignore-style glob patterns.

@@ -15,6 +15,13 @@ configuration are required.
 
 ### Acceptance Criteria
 
+- Extended identifiers are escaped in headings, link texts, bold entries, and cells; a pipe is left
+  for the table writer, and package names, file names, and definitions are code spans.
+- A generic type or default value written over several lines is one line in its cell.
+- An entity page lists only the architectures of the same VHDL identifier.
+- Each parameter row of a subprogram page shows the `@param` description of the same VHDL identifier:
+  extended identifiers differing in case keep their own descriptions, and a basic identifier matches
+  regardless of case.
 - `VhdlEmitterGradualDisclosure.Emit` produces an api index page in the writer factory output.
 - `VhdlEmitterGradualDisclosure.Emit` produces at least one entity detail page in addition to
   the api index page.
@@ -140,3 +147,29 @@ This scenario is tested by `VhdlEmitterGradualDisclosure_Emit_FileDoc_ShownOnEnt
 with a parameterized subprogram, and verifies that every page writer (index, entity, package, and
 subprogram pages) was completed. Tested by
 `VhdlEmitterGradualDisclosure_Emit_EntitiesAndPackages_CompletesEveryPage`.
+
+**Extended identifiers render literally**: Emits a model whose entity, generic, port,
+architecture, package, type, function, and parameter are extended identifiers, and verifies the
+headings `\\my\*name\\`, `\\my|pkg\\`, and `\\my\*func\\`, the link texts and cells
+`\\my\*name\\`, `\\my|pkg\\`, `\\w|d\\`, `\\a|b\\`, and `\\x\*\\`, the bold entries of the
+architecture and type, the subprogram link, and the attribution `*Function in` followed by the
+package name as a code span. Tested by
+`VhdlEmitterGradualDisclosure_Emit_ExtendedIdentifiers_EscapesHeadingsLinkTextAndCells`.
+
+**Multi-line generic on one line**: Verifies that the generic type `std_logic_vector(` followed by
+a line break and `7 downto 0)`, and a default value broken after `=>`, are written as
+`std_logic_vector( 7 downto 0)` and `(others =\> '0')`. Tested by
+`VhdlEmitterGradualDisclosure_Emit_MultiLineGenericType_WritesOneLineCell`.
+
+**Entities differing in case keep their architectures**: Verifies that the pages of `\Bus\` and
+`\bus\` each list only their own architecture. Tested by
+`VhdlEmitterGradualDisclosure_Emit_ExtendedEntitiesDifferingInCase_ListOwnArchitecturesOnly`.
+
+**Parameters differing in case keep their descriptions**: Verifies that on the subprogram page the
+parameters `\Bus\` and `\bus\`, each documented with its own `@param`, show `Upper bus.` and
+`Lower bus.` in their rows. Tested by
+`VhdlEmitterGradualDisclosure_Emit_ExtendedParametersDifferingInCase_DescribeOwnParameters`.
+
+**Basic parameter matches regardless of case**: Verifies that the parameter `Count` shows the
+description of `@param COUNT`. Tested by
+`VhdlEmitterGradualDisclosure_Emit_BasicParameterDifferingInCase_ShowsDescription`.

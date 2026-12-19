@@ -27,6 +27,7 @@ sections:
               - ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
               - ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
+              - ApiMarkCpp-CppEmitter-RenderNamesLiterally
             tests:
               - CppEmitter_Emit_GradualDisclosureFormat_ProducesMultipleFiles
               - CppEmitter_Emit_SingleFileFormat_ProducesSingleApiFile
@@ -211,3 +212,14 @@ sections:
               WriteExternalTypesSection.
             tests:
               - CppEmitter_WriteExternalTypesSection_WithEntries_WritesExternalTypesSection
+          - id: ApiMarkCpp-CppEmitter-RenderNamesLiterally
+            title: >-
+              CppEmitter shall Markdown-escape the member names and signatures in the headings of a combined member
+              page, the template parameter names of a Template Parameters table, and the type and namespace cells
+              of an External Types table, so that they render literally.
+            justification: |
+              These shared sections are written on pages of both output formats; a leading underscore, an asterisk,
+              or angle brackets in a C++ name would otherwise start emphasis or be read as an HTML tag.
+            tests:
+              - CppEmitter_WriteCombinedMemberPage_MarkdownSignificantSignatures_EscapesHeadings
+              - CppEmitter_WriteExternalTypesSection_UnderscoredOrTemplateType_EscapesCells

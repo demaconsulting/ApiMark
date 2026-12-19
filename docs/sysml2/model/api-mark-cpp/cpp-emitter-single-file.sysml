@@ -12,4 +12,7 @@ package ApiMarkCpp_CppEmitterSingleFile {
             requirementFiles = ("docs/reqstream/api-mark-cpp/cpp-emitter-single-file.yaml");
         }
     }
+
+    // Escapes C++ names, signatures, and types so they render literally in Markdown
+    dependency CppEmitterSingleFile to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
 }

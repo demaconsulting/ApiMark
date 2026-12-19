@@ -10,6 +10,23 @@
 VhdlEmitterSingleFile writes all VHDL API documentation into a single `api.md`
 file using heading levels offset by `EmitConfig.HeadingDepth`.
 
+Every VHDL name the emitter writes into Markdown is escaped with `MarkdownEscaper.Escape`, so an
+extended identifier such as `\my*name\` is written `\\my\*name\\` and renders as declared, while a
+pipe is left for the table writer (`\a|b\` is written `\\a|b\\`, and the table writer escapes the
+pipe in a cell). File names, package names in attributions, type definitions, types, and values
+in bold entries are code spans (`MarkdownEscaper.CodeSpan`). Table cells are joined into one line,
+so a generic type or default value written over several source lines does not break the row.
+Doc-comment text is Markdown and is written as it is. The architectures of an entity are those
+whose entity name `VhdlEmitter.IdentifiersEqual` matches, so `\Bus\` and `\bus\` keep their own
+architectures. The same rule finds the `@param` description of each subprogram parameter, so the
+parameters `\Bus\` and `\bus\` keep their own descriptions while `Count` still finds `@param COUNT`.
+
+Anchor scheme: the id of a single-file heading is the GitHub slug of the identifier as
+shown, which escaping does not change (see *PageAnchorAllocator Design*). Basic identifiers end
+up lower-case; extended identifiers keep their letters, digits, `-`, and `_` and lose the
+backslashes and other punctuation, so `\bus*\` gets `bus`. Repeats are numbered `-1`, `-2` in page
+order, and with compact members an entry is numbered past every heading id of the page.
+
 ### Data Model
 
 **VhdlEmitterSingleFile** (internal sealed class):
@@ -129,10 +146,13 @@ published and an earlier `api.md` is kept; the exception propagates.
 
 - **VhdlEmitter** (internal) — instantiates this class and supplies `Options` and
   shared helpers (`GetSummary`, `WriteTests`, `WriteTestsParagraph`, `WriteFileDescription`,
-  `FormatArchitectureInternals`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
+  `FormatArchitectureInternals`, `IdentifiersEqual`, `DescriptionColumnHeader`,
+  `NoDescriptionPlaceholder`).
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create the single Markdown writer.
 - **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps that writer when
   `EmitConfig.CompactMembers` is set.
+- **MarkdownEscaper** (ApiMarkCore) — escapes VHDL names and builds code spans; the unit tests
+  use the real escaper.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,
   `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlSubprogramDecl`, and
   `VhdlParamDecl` record types.

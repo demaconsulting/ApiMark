@@ -1011,6 +1011,46 @@ internal static partial class VhdlAstParser
         }
 
         /// <summary>
+        ///     Finds where the parameter name ends in the text that follows an <c>@param</c> tag.
+        /// </summary>
+        /// <remarks>
+        ///     A basic identifier ends at the first space. An extended identifier (IEEE 1076-2008 section 15.4.3)
+        ///     starts with a backslash and may itself contain spaces, so it ends just after its closing backslash;
+        ///     a doubled backslash inside it is an escaped backslash, not the closing one. An extended identifier
+        ///     with no closing backslash is malformed and falls back to the first-space rule.
+        /// </remarks>
+        /// <param name="rest">The trimmed text after <c>@param </c>. Must not be null.</param>
+        /// <returns>
+        ///     The length of the parameter name, or <c>rest.Length</c> when the whole text is the name.
+        /// </returns>
+        private static int FindParamNameEnd(string rest)
+        {
+            if (rest.StartsWith('\\'))
+            {
+                // Scan for the closing backslash, stepping over each doubled backslash
+                var i = 1;
+                while (i < rest.Length)
+                {
+                    if (rest[i] != '\\')
+                    {
+                        i++;
+                    }
+                    else if (i + 1 < rest.Length && rest[i + 1] == '\\')
+                    {
+                        i += 2;
+                    }
+                    else
+                    {
+                        return i + 1;
+                    }
+                }
+            }
+
+            var spaceIdx = rest.IndexOf(' ');
+            return spaceIdx < 0 ? rest.Length : spaceIdx;
+        }
+
+        /// <summary>
         ///     Parses a list of --! comment lines into a structured <see cref="VhdlDocComment"/>,
         ///     recognizing <c>@brief</c>, <c>@param</c>, <c>@return</c>, and <c>@test</c> tags.
         /// </summary>
@@ -1045,11 +1085,11 @@ internal static partial class VhdlAstParser
                 else if (tagLine.StartsWith("@param ", StringComparison.Ordinal))
                 {
                     var rest = tagLine["@param ".Length..].Trim();
-                    var spaceIdx = rest.IndexOf(' ');
-                    if (spaceIdx > 0)
+                    var nameEnd = FindParamNameEnd(rest);
+                    if (nameEnd < rest.Length)
                     {
-                        var paramName = rest[..spaceIdx];
-                        var paramDesc = ConvertInlineDoxygen(rest[(spaceIdx + 1)..].Trim());
+                        var paramName = rest[..nameEnd];
+                        var paramDesc = ConvertInlineDoxygen(rest[nameEnd..].Trim());
                         paramDocs.Add(new VhdlParamDoc(paramName, paramDesc));
                     }
                     else if (rest.Length > 0)

@@ -12,6 +12,10 @@ namespace declarations, dispatches to the format-specific emitter selected by
 `EmitConfig.Format`, and centralizes the shared helper methods used by both the
 single-file and gradual-disclosure layouts.
 
+The shared sections it writes escape every C++ name with `MarkdownEscaper.Escape`: the H1 and H2
+headings of a combined member page (`\_M_get(int \*) (Method)`), the names of a Template
+Parameters table, and the type and namespace cells of an External Types table.
+
 ### Data Model
 
 **CppEmitter.NamespaceDeclarations** (internal class): mutable namespace-grouping
@@ -295,6 +299,8 @@ supplies non-null values).
   `CppField`, `CppEnum`, and `CppTypeAlias` records.
 - **PathHelpers** — `NormalizeCase` and `NormalizeCaseDirectory` resolve `GetIncludePath`'s
   source file and public include roots to their actual on-disk casing.
+- **MarkdownEscaper** (ApiMarkCore) — escapes the headings of combined member pages, template
+  parameter names, and External Types cells; the unit tests use the real escaper.
 
 ### Callers
 

@@ -18,11 +18,21 @@ The library title text is `EmitConfig.Title` when one is supplied. When
 headings are at `HeadingDepth`. When `EmitConfig.CompactMembers` is set, the `api.md`
 writer is wrapped in `CompactHeadingMarkdownWriter` with the maximum heading level
 `depth+2`, so namespaces and types stay headings and every H{depth+3} heading (members and
-class-scoped type aliases) is written as an `<a id="{id}"></a>**{text}**` entry carrying the
-id the heading would have had; without the option no wrapper is created and the output is
+class-scoped type aliases) is written as an `<a id="{id}"></a>**{text}**` entry whose id is
+unique among every heading and anchor id of the page; without the option no wrapper is created and the output is
 unchanged. Type links are omitted in single-file mode to prevent anchor collisions when all
 members share a single file. The path convention appendix is also omitted because it
 only applies to the multi-file layout.
+
+Every C++ name, signature, and type the emitter writes into Markdown is escaped with
+`MarkdownEscaper.Escape`: the namespace, type, free-function, enum, alias, concept, variable, and
+member headings (`operator\*(int \*)`, `Box\<int\>`), the member bullets, the parameter-name,
+parameter-type, and enum-value cells, and the type shown in a `**Returns:**` paragraph without a
+description. A pipe is left for the table writer, so `operator|(Flags, Flags)` is written as is.
+Using-declaration cells and the parent class of a `Nested type of` paragraph are code spans
+(`MarkdownEscaper.CodeSpan`). Doc-comment text (summaries, details, notes, parameter and return
+descriptions) is Markdown and is written as it is, and so are the configured title and description.
+Escaping does not change a heading id, so compact anchors and links stay stable.
 
 ### Data Model
 
@@ -169,6 +179,8 @@ to create the single `api.md` writer via `CreateMarkdown("", "api")`.
 - **IMarkdownWriterFactory** (ApiMarkCore) — supplies the single Markdown writer.
 - **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps that writer when
   `EmitConfig.CompactMembers` is set.
+- **MarkdownEscaper** (ApiMarkCore) — escapes C++ names, signatures, and types and builds code
+  spans; the unit tests use the real escaper.
 
 ### Callers
 

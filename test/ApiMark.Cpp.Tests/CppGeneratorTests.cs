@@ -2311,7 +2311,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.True(factory.Writers.ContainsKey("fixtures/traits{traits{int}}"), "Expected the nested-argument specialization page");
         Assert.False(factory.Writers.ContainsKey("fixtures/traits{long}"));
         Assert.Equal(
-            "traits<int>",
+            @"traits\<int\>",
             factory.Writers["fixtures/traits{int}"].Operations.OfType<HeadingOperation>().First().Text);
 
         // Assert: the namespace Types table lists the specializations right after the primary
@@ -2320,7 +2320,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             .Where(cell => cell.StartsWith("[traits", StringComparison.Ordinal))
             .ToList();
         Assert.Equal("[traits](fixtures/traits.md)", names[0]);
-        Assert.Contains("[traits<int>](fixtures/traits{int}.md)", names);
+        Assert.Contains(@"[traits\<int\>](fixtures/traits{int}.md)", names);
     }
 
     /// <summary>Validates that a derived class page lists base members brought in by using-declarations.</summary>
@@ -2354,7 +2354,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             "template <class T, unsigned long N = 4, Integral I = int, template <typename> class C = Box, typename... Ts>",
             signature,
             StringComparison.Ordinal);
-        Assert.Equal("Buffer<T, N, I, C, Ts...>", writer.Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Equal(@"Buffer\<T, N, I, C, Ts...\>", writer.Operations.OfType<HeadingOperation>().First().Text);
         Assert.Contains(writer.Operations.OfType<HeadingOperation>(), h => h.Level == 2 && h.Text == "Template Parameters");
         var rows = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
         Assert.Contains(rows, r => r[0] == "N" && r[1] == "The capacity.");
@@ -2491,6 +2491,79 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates end to end that C++ names and types with Markdown-significant characters (a pipe operator, a
+    ///     pointer operator, and a template specialization used through a pointer) render literally in gradual,
+    ///     single-file, and compact single-file output: asterisks and angle brackets are escaped in headings, link
+    ///     texts, and cells, a pipe is left for the table writer, and a compact entry's anchor is the slug of the
+    ///     raw signature.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MarkdownSignificantSignatures_RenderLiterally()
+    {
+        // Arrange: legal C++ that every supported clang version parses (an operator needs a class or enum operand)
+        var includeDir = Path.Join(Path.GetTempPath(), "ApiMarkCppMarks_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(includeDir);
+        try
+        {
+            File.WriteAllText(
+                Path.Join(includeDir, "marks.h"),
+                """
+                #pragma once
+                namespace marks {
+                /// @brief Flag set.
+                enum class Flags { None = 0, Read = 1 };
+                /// @brief Combines flags.
+                bool operator|(Flags a, Flags b);
+                /// @brief Pointer helpers.
+                struct Ptrs {
+                    /// @brief Multiplies a pointer.
+                    int* operator*(int* b) const;
+                };
+                /// @brief A box.
+                template <class T> struct Box {};
+                /// @brief Takes a box.
+                void take(Box<int>* p);
+                }
+                """);
+            var options = new CppGeneratorOptions { LibraryName = "Marks", PublicIncludeRoots = [includeDir] };
+            var parsed = new CppGenerator(options).Parse(new InMemoryContext());
+            var gradual = new InMemoryMarkdownWriterFactory();
+            var single = new InMemoryMarkdownWriterFactory();
+            var compact = new InMemoryMarkdownWriterFactory();
+
+            // Act
+            parsed.Emit(gradual, new EmitConfig(), new InMemoryContext());
+            parsed.Emit(single, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+            parsed.Emit(compact, new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true }, new InMemoryContext());
+
+            // Assert: in every format the pointer operator is escaped and the pipe operator is unchanged
+            static List<MarkdownOperation> All(InMemoryMarkdownWriterFactory factory) =>
+                factory.Writers.Values.SelectMany(w => w.Operations).ToList();
+            static List<string> Cells(InMemoryMarkdownWriterFactory factory) =>
+                All(factory).OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r).ToList();
+            Assert.Contains(All(gradual).OfType<HeadingOperation>(), h => h.Text == @"operator\*(int \*)");
+            Assert.Contains(All(single).OfType<HeadingOperation>(), h => h.Text == @"operator\*(int \*)");
+            Assert.Contains(All(gradual).OfType<HeadingOperation>(), h => h.Text.StartsWith("operator|(", StringComparison.Ordinal));
+            Assert.Contains(All(single).OfType<HeadingOperation>(), h => h.Text.StartsWith("operator|(", StringComparison.Ordinal));
+
+            // Assert: the template parameter type keeps its angle brackets and asterisk in every format
+            Assert.Contains(Cells(gradual), c => c.EndsWith(@"\<int\> \*", StringComparison.Ordinal));
+            Assert.Contains(Cells(single), c => c.EndsWith(@"Box\<int\> \*", StringComparison.Ordinal));
+            Assert.Contains(Cells(compact), c => c.EndsWith(@"Box\<int\> \*", StringComparison.Ordinal));
+
+            // Assert: the compact entry renders literally and is anchored with the slug of the raw signature
+            var anchor = PageAnchorAllocator.Slug("operator*(int *)");
+            Assert.Contains(
+                new ParagraphOperation($@"<a id=""{anchor}""></a>**operator\*(int \*)**"),
+                All(compact));
+        }
+        finally
+        {
+            Directory.Delete(includeDir, recursive: true);
+        }
+    }
+
+    /// <summary>
     ///     Validates that the field pages of a class show each field name inside its declarator: a
     ///     function pointer, an array, a member-function pointer, a data-member pointer, a pointer to an
     ///     array, a pointer array, an array of function pointers, a constexpr function pointer, which keeps its implied const,
@@ -2556,7 +2629,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.EndsWith("DeclaratorTarget::*handler)(int))", apply, StringComparison.Ordinal);
         Assert.Contains(
             factory.Writers["fixtures/on_declarator_change"].Operations.OfType<TableOperation>(),
-            t => t.Rows.Any(r => r[0] == "cb" && r[1] == "void (*)(int)"));
+            t => t.Rows.Any(r => r[0] == "cb" && r[1] == @"void (\*)(int)"));
     }
 
     /// <summary>Validates that single-file output shows function and method parameters with their names inside their declarators.</summary>
@@ -2659,7 +2732,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.Contains("void fixtures::defaults_from_macros(int level = FIXTURE_DEFAULT_LEVEL, int scaled = FIXTURE_SCALE(2))", signatures);
         Assert.Contains("int fixtures::Format(const char *format, ...)", signatures);
         Assert.Contains("// fixtures::VariadicLogger::Log\nvoid Log(const char *format, ...) const", signatures);
-        Assert.Contains("Format(const char *, ...)", headings);
+        Assert.Contains(@"Format(const char \*, ...)", headings);
 
         // Assert: parameter packs
         Assert.Contains("template <typename... Args>\nint fixtures::FormatArgs(const char *format, Args &&... args)", signatures);
@@ -2692,8 +2765,8 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         // Assert: the namespace page shows the return types, and the member-pointer return no longer splits
         // into a garbled External Types row ("*)(int)" in the Type cell)
         var rows = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
-        Assert.Contains(rows, r => r[0].Contains("[declarator_handler]", StringComparison.Ordinal) && r[1] == "void (*)(int)");
-        Assert.Contains(rows, r => r[0].Contains("[declarator_row]", StringComparison.Ordinal) && r[1] == "int (&)[3]");
+        Assert.Contains(rows, r => r[0].Contains("[declarator_handler]", StringComparison.Ordinal) && r[1] == @"void (\*)(int)");
+        Assert.Contains(rows, r => r[0].Contains("[declarator_row]", StringComparison.Ordinal) && r[1] == @"int (&)\[3\]");
         Assert.DoesNotContain(rows, r => r[0] == "*)(int)");
     }
 
@@ -2759,20 +2832,20 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
         // Assert: conversions
         var operators = factory.Writers["fixtures/LiteralWidget/operators"].Operations;
-        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == "operator LiteralBox<'('>()");
-        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == "operator LiteralBox<'<'>()");
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == @"operator LiteralBox\<'('\>()");
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == @"operator LiteralBox\<'\<'\>()");
         Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code.EndsWith("\nexplicit operator LiteralBox<'('>() const", StringComparison.Ordinal));
         Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code.EndsWith("\noperator LiteralBox<'<'>() const", StringComparison.Ordinal));
 
         // Assert: specializations
-        Assert.Equal("LiteralBox<'>'>", factory.Writers["fixtures/LiteralBox{'}'}"].Operations.OfType<HeadingOperation>().First().Text);
-        Assert.Equal("LiteralBox<')'>", factory.Writers["fixtures/LiteralBox{'_'}"].Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Equal(@"LiteralBox\<'\>'\>", factory.Writers["fixtures/LiteralBox{'}'}"].Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Equal(@"LiteralBox\<')'\>", factory.Writers["fixtures/LiteralBox{'_'}"].Operations.OfType<HeadingOperation>().First().Text);
 
         // Assert: the namespace page shows declarator return types as written, without links
         var rows = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
-        Assert.Contains(rows, r => r[0].Contains("[literal_trailing]", StringComparison.Ordinal) && r[1] == "LiteralBox<'('> (*)(int)");
-        Assert.Contains(rows, r => r[0].Contains("[literal_open_handler]", StringComparison.Ordinal) && r[1] == "LiteralBox<'('> (*)(double)");
-        Assert.Contains(rows, r => r[0].Contains("[literal_callback]", StringComparison.Ordinal) && r[1] == "LiteralBox<')'> (*)(int)");
+        Assert.Contains(rows, r => r[0].Contains("[literal_trailing]", StringComparison.Ordinal) && r[1] == @"LiteralBox\<'('\> (\*)(int)");
+        Assert.Contains(rows, r => r[0].Contains("[literal_open_handler]", StringComparison.Ordinal) && r[1] == @"LiteralBox\<'('\> (\*)(double)");
+        Assert.Contains(rows, r => r[0].Contains("[literal_callback]", StringComparison.Ordinal) && r[1] == @"LiteralBox\<')'\> (\*)(int)");
     }
 
     /// <summary>
@@ -2802,9 +2875,9 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
         // Assert: headings
         Assert.Contains("literal_take_char(decltype(')'))", headings);
-        Assert.Contains("LiteralBox<'>'>", headings);
-        Assert.Contains("LiteralBox<')'>", headings);
-        Assert.Contains("operator LiteralBox<'<'>()", headings);
+        Assert.Contains(@"LiteralBox\<'\>'\>", headings);
+        Assert.Contains(@"LiteralBox\<')'\>", headings);
+        Assert.Contains(@"operator LiteralBox\<'\<'\>()", headings);
     }
 
     /// <summary>
@@ -2858,14 +2931,14 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
         // Assert: specializations named as written
         var headings = factory.Writers.Values.Select(w => w.Operations.OfType<HeadingOperation>().FirstOrDefault()?.Text).ToList();
-        Assert.Contains("ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>", headings);
-        Assert.Contains("ComparisonSelector<ComparisonBox<bool{2 > 1}>>", headings);
-        Assert.Contains("ComparisonSelector<ComparisonBox<(1 > 2)>>", headings);
-        Assert.Contains("ComparisonSelector<ComparisonNumberBox<1 << 2>>", headings);
+        Assert.Contains(@"ComparisonSelector\<ComparisonTypeBox\<int\[2 \> 1\]\>\>", headings);
+        Assert.Contains(@"ComparisonSelector\<ComparisonBox\<bool{2 \> 1}\>\>", headings);
+        Assert.Contains(@"ComparisonSelector\<ComparisonBox\<(1 \> 2)\>\>", headings);
+        Assert.Contains(@"ComparisonSelector\<ComparisonNumberBox\<1 \<\< 2\>\>", headings);
 
         // Assert: the parameter table shows a declarator type as written, without links
         var cells = factory.Writers["fixtures/ComparisonBounds/take_less"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r).ToList();
-        Assert.Contains("ComparisonTypeBox<int[N < 2 ? 1 : 2]> (*)(int)", cells);
+        Assert.Contains(@"ComparisonTypeBox\<int\[N \< 2 ? 1 : 2\]\> (\*)(int)", cells);
         Assert.DoesNotContain(cells, c => c.Contains("[ComparisonTypeBox]", StringComparison.Ordinal));
     }
 
@@ -2897,9 +2970,9 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.Contains(signatures, s => s.EndsWith("ComparisonTypeBox<int[N > 1 ? 1 : 2]>::*greater_method())(int)", StringComparison.Ordinal));
 
         // Assert: headings
-        Assert.Contains("ComparisonSelector<ComparisonTypeBox<int[2 > 1]>>", headings);
-        Assert.Contains("ComparisonSelector<ComparisonBox<bool{2 > 1}>>", headings);
-        Assert.Contains("ComparisonSelector<ComparisonNumberBox<1 << 2>>", headings);
+        Assert.Contains(@"ComparisonSelector\<ComparisonTypeBox\<int\[2 \> 1\]\>\>", headings);
+        Assert.Contains(@"ComparisonSelector\<ComparisonBox\<bool{2 \> 1}\>\>", headings);
+        Assert.Contains(@"ComparisonSelector\<ComparisonNumberBox\<1 \<\< 2\>\>", headings);
     }
 
     /// <summary>
@@ -3055,10 +3128,10 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         var box = factory.Writers["fixtures/ConversionBox/operators"].Operations;
 
         // Assert: headings
-        Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == "operator T *()");
+        Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == @"operator T \*()");
         Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == "operator size_type()");
-        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == "operator U *()");
-        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == "operator ConversionPair<T, U>()");
+        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == @"operator U \*()");
+        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == @"operator ConversionPair\<T, U\>()");
 
         // Assert: signatures
         Assert.Contains(
@@ -3081,8 +3154,8 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
 
         // Assert
-        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "operator T *()");
-        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "operator ConversionPair<T, U>()");
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == @"operator T \*()");
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == @"operator ConversionPair\<T, U\>()");
         Assert.Contains(
             operations.OfType<SignatureOperation>(),
             s => s.Code == "// fixtures::ConversionWidget::operator T *\ntemplate <typename T>\noperator T *() const");
@@ -3256,7 +3329,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         var cells = factory.Writers["fixtures/SpecializationHost"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0])
             .Where(cell => cell.StartsWith("[inner", StringComparison.Ordinal))
             .ToList();
-        Assert.Equal(["[inner](SpecializationHost/inner.md)", "[inner<T*>](SpecializationHost/inner{T_}.md)", "[inner<int>](SpecializationHost/inner{int}.md)"], cells);
+        Assert.Equal(["[inner](SpecializationHost/inner.md)", @"[inner\<T\*\>](SpecializationHost/inner{T_}.md)", @"[inner\<int\>](SpecializationHost/inner{int}.md)"], cells);
     }
 
     /// <summary>
@@ -3279,7 +3352,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         var cells = factory.Writers["fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0])
             .Where(cell => cell.StartsWith("[spec_size_v", StringComparison.Ordinal))
             .ToList();
-        Assert.Equal(["[spec_size_v](fixtures/spec_size_v.md)", "[spec_size_v<T*>](fixtures/spec_size_v{T_}.md)", "[spec_size_v<int>](fixtures/spec_size_v{int}.md)"], cells);
+        Assert.Equal(["[spec_size_v](fixtures/spec_size_v.md)", @"[spec_size_v\<T\*\>](fixtures/spec_size_v{T_}.md)", @"[spec_size_v\<int\>](fixtures/spec_size_v{int}.md)"], cells);
     }
 
     /// <summary>Validates that single-file output shows a variable template specialization with its template header.</summary>

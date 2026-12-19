@@ -24,6 +24,7 @@ sections:
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyExternalTypeTracking
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyLegalPaths
               - ApiMarkCpp-CppTypeLinkResolver-LeaveDeclaratorTypesUnlinked
+              - ApiMarkCpp-CppTypeLinkResolver-EscapeTypeText
             tests: [CppTypeLinkResolver_Linkify_ExactQualifiedMatch_EmitsLink]
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyExactQualifiedMatch
             title: >-
@@ -45,19 +46,19 @@ sections:
             tests: [CppTypeLinkResolver_Linkify_UnambiguousShortName_EmitsLink]
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyAmbiguousShortName
             title: >-
-              CppTypeLinkResolver.Linkify shall leave an unqualified type name unchanged
+              CppTypeLinkResolver.Linkify shall leave an unqualified type name without a link
               when two or more known types share that short name.
             justification: |
               Ambiguous links would point to non-deterministic destinations and must be avoided.
             tests: [CppTypeLinkResolver_Linkify_AmbiguousShortName_EmitsPlainText]
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyPrimitiveType
-            title: CppTypeLinkResolver.Linkify shall leave primitive types unchanged.
+            title: CppTypeLinkResolver.Linkify shall leave primitive types without a link.
             justification: |
               Primitive types are not documentation pages and must remain plain text.
             tests: [CppTypeLinkResolver_Linkify_PrimitiveType_ReturnsUnchanged]
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyStdType
             title: >-
-              CppTypeLinkResolver.Linkify shall leave std:: types unchanged.
+              CppTypeLinkResolver.Linkify shall leave std:: types without a link.
             justification: |
               Standard-library types are outside the generated documentation tree.
             tests: [CppTypeLinkResolver_Linkify_StdType_ReturnsUnchanged]
@@ -75,7 +76,7 @@ sections:
             title: >-
               CppTypeLinkResolver.Linkify shall leave a type written with a declarator group (a function
               pointer, member pointer, or array reference, such as void (acme::Target::*)(int) or
-              acme::Box<int> (*)(int)) unchanged and shall not track it as an external type, including when a
+              acme::Box<int> (*)(int)) without a link and shall not track it as an external type, including when a
               template argument is a character or string literal holding a parenthesis (Box<'('> (*)(int)) or a
               comparison, parenthesized or not or inside array bounds (Box<1 < 2> (*)(int),
               TBox<int[N < 2 ? 1 : 2]> (*)(int)), while a
@@ -106,3 +107,15 @@ sections:
             tests:
               - CppTypeLinkResolver_Linkify_DisplacedPageKey_EmitsApprovedRelativeLink
               - CppTypeLinkResolver_Linkify_ApprovedFolder_IsUsedAsIs
+          - id: ApiMarkCpp-CppTypeLinkResolver-EscapeTypeText
+            title: >-
+              CppTypeLinkResolver.Linkify shall return the type text Markdown-escaped, with the text before and
+              after a link escaped on its own and the link text escaped, so that the asterisks, angle brackets,
+              and brackets of a C++ type render literally in a table cell or paragraph.
+            justification: |
+              The result is written into table cells and Returns paragraphs as Markdown. Written raw, the <int>
+              of std::vector<int> is read as an HTML tag and disappears, and the * of a pointer type can start
+              emphasis.
+            tests:
+              - CppTypeLinkResolver_Linkify_TemplateAndPointerTypes_ReturnsEscapedText
+              - CppTypeLinkResolver_Linkify_IntraLibraryTypeWithQualifiers_EscapesAroundLink

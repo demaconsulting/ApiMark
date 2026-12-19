@@ -1,0 +1,82 @@
+## PageAnchorAllocator
+
+### Verification Approach
+
+PageAnchorAllocator is verified by unit tests in `PageAnchorAllocatorTests`. The unit has no
+dependencies to mock: each test creates an allocator (or calls the static `Slug`), adds headings
+and anchors, and asserts the returned ids against the ids GitHub (github-slugger) gives the same
+text, worked out by hand. No file system is used.
+
+### Test Environment
+
+N/A - the standard .NET test runner is sufficient; the tests use only in-memory values.
+
+### Acceptance Criteria
+
+- All `PageAnchorAllocatorTests` pass with zero failures.
+- `Slug` folds case (with `İ` becoming `i` and a combining dot above), keeps letters, marks, decimal
+  digits, letter numbers, connector punctuation, Alphabetic symbols, and hyphens, turns spaces into
+  hyphens, strips surrounding spaces and tabs, and removes every other character; the slug of
+  backslash-escaped text equals the slug of the raw text.
+- Headings are numbered as a renderer numbers them: repeats get `-1`, `-2`, ids taken by an earlier
+  repeat are skipped, and an empty slug is numbered like any other.
+- Anchors are numbered past every heading id and every earlier anchor id; an anchor with an empty
+  slug returns `""` and is not recorded.
+- A heading added after an anchor throws `InvalidOperationException`; null text throws
+  `ArgumentNullException`.
+
+### Test Scenarios
+
+**Case and punctuation**: Verifies that `Try-Parse Is_Valid?` gives `try-parse-is_valid`. Tested by
+`PageAnchorAllocator_Slug_MixedCaseAndPunctuation_ReturnsGitHubSlug`.
+
+**Escaped text keeps its slug**: Verifies that the raw C++ heading
+`int* operator*(int* a, Box<T> _b) \x` and its escaped form give the same slug. Tested by
+`PageAnchorAllocator_Slug_BackslashEscapedText_EqualsSlugOfRawText`.
+
+**Surrounding spaces and tabs**: Verifies that surrounding spaces and tabs are stripped (no
+leading or trailing hyphen) and an inner tab is removed. Tested by
+`PageAnchorAllocator_Slug_SurroundingSpacesAndTabs_AreStripped`.
+
+**Unicode character classes**: Verifies that Greek letters are lower-cased and kept, a combining
+mark, a Roman numeral (letter number), and the connector punctuation U+203F are kept, and a
+superscript digit, a copyright sign, and a non-breaking space are removed. Tested by
+`PageAnchorAllocator_Slug_UnicodeMarksAndSymbols_KeepsLettersMarksAndDigits`.
+
+**Alphabetic symbols**: Verifies that a circled capital A (lower-cased to a circled small a), a
+circled small z, a squared A, a negative circled Z, and a negative squared A are kept and a circled
+digit one is removed, as github-slugger does. Tested by
+`PageAnchorAllocator_Slug_AlphabeticSymbols_AreKept`.
+
+**Capital I with dot above**: Verifies that `İD` gives `i` followed by U+0307 and `d`,
+as JavaScript lower-cases it. Tested by
+`PageAnchorAllocator_Slug_CapitalIWithDotAbove_LowerCasesLikeJavaScript`.
+
+**No id characters**: Verifies that `+=` gives an empty slug. Tested by
+`PageAnchorAllocator_Slug_NoIdCharacters_ReturnsEmpty`.
+
+**Repeated headings**: Verifies that `get()`, `Get`, and `get()` get `get`, `get-1`, and `get-2`.
+Tested by `PageAnchorAllocator_AddHeading_RepeatedText_NumbersLikeGitHub`.
+
+**Taken generated id**: Verifies that after `get` and `get`, a heading `get-1` gets `get-1-1`.
+Tested by `PageAnchorAllocator_AddHeading_GeneratedIdTaken_SkipsToNextNumber`.
+
+**Empty heading slug**: Verifies that headings with empty slugs are numbered `""`, then `-1`, past
+the distinct slug `-`. Tested by `PageAnchorAllocator_AddHeading_EmptySlug_NumbersFromEmpty`.
+
+**Anchor after a heading with its slug**: Verifies that the anchor `baz()` gets `baz-1` when the
+page has a heading `Baz`. Tested by `PageAnchorAllocator_AddAnchor_SlugOfHeading_NumberedPastHeading`.
+
+**Repeated anchors**: Verifies that three anchors for `get()` after two headings `Get` get `get-2`,
+`get-3`, and `get-4`. Tested by
+`PageAnchorAllocator_AddAnchor_RepeatedText_NumberedPastHeadingsAndEarlierAnchors`.
+
+**Empty anchor slug**: Verifies that anchors for `+=` and `*` both return `""`. Tested by
+`PageAnchorAllocator_AddAnchor_EmptySlug_ReturnsEmptyAndRecordsNothing`.
+
+**Heading after an anchor**: Verifies that `AddHeading` after `AddAnchor` throws
+`InvalidOperationException`. Tested by
+`PageAnchorAllocator_AddHeading_AfterAddAnchor_ThrowsInvalidOperationException`.
+
+**Null text**: Verifies that `Slug`, `AddHeading`, and `AddAnchor` throw `ArgumentNullException`
+for null text. Tested by `PageAnchorAllocator_Methods_NullText_ThrowArgumentNullException`.

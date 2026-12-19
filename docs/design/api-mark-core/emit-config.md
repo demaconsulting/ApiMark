@@ -57,8 +57,8 @@ knows how the user supplied them.
 
 **EmitConfig.CompactMembers**: `bool` — when `true`, single-file emitters wrap their writer
 in `CompactHeadingMarkdownWriter` so namespaces and types stay headings and every heading
-below the type level is written as an anchored bold entry carrying the id the heading would
-have had. Default: `false`, which writes no wrapper and leaves the output unchanged. Ignored
+below the type level is written as an anchored bold entry whose id is unique among every
+heading and anchor id of the page. Default: `false`, which writes no wrapper and leaves the output unchanged. Ignored
 by `GradualDisclosure` emitters, whose pages list members in tables rather than headings.
 
 **OutputFormat**: `enum` — discriminates between the two supported output

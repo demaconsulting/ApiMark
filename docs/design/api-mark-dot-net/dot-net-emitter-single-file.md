@@ -38,9 +38,10 @@ into that writer at heading levels `HeadingDepth` (assembly title),
 - When `EmitConfig.CompactMembers` is set, the writer is wrapped in
   `CompactHeadingMarkdownWriter` with the maximum heading level `depth+2`, so namespaces and
   types stay headings and every H{depth+3} heading (members and `Inherited Members`) is
-  written as an `<a id="{id}"></a>**{text}**` entry carrying the id the heading would have
-  had. Without the option no wrapper is created and the output is unchanged. With the option,
-  the level `depth+2` is checked with `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`
+  written as an `<a id="{id}"></a>**{text}**` entry whose id is unique among every heading and
+  anchor id of the page (see *CompactHeadingMarkdownWriter*). Without the option no wrapper is
+  created and the output is unchanged. With the option, the level `depth+2` is checked with
+  `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`
   before `factory.CreateMarkdown` is called, so an invalid level never opens the writer.
 
 - The introductory description paragraph is resolved via

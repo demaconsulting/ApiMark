@@ -46,6 +46,8 @@ directory; each test deletes its file.
 - `@test` lines of a doc comment are collected, in source order and with inline commands converted,
   into the test descriptions and never appear in the details text; a `@test` line without text is
   dropped, and a word such as `@testing` stays text.
+- An `@param` name that starts with `\` is the whole extended identifier up to its closing backslash,
+  including spaces and doubled backslashes; the rest of the line is the description.
 - A details line holding only a bold or emphasis label (with or without a colon, including one
   produced by `@b`) is preceded by a blank line when it directly follows a non-blank line outside a
   list, and followed by a blank line when a non-blank line follows it; wrapped prose, a label already
@@ -151,6 +153,12 @@ This scenario is tested by `VhdlAstParser_Parse_CommonTypesFixture_ClearVectorHa
 **Doc @param entry extracted**: Verifies that the doc comment on `to_natural` contains a
 `VhdlParamDoc` entry matching the `@param` tag in the source.
 This scenario is tested by `VhdlAstParser_Parse_CommonTypesFixture_ToNaturalDocHasParamEntry`.
+
+**Extended @param name with a space**: Verifies that `@param \my name\ The value.`,
+`@param \a\\b\ The escaped one.`, and the name-only `@param \only name\` record the names `\my name\`,
+`\a\\b\`, and `\only name\` with the descriptions `The value.`, `The escaped one.`, and an empty
+description, matching the parameters.
+This scenario is tested by `VhdlAstParser_Parse_ExtendedParamTagWithSpace_NameEndsAtClosingBackslash`.
 
 **Doc @return entry extracted**: Verifies that the doc comment on `to_natural` has a
 non-null `Returns` field matching the `@return` tag in the source.
