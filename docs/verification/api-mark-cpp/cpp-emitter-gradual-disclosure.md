@@ -209,3 +209,7 @@ undocumented public, and a private using-declaration, that the type page has a `
 a `Declaration`/`Description` table listing `using Base<T>::run;` with its summary and `using Base<T>::step;` with
 the no-description placeholder, and not the private one. Tested by
 `CppEmitterGradualDisclosure_Emit_UsingDeclarations_ListedInTable`.
+
+**Every page is completed**: Emits the rich synthetic model (including a class without members, whose
+page ends early) and the empty model (whose index page ends early) and verifies that every page writer
+was completed. Tested by `CppEmitterGradualDisclosure_Emit_RichAndEmptyData_CompletesEveryPage`.

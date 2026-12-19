@@ -10,9 +10,14 @@ is used except for one scenario that overrides the `APIMARK_CLANG_PATH`
 environment variable with a nonexistent path (restored in a `finally` block) to
 force the clang-unavailable skip path deterministically. Tests exercise the full
 `Validation.Run` path, in which every self-test runs the tool end to end through
-`Program.Run` against sample sources it writes into its own temporary directory:
+`Program.Run` against sample sources it writes into its own temporary directory (a FileScope
+`ScratchDirectory`, deleted afterward without following links):
 the `dotnet` (single-file and gradual-disclosure), `cpp`, and `vhdl` generation
 commands and the `--enforce-docs` documentation-coverage gate of each language.
+The cleanup of that workspace is verified by
+`test/ApiMark.Tool.Tests/SelfTest/ValidationWorkspaceTests.cs`, which creates a workspace the
+way the private `TemporaryDirectory` helper does, leaves a folder link inside it, and checks that
+disposal removes the workspace while the link target is left alone.
 
 The self-tests themselves are the evidence downstream projects rely on: each
 asserts exact exit codes, report lines, generated file sets, and Markdown
@@ -27,8 +32,8 @@ tests use), so they run and pass there rather than being skipped.
 
 #### Test Environment
 
-Standard .NET test runner. Tests write temporary files to `Path.GetTempPath()` and
-delete them after assertions. No external services, network access, or privileged
+Standard .NET test runner. Tests write temporary files below the system temporary folder and delete them after
+assertions; the self-tests use FileScope scratch folders. No external services, network access, or privileged
 configuration is required.
 
 #### Acceptance Criteria
@@ -120,3 +125,9 @@ XML element, and `ExitCode = 0`.
 **`Validation_Run_WithResultsFolderBlockedByFile_ReportsError`**: a silent context, a log file,
 and a `.trx` results path whose folder name is taken by an existing file → `ExitCode = 1` and
 the log contains `Error: Failed to write results file:`.
+
+**`ValidationWorkspace_Dispose_LinkInside_RemovesFolderAndKeepsLinkTarget`**: a validation
+workspace (a `ScratchDirectory` with the `apimark_validation_` prefix) holding a page and a folder
+link (a junction on Windows, a symbolic link elsewhere) to a folder outside it → disposal removes
+the workspace, and the folder the link points to and the file in it are left alone. Skipped when
+`DEMA_KEEP_TEMP=1` keeps scratch folders.

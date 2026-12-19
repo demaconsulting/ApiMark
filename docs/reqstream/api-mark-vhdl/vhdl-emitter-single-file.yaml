@@ -19,6 +19,7 @@ sections:
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderTests
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderArchitectureInternals
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderFileDescription
+              - ApiMarkVhdl-VhdlEmitterSingleFile-CompletePage
             tests:
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesApiFileOnly
@@ -108,3 +109,12 @@ sections:
               per-file page.
             tests:
               - VhdlEmitterSingleFile_Emit_FileDoc_ShownWithEntityAndPackage
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-CompletePage
+            title: VhdlEmitterSingleFile shall complete the api.md writer once the page is fully written, also when member headings are compacted.
+            justification: |
+              Only a completed page is published: a writer disposed without completion
+              discards its page, so that a generator failing partway never replaces an
+              earlier page with a truncated one. A page the emitter finished but did not
+              complete would therefore be missing from the output.
+            tests:
+              - VhdlEmitterSingleFile_Emit_PackageWithSubprograms_CompletesPage

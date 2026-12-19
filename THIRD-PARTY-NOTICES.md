@@ -44,6 +44,7 @@ The following components are licensed under the MIT License. Their copyright hol
 identifiers are taken from the package metadata (nuspec) of the packages ApiMark references.
 
 ```text
+DemaConsulting.FileScope                   Copyright DEMA Consulting
 DemaConsulting.HelpCards                   Copyright DEMA Consulting
 DemaConsulting.TestResults                 Copyright DEMA Consulting
 Mono.Cecil                                 Jb Evain

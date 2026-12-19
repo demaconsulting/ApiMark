@@ -378,6 +378,29 @@ public sealed class CompactHeadingMarkdownWriterTests
         Assert.Throws<ObjectDisposedException>(() => writer.WriteParagraph("text"));
     }
 
+    /// <summary>
+    ///     Validates that completing the decorator completes the wrapped writer, which publishes the
+    ///     page, that later writes and completions throw <see cref="ObjectDisposedException"/>, and
+    ///     that disposing afterwards does nothing more.
+    /// </summary>
+    [Fact]
+    public void CompactHeadingMarkdownWriter_Complete_CompletesInnerAndRejectsFurtherWrites()
+    {
+        // Arrange: the using declaration only guards an early failure; disposing twice is harmless
+        var inner = new InMemoryMarkdownWriter();
+        using var writer = new CompactHeadingMarkdownWriter(inner, 3);
+        writer.WriteHeading(4, "get()");
+
+        // Act: complete, then dispose as a using block would
+        writer.Complete();
+        writer.Dispose();
+
+        // Assert
+        Assert.True(inner.IsCompleted);
+        Assert.Throws<ObjectDisposedException>(() => writer.WriteParagraph("text"));
+        Assert.Throws<ObjectDisposedException>(writer.Complete);
+    }
+
     /// <summary>Validates that the constructor rejects a null writer and a maximum level outside 0–6.</summary>
     [Fact]
     public void CompactHeadingMarkdownWriter_Constructor_InvalidArguments_Throw()

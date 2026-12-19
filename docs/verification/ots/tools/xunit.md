@@ -23,8 +23,8 @@ The named tests need no clang installation, network service, or external configu
 ### Test Scenarios
 
 **Core library test**: xUnit shall discover and execute
-`PathHelpers_SafePathCombine_ValidPaths_CombinesCorrectly` and report a passing result. This scenario is
-confirmed by `PathHelpers_SafePathCombine_ValidPaths_CombinesCorrectly`.
+`PathHelpers_NormalizeCase_TwoCaseVariantsOfSamePath_ProduceIdenticalResult` and report a passing result.
+This scenario is confirmed by `PathHelpers_NormalizeCase_TwoCaseVariantsOfSamePath_ProduceIdenticalResult`.
 
 **.NET generator test**: xUnit shall discover and execute
 `ApiMarkDotNet_Generate_ValidAssemblyAndXml_ProducesMarkdown` and report a passing result. This scenario

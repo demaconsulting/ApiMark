@@ -1030,4 +1030,24 @@ public class CppEmitterSingleFileTests
             [["`using Base<T>::run;`", "Runs the base."], ["`using Base<T>::step;`", CppEmitter.NoDescriptionPlaceholder]],
             table.Rows);
     }
+    /// <summary>
+    ///     Validates that the single-file emitter completes its <c>api.md</c> page, with and without
+    ///     compact members, so that the page is published.
+    /// </summary>
+    /// <param name="compactMembers">Whether member headings are written as compact entries.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CppEmitterSingleFile_Emit_ValidModel_CompletesPage(bool compactMembers)
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = compactMembers }, new InMemoryContext());
+
+        // Assert
+        Assert.True(Assert.Single(factory.Writers).Value.IsCompleted);
+    }
 }

@@ -179,6 +179,7 @@ public sealed class IApiGeneratorTests
                 // since this stub does not write any content
                 using var writer = factory.CreateMarkdown("", "api");
                 writer.WriteHeading(1, "API Reference");
+                writer.Complete();
             }
         }
     }

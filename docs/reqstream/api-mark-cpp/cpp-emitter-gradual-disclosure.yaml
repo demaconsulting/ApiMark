@@ -33,6 +33,7 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-LegalFileNames
               - ApiMarkCpp-CppEmitterGradualDisclosure-ReservedPageNames
               - ApiMarkCpp-CppEmitterGradualDisclosure-IndexUsesConfiguredTitle
+              - ApiMarkCpp-CppEmitterGradualDisclosure-CompleteEveryPage
             tests: [CppEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage]
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
             title: >-
@@ -272,3 +273,12 @@ sections:
               class's other members and is reachable from the type page.
             tests:
               - CppEmitterGradualDisclosure_Emit_NestedEnum_CreatesEnumPageInClassFolder
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-CompleteEveryPage
+            title: CppEmitterGradualDisclosure shall complete each page writer it opens once the page is fully written, on every path that finishes the page.
+            justification: |
+              Only a completed page is published: a writer disposed without completion
+              discards its page, so that a generator failing partway never replaces an
+              earlier page with a truncated one. A page the emitter finished but did not
+              complete would therefore be missing from the output.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_RichAndEmptyData_CompletesEveryPage

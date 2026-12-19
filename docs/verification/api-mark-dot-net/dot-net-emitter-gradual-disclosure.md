@@ -403,3 +403,7 @@ listing, unresolved `<inheritdoc/>` placeholders, record primary-constructor sum
 **Custom title replaces the index heading**: Verifies that `EmitConfig.Title` is written as the
 H1 heading of the `api.md` index page. Tested by
 `DotNetEmitterGradualDisclosure_Emit_CustomTitle_IndexUsesTitle`.
+
+**Every page is completed**: Emits the fixture assembly and verifies that it produces many pages and
+that every page writer was completed, so that each page is published by the file-system writer. Tested
+by `DotNetEmitterGradualDisclosure_Emit_FixtureAssembly_CompletesEveryPage`.

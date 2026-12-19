@@ -188,6 +188,7 @@ internal sealed class CppEmitterGradualDisclosure
         {
             // Emit a fallback paragraph so api.md is never completely empty
             writer.WriteParagraph("No public API declarations found.");
+            writer.Complete();
             return;
         }
 
@@ -207,6 +208,7 @@ internal sealed class CppEmitterGradualDisclosure
         writer.WriteHeading(2, "File Naming and Path Convention");
         writer.WriteParagraph("Documentation paths are derived deterministically from fully-qualified symbol names. Namespace separators (`::`) are replaced with `.` in file and folder names. When two symbols in one folder would share a name (ignoring case), the first keeps the plain name and the other receives a numeric suffix such as `-2`.");
         writer.WriteTable(PathConventionHeaders, PathConventionRows);
+        writer.Complete();
     }
 
     /// <summary>
@@ -275,6 +277,7 @@ internal sealed class CppEmitterGradualDisclosure
             && ctx.Class.NestedClasses.Count == 0 && ctx.Class.TypeAliases.Count == 0 && ctx.Class.Enums.Count == 0
             && visibleUsingDeclarations.Count == 0)
         {
+            writer.Complete();
             return;
         }
 
@@ -328,6 +331,7 @@ internal sealed class CppEmitterGradualDisclosure
         }
 
         WriteClassMemberTables(writer, ctx, operatorMethods, ctorRows, methodRows, fieldRows, externalTypes);
+        writer.Complete();
     }
 
     /// <summary>
@@ -652,6 +656,7 @@ internal sealed class CppEmitterGradualDisclosure
         }
 
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
+        writer.Complete();
     }
 
     /// <summary>
@@ -694,6 +699,7 @@ internal sealed class CppEmitterGradualDisclosure
         }
 
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
+        writer.Complete();
     }
 
     /// <summary>
@@ -727,6 +733,7 @@ internal sealed class CppEmitterGradualDisclosure
         }
 
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
+        writer.Complete();
     }
 
     /// <summary>
@@ -841,6 +848,7 @@ internal sealed class CppEmitterGradualDisclosure
         }
 
         CppEmitter.WriteExternalTypesSection(memberWriter, externalTypes);
+        memberWriter.Complete();
     }
 
     /// <summary>
@@ -1056,6 +1064,7 @@ internal sealed class CppEmitterGradualDisclosure
             writer.WriteTable(headers, rows);
         }
 
+        writer.Complete();
     }
 
     /// <summary>
@@ -1123,6 +1132,7 @@ internal sealed class CppEmitterGradualDisclosure
         // Resolve the underlying type to track any non-std external type references
         cppResolver.Linkify(simplifiedUnderlying, aliasFolder, externalTypes);
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
+        writer.Complete();
     }
 
     /// <summary>
@@ -1188,6 +1198,7 @@ internal sealed class CppEmitterGradualDisclosure
         }
 
         CppEmitter.WriteTemplateParametersSection(writer, 2, concept.TemplateParams, concept.Doc);
+        writer.Complete();
     }
 
     /// <summary>
@@ -1237,6 +1248,7 @@ internal sealed class CppEmitterGradualDisclosure
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
         cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), variableFolder, externalTypes);
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
+        writer.Complete();
     }
 
     /// <summary>
@@ -1414,5 +1426,6 @@ internal sealed class CppEmitterGradualDisclosure
         }
 
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
+        writer.Complete();
     }
 }

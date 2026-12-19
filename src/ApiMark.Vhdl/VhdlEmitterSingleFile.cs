@@ -98,6 +98,8 @@ internal sealed class VhdlEmitterSingleFile
                 EmitPackageSection(writer, pkg, fileName, fileDoc, depth);
             }
         }
+
+        writer.Complete();
     }
 
     /// <summary>

@@ -55,8 +55,8 @@ units:
 - **IContext (ApiMark.Core)** — `Context` implements `IContext` so it can be
   passed directly to `IApiGenerator.Parse`/`IApiEmitter.Emit` without an
   adapter; see `IContext` Unit Design.
-- **PathHelpers (ApiMark.Core)** — `Context` calls `PathHelpers.CreateParentDirectory`
-  to create the folder of the log file; see `PathHelpers` Unit Design.
+- **DemaConsulting.FileScope (Shared Package)** — `Context` holds the run's trusted scope, which
+  resolves the output folder and compares the `--page-list-peer` folders; see *FileScope*.
 - **DemaConsulting.HelpCards (OTS)** — `HelpCommand` serves the help cards through the
   command-line helper of this package; see *DemaConsulting.HelpCards Integration Design*.
 

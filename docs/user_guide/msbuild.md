@@ -53,14 +53,14 @@ rebuilds (see *Stale Pages*). Because the list follows the name only, changing a
 `OutputDir` keeps its list.
 
 - Two items whose names give the same list in the same folder, such as `Docs` and `docs`, fail the build with an
-  error before any item runs, because they would delete each other's pages. A relative `OutputDir` is relative to
-  the project folder, so `api` and `$(MSBuildProjectDirectory)\api` are the same folder. Folders are compared after
-  following symbolic links and junctions (on Windows also short 8.3 names such as `RUNNER~1`), ignoring case on
-  Windows and macOS: two paths that a link or other alias makes one folder fail, also when the folder does not exist
-  yet, while two different folders reached through one link (for example below `/var`, which is a link to
-  `/private/var` on macOS) both run. Rename one item so the list names differ, or give the items different
-  `OutputDir` values. With the MSBuild.exe of Visual Studio (.NET Framework), symbolic links and junctions are not
-  followed, so give items that write through a link different names or folders.
+  error, because they would delete each other's pages: each of the two items' runs reports the conflict before it
+  writes a page, while the other items still run. A relative `OutputDir` is relative to the project folder, so `api`
+  and `$(MSBuildProjectDirectory)\api` are the same folder. Folders are compared after following symbolic links and
+  junctions and expanding short 8.3 names such as `RUNNER~1`, with every MSBuild, the `MSBuild.exe` of Visual Studio
+  included, ignoring case on Windows and macOS: two paths that a link or other alias makes one folder fail, also when
+  the folder does not exist yet, while two different folders reached through one link (for example below `/var`,
+  which is a link to `/private/var` on macOS) both run. Rename one item so the list names differ, or give the items
+  different `OutputDir` values.
 - A page that several items write holds the version of the item that ran last (items run in the order they are
   listed). Every item writes `api.md`, so in a shared folder `api.md` is the index of the last item. Use separate
   folders when each tree must be complete, as in the example above.
@@ -103,14 +103,15 @@ Every build rewrites all pages, so a page for a type or member that was removed 
 `ApiMarkOutputDir` and be packed with `ApiMarkPackDocs`. ApiMark therefore keeps a list of the files it wrote, its
 page list, in the output folder: `.apimark-manifest` for a project without `ApiMarkOutput` items, and
 `.apimark-manifest-<name>` for each `ApiMarkOutput` item. On the next build it deletes the pages that list names but
-it does not write again, and the folders this leaves empty, but never a page that another page list in the folder
-names. Files that ApiMark did not write, such as your own notes, are never deleted, even when they are Markdown files.
+it does not write again, but never a page that another page list in the folder names; it never deletes a folder, so
+a folder this leaves empty stays in place. Files that ApiMark did not write, such as your own notes, are never deleted,
+even when they are Markdown files.
 The list records the content ApiMark wrote to each page, and a page is deleted only while its content is still what
 ApiMark wrote: a page you edited, or a file you created at a listed path, is kept with a `Warning:` line and no longer
-listed.
-Besides the listed pages, ApiMark only removes old temporary copies of page lists
-(`.apimark-manifest.<hex>.tmp` or `.apimark-manifest-<name>.<hex>.tmp`, where `<hex>` is 32 lower-case hex digits)
-that an interrupted build left in the root of the folder.
+listed; so is a listed page that you replaced by a symbolic link or junction. Every page and page list is replaced in
+one step, so a reader never sees a half-written file. A build killed in the middle of a write can leave a temporary
+`.apimark-<hex>.tmp` or `.fs-<hex>.tmp` file next to the file it was writing; ApiMark never deletes it, it is never
+packed, and you may delete it.
 
 - **First build after an upgrade**: there is no list yet, so no page is deleted. When the folder holds Markdown files
   that the build did not write, the build log shows one `Warning:` line (a normal message, so `TreatWarningsAsErrors`
@@ -149,11 +150,11 @@ the `.nupkg`.
 The feature works with both `dotnet pack` and `dotnet pack --no-build` — the docs are
 included if they already exist on disk at pack time.
 
-The page lists (`.apimark-manifest`, `.apimark-manifest-<name>`) and their temporary copies in the root of the
-folder are not packed; any other file is, under its own name, whatever characters it holds, even one whose name
-starts with `.apimark-manifest`. Because each build
-deletes the pages of removed or renamed items (see *Stale Pages*), the package holds only the current pages and any
-files you placed in the folder yourself.
+The page lists (`.apimark-manifest`, `.apimark-manifest-<name>`) in the root of the folder, and the temporary
+`.apimark-<hex>.tmp` and `.fs-<hex>.tmp` files that a killed build can leave in any folder, are not packed; any other
+file is, under its own name, whatever characters it holds, even one whose name starts with `.apimark-manifest`. Because
+each build deletes the pages of removed or renamed items (see *Stale Pages*), the package holds only the current pages
+and any files you placed in the folder yourself.
 
 ## See Also
 

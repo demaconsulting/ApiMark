@@ -35,8 +35,9 @@ disk; test doubles capture writes in memory.
 - *Preconditions*: `name` must not be null, empty, or whitespace.
 - *Returns*: `IMarkdownWriter` — a new writer positioned at the start of the file.
 - *Postconditions*: The output directory (including any subFolder) is created if
-  it does not exist. The returned writer is ready for write calls. The caller is
-  responsible for disposing the returned writer.
+  it does not exist. The returned writer is ready for write calls. The caller calls
+  `Complete` once the page is finished and is responsible for disposing the returned
+  writer.
 
 **FileMarkdownWriterFactory constructor**: Initializes the file-system factory.
 
@@ -47,10 +48,12 @@ disk; test doubles capture writes in memory.
   construction time.
 - *Throws*: `ArgumentException` when `outputDirectory` is null, empty, or whitespace.
 
-**FileMarkdownWriterFactory.CreateMarkdown**: Combines `_outputDirectory` with `subFolder`
-using `PathHelpers.SafePathCombine` (path-traversal checked), calls
-`Directory.CreateDirectory` on the resulting target path, then opens a UTF-8
-`StreamWriter` at `{targetDirectory}/{name}.md` and wraps it in a `FileMarkdownWriter`.
+**FileMarkdownWriterFactory.CreateMarkdown**: Resolves `{subFolder}/{name}.md` under
+`_outputDirectory` with FileScope's `FsPath.ResolveUnder` (path-traversal checked), creates a
+temporary file next to the page through a block-mode FileScope scope (`CreateNew`, which creates
+the missing folders and refuses a link inside the output folder), and wraps a UTF-8
+`StreamWriter` over it in a `FileMarkdownWriter`, which renames it over the page in one step when
+it is completed and removes it when disposed without completion.
 
 ### Error Handling
 
@@ -61,10 +64,11 @@ interface. `FileMarkdownWriterFactory` handles errors as follows:
   empty, or whitespace so that callers receive a clear diagnostic rather than an
   obscure I/O failure at file-creation time.
 - **CreateMarkdown**: throws `ArgumentException` when `name` is null, empty, or
-  whitespace. Path segments are combined via `PathHelpers.SafePathCombine`; if
+  whitespace. The page path is resolved via `FsPath.ResolveUnder`; if
   `subFolder` or `name` resolves outside the output root (e.g. via `../` traversal
-  or a rooted path), an `ArgumentException` is thrown. I/O exceptions from
-  `Directory.CreateDirectory` or the `StreamWriter` constructor (for example,
+  or a rooted path), an `ArgumentException` is thrown. A link inside the output folder on
+  the way to the page gives an `UnauthorizedAccessException` that names the page. Other I/O
+  exceptions from creating the temporary file (for example,
   `UnauthorizedAccessException` when the output root is not writable) are propagated
   to the caller unchanged.
 
@@ -74,7 +78,7 @@ The `IMarkdownWriterFactory` interface itself has no dependencies; the following
 
 | Dependency | Role |
 | --- | --- |
-| `PathHelpers` | Used via `SafePathCombine` to safely resolve the output file path |
+| `FileScope` (Shared Package) | Keeps the page path inside the output root and writes the page atomically |
 | `FileMarkdownWriter` | Constructed and returned as the concrete writer for each output file |
 
 ### Callers

@@ -4,14 +4,16 @@
 
 `FileMarkdownWriter` is `internal sealed` and is exercised through
 `FileMarkdownWriterFactory` in `test/ApiMark.Core.Tests/FileMarkdownWriterTests.cs`
-and `test/ApiMark.Core.Tests/IMarkdownWriterTests.cs`. Tests create a temporary
-directory, write content through the factory, then read the resulting file and assert
-on its contents. Disposal behavior is verified by confirming that the file handle is
-released after `Dispose()` is called.
+and `test/ApiMark.Core.Tests/IMarkdownWriterTests.cs`. Tests create a FileScope scratch
+folder, write content through the factory, then read the resulting file and assert
+on its contents. Publishing is verified by confirming that the page appears only when
+`Complete()` is called, with all of its content, and that the file handle is released; that a
+writer disposed without `Complete()` publishes nothing; and that a refused commit surfaces its
+own error and leaves the earlier page.
 
 ### Test Environment
 
-N/A - standard .NET test runner is sufficient. Tests use isolated temporary directories
+N/A - standard .NET test runner is sufficient. Tests use isolated scratch folders
 and clean up in `IDisposable.Dispose` to prevent test pollution.
 
 ### Acceptance Criteria
@@ -20,7 +22,7 @@ and clean up in `IDisposable.Dispose` to prevent test pollution.
   zero failures.
 - `WriteHeading` at level 1 produces `# {text}` and at level 3 produces `### {text}`.
 - `WriteHeading` throws `ArgumentOutOfRangeException` for level 0 and level 7.
-- All write methods throw `ObjectDisposedException` when called after `Dispose`.
+- All write methods throw `ObjectDisposedException` when called after `Dispose` or `Complete`.
 - `WriteSignature` produces a fenced code block with the supplied language tag and code;
   throws `ArgumentNullException` for null language or code.
 - `WriteParagraph` writes the supplied text to the file; throws `ArgumentNullException`
@@ -37,8 +39,13 @@ and clean up in `IDisposable.Dispose` to prevent test pollution.
   for null text or null relativePath; throws `ArgumentException` for empty text.
 - `WriteHeading` throws `ArgumentException` for empty text in addition to
   `ArgumentOutOfRangeException` for out-of-range levels.
-- After `Dispose` is called the file handle is released and the file content is
+- After `Complete` is called the file handle is released and the file content is
   accessible to other readers.
+- A writer disposed without `Complete`, also while an exception unwinds, leaves an earlier page
+  byte for byte, creates no new page, and leaves no temporary file.
+- On Windows, a `Complete` refused for a read-only page throws `UnauthorizedAccessException`
+  (not `ObjectDisposedException`), the following `Dispose` does not throw, the page keeps its
+  earlier content, and no temporary file is left.
 
 ### Test Scenarios
 
@@ -75,10 +82,33 @@ the same fenced-block output as `WriteSignature`. Tested by
 produces `[Back to Index](../api.md)` in the file. Tested by
 `FileMarkdownWriter_WriteLink_ValidArgs_WritesMarkdownLink`.
 
-**Dispose flushes content and releases file handle**: Verifies that after `Dispose()` is
-called the file is non-empty and can be opened with exclusive read access by another
-caller, confirming that content was flushed and the handle was released. Tested by
-`FileMarkdownWriter_Dispose_AfterWrite_FlushesAndClosesFile`.
+**Complete publishes content and releases file handle**: Verifies that the page does not exist
+before `Complete()` is called (the content goes to a temporary file), and that after `Complete()`
+the file is non-empty and can be opened with exclusive read access by another caller,
+confirming that the content was published in one step and the handle was released. Tested by
+`FileMarkdownWriter_Complete_AfterWrite_PublishesAndClosesFile`.
+
+**Complete releases the writer**: Verifies that after `Complete()` a write and a second
+`Complete()` throw `ObjectDisposedException`, and that the following `Dispose()` keeps the
+published page. Tested by `FileMarkdownWriter_Complete_Called_ReleasesWriter`.
+
+**Dispose without Complete discards the page**: Verifies that writers disposed without
+`Complete()` leave an earlier page byte for byte, create no new page, and leave no temporary
+file in the folder. Tested by `FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage`, and,
+for a writer disposed while an exception unwinds out of its `using` block, by
+`FileMarkdownWriterFactory_CreateMarkdown_ExceptionBeforeComplete_KeepsEarlierPage`.
+
+**Refused commit keeps the earlier page**: On Windows, verifies that completing a page whose
+existing file is read-only throws `UnauthorizedAccessException` rather than an
+`ObjectDisposedException` from releasing the writer, that the following `Dispose()` does not
+throw, that the page keeps its earlier content, that no temporary file is left, and that the
+page is not reported as published. Tested by
+`FileMarkdownWriter_Complete_ReadOnlyPage_ThrowsAndKeepsEarlierPage`.
+
+**Folder at the page path is kept**: On every platform, verifies that completing a page whose path is
+a real folder throws `IOException` or `UnauthorizedAccessException`, that the folder and its file are
+kept (it is not a link, so it is never removed), that no temporary file is left, and that the page is not
+reported as published. Tested by `FileMarkdownWriter_Complete_FolderAtPagePath_ThrowsAndLeavesNoTemporaryFile`.
 
 **WriteHeading rejects level below 1**: Verifies that `WriteHeading(0, ...)` throws
 `ArgumentOutOfRangeException`, enforcing the CommonMark lower bound. Tested by

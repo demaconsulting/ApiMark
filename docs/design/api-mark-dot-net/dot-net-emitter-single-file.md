@@ -161,6 +161,11 @@ that documents them, and `paramref`, `typeparamref`, and `langword` references r
 
 ### Error Handling
 
+The `api.md` writer (or the `CompactHeadingMarkdownWriter` that wraps it) is completed
+(`IMarkdownWriter.Complete`) once the whole document is written, and is then disposed by its `using`
+declaration. When writing throws, the writer is disposed without completion, so `api.md` is not
+published and an earlier `api.md` is kept; the exception propagates.
+
 When `EmitConfig.CompactMembers` is set and the type level `depth+2` is deeper than H6
 (for example `HeadingDepth` 5 or 6, or 6 with `OmitTitle`, as a library caller can configure), `Emit` throws
 `ArgumentOutOfRangeException` from `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`

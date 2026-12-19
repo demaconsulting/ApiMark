@@ -6,12 +6,22 @@ sections:
       - title: IMarkdownWriter Requirements
         requirements:
           - id: ApiMarkCore-IMarkdownWriter-ImplementIDisposable
-            title: IMarkdownWriter shall extend IDisposable so that implementations flush and close the underlying output file when disposed.
+            title: IMarkdownWriter shall extend IDisposable so that implementations release the underlying output file when disposed.
             justification: |
               Generators open one writer per output file and must be able to flush and
               close each file reliably; IDisposable provides the standard .NET pattern
               for deterministic resource cleanup and enables using-statement ergonomics.
             tests: [IMarkdownWriter_IsDisposable_ExtendsIDisposable]
+          - id: ApiMarkCore-IMarkdownWriter-DefineComplete
+            title: IMarkdownWriter shall define a Complete operation that publishes the finished page, and a writer disposed without Complete shall publish nothing.
+            justification: |
+              Disposal alone cannot tell a finished page from one whose generator threw
+              partway, because a using block disposes the writer in both cases. An explicit
+              completion lets the file writer publish only finished pages, so a failed run
+              never replaces an earlier page with a truncated one.
+            tests:
+              - InMemoryMarkdownWriter_Complete_Called_SetsIsCompletedFlag
+              - FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage
           - id: ApiMarkCore-IMarkdownWriter-DefineWriteHeading
             title: IMarkdownWriter shall define a WriteHeading operation that accepts a heading level and heading text.
             justification: |

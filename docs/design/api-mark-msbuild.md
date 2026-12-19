@@ -57,10 +57,12 @@ is packed:
 - **One page list per output item.** `ApiMarkOutput` items run one after the other, each with its own tool process, and
   each passes `--manifest-key` with a key derived from its name (its `Include`), so items may share a folder and keep
   each other's pages. The key depends on the name only, so editing an item's `Format`, `Visibility`, or `OutputDir`
-  keeps its list. Two items whose names give the same key (for example `Docs` and `docs`) in the same folder, also when
-  a symbolic link, junction, or other alias (on Windows also a short 8.3 name; links are followed when the build runs
-  on .NET) makes two different paths one folder (the task compares the folders' physical paths),
-  would share a list and delete each other's pages, so the task fails the build before any item runs. A page that
+  keeps its list. Two items whose names give the same key (for example `Docs` and `docs`) in the same folder would
+  share a list and delete each other's pages. The task therefore passes each item's run the folders, as configured, of
+  the other items with the same key (`--page-list-peer`), and the tool compares their real paths (symbolic links,
+  junctions, short 8.3 names, and case resolved, on every MSBuild host) and fails before it writes anything when one is
+  its own folder; both conflicting items fail and the build fails, while the other items still run. The task itself
+  does no file-system link logic. A page that
   several items write, such as `api.md`, holds the version of the item that ran last. The single-invocation path passes
   no key and uses the plain list. Several **projects** that share one folder still need their own folders or
   `ApiMarkKeepStalePages`, because the projects' scalar paths all use the plain list.
@@ -186,12 +188,15 @@ During `dotnet pack`, this target collects all files under `ApiMarkOutputDir` in
 `Include` itself, removes the page lists, and adds the rest as `TfmSpecificPackageFile` items (a plain copy
 of the items, which keeps that metadata), causing them to be
 bundled in the NuGet package. Only the exact names ApiMark writes in the root of the folder are removed:
-the page lists (`.apimark-manifest`, `.apimark-manifest-<key>` with a lower-case key) and their temporary
-copies (`.<32 lower-case hex digits>.tmp` appended). A batched `Remove` matches each root file name against
-the regular expression `^\.apimark-manifest(-[a-z0-9][a-z0-9_-]{0,63})?(\.[0-9a-f]{32}\.tmp)?\z`, the same
-grammar as `OutputManifest.IsPageListFile`, so any other file, even one whose name starts with
-`.apimark-manifest` (such as `.apimark-manifest.notes.md`), is packed. The package therefore holds the pages
-and the user's own files only. Because the tool has already
+the page lists (`.apimark-manifest`, `.apimark-manifest-<key>` with a lower-case key). A batched `Remove`
+matches each root file name against the regular expression `^\.apimark-manifest(-[a-z0-9][a-z0-9_-]{0,63})?\z`,
+the same grammar as `OutputManifest.IsPageListFile`, so any other file, even one whose name starts with
+`.apimark-manifest` (such as `.apimark-manifest.notes.md`), is packed. A second batched `Remove` drops, in
+every folder, the temporary file that a killed build leaves next to a page (ApiMark's `.apimark-<hex>.tmp`) or
+a page list (FileScope's `.fs-<hex>.tmp`): `^\.(fs|apimark)-[0-9a-f]+\.tmp\z`. FileScope's name is observed
+behavior of the release in use, not an advertised contract (see *FileScope*, Known Limits; an advertised pattern
+is requested in demaconsulting/FileScope#32). The package therefore holds the pages and the
+user's own files only. Because the tool has already
 deleted the stale pages, the package holds no pages of removed API items.
 
 User file and folder names with special characters (`'`, `;`, `%`, `$`, `@`, `(`, `)`, spaces) are packed under
@@ -214,6 +219,25 @@ of the characters in a file name.
   is not set (e.g., Visual Studio on .NET Framework MSBuild).
 - No in-process generation: language libraries must never be loaded into the MSBuild
   host process; ApiMarkTask must remain a thin process spawner.
+- Thin trampoline: ApiMarkTask (`netstandard2.0`) only maps MSBuild properties and items to
+  ApiMark.Tool arguments, launches the `net10.0`/`net11.0` tool out of process, and relays its output
+  and exit code. It contains no file-system inspection, no symbolic link, junction, or real-path
+  handling, and no documentation logic: it never reads source, output folders, pages, or page lists,
+  and never compares folders. Anything that needs those belongs in ApiMark.Tool, which runs on a
+  modern runtime with FileScope on every MSBuild host, while this task also runs inside the .NET
+  Framework `MSBuild.exe` of Visual Studio. For example, the task passes the configured folders of the
+  items that share a page list as `--page-list-peer`, and the tool decides whether they are one folder.
+  The only file-system calls left are the ones needed to locate and launch the tool:
+  - `File.Exists(ToolDllPath)`, so a missing tool is reported as a clear build error instead of an
+    obscure failure of the `dotnet` host.
+  - `File.Exists` on `DOTNET_HOST_PATH` and on each `PATH` candidate, to locate the `dotnet` host.
+  - `Path.GetFullPath` and `Directory.Exists` on `ProjectDirectory`, falling back to
+    `Directory.GetCurrentDirectory()`, to choose the working directory of the tool process, because a
+    process cannot start in a folder that does not exist. The tool itself resolves every relative path
+    against that working directory.
+  - Creating a uniquely named temporary response file for `--reference-paths` and deleting it after the
+    run, because a large list of referenced assemblies can exceed the command-line length limit of the
+    operating system. The file only carries arguments; the task never reads the files it names.
 - Graceful opt-out: when `DisableApiMark` is true, the task returns success with no
   side effects so projects can suppress generation without removing the package.
 - Package SBOM: the package embeds an SPDX SBOM generated by `Microsoft.Sbom.Targets` after `dotnet pack`.

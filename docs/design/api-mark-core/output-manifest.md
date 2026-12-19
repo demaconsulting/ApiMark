@@ -15,11 +15,15 @@ may keep their own files there.
 So every run lists the files it wrote in a page list in the root of the output folder:
 `.apimark-manifest`, or `.apimark-manifest-<key>` for an output with a key. Each entry also records the
 content ApiMark wrote (the start of the SHA-256 of the page). The next run with the same list deletes only
-the listed files that it did not write again and whose content is still what ApiMark wrote, plus the
-folders that this leaves empty, and old temporary copies of any page list that an interrupted run left
-behind. A file that ApiMark never listed or wrote is never deleted, and neither is a listed page that was
-edited, or a file the user created at a listed path after ApiMark's page there was deleted: ownership holds
-by content, not only by name.
+the listed files that it did not write again and whose content is still what ApiMark wrote. It never deletes
+a folder, so a folder that this leaves empty stays in place. A file that ApiMark never listed or wrote is
+never deleted, and neither is
+a listed page that was edited, replaced by a link, or a file the user created at a listed path after
+ApiMark's page there was deleted: ownership holds by content, not only by name.
+
+Every read, listing, check, write, and deletion in the output folder goes through the FileScope Shared
+Package (see *FileScope*), in the block link mode, so nothing is ever read or deleted through a symbolic
+link or junction inside the output folder, also when the link appears while the run checks a page.
 
 Several outputs may share one folder, for example several `ApiMarkOutput` items of one project, or command
 line runs with different `--manifest-key` values. Each keeps its own list, and a run never deletes a page
@@ -43,9 +47,9 @@ Names in the root of the output folder:
 - *Page list*: `.apimark-manifest` without a key; `.apimark-manifest-` followed by the key in lower case
   with a key (`GetFileName`). Storing the key in lower case gives the same file on every file system,
   whether it ignores case or not.
-- *Temporary page list*: the page list name, then `.`, 32 lower-case hex digits, and `.tmp`, for example
-  `.apimark-manifest-docs.0123456789abcdef0123456789abcdef.tmp`. A key holds no `.`, so a temporary name
-  can never be a page list name, and the unique part is always after the last `.` before `.tmp`.
+- ApiMark writes no temporary page list of its own. FileScope replaces a list atomically through a
+  temporary file next to it, named `.fs-<hex>.tmp`, which it removes on every failure except a killed
+  process; a page's temporary file is named `.apimark-<hex>.tmp`. ApiMark never deletes such a file.
 
 The page list file has this format (version 2):
 
@@ -75,7 +79,14 @@ A valid entry satisfies these invariants (checked by `TryParseEntry` and `IsSafe
   rooted `/x.md` and a doubled `//`), `.`, `..`, drive letters (`C:`), and other illegal names.
 - The file name ends in `.md` (ordinal), and both the file name and the name without `.md` pass
   `FileNameRules.IsLegalSegment`.
-- `PathHelpers.SafePathCombine` combines it with the output folder without an escape error.
+- `FsPath.TryResolveUnder` resolves it under the output folder (it refuses rooted, device, reserved,
+  and escaping paths), a second check independent of the name rule.
+
+`PathState` (internal enum) is what an existence probe found at a path: `Missing` (proven absent: the
+entry or a folder on the way is not found), `File`, `Directory`, `Link` (the path is, or goes through, a
+symbolic link or junction that the block scope refuses), `Other` (a device, pipe, or socket), or
+`Inaccessible` (it cannot be determined, for example access denied or another FileScope refusal; it
+counts as present).
 
 ### Key Methods
 
@@ -86,40 +97,56 @@ A valid entry satisfies these invariants (checked by `TryParseEntry` and `IsSafe
 `.apimark-manifest-` followed by the key in lower case. Throws `ArgumentException` (parameter `key`) for a
 key that is not valid.
 
-**OutputManifest.IsPageListFile(string fileName)**: returns `true` for exactly the page list and temporary
-page list names ApiMark writes: `.apimark-manifest` or `.apimark-manifest-<key>` with a valid lower-case key,
-optionally followed by `.<32 lower-case hex digits>.tmp`, all in exactly that case. A user's file with a
-similar name, another case, or upper-case hex digits is not a page list, and a name with a folder separator
-is never one. Used by `Validation` to leave every list out of its file comparison; the pack exclusion of the
-MSBuild package uses the same grammar. Leftover temporary lists are deleted only when their name has this
-exact form, so a file with upper-case hex digits, which ApiMark never writes, is kept.
+**OutputManifest.IsPageListFile(string fileName)**: returns `true` for exactly the page list names ApiMark
+writes: `.apimark-manifest` or `.apimark-manifest-<key>` with a valid lower-case key, in exactly that case.
+A user's file with a similar name or another case is not a page list, and a name with a folder separator is
+never one. Used by `Validation` to leave every list out of its file comparison; the pack exclusion of the
+MSBuild package uses the same grammar.
+
+**OutputManifest.FindPeerSharingFolder(Scope workingDirectory, string outputDirectory, IReadOnlyCollection<string>
+peerDirectories)**: returns the first peer folder, as given, that is the same folder as `outputDirectory`, or `null`.
+Two outputs that use the same page list in one physical folder would each delete the other's pages, and the MSBuild task
+cannot see through links on every host, so it passes each run the folders of the other outputs with the same list
+(`--page-list-peer`) and `Context.Create` calls this method before it opens the log or anything is written. Each path
+(trimmed; a blank one never matches) is resolved with FileScope's `Scope.TryGetRealPath` through `workingDirectory`, the
+run's trusted scope (`Context.Scope`), so a relative path is resolved against the working directory captured when the
+run started, as the output folder is: links and junctions are followed, 8.3 short names expanded, existing names given
+in their on-disk case, and missing names kept as written below the nearest existing folder, so a folder about to be
+created is compared where it will be; a trailing separator is removed. The real paths are compared with
+`PathIdentity.Comparer` (ignoring case on Windows and macOS). A path whose real path cannot be determined (a refusal, an
+`IOException`, `UnauthorizedAccessException`, or `ArgumentException`) never matches, so a failure never reports a
+conflict that would hide the tool's own error for that path. Reads the file system, writes nothing; stateless and
+thread-safe. Throws `ArgumentNullException` for a null argument; the scope is not disposed here.
 
 **OutputManifest.Update(string outputDirectory, IReadOnlyCollection<string> writtenFiles, bool
 removeStale, IContext context)**: the same as the overload below with no key (the plain list). It is kept
 for callers that use one output per folder.
 
 **OutputManifest.Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles,
-bool removeStale, IContext context, Func<string, PathState> probe)** (internal): the body of the public
-overload below, which calls it with `GetPathState`. `probe` (not null) decides what is at a full path at
-every existence check of the run. It is a test seam: a test passes a probe that answers `Inaccessible` for
-chosen paths, which simulates access denied on every platform without access-control setups. Production
-code always passes `GetPathState`.
+bool removeStale, IContext context, Func<string, PathState, PathState> probeFilter, Action<string>?
+beforeDelete = null)** (internal): the body
+of the public overload below, which calls it with the identity filter and no hook. `probeFilter` (not null) receives
+the full path as the user sees it (the output folder as given, resolved, joined with the entry) and the
+state FileScope reported, and returns the state to use, at every existence probe of the run. It is a test
+seam: a test passes a filter that answers `Inaccessible` for chosen paths, which simulates access denied on
+every platform without access-control setups. `beforeDelete`, when not null, is called with the full path
+of each pending stale page after the list is published and right before the page is checked again and
+deleted (step 11); a test uses it to replace the page at exactly that moment.
 
-**OutputManifest.GetPathState(string path)** (internal): returns a `PathState` (`Missing`, `File`,
-`Directory` or `Inaccessible`) for a full path. `File.Exists` and `Directory.Exists` return `false` both
-for a missing path and for one that cannot be accessed, so they would make a protected list or page look
-absent. `GetPathState` reads the attributes with `File.GetAttributes` instead: a folder gives `Directory`,
-anything else `File`. When that throws `IOException` (including `FileNotFoundException`,
-`DirectoryNotFoundException` and `PathTooLongException`), `UnauthorizedAccessException`,
-`SecurityException`, `ArgumentException` or `NotSupportedException`, the exception is mapped by
-`ClassifyProbeFailure`.
+**OutputManifest.GetPathState(Scope scope, string path)** (internal): returns the `PathState` of a path
+through a FileScope scope. `File.Exists` and `Directory.Exists` return `false` both for a missing path and
+for one that cannot be accessed, so they would make a protected list or page look absent.
+`Scope.TryGetInfo` answers with the kind of the entry (`EntryKind.File`, `Folder`, `Link`, or `Other`), or
+refuses with a stable `PathFault`, which `ClassifyRefusal` maps; an operating-system error that the `Try`
+form throws (`IOException`, `UnauthorizedAccessException`) or a `PathException` gives `Inaccessible`. In
+the block scope a link at or on the way to the path is refused, so it gives `Link`; in a trusted scope it
+is followed.
 
-**OutputManifest.ClassifyProbeFailure(Exception ex)** (internal): returns `Missing` only for a proven
-absence, `FileNotFoundException` or `DirectoryNotFoundException` (a missing file, a missing folder on the
-way, or a file used as a folder on the way); every other exception gives `Inaccessible`, the fail-safe
-answer. Each existence check of a run then decides what `Inaccessible` means, always in the safe
-direction: it counts as present, so nothing is deleted through it, no stale page is forgotten, and an own
-list is never replaced.
+**OutputManifest.ClassifyRefusal(PathFault fault)** (internal): returns `Missing` only for a proven absence,
+`PathFault.NotFound` (a missing entry, a missing folder on the way, or a file used as a folder on the way);
+`Link` for `PathFault.LinkRefused`; every other fault gives `Inaccessible`, the fail-safe answer. Each
+existence check of a run then decides what `Inaccessible` means, always in the safe direction: it counts as
+present, so nothing is deleted through it, no stale page is forgotten, and an own list is never replaced.
 
 **OutputManifest.Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles,
 bool removeStale, IContext context)**: records the pages of a run in this output's page list and deletes
@@ -135,25 +162,22 @@ this output's stale pages.
 - *Preconditions*: one run at a time uses the output folder.
 - *Algorithm*:
   1. Validate the arguments, including the key, and compute the list name with `GetFileName`. Resolve
-     `root` with `Path.GetFullPath`. Reject a written path that is not a valid entry with
-     `ArgumentException`, before anything is deleted or written.
-  2. If nothing was written, check `root` with the probe: when it is missing or a file, return: there is
-     nothing to record. When it cannot be checked, warn `Warning: could not check the output folder
-     '<root>', so no stale pages were deleted and the page list was left unchanged.` and return: the
-     folder may hold an earlier list, which keeps the ownership of its pages.
-  3. Delete leftover temporary lists (`DeleteLeftoverTemporaryFiles`, only when the probe says `root` is
-     a folder): files in `root` itself (not in
-     subfolders) whose name is exactly a temporary page list name that `WriteManifest` uses (exact-case
-     `.apimark-manifest` prefix, a lower-case key if any), of any output that shares the folder, and whose
-     last write time is more than `LeftoverTemporaryFileAge` (ten minutes) ago. A run that stopped between
-     writing and replacing a list leaves such a file; sweeping every output's leftovers also clears those
-     of an output that was removed or renamed. A younger file may be the in-flight temporary list of
-     another run that uses the folder at the same moment, between its write and its move, so it is kept
-     and a later run removes it; ten minutes is far longer than that moment and leaves a wide margin for
-     clock differences with a network share. This is best effort: each candidate is probed on its own and
-     deleted only when it is a file; a candidate that cannot be checked, or whose age cannot be read, is
-     skipped without stopping the sweep, a file that cannot be deleted is left for a later run, and no
-     error is reported.
+     `root` once against the working directory with `Scope.Trusted().Resolve` (a `PathException`, which is
+     an `ArgumentException`, for a path form that cannot be resolved). Reject a written path that is not a
+     valid entry with `ArgumentException`, before anything is deleted or written.
+  2. Probe `root` through the trusted scope, which follows links (the output folder is the user's
+     choice), and pass the answer through the probe filter. When it cannot be checked, warn `Warning:
+     could not check the output folder '<root>', so no stale pages were deleted and the page list was
+     left unchanged.` and return: the folder may hold an earlier list, which keeps the ownership of its
+     pages. When it is not a folder, return; when this run wrote pages (which cannot happen in the tool),
+     first warn `Warning: could not record the pages in the output folder '<root>', so no stale pages
+     were deleted: it is not a folder.`
+  3. Open the output folder (`OutputFolder.TryOpen`): find its real path with `TryGetRealPath` (links,
+     8.3 short names, and case resolved) and create one FileScope scope over it with `LinkMode.Block`,
+     `AllowHardLinks`, and `AcceptReducedGuarantees` (see *FileScope* for the reasons), disposed at the end
+     of the update. When either fails, warn `Warning: could not check the output folder '<root>', so no
+     stale pages were deleted and the page list was left unchanged: <message>` and return. Every step
+     below reads, lists, probes, writes, and deletes through this scope only.
   4. Read this output's earlier list (`TryReadPreviousEntries`), after probing its path:
      - No list file (proven missing): this is the first run of this output in the folder, or the first
        after an upgrade.
@@ -161,8 +185,12 @@ this output's stale pages.
        on the folder): warn `Warning: could not read the ApiMark page list '<path>', so no stale pages
        were deleted and the list was left unchanged: its access could not be checked.`, and return, as
        for an unreadable list below. It is never taken for a first run, so no first-run warning is given.
-     - A list that exists but cannot be read (`IOException` or `UnauthorizedAccessException`, for example
-       a locked or protected file, or a folder at the list's path): warn `Warning: could not read the
+     - A list that is a symbolic link or junction (`Link`): warn `Warning: could not read the ApiMark page
+       list '<path>', so no stale pages were deleted and the list was left unchanged: it is a symbolic link
+       or junction, which ApiMark never reads.`, and return. A link may lead outside the output folder.
+     - A list that exists but cannot be read (a FileScope refusal or an `IOException` or
+       `UnauthorizedAccessException`, for example a locked or protected file, or a folder at the list's
+       path): warn `Warning: could not read the
        ApiMark page list '<path>', so no
        stale pages were deleted and the list was left unchanged: <message>`, and return. Nothing is
        deleted and the list is not rewritten, so it keeps the ownership of the earlier pages, and a later
@@ -181,7 +209,7 @@ this output's stale pages.
      line when it has none) is collected, ignoring case, together with the name of the first list that
      names it. Protection is by path, whatever content the other list records. The lines are not
      validated: an invalid line never equals a valid own entry. An entry with a page list name that is not a
-     file (a folder, or an entry that cannot be checked) is a list that cannot be read, with the message
+     file (a folder, a link, or an entry that cannot be checked) is a list that cannot be read, with the message
      `it is not a file or cannot be checked.`. When the folder cannot be listed or another list cannot be read, warn
      `Warning: could not read the ApiMark page list '<path>' of another output, so no stale pages were
      deleted: <message>` (or the matching folder message) and switch this run to keep mode: nothing is
@@ -189,21 +217,23 @@ this output's stale pages.
      remove them.
   6. First run (only when the own list is proven missing; a list that cannot be checked returned in step
      4): delete no page. When `removeStale` is `true`, count the `.md` files under `root` that
-     neither this run wrote nor another list names (`WarnAboutUnlistedPages`; the walk skips the same
-     linked folders as `IsLink`, so it never follows a link, while other reparse points such as
-     cloud-storage placeholder folders are searched; case is ignored in the comparison). When the count is
+     neither this run wrote nor another list names (`WarnAboutUnlistedPages`; the walk lists each folder
+     through the block scope, which reports a symbolic link or junction as `EntryKind.Link`, never entered,
+     while other reparse points such as cloud-storage placeholder folders are listed as folders and searched;
+     a folder that cannot be listed is skipped; case is ignored in the comparison). When the count is
      above zero, write one line: `Warning: '<root>' has no ApiMark page list from an earlier run; <N>
      Markdown file(s) that this run did not write were left in place. Delete any stale pages by hand
      once.`
   7. Keep mode, for every earlier entry that this run did not write (ordinal): carry it over, with the
-     content it records (or none), when the probe says its path is a file or cannot be checked (a page
-     that cannot be checked may still be there, so it stays listed for a later run, without a warning).
+     content it records (or none), when the probe says its path is a file, a link, or cannot be checked (a
+     page that cannot be checked or sits behind a link may still be there, so it stays listed for a later
+     run, without a warning).
      An entry whose path is proven missing, or is a folder (no page there), is dropped. No stale page is
      read in keep mode.
   8. Remove mode, for every earlier entry `e` that this run did not write (ordinal), decide without
      deleting anything yet:
      1. *Other lists*: when another list names `e` (ignoring case), do not delete it and do not carry it
-        over; when the probe says its path is a file or cannot be checked (it may still be there), count
+        over; when the probe says its path is a file, a link, or cannot be checked (it may still be there), count
         it and remember the other list's name. This hands the page over
         to the other output, which deletes it once it stops writing it. Carrying it over instead would let
         two lists protect a page that neither output writes any more from each other for good.
@@ -215,60 +245,94 @@ this output's stale pages.
            (`Drop`). When neither is missing but either cannot be checked, warn `Warning: could not check
            stale page '<e>', so it was not deleted; it stays listed for a later run.` and carry `e` over
            (`Carry`). `ExistsWithExactCase` returns a `PathState`: it probes each folder on the way and
-           lists it with `IgnoreInaccessible = false`, because an inaccessible folder would otherwise give
-           an empty listing, which would wrongly prove absence; a folder that is not found gives `Missing`,
-           one that cannot be checked or listed gives `Inaccessible`.
-        2. Probe the file. When it is proven missing, or is a folder (no page there; the folder is the
-           user's), drop the entry (`Drop`). When it cannot be checked, warn `Warning: could not check
-           stale page '<e>', so it was not deleted; it stays listed for a later run.` and carry `e` over
-           with its recorded content (`Carry`), so a later run retries.
-        3. *Link guard*: when a folder between `root` (exclusive) and the file is a symbolic link or
-           junction (`IsLink`: `DirectoryInfo.LinkTarget` is not null), or cannot be checked by the probe,
-           do not delete. Warn
-           `Warning: did not delete stale page '<e>': it is inside a linked folder or one that cannot be checked.`
-           and carry `e` over
-           (`Carry`). Other reparse points, such as cloud-storage placeholder folders, are not links, so
-           their stale pages are still deleted. A folder whose link state cannot be read counts as a link.
-           This check comes before the page is read, so nothing is read through a link.
-        4. *No recorded content*: when `e` records no content (a version 1 line, or a page ApiMark could
+           lists it with `Scope.TryList`, which reports names as stored; a folder that cannot be listed is
+           reported rather than skipped, because an empty listing would wrongly prove absence. A folder
+           that is not found gives `Missing`, a link on the way gives `Link` (handled by the link guard
+           below), and one that cannot be checked or listed gives `Inaccessible`.
+        2. Probe the file. When it cannot be checked, warn `Warning: could not check stale page '<e>', so
+           it was not deleted; it stays listed for a later run.` and carry `e` over with its recorded
+           content (`Carry`), so a later run retries.
+        3. *Link guard*: when the probe says the file, or a path through a folder on the way, is a link, or
+           when a folder between `root` (exclusive) and the file is a link or cannot be checked (each
+           folder is probed through the block scope), do not delete. When a folder on the way is a link or
+           cannot be checked, warn `Warning: did not delete stale page '<e>': it is inside a linked folder
+           or one that cannot be checked.` and carry `e` over (`Carry`). When only the file itself is a
+           link, ApiMark (which never writes a link) did not write it: warn `Warning: did not delete stale
+           page '<e>': it is now a symbolic link or junction, which ApiMark never writes, so ApiMark no
+           longer lists it.`, keep it, and drop `e` (`Drop`). Other reparse points, such as cloud-storage
+           placeholder folders, are not links, so their stale pages are still deleted. The block scope
+           decides on the handles it opened from the held output folder, so a link that appears on the way
+           after this check is still refused when the page is read or deleted. `PathFault.LinkRefused` does
+           not say which name on the way is the link, which is why the folders above a refused page are
+           probed one by one (FileScope reporting the refused component is requested in
+           demaconsulting/FileScope#34).
+        4. When the file is proven missing, or is a folder or another kind of entry (no page there; it is
+           the user's), drop the entry (`Drop`).
+        5. *No recorded content*: when `e` records no content (a version 1 line, or a page ApiMark could
            not read back when it wrote it), the file may not be ApiMark's. Warn `Warning: did not delete
            stale page '<e>': its page list entry has no record of the content ApiMark wrote, so it may not
            be ApiMark's.`, keep the file, and drop `e` (`Drop`), so the warning is shown once and the list
            converges to entries with contents.
-        5. *Read*: compute the content of the file (`ComputeContentHash`). When that throws `IOException`
-           or `UnauthorizedAccessException` (a locked or protected page), warn `Warning: could not read
-           stale page '<e>' to check it, so it was not deleted: <message>` and carry `e` over with its
-           recorded content (`Carry`), so a later run retries.
-        6. *Changed*: when the content differs from the recorded one, the file is the user's: an edited
+        6. *Read*: take the stamp of the file (`FileStamp`: its `FileId`, length, and last write time from
+           `TryGetInfo`, read from the handle the scope decided on), then compute the content of the file
+           through the block scope (`OutputFolder.ComputeContentHash`: `TryOpenRead`, hashed on the very
+           handle that was decided on). The stamp is taken before the read, so any change after it shows
+           when it is compared again in step 11. When the scope refuses either or it throws `IOException`
+           or `UnauthorizedAccessException` (a locked or protected page), warn
+           `Warning: could not read stale page '<e>' to check it, so it was not deleted: <message>` and
+           carry `e` over with its recorded content (`Carry`), so a later run retries.
+        7. *Changed*: when the content differs from the recorded one, the file is the user's: an edited
            page, or a file created at the path after ApiMark's page there was deleted. Warn `Warning: did
            not delete stale page '<e>': it changed since ApiMark wrote it, so ApiMark no longer lists it.`,
            keep the file, and drop `e` (`Drop`).
-        7. Otherwise the page is unchanged and pending deletion (`Delete`).
+        8. Otherwise the page is unchanged and pending deletion (`Delete`), together with its stamp.
   9. When one or more stale pages were kept for other lists, write one line: `Note: kept <n> stale page(s)
      in '<root>' that another ApiMark page list also names (<list names>); if no output uses such a list
      any more, delete it and those pages by hand.` It names a list left behind by a renamed or removed
      output exactly when that list starts to keep stale pages; it is true whether or not the list below is
      written, because handed-over pages are never deleted.
-  10. *Publish first*: record the content of every page this run wrote, read back from disk
-      (`HashWrittenPage`); a page that cannot be read (`IOException` or `UnauthorizedAccessException`)
-      gets an entry without a recorded content and the warning `Warning: could not read page '<path>' to
-      record its content, so a later run will not delete it: <message>`. Then write this output's new
-      list with the written paths and their contents, the carried entries and the pending entries (both
-      with the contents recorded when ApiMark wrote the pages, never read again), before any page is
-      deleted (`WriteManifest`). When it throws `IOException` or
-      `UnauthorizedAccessException`, warn `Warning: could not write the ApiMark page list '<path>', so no
-      stale pages were deleted and the list was left as it was: <message>` and return: no page is deleted,
-      the earlier list is unchanged (the atomic replace either happened or not), and `WriteManifest` has
-      already removed its temporary file.
-  11. *Delete*: for every pending entry, `TryDeleteStalePage` deletes the file. On `IOException` or
-      `UnauthorizedAccessException` (a read-only or locked file), warn `Warning: could not delete stale
-      page '<e>': <message>` and carry `e` over, so a later run retries. Read-only attributes are not
-      cleared. After a delete, remove the folders of the page from the innermost outward while each is
-      empty, is a plain folder by the probe, and is not a link (`RemoveEmptyFolders`). Stop at the first
-      folder that is not empty, cannot be checked, is a link, or cannot be removed. The output folder
-      itself is never removed.
-  12. *Publish again*: when at least one page was deleted, write the list once more with the written paths
-      and the carried entries, so the deleted pages are no longer named. This is best effort and silent:
+  10. *Publish first*: record the content of every page this run wrote, read back through the trusted
+      scope, which follows links as the page writer did (`HashWrittenPage`); a page that cannot be read
+      (a refusal, `IOException`, or `UnauthorizedAccessException`) gets an entry without a recorded
+      content and the warning `Warning: could not read page '<path>' to record its content, so a later run
+      will not delete it: <message>`. Then write this output's new list with the written paths and their
+      contents, the carried entries and the pending entries (both with the contents recorded when ApiMark
+      wrote the pages, never read again), before any page is deleted (`BuildManifestText` and
+      `OutputFolder.WriteText`, which is FileScope's atomic `TryWriteAllText`). When it fails, warn
+      `Warning: could not write the ApiMark page list '<path>', so no stale pages were deleted and the list
+      was left as it was: <message>` and return: no page is deleted, the earlier list is unchanged (the
+      atomic replace either happened or not), and FileScope has already removed its temporary file.
+  11. *Delete*: for every pending entry, first call the `beforeDelete` hook of the internal overload (none
+      in production), then `TryDeleteStalePage` deletes the file with `OutputFolder.Delete`. Right before
+      the deletion it queries the entry again with `TryGetInfo` and compares its stamp with the one taken
+      before the content check (step 8.2.6): FileScope cannot delete the very handle that was hashed, so
+      this ties the deletion to the checked file as closely as FileScope allows.
+      Every page that is deleted, or found already gone, is added to a set of deleted entries; every other
+      pending entry stays listed.
+      - When the entry is not found, it counts as deleted.
+      - When the query is refused or throws, the page is not deleted: warn `Warning: could not delete stale
+        page '<e>': <message>` and keep `e` listed.
+      - When it is no longer a file, or its identity, length, or last write time differs (a file renamed
+        over the page, or a rewrite), the page was replaced or changed after the check and may be the
+        user's: warn `Warning: did not delete stale page '<e>': it was replaced or changed after ApiMark
+        checked it, so it stays listed for a later run.` and keep `e` listed with its recorded content, so
+        the next run checks its content again.
+      - Otherwise delete it with FileScope's `TryDelete` (one name, relative to its verified folder, never
+        following a link; a file that is already gone counts as deleted). When the scope refuses it, or on
+        `IOException` or `UnauthorizedAccessException` (a read-only or locked file), warn `Warning: could
+        not delete stale page '<e>': <message>` and keep `e` listed, so a later run retries. Read-only
+        attributes are not cleared.
+
+      No folder is ever deleted, also not one that the deletion leaves empty: FileScope has no
+      race-safe deletion of an empty folder (`TryDelete` refuses a folder, `TryDeleteTree` is recursive,
+      and a name-based `Directory.Delete` could be redirected by a link swapped in on the way), and an empty
+      folder holds no stale content and is not packed. Emptied folders therefore stay in place, pending a
+      handle-relative deletion of an empty folder in FileScope (demaconsulting/FileScope#30).
+  12. *Publish again*: when at least one page was deleted, write the list once more: the list published in
+      step 10 minus exactly the set of deleted entries. Every other entry stays listed with its recorded
+      content: the written pages, the carried pages, and every pending page that was not deleted (it was
+      replaced or changed after the check, or it cannot be deleted), whatever happened to the other pending
+      pages, so a later run checks it again. This is best effort and silent:
       the list from step 10 is already consistent. It names each deleted page with the content ApiMark
       wrote, so the next run drops the entry when the file is gone (step 8.2.2), and keeps a file the
       user created at that path in the meantime, because its content differs (step 8.2.6).
@@ -281,16 +345,29 @@ this output's stale pages.
   stops at any moment after step 10, the list names every page this run wrote and every earlier page still
   on disk, so the next run deletes those that it does not write again and that are unchanged.
 
-**WriteManifest(string root, string manifestName, IEnumerable<KeyValuePair<string, string?>> entries)**
-(private): writes a list atomically, one `<content> <path>` line per distinct path (the path alone when no
-content is recorded), sorted by path. The text goes to the temporary page list name
-(`<list name>.<guid>.tmp`) in the same folder
-first, which then replaces the list with `File.Move(..., overwrite: true)`. A reader, including another
-output's run, never sees a partial list. When the write or the move fails, the temporary file is deleted
-(best effort) and the error propagates to `Update`, which catches it (steps 10 and 12). When the process
-stops between the write and the move, the temporary file is left behind, and a later run deletes it once it
-is old enough (step 3 above). The Hidden attribute is not set on Windows, because replacing a hidden file
-can fail.
+**BuildManifestText(IEnumerable<KeyValuePair<string, string?>> entries)** (private): builds the text of a
+list, the header lines and one `<content> <path>` line per distinct path (the path alone when no content
+is recorded), sorted by path, each ended by `\n`. `OutputFolder.WriteText` writes it with FileScope's
+`TryWriteAllText` (UTF-8 without a byte-order mark): a temporary file next to the list replaces it in one
+step, so a reader, including another output's run, never sees a partial list. A symbolic link or junction
+at the list's name never gets this far: step 4 finds it, warns, and returns, so the list is never read or
+written through a link and the link is left in place. When the write fails, FileScope removes its temporary file and
+`Update` warns (steps 10 and 12). When the process is killed during the write, FileScope's temporary file
+(`.fs-<hex>.tmp`) is left behind; ApiMark never deletes it, and the MSBuild package never packs it. The
+Hidden attribute is not set on Windows, because replacing a hidden file can fail.
+
+**OutputFolder** (private nested class): the output folder as the page list machinery sees it. It owns the
+block-mode scope over the real path of the output folder and the probe filter, and gives each step one
+operation: `GetState` (a probe through `GetPathState`, with the filter applied to the path as the user sees
+it), `List`, `ReadText`, `ComputeContentHash` (which also returns the `FileStamp` taken right before the
+read), `Delete` (which checks the stamp again right before it deletes), and `WriteText`. It has no folder
+deletion. `FileStamp` (private record struct) holds a file's `FileId`, length, and last write time from
+FileScope's `ScopedEntryInfo`. Entries are
+`/`-separated paths relative to the output folder (the empty string is the folder itself), resolved with
+`FsPath.ResolveUnder` under the real path for the scope and under the given path for messages. Each
+operation turns a refusal, an `IOException`, an `UnauthorizedAccessException`, or a `PathException` into a
+reason string, so a fault never escapes as an exception. It is disposed at the end of `Update`, which
+closes the held folder handle.
 
 ### Error Handling
 
@@ -305,7 +382,8 @@ can fail.
   - an invalid entry;
   - a page in a linked folder, or in a folder that cannot be checked;
   - a stale page without a recorded content, one that changed since ApiMark wrote it, one that cannot
-    be read to check it, or one whose existence cannot be checked;
+    be read to check it, one whose existence cannot be checked, or one that was replaced or changed
+    after its content was checked;
   - a written page that cannot be read to record its content;
   - a page that cannot be deleted;
   - unlisted Markdown files on the first run.
@@ -320,19 +398,20 @@ can fail.
   the intended behavior.
 - In MSBuild these lines are normal messages, not MSBuild warnings, so projects that treat warnings as
   errors do not fail after an upgrade.
-- Folder listing and folder removal errors are handled locally by keeping the page or the folder, which
-  is always the safe outcome.
-- A leftover temporary list that cannot be deleted is ignored; it is harmless and never packed.
+- Folder listing errors are handled locally by keeping the page, which is always the safe outcome. No
+  folder is ever removed, so there are no folder removal errors.
+- An operation that FileScope performed with reduced guarantees (on a network, overlay, or unknown file
+  system) is not reported: it would warn on every container build, and the name-based fallback is never
+  weaker than the earlier .NET calls.
 
 ### Safety
 
-- Only `.md` entries are ever deleted as pages, because ApiMark only writes `.md` pages. The lists, user
-  files of any other type, and files outside the output folder can never be named by a valid entry. The
-  one other kind of file that is deleted is an old leftover temporary list in the root of the output
-  folder, matched by its exact generated name; ApiMark wrote it.
+- Only `.md` entries are ever deleted, because ApiMark only writes `.md` pages. The lists, user files of
+  any other type (temporary files included), and files outside the output folder can never be named by a
+  valid entry.
 - The key grammar keeps every list name in the root of the output folder: no separator, no `.`, no `..`.
 - Two independent checks keep every entry inside the output folder: the legal-segment rule and
-  `PathHelpers.SafePathCombine`.
+  `FsPath.TryResolveUnder`.
 - Ownership holds by content: a stale page is deleted only when its current bytes still match the content
   recorded when ApiMark wrote it. A page the user edited, a file the user created at a listed path, and an
   entry without a recorded content are kept with a warning. The recorded content is 64 bits of SHA-256, so
@@ -341,17 +420,31 @@ can fail.
 - A run deletes only pages its own earlier list names, and never a page that another list in the folder
   names, so outputs that share a folder never delete each other's pages. Other lists are only read, never
   written or deleted. When another list cannot be read, nothing is deleted.
-- Nothing is deleted through a linked folder (symbolic link or junction) inside the output folder,
-  because a link may point outside the output folder. The output folder itself is not checked: the user
-  chose it, and a linked output folder is used as it is. Deleting a page that is itself a symbolic link
-  removes only the link.
+- Nothing is read or deleted through a symbolic link or junction inside the output folder, because a link
+  may point outside the output folder. Every path is walked by the block scope one name at a time from the
+  held output folder and decided on the opened handles, so on local file systems a link that appears
+  between a check and the read or deletion is refused too (closing the window that name-based checks
+  left open); on network, overlay, and unknown file systems FileScope falls back to name-based checks. The
+  output folder itself is not checked: the user chose it, and a linked output folder is used as it is
+  (the scope is created over its real path). A listed page that is itself a link is never deleted; it is
+  kept and dropped from the list. A page with a second hard link is deleted as one name; the other name
+  keeps its content.
 - An earlier list that cannot be read is never replaced, so a passing lock or permission problem never
   loses the ownership of a page.
-- Only a proven absence (`FileNotFoundException`/`DirectoryNotFoundException`) counts as missing; a path
-  that cannot be checked counts as present, so it is never forgotten or replaced. Every existence check
-  uses `GetPathState`, never `File.Exists` or `Directory.Exists`, which answer `false` for a path that
-  cannot be accessed: an own list that cannot be checked is left unchanged, a stale page that cannot be
-  checked stays listed, and nothing is deleted through a folder that cannot be checked.
+- Only a proven absence (`PathFault.NotFound`) counts as missing; a path that cannot be checked counts as
+  present, so it is never forgotten or replaced. Every existence check uses `GetPathState`, never
+  `File.Exists` or `Directory.Exists`, which answer `false` for a path that cannot be accessed: an own
+  list that cannot be checked is left unchanged, a stale page that cannot be checked stays listed, and
+  nothing is deleted through a folder that cannot be checked.
+- Residual risk of FileScope (see *FileScope*): a stale page is hashed on its handle and then deleted by
+  name. Right before the deletion its identity, length, and last write time are compared with those taken
+  before the hash, so a page replaced or rewritten in between is kept. What remains is the short moment
+  between that re-check and the deletion by name, in which a swapped-in file would be deleted unchecked,
+  and a rewrite that keeps the identity, length, and last write time (timestamps are coarse on some file
+  systems; under reduced guarantees the identity may be unknown, and only length and time are compared).
+  A conditional deletion in FileScope (demaconsulting/FileScope#31) would close it; the one-run-per-folder
+  rule below excludes it in practice. No folder is ever deleted, so a link swapped in on the way can never
+  make ApiMark remove a folder.
 - The new list is in place before any page is deleted, and it still names the pages about to be deleted.
   A list that cannot be written deletes nothing, and a run that stops at any moment leaves a list that
   owns every page still on disk.
@@ -364,9 +457,13 @@ can fail.
 
 ### Dependencies
 
-- **PathHelpers**: `SafePathCombine` keeps every entry inside the output folder.
+- **FileScope** (Shared Package, see *FileScope*): the trusted and block-mode scopes, `TryGetInfo`,
+  `TryList`, `TryReadAllText`, `TryOpenRead`, `TryWriteAllText`, `TryDelete`, `TryGetRealPath`, and
+  `FsPath.TryResolveUnder`/`ResolveUnder` for every file-system operation and containment check.
 - **FileNameRules** (part of the *SymbolNameRegistry* unit): `IsLegalSegment` validates every segment
   of an entry.
+- **PathHelpers**: only its documented case rules (`Comparer`) explain why the folder listings, not the
+  operating system, decide case.
 - **IContext**: receives the warning and note lines.
 
 ### Callers
@@ -377,7 +474,10 @@ can fail.
   exit code does not change. When the emitter fails, it calls `Update` with the same key and
   `removeStale: false` (best effort: any other exception from that call becomes a warning) and then
   reports the original error.
-- **Context**: does not call `Update`, but uses `IsValidKey` and `MaxKeyLength` to check `--manifest-key`.
+- **Context**: does not call `Update`, but uses `IsValidKey` and `MaxKeyLength` to check `--manifest-key`. In
+  `Create`, before it opens the `--log` file, it calls `FindPeerSharingFolder` with the run's scope
+  (`Context.Scope`), `--output`, and the `--page-list-peer` folders, and throws an `ArgumentException` when it
+  returns a peer.
 - **Validation**: does not call `Update`, but uses `IsPageListFile` to leave every page list out when it
   compares the pages of a self-test run.
 
@@ -385,8 +485,7 @@ can fail.
 
 - One run at a time may use an output folder. Two runs at the same time (for example two projects, or
   parallel builds of several configurations, that share a folder) are not supported; the atomic write
-  only keeps each list whole, and the age check only keeps the leftover sweep from deleting the other
-  run's temporary list. Runs that share a folder run one after the other with different keys.
+  only keeps each list whole. Runs that share a folder run one after the other with different keys.
 - Outputs that share a folder and write a page with the same path, such as `api.md`, overwrite each other's
   version of it; the last run wins. Both lists name the page, so it is never deleted while either output
   still writes it. When their versions differ, a later run of one output may find the shared page changed
@@ -395,11 +494,16 @@ can fail.
 - A file the user re-creates at a listed path with exactly the bytes ApiMark wrote there is ApiMark's
   content, so a later run that no longer writes the page deletes it.
 - Pages are read back once after every run to record their content; pages are small, so the cost is low.
+  One block-mode scope is created per update, and each probe walks the path from the held folder, which
+  costs a few system calls per name.
 - The content record covers the exact bytes, line endings included. A page whose line endings were changed
   since it was written (for example by git `core.autocrlf` in a clone that commits the output folder) no
   longer matches, so a run that stops writing it keeps it with a warning instead of deleting it (the safe
-  direction). A page edited between the content check and the delete within one run could still be
-  deleted; the one-run-per-folder rule above excludes that.
+  direction). A page replaced or rewritten between the content check and the delete within one run is
+  kept and checked again by the next run; only a swap in the moment between the re-check and the deletion,
+  or a rewrite that keeps identity, size, and time, could still be deleted (see *Safety*); the
+  one-run-per-folder rule above excludes that. A tool that only touches a stale page's timestamp in that
+  window makes ApiMark keep the page one more run (the safe direction).
 - Cross-list matching ignores case, so on a file system that tells case apart, a stale page that differs only in
   case from a page another list names (for example `Foo.md` against `foo.md`) is kept and handed over instead of
   deleted; the error is always toward keeping a page, never deleting one wrongly.

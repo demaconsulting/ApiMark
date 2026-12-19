@@ -980,4 +980,24 @@ public class DotNetEmitterSingleFileTests
         Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Level == 4);
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
+    /// <summary>
+    ///     Validates that the single-file emitter completes its <c>api.md</c> page, with and without
+    ///     compact members, so that the page is published.
+    /// </summary>
+    /// <param name="compactMembers">Whether member headings are written as compact entries.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DotNetEmitterSingleFile_Emit_FixtureAssembly_CompletesPage(bool compactMembers)
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = compactMembers }, new InMemoryContext());
+
+        // Assert
+        Assert.True(Assert.Single(factory.Writers).Value.IsCompleted);
+    }
 }

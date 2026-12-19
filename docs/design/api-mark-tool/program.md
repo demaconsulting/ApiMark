@@ -85,6 +85,9 @@ the generator, and calls `Parse` then `Emit`.
   `XmlDoc` for dotnet, `Includes` for cpp, and at least one non-exclusion `--source` pattern
   (i.e. a pattern not prefixed with `!`) for vhdl; calls `context.WriteError` and `PrintHelp`
   if any are missing.
+- A run with a `--page-list-peer` that is the output folder never reaches this method:
+  `Context.Create` rejects it with an `ArgumentException` before it opens the log, which `Main`
+  prints as `Error: <message>` with exit code 1, so nothing is written (see *Context*).
 - Rejects `--title` combined with `--no-title` (in either format) with
   `context.WriteError("Error: --title and --no-title cannot be used together.")` and exits
   without constructing the generator. Silently preferring one would hide a contradictory
@@ -112,11 +115,14 @@ the generator, and calls `Parse` then `Emit`.
   state (for example, the DotNet assembly), so the coverage check must run
   strictly between `Parse` and `Emit`.
 - Calls `CreateGenerator(context)`, then `generator.Parse(context)` to get an
-  `IApiEmitter`, then `emitter.Emit(factory, emitConfig, context)` where
+  `IApiEmitter`, resolves the output folder once through the run's scope
+  (`context.Scope.Resolve(context.Output)`, against the working directory captured when the
+  context was created), constructs the `FileMarkdownWriterFactory` for that folder, then calls
+  `emitter.Emit(factory, emitConfig, context)` where
   `emitConfig` is constructed from `context.Format`, `context.HeadingDepth`,
   `context.Title`, `context.NoTitle` (as `OmitTitle`), and `context.CompactMembers`.
   All exceptions are caught and routed to `context.WriteError`.
-- After `Emit` returns, calls `OutputManifest.Update(context.Output, context.ManifestKey,
+- After `Emit` returns, calls `OutputManifest.Update(outputDirectory, context.ManifestKey,
   factory.WrittenFiles, removeStale: !context.KeepStalePages, context)`. This writes the run's
   page list in the output folder (`.apimark-manifest`, or `.apimark-manifest-<key>` with
   `--manifest-key`) and, unless `--keep-stale-pages` was given, deletes the pages that list named
@@ -131,11 +137,12 @@ the generator, and calls `Parse` then `Emit`.
   argument or generator errors) does not touch the page list.
 
 **Program.TryRecordPagesAfterFailure** (private static): Best-effort
-`OutputManifest.Update(context.Output, context.ManifestKey, ..., removeStale: false, ...)`
+`OutputManifest.Update(outputDirectory, context.ManifestKey, ..., removeStale: false, ...)`
 after a failed `Emit`, so the pages are recorded in the same page list a successful run with
 the same `--manifest-key` uses. It lists the
-pages the failed run wrote (so a later successful run can delete those it does not write
-again) and deletes no page, because the earlier pages may be all the user has until the
+pages the failed run published (so a later successful run can delete those it does not write
+again; a page whose writing failed partway was not published and keeps its earlier content)
+and deletes no page, because the earlier pages may be all the user has until the
 error is fixed. A page list that cannot be written is reported by `OutputManifest` itself
 as a `Warning:` line; any other exception while recording, expected or not, is written as a
 `Warning:` line here and not rethrown, so the emit error is always the one the user sees.

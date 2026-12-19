@@ -185,7 +185,9 @@ internal static class Program
     ///     one named by <c>--manifest-key</c>) is updated and the pages an earlier run with the same list
     ///     wrote but this run did not are deleted (see <see cref="OutputManifest"/>), unless
     ///     <c>--keep-stale-pages</c> was given; pages that another page list in the folder names are
-    ///     never deleted. A run that fails while writing pages deletes nothing.
+    ///     never deleted. A run that fails while writing pages deletes nothing. A run whose output
+    ///     folder is, after links, the folder of a <c>--page-list-peer</c> never gets here:
+    ///     <see cref="Context.Create"/> rejects it before it opens the log or anything is written.
     /// </remarks>
     private static void RunToolLogic(Context context)
     {
@@ -245,8 +247,11 @@ internal static class Program
 
             // Output was already confirmed non-null and non-empty earlier in this method by the
             // required-options check; the null-forgiving operator below suppresses a nullable
-            // warning the compiler cannot resolve across that separate validation step.
-            var factory = new FileMarkdownWriterFactory(context.Output!);
+            // warning the compiler cannot resolve across that separate validation step. The folder
+            // is resolved once through the run's scope (against the working directory captured when
+            // the context was created), so the pages and the page list use the same folder
+            var outputDirectory = context.Scope.Resolve(context.Output!);
+            var factory = new FileMarkdownWriterFactory(outputDirectory);
             var emitConfig = new EmitConfig
             {
                 Format = context.Format,
@@ -263,7 +268,7 @@ internal static class Program
             {
                 // A failed run keeps the ownership of the pages it already wrote, but deletes
                 // nothing: the earlier pages may be all the user has until the error is fixed
-                TryRecordPagesAfterFailure(context, factory);
+                TryRecordPagesAfterFailure(context, outputDirectory, factory);
                 throw;
             }
 
@@ -271,7 +276,7 @@ internal static class Program
             // delete the earlier pages not written again, unless --keep-stale-pages asks to keep them.
             // A page list that cannot be written is a warning from OutputManifest, which then deletes
             // nothing, so the exit code is unchanged
-            OutputManifest.Update(context.Output!, context.ManifestKey, factory.WrittenFiles, removeStale: !context.KeepStalePages, context);
+            OutputManifest.Update(outputDirectory, context.ManifestKey, factory.WrittenFiles, removeStale: !context.KeepStalePages, context);
         }
         // Catch all generator construction and execution errors so failures produce
         // clean non-zero exits without an unhandled-exception stack trace
@@ -284,19 +289,21 @@ internal static class Program
     /// <summary>
     ///     Records the pages a failed run wrote in the page list without deleting any page.
     /// </summary>
-    /// <param name="context">The context with the output folder; receives a warning when recording fails.</param>
+    /// <param name="context">The context of the run; receives a warning when recording fails.</param>
+    /// <param name="outputDirectory">The fully qualified output folder.</param>
     /// <param name="factory">The factory that wrote the pages of the failed run.</param>
     /// <remarks>
     ///     Best effort: the run is already failing, so the original error is always the one the user
     ///     sees. <see cref="OutputManifest"/> reports a page list that cannot be written as a warning
     ///     itself; any other unexpected failure is also reported as a warning here. Listing the
-    ///     partly written pages lets the next successful run delete those that it does not write again.
+    ///     pages published before the failure lets the next successful run delete those that it does
+    ///     not write again; the page whose writing failed was not published and keeps its earlier content.
     /// </remarks>
-    private static void TryRecordPagesAfterFailure(Context context, FileMarkdownWriterFactory factory)
+    private static void TryRecordPagesAfterFailure(Context context, string outputDirectory, FileMarkdownWriterFactory factory)
     {
         try
         {
-            OutputManifest.Update(context.Output!, context.ManifestKey, factory.WrittenFiles, removeStale: false, context);
+            OutputManifest.Update(outputDirectory, context.ManifestKey, factory.WrittenFiles, removeStale: false, context);
         }
         catch (Exception ex)
         {
@@ -674,6 +681,8 @@ internal static class Program
         context.WriteLine("                             does not write (default: delete them)");
         context.WriteLine("  --manifest-key KEY         Name of this run's page list, so runs that");
         context.WriteLine("                             share one --output folder keep each other's pages");
+        context.WriteLine("  --page-list-peer DIR       Output folder of another run with the same page");
+        context.WriteLine("                             list; fail if it is the --output folder");
         context.WriteLine("  --visibility VALUE         Public, PublicAndProtected, or All (default per");
         context.WriteLine("                             language)");
         context.WriteLine("  --enforce-docs TIER        Report undocumented items at TIER: Public,");

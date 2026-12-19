@@ -229,6 +229,8 @@ jobs:
         env:
           APIMARK_TEST_PACKAGES_DIR: ${{ github.workspace }}/test/packages
           VERSION: ${{ inputs.version }}
+          # Link tests fail instead of skipping when a runner cannot create a link they need
+          FILESCOPE_REQUIRE_LINKS: 1
         shell: pwsh
         run: >
           dotnet test

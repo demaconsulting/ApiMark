@@ -176,6 +176,9 @@ sections:
                   assembly: ..." or "Found N types...") as part of normal operation;
                   surfacing that output directly in --validate's transcript would make
                   the pass/fail summary noisy and harder to read at a glance.
+                children:
+                  - FileScope-Scratch-Workspace
                 tests:
                   - Validation_Run_WithValidContext_ExitsZero
                   - Validation_Run_WritesFunctionalGenerationTestResults
+                  - ValidationWorkspace_Dispose_LinkInside_RemovesFolderAndKeepsLinkTarget

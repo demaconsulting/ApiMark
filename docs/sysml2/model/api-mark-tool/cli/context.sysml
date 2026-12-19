@@ -12,4 +12,11 @@ package ApiMarkTool_Context {
             requirementFiles = ("docs/reqstream/api-mark-tool/cli/context.yaml");
         }
     }
+
+    // Holds the run's trusted scope, which resolves the output folder
+    dependency Context to SharedPackages::FileScope;
+
+    // Checks the page list key, and refuses a page list peer that is the output folder before the log
+    // is opened
+    dependency Context to ApiMarkCore_OutputManifest::OutputManifest;
 }

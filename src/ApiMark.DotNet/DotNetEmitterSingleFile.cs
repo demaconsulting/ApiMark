@@ -170,6 +170,8 @@ internal sealed class DotNetEmitterSingleFile
                 WriteSingleFileTypeSections(writer, depth, namespaceName, namespaceFolderPath, type, noLinkResolver, sharedExternalTypes);
             }
         }
+
+        writer.Complete();
     }
 
     /// <summary>

@@ -12,4 +12,7 @@ package ApiMarkCore_FileMarkdownWriter {
             requirementFiles = ("docs/reqstream/api-mark-core/file-markdown-writer.yaml");
         }
     }
+
+    // Removes the page's temporary file, or a folder link at the page path, through the block-mode scope
+    dependency FileMarkdownWriter to SharedPackages::FileScope;
 }

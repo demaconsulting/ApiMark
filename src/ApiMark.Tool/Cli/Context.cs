@@ -1,4 +1,6 @@
+using System.Text;
 using ApiMark.Core;
+using DemaConsulting.FileScope;
 
 namespace ApiMark.Tool.Cli;
 
@@ -16,6 +18,18 @@ internal sealed class Context : IContext, IDisposable
     ///     Indicates whether errors have been reported.
     /// </summary>
     private bool _hasErrors;
+
+    /// <summary>
+    ///     Gets the trusted FileScope scope of the run, whose base folder is the working directory at the
+    ///     moment the context was created.
+    /// </summary>
+    /// <remarks>
+    ///     The output folder is resolved through this scope and the <c>--page-list-peer</c> folders are
+    ///     compared through it, so a later change of the working directory does not move them. A
+    ///     trusted scope follows links and enforces no roots, as the user's own paths deserve. Disposed
+    ///     with the context (a trusted scope holds no handles, so this only marks it as no longer usable).
+    /// </remarks>
+    public Scope Scope { get; } = Scope.Trusted();
 
     /// <summary>
     ///     Gets a value indicating whether the version flag was specified.
@@ -92,6 +106,19 @@ internal sealed class Context : IContext, IDisposable
     ///     any other value, so the key can never name a file outside the output folder.
     /// </remarks>
     public string? ManifestKey { get; private init; }
+
+    /// <summary>
+    ///     Gets the output folders from repeated <c>--page-list-peer</c> options: the folders of the other
+    ///     outputs of one build that use the same page list as this run. Empty when none was given.
+    /// </summary>
+    /// <remarks>
+    ///     The MSBuild task passes them, as configured, for every other <c>ApiMarkOutput</c> item whose name
+    ///     gives the same page list; <see cref="Create"/> throws an <see cref="ArgumentException"/>, before it
+    ///     opens the log, when one of them is, after links, the output folder of this run (see
+    ///     <see cref="OutputManifest.FindPeerSharingFolder"/>). The values
+    ///     are kept as given, in order; a blank value is kept too and never matches.
+    /// </remarks>
+    public string[] PageListPeers { get; private init; } = [];
 
     /// <summary>
     ///     Gets the language subcommand (<c>dotnet</c>, <c>cpp</c>, or null if not given).
@@ -257,7 +284,17 @@ internal sealed class Context : IContext, IDisposable
     /// </summary>
     /// <param name="args">Command-line arguments.</param>
     /// <returns>A new <see cref="Context"/> instance.</returns>
-    /// <exception cref="ArgumentException">Thrown when arguments are invalid.</exception>
+    /// <remarks>
+    ///     When <c>--output</c> and <c>--page-list-peer</c> were given, the peers are checked before the
+    ///     <c>--log</c> file is opened: a run whose output folder is, after symbolic links, junctions,
+    ///     short 8.3 names, and case, also the folder of a peer would delete the other output's pages as
+    ///     stale on every run, so it must fail before it creates or writes anything, its log included.
+    ///     The context is disposed again when the check or the log fails.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when arguments are invalid, or when the output folder is the folder of a
+    ///     <c>--page-list-peer</c> (the message names the output folder, the peer, and the page list).
+    /// </exception>
     /// <exception cref="InvalidOperationException">Thrown when the specified log file cannot be opened.</exception>
     public static Context Create(string[] args)
     {
@@ -281,6 +318,7 @@ internal sealed class Context : IContext, IDisposable
             CompactMembers = parser.CompactMembers,
             KeepStalePages = parser.KeepStalePages,
             ManifestKey = parser.ManifestKey,
+            PageListPeers = [.. parser.PageListPeers],
             Language = parser.Language,
             Assembly = parser.Assembly,
             XmlDoc = parser.XmlDoc,
@@ -304,35 +342,94 @@ internal sealed class Context : IContext, IDisposable
             Sources = [.. parser.Sources],
         };
 
-        // Open log file if specified
-        if (parser.LogFile != null)
+        try
         {
-            result.OpenLogFile(parser.LogFile);
+            // Refuse an output folder that another output of the build with the same page list also
+            // uses before anything is written, the log included, so a clashing run leaves no trace
+            result.RejectPageListPeerInSameFolder();
+
+            // Open log file if specified
+            if (parser.LogFile != null)
+            {
+                result.OpenLogFile(parser.LogFile);
+            }
+        }
+        catch
+        {
+            // The caller never receives the context, so release it here
+            result.Dispose();
+            throw;
         }
 
         return result;
     }
 
     /// <summary>
+    ///     Throws when the output folder is also the folder of another output of the build that uses the
+    ///     same page list.
+    /// </summary>
+    /// <remarks>
+    ///     Two outputs that share one page list in one folder would each delete the other's pages as
+    ///     stale on every run, silently. The MSBuild task passes each run the folders, as configured, of
+    ///     the other <c>ApiMarkOutput</c> items whose names give the same page list; this check runs
+    ///     before the log is opened and before any generator exists, so nothing is written, and both
+    ///     conflicting runs fail. Folders are compared by their real paths
+    ///     (<see cref="OutputManifest.FindPeerSharingFolder"/>), so links, junctions, short names, and
+    ///     case are resolved on every host the build runs on. Without <c>--output</c> there is nothing
+    ///     to compare; the missing option is reported later.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when a <c>--page-list-peer</c> is the output folder; the message names the output
+    ///     folder, the peer, and the page list.
+    /// </exception>
+    private void RejectPageListPeerInSameFolder()
+    {
+        if (PageListPeers.Length == 0 || string.IsNullOrWhiteSpace(Output))
+        {
+            return;
+        }
+
+        var peer = OutputManifest.FindPeerSharingFolder(Scope, Output, PageListPeers);
+        if (peer != null)
+        {
+            // No parameter name, so the message stays one plain sentence after the tool's "Error: "
+            throw new ArgumentException(
+                $"the output folder '{Output}' is also the folder '{peer}' of another output of this build " +
+                $"that uses the page list '{OutputManifest.GetFileName(ManifestKey)}', so each would delete the " +
+                "other's pages. Give the outputs different keys (in MSBuild, rename one ApiMarkOutput item) or different " +
+                "output folders.");
+        }
+    }
+
+    /// <summary>
     ///     Opens the log file for writing.
     /// </summary>
-    /// <param name="logFile">Log file path.</param>
+    /// <param name="logFile">Log file path, absolute or relative to the working directory.</param>
     /// <remarks>
-    ///     The folder of the log file is created when it does not exist.
+    ///     The folder of the log file is created when it does not exist, and an earlier file at the path
+    ///     is overwritten. Entries are flushed as they are written (UTF-8 without a byte-order mark), so
+    ///     they are in the file even if the tool stops before <see cref="Dispose"/>.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when the folder cannot be created or the file cannot be opened.
+    ///     Thrown when the path cannot be resolved, the folder cannot be created, or the file cannot be opened.
     /// </exception>
     private void OpenLogFile(string logFile)
     {
         try
         {
             // Create the folder of the log file when it does not exist
-            PathHelpers.CreateParentDirectory(logFile);
+            var folder = Path.GetDirectoryName(Path.GetFullPath(logFile));
+            if (!string.IsNullOrEmpty(folder))
+            {
+                Directory.CreateDirectory(folder);
+            }
 
-            // Open with AutoFlush enabled so log entries are immediately written to disk
-            // even if the application terminates unexpectedly before Dispose is called
-            _logWriter = new StreamWriter(logFile, append: false) { AutoFlush = true };
+            // Keep AutoFlush on so log entries reach the file even if the application terminates
+            // unexpectedly before Dispose is called
+            _logWriter = new StreamWriter(logFile, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+            {
+                AutoFlush = true,
+            };
         }
         // Generic catch is justified here to wrap any file system exception with context.
         // Expected exceptions include IOException, UnauthorizedAccessException, ArgumentException,
@@ -396,9 +493,10 @@ internal sealed class Context : IContext, IDisposable
     /// </summary>
     public void Dispose()
     {
-        // Close and dispose the log file writer if it exists
+        // Close and dispose the log file writer if it exists, then the scope of the run
         _logWriter?.Dispose();
         _logWriter = null;
+        Scope.Dispose();
     }
 
     /// <summary>
@@ -429,6 +527,7 @@ internal sealed class Context : IContext, IDisposable
             "--compact-members",
             "--keep-stale-pages",
             "--manifest-key",
+            "--page-list-peer",
             "--format",
             "--assembly",
             "--xml-doc",
@@ -517,6 +616,11 @@ internal sealed class Context : IContext, IDisposable
         ///     Gets the validated page list key from <c>--manifest-key</c>, or <see langword="null"/> when absent.
         /// </summary>
         public string? ManifestKey { get; private set; }
+
+        /// <summary>
+        ///     Gets the folders from repeated <c>--page-list-peer</c> options, in order.
+        /// </summary>
+        public List<string> PageListPeers { get; } = [];
 
         /// <summary>
         ///     Gets the language subcommand (<c>dotnet</c>, <c>cpp</c>, or null if not specified).
@@ -856,6 +960,11 @@ internal sealed class Context : IContext, IDisposable
                         ManifestKey = key;
                         return index + 1;
                     }
+
+                case "--page-list-peer":
+                    // Each value is the output folder of another output that uses the same page list
+                    PageListPeers.Add(GetRequiredStringArgument(arg, args, index, "a directory path argument"));
+                    return index + 1;
 
                 case "--format":
                     {

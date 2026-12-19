@@ -23,8 +23,8 @@ N/A - the standard .NET test runner is sufficient; the tests use only in-memory 
 - Ids are the GitHub ids of the headings in the default output: repeats are numbered `-1`,
   `-2`, passed-through headings count toward the numbering, and an id taken by an earlier
   repeat is skipped.
-- Every other write is forwarded unchanged and in order; disposal is passed on once, and
-  writes after disposal throw `ObjectDisposedException`.
+- Every other write is forwarded unchanged and in order; completion and disposal are passed on
+  once, and writes after completion or disposal throw `ObjectDisposedException`.
 - Invalid constructor and heading arguments throw argument exceptions.
 
 ### Test Scenarios
@@ -104,6 +104,10 @@ link reach the wrapped writer unchanged and in order. Tested by
 **Disposal**: Verifies that disposing twice disposes the wrapped writer and that later writes
 throw `ObjectDisposedException`. Tested by
 `CompactHeadingMarkdownWriter_Dispose_DisposesInnerAndRejectsFurtherWrites`.
+
+**Completion**: Verifies that completing the decorator completes the wrapped writer, that later
+writes and a second completion throw `ObjectDisposedException`, and that disposing afterwards does
+nothing more. Tested by `CompactHeadingMarkdownWriter_Complete_CompletesInnerAndRejectsFurtherWrites`.
 
 **Invalid constructor arguments**: Verifies that a null writer and the maximum levels -1 and 7
 (just outside the 0–6 range) throw. Tested by

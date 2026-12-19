@@ -115,6 +115,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LegalFileNames
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexUsesConfiguredTitle
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-CompleteEveryPage
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitAllApiIntoSingleFile
           - ApiMarkDotNet-DotNetEmitterSingleFile-OffsetHeadingsByHeadingDepth
           - ApiMarkDotNet-DotNetEmitterSingleFile-UseConfiguredTitle
@@ -142,6 +143,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterSingleFile-RenderFullSignatureText
           - ApiMarkDotNet-DotNetEmitterSingleFile-GenericTypeText
           - ApiMarkDotNet-DotNetEmitterSingleFile-OverloadSections
+          - ApiMarkDotNet-DotNetEmitterSingleFile-CompletePage
           - ApiMarkDotNet-TypeLinkResolver-ResolveIntraAssemblyTypesToMarkdownLinks
           - ApiMarkDotNet-TypeLinkResolver-ResolvePrimitiveAndSystemTypesToPlainText
           - ApiMarkDotNet-TypeLinkResolver-TrackNonSystemExternalTypesForExternalTypesSection

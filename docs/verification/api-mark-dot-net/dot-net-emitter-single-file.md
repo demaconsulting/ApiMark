@@ -295,3 +295,7 @@ headings and no paragraph contains an explicit anchor. Tested by
 `Emit` throws `ArgumentOutOfRangeException` and the factory has created no writer, so no
 `api.md` writer is opened and left undisposed. Tested by
 `DotNetEmitterSingleFile_Emit_CompactMembersMemberLevelAboveH6_ThrowsWithoutOpeningWriter`.
+
+**The api.md page is completed**: Emits the fixture assembly with and without compact members and
+verifies that the single `api.md` writer was completed, so that the page is published by the file-system
+writer. Tested by `DotNetEmitterSingleFile_Emit_FixtureAssembly_CompletesPage`.

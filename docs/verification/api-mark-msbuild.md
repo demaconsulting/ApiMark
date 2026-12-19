@@ -112,7 +112,8 @@ confirming the opt-in default. This scenario is tested by
 **Multi-targeted rebuild packs only current pages**: Builds the multi-targeted `SampleLib` fixture, then builds
 it again without any change and checks that exactly the same pages are still there (a no-op build deletes no current
 page). It then adds a user file to the output folder, renames `SampleClass` to `RenamedClass` in the copied source,
-builds again, and packs with `--no-build`. Expected: no entry under the output folder names `SampleClass`, a
+builds again, and packs with `--no-build`. Expected: no file under the output folder names `SampleClass` (the
+folders that held its pages may stay, empty, because ApiMark never deletes a folder), a
 `RenamedClass` page exists after both target frameworks built (so no framework deleted another's pages), the user
 file is unchanged, and the package has no `SampleClass` entry, no `api/.apimark-manifest` entry, and exactly the
 Markdown pages that are on disk. This scenario is tested by
@@ -129,20 +130,29 @@ again with `ApiMarkKeepStalePages=true`; the pages of `SampleClass` are still th
 second. After the first build, a page for the protected `ProtectedSentinelValue` member, which only `full`
 writes, still exists, and the folder holds exactly the page lists `.apimark-manifest-full` and
 `.apimark-manifest-public`. A no-op rebuild keeps exactly the same pages. After a user file is added and
-`SampleClass` is renamed to `RenamedClass`, a rebuild leaves no entry named `SampleClass` (each item deleted its
-own stale pages, the second one also those the first handed over), a `RenamedClass` page for
+`SampleClass` is renamed to `RenamedClass`, a rebuild leaves no file named `SampleClass` (each item deleted its
+own stale pages, the second one also those the first handed over; emptied folders may stay), a `RenamedClass` page for
 `ProtectedSentinelValue` exists, and the user file is unchanged. `dotnet pack --no-build` packs no page list
 and exactly the Markdown pages on disk. This scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsShareFolder_KeepEachOthersPagesAndRemoveOwnStalePages`.
 
+**Output items that would share a page list fail the build and write nothing**: Adds the items `Docs`
+(`OutputDir="api"`), `docs` (`OutputDir="$(MSBuildProjectDirectory)/api"`), and `public` (`OutputDir="public-api"`)
+to the copied `SampleLib` project. `dotnet build` fails with the error that the output folder is also the folder of
+another output that uses `.apimark-manifest-docs`, the shared `api` folder holds nothing, and `public-api` holds the
+pages and the page list of item `public` (requirement `ApiMarkMsbuild-RejectItemsSharingPageList`). This scenario is
+tested by `ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsWithSamePageListInOneFolder_FailBuildAndWriteNothing`.
+
 **Only ApiMark's page lists are left out of the package**: Builds the copied `SampleLib` project with
 `ApiMarkPackDocs=true`, then adds the user files `.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`,
-and `.apimark-manifest.bak` and a temporary page list `.apimark-manifest.<guid>.tmp` to the root of the output
-folder, and user files named `owner's-notes.md`, `notes;v2.md`, `100%.md`, `$x.md`, `@x.md`, `(x).md` and
+`.apimark-manifest.bak`, and `.apimark-manifest.<guid>.tmp` (the name of an old temporary page list, now an
+ordinary user file), and the temporary files `.fs-0123456789ab.tmp` and `.apimark-0123456789ab.tmp` of an
+interrupted page list or page write to the root of
+the output folder, and user files named `owner's-notes.md`, `notes;v2.md`, `100%.md`, `$x.md`, `@x.md`, `(x).md` and
 `a b.md` to the root, to a `guides` subfolder, and to a subfolder named `o'x;y (z)`. `dotnet pack --no-build`
-succeeds and packs `api/api.md`, the three user files, and each special-character file exactly once in each of
+succeeds and packs `api/api.md`, the four user files, and each special-character file exactly once in each of
 the three folders, at `api/<name>`, `api/guides/<name>` and `api/o'x;y (z)/<name>` (entry names compared
-unescaped), but neither the page list `api/.apimark-manifest` nor the temporary page list. This
+unescaped), but neither the page list `api/.apimark-manifest` nor the temporary files. This
 scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksUserFilesNamedLikePageLists`.
 

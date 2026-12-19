@@ -52,13 +52,28 @@ sections:
               Inline Markdown link syntax is universally supported and produces
               clickable navigation in all standard renderers.
             tests: [FileMarkdownWriter_WriteLink_ValidArgs_WritesMarkdownLink]
-          - id: ApiMarkCore-FileMarkdownWriter-FlushAndCloseOnDispose
-            title: FileMarkdownWriter shall flush all pending content and release the underlying file handle when Dispose is called.
+          - id: ApiMarkCore-FileMarkdownWriter-PublishOnComplete
+            title: FileMarkdownWriter shall, when Complete is called, write all pending content, replace the page with it in one step, and release the underlying file handle, and shall, when that replacement fails, throw the failure and leave the earlier page unchanged with no temporary file left.
             justification: |
-              Generators create one writer per output file and dispose it when done.
-              Flushing on disposal ensures content is written to disk before callers
-              proceed, and releasing the handle prevents resource leaks.
-            tests: [FileMarkdownWriter_Dispose_AfterWrite_FlushesAndClosesFile]
+              Generators create one writer per output file and complete it when the page is
+              finished. Publishing the whole page at that point ensures content is on disk
+              before callers proceed and that no reader sees a partial page, and releasing the
+              handle prevents resource leaks. A failed replacement must surface as the real
+              operating-system error, not as a follow-on error from releasing the writer.
+            tests:
+              - FileMarkdownWriter_Complete_AfterWrite_PublishesAndClosesFile
+              - FileMarkdownWriter_Complete_Called_ReleasesWriter
+              - FileMarkdownWriter_Complete_FolderAtPagePath_ThrowsAndLeavesNoTemporaryFile
+              - windows@FileMarkdownWriter_Complete_ReadOnlyPage_ThrowsAndKeepsEarlierPage
+          - id: ApiMarkCore-FileMarkdownWriter-DiscardWithoutComplete
+            title: FileMarkdownWriter shall, when disposed without Complete, publish nothing, remove its temporary file, and leave any earlier page at the path unchanged.
+            justification: |
+              A generator that throws partway through a page disposes its writer while the
+              exception unwinds. Publishing the content written so far would replace a good
+              earlier page with a truncated one, so an unfinished page is discarded instead.
+            tests:
+              - FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage
+              - FileMarkdownWriterFactory_CreateMarkdown_ExceptionBeforeComplete_KeepsEarlierPage
           - id: ApiMarkCore-FileMarkdownWriter-WriteHeadingRejectInvalidLevel
             title: FileMarkdownWriter shall throw ArgumentOutOfRangeException when WriteHeading is called with a level less than 1 or greater than 6.
             justification: |
@@ -69,7 +84,7 @@ sections:
               - FileMarkdownWriter_WriteHeading_ZeroLevel_ThrowsArgumentOutOfRangeException
               - FileMarkdownWriter_WriteHeading_SevenLevel_ThrowsArgumentOutOfRangeException
           - id: ApiMarkCore-FileMarkdownWriter-ThrowObjectDisposedAfterDispose
-            title: FileMarkdownWriter shall throw ObjectDisposedException when any write method is called after the writer has been disposed.
+            title: FileMarkdownWriter shall throw ObjectDisposedException when any write method is called after the writer has been completed or disposed.
             justification: |
               Generators rely on deterministic resource cleanup; accepting write calls
               on a disposed writer would silently discard content. Throwing immediately

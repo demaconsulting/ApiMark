@@ -5,41 +5,6 @@ sections:
     sections:
       - title: PathHelpers Requirements
         requirements:
-          - id: ApiMarkCore-PathHelpers-CombineValidRelativeSegments
-            title: PathHelpers shall combine a trusted base path with zero or more caller-supplied path segments in order, provided the result resolves within the base. When no segments are supplied, the method returns basePath unchanged.
-            justification: |
-              ApiMark callers need one reusable helper that can build derived file-system
-              paths without duplicating path-joining logic at every call site. Segments
-              that contain ".." or start with a separator are accepted as long as the
-              final combined path does not escape the base directory. Accepting zero
-              segments allows callers to pass the base path directly without special-casing.
-            tests:
-              - PathHelpers_SafePathCombine_ValidPaths_CombinesCorrectly
-              - PathHelpers_SafePathCombine_CurrentDirectoryReference_CombinesCorrectly
-              - PathHelpers_SafePathCombine_NestedPaths_CombinesCorrectly
-              - PathHelpers_SafePathCombine_EmptyRelativePath_ReturnsBasePath
-              - PathHelpers_SafePathCombine_MultipleSegments_CombinesCorrectly
-              - PathHelpers_SafePathCombine_BacktrackWithinBase_CombinesCorrectly
-              - PathHelpers_SafePathCombine_FilenameWithDoubleDots_CombinesCorrectly
-              - PathHelpers_SafePathCombine_AbsoluteSegment_WithinBase_CombinesCorrectly
-              - PathHelpers_SafePathCombine_NoSegments_ReturnsBasePath
-          - id: ApiMarkCore-PathHelpers-RejectTraversalSegments
-            title: PathHelpers shall reject any caller-supplied path combination that resolves outside the base directory.
-            justification: |
-              Caller-supplied path fragments must never be allowed to escape the intended
-              output root because traversal would create a directory-traversal vulnerability.
-            tests:
-              - PathHelpers_SafePathCombine_PathTraversalWithDoubleDots_ThrowsArgumentException
-              - PathHelpers_SafePathCombine_DoubleDotsInMiddle_ThrowsArgumentException
-              - PathHelpers_SafePathCombine_TraversalInLaterSegment_ThrowsArgumentException
-          - id: ApiMarkCore-PathHelpers-RejectNullArguments
-            title: PathHelpers shall reject null base-path and relative-path arguments.
-            justification: |
-              Null argument rejection gives callers an immediate, deterministic diagnostic
-              instead of allowing a less clear failure later in the path-processing flow.
-            tests:
-              - PathHelpers_SafePathCombine_NullBasePath_ThrowsArgumentNullException
-              - PathHelpers_SafePathCombine_NullRelativePath_ThrowsArgumentNullException
           - id: ApiMarkCore-PathHelpers-NormalizeToActualOnDiskCasing
             title: PathHelpers shall resolve a path to its actual on-disk casing so that two differently-cased spellings of the same existing file or directory are recognized as identical, regardless of the platform or file system's case sensitivity.
             justification: |
@@ -93,16 +58,3 @@ sections:
             tests:
               - PathHelpers_NormalizeCase_CaseSensitiveFileSystemWithBothCasings_PrefersExactMatch
               - PathHelpers_NormalizeCase_CaseSensitiveFileSystemWithBothCasings_AmbiguousThirdCasing_PreservesSuppliedCasing
-          - id: ApiMarkCore-PathHelpers-CreateParentDirectory
-            title: PathHelpers shall create the missing folders of an output file path without creating the file, reject a null, empty, or blank path, and report a failure when a folder cannot be created.
-            justification: |
-              Writing an output file into a folder that does not exist must work, and every
-              output file the tool writes needs the same folder handling, so PathHelpers provides
-              it once. A folder that cannot be created must surface as an exception the caller can
-              report as an error.
-            tests:
-              - PathHelpers_CreateParentDirectory_MissingFolder_CreatesFolder
-              - PathHelpers_CreateParentDirectory_ExistingFolder_KeepsContents
-              - PathHelpers_CreateParentDirectory_FolderIsFile_ThrowsIOException
-              - PathHelpers_CreateParentDirectory_NullPath_ThrowsArgumentNullException
-              - PathHelpers_CreateParentDirectory_EmptyPath_ThrowsArgumentException

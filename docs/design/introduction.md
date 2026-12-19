@@ -16,6 +16,9 @@ subsystem, DemaConsulting.HelpCards for the built-in help of the Cli subsystem,
 Antlr4.Runtime.Standard for the Vhdl system (it executes the lexer and parser generated from
 ApiMark's own VHDL grammars, which are local code, not OTS), and
 Microsoft.Extensions.FileSystemGlobbing for glob-based file discovery in ApiMarkCore.
+One Shared Package, DemaConsulting.FileScope (produced by another repository of the same program),
+gives ApiMarkCore and ApiMarkTool link-safe output-folder access: page creation, atomic page list
+writes, checks and deletions in the output folder, path containment, real paths, and scratch folders.
 OTS tools (BuildMark,
 CanvasNet, FileAssert, LintMark, Pandoc, ReqStream, ReviewMark, SarifMark, SonarMark,
 SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and YamlLint) build, test,
@@ -25,7 +28,7 @@ and document ApiMark but never ship; they form the Toolchain.
 
 This document defines the design for each software item in ApiMark — full architectural
 and detailed design for local items (systems and units), and integration/usage design
-for OTS software items. A reviewer should be able to understand how each item satisfies
+for OTS software items and Shared Packages. A reviewer should be able to understand how each item satisfies
 its requirements without reading source code.
 
 ## Scope
@@ -44,8 +47,12 @@ OTS items:
 - **Microsoft.Extensions.FileSystemGlobbing**: integration and usage design.
 - **OTS tools**: integration and usage design for each tool of the Toolchain.
 
+Shared Packages:
+
+- **DemaConsulting.FileScope**: integration and usage design.
+
 Out of scope: design documents are not produced for test projects or build pipeline CI
-configuration; the internal design of OTS items is also excluded.
+configuration; the internal design of OTS items and Shared Packages is also excluded.
 
 ## Software Structure
 
@@ -113,6 +120,12 @@ OTS tools have the same artifacts in an `ots/tools/` folder:
 - Requirements: `docs/reqstream/ots/tools/{tool-name}.yaml`
 - Design: `docs/design/ots/tools/{tool-name}.md`
 - Verification: `docs/verification/ots/tools/{tool-name}.md`
+
+Shared Packages have integration/usage design documentation parallel to system and OTS folders:
+
+- Requirements: `docs/reqstream/shared/{package-name}.yaml`
+- Design: `docs/design/shared/{package-name}.md`
+- Verification: `docs/verification/shared/{package-name}.md`
 
 Review-sets: defined in `.reviewmark.yaml`
 

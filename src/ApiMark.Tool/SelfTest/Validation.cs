@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using ApiMark.Core;
 using ApiMark.Tool.Cli;
+using DemaConsulting.FileScope;
 using DemaConsulting.TestResults.IO;
 
 namespace ApiMark.Tool.SelfTest;
@@ -308,8 +309,8 @@ internal static partial class Validation
     /// <param name="expected">The expected file paths, relative to <paramref name="directory"/>, using <c>/</c>.</param>
     /// <returns><see langword="null"/> when the file set matches; otherwise the failure message.</returns>
     /// <remarks>
-    ///     The page lists (<see cref="OutputManifest.FileName"/>, or one named by a key) and their
-    ///     temporary copies that a run writes into the root of the output folder are not pages, so
+    ///     The page lists (<see cref="OutputManifest.FileName"/>, or one named by a key) that a run
+    ///     writes into the root of the output folder are not pages, so
     ///     <see cref="OutputManifest.IsPageListFile"/> leaves them out of the comparison; the checks
     ///     compare pages only.
     /// </remarks>
@@ -443,7 +444,12 @@ internal static partial class Validation
             }
 
             // Create the folder of the results file when it does not exist, then write the file
-            PathHelpers.CreateParentDirectory(context.ResultsFile);
+            var folder = Path.GetDirectoryName(Path.GetFullPath(context.ResultsFile));
+            if (!string.IsNullOrEmpty(folder))
+            {
+                Directory.CreateDirectory(folder);
+            }
+
             File.WriteAllText(context.ResultsFile, content);
             context.WriteLine($"Results written to {context.ResultsFile}");
         }
@@ -481,64 +487,57 @@ internal static partial class Validation
     /// <summary>
     ///     Represents a temporary directory that is automatically deleted when disposed.
     /// </summary>
+    /// <remarks>
+    ///     A thin wrapper over a FileScope <see cref="ScratchDirectory"/>: a unique folder under the system
+    ///     temporary folder (readable only by its owner on Linux and macOS) that is deleted on disposal
+    ///     without following links, so a link a test run leaves inside it never leads the cleanup
+    ///     outside it. Disposal never throws.
+    /// </remarks>
     private sealed class TemporaryDirectory : IDisposable
     {
         /// <summary>
-        ///     Gets the path to the temporary directory.
+        ///     The scratch folder this instance owns.
         /// </summary>
-        public string DirectoryPath { get; }
+        private readonly ScratchDirectory _scratch;
 
         /// <summary>
         ///     Initializes a new instance of the <see cref="TemporaryDirectory"/> class.
         /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the folder cannot be created.</exception>
         public TemporaryDirectory()
         {
-            DirectoryPath = Path.Join(
-                Path.GetTempPath(),
-                $"apimark_validation_{Guid.NewGuid()}");
-
             try
             {
-                Directory.CreateDirectory(DirectoryPath);
+                _scratch = ScratchDirectory.Create("apimark_validation_");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 throw new InvalidOperationException($"Failed to create temporary directory: {ex.Message}", ex);
             }
         }
 
         /// <summary>
+        ///     Gets the path to the temporary directory.
+        /// </summary>
+        public string DirectoryPath => _scratch.Path;
+
+        /// <summary>
         ///     Gets the full path of a file or directory inside the temporary directory.
         /// </summary>
         /// <param name="relativePath">The path relative to the temporary directory.</param>
         /// <returns>The full path.</returns>
-        public string PathOf(string relativePath) => Path.Join(DirectoryPath, relativePath);
+        public string PathOf(string relativePath) => _scratch.PathOf(relativePath);
 
         /// <summary>
         ///     Creates a subdirectory inside the temporary directory.
         /// </summary>
         /// <param name="relativePath">The path of the subdirectory relative to the temporary directory.</param>
         /// <returns>The full path of the created subdirectory.</returns>
-        public string CreateSubdirectory(string relativePath) =>
-            Directory.CreateDirectory(PathOf(relativePath)).FullName;
+        public string CreateSubdirectory(string relativePath) => _scratch.CreateFolder(relativePath);
 
         /// <summary>
-        ///     Deletes the temporary directory and all its contents.
+        ///     Deletes the temporary directory and all its contents without following links; best effort.
         /// </summary>
-        public void Dispose()
-        {
-            try
-            {
-                if (Directory.Exists(DirectoryPath))
-                {
-                    Directory.Delete(DirectoryPath, true);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Ignore cleanup errors during disposal — best-effort only
-                _ = ex;
-            }
-        }
+        public void Dispose() => _scratch.Dispose();
     }
 }

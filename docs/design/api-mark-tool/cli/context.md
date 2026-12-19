@@ -31,6 +31,7 @@ argument array.
 | `CompactMembers` | `bool` | `false` | `--compact-members` flag |
 | `KeepStalePages` | `bool` | `false` | `--keep-stale-pages` flag |
 | `ManifestKey` | `string?` | `null` | Key from `--manifest-key`; always valid for `OutputManifest.IsValidKey` |
+| `PageListPeers` | `string[]` | `[]` | Folders from repeated `--page-list-peer`, as given, in order |
 | `Language` | `string?` | `null` | First positional non-flag token |
 | `Assembly` | `string?` | `null` | Path from `--assembly` |
 | `XmlDoc` | `string?` | `null` | Path from `--xml-doc` |
@@ -72,6 +73,14 @@ argument array.
 - `ExternalLinks`: blank values are skipped.
 - `EnforceDocs`: `Public`, `PublicAndProtected`, or `All`; absent disables enforcement.
 
+**Scope** (`DemaConsulting.FileScope.Scope`, read-only property) — the run's trusted scope,
+created with `Scope.Trusted()` when the context is created: its base folder is the working
+directory at that moment, it follows links, and it enforces no roots. The `--output` folder is
+resolved through it, and the `--page-list-peer` folders are compared through it
+(`OutputManifest.FindPeerSharingFolder`), so a later change of the working directory does not move
+them. Disposed by `Dispose` (a trusted scope holds
+no handles).
+
 **Private fields**:
 
 - `_logWriter` (`StreamWriter?`) — the optional log file writer; `null` when
@@ -91,8 +100,10 @@ construction path.
 - *Parameters*: `string[] args` — raw command-line arguments from the host.
 - *Returns*: A new fully populated `Context` instance.
 - *Algorithm*: Creates an `ArgumentParser`, calls `ParseArguments`, copies
-  all parsed values to a new `Context` via property initializers, and
-  optionally opens the log file. Before any flag parsing occurs, `ParseArguments`
+  all parsed values to a new `Context` via property initializers, then rejects a
+  page list peer in the output folder (`RejectPageListPeerInSameFolder`, below) and
+  only then optionally opens the log file; when either throws, the new context is
+  disposed and the exception propagates. Before any flag parsing occurs, `ParseArguments`
   expands any `@<file>` response-file tokens found anywhere in `args` into
   their constituent arguments — one argument per non-blank line of the
   referenced file, in a single non-recursive pass (a line read from a
@@ -123,17 +134,36 @@ construction path.
   string value with no accumulation semantics — later flags overwrite
   earlier ones, matching `--visibility` and `--output`.
 - *Preconditions*: `args` must be non-null.
-- *Postconditions*: All properties reflect the parsed argument values;
-  log file is open if `--log` was specified.
+- *Postconditions*: All properties reflect the parsed argument values; no
+  `--page-list-peer` is the output folder; log file is open if `--log` was specified.
 - *Exceptions*: `ArgumentException` on unknown flag, missing required
-  value, or a response-file token (`@<file>`) referencing a file that does
-  not exist or cannot be read; `InvalidOperationException` if the folder of
+  value, a response-file token (`@<file>`) referencing a file that does
+  not exist or cannot be read, or a `--page-list-peer` that is the output
+  folder; `InvalidOperationException` if the folder of
   the log file cannot be created or the log file cannot be opened.
 
-**OpenLogFile(string logFile)** (private) — Calls `PathHelpers.CreateParentDirectory`
-so that a log file in a folder that does not exist yet can be written, then opens
-the file with `AutoFlush` enabled, replacing any earlier content. Any failure is
-wrapped in an `InvalidOperationException`.
+**RejectPageListPeerInSameFolder()** (private) — When `PageListPeers` is not empty
+and `Output` is not blank, calls `OutputManifest.FindPeerSharingFolder(Scope, Output,
+PageListPeers)` (ApiMarkCore), so the peers are resolved against the same working
+directory as the output folder. When a peer is the same folder after links, short
+names, and case, it throws `ArgumentException` (without a parameter name) with the
+message `the output folder '<output>' is also the folder '<peer>' of another output
+of this build that uses the page list '<list name>', so each would delete the other's
+pages. Give the outputs different keys (in MSBuild, rename one ApiMarkOutput item) or
+different output folders.`; `Program.Main` prints it as `Error: <message>` on standard
+error and returns exit code 1. Two outputs that share one page list in one folder would
+each delete the other's pages on every run, so the check runs before the log is
+opened: a clashing run creates nothing, not even its log or the log's folder, which
+may be the shared output folder. As for every argument error, the message goes to
+standard error also with `--silent`, because no log exists yet; the MSBuild task logs
+standard error lines as build errors. Without `--output` nothing is compared; the
+missing option is reported by `Program`.
+
+**OpenLogFile(string logFile)** (private) — Creates the missing folders of the log file
+(`Directory.CreateDirectory`), then opens the file with a `StreamWriter` (UTF-8 without a
+byte-order mark, replacing any earlier content) with `AutoFlush` enabled, so every entry is in
+the file even if the tool stops before `Dispose`. Any failure (a file where a folder must be, or
+an operating-system error) is wrapped in an `InvalidOperationException`.
 
 **KnownOptions** (private, in `ArgumentParser`) — the exact set of option names
 the parser recognizes: the global options and the options of every language
@@ -168,6 +198,12 @@ with the message `--manifest-key requires 1 to 64 letters, digits, '-' or '_', s
 '<value>'`, so a key can never name a file outside the output folder. The value is kept as given in `ManifestKey`;
 `OutputManifest` lower-cases it for the file name. Absent, `ManifestKey` is `null` and the plain page list is used.
 
+**`--page-list-peer`**: a global option that takes one value and may be repeated: the output folder of another output
+of the build that uses the same page list. It is in `KnownOptions`, so it is never taken as another option's value,
+and a missing value is an `ArgumentException` (`--page-list-peer requires a directory path argument`). The values are
+kept as given, in order, in `PageListPeers`; `Create` compares them with the output folder before it opens the log
+(`RejectPageListPeerInSameFolder`).
+
 **Context.WriteLine(string message)** — Writes a line to stdout and to the
 log file.
 
@@ -200,6 +236,9 @@ to stderr (in red) and to the log file.
   throws `ArgumentException` naming the offending response-file path, rather
   than propagating the underlying `IOException`/`UnauthorizedAccessException`
   or silently ignoring the token.
+- A `--page-list-peer` that is the output folder throws `ArgumentException`
+  before the log file is opened (see `RejectPageListPeerInSameFolder`); the
+  context created so far is disposed.
 - Log file open failures, including a folder of the log file that cannot be
   created, throw `InvalidOperationException` wrapping the original exception
   ("Failed to open log file '{path}': {detail}").
@@ -208,8 +247,11 @@ to stderr (in red) and to the log file.
 
 #### Dependencies
 
-- **PathHelpers (ApiMark.Core)** — `CreateParentDirectory` creates the folder
-  of the log file.
+- **DemaConsulting.FileScope (Shared Package)** — `Scope.Trusted()` creates the run's scope;
+  see *FileScope*.
+- **OutputManifest** (ApiMarkCore) — `IsValidKey` and `MaxKeyLength` check `--manifest-key`;
+  `FindPeerSharingFolder` and `GetFileName` reject a `--page-list-peer` that is the output folder
+  before the log is opened.
 - **.NET runtime** — `System.IO.StreamWriter` and `System.Console`.
 
 #### Callers

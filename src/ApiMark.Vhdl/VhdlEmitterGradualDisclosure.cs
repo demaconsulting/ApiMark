@@ -96,6 +96,8 @@ internal sealed class VhdlEmitterGradualDisclosure
                 new[] { $"[{p.Name}]({_emitter.Names.Link(string.Empty, p)})", VhdlEmitter.GetSummary(p.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder });
             writer.WriteTable(headers, rows);
         }
+
+        writer.Complete();
     }
 
     /// <summary>
@@ -193,6 +195,8 @@ internal sealed class VhdlEmitterGradualDisclosure
                 }
             }
         }
+
+        writer.Complete();
     }
 
     /// <summary>
@@ -222,6 +226,8 @@ internal sealed class VhdlEmitterGradualDisclosure
         {
             EmitSubprogramDetailPage(factory, pkg, s);
         }
+
+        writer.Complete();
     }
 
     /// <summary>Emits the attribution line, summary, and optional extended details for a package.</summary>
@@ -413,5 +419,6 @@ internal sealed class VhdlEmitterGradualDisclosure
         // Signature section is always emitted as a fenced vhdl code block
         subWriter.WriteHeading(2, "Signature");
         subWriter.WriteSignature("vhdl", s.Signature);
+        subWriter.Complete();
     }
 }

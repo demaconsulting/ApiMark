@@ -14,6 +14,7 @@ package ApiMarkCore {
     public import ApiMarkCore_PathHelpers::*;
     public import ApiMarkCore_SymbolNameRegistry::*;
     private import OtsDependencies::*;
+    private import SharedPackages::*;
     private import SoftwareItemMetadata::*;
 
 
@@ -45,6 +46,7 @@ package ApiMarkCore {
         part symbolNameRegistry : SymbolNameRegistry;
         part globFileCollector : GlobFileCollector;
         part fileSystemGlobbing : FileSystemGlobbing;
+        part fileScope : FileScope;
         part iDocumentationCoverageCapable : IDocumentationCoverageCapable;
     }
 }

@@ -1241,4 +1241,23 @@ public class DotNetEmitterGradualDisclosureTests
         var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
         Assert.Equal(new HeadingOperation(1, "Fixture Reference"), headings[0]);
     }
+    /// <summary>
+    ///     Validates that the gradual-disclosure emitter completes every page it opens, so that each
+    ///     page is published: a page writer left without <see cref="IMarkdownWriter.Complete"/> is
+    ///     discarded by the file-backed writer.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_FixtureAssembly_CompletesEveryPage()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: many pages were written, and every one of them was completed
+        Assert.True(factory.Writers.Count > 10, "The fixture must produce many pages.");
+        Assert.All(factory.Writers, pair => Assert.True(pair.Value.IsCompleted, $"Page '{pair.Key}' was not completed."));
+    }
 }

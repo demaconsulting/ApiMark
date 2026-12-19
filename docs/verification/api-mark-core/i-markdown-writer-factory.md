@@ -63,7 +63,7 @@ configuration values before calling CreateMarkdown. Tested by
 **File-system factory creates root-level file on disk**: Verifies that
 `FileMarkdownWriterFactory.CreateMarkdown` with an empty subFolder writes a real
 file directly under the output root directory and that the file exists after the
-writer is disposed. Tested by
+writer completes it. Tested by
 `FileMarkdownWriterFactory_CreateMarkdown_RootLevel_CreatesFile`.
 
 **File-system factory creates subfolder directory and nested file**: Verifies that

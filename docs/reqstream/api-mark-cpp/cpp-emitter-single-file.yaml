@@ -30,6 +30,7 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-EmitsConceptSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsVariableSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsNestedEnumSection
+              - ApiMarkCpp-CppEmitterSingleFile-CompletePage
             tests: [CppEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter]
           - id: ApiMarkCpp-CppEmitterSingleFile-CreatesSingleApiWriter
             title: >-
@@ -229,3 +230,12 @@ sections:
               including the enums a class declares.
             tests:
               - CppEmitterSingleFile_Emit_NestedEnum_ContainsEnumSubEntry
+          - id: ApiMarkCpp-CppEmitterSingleFile-CompletePage
+            title: CppEmitterSingleFile shall complete the api.md writer once the page is fully written, also when member headings are compacted.
+            justification: |
+              Only a completed page is published: a writer disposed without completion
+              discards its page, so that a generator failing partway never replaces an
+              earlier page with a truncated one. A page the emitter finished but did not
+              complete would therefore be missing from the output.
+            tests:
+              - CppEmitterSingleFile_Emit_ValidModel_CompletesPage

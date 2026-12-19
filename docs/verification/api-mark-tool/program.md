@@ -271,6 +271,23 @@ deletes it. Tested by `Program_Main_WritingPagesFails_WithManifestKey_RecordsPag
 **Help lists the manifest-key option**: Verifies that the `--help` output lists `--manifest-key KEY`. Tested
 by `Program_Main_WithHelpFlag_ListsManifestKeyOption`.
 
+**A page list peer that is the output folder stops the run**: A `vhdl` run with `--manifest-key Docs`, one
+unrelated `--page-list-peer`, and one that names the output folder with a `.` segment and a trailing separator
+exits with code 1, writes one error that names the peer as given and `.apimark-manifest-docs`, and creates no
+output folder. Tested by `Program_Main_PageListPeerIsOutputFolder_ReportsErrorAndWritesNothing`.
+
+**A page list peer that is the output folder writes no log**: A `vhdl` run with `--manifest-key docs`, the output
+folder as `--page-list-peer`, and `--log` inside the output folder exits with code 1, prints the error on standard
+error starting with `Error: the output folder`, and creates neither the log file nor the output folder. Tested by
+`Program_Main_PageListPeerIsOutputFolder_WithLogInOutputFolder_WritesNoLog`.
+
+**A page list peer that is another folder does not stop the run**: A `vhdl` run whose peer is a sibling of the
+output folder exits with code 0, writes its page and `.apimark-manifest-docs`, and writes nothing to standard
+error. Tested by `Program_Main_PageListPeerIsOtherFolder_GeneratesPages`.
+
+**Help lists the page-list-peer option**: Verifies that the `--help` output lists `--page-list-peer DIR`. Tested
+by `Program_Main_WithHelpFlag_ListsPageListPeerOption`.
+
 **Compact members end to end**: Verifies that `--format single-file --compact-members` exits
 with code 0 and writes an `api.md` with anchored bold entries and no `####` heading. This
 scenario is tested by `Program_Main_WithSingleFileCompactMembers_WritesMembersAsAnchoredEntries`.

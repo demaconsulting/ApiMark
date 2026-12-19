@@ -65,7 +65,7 @@ Set them in a `PropertyGroup` of the project (snippet: [[#properties]]):
 - DisableApiMark: true turns generation off.
 - ApiMarkPackDocs: true adds the pages to the NuGet package as api/,
   without the page lists (.apimark-manifest, .apimark-manifest-NAME)
-  and their temporary copies.
+  and the temporary .apimark-HEX.tmp and .fs-HEX.tmp files of a killed build.
 
 ## .NET projects
 

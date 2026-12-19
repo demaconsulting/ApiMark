@@ -14,6 +14,25 @@ responsibility is to translate MSBuild properties into a `dotnet ApiMark.Tool.dl
 back to the MSBuild build log. ApiMarkTask never loads language-generator code into
 the MSBuild host process.
 
+ApiMarkTask is a thin trampoline (a design constraint of ApiMarkMsbuild): it only maps MSBuild
+properties and `ApiMarkOutput` items to ApiMark.Tool arguments, launches the `net10.0`/`net11.0` tool
+out of process, and relays its output and exit code. This `netstandard2.0` task also runs inside the
+.NET Framework `MSBuild.exe` of Visual Studio, where it cannot follow links or ask FileScope for real
+paths, so it contains no file-system inspection, no link or real-path handling, and no documentation
+logic; anything that needs those belongs in the tool. `GetManifestKey` and `GetPageListPeers` are
+string logic on the configured values only. The only file-system calls left serve to locate and launch
+the tool:
+
+- `Execute` checks `File.Exists(ToolDllPath)` and reports a missing tool as a clear build error.
+- `ResolveDotNetExe` checks `File.Exists` on `DOTNET_HOST_PATH` and on each `PATH` candidate to find the
+  `dotnet` host.
+- `GetBaseDirectory` uses `Path.GetFullPath`, `Directory.Exists`, and `Directory.GetCurrentDirectory()`
+  to choose the working directory of the tool process, because a process cannot start in a folder that
+  does not exist; the tool resolves every relative path against that directory itself.
+- `CreateResponseFile` and `RunToolProcessWithResponseFile` create a uniquely named temporary response
+  file for `--reference-paths` and delete it after the run, so a long list of referenced assemblies does
+  not exceed the command-line length limit; the task never reads the files it names.
+
 ### Data Model
 
 **ApiMarkTask**: MSBuild `Task`-derived class — the single public entry point of
@@ -36,9 +55,8 @@ other extensions infer `dotnet`.
 
 **ApiMarkTask.ProjectDirectory**: `string` — MSBuild property
 `$(MSBuildProjectDirectory)`; optional. The directory the tool process starts in, so the
-tool resolves a relative `--output` (and every other relative path) against it, and the
-directory `HaveDistinctPageLists` resolves relative output folders against, so both agree
-(see `GetBaseDirectory`). When it is empty or does not exist, the current directory is used,
+tool resolves a relative `--output`, every relative `--page-list-peer`, and every other
+relative path against it (see `GetBaseDirectory`). When it is empty or does not exist, the current directory is used,
 which MSBuild sets to the project directory while the task runs.
 
 **ApiMarkTask.ApiMarkOutputDir**: `string` — MSBuild property `$(ApiMarkOutputDir)`;
@@ -221,8 +239,9 @@ per item. Each item's `OutputDir`, `Format`, and `Visibility` metadata override
 the corresponding scalar properties (`ApiMarkOutputDir`, `ApiMarkFormat`,
 `ApiMarkVisibility`) for that invocation, and the item's name (`Include`) gives the
 key of its own page list (`--manifest-key`, see `GetManifestKey`), so items may share an
-output folder and keep each other's pages. Two items whose names give the same page list
-in the same folder fail the build (see `HaveDistinctPageLists`). The scalar `ApiMarkOutputDir`,
+output folder and keep each other's pages. Each item's run is told the folders of the other
+items whose names give the same page list (`--page-list-peer`, see `GetPageListPeers`), and it
+fails before it writes anything when one of them is its own folder. The scalar `ApiMarkOutputDir`,
 `ApiMarkFormat`, and `ApiMarkVisibility` remain fully backward-compatible; when
 `ApiMarkOutputs` is empty or absent, the task behaves exactly as before and passes no key.
 
@@ -400,18 +419,21 @@ one child process per item.
 
 - *Parameters*: `string dotnetExe`, `string language`.
 - *Returns*: `bool` — true only when every child process exits with code zero.
-- *Algorithm*: first calls `HaveDistinctPageLists`; when two items would share a page list,
-  returns false without starting any process. Otherwise, for each `ApiMarkOutputs` item calls
-  `BuildArgumentsForOutput` then `RunToolProcessWithResponseFile`; accumulates failures; returns
-  false if any process failed.
+- *Algorithm*: for each `ApiMarkOutputs` item calls `BuildArgumentsForOutput` then
+  `RunToolProcessWithResponseFile`; accumulates failures; returns false if any process failed.
+  Two items that would share a page list in one folder both fail in their own runs (the tool
+  checks the `--page-list-peer` folders before it writes anything), while the other items still
+  run, so every error of the build is reported at once.
 
 **ApiMarkTask.BuildArgumentsForOutput** (internal): Builds the argument list of one
 `ApiMarkOutput` item. It saves the scalar `ApiMarkOutputDir`, `ApiMarkVisibility`, and
 `ApiMarkFormat`, overrides each with the item's non-empty `OutputDir`, `Visibility`, or
 `Format` metadata, calls `BuildArguments`, and restores the scalars in a `finally` block. When
 `GetManifestKey(item.ItemSpec)` returns a key, it appends `--manifest-key <key>`, so each item
-writes its own page list in its output folder. The tool accepts global options anywhere, so the
-position after the language options is valid.
+writes its own page list in its output folder. Then it appends `--page-list-peer <folder>` for each
+folder `GetPageListPeers` returns (computed before the scalars are overridden). The tool accepts
+global options anywhere, so the position after the language options is valid; `--page-list-peer`
+takes a value, so `PrepareArgumentsForProcess` keeps it paired with its value.
 
 **ApiMarkTask.GetManifestKey** (internal static): Derives the page list key of an item from its
 name (`ItemSpec`). Returns `null` for a null, empty, or white-space name. Otherwise it trims the
@@ -428,90 +450,24 @@ cannot call because it does not reference ApiMark.Core. A readable key, not a ha
 find and delete the list of a renamed item (`.apimark-manifest-gradual`), and because it depends on
 the name only, editing an item's metadata keeps its list.
 
-**ApiMarkTask.HaveDistinctPageLists** (private): Checks, before any item runs, that no two
-`ApiMarkOutputs` items would share one page list in one folder. The folder of an item is its
-`OutputDir` metadata, otherwise `ApiMarkOutputDir`; a relative folder is resolved against
-`GetBaseDirectory`, the directory the tool process starts in, so `api` and
-`$(MSBuildProjectDirectory)\api` are the same folder, exactly as the tool will write them. The
-folder is compared as a full path (`Path.GetFullPath` of a rooted folder as it is, or of a relative
-one joined under the base with a separator, exactly as `Path.Combine(base, folder)` would; `Path.Join`
-is not available on netstandard2.0; or the trimmed value when that fails) without a trailing
-separator. An item without a folder
-writes no pages and is skipped. The page list is `.apimark-manifest-<key>`, or `.apimark-manifest`
-for an item without a key. `GetManifestKey` lower-cases every key, so list names are compared
-exactly, which is the same as ignoring case. Each item's folder is also resolved once to its
-physical path with `GetPhysicalFolder`. The items are grouped by page list; each item is compared
-with every earlier item of the same list, and two items conflict exactly when their physical paths
-are equal under `FolderComparer`. For the first such pair, it logs the error `ApiMark: the
-ApiMarkOutput items '<a>' and '<b>' write to the same folder '<dir>' and would share the page list
-'<name>', so each would delete the other's pages. Rename one item (the list is named after its
-Include in lower case, with characters other than ASCII letters, digits, '-' and '_' turned into
-'-', leading '-' and '_' removed, and cut to 64 characters), or give the items different OutputDir
-values.` and returns false. When the two folder paths as written differ under `FolderComparer`, the
-folder phrase reads `write to the folders '<dir a>' and '<dir b>', which are one folder through a
-symbolic link, junction, or other alias,` instead, and the rest of the message is the same. The message names the
-folders as written, not their physical paths, so the user recognizes them. Two items that shared a
-list would silently delete each other's pages on every build. Comparing physical paths rejects a
-folder reached through a link or another alias and directly, also when the rest of the path does not exist yet,
-while two different folders reached through one shared link (a project below `/var`, which links
-to `/private/var` on macOS) both run. A folder whose path cannot be resolved is compared as
-written, so a failure never gives a conflict error; both items run, and the tool reports its own
-error for that path.
-
-**ApiMarkTask.GetPhysicalFolder** (internal static): Returns the physical path of a normalized
-output folder: its full path after expanding short 8.3 names and following every symbolic link and
-junction on the way. A path that is not rooted (`NormalizeFolder` keeps an invalid path as written)
-is returned as is. It uses managed APIs only, the same on every OS. First, `Path.GetFullPath` is
-called: on Windows the runtime expands the short 8.3 names (such as the `C:\Users\RUNNER~1`
-temporary folder of GitHub runners) of the existing part of the path to long names, keeps the
-missing tail as written, and keeps junctions as they are. Then, where the runtime has
-`FileSystemInfo.ResolveLinkTarget(bool)` (.NET 6 and later, which runs `dotnet build`), on every OS,
-it calls `ResolveLinkComponents`. netstandard2.0 cannot call that method directly, so it is bound
-once, in a static initializer, by reflection (`Type.GetMethod("ResolveLinkTarget", Public |
-Instance, [bool])`) to an open-instance `Func<FileSystemInfo, bool, FileSystemInfo?>` delegate; the
-delegate is immutable, so calls from parallel builds are thread-safe, and a binding failure leaves
-it null. On a runtime without it (.NET Framework, which runs Visual Studio `MSBuild.exe`, the usual
-host of `.vcxproj` builds, and Mono) links are not followed: the `Path.GetFullPath` result, with
-its 8.3 names expanded, is used. Any `IOException`, `UnauthorizedAccessException`,
-`ArgumentException`, `NotSupportedException` or `SecurityException` (an invalid, too long,
-unreachable or protected path, a link loop) gives the path as is: a failure never makes two
-different paths equal, so it never reports a conflict, and the tool reports its own error when the
-item runs. Substituted and mapped drives on Windows and bind mounts on Linux and macOS are not
-resolved; case is compared by `FolderComparer`.
-
-**ApiMarkTask.ResolveLinkComponents** (private static): The link resolver, used on every OS where
-the runtime has `ResolveLinkTarget`. Splits a
-rooted path after its root (`Path.GetPathRoot`) into folder names and walks them from the root. For
-each name it checks that the folder exists with `Directory.Exists`. File attributes cannot be used
-for this check: the attributes of a missing path are reported as -1, with every flag set, so they
-look like a link. The first missing folder, a file, or a broken link ends the walk, and the
-remaining names are appended as written, so a folder the tool will create is compared where it will
-be. Names are appended with `JoinUnder`, which adds a separator as text, never with `Path.Combine`,
-which would discard the folder above a name that looks rooted. An existing folder is passed to
-`ResolveLinkTarget(returnFinalTarget: true)`: null means a plain folder, which is kept; otherwise
-the final target's full path is expanded again with `Path.GetFullPath` and resolved again from its
-root, because on Linux and macOS the runtime returns the target as stored, whose parent folders may
-themselves be links, so every folder is in its long form before it is checked for a link. At most
-`MaxLinksFollowed` (40, the Linux limit) links are followed for one path; one more throws an
-`IOException`, so a link loop gives the path as is (the runtime also throws an `IOException` for
-loops it detects itself). The runtime makes a relative link target full by applying `..` to the
-text of the path, not by the POSIX rule of going to the parent of the folder a link points to. A
-target such as `sub/lnk/../x`, where `lnk` is itself a link, is therefore resolved by its text; such
-a target is rare.
-
-**ApiMarkTask.FolderComparer** (internal static): The comparer for physical folders:
-`StringComparer.OrdinalIgnoreCase` on Windows and macOS (`RuntimeInformation.IsOSPlatform`), whose
-default file systems (NTFS, APFS) ignore case, and `StringComparer.Ordinal` elsewhere. A folder that
-tells case apart on Windows or macOS can only give a false conflict between items that already share
-a list name; a mount that ignores case on Linux (such as a FAT drive) can miss one, as the check rejects
-only folders it knows are one.
+**ApiMarkTask.GetPageListPeers** (internal): Returns the output folders, as configured, of the
+other `ApiMarkOutputs` items whose names give the same page list as an item. The folder of an item is
+its `OutputDir` metadata, otherwise `ApiMarkOutputDir`, trimmed; an item without a folder writes no
+pages and is never a peer. Two items use the same page list when `GetManifestKey` gives them the same
+key (or both no key); keys are lower case, so they are compared exactly. The item itself is skipped
+by reference. Only string logic, no file-system access: whether two configured folders are one folder
+after symbolic links, junctions, short 8.3 names, and case is decided by each item's tool run, which
+compares the real paths FileScope reports (`OutputManifest.FindPeerSharingFolder`). That works the
+same on every MSBuild host, including the .NET Framework `MSBuild.exe` of Visual Studio, where this
+`netstandard2.0` task could not follow links. The tool resolves a relative peer against its working
+directory, which the task sets to `GetBaseDirectory`, exactly as it resolves its own `--output`, so
+`api` and `$(MSBuildProjectDirectory)\api` are one folder.
 
 **ApiMarkTask.GetBaseDirectory** (private): Returns the directory against which relative paths are
 resolved: the full path of `ProjectDirectory` when it is set and exists, otherwise the current
 directory (which MSBuild sets to the project directory while the task runs). `RunToolProcess`
-starts the tool process in this directory (`ProcessStartInfo.WorkingDirectory`), and
-`HaveDistinctPageLists` resolves relative output folders against it, so the duplicate check and
-the tool always agree on which folder a relative `OutputDir` names.
+starts the tool process in this directory (`ProcessStartInfo.WorkingDirectory`), so the tool
+resolves a relative `OutputDir` and a relative page list peer against the same folder.
 
 ### Error Handling
 
@@ -522,8 +478,9 @@ found, the task logs a clear error identifying the problem and returns false. If
 attempting to spawn the process. When `DisableApiMark` is true, `ApiMarkXmlDocPath`
 is not set (dotnet language), or `ApiMarkIncludePaths` is not set (cpp language),
 the task returns true silently with no side effects. When two `ApiMarkOutput` items would
-share one page list in one folder, the task logs an error and returns false before it starts
-any process.
+share one page list in one folder, the task itself detects nothing: each of the two tool runs
+fails before it writes anything, and the task relays their errors and exit codes, so it
+returns false while the other items still run.
 
 ### Dependencies
 

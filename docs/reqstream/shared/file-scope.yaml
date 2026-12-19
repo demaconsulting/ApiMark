@@ -1,0 +1,150 @@
+---
+# FileScope Shared Package requirements
+#
+# Requirements for the DemaConsulting.FileScope package, through which ApiMarkCore and ApiMarkTool create
+# pages, read, write, and check the page lists, delete stale pages, and compare output folders, and through
+# which the self-validation and the tests create their scratch folders. FileScope is produced by
+# another repository of the same program, so these requirements name only the advertised features that
+# ApiMark relies on, never the internal design of the package. Each one is a child of the ApiMark unit
+# requirement that uses the feature, and is verified by tests of this repository that exercise the feature
+# through ApiMark (see docs/verification/shared/file-scope.md). License: MIT, Copyright DEMA Consulting; see
+# docs/design/shared/file-scope.md.
+sections:
+  - title: Shared Package Requirements
+    sections:
+      - title: FileScope Requirements
+        requirements:
+          - id: FileScope-Scope-TrustedScope
+            title: FileScope shall provide a trusted scope that follows symbolic links and junctions, enforces no roots, and resolves a relative path against the base folder captured when the scope was created.
+            justification: |
+              ApiMark writes where the person who runs it asks, through a linked output folder too,
+              and a relative output path means a path below the folder the tool was run in.
+              Capturing that folder once, when the run starts, keeps every later path resolved the
+              same way within one run.
+            tests:
+              - FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile
+              - OutputManifest_Update_OutputFolderIsLink_DeletesStalePages
+              - OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer
+          - id: FileScope-Write-AtomicReplace
+            title: FileScope shall write a file by writing a temporary file next to it and replacing the file in one step, and leave the destination unchanged when the write fails.
+            justification: |
+              A page list that a later run sees half written is worse than the earlier one, as it
+              decides which pages are deleted. The atomic replacement gives that guarantee without
+              code of ApiMark's own.
+            tests:
+              - OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages
+              - windows@OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList
+          - id: FileScope-Write-CreateNew
+            title: FileScope shall create a new file exclusively, creating missing folders and refusing an existing name, a symbolic link or junction included.
+            justification: |
+              Each page is written to a new temporary file before it replaces the page. Creating it
+              exclusively, through a block-mode scope, means the content can never land in a file
+              that already exists or behind a link inside the output folder.
+            tests:
+              - FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted
+              - FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile
+              - FileMarkdownWriterFactory_CreateMarkdown_FolderLinkInsideOutputFolder_ThrowsAndWritesNothingOutside
+          - id: FileScope-Scope-BlockLinks
+            title: FileScope shall provide a contained scope in the block link mode that refuses every symbolic link or junction at or below its root for queries, listings, reads, writes, and deletions, deciding on the handles it opened one name at a time from the held root, while the root itself may be reached through a link.
+            justification: |
+              The page writer and the page list machinery must never write, read, or delete through a
+              linked folder inside the output folder, also when such a link appears while a run
+              checks a page. A decision on
+              the opened handles closes the window between a check and a deletion that name-based
+              checks leave open.
+            tests:
+              - OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted
+              - OutputManifest_GetPathState_PathThroughLinkedFolder_IsLink
+              - OutputManifest_Update_StalePageReplacedByLink_IsKeptWarnedAndDropped
+              - OutputManifest_Update_PageListIsLink_DeletesNothingAndWarns
+              - OutputManifest_Update_OutputFolderIsLink_DeletesStalePages
+              - FileMarkdownWriterFactory_CreateMarkdown_FolderLinkInsideOutputFolder_ThrowsAndWritesNothingOutside
+              - FileMarkdownWriterFactory_CreateMarkdown_OutputFolderIsLink_WritesPageInTarget
+              - ApiMarkTool_Outputs_FolderLinkInsideOutputFolder_FailsWithoutWritingOutside
+          - id: FileScope-Scope-AllowHardLinks
+            title: FileScope shall, when the options of a contained scope allow hard links, read, query, and delete a file that has more than one hard link, a deletion removing only the name it was given.
+            justification: |
+              A page copied with hard links (for example by a build step) is still ApiMark's page.
+              Hashing it and removing its one name in the output folder harms no other name, so
+              the page list machinery allows hard links instead of warning about such a page on
+              every run.
+            tests:
+              - OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName
+          - id: FileScope-Query-AnswersAndRefusals
+            title: FileScope shall answer a query, listing, or read for a missing entry as not found, never as an access refusal, shall report every refusal with a stable fault, and shall throw operating-system errors that are not decisions.
+            justification: |
+              ApiMark treats only a proven absence as missing: a page list or stale page that cannot
+              be checked must count as present, or its ownership would be lost. Stable faults let
+              ApiMark tell absence, a link, and any other refusal apart without parsing messages.
+            tests:
+              - OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths
+              - OutputManifest_ClassifyRefusal_MapsFaults
+              - windows@OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList
+              - windows@OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed
+          - id: FileScope-Query-EntryIdentity
+            title: FileScope shall report, for a queried entry, the identity of the file (volume and index, or device and inode), its length, and its last write time, read from the handle of the entry it decided on, so that a file replaced at the same name has a different identity.
+            justification: |
+              ApiMark checks a stale page's content and deletes it in two steps. Comparing the
+              identity, size, and last write time taken before the check with those right before
+              the deletion lets ApiMark keep a file that replaced or changed the page in between,
+              instead of deleting a file it never checked.
+            tests:
+              - OutputManifest_Update_StalePageReplacedAfterCheck_IsKeptAndStillListed
+          - id: FileScope-List-NamesAndKinds
+            title: FileScope shall list the entries of a folder with their names as the file system stores them and their kinds, reporting a symbolic link or junction as a link without following it.
+            justification: |
+              The stored names are the only reliable source of the case of a page on a file system
+              that ignores case, and a listing that reports links without following them lets the
+              first-run walk and the search for other page lists stay inside the output folder.
+            tests:
+              - OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage
+              - OutputManifest_Update_NoPreviousManifest_WarnsAboutUnlistedMarkdown
+              - OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns
+              - OutputManifest_Update_TwoPageListsShareFolder_EachDeletesOnlyItsOwnStalePages
+          - id: FileScope-Delete-OneName
+            title: FileScope shall delete one file or link as a name relative to its verified folder without following it, shall refuse a folder, and shall report a file that is already gone as not found.
+            justification: |
+              Removing a stale page, a discarded page's temporary file, or a folder link at a page path
+              must remove that name and nothing it may point to; a page that vanished on its own needs
+              no further action, and a page that cannot be deleted must be reported so it stays listed
+              for a later run.
+            tests:
+              - OutputManifest_Update_StaleEntry_DeletesPageAndKeepsFolders
+              - FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage
+              - FileMarkdownWriterFactory_CreateMarkdown_FolderLinkAtPagePath_ReplacesLinkAndKeepsTarget
+              - OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName
+              - windows@OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt
+          - id: FileScope-Path-ResolveUnder
+            title: FileScope shall resolve an untrusted relative path under a root folder and refuse a rooted, drive-relative, root-relative, or device path, an invalid or reserved name, and a path whose '..' segments leave the root.
+            justification: |
+              Page paths come from generators and page list entries from a file users can edit; a
+              second, independent check of every such path keeps ApiMark from writing or deleting
+              outside the output folder whatever the name rules of ApiMark itself miss.
+            tests:
+              - OutputManifest_Update_UnsafeEntries_NeverDeletesOutsideOrNonPageFiles
+              - OutputManifest_Update_InvalidWrittenFile_ThrowsArgumentException
+              - ApiMarkCore_WriterFactory_PagePathOutsideOutputFolder_IsRejected
+          - id: FileScope-Scratch-Workspace
+            title: FileScope shall create a uniquely named folder under the system temporary folder and delete it with everything in it when it is disposed, without following links and without throwing.
+            justification: |
+              The self-validation runs the tool in temporary folders and the tests build their
+              fixtures in them; a cleanup that followed a link left in such a folder could delete
+              files elsewhere, and a cleanup failure must never hide the result of the run.
+            tests:
+              - ValidationWorkspace_Dispose_LinkInside_RemovesFolderAndKeepsLinkTarget
+              - Validation_Run_WithValidContext_ExitsZero
+          - id: FileScope-Path-RealPath
+            title: FileScope shall report the real path of a path, with symbolic links and junctions resolved, short 8.3 names expanded, and every existing name in its on-disk case, also for a path whose last names do not exist yet, and shall compare paths with the rule of the platform.
+            justification: |
+              ApiMark must tell whether two configured output folders are one folder before either
+              is written, through links and aliases, on every host; comparing real paths with the
+              platform's case rule answers that, and folders that are about to be created are
+              compared where they will be. The page writer roots its block-mode scope at the output
+              folder's real path.
+            tests:
+              - OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer
+              - OutputManifest_FindPeerSharingFolder_LinkAndTargetWithMissingTail_ReturnsPeer
+              - OutputManifest_FindPeerSharingFolder_FoldersDifferingOnlyInCase_FollowsPlatformRule
+              - windows@OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer
+              - ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting
+              - FileMarkdownWriterFactory_CreateMarkdown_OutputFolderIsLink_WritesPageInTarget

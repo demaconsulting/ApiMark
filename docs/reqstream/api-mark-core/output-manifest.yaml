@@ -6,62 +6,105 @@ sections:
       - title: OutputManifest Requirements
         requirements:
           - id: ApiMarkCore-OutputManifest-RecordWrittenPages
-            title: OutputManifest shall write the list of the pages a run wrote, with a record of each page's content, to a file in the root of the output folder, named .apimark-manifest without a key or .apimark-manifest-<key> with a key, which is not a Markdown page, replacing the list of the earlier run with the same key.
+            title: OutputManifest shall write the list of the pages a run wrote, with a record of each page's content, to a file in the root of the output folder, named .apimark-manifest without a key or .apimark-manifest-<key> with a key, which is not a Markdown page, replacing the list of the earlier run with the same key in one step.
             justification: |
               A later run can only remove the pages of an earlier run when it knows which files
               that run wrote, and what it wrote to them. Keeping the list in the output folder makes
               it travel with the pages, and a name that is not a Markdown page keeps it from being
-              read as documentation.
+              read as documentation. Replacing the list in one step means a reader never sees a
+              partial list. A symbolic link or junction at the list's name is never read or written
+              through: the run leaves it in place and deletes nothing.
+            children:
+              - FileScope-Write-AtomicReplace
             tests:
               - OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages
               - windows@OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord
           - id: ApiMarkCore-OutputManifest-DeleteOnlyUnchangedPages
-            title: OutputManifest shall delete a stale page only when its current content matches the content recorded when ApiMark wrote it, and shall keep a page that changed since, was re-created at a listed path, or has no recorded content, with a warning, dropping it from the list.
+            title: OutputManifest shall delete a stale page only when its current content matches the content recorded when ApiMark wrote it, and shall keep a page that changed since, was re-created at a listed path, has no recorded content, or was replaced by a symbolic link or junction, with a warning, dropping it from the list.
             justification: |
               A list entry alone does not prove that the file at that path is still ApiMark's: the
               user may have edited the page, or created a file of their own at a path whose page
               ApiMark already deleted while its list still named it (for example after a failed
               second write of the list). Comparing the content ApiMark wrote keeps ownership by
               content, so such a file is never deleted. A page that cannot be read to check it stays
-              listed so a later run retries it.
+              listed so a later run retries it. ApiMark never writes a link, so a link at a listed
+              path is the user's.
             tests:
               - OutputManifest_Update_ListedPathRecreatedByUser_IsKeptWarnedAndDropped
+              - OutputManifest_Update_StalePageReplacedByLink_IsKeptWarnedAndDropped
               - OutputManifest_Update_StalePageEditedByUser_IsKeptWarnedAndDropped
               - OutputManifest_Update_StaleEntryWithoutContentRecord_IsNotDeleted
               - OutputManifest_Update_RemoveStaleFalse_CarriesRecordedContentOfEditedPage
               - windows@OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed
               - windows@OutputManifest_Update_WrittenPageCannotBeRead_ListsItWithoutContentRecord
+          - id: ApiMarkCore-OutputManifest-KeepPageChangedAfterCheck
+            title: OutputManifest shall not delete a stale page that was replaced or changed after it checked the page's content, as far as the file's identity, size, and last write time tell, and shall keep it listed with a warning so that a later run checks it again.
+            justification: |
+              The content check and the deletion are two steps. A file that replaces the page in
+              between, for example a file of the user's renamed over it, was never checked and may
+              not be ApiMark's, so deleting it would destroy the user's work. Keeping it listed costs
+              at most one more run: the next run checks its content again and deletes it only when
+              it is still what ApiMark wrote.
+            children:
+              - FileScope-Query-EntryIdentity
+            tests:
+              - OutputManifest_Update_StalePageReplacedAfterCheck_IsKeptAndStillListed
+              - OutputManifest_Update_OneOfTwoStalePagesReplacedAfterCheck_DeletesOtherAndKeepsItListed
           - id: ApiMarkCore-OutputManifest-DeleteStalePages
-            title: OutputManifest shall delete the pages that the earlier list names and the current run did not write, and the folders this leaves empty, but never the output folder itself or a folder that still holds other files.
+            title: OutputManifest shall delete the pages that the earlier list names and the current run did not write, and shall never delete a folder, also not one that the deletion leaves empty.
             justification: |
               Pages of removed or renamed API items mislead readers and AI agents and get shipped
-              when the folder is packed. Empty folders left behind would clutter the output.
+              when the folder is packed. A folder is a different matter: an empty folder holds no
+              stale content and is not packed, and removing it by name cannot be made safe against a
+              link swapped in at the same moment, so every folder stays. A page is removed as one
+              name, so a second hard link of it elsewhere keeps its content.
+            children:
+              - FileScope-Delete-OneName
+              - FileScope-Scope-AllowHardLinks
             tests:
-              - OutputManifest_Update_StaleEntry_DeletesPageAndEmptyFolders
+              - OutputManifest_Update_StaleEntry_DeletesPageAndKeepsFolders
               - OutputManifest_Update_FolderWithOtherFiles_KeepsFolder
+              - OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName
+              - OutputManifest_Update_OneOfTwoStalePagesReplacedAfterCheck_DeletesOtherAndKeepsItListed
           - id: ApiMarkCore-OutputManifest-KeepUnlistedFiles
-            title: OutputManifest shall never delete a file that the earlier list does not name, other than its own leftover temporary lists; with no earlier list it shall delete no page and warn when the folder holds Markdown files that the current run did not write.
+            title: OutputManifest shall never delete a file that the earlier list does not name, temporary files included; with no earlier list it shall delete no page and warn when the folder holds Markdown files that the current run did not write.
             justification: |
               Users may keep their own files in the output folder. Without an earlier list the
               tool cannot tell its old pages from such files, so it must keep them all and tell the
-              user to remove stale pages once by hand.
+              user to remove stale pages once by hand. ApiMark writes no temporary file of its own;
+              the temporary file of an interrupted write belongs to FileScope's atomic replacement
+              and is never deleted by ApiMark.
+            children:
+              - FileScope-List-NamesAndKinds
             tests:
               - OutputManifest_Update_FileNotInManifest_LeavesFileInPlace
               - OutputManifest_Update_NoPreviousManifest_WarnsAboutUnlistedMarkdown
+              - OutputManifest_Update_TemporaryFilesInFolder_AreNeverDeleted
           - id: ApiMarkCore-OutputManifest-StayInsideOutputFolder
-            title: OutputManifest shall ignore, with a warning, every list entry that is not a relative path of a Markdown page inside the output folder, and shall not delete a page that is reached through a linked folder inside the output folder.
+            title: OutputManifest shall ignore, with a warning, every list entry that is not a relative path of a Markdown page inside the output folder, and shall not read or delete a page reached through a symbolic link or junction inside the output folder, also when the link appears while the run checks the page, while the output folder itself may be reached through a link.
             justification: |
               The list is a file in a folder users can edit. A changed or damaged entry, or a
               symbolic link or junction in the folder, must never make the tool delete a file
-              outside the output folder or a file that is not a page.
+              outside the output folder or a file that is not a page. A link swapped in between a
+              check and a deletion must not redirect the deletion either. The output folder itself
+              is the user's choice.
+            children:
+              - FileScope-Scope-BlockLinks
+              - FileScope-Path-ResolveUnder
             tests:
               - OutputManifest_Update_UnsafeEntries_NeverDeletesOutsideOrNonPageFiles
+              - windows@OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted
               - ubuntu@OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted
+              - macos@OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted
+              - OutputManifest_GetPathState_PathThroughLinkedFolder_IsLink
+              - OutputManifest_Update_OutputFolderIsLink_DeletesStalePages
           - id: ApiMarkCore-OutputManifest-KeepPageRenamedByCase
             title: OutputManifest shall keep the page written by the current run when an earlier entry differs from it only in case and names the same file.
             justification: |
               On a file system that ignores case, a type renamed only in case is written to the
               same file as before. Deleting the old spelling would delete the page just written.
+            children:
+              - FileScope-List-NamesAndKinds
             tests:
               - OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage
           - id: ApiMarkCore-OutputManifest-RetryUndeletablePages
@@ -71,16 +114,19 @@ sections:
               forgotten either, or it would stay in the folder for good.
             tests:
               - windows@OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt
+              - windows@OutputManifest_Update_OneOfTwoStaleFilesCannotBeDeleted_DeletesOtherAndKeepsItListed
               - OutputManifest_Update_InaccessibleStalePage_IsKeptAndStillListed
           - id: ApiMarkCore-OutputManifest-KeepUnreadableList
-            title: OutputManifest shall, when the earlier list exists but cannot be read or accessed, warn, delete no page, and leave the list unchanged.
+            title: OutputManifest shall, when the earlier list exists but cannot be read or accessed, or is a symbolic link or junction, warn, delete no page, and leave the list unchanged.
             justification: |
               A list that is locked or protected for a moment still names the pages an earlier
               run owns. Replacing it with only the current pages would make those pages unowned,
               so no later run could ever remove them. A list whose existence cannot be checked
-              may exist, so it is treated the same way and never taken for a first run.
+              may exist, so it is treated the same way and never taken for a first run. A list
+              that is a link may lead outside the output folder, so it is never read.
             tests:
               - windows@OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList
+              - OutputManifest_Update_PageListIsLink_DeletesNothingAndWarns
               - OutputManifest_Update_InaccessiblePageList_DeletesNothingAndKeepsList
               - OutputManifest_Update_NothingWrittenAndFolderInaccessible_WarnsAndChangesNothing
           - id: ApiMarkCore-OutputManifest-TreatUncheckablePathsAsPresent
@@ -91,14 +137,15 @@ sections:
               lose the ownership of the earlier pages, and dropping an inaccessible stale page from
               the list would leave it in the folder for good. Only a proven absence may count as
               missing; anything else is kept for a later run.
+            children:
+              - FileScope-Query-AnswersAndRefusals
             tests:
               - OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths
-              - OutputManifest_ClassifyProbeFailure_MapsExceptions
+              - OutputManifest_ClassifyRefusal_MapsFaults
               - OutputManifest_Update_InaccessibleStalePage_IsKeptAndStillListed
               - OutputManifest_Update_CaseTwinFolderInaccessible_KeepsEntryListed
               - OutputManifest_Update_StalePageInUncheckableFolder_IsNotDeleted
               - OutputManifest_Update_NothingWrittenAndFolderInaccessible_WarnsAndChangesNothing
-              - OutputManifest_Update_InaccessibleLeftoverTemporaryList_IsKeptOthersDeleted
               - OutputManifest_Update_RemoveStaleFalse_InaccessibleStalePage_IsCarriedWithRecordedContent
               - OutputManifest_Update_InaccessiblePageList_DeletesNothingAndKeepsList
           - id: ApiMarkCore-OutputManifest-PublishListBeforeDeleting
@@ -114,19 +161,6 @@ sections:
             tests:
               - windows@OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList
               - OutputManifest_Update_ListNamesStalePageLeftByStoppedRun_NextRunDeletesIt
-          - id: ApiMarkCore-OutputManifest-RemoveLeftoverTemporaryLists
-            title: OutputManifest shall delete the temporary list files of any page list that an interrupted run left in the root of the output folder and that were last written more than ten minutes ago, and no other files.
-            justification: |
-              The list is written to a temporary file that then replaces it. A run that stops
-              between the two steps leaves the temporary file behind, which would clutter the
-              output folder for good. A younger temporary file may belong to another run that is
-              using the folder at the same moment, so it is kept for a later run to remove.
-            tests:
-              - OutputManifest_Update_LeftoverTemporaryList_IsDeleted
-              - OutputManifest_Update_FreshTemporaryList_IsKept
-              - OutputManifest_Update_LeftoverKeyedTemporaryList_IsDeleted
-              - OutputManifest_Update_TemporaryListWithUpperCaseHex_IsKept
-              - OutputManifest_Update_InaccessibleLeftoverTemporaryList_IsKeptOthersDeleted
           - id: ApiMarkCore-OutputManifest-KeepModeKeepsOwnership
             title: OutputManifest shall, when asked to keep stale pages, delete no page and list both the earlier and the new pages, so that a later run can still delete the stale ones.
             justification: |
@@ -158,6 +192,8 @@ sections:
               instead of keeping it in both, lets the output that still lists it delete it once it
               stops writing it, so two lists never protect a stale page from each other for good.
               The note names a list that keeps stale pages, for example one left by a renamed output.
+            children:
+              - FileScope-List-NamesAndKinds
             tests:
               - OutputManifest_Update_TwoPageListsShareFolder_EachDeletesOnlyItsOwnStalePages
               - OutputManifest_Update_StalePageListedByOtherPageList_IsKeptAndNoted
@@ -173,3 +209,24 @@ sections:
             tests:
               - windows@OutputManifest_Update_OtherPageListUnreadable_DeletesNothingAndListsAllPages
               - OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns
+          - id: ApiMarkCore-OutputManifest-FindPeerSharingFolder
+            title: OutputManifest shall report the first peer folder that is the same folder as the output folder after symbolic links, junctions, short 8.3 names, and case are resolved, also for folders that do not exist yet, and shall never report a folder whose real path cannot be determined.
+            justification: |
+              Two outputs that use the same page list must never share one physical folder. Only the
+              real paths that the file system reports tell whether two configured folders are one;
+              a failure to resolve a path must never become a false conflict that hides the tool's
+              own error for that path.
+            children:
+              - FileScope-Path-RealPath
+              - FileScope-Scope-TrustedScope
+            tests:
+              - OutputManifest_FindPeerSharingFolder_DifferentFolders_ReturnsNull
+              - OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer
+              - windows@OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer
+              - ubuntu@OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer
+              - macos@OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer
+              - OutputManifest_FindPeerSharingFolder_LinkAndTargetWithMissingTail_ReturnsPeer
+              - OutputManifest_FindPeerSharingFolder_TwoFoldersBelowOneLink_ReturnsNull
+              - OutputManifest_FindPeerSharingFolder_FoldersDifferingOnlyInCase_FollowsPlatformRule
+              - windows@OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer
+              - OutputManifest_FindPeerSharingFolder_InvalidOrOverlongPeer_ReturnsNull

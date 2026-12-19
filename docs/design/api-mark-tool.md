@@ -44,7 +44,7 @@ users or CI pipelines.
   `-v, --version`, `-?, -h, --help`, `--silent`, `--validate`,
   `--results <file>` (alias: `--result <file>`), `--format <format>` (values:
   `gradual (default)`, `single-file`), `--depth <#>`, `--log <file>`, `--keep-stale-pages`,
-  `--manifest-key <key>`.
+  `--manifest-key <key>`, `--page-list-peer <dir>` (repeatable).
   Supported subcommands: `dotnet`, `cpp`, `vhdl`.
   Options for `dotnet`: `--assembly <path>`, `--xml-doc <path>`, `--output <dir>`,
   `--visibility <value>` (when omitted the default is per language: `PublicAndProtected` for
@@ -132,6 +132,9 @@ implementations from ApiMarkCore and dispatches to them using the two-stage pipe
 - **DemaConsulting.HelpCards**: the `HelpCommand` unit uses this package to load, validate,
   and serve the built-in help cards for the `help` command — see *DemaConsulting.HelpCards
   Integration Design*.
+- **DemaConsulting.FileScope** (Shared Package): `Context` holds the run's trusted scope, through
+  which the `--output` folder is resolved and the `--page-list-peer` folders are compared;
+  `Validation` runs each self-test in a `ScratchDirectory` — see *FileScope*.
 
 ## Risk Control Measures
 
@@ -145,7 +148,12 @@ N/A - not a safety-classified software item.
    `help`, `HelpCommand` writes the help answer to standard output (or an error to standard
    error) and Program exits with its exit code; the remaining steps do not run.
 3. Program creates a `Context` object via `Context.Create(args)` (Cli subsystem), which
-   parses the command-line arguments using a single-pass parser. Program then dispatches
+   parses the command-line arguments using a single-pass parser. When `--page-list-peer`
+   folders were given (the MSBuild task passes the folders of the other `ApiMarkOutput` items
+   with the same page list), `Context.Create` rejects the run with an argument error, before it
+   opens the `--log` file and before anything is written, when one of them is the output folder
+   after links, short names, and case (`OutputManifest.FindPeerSharingFolder`); Program prints
+   the error and exits with code 1. Program then dispatches
    to the appropriate priority path (version, help, validate, or main tool logic).
 4. Program validates that all required options for the requested language are
    present; exits non-zero with a usage message if any are missing.
@@ -161,14 +169,18 @@ N/A - not a safety-classified software item.
    and `vhdl` alike), and finally calls
    `IApiEmitter.Emit(factory, emitConfig, context)`.
 7. After `Emit` has written every page, Program calls `OutputManifest.Update` (ApiMarkCore)
-   with the `--manifest-key` value and the files that `FileMarkdownWriterFactory` reports as
-   written. It writes the run's page list in the output folder (`.apimark-manifest`, or
+   with the `--manifest-key` value and the pages that `FileMarkdownWriterFactory` reports as
+   published. It writes the run's page list in the output folder (`.apimark-manifest`, or
    `.apimark-manifest-<key>` with a key) and, unless `--keep-stale-pages` was given, deletes the
-   pages that list named before that this run did not write, with the folders this leaves empty,
-   but never a page that another page list in the folder names, so runs with different keys can
-   share a folder. Files that ApiMark did not write are never deleted: apart from the listed pages,
-   it deletes only old temporary copies of page lists that an interrupted run left in the root of
-   the output folder. When `Emit` fails, the written pages are listed but no page is deleted.
+   pages that list named before that this run did not write, but never a page that another page
+   list in the folder names, so runs with different keys can share a folder. It never deletes a
+   folder, so a folder this leaves empty stays. Files that ApiMark did not write are never deleted,
+   temporary files included.
+   Every page and page list is replaced in one step, and a page whose emitter throws before
+   completing it is not published. Pages are created, and page lists and stale pages are read,
+   checked, and deleted, through a block-mode scope, so not through a link inside the output folder;
+   only the read-back of this run's pages for their hash follows links. When `Emit` fails, the
+   published pages are listed but no page is deleted.
 8. When the documentation-coverage check runs, violations are written
    to standard output; if `--enforce-docs-severity Error` was specified and at least
    one violation was found, Program reports a build failure via the same non-zero
@@ -198,7 +210,8 @@ N/A - not a safety-classified software item.
   references (ANTLR, Mono.Cecil, FileSystemGlobbing) into the SBOM with the versions the projects restore.
   A project that is bundled but not listed is caught by the package test that compares the shipped
   assemblies with the SBOM.
-- Output folders: the `--log` and `--results` file paths are passed to
-  `PathHelpers.CreateParentDirectory` before the file is written, and the Markdown writers
-  create the `--output` directory, so a missing folder is created the same way for every
-  output.
+- Output folders and files: the `--log` and `--results` files are written with plain .NET I/O,
+  creating a missing folder. Each page is written to a temporary file created through a block-mode
+  FileScope scope and renamed over the page, so a link inside the output folder never redirects it
+  and a link at the page path is replaced, never written through; pages are not flushed to storage
+  one by one. See *FileScope* for which operations use FileScope and why.

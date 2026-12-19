@@ -1,9 +1,6 @@
 namespace ApiMark.MSBuild;
 
 using System.Diagnostics;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Security;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 
@@ -20,6 +17,15 @@ using Microsoft.Build.Utilities;
 ///     MSBuild (Visual Studio) and .NET SDK MSBuild (<c>dotnet build</c>). Language generators are
 ///     intentionally kept out-of-process in <c>ApiMark.Tool</c>, which targets <c>net10.0</c> and may
 ///     use libraries that do not support <c>netstandard2.0</c>.
+///
+///     The task is a thin trampoline: it only maps MSBuild properties and items to tool arguments,
+///     launches the tool, and relays its output and exit code. It contains no file-system inspection,
+///     link handling, or documentation logic; anything that needs those belongs in <c>ApiMark.Tool</c>.
+///     The only file-system calls are the ones that locate and launch the tool: the
+///     <see cref="ToolDllPath"/> existence check, the <c>dotnet</c> host search
+///     (<see cref="ResolveDotNetExe"/>), the choice of the working directory
+///     (<see cref="GetBaseDirectory"/>), and the temporary <c>--reference-paths</c> response file
+///     (<see cref="CreateResponseFile"/>).
 /// </remarks>
 public class ApiMarkTask : Task
 {
@@ -36,46 +42,11 @@ public class ApiMarkTask : Task
     /// </summary>
     private const string UndocumentedLinePrefix = "  [Undocumented] ";
     /// <summary>
-    ///     Name of the plain page list the tool writes in an output folder, and the prefix of every
-    ///     keyed page list name (<c>.apimark-manifest-&lt;key&gt;</c>).
-    /// </summary>
-    /// <remarks>
-    ///     Mirrors <c>OutputManifest.FileName</c> in <c>ApiMark.Core</c>, which this out-of-process task
-    ///     does not reference (see the class remarks); it is only used to name the list in an error.
-    /// </remarks>
-    private const string PageListFileName = ".apimark-manifest";
-    /// <summary>
     ///     Largest number of characters in a page list key, mirroring <c>OutputManifest.MaxKeyLength</c>
     ///     in <c>ApiMark.Core</c>; <see cref="GetManifestKey"/> never returns a longer key, so the tool
     ///     always accepts it.
     /// </summary>
     private const int MaxManifestKeyLength = 64;
-    /// <summary>
-    ///     Most symbolic links <see cref="ResolveLinkComponents"/> follows for one path before it gives up
-    ///     and the path is compared as written (the Linux limit).
-    /// </summary>
-    private const int MaxLinksFollowed = 40;
-    /// <summary>
-    ///     <c>FileSystemInfo.ResolveLinkTarget(bool)</c> of .NET 6 and later, which netstandard2.0 cannot
-    ///     call directly; <c>null</c> on .NET Framework and Mono. Used on every OS (see
-    ///     <see cref="GetPhysicalFolder"/>). Created once; delegates are thread-safe.
-    /// </summary>
-    private static readonly Func<FileSystemInfo, bool, FileSystemInfo?>? ResolveLinkTarget = CreateResolveLinkTarget();
-
-    /// <summary>
-    ///     Gets the comparer for physical output folders: ignoring case on Windows and macOS, whose
-    ///     default file systems (NTFS, APFS) ignore case, and exact elsewhere.
-    /// </summary>
-    /// <remarks>
-    ///     A folder that respects case on Windows or macOS can only give a false conflict between items
-    ///     that already share a list name; a mount that ignores case on Linux (such as a FAT drive) can miss
-    ///     one, as two different names are taken for two folders.
-    /// </remarks>
-    internal static StringComparer FolderComparer { get; } =
-        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
-            ? StringComparer.OrdinalIgnoreCase
-            : StringComparer.Ordinal;
-
     /// <summary>
     ///     Gets or sets a value indicating whether documentation generation is suppressed.
     /// </summary>
@@ -113,9 +84,8 @@ public class ApiMarkTask : Task
     /// </summary>
     /// <remarks>
     ///     Maps to <c>$(MSBuildProjectDirectory)</c>. The tool process starts in this directory, so it
-    ///     resolves a relative <c>--output</c> (and every other relative path) against it, and
-    ///     <see cref="HaveDistinctPageLists"/> resolves relative output folders against it too, so both
-    ///     agree. Optional — when it is empty or does not exist, the current directory is used, which
+    ///     resolves a relative <c>--output</c> and every relative <c>--page-list-peer</c> (and every other
+    ///     relative path) against it, so the folders it compares are the folders the items write to. Optional — when it is empty or does not exist, the current directory is used, which
     ///     MSBuild sets to the project directory while the task runs.
     /// </remarks>
     public string? ProjectDirectory { get; set; }
@@ -412,8 +382,11 @@ public class ApiMarkTask : Task
     ///     When empty or absent, the task uses the scalar <see cref="ApiMarkOutputDir"/>,
     ///     <see cref="ApiMarkVisibility"/>, and <see cref="ApiMarkFormat"/> properties.
     ///     Each item's name (its <c>Include</c>) gives its own page list in the output folder (see
-    ///     <see cref="GetManifestKey"/>), so items that share a folder keep each other's pages; two
-    ///     items whose names would give the same list in one folder fail the build before anything runs.
+    ///     <see cref="GetManifestKey"/>), so items that share a folder keep each other's pages. Each item's
+    ///     run is told the folders of the other items whose names give the same list
+    ///     (<c>--page-list-peer</c>, see <see cref="GetPageListPeers"/>), and fails before it writes
+    ///     anything when one of them is, after links, its own folder, so two items never share one list
+    ///     in one folder.
     /// </remarks>
     public Microsoft.Build.Framework.ITaskItem[]? ApiMarkOutputs { get; set; }
 
@@ -744,20 +717,26 @@ public class ApiMarkTask : Task
 
     /// <summary>
     ///     Builds the argument list for a named output item from the <c>ApiMarkOutput</c> item group,
-    ///     overriding scalar output, visibility, and format values with item metadata, and naming the
-    ///     item's own page list with <c>--manifest-key</c>.
+    ///     overriding scalar output, visibility, and format values with item metadata, naming the
+    ///     item's own page list with <c>--manifest-key</c>, and passing the folder of every other item
+    ///     with the same page list with <c>--page-list-peer</c>.
     /// </summary>
     /// <remarks>
     ///     The key comes from the item's name only (see <see cref="GetManifestKey"/>), so editing an
     ///     item's <c>Format</c>, <c>Visibility</c>, or <c>OutputDir</c> keeps its page list. An item
     ///     whose name gives no key passes no <c>--manifest-key</c> and uses the plain page list. The
-    ///     scalar properties are always restored, even when building the arguments fails.
+    ///     peers (see <see cref="GetPageListPeers"/>) follow the key, so the tool can refuse to run when
+    ///     another item would share the page list in the same folder. The scalar properties are always
+    ///     restored, even when building the arguments fails.
     /// </remarks>
     /// <param name="language">Resolved language string (<c>"dotnet"</c> or <c>"cpp"</c>).</param>
     /// <param name="outputItem">The MSBuild item providing per-output metadata.</param>
     /// <returns>An ordered list of arguments for the child process invocation.</returns>
     internal IReadOnlyList<string> BuildArgumentsForOutput(string language, Microsoft.Build.Framework.ITaskItem outputItem)
     {
+        // The peers are found before the scalar properties are overridden for this item
+        var peers = GetPageListPeers(outputItem);
+
         // Override scalar properties for this invocation
         var savedOutputDir = ApiMarkOutputDir;
         var savedVisibility = ApiMarkVisibility;
@@ -791,6 +770,14 @@ public class ApiMarkTask : Task
             {
                 args.Add("--manifest-key");
                 args.Add(key);
+            }
+
+            // Name the folders of the other items with the same page list, so the tool fails before it
+            // writes anything when one of them is its own folder
+            foreach (var peer in peers)
+            {
+                args.Add("--page-list-peer");
+                args.Add(peer);
             }
 
             return args;
@@ -856,229 +843,61 @@ public class ApiMarkTask : Task
     }
 
     /// <summary>
-    ///     Checks that no two <c>ApiMarkOutput</c> items would share one page list in one folder, and logs
-    ///     an error when two would.
+    ///     Gets the output folders, as configured, of the other <c>ApiMarkOutput</c> items whose names give
+    ///     the same page list as an item.
     /// </summary>
     /// <remarks>
-    ///     Two items that share a page list would each delete the other's pages as stale on every build,
-    ///     silently. That can only happen when their names give the same key (see
+    ///     Two items that share a page list in one folder would each delete the other's pages as stale on
+    ///     every build, silently. That can only happen when their names give the same key (see
     ///     <see cref="GetManifestKey"/>, for example <c>Docs</c> and <c>docs</c>) and they write to the
-    ///     same folder, so the build fails before any item runs, and the message says how to fix it.
-    ///     The folder of an item is its <c>OutputDir</c> metadata, otherwise <see cref="ApiMarkOutputDir"/>;
-    ///     a relative folder is resolved against <see cref="GetBaseDirectory"/>, the directory the tool
-    ///     process starts in, so it is compared as the tool will write it (<c>api</c> and
-    ///     <c>$(MSBuildProjectDirectory)\api</c> are the same folder). Folders are compared by their
-    ///     physical paths, after following symbolic links and junctions, and on Windows short 8.3 names;
-    ///     on .NET Framework links are not followed (see <see cref="GetPhysicalFolder"/>), so items are
-    ///     rejected exactly when they write to one folder:
-    ///     two paths that an alias makes one folder are rejected, also when the rest of the paths does not
-    ///     exist yet, while two different folders reached through one shared link (for example below
-    ///     <c>/var</c>, a link to <c>/private/var</c> on macOS) both run. Physical paths are compared
-    ///     with <see cref="FolderComparer"/>, ignoring case on Windows and macOS. Page list names are
-    ///     always lower case (see <see cref="GetManifestKey"/>), so comparing them exactly is the same as
-    ///     ignoring case. An item without a folder writes no pages (the tool reports the missing
-    ///     folder), so it is not compared. A folder whose path cannot be resolved (invalid, too long,
-    ///     protected, or a link loop) is compared as written, so a failure never gives a false conflict
-    ///     that would hide the tool's own error for that path. The error names the folders as written,
-    ///     not their physical paths.
+    ///     same folder. Whether two configured folders are one folder after symbolic links, junctions,
+    ///     short names, and case is a question the tool answers with the real paths the file system reports
+    ///     (this <c>netstandard2.0</c> task cannot follow links on every MSBuild host), so the task only
+    ///     names the candidates: the folder of an item is its <c>OutputDir</c> metadata, otherwise
+    ///     <see cref="ApiMarkOutputDir"/>, trimmed and passed as configured. The tool resolves a relative
+    ///     folder against its working directory, which the task sets to <see cref="GetBaseDirectory"/>,
+    ///     exactly as it resolves its own <c>--output</c>. An item without a folder writes no pages (the
+    ///     tool reports the missing folder), so it is never a peer. Page list names are always lower case,
+    ///     so comparing keys exactly is the same as ignoring case. Only string logic; no file-system
+    ///     access. Thread-safe as long as <see cref="ApiMarkOutputs"/> is not changed concurrently.
     /// </remarks>
-    /// <returns><c>true</c> when every item has its own page list; otherwise <c>false</c>.</returns>
-    private bool HaveDistinctPageLists()
+    /// <param name="outputItem">The item whose peers are wanted.</param>
+    /// <returns>
+    ///     The folders of the other items with the same page list, in item order; empty when there is none
+    ///     or <see cref="ApiMarkOutputs"/> is not set.
+    /// </returns>
+    internal IReadOnlyList<string> GetPageListPeers(Microsoft.Build.Framework.ITaskItem outputItem)
     {
-        var baseDirectory = GetBaseDirectory();
-        var owners = new Dictionary<string, List<(string ItemSpec, string Folder, string Physical)>>(StringComparer.Ordinal);
-        foreach (var item in ApiMarkOutputs!)
+        var peers = new List<string>();
+        if (ApiMarkOutputs == null)
         {
-            // Resolve the folder the same way BuildArgumentsForOutput does
+            return peers;
+        }
+
+        // Only items whose names give the same key (or both no key) share the page list
+        var key = GetManifestKey(outputItem.ItemSpec);
+        foreach (var item in ApiMarkOutputs)
+        {
+            if (ReferenceEquals(item, outputItem) || !string.Equals(GetManifestKey(item.ItemSpec), key, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            // The folder the item writes to, resolved the same way BuildArgumentsForOutput does
             var itemOutputDir = item.GetMetadata("OutputDir");
-            var folder = NormalizeFolder(string.IsNullOrEmpty(itemOutputDir) ? ApiMarkOutputDir : itemOutputDir, baseDirectory);
-            if (folder.Length == 0)
+            var folder = (string.IsNullOrEmpty(itemOutputDir) ? ApiMarkOutputDir : itemOutputDir)?.Trim();
+            if (!string.IsNullOrEmpty(folder))
             {
-                continue;
+                peers.Add(folder!);
             }
-
-            // Compare physical paths, so a link cannot hide a shared folder nor invent one
-            var physical = GetPhysicalFolder(folder);
-
-            // Page list names are lower case already, so only items with the same name are compared
-            var key = GetManifestKey(item.ItemSpec);
-            var pageList = key == null ? PageListFileName : PageListFileName + "-" + key;
-            if (!owners.TryGetValue(pageList, out var earlier))
-            {
-                earlier = [];
-                owners[pageList] = earlier;
-            }
-
-            foreach (var (ownerSpec, ownerFolder, ownerPhysical) in earlier)
-            {
-                if (!FolderComparer.Equals(ownerPhysical, physical))
-                {
-                    continue;
-                }
-
-                var folderPhrase = FolderComparer.Equals(ownerFolder, folder)
-                    ? $"write to the same folder '{folder}'"
-                    : $"write to the folders '{ownerFolder}' and '{folder}', which are one folder through a symbolic link, junction, or other alias,";
-                Log.LogError(
-                    $"ApiMark: the ApiMarkOutput items '{ownerSpec}' and '{item.ItemSpec}' {folderPhrase} " +
-                    $"and would share the page list '{pageList}', so each would delete the other's pages. " +
-                    "Rename one item (the list is named after its Include in lower case, with characters other than " +
-                    "ASCII letters, digits, '-' and '_' turned into '-', leading '-' and '_' removed, and cut to 64 " +
-                    "characters), or give the items different OutputDir values.");
-                return false;
-            }
-
-            earlier.Add((item.ItemSpec, folder, physical));
         }
 
-        return true;
-    }
-
-    /// <summary>
-    ///     Gets the physical path of an output folder: its full path after following every symbolic link
-    ///     and junction on the way, for comparing output folders.
-    /// </summary>
-    /// <remarks>
-    ///     On Windows, short 8.3 names (such as <c>C:\Users\RUNNER~1</c>) in the existing part of the
-    ///     path are first expanded to long names with <c>Path.GetFullPath</c>. Then, where the runtime
-    ///     has <c>FileSystemInfo.ResolveLinkTarget</c> (.NET 6 and later, on every OS), the path is
-    ///     resolved one folder at a time with it (see <see cref="ResolveLinkComponents"/>), following
-    ///     symbolic links and junctions. On .NET Framework (Visual Studio <c>MSBuild.exe</c>) and Mono,
-    ///     links are not followed: only 8.3 names are expanded. Substituted and mapped drives on Windows
-    ///     and bind mounts on Linux and macOS are not resolved; case is compared by
-    ///     <see cref="FolderComparer"/>. The part of the path that does not exist yet is kept as written
-    ///     below the resolved part, so a folder the tool will create is compared where it will be. Any
-    ///     failure to resolve (an invalid, too long or protected path, a link loop) gives the path as
-    ///     is: a failure never makes two paths equal, so it never reports a conflict and the tool
-    ///     reports its own error for the path. Uses managed APIs only. Thread-safe.
-    /// </remarks>
-    /// <param name="fullPath">Full path of the folder, as <see cref="NormalizeFolder"/> returns it.</param>
-    /// <returns>The physical path; <paramref name="fullPath"/> when it cannot be resolved.</returns>
-    internal static string GetPhysicalFolder(string fullPath)
-    {
-        try
-        {
-            if (!Path.IsPathRooted(fullPath))
-            {
-                // NormalizeFolder keeps an invalid path as written; the tool reports it
-                return fullPath;
-            }
-
-            // On Windows the runtime expands short 8.3 names of the existing part of the path
-            var expanded = Path.GetFullPath(fullPath);
-            if (ResolveLinkTarget == null)
-            {
-                // .NET Framework (MSBuild.exe) and Mono: links are not followed
-                return expanded;
-            }
-
-            var linksFollowed = 0;
-            return ResolveLinkComponents(expanded, ResolveLinkTarget, ref linksFollowed);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-                                       or NotSupportedException or SecurityException)
-        {
-            // Never a conflict from a failure: compare the path as written
-            return fullPath;
-        }
-    }
-
-    /// <summary>
-    ///     Creates a delegate for <c>FileSystemInfo.ResolveLinkTarget(bool)</c>, which netstandard2.0
-    ///     cannot call directly.
-    /// </summary>
-    /// <returns>The delegate; <c>null</c> when the runtime has no such method (.NET Framework).</returns>
-    private static Func<FileSystemInfo, bool, FileSystemInfo?>? CreateResolveLinkTarget()
-    {
-        try
-        {
-            var method = typeof(FileSystemInfo).GetMethod(
-                "ResolveLinkTarget",
-                BindingFlags.Public | BindingFlags.Instance,
-                null,
-                [typeof(bool)],
-                null);
-            if (method == null || !typeof(FileSystemInfo).IsAssignableFrom(method.ReturnType))
-            {
-                return null;
-            }
-
-            // An open-instance delegate: the FileSystemInfo is its first argument
-            return (Func<FileSystemInfo, bool, FileSystemInfo?>)Delegate.CreateDelegate(
-                typeof(Func<FileSystemInfo, bool, FileSystemInfo?>),
-                null,
-                method);
-        }
-        catch (Exception ex) when (ex is ArgumentException or MemberAccessException or AmbiguousMatchException)
-        {
-            // Use the fallback rather than fail every build
-            return null;
-        }
-    }
-
-    /// <summary>
-    ///     Resolves a full path one folder at a time, replacing each existing folder that is a symbolic
-    ///     link with its final target. Used on every OS where the runtime has it.
-    /// </summary>
-    /// <remarks>
-    ///     The target of a link is expanded again with <c>Path.GetFullPath</c> and resolved again from
-    ///     its root, because on Linux and macOS the runtime returns the target as stored, whose parent
-    ///     folders may themselves be links, so every folder is in its long form before it is checked
-    ///     for a link. The first folder that does not exist (also a file or a broken link) and everything
-    ///     below it are kept as written. At most <see cref="MaxLinksFollowed"/> links are followed for one
-    ///     path. A
-    ///     relative target is made full by the runtime, which applies <c>..</c> to the text of the
-    ///     path, not by the POSIX rule of going to the parent of the folder a link points to; a target
-    ///     such as <c>sub/lnk/../x</c>, where <c>lnk</c> is itself a link, is rare.
-    /// </remarks>
-    /// <param name="fullPath">The rooted path to resolve.</param>
-    /// <param name="resolve">The <c>FileSystemInfo.ResolveLinkTarget(bool)</c> delegate.</param>
-    /// <param name="linksFollowed">Number of links followed so far for this path.</param>
-    /// <returns>The physical path.</returns>
-    /// <exception cref="IOException">More than <see cref="MaxLinksFollowed"/> links are followed.</exception>
-    private static string ResolveLinkComponents(
-        string fullPath,
-        Func<FileSystemInfo, bool, FileSystemInfo?> resolve,
-        ref int linksFollowed)
-    {
-        var root = Path.GetPathRoot(fullPath) ?? string.Empty;
-        var names = fullPath.Substring(root.Length).Split(
-            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-            StringSplitOptions.RemoveEmptyEntries);
-        var current = root;
-        for (var index = 0; index < names.Length; index++)
-        {
-            var next = JoinUnder(current, names[index]);
-            if (!Directory.Exists(next))
-            {
-                // Missing, a file, or a broken link: the tool creates the rest where it is written
-                var tail = string.Join(Path.DirectorySeparatorChar.ToString(), names, index, names.Length - index);
-                return JoinUnder(current, tail);
-            }
-
-            var target = resolve(new DirectoryInfo(next), true);
-            if (target == null)
-            {
-                // A plain folder
-                current = next;
-                continue;
-            }
-
-            linksFollowed++;
-            if (linksFollowed > MaxLinksFollowed)
-            {
-                throw new IOException($"More than {MaxLinksFollowed} symbolic links in '{fullPath}'.");
-            }
-
-            current = ResolveLinkComponents(Path.GetFullPath(target.FullName), resolve, ref linksFollowed);
-        }
-
-        return current;
+        return peers;
     }
 
     /// <summary>
     ///     Gets the directory against which relative paths are resolved: the one the tool process starts
-    ///     in, and the one <see cref="HaveDistinctPageLists"/> resolves relative output folders against.
+    ///     in, so it resolves a relative <c>--output</c> and every relative <c>--page-list-peer</c> alike.
     /// </summary>
     /// <returns>
     ///     The full path of <see cref="ProjectDirectory"/> when it is set and exists; otherwise the current
@@ -1104,76 +923,6 @@ public class ApiMarkTask : Task
         }
 
         return Directory.GetCurrentDirectory();
-    }
-
-    /// <summary>
-    ///     Converts an output folder to a full path without a trailing separator, for comparison.
-    /// </summary>
-    /// <remarks>
-    ///     Only the text of the path is normalized; links are not resolved here, so
-    ///     <see cref="HaveDistinctPageLists"/> compares the physical path <see cref="GetPhysicalFolder"/>
-    ///     makes of it, and keeps this one for its messages.
-    /// </remarks>
-    /// <param name="folder">The folder as configured; may be null, empty, relative, or invalid.</param>
-    /// <param name="baseDirectory">The full path a relative <paramref name="folder"/> is resolved against.</param>
-    /// <returns>
-    ///     The full path; the trimmed value as given when it is not a valid path; an empty string when
-    ///     <paramref name="folder"/> is null, empty, or white space.
-    /// </returns>
-    private static string NormalizeFolder(string? folder, string baseDirectory)
-    {
-        if (string.IsNullOrWhiteSpace(folder))
-        {
-            return string.Empty;
-        }
-
-        string full;
-        try
-        {
-            // A rooted folder is kept as it is and a relative one is put under the base, as
-            // Path.Combine does; Path.Join is not available on netstandard2.0
-            var relativeOrRooted = folder!.Trim();
-            var combined = Path.IsPathRooted(relativeOrRooted)
-                ? relativeOrRooted
-                : JoinUnder(baseDirectory, relativeOrRooted);
-            full = Path.GetFullPath(combined);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            // Compare an invalid path as written; the tool reports it when the item runs
-            full = folder!.Trim();
-        }
-
-        // Keep the separator of a root such as C:\ or /, which is part of its name
-        var trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return trimmed.Length == 0 || trimmed.EndsWith(":", StringComparison.Ordinal) ? full : trimmed;
-    }
-
-    /// <summary>
-    ///     Joins a relative path under a base directory, adding a separator only when the base does not
-    ///     already end with one (the two-argument rule of <see cref="Path.Combine(string, string)"/>).
-    /// </summary>
-    /// <remarks>
-    ///     Unlike <see cref="Path.Combine(string, string)"/>, the relative path is always appended as
-    ///     text: a name that looks rooted, such as <c>C:b</c>, never discards the base.
-    /// </remarks>
-    /// <param name="baseDirectory">The directory to join under.</param>
-    /// <param name="relativePath">The relative path to append.</param>
-    /// <returns>The joined path.</returns>
-    private static string JoinUnder(string baseDirectory, string relativePath)
-    {
-        if (baseDirectory.Length == 0)
-        {
-            return relativePath;
-        }
-
-        var last = baseDirectory[baseDirectory.Length - 1];
-        var hasSeparator = last == Path.DirectorySeparatorChar ||
-                           last == Path.AltDirectorySeparatorChar ||
-                           last == Path.VolumeSeparatorChar;
-        return hasSeparator
-            ? baseDirectory + relativePath
-            : baseDirectory + Path.DirectorySeparatorChar + relativePath;
     }
 
     /// <summary>
@@ -1265,26 +1014,21 @@ public class ApiMarkTask : Task
     /// <remarks>
     ///     Each item may override the scalar <see cref="ApiMarkOutputDir"/>,
     ///     <see cref="ApiMarkVisibility"/>, and <see cref="ApiMarkFormat"/> properties for its
-    ///     own invocation via item metadata. Before any process starts, the items are checked for two
-    ///     that would share one page list in one folder (see <see cref="HaveDistinctPageLists"/>); then
-    ///     nothing runs. When any child process fails, the method continues
+    ///     own invocation via item metadata, and each run is told the folders of the other items with the
+    ///     same page list (see <see cref="GetPageListPeers"/>), so two items that would share one page list
+    ///     in one folder both fail in their own runs before they write anything, while the other items
+    ///     still run. When any child process fails, the method continues
     ///     processing the remaining items so that all failures are reported in a single build
     ///     rather than stopping at the first error.
     /// </remarks>
     /// <param name="dotnetExe">Full path to the <c>dotnet</c> executable used to spawn each tool process.</param>
     /// <param name="language">Resolved language string (<c>"dotnet"</c> or <c>"cpp"</c>).</param>
     /// <returns>
-    ///     <c>true</c> when every child process exits with code zero; <c>false</c> if two items would
-    ///     share a page list or any invocation fails, causing MSBuild to mark the build as failed.
+    ///     <c>true</c> when every child process exits with code zero; <c>false</c> if any invocation
+    ///     fails, causing MSBuild to mark the build as failed.
     /// </returns>
     private bool ExecuteAllOutputs(string dotnetExe, string language)
     {
-        // Items sharing one page list would delete each other's pages, so run none of them
-        if (!HaveDistinctPageLists())
-        {
-            return false;
-        }
-
         // ToList forces all child processes to run before any result is inspected,
         // ensuring failures in one output do not suppress execution of the others.
         var results = ApiMarkOutputs!
@@ -1560,7 +1304,7 @@ public class ApiMarkTask : Task
             RedirectStandardOutput = true,
             RedirectStandardError = true,
 
-            // Start in the directory HaveDistinctPageLists resolves relative output folders against
+            // Start in the directory relative output folders and page list peers are resolved against
             WorkingDirectory = GetBaseDirectory(),
         };
 

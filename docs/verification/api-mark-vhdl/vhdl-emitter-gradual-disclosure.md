@@ -135,3 +135,8 @@ appear. This scenario is tested by
 details follow the entity details and come right before the H2 Tests heading on the entity page, that
 they also follow the description on the package page, and that the api index page does not show them.
 This scenario is tested by `VhdlEmitterGradualDisclosure_Emit_FileDoc_ShownOnEntityPage`.
+
+**Every page is completed**: Emits models with an entity and architecture, with package members, and
+with a parameterized subprogram, and verifies that every page writer (index, entity, package, and
+subprogram pages) was completed. Tested by
+`VhdlEmitterGradualDisclosure_Emit_EntitiesAndPackages_CompletesEveryPage`.

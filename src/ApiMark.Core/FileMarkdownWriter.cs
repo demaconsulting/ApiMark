@@ -1,34 +1,86 @@
+using DemaConsulting.FileScope;
+
 namespace ApiMark.Core;
 
 /// <summary>
 ///     File-system implementation of <see cref="IMarkdownWriter"/> that writes
-///     Markdown content to a <see cref="StreamWriter"/>.
+///     Markdown content to a <see cref="StreamWriter"/> over a temporary file that replaces the page
+///     when it is complete.
 /// </summary>
 /// <remarks>
 ///     Instances are created exclusively by <see cref="FileMarkdownWriterFactory"/>
 ///     and should not be constructed directly by callers. Each instance owns its
-///     underlying <see cref="StreamWriter"/> and flushes and closes it on disposal.
-///     Once disposed, any subsequent write call will throw <see cref="ObjectDisposedException"/>.
+///     underlying <see cref="StreamWriter"/>, the stream of the temporary file below it, and the
+///     block-mode <see cref="Scope"/> the temporary file was created through. <see cref="Complete"/>
+///     renames the temporary file over the page, so a reader never sees a partly written page and an
+///     earlier page stays readable until then. Disposing without <see cref="Complete"/> removes the
+///     temporary file and leaves the page as it was. Once completed or disposed, any subsequent write
+///     call will throw <see cref="ObjectDisposedException"/>. Not thread-safe.
 /// </remarks>
 internal sealed class FileMarkdownWriter : IMarkdownWriter
 {
     /// <summary>The underlying stream writer this instance writes Markdown to.</summary>
     private readonly StreamWriter _writer;
 
-    /// <summary>Whether this instance has been disposed.</summary>
+    /// <summary>The stream of the temporary file below <see cref="_writer"/>; closed before the rename.</summary>
+    private readonly Stream _stream;
+
+    /// <summary>The block-mode scope over the real output folder the temporary file was created through; disposed last.</summary>
+    private readonly Scope _scope;
+
+    /// <summary>The real path of the output folder, the root of <see cref="_scope"/>.</summary>
+    private readonly string _realRoot;
+
+    /// <summary>The temporary file, relative to <see cref="_realRoot"/>, with <c>/</c> separators.</summary>
+    private readonly string _temporary;
+
+    /// <summary>The page, relative to <see cref="_realRoot"/>, with <c>/</c> separators.</summary>
+    private readonly string _page;
+
+    /// <summary>Called once the page is published; the factory lists the page then.</summary>
+    private readonly Action _onPublished;
+
+    /// <summary>Whether this instance has been completed or disposed.</summary>
     private bool _disposed;
 
     /// <summary>
     ///     Initializes a new instance wrapping the supplied <paramref name="writer"/>.
     /// </summary>
     /// <param name="writer">
-    ///     The <see cref="StreamWriter"/> to write Markdown content to. Must not be null.
-    ///     Ownership is transferred to this instance; the writer will be disposed when
-    ///     this <see cref="FileMarkdownWriter"/> is disposed.
+    ///     The <see cref="StreamWriter"/> to write Markdown content to, over <paramref name="stream"/>
+    ///     and created with <c>leaveOpen: true</c>. Must not be null. Ownership is transferred to this
+    ///     instance; the writer is disposed when <see cref="Complete"/> publishes the page.
     /// </param>
-    internal FileMarkdownWriter(StreamWriter writer)
+    /// <param name="stream">
+    ///     The stream of the newly created temporary file. Must not be null. Ownership is transferred to
+    ///     this instance, which closes it in <see cref="Complete"/> or <see cref="Dispose"/>.
+    /// </param>
+    /// <param name="scope">
+    ///     The block-mode scope over <paramref name="realRoot"/> that created the temporary file. Must not
+    ///     be null. Ownership is transferred to this instance, which disposes it last.
+    /// </param>
+    /// <param name="realRoot">The real path of the output folder. Must not be null.</param>
+    /// <param name="temporary">The temporary file, relative to <paramref name="realRoot"/>. Must not be null.</param>
+    /// <param name="page">The page, relative to <paramref name="realRoot"/>. Must not be null.</param>
+    /// <param name="onPublished">
+    ///     Called once, after <see cref="Complete"/> has published the page. Must not be null.
+    /// </param>
+    internal FileMarkdownWriter(
+        StreamWriter writer,
+        Stream stream,
+        Scope scope,
+        string realRoot,
+        string temporary,
+        string page,
+        Action onPublished)
     {
         _writer = writer;
+        _stream = stream;
+        _scope = scope;
+        _realRoot = realRoot;
+        _temporary = temporary;
+        _page = page;
+        _onPublished = onPublished;
     }
 
     /// <summary>
@@ -260,15 +312,77 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
     }
 
     /// <summary>
-    ///     Flushes all pending writes and releases the underlying
-    ///     <see cref="StreamWriter"/> and its file handle.
+    ///     Writes all pending text to the temporary file, closes it, renames it over the page, and
+    ///     releases the writer.
     /// </summary>
     /// <remarks>
-    ///     Safe to call multiple times; subsequent calls are no-ops.
+    ///     The rename replaces the page in one step, so the page holds either its earlier content or all
+    ///     of the new content, never a part. A link at the page path is replaced as a name, never written
+    ///     through: on Windows, where a folder link (a junction or a folder symbolic link) at the page
+    ///     path makes the rename fail, the link itself (never its target) is removed through the block
+    ///     scope and the rename is tried once more. The content is not flushed to storage. Unlike the
+    ///     creation of the temporary file, the rename finds the page's folder by name (FileScope has no
+    ///     handle-relative rename), so a folder swapped for a link between the two is followed; the
+    ///     rename then fails unless the link's target holds a file with the temporary file's name. Once
+    ///     the page is published, the factory is told so it lists the page. The writer is released
+    ///     whether or not the page is published, so the following <see cref="Dispose"/> does nothing.
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">Thrown if this writer was already completed or disposed.</exception>
+    /// <exception cref="IOException">
+    ///     Thrown when the content cannot be written or the page cannot be replaced (for example a full
+    ///     disk, or a real folder at the page path); the temporary file is removed and the earlier page
+    ///     is left as it was.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">
+    ///     Thrown when the operating system denies the replacement (for example a read-only page on
+    ///     Windows); the temporary file is removed and the earlier page is left as it was.
+    /// </exception>
+    public void Complete()
+    {
+        // A page is completed at most once, and never after it was discarded
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _disposed = true;
+
+        using (_scope)
+        {
+            try
+            {
+                // Write the buffered text into the temporary file and close it, then publish it as the
+                // page. The text writer is released only after a successful flush: after a failed one,
+                // its own final flush would replace the failure with a second error, and it holds no
+                // handle of its own (leaveOpen: true)
+                _writer.Flush();
+                _writer.Dispose();
+                _stream.Dispose();
+                Publish();
+            }
+            catch
+            {
+                // Leave the earlier page as it was and no temporary file behind
+                Discard();
+                throw;
+            }
+        }
+
+        // Only a published page is reported, so the page list names the pages that are on disk
+        _onPublished();
+    }
+
+    /// <summary>
+    ///     Releases the writer; when <see cref="Complete"/> was not called, discards everything written
+    ///     and leaves the page as it was.
+    /// </summary>
+    /// <remarks>
+    ///     A writer disposed without <see cref="Complete"/>, typically because an exception is
+    ///     unwinding out of the generator that was filling the page, publishes nothing: the temporary
+    ///     file is removed and an earlier page at the path keeps its content, so a failed run never
+    ///     leaves a truncated page. The buffered text is dropped without being flushed, and discarding
+    ///     never throws. Safe to call multiple times, and after <see cref="Complete"/>; subsequent calls
+    ///     are no-ops.
     /// </remarks>
     public void Dispose()
     {
-        // Avoid double-disposal; the underlying StreamWriter is not resilient to it
+        // Nothing to do after Complete or an earlier Dispose
         if (_disposed)
         {
             return;
@@ -276,8 +390,76 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
 
         _disposed = true;
 
-        // Flush remaining buffered content and close the file handle
-        _writer.Flush();
-        _writer.Dispose();
+        // Discard the unfinished page. The StreamWriter is not disposed, because that would flush its
+        // buffer into a file that is being discarded; it holds no handle of its own (leaveOpen: true)
+        Discard();
+        _scope.Dispose();
+    }
+
+    /// <summary>
+    ///     Renames the closed temporary file over the page, removing a folder link at the page path and
+    ///     trying once more when the first rename fails because of one.
+    /// </summary>
+    /// <exception cref="IOException">Thrown when the page cannot be replaced.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the operating system denies the replacement.</exception>
+    private void Publish()
+    {
+        var temporary = FsPath.ResolveUnder(_realRoot, _temporary);
+        var page = FsPath.ResolveUnder(_realRoot, _page);
+        try
+        {
+            File.Move(temporary, page, overwrite: true);
+        }
+        catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && TryRemoveLinkAtPage())
+        {
+            File.Move(temporary, page, overwrite: true);
+        }
+    }
+
+    /// <summary>
+    ///     Removes a symbolic link or junction at the page path itself through the block scope, as a
+    ///     name and never its target.
+    /// </summary>
+    /// <returns>
+    ///     <see langword="true"/> when the scope reported a link at the page path and removed it;
+    ///     otherwise <see langword="false"/> (a real file or folder, a link on the way to the page, or
+    ///     any failure), so the caller reports its original error.
+    /// </returns>
+    private bool TryRemoveLinkAtPage()
+    {
+        try
+        {
+            return !_scope.TryGetInfo(_page, out _, out var decision) &&
+                   decision.Fault == PathFault.LinkRefused &&
+                   _scope.TryDelete(_page, out _);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Closes the temporary file and removes it through the block scope; never throws.
+    /// </summary>
+    private void Discard()
+    {
+        try
+        {
+            _stream.Dispose();
+        }
+        catch (IOException)
+        {
+            // The handle is closed even when the final write of its buffer fails; the file is removed next
+        }
+
+        try
+        {
+            _scope.TryDelete(_temporary, out _);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: a leftover temporary file is never a page and is never packed
+        }
     }
 }

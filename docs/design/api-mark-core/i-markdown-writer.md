@@ -10,19 +10,21 @@
 IMarkdownWriter is the per-file Markdown writing contract. It is obtained from
 IMarkdownWriterFactory.CreateMarkdown and used by language generators to append
 structured content to a single output file. Callers invoke write methods in
-document order and dispose the writer when finished; the implementation flushes
-and closes the underlying file on Dispose.
+document order, call `Complete` once the page is finished, and dispose the writer
+(with a `using` declaration). Only a completed page is published: a writer disposed
+without `Complete`, for example while an exception unwinds out of the emitter,
+discards what was written and leaves any earlier file at the path unchanged.
 
 ### Data Model
 
 `IMarkdownWriter` is an interface with no fields or properties of its own. The file-system
 implementation, `FileMarkdownWriter`, holds:
 
-- `_writer` (`StreamWriter`, read-only): the underlying stream writer opened over the output file;
-  ownership transfers to `FileMarkdownWriter` on construction and is disposed when the writer is
-  disposed.
-- `_disposed` (`bool`): tracks whether `Dispose` has been called; prevents double-disposal and
-  guards each write method against use-after-dispose.
+- `_writer` (`StreamWriter`, read-only): the underlying stream writer opened over the atomic write
+  of the page; ownership transfers to `FileMarkdownWriter` on construction and is disposed when
+  the page is completed.
+- `_disposed` (`bool`): tracks whether `Complete` or `Dispose` has been called; prevents double
+  release and guards each write method against use-after-dispose.
 
 ### Key Methods
 
@@ -79,11 +81,19 @@ implementation, `FileMarkdownWriter`, holds:
 - *Postconditions*: A Markdown inline link of the form `[text](relativePath)` is
   appended to the current output file.
 
-**IMarkdownWriter.Dispose** (from IDisposable): Flushes and closes the underlying
-output file.
+**IMarkdownWriter.Complete**: Marks the page as finished and publishes it.
 
-- *Postconditions*: All buffered content is written to the file; the file is closed
-  and the writer must not be used after disposal.
+- *Returns*: `void`
+- *Preconditions*: the writer has not been completed or disposed; called once, after the
+  last write, on every path that finishes the page (including early returns).
+- *Postconditions*: All content is published as the output file; the writer is released and
+  must not be used again; the following `Dispose` does nothing.
+
+**IMarkdownWriter.Dispose** (from IDisposable): Releases the writer.
+
+- *Postconditions*: The writer is released and must not be used after disposal. Without an
+  earlier `Complete`, nothing written is published and any earlier file at the path is
+  unchanged.
 
 ### Error Handling
 
@@ -99,9 +109,9 @@ the disk is full) propagates directly to the caller. Callers are responsible for
 ensuring the output path is accessible before requesting a writer from
 `FileMarkdownWriterFactory`.
 
-Each write method guards against use-after-dispose by calling
+Each write method and `Complete` guard against use-after-dispose by calling
 `ObjectDisposedException.ThrowIf` at the start of the method body; any call made
-after `Dispose` throws `ObjectDisposedException`.
+after `Complete` or `Dispose` throws `ObjectDisposedException`.
 
 ### Dependencies
 
@@ -112,13 +122,13 @@ on other units, OTS items, or shared packages.
 
 - **DotNetGenerator** — calls IMarkdownWriter write methods to emit Markdown content
   for each type and member discovered in the assembly. Writers are obtained from
-  the IMarkdownWriterFactory passed to `IApiEmitter.Emit` and disposed after
-  each file is complete.
+  the IMarkdownWriterFactory passed to `IApiEmitter.Emit`, completed once each
+  file is fully written, and disposed by a `using` declaration.
 - **CppGenerator** — calls IMarkdownWriter write methods to emit Markdown content
   for each namespace, type, and member discovered in the public headers. Writers
-  are obtained from the IMarkdownWriterFactory passed to `IApiEmitter.Emit`
-  and disposed after each file is complete.
+  are obtained from the IMarkdownWriterFactory passed to `IApiEmitter.Emit`,
+  completed once each file is fully written, and disposed by a `using` declaration.
 - **VhdlGenerator** — calls IMarkdownWriter write methods to emit Markdown content
   for each entity and package discovered in the VHDL source files. Writers are
-  obtained from the IMarkdownWriterFactory passed to `IApiEmitter.Emit` and
-  disposed after each file is complete.
+  obtained from the IMarkdownWriterFactory passed to `IApiEmitter.Emit`,
+  completed once each file is fully written, and disposed by a `using` declaration.

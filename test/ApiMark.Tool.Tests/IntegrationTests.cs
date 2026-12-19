@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using ApiMark.Tool.Cli;
 using ApiMark.Tool.SelfTest;
+using DemaConsulting.FileScope;
 using DemaConsulting.HelpCards.Catalog;
 using DemaConsulting.HelpCards.Testing;
 using Xunit;
@@ -233,8 +234,9 @@ public class IntegrationTests
 
     /// <summary>
     ///     Test that rerunning the tool deletes exactly the pages of its earlier run that it does not write
-    ///     again: the pages of a removed type with their emptied folder, and the gradual pages after a
-    ///     switch to single-file output, while a file the user put in the output folder is never touched.
+    ///     again: the pages of a removed type, and the gradual pages after a switch to single-file output,
+    ///     while every folder stays (an emptied one without files) and a file the user put in the output
+    ///     folder is never touched.
     /// </summary>
     [Fact]
     public void ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote()
@@ -255,26 +257,31 @@ public class IntegrationTests
             var thermostatPageWritten = File.Exists(Path.Join(output, "ApiMarkSample", "Thermostat.md"));
             var secondExit = Runner.Run(out var secondOutput, "dotnet", [.. common, "--exclude", "ApiMarkSample.Thermostat"]);
             var thermostatPageAfterRemoval = File.Exists(Path.Join(output, "ApiMarkSample", "Thermostat.md"));
-            var thermostatFolderAfterRemoval = Directory.Exists(Path.Join(output, "ApiMarkSample", "Thermostat"));
+            var thermostatFolder = Path.Join(output, "ApiMarkSample", "Thermostat");
+            var thermostatFolderAfterRemoval = Directory.Exists(thermostatFolder);
+            var thermostatFilesAfterRemoval = thermostatFolderAfterRemoval
+                ? Directory.GetFiles(thermostatFolder, "*", SearchOption.AllDirectories)
+                : [];
             var readingPageAfterRemoval = File.Exists(Path.Join(output, "ApiMarkSample", "Reading.md"));
             var thirdExit = Runner.Run(out var thirdOutput, "dotnet", [.. common, "--format", "single-file"]);
 
-            // Assert: every run succeeds; the removed type's pages and folder go after the second run
+            // Assert: every run succeeds; the removed type's pages go after the second run, and its
+            // emptied folder stays without files
             Assert.True(firstExit == 0, firstOutput);
             Assert.True(secondExit == 0, secondOutput);
             Assert.True(thirdExit == 0, thirdOutput);
             Assert.True(thermostatPageWritten);
             Assert.False(thermostatPageAfterRemoval);
-            Assert.False(thermostatFolderAfterRemoval);
+            Assert.True(thermostatFolderAfterRemoval);
+            Assert.Empty(thermostatFilesAfterRemoval);
             Assert.True(readingPageAfterRemoval);
 
-            // Assert: after the format switch only api.md and the user file are left as pages, and the
-            // gradual folders are gone
-            var pages = Directory.GetFiles(output, "*.md", SearchOption.AllDirectories)
+            // Assert: after the format switch the only files left are the page list, api.md, and the
+            // user file; the gradual folders stay without files
+            var files = Directory.GetFiles(output, "*", SearchOption.AllDirectories)
                 .Select(path => Path.GetRelativePath(output, path).Replace('\\', '/'))
                 .Order(StringComparer.Ordinal);
-            Assert.Equal(["api.md", "notes.md"], pages);
-            Assert.Empty(Directory.GetDirectories(output));
+            Assert.Equal([".apimark-manifest", "api.md", "notes.md"], files);
             Assert.Equal("# My notes\n", File.ReadAllText(userFile));
         }
         finally
@@ -337,12 +344,135 @@ public class IntegrationTests
         }
     }
 
+    /// <summary>
+    ///     Test that a run whose output folder is, through a link (a junction on Windows, a symbolic link
+    ///     elsewhere), the folder of a <c>--page-list-peer</c> fails with one error before it writes a page,
+    ///     a page list, or its <c>--log</c> file inside that folder, in both directions, while a run whose
+    ///     peer is another folder succeeds.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting()
+    {
+        // Arrange: a VHDL source, a real output folder, and a link to it
+        using var scratch = ScratchDirectory.Create("integration_test_");
+        var kind = OperatingSystem.IsWindows() ? LinkKind.Junction : LinkKind.SymbolicLinkFolder;
+        try
+        {
+            scratch.RequireLink(kind);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        var source = scratch.PathOf("a.vhd");
+        WriteVhdlSource(source, "alpha");
+        var real = scratch.CreateFolder("api");
+        Assert.True(scratch.TryCreateLink(kind, "alias", "api", out var alias, out var reason), reason);
+        string[] common = [_dllPath, "vhdl", "--source", source, "--manifest-key", "docs"];
+
+        // Act: the real folder with the link as peer, the link with the real folder as peer, both with
+        // their log inside the shared folder, then a run whose peer is another folder
+        var log = Path.Join(real, "run.log");
+        var throughReal = Runner.Run(out var realOutput, "dotnet", [.. common, "--output", real, "--page-list-peer", alias, "--log", log]);
+        var throughLink = Runner.Run(out var linkOutput, "dotnet", [.. common, "--output", alias, "--page-list-peer", real, "--log", log]);
+        var entriesAfterConflicts = Directory.GetFileSystemEntries(real);
+        var unrelated = Runner.Run(out var unrelatedOutput, "dotnet", [.. common, "--output", real, "--page-list-peer", scratch.PathOf("public")]);
+
+        // Assert: both conflicting runs fail with the error and write nothing, not even their log; the
+        // third run writes its pages
+        Assert.Equal(1, throughReal);
+        Assert.Equal(1, throughLink);
+        Assert.Contains("is also the folder", realOutput, StringComparison.Ordinal);
+        Assert.Contains("is also the folder", linkOutput, StringComparison.Ordinal);
+        Assert.Empty(entriesAfterConflicts);
+        Assert.True(unrelated == 0, unrelatedOutput);
+        Assert.True(File.Exists(Path.Join(real, "alpha.md")));
+        Assert.True(File.Exists(Path.Join(real, ".apimark-manifest-docs")));
+    }
+
     /// <summary>Writes a VHDL source file with one documented entity per name.</summary>
     /// <param name="path">Path of the source file.</param>
     /// <param name="entities">The entity names.</param>
     private static void WriteVhdlSource(string path, params string[] entities) =>
         File.WriteAllText(path, string.Concat(entities.Select(name =>
             $"-- The {name} entity.\nENTITY {name} IS\n    PORT ( {name}_in : IN BIT );\nEND ENTITY {name};\n\n")));
+
+    /// <summary>
+    ///     Test that a page whose path is a hard link to a file outside the output folder is replaced as a
+    ///     name and never written through: the other name keeps its content. A hard link needs no
+    ///     privilege on any operating system.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough()
+    {
+        // Arrange: a VHDL source, and a page path that is a hard link to an outside file
+        using var scratch = ScratchDirectory.Create("integration_test_");
+        try
+        {
+            scratch.RequireLink(LinkKind.HardLink);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        var source = scratch.PathOf("a.vhd");
+        WriteVhdlSource(source, "alpha");
+        var outsidePage = scratch.WriteText("outside-page.md", "outside page");
+        Assert.True(scratch.TryCreateLink(LinkKind.HardLink, "api/api.md", "outside-page.md", out var page, out var reason), reason);
+
+        // Act: run the tool
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "vhdl", "--source", source, "--output", scratch.PathOf("api"));
+
+        // Assert: the page holds this run's output, and the outside file is untouched
+        Assert.True(exitCode == 0, output);
+        Assert.Contains("alpha", File.ReadAllText(page), StringComparison.Ordinal);
+        Assert.Equal("outside page", File.ReadAllText(outsidePage));
+    }
+
+    /// <summary>
+    ///     Test that a folder link inside the output folder (a junction on Windows, a symbolic link
+    ///     elsewhere) on the way to a page fails the run with an error that names the page, and that
+    ///     nothing is written into the folder the link leads to.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_Outputs_FolderLinkInsideOutputFolder_FailsWithoutWritingOutside()
+    {
+        // Arrange: the sample assembly, and the namespace folder of its pages linked to an outside folder
+        using var scratch = ScratchDirectory.Create("integration_test_");
+        var kind = OperatingSystem.IsWindows() ? LinkKind.Junction : LinkKind.SymbolicLinkFolder;
+        try
+        {
+            scratch.RequireLink(kind);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        var (assemblyPath, xmlDocPath) = Validation.WriteSampleAssembly(scratch.CreateFolder("sample"));
+        var outside = scratch.CreateFolder("outside");
+        Assert.True(scratch.TryCreateLink(kind, "api/ApiMarkSample", "outside", out _, out var reason), reason);
+
+        // Act: run the tool
+        var exitCode = Runner.Run(
+            out var output,
+            "dotnet",
+            _dllPath,
+            "dotnet",
+            "--assembly",
+            assemblyPath,
+            "--xml-doc",
+            xmlDocPath,
+            "--output",
+            scratch.PathOf("api"));
+
+        // Assert: the run fails with the error, and the outside folder stays empty
+        Assert.Equal(1, exitCode);
+        Assert.Contains("symbolic link or junction inside the output folder", output, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(outside));
+    }
 
     /// <summary>Lists the Markdown files in a folder.</summary>
     /// <param name="folder">The folder to list.</param>

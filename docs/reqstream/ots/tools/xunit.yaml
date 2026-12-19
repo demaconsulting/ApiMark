@@ -17,7 +17,7 @@ sections:
               traceability. Passing tests confirm the framework is functioning correctly.
             tags: [ots]
             tests:
-              - PathHelpers_SafePathCombine_ValidPaths_CombinesCorrectly
+              - PathHelpers_NormalizeCase_TwoCaseVariantsOfSamePath_ProduceIdenticalResult
               - ApiMarkDotNet_Generate_ValidAssemblyAndXml_ProducesMarkdown
               - VhdlGenerator_Generate_FixtureFile_CreatesApiEntrypoint
               - Program_Main_DotNetCommand_GeneratesExpectedOutput

@@ -1,8 +1,8 @@
 # Introduction
 
-This document describes how each software item in ApiMark is verified — local systems and their
-units, and OTS software items that the product depends on. For each item it names the test scenarios
-that verify its requirements. A reviewer can confirm coverage completeness without reading test code.
+This document describes how each software item in ApiMark is verified — local systems and their units, and the OTS
+software items and Shared Packages that the product depends on. For each item it names the test scenarios that verify
+its requirements. A reviewer can confirm coverage completeness without reading test code.
 
 ## Purpose
 
@@ -19,7 +19,8 @@ Local items:
 - **IApiGenerator**: unit verification of the language-generator contract interface.
 - **IMarkdownWriterFactory**: unit verification of the Markdown writer factory interface.
 - **FileMarkdownWriterFactory**: unit verification that the file-backed factory creates
-  writer instances rooted at the configured output directory and rejects path traversal.
+  writer instances rooted at the configured output directory, rejects path traversal, and
+  replaces pages in one step without writing through a link.
 - **IMarkdownWriter**: unit verification of the Markdown output interface.
 - **FileMarkdownWriter**: unit verification that the file-backed writer produces correct
   Markdown syntax for all write operations.
@@ -27,11 +28,11 @@ Local items:
   headings through, writes deeper headings as anchored bold entries with GitHub-numbered ids,
   and forwards every other write.
 - **IContext**: unit verification of the output-channel contract interface.
-- **PathHelpers**: unit verification of the safe path-combination utility.
+- **PathHelpers**: unit verification of the on-disk case normalization utility.
 - **OutputManifest**: unit verification of the page list: recording written pages, deleting
-  stale pages and emptied folders, keeping unlisted files, rejecting unsafe entries and linked
-  folders, case-only renames, undeletable pages, unreadable page lists, leftover temporary lists,
-  keep mode, and keyed page lists of outputs that share a folder.
+  stale pages while keeping every folder, keeping unlisted and temporary files, rejecting unsafe entries,
+  linked folders and pages replaced by links, case-only renames, undeletable pages, unreadable page
+  lists, keep mode, and keyed page lists of outputs that share a folder.
 - **SymbolNameRegistry**: unit verification of the symbol-name registry, file-name rules and link-path helper.
 - **IApiEmitter**: unit verification of the language-emitter contract interface.
 - **EmitConfig**: unit verification of the emit-configuration value object and output-format enum.
@@ -100,7 +101,7 @@ Local items:
 
 Out of scope: verification documents are not produced for the test projects themselves —
 they are the means of verification, not subjects of it. Build pipeline CI configuration
-and the internal implementation of OTS items are also excluded.
+and the internal implementation of OTS items and Shared Packages are also excluded.
 
 ## Folder Layout
 
@@ -139,6 +140,12 @@ OTS items:
   SarifMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and
   YamlLint): verified by the evidence they produce in CI, namely their self-validation results,
   FileAssert checks of their output, or, for xUnit, the test run itself.
+
+Shared Packages:
+
+- **DemaConsulting.FileScope**: verification through the tests of ApiMarkCore and ApiMarkTool that
+  use its link-safe page creation, atomic page list writes, link-safe checks and deletions, path
+  containment, and scratch folders.
 
 ## Companion Artifact Structure
 
@@ -297,6 +304,10 @@ OTS items have integration and usage artifacts parallel to the system folders: `
 
 OTS tools have the same artifacts in an `ots/tools/` folder: `docs/reqstream/ots/tools/{tool-name}.yaml`,
 `docs/design/ots/tools/{tool-name}.md`, and `docs/verification/ots/tools/{tool-name}.md`.
+
+Shared Packages have the same artifacts in a `shared/` folder parallel to the system and OTS folders:
+`docs/reqstream/shared/{package-name}.yaml`, `docs/design/shared/{package-name}.md`, and
+`docs/verification/shared/{package-name}.md`.
 
 Review-sets are defined in `.reviewmark.yaml`.
 

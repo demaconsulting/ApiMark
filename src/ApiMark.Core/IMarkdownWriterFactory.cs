@@ -26,8 +26,10 @@ public interface IMarkdownWriterFactory
     /// </param>
     /// <returns>
     ///     A new <see cref="IMarkdownWriter"/> positioned at the start of the file
-    ///     and ready for write calls. The caller is responsible for disposing the
-    ///     returned writer.
+    ///     and ready for write calls. The caller calls <see cref="IMarkdownWriter.Complete"/>
+    ///     once the page is finished, which publishes it, and is responsible for disposing
+    ///     the returned writer; a writer disposed without <see cref="IMarkdownWriter.Complete"/>
+    ///     publishes nothing.
     /// </returns>
     /// <remarks>
     ///     Implementations must create any required output directories before returning

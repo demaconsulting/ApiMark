@@ -82,9 +82,14 @@ of pages; --format single-file writes one api.md:
 Each run lists the files it wrote in a page list in the folder:
 .apimark-manifest, or .apimark-manifest-KEY with --manifest-key KEY. The
 next run with that list deletes the listed pages that it does not write
-again, and the folders this empties, so pages of removed or renamed items,
-or of the other format, go away. Files that {{tool}} did not write, pages
-changed since, and pages another list names, are never deleted. A first
+again, so pages of removed or renamed items, or of the other format, go
+away; folders are never deleted. Files that {{tool}} did not write, pages
+changed since, and pages another list names, are never deleted. Every page
+and page list is replaced in one step, and a page whose generation fails
+partway keeps its earlier content. A link at a page path is replaced, never
+written through; a page behind a link inside the folder is an error. Page
+lists and stale pages are never read, written, or deleted through such a
+link; a link at a page list path stays, and nothing is deleted. A first
 run without a list deletes no pages and warns when other Markdown files are
 there: delete stale pages by hand once. Runs that share a folder need
 different keys (example: [[#manifest-key]]); a page both write, such as

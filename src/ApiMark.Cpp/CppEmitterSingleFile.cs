@@ -151,6 +151,8 @@ internal sealed class CppEmitterSingleFile
                 WriteSingleFileVariableSection(writer, depth, nsDisplay, variable);
             }
         }
+
+        writer.Complete();
     }
 
     /// <summary>

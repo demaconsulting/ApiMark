@@ -18,6 +18,8 @@ in `ApiMark.Core.TestHelpers`.
 
 - All `IMarkdownWriter` contract tests pass with zero failures.
 - The interface extends `IDisposable`.
+- The interface defines `Complete`; a completed writer reports a finished page, and a writer that
+  is only disposed does not, and publishes nothing.
 - The interface exposes the full set of structured Markdown operations required by
   generator implementations: headings, signatures, paragraphs, tables, code blocks,
   and links.
@@ -40,6 +42,15 @@ it, confirming the interface inherits from IDisposable. Tested by
 `InMemoryMarkdownWriter` sets `IsDisposed` to `true`, confirming that the IDisposable
 contract is correctly implemented by the test double. Tested by
 `InMemoryMarkdownWriter_Dispose_Called_SetsIsDisposedFlag`.
+
+**Complete marks the page as finished**: Verifies that calling `Complete` on an
+`InMemoryMarkdownWriter` sets `IsCompleted` and `IsDisposed`, that a second `Complete` throws
+`ObjectDisposedException`, and that a writer that is only disposed is not completed. Tested by
+`InMemoryMarkdownWriter_Complete_Called_SetsIsCompletedFlag`.
+
+**A writer disposed without Complete publishes nothing**: Verifies, on the file-system
+implementation, that a writer disposed without `Complete` leaves an earlier page unchanged and
+creates no page. Tested by `FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage`.
 
 **Structured Markdown operations are forwarded with correct values**: Verifies that
 consumers can call heading, signature, paragraph, table, code block, and link operations through
@@ -89,10 +100,10 @@ the correct display label and relative path. Tested by
 operation type correctly identified in sequence. Tested by
 `InMemoryMarkdownWriter_Write_AllOperations_RecordsInOrder`.
 
-**Dispose flushes buffered content and releases the file handle**: Verifies that
-calling `Dispose` on a `FileMarkdownWriter` flushes all buffered content to disk and
+**Complete publishes buffered content and releases the file handle**: Verifies that
+calling `Complete` on a `FileMarkdownWriter` publishes all buffered content to disk and
 releases the file handle so another caller can open the file immediately after
-disposal. Tested by `FileMarkdownWriter_Dispose_AfterWrite_FlushesAndClosesFile`.
+completion. Tested by `FileMarkdownWriter_Complete_AfterWrite_PublishesAndClosesFile`.
 
 **WriteHeading interface method is callable without error**: Verifies that
 `IMarkdownWriter.WriteHeading` can be called with a valid level and text through the

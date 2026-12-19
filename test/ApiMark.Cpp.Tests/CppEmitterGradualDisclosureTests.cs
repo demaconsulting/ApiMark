@@ -1255,4 +1255,25 @@ public partial class CppEmitterGradualDisclosureTests
         var headings = factory.GetWriter("", "api").Operations.OfType<HeadingOperation>().ToList();
         Assert.Equal(new HeadingOperation(1, "Probe Reference"), headings[0]);
     }
+    /// <summary>
+    ///     Validates that the gradual-disclosure emitter completes every page it opens, including the
+    ///     pages that end early (an empty api index and a class without members), so that each page
+    ///     is published.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_RichAndEmptyData_CompletesEveryPage()
+    {
+        foreach (var (emitter, nsDecls, resolver) in new[] { BuildRichData(), BuildEmptyData() })
+        {
+            // Arrange
+            var factory = new InMemoryMarkdownWriterFactory();
+
+            // Act
+            new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+            // Assert
+            Assert.NotEmpty(factory.Writers);
+            Assert.All(factory.Writers, pair => Assert.True(pair.Value.IsCompleted, $"Page '{pair.Key}' was not completed."));
+        }
+    }
 }
