@@ -15,8 +15,8 @@ this repository, and the ReqStream trace matrix records the mapping.
 | --- | --- |
 | FileScope | Tests of ApiMarkCore and ApiMarkTool that use its features in scratch folders |
 
-The FileScope tests write pages, page lists, log and results files, and check and delete stale pages, with
-real hard links, junctions, and symbolic links.
+The FileScope tests write pages and page lists, check and delete stale pages, and create scratch folders,
+with real hard links, junctions, and symbolic links.
 
 Each Shared Package has an individual verification document (`docs/verification/shared/{package-name}.md`)
 that records the approach and the named test scenarios.

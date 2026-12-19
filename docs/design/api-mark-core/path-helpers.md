@@ -13,10 +13,10 @@ differently-cased spellings of the same file or directory can be recognized as
 identical, regardless of platform or file-system case sensitivity.
 
 Centralizing this concern here prevents it from being re-implemented (or forgotten)
-independently by each caller. Output paths are not handled here: the pages, page lists,
-log file, and results file are written, contained, and deleted through the FileScope
-Shared Package (see *FileScope*), which replaced the earlier safe path combiner and
-output-folder helper of this unit.
+independently by each caller. Output paths are not handled here: the pages and page lists
+are written, contained, and deleted through the FileScope Shared Package (see *FileScope*),
+which replaced the earlier safe path combiner and output-folder helper of this unit, and
+the log file and results file are written with plain .NET I/O.
 
 ### Data Model
 

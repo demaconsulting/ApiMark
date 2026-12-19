@@ -637,10 +637,11 @@ public sealed class FileMarkdownWriterTests : IDisposable
     [Fact]
     public void FileMarkdownWriter_Complete_FolderAtPagePath_ThrowsAndLeavesNoTemporaryFile()
     {
-        // Arrange: a folder with a file, named like the page
+        // Arrange: a folder with a file, named like the page; the using declaration only guards an early
+        // failure, and disposing twice is harmless
         var kept = _scratch.WriteText("folder.md/keep.txt", "kept");
         var factory = new FileMarkdownWriterFactory(_tempDirectory);
-        var writer = factory.CreateMarkdown("", "folder");
+        using var writer = factory.CreateMarkdown("", "folder");
         writer.WriteParagraph("new content");
 
         // Act: try to publish the page
