@@ -7140,6 +7140,13 @@ internal sealed partial class ClangAstParser
     ///     Appends the text of a <c>TextComment</c>, keeping Markdown list item lines apart in list-preserving
     ///     mode and separating consecutive text lines that carry no whitespace of their own.
     /// </summary>
+    /// <remarks>
+    ///     clang writes one text node per source line, but also splits a line's text at <c>&lt;</c> and <c>&amp;</c>
+    ///     (<c>std::vector&lt;int&gt;</c> is <c>' std::vector'</c>, <c>'&lt;int'</c>, <c>'&gt;'</c>). Only a node on a
+    ///     new source line (see <see cref="StartsNewSourceLine"/>) begins a line: it may be a list item, and it is
+    ///     separated from the text before it by a space when neither side has whitespace. A node on the same line is
+    ///     joined to the text before it as written.
+    /// </remarks>
     /// <param name="child">The <c>TextComment</c> node.</param>
     /// <param name="text">The text to append: the node's text, or the rest of it after a consumed <c>@ref</c> label.</param>
     /// <param name="state">The rendering state to append to.</param>
@@ -7147,10 +7154,10 @@ internal sealed partial class ClangAstParser
     {
         var builder = state.Builder;
 
-        // Clang emits one text node per source line, so a text node directly after another
-        // one, at the very start, or on a new source line after an inline node begins a line
-        // and may be a Markdown list item
-        var startsLine = state.LastWasText || IsWhiteSpaceOnly(builder) || StartsNewSourceLine(child);
+        // A text node at the very start or on a new source line begins a line and may be a Markdown list item;
+        // a node clang split from the text before it on the same line (at '<' or '&') continues that line
+        var newSourceLine = StartsNewSourceLine(child);
+        var startsLine = newSourceLine || IsWhiteSpaceOnly(builder);
         if (state.PreserveLists && startsLine && ListItemRegex().IsMatch(text))
         {
             AppendListItem(text, state);
@@ -7165,7 +7172,7 @@ internal sealed partial class ClangAstParser
         }
         else
         {
-            if (state.LastWasText && builder.Length > 0 && !char.IsWhiteSpace(builder[^1]) &&
+            if (state.LastWasText && newSourceLine && builder.Length > 0 && !char.IsWhiteSpace(builder[^1]) &&
                 text.Length > 0 && !char.IsWhiteSpace(text[0]))
             {
                 builder.Append(' ');

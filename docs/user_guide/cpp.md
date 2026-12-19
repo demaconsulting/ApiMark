@@ -383,6 +383,10 @@ written before `@brief` becomes the first paragraph of the detailed description.
 declaration is treated as deprecated (and left out unless deprecated declarations are included) only when it has
 the `[[deprecated]]` attribute. Other Doxygen commands, such as structural ones (`@file`, `@class`), are ignored.
 
+A `@see` or `@sa` text that is a comma-separated list of C++ names is written as one code span per name: qualified
+names, template names such as `std::vector<int>`, and operator names such as `operator<<`, `operator()`, and
+`operator bool`, with or without a parameter list. Any other text is written as you wrote it.
+
 A comment written between the start of a declaration and its name (`explicit /* note */ Widget(short s);`,
 `int /* units */ size();`) hides the doc comment above it: clang attaches no comment to the declaration, so it has no
 description.

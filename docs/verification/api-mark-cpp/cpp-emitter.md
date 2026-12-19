@@ -339,7 +339,16 @@ that a `void` function and a constructor get no returns entry. Tested by
 `CppEmitter_WriteDocumentation_ReturnsWithoutText_WritesRenderedTypeOnlyForValueReturningFunctions`.
 
 **See-also names**: Verifies qualified names with parameters, comma-separated names, a destructor, Doxygen's `#`
-member separator, and prose. Tested by `CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans`.
+member separator, and prose (`see f()`). Tested by `CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans`.
+
+**See-also template and operator names**: Verifies that `std::vector<int>`,
+`std::map<std::string, std::vector<int>>` (one name despite its comma), `operator<<`, `operator()`, `operator[]`,
+`operator,`, `operator bool`, `operator const char *`, `operator new[]`, `operator""_km`,
+`ns::Widget::operator==(const Widget&) const`, `Box<int, char>::get(int, char) const &&`, and
+`f(void (*)(int)) noexcept` are code spans, and that `a < b`, `see f()`, `operator bool is used`, the unclosed
+`std::vector<int`, and `the *guide*` stay prose. Regression test for the list split at every comma and operator and
+template names written as prose. Tested by
+`CppEmitter_WriteDocumentation_SeeAlsoTemplateAndOperatorNames_RenderedAsCodeSpans`.
 
 **Missing comment**: Verifies the placeholder-only output and the empty output of a namespace layout. Tested by
 `CppEmitter_WriteDocumentation_NullDoc_WritesPlaceholderOnly`.

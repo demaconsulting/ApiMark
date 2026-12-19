@@ -779,15 +779,20 @@ to a member function a macro declares together with a hidden helper (for example
   content is empty), removing emphasis markers still open inside it. A tag that is never closed, or a link whose
   target is empty or holds whitespace, a control character, `<`, or `>`, or uses a `javascript:`, `vbscript:`, or
   `data:` scheme (`IsScriptUrl`), leaves its text as written.
-  By default every whitespace run collapses to one space (`WhitespaceRunRegex`). Inserted code spans and links are
+  By default every whitespace run collapses to one space (`WhitespaceRunRegex`). A text node on a new source line
+  (`StartsNewSourceLine`) directly after another text node is joined to it with a space when neither side has
+  whitespace; a text node clang split from the text before it on the same line (at `<` or `&`) is joined as written,
+  so `std::vector<int>`, `operator<<`, and `const Widget&` keep their spelling. Inserted code spans and links are
   Markdown; the doc text around them is written as it is (escaping raw doc text is a separate concern, so a later
   escaping step must not escape them again).
 - **List-preserving mode** (`CollectTextPiece(node, preserveLists: true)`, `CommentTextState.PreserveLists`,
   `InList`, `ListBaseIndent`, `AppendListItem`, `NormalizeListText`) — clang emits one `TextComment` per
-  source line of a paragraph, so a `TextComment` directly after another one, the first text of the
-  block, or a `TextComment` whose `loc` carries a `line` (clang's JSON dump writes `line` only when it
-  changes, so this marks text on a new source line after an inline command or HTML tag) starts a source
-  line. When such a text matches `ListItemRegex` (optional indentation, then `-`, `*`, `+`, `N.` or `N)`,
+  source line of a paragraph and also splits a line's text at `<` and `&` (`std::vector<int>` is
+  `' std::vector'`, `'<int'`, `'>'`). Only the first text of the block or a `TextComment` whose `loc` carries a
+  `line` (clang's JSON dump writes `line` only when it changes, so this marks text on a new source line, after
+  another text node, an inline command, or an HTML tag; `StartsNewSourceLine`) starts a source line; a text node
+  clang split on the same line continues it. When such a text matches `ListItemRegex` (optional indentation, then
+  `-`, `*`, `+`, `N.` or `N)`,
   then whitespace followed by text or by the end of the node, because clang splits `- @c json` into the
   text `" - "` and the command node) it is appended on a new line: the first item of the list
   is preceded by a blank line (unless it is the first text) and fixes the base indentation, and later
@@ -795,8 +800,8 @@ to a member function a macro declares together with a hidden helper (for example
   is not an item and is indented past the base (including a whitespace-only text before an inline command
   or HTML tag) continues the item and is joined with a space; one that is not indented past the base is
   prose that ends the list: `InList` is cleared and the text starts a new paragraph after a blank line, so a
-  later list starts a new list block with its own base indentation. Other text is joined with a space as
-  before. `NormalizeListText` then collapses whitespace runs per line, keeping each line's leading
+  later list starts a new list block with its own base indentation. Other text is joined as in the default mode.
+  `NormalizeListText` then collapses whitespace runs per line, keeping each line's leading
   indentation. Text without list items gives the same result as the default mode.
 - **CollectVerbatimBlockText / CollectVerbatimLines** — capture `@code` blocks as multi-line examples. clang exposes
   `@code{.py}` as a first verbatim line `{.py}`; it is removed from the code and its language,

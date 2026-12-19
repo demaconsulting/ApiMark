@@ -102,7 +102,8 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   both formats, and instantiations get none.
 - With the doc-tag fixture, the formula, detailed description with its list, HTML code and link tags, references,
   labeled blocks, parameter, return value, and exception texts are rendered identically on the gradual-disclosure page
-  and in the single file, with the returns and see-also entries in each format's layout; a free function's `@return`
+  and in the single file, with the returns and see-also entries in each format's layout, and a see-also list naming a
+  template and operators as code spans; a free function's `@return`
   text is in the single file; the `namespace fixtures::doc_tags` comment is its api.md description and is on its
   namespace page and in the single file while `fixtures` keeps no description; `using DocTagBase<DocTagDerived>::impl;`
   and `::count` take the template members' comments; and both fields of a documented anonymous union show its comment in
@@ -640,6 +641,11 @@ the same text on its page and in the single file. Tested by
 
 **Single-file free-function returns**: Verifies `**Returns:** The ratio of the two values.` in the single file.
 Tested by `CppGenerator_Generate_FreeFunctionReturn_SingleFileWritesReturns`.
+
+**See-also template and operator names**: Verifies that `@see std::map<int, char>, operator<<, operator()` on
+`free_ratio` is the gradual list item ``- `std::map<int, char>`, `operator<<`, `operator()` `` and the single-file
+line ``**See also:** `std::map<int, char>`, `operator<<`, `operator()` ``, with clang's split text joined and the
+list split only between names. Tested by `CppGenerator_Generate_SeeAlsoTemplateAndOperatorNames_RenderedAsCodeSpans`.
 
 **Namespace comment**: Verifies the api.md descriptions of `fixtures::doc_tags` and `fixtures` and the comment on the
 namespace page and in the single file. Tested by `CppGenerator_Generate_NamespaceDoc_ShownInApiIndexAndNamespacePage`.

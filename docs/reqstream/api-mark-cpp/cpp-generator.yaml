@@ -210,14 +210,17 @@ sections:
           - id: ApiMarkCpp-CppGenerator-RenderSeeAlsoDocComments
             title: >-
               CppGenerator shall render the @see and @sa references of a declaration as see-also references,
-              with C++ names as code, in both output formats.
+              with C++ names (qualified, template, and operator names) as code, in both output formats.
             justification: |
               See-also references point readers to related declarations; dropping them breaks the
               navigation the author intended.
             children:
               - ApiMarkCpp-ClangAstParser-ParseDocCommentSections
+              - ApiMarkCpp-ClangAstParser-JoinSplitLineText
+              - ApiMarkCpp-CppEmitter-FormatSeeAlsoReferences
             tests:
               - CppGenerator_Generate_DocTags_GradualAndSingleFileRenderSameText
+              - CppGenerator_Generate_SeeAlsoTemplateAndOperatorNames_RenderedAsCodeSpans
           - id: ApiMarkCpp-CppGenerator-RenderLabeledBlockDocComments
             title: >-
               CppGenerator shall render the @note, @warning, @attention, @pre, @post, @invariant, @deprecated,

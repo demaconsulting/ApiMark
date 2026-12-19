@@ -26,6 +26,7 @@ sections:
               - ApiMarkCpp-CppEmitter-BuildParameterTypeLists
               - ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
               - ApiMarkCpp-CppEmitter-WriteDocumentationSections
+              - ApiMarkCpp-CppEmitter-FormatSeeAlsoReferences
               - ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
               - ApiMarkCpp-CppEmitter-RenderNamesLiterally
@@ -206,6 +207,21 @@ sections:
               - CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans
               - CppEmitter_WriteDocumentation_NullDoc_WritesPlaceholderOnly
               - CppEmitter_WriteDocumentation_ExceptionTypes_UseTypeRenderer
+          - id: ApiMarkCpp-CppEmitter-FormatSeeAlsoReferences
+            title: >-
+              CppEmitter shall write a see-also reference that is a list of C++ names, split only at the commas
+              between names, as one code span per name, where a name may be qualified with :: or Doxygen's #,
+              name a destructor, have template arguments (std::map<int, char>), be an operator or conversion
+              function name (operator<<, operator(), operator[], operator,, operator bool, operator const char *),
+              and have a parameter list (nesting allowed) with const, volatile, &, &&, and noexcept qualifiers;
+              and shall write any other reference as the Markdown it is.
+            justification: |
+              Doxygen accepts these names as references; written as prose, a template's angle brackets read as
+              an HTML tag and an operator's symbols as Markdown. Splitting at every comma cut template argument
+              lists and parameter lists in two.
+            tests:
+              - CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans
+              - CppEmitter_WriteDocumentation_SeeAlsoTemplateAndOperatorNames_RenderedAsCodeSpans
           - id: ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
             title: >-
               CppEmitter shall order classes, and namespace-scope variables, by name with each class or

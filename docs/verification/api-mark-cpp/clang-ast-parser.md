@@ -912,6 +912,12 @@ report.
 `@see close_file` and `@sa reopen_file, the user guide` are returned as written. Tested by
 `ClangAstParser_Parse_RetvalAndSeeAlso_ReturnsStructuredEntries`.
 
+**Text split within a line**: Verifies that text clang splits at `<` and `&` within one source line is joined as
+written: the summary `Converts x<int&y values.`, the details list item `- returns std::vector<int> items` that keeps
+the list open for the next item, and the see-also references `std::vector<int>`, `operator<<, operator()`, and
+`ns::Widget::operator==(const Widget&) const`. Regression test for the spaces inserted between the split nodes and the
+list ended at `<int`. Tested by `ClangAstParser_Parse_SeeAlsoTemplateAndOperatorNames_KeepsTextAsWritten`.
+
 **Labeled blocks**: Verifies that the fourteen admonition commands are returned as sections with their labels
 (`Precondition`, `To do`, ...) in source order and that `@remark` is details text. Tested by
 `ClangAstParser_Parse_LabeledBlockCommands_ReturnsSectionsInSourceOrder`.

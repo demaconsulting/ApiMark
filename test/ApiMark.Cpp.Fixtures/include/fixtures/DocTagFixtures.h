@@ -41,6 +41,7 @@ void plain_before_brief();
 /// @param a The numerator.
 /// @param b The denominator.
 /// @return The ratio of the two values.
+/// @see std::map<int, char>, operator<<, operator()
 double free_ratio(double a, double b);
 
 /// @brief A widget documented with class-level tags.

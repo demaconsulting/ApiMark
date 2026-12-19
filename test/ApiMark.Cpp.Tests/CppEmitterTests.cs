@@ -1312,7 +1312,7 @@ public class CppEmitterTests
         var writer = new InMemoryMarkdownWriter();
         var doc = new CppDocComment("S.", null, [], null)
         {
-            SeeAlso = ["ns::Widget::resize(int)", "a, b", "~Widget", "Widget#size", "the *guide*", "f(g())"],
+            SeeAlso = ["ns::Widget::resize(int)", "a, b", "~Widget", "Widget#size", "the *guide*", "see f()"],
         };
 
         // Act
@@ -1320,7 +1320,57 @@ public class CppEmitterTests
 
         // Assert
         Assert.Equal(
-            "**See also:** `ns::Widget::resize(int)`, `a`, `b`, `~Widget`, `Widget#size`, the *guide*, f(g())",
+            "**See also:** `ns::Widget::resize(int)`, `a`, `b`, `~Widget`, `Widget#size`, the *guide*, see f()",
+            writer.Operations.OfType<ParagraphOperation>().Last().Text);
+    }
+
+    /// <summary>
+    ///     Validates that see-also references naming templates, operators, conversion functions, and functions with
+    ///     nested parameter lists are written as code spans, with the list split only at the commas between names,
+    ///     while prose that only looks like code stays as written.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the list was split at every comma and only plain identifiers were recognized, so
+    ///     <c>std::map&lt;std::string, std::vector&lt;int&gt;&gt;</c> was cut in two and <c>operator&lt;&lt;</c> was
+    ///     written as prose.
+    /// </remarks>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_SeeAlsoTemplateAndOperatorNames_RenderedAsCodeSpans()
+    {
+        // Arrange
+        var writer = new InMemoryMarkdownWriter();
+        var doc = new CppDocComment("S.", null, [], null)
+        {
+            SeeAlso =
+            [
+                "std::vector<int>",
+                "std::map<std::string, std::vector<int>>, operator<<, operator()",
+                "operator[], operator,, operator bool, operator const char *, operator new[], operator\"\"_km",
+                "ns::Widget::operator==(const Widget&) const",
+                "Box<int, char>::get(int, char) const &&, f(void (*)(int)) noexcept",
+                "a < b",
+                "see f()",
+                "operator bool is used",
+                "std::vector<int",
+                "the *guide*",
+            ],
+        };
+
+        // Act
+        CppEmitter.WriteDocumentation(writer, doc, new CppDocLayout(2, type => type));
+
+        // Assert
+        Assert.Equal(
+            "- `std::vector<int>`\n" +
+            "- `std::map<std::string, std::vector<int>>`, `operator<<`, `operator()`\n" +
+            "- `operator[]`, `operator,`, `operator bool`, `operator const char *`, `operator new[]`, `operator\"\"_km`\n" +
+            "- `ns::Widget::operator==(const Widget&) const`\n" +
+            "- `Box<int, char>::get(int, char) const &&`, `f(void (*)(int)) noexcept`\n" +
+            "- a < b\n" +
+            "- see f()\n" +
+            "- operator bool is used\n" +
+            "- std::vector<int\n" +
+            "- the *guide*",
             writer.Operations.OfType<ParagraphOperation>().Last().Text);
     }
 

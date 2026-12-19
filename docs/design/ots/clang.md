@@ -90,6 +90,9 @@ users to control the exact compiler version used for parsing.
   (`\f$...\f$`, `\f[...\f]`) is a `VerbatimBlockComment` named `f$`/`f[` that ends the paragraph it is
   written in; the text after it is a new top-level `ParagraphComment`. A `NamespaceDecl` carries its comment as a
   `FullComment` child too; for `namespace a::b` both `a` and `b` (marked `isNested`) carry the same comment.
+  A paragraph has a `TextComment` per source line, and clang also splits a line's text at `<` and `&`
+  (`std::vector<int>` is `' std::vector'`, `'<int'`, `'>'`); only a text node on a new source line carries a
+  `line` in its `loc` (see the location rule above).
   clang 18 and 22 print these nodes identically, except that clang 22 gives the exception type of
   `@throws`/`@exception` and the title of `@par` in the command's `args`, while clang 18 leaves them as the first
   text of the command's paragraph (a `@par` title starts right after the command name, on its line).

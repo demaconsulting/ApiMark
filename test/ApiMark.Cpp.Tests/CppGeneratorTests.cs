@@ -3511,6 +3511,27 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates that a see-also list naming a template and operators (<c>std::map&lt;int, char&gt;</c>,
+    ///     <c>operator&lt;&lt;</c>, <c>operator()</c>) is written as code spans, split only at the commas between the
+    ///     names, on the gradual-disclosure page and in the single-file section.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: clang splits the text at <c>&lt;</c>, so the list read <c>std::map &lt;int, char&gt;,
+    ///     operator &lt; &lt;, operator()</c> and was written as prose.
+    /// </remarks>
+    [Fact]
+    public void CppGenerator_Generate_SeeAlsoTemplateAndOperatorNames_RenderedAsCodeSpans()
+    {
+        // Act
+        var gradual = GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/free_ratio");
+        var singleFile = GetPageTexts(_fixture.PublicSingleFileFactory, "api");
+
+        // Assert
+        Assert.Contains("- `std::map<int, char>`, `operator<<`, `operator()`", gradual);
+        Assert.Contains("**See also:** `std::map<int, char>`, `operator<<`, `operator()`", singleFile);
+    }
+
+    /// <summary>
     ///     Validates that the doc comment of a nested namespace definition (<c>namespace fixtures::doc_tags</c>) is
     ///     the description of that namespace in api.md and is written on its namespace page and in the single file,
     ///     while the outer namespace keeps no description.

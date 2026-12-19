@@ -141,10 +141,18 @@ supplies non-null values).
     Also (a `- item` bullet list) is under a heading at that level.
   - *Inline layout* (`SectionHeadingLevel` 0, single file and compact members): no headings; tables headed by
     `Template Parameter`, `Parameter`, `Return Value`, `Exception`; `**Returns:** text`; `**See also:** a, b`.
-  - *See-also formatting* (`FormatSeeAlso`): a reference that is a comma-separated list of C++ names
-    (`CppNameReferenceRegex`: optionally `::`-rooted identifiers joined by `::` or Doxygen's `#`, each optionally a
-    destructor name, optionally one parameter list without nested parentheses; linear, with no backtracking
-    ambiguity) is written as code spans, anything else as the doc Markdown it is.
+  - *See-also formatting* (`FormatSeeAlso`, `ReadCppNameList`, `ReadCppName`): a small reader takes the reference
+    as names separated by commas at the top level. A name is an optional `::`, then components joined by `::` or
+    Doxygen's `#` (`ReadNameComponent`: an identifier, optionally `~`, with optional template arguments closed by
+    `CppSpellingScanner.SkipTemplateArguments`; or an operator function name as the last component,
+    `ReadOperatorFunctionId`: a symbol from `OperatorSymbols` read longest first, `new`/`delete` with optional
+    `[]`, `co_await`, a literal operator `""_suffix`, or a conversion type, `ReadConversionType`, of keywords from
+    `ConversionTypeKeywords`, at most one type name, and `*`/`&` declarators), then an optional parameter list
+    closed by `CppSpellingScanner.FindMatchingParenthesis` (nesting allowed) and its `const`, `volatile`, `&`,
+    `&&`, and `noexcept` qualifiers (`SkipFunctionQualifiers`). Commas inside template arguments, parameter lists,
+    and `operator,` therefore stay in their name. When the whole text reads as such names, each trimmed name is
+    written through `MarkdownEscaper.CodeSpan`, joined by `, `; otherwise the text is the doc Markdown it is
+    (`a < b`, `see f()`, `operator bool is used`). The reader is linear in the text length.
   - Doc text is Markdown and written as it is; only code-derived text goes through `MarkdownEscaper`.
 - **CppDocLayout** (internal record): `SectionHeadingLevel` and `RenderType` (positional), and the init
   properties `TemplateParams`, `Function`, and `WritePlaceholder` (default `true`; `false` for a namespace).

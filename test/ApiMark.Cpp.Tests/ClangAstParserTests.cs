@@ -324,6 +324,53 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that text clang splits into several text nodes within one source line (at <c>&lt;</c> and
+    ///     <c>&amp;</c>) is joined as written: in the summary, in a details list item (which does not end the list),
+    ///     and in see-also references naming templates and operators.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: a space was inserted between the split nodes (<c>std::vector &lt;int &gt;</c>,
+    ///     <c>operator &lt; &lt;</c>), and in a list the node <c>&lt;int</c> was taken for a new line that ended the
+    ///     list.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_SeeAlsoTemplateAndOperatorNames_KeepsTextAsWritten()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Converts x<int&y values.
+            ///
+            /// Items:
+            /// - returns std::vector<int> items
+            /// - second item
+            ///
+            /// After the list.
+            /// @see std::vector<int>
+            /// @sa operator<<, operator()
+            /// @see ns::Widget::operator==(const Widget&) const
+            void convert();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        var doc = docs["convert"];
+        Assert.NotNull(doc);
+        Assert.Equal("Converts x<int&y values.", doc.Summary);
+        Assert.Equal("Items:\n\n- returns std::vector<int> items\n- second item\n\nAfter the list.", doc.Details);
+        Assert.Equal(
+            ["std::vector<int>", "operator<<, operator()", "ns::Widget::operator==(const Widget&) const"],
+            doc.SeeAlso);
+    }
+
+    /// <summary>
     ///     Validates that the admonition commands become labeled sections in source order, with their display
     ///     labels, and that <c>@remark</c> text is part of the details.
     /// </summary>
