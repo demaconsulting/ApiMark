@@ -133,9 +133,8 @@ implementations from ApiMarkCore and dispatches to them using the two-stage pipe
   and serve the built-in help cards for the `help` command — see *DemaConsulting.HelpCards
   Integration Design*.
 - **DemaConsulting.FileScope** (Shared Package): `Context` holds the run's trusted scope, through
-  which the log file is opened (`CreateOrReplace`) and the `--output` folder is resolved; `Validation`
-  writes the `--results` file through it (`WriteAllText`) and runs each self-test in a
-  `ScratchDirectory` — see *FileScope*.
+  which the `--output` folder is resolved and the `--page-list-peer` folders are compared;
+  `Validation` runs each self-test in a `ScratchDirectory` — see *FileScope*.
 
 ## Risk Control Measures
 
@@ -177,12 +176,11 @@ N/A - not a safety-classified software item.
    list in the folder names, so runs with different keys can share a folder. It never deletes a
    folder, so a folder this leaves empty stays. Files that ApiMark did not write are never deleted,
    temporary files included.
-   Every page and page list is replaced in one step (FileScope atomic writes), and a page whose
-   emitter throws before completing it is not published. Page lists and stale pages are read,
-   checked, and deleted through a block-mode scope, so not through a link inside the output folder;
-   the exception is the pages of the current run, which are written and read back for their hash
-   following links on the way. When `Emit` fails, the published pages are
-   listed but no page is deleted.
+   Every page and page list is replaced in one step, and a page whose emitter throws before
+   completing it is not published. Pages are created, and page lists and stale pages are read,
+   checked, and deleted, through a block-mode scope, so not through a link inside the output folder;
+   only the read-back of this run's pages for their hash follows links. When `Emit` fails, the
+   published pages are listed but no page is deleted.
 8. When the documentation-coverage check runs, violations are written
    to standard output; if `--enforce-docs-severity Error` was specified and at least
    one violation was found, Program reports a build failure via the same non-zero
@@ -212,10 +210,8 @@ N/A - not a safety-classified software item.
   references (ANTLR, Mono.Cecil, FileSystemGlobbing) into the SBOM with the versions the projects restore.
   A project that is bundled but not listed is caught by the package test that compares the shipped
   assemblies with the SBOM.
-- Output folders and files: the `--log` file (`Scope.CreateOrReplace`), the `--results` file
-  (`Scope.WriteAllText`), and the pages (`Scope.OpenWriteAtomic`) are written through FileScope,
-  which creates a missing folder the same way for every output and replaces a symbolic link,
-  junction, or hard link at an output path instead of writing through it. Pages, page lists, and
-  the results file are replaced in one step; the log is replaced when it is opened and written
-  entry by entry, so its entries survive a crash. Every atomic write flushes the file to storage
-  before it replaces the destination, which costs time for outputs with many pages.
+- Output folders and files: the `--log` and `--results` files are written with plain .NET I/O,
+  creating a missing folder. Each page is written to a temporary file created through a block-mode
+  FileScope scope and renamed over the page, so a link inside the output folder never redirects it
+  and a link at the page path is replaced, never written through; pages are not flushed to storage
+  one by one. See *FileScope* for which operations use FileScope and why.

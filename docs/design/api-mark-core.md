@@ -269,9 +269,9 @@ ApiMarkCore depends on `Microsoft.Extensions.FileSystemGlobbing` (OTS) via
 integration and usage design of this OTS item.
 
 ApiMarkCore depends on `DemaConsulting.FileScope` (Shared Package) via
-`FileMarkdownWriterFactory`, `FileMarkdownWriter`, and `OutputManifest`, which write every page
-atomically, keep page paths and page list entries inside the output folder, and check, read,
-and delete in the output folder without following links. See *FileScope* for the integration and
+`FileMarkdownWriterFactory`, `FileMarkdownWriter`, and `OutputManifest`, which keep page paths and
+page list entries inside the output folder, create pages and check, read, write, and delete in the
+output folder without following links inside it. See *FileScope* for the integration and
 usage design of this Shared Package.
 
 ## Risk Control Measures

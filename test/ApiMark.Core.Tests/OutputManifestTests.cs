@@ -544,8 +544,8 @@ public sealed class OutputManifestTests : IDisposable
 
     /// <summary>
     ///     Verifies that temporary files in the output folder are never deleted: neither a file named like
-    ///     the temporary page list of an earlier ApiMark version nor one named like FileScope's
-    ///     temporary file of an interrupted write.
+    ///     the temporary page list of an earlier ApiMark version, nor one named like the temporary file
+    ///     of an interrupted page write or FileScope's temporary file of an interrupted page list write.
     /// </summary>
     [Fact]
     public void OutputManifest_Update_TemporaryFilesInFolder_AreNeverDeleted()
@@ -556,6 +556,7 @@ public sealed class OutputManifestTests : IDisposable
         var oldTemporaryList = _scratch.WriteText($"api/{OutputManifest.FileName}.{Guid.NewGuid():N}.tmp", "api.md\n");
         var fileScopeTemporary = _scratch.WriteText("api/.fs-0123456789ab.tmp", "partial");
         var nestedTemporary = _scratch.WriteText("api/Ns/.fs-ba9876543210.tmp", "partial");
+        var pageTemporary = _scratch.WriteText("api/Ns/.apimark-0123456789ab.tmp", "partial");
         File.SetLastWriteTimeUtc(oldTemporaryList, DateTime.UtcNow.AddHours(-1));
         var context = new InMemoryContext();
 
@@ -567,6 +568,7 @@ public sealed class OutputManifestTests : IDisposable
         Assert.True(File.Exists(oldTemporaryList));
         Assert.True(File.Exists(fileScopeTemporary));
         Assert.True(File.Exists(nestedTemporary));
+        Assert.True(File.Exists(pageTemporary));
         Assert.Empty(context.Lines);
         Assert.Equal(["api.md"], ReadEntries());
     }
@@ -1225,7 +1227,7 @@ public sealed class OutputManifestTests : IDisposable
 
     /// <summary>
     ///     Verifies that only the exact page list names ApiMark writes are recognized (exact-case prefix,
-    ///     lower-case key), and that temporary file names (the FileScope <c>.fs-*.tmp</c> names and the
+    ///     lower-case key), and that temporary file names (the <c>.apimark-*.tmp</c> page and FileScope <c>.fs-*.tmp</c> names and the
     ///     temporary page list names of earlier versions), pages, other case variants, user files with a
     ///     similar name, and paths in subfolders are not.
     /// </summary>
@@ -1237,6 +1239,7 @@ public sealed class OutputManifestTests : IDisposable
     [InlineData(".apimark-manifest.0123456789abcdef0123456789abcdef.tmp", false)]
     [InlineData(".apimark-manifest-docs.0123456789abcdef0123456789abcdef.tmp", false)]
     [InlineData(".fs-0123456789ab.tmp", false)]
+    [InlineData(".apimark-0123456789ab.tmp", false)]
     [InlineData(".apimark-manifest-Docs", false)]
     [InlineData(".APIMARK-MANIFEST", false)]
     [InlineData(".apimark-manifest.0123456789ABCDEF0123456789ABCDEF.tmp", false)]

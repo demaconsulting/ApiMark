@@ -16,8 +16,8 @@ ApiMark has one Shared Package:
 | --- | --- | --- |
 | FileScope | ApiMarkCore, ApiMarkTool | Safe output-file access (*FileScope*) |
 
-FileScope gives ApiMark atomic writes, link-safe checks and deletions in the output folder, containment of
-untrusted relative paths, real paths, and scratch folders.
+FileScope gives ApiMark link-safe page creation, atomic page list writes, link-safe checks and deletions in
+the output folder, containment of untrusted relative paths, real paths, and scratch folders.
 
 The MSBuild task (ApiMarkMsbuild) targets `netstandard2.0` and does not use FileScope, which targets
 .NET 8 and later; it bundles the tool, which carries the package.

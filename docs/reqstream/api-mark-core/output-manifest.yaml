@@ -215,6 +215,7 @@ sections:
               own error for that path.
             children:
               - FileScope-Path-RealPath
+              - FileScope-Scope-TrustedScope
             tests:
               - OutputManifest_FindPeerSharingFolder_DifferentFolders_ReturnsNull
               - OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer

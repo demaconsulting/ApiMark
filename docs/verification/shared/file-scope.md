@@ -9,10 +9,10 @@ this Shared Package are defined in the FileScope Shared Package Requirements doc
 FileScope is verified by its own repository. Here, each advertised feature that ApiMark relies on is
 proven through the tests of the ApiMark units that use it, with the real package: the
 `OutputManifestTests`, `FileMarkdownWriterFactoryTests`, and `FileMarkdownWriterTests` of ApiMarkCore,
-and the `ContextTests`, `ValidationTests`, `ValidationWorkspaceTests`, and `IntegrationTests` of
-ApiMarkTool. The tests prove that
-ApiMark gets what it needs from the package (an atomic page, a link that is never written or deleted
-through, a proven absence, a contained path); they do not re-verify the internals of the package.
+and the `ValidationTests`, `ValidationWorkspaceTests`, and `IntegrationTests` of ApiMarkTool. The tests
+prove that ApiMark gets what it needs from the package (a page created in a checked folder, an atomic page
+list, a link that is never written or deleted through, a proven absence, a contained path); they do not
+re-verify the internals of the package.
 
 ### Test Environment
 
@@ -30,51 +30,44 @@ too, and are skipped only where the file can still be read (for example when the
 ### Acceptance Criteria
 
 All scenarios below pass on Windows, Linux, and macOS. A page or page list that is visible half
-written, an output written through a link, a page read or deleted through a linked folder, a missing
+written, a page or page list written through a link, a page read or deleted through a linked folder, a missing
 entry taken for an inaccessible one (or the reverse), a page path that leaves the output folder, or a
 scratch folder whose cleanup follows a link, is a failure.
 
 ### Test Scenarios
 
 **Trusted Scope** (`FileScope-Scope-TrustedScope`): pages are written into folders created on demand
-below the resolved output folder, the log is written into a folder created on demand, and an output
-folder reached through a link is used as the user gave it. Tested by
+below the resolved output folder, an output folder reached through a link is used as the user gave it,
+and a relative and an absolute spelling of one folder are resolved alike. Tested by
 `FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile`,
-`Context_Create_LogInMissingFolder_CreatesLogFile`, and
-`OutputManifest_Update_OutputFolderIsLink_DeletesStalePages`.
+`OutputManifest_Update_OutputFolderIsLink_DeletesStalePages`, and
+`OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer`.
 
-**Atomic Replace** (`FileScope-Write-AtomicReplace`): an existing page keeps its content until the
-writer completes it and then holds the whole new content; a page published only on completion; a writer
-disposed without completion leaves the earlier page byte for byte and no temporary file; a commit that
-the operating system refuses (a read-only page on Windows) throws, leaves the earlier page, and leaves no
-temporary file; a hard link at a page path is replaced while the other name keeps its content, also end
-to end through the tool; a page list is written whole, and one that cannot be written leaves the earlier
-list byte for byte and no temporary file; a results file is written into a missing folder. Tested by
-`FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted`,
-`FileMarkdownWriterFactory_CreateMarkdown_HardLinkAtPagePath_LeavesLinkedFileUnchanged`,
-`FileMarkdownWriter_Complete_AfterWrite_PublishesAndClosesFile`,
-`FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage`,
-`FileMarkdownWriter_Complete_ReadOnlyPage_ThrowsAndKeepsEarlierPage` (Windows),
-`OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages`,
-`OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList` (Windows),
-`Validation_Run_WithResultsFileInMissingFolder_WritesFile`, and
-`ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough`.
+**Atomic Replace** (`FileScope-Write-AtomicReplace`): a page list is written whole, and one that cannot
+be written leaves the earlier list byte for byte and no temporary file. Tested by
+`OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages` and
+`OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList` (Windows).
 
-**Replace on Open** (`FileScope-Write-ReplaceOnOpen`): the log is created in a missing folder, and a log
-path that is a hard link to another file is replaced as a name while the other file keeps its content,
-also end to end through the tool. Tested by `Context_Create_LogInMissingFolder_CreatesLogFile`,
-`Context_Create_LogPathIsHardLink_ReplacesLinkNotTarget`, and
-`ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough`.
+**Create New** (`FileScope-Write-CreateNew`): a page's temporary file is created next to an existing page
+without touching it, in folders created on demand, and never behind a folder link inside the output folder.
+Tested by `FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted`,
+`FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile`, and
+`FileMarkdownWriterFactory_CreateMarkdown_FolderLinkInsideOutputFolder_ThrowsAndWritesNothingOutside`.
 
 **Block Links** (`FileScope-Scope-BlockLinks`): a stale page behind a linked folder is neither read nor
 deleted and stays listed; a path through a linked folder and the link itself are reported as links; a
 stale page replaced by a link is kept, its target untouched; a page list that is a link is never read;
-an output folder that is itself reached through a link still has its stale pages deleted. Tested by
+an output folder that is itself reached through a link still has its stale pages deleted and receives
+its pages; a page behind a folder link inside the output folder is refused, directly and end to end
+through the tool, and nothing is written where the link leads. Tested by
 `OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted`,
 `OutputManifest_GetPathState_PathThroughLinkedFolder_IsLink`,
 `OutputManifest_Update_StalePageReplacedByLink_IsKeptWarnedAndDropped`,
-`OutputManifest_Update_PageListIsLink_DeletesNothingAndWarns`, and
-`OutputManifest_Update_OutputFolderIsLink_DeletesStalePages`.
+`OutputManifest_Update_PageListIsLink_DeletesNothingAndWarns`,
+`OutputManifest_Update_OutputFolderIsLink_DeletesStalePages`,
+`FileMarkdownWriterFactory_CreateMarkdown_FolderLinkInsideOutputFolder_ThrowsAndWritesNothingOutside`,
+`FileMarkdownWriterFactory_CreateMarkdown_OutputFolderIsLink_WritesPageInTarget`, and
+`ApiMarkTool_Outputs_FolderLinkInsideOutputFolder_FailsWithoutWritingOutside`.
 
 **Allow Hard Links** (`FileScope-Scope-AllowHardLinks`): an unchanged stale page with a second hard link
 outside the output folder is hashed and deleted as one name, and the other name keeps its content.
@@ -104,10 +97,14 @@ by `OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage`,
 `OutputManifest_Update_TwoPageListsShareFolder_EachDeletesOnlyItsOwnStalePages`.
 
 **One-Name Deletion** (`FileScope-Delete-OneName`): a stale page is deleted as one name and its emptied
-folders stay; a second hard link keeps its content; a read-only page is reported and stays listed. Tested by
+folders stay; a second hard link keeps its content; a read-only page is reported and stays listed; a
+discarded page's temporary file is removed; a folder link at a page path is removed as the link while its
+target keeps its file. Tested by
 `OutputManifest_Update_StaleEntry_DeletesPageAndKeepsFolders`,
-`OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName`, and
-`OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt` (Windows).
+`OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName`,
+`OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt` (Windows),
+`FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage`, and
+`FileMarkdownWriterFactory_CreateMarkdown_FolderLinkAtPagePath_ReplacesLinkAndKeepsTarget`.
 
 **Resolve Under** (`FileScope-Path-ResolveUnder`): page list entries that are rooted, escape, or are not
 pages are ignored; written files that escape are rejected before anything changes; page paths a
@@ -119,12 +116,14 @@ generator names that would leave the output folder are rejected. Tested by
 **Real Path** (`FileScope-Path-RealPath`): a folder and a link to it, a missing folder below a link and the
 same folder below its target, and on Windows a short 8.3 name and the long name, are found to be one folder;
 folders that differ only in case are one folder on Windows and macOS and two elsewhere; and the tool, given a
-link to its output folder as a page list peer, fails before writing. Tested by
+link to its output folder as a page list peer, fails before writing; a page writer given a linked output
+folder writes in its target. Tested by
 `OutputManifest_FindPeerSharingFolder_FolderAndLinkToIt_ReturnsPeer`,
 `OutputManifest_FindPeerSharingFolder_LinkAndTargetWithMissingTail_ReturnsPeer`,
 `OutputManifest_FindPeerSharingFolder_FoldersDifferingOnlyInCase_FollowsPlatformRule`,
-`OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer` (Windows), and
-`ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting`.
+`OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer` (Windows),
+`ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting`, and
+`FileMarkdownWriterFactory_CreateMarkdown_OutputFolderIsLink_WritesPageInTarget`.
 
 **Scratch Workspace** (`FileScope-Scratch-Workspace`): a validation workspace (a scratch folder with the
 prefix the self-validation uses) is removed on disposal with everything in it, and a folder link left

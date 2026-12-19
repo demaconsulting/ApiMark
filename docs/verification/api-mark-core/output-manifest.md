@@ -204,8 +204,9 @@ on Windows, a symbolic link to a list outside the output folder elsewhere); the 
 the link and the outside list unchanged, and gives one warning that the list is a link.
 
 **OutputManifest_Update_TemporaryFilesInFolder_AreNeverDeleted**: a file named like the temporary page list
-of an earlier ApiMark version (an hour old) and files named like FileScope's temporary file of an
-interrupted write, in the root and in a subfolder, all survive a run that deletes a stale page.
+of an earlier ApiMark version (an hour old), files named like FileScope's temporary file of an
+interrupted page list write, in the root and in a subfolder, and a file named like the temporary file of an
+interrupted page write all survive a run that deletes a stale page.
 
 **OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt**: a read-only stale page is
 reported and stays listed; once writable, the next run deletes it.
@@ -275,7 +276,7 @@ empty, white space, `a.b`, `../x`, `a/b`, `a\b`, `-a`, `_a`, `é`, and 65 letter
 
 **OutputManifest_IsPageListFile_RecognizesExactPageListNames**: `.apimark-manifest` and
 `.apimark-manifest-docs` are recognized; temporary names (`.apimark-manifest.<32 hex digits>.tmp`,
-`.apimark-manifest-docs.<32 hex digits>.tmp`, and `.fs-<hex>.tmp`), `.apimark-manifest-Docs`,
+`.apimark-manifest-docs.<32 hex digits>.tmp`, `.fs-<hex>.tmp`, and `.apimark-<hex>.tmp`), `.apimark-manifest-Docs`,
 `.APIMARK-MANIFEST`, upper-case hex digits, a `.TMP` extension, 31 hex digits, a non-hex digit,
 `.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`, `api.md`, `.apimark-manifest-`,
 `.apimark-manifest.bak`, `.apimark-manifest-a.b`, `sub/.apimark-manifest`, and

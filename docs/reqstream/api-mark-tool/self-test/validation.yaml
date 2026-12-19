@@ -45,8 +45,6 @@ sections:
                   collects, such as artifacts/results. Creating the folder is the conventional
                   behavior of command-line tools, and a write failure must surface as an error
                   instead of crashing the tool and losing the run's evidence.
-                children:
-                  - FileScope-Write-AtomicReplace
                 tests:
                   - Validation_Run_WithResultsFileInMissingFolder_WritesFile
                   - Validation_Run_WithResultsFolderBlockedByFile_ReportsError

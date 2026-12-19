@@ -26,8 +26,8 @@ public interface IMarkdownWriter : IDisposable
     ///     throw <see cref="ObjectDisposedException"/>, and the following <see cref="IDisposable.Dispose"/>
     ///     does nothing. A writer that is disposed without this call publishes nothing. File-backed
     ///     implementations publish here, so this call can also throw the I/O exceptions of the
-    ///     implementation (for example <see cref="IOException"/>, <see cref="UnauthorizedAccessException"/>,
-    ///     or FileScope's <c>PathException</c>); the writer is released even then.
+    ///     implementation (for example <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/>);
+    ///     the writer is released even then.
     /// </remarks>
     /// <exception cref="ObjectDisposedException">Thrown if the writer was already completed or disposed.</exception>
     void Complete();

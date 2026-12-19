@@ -490,7 +490,7 @@ public class PackageIntegrationTests
             Assert.True(File.Exists(Path.Join(outputDir, ".apimark-manifest")));
 
             // Arrange: user files with names like a page list (ApiMark writes no temporary page list of its
-            // own any more), and the temporary file that a killed FileScope write leaves next to its file
+            // own any more), and the temporary files that a killed page or page list write leaves behind
             string[] userFiles =
             [
                 ".apimark-manifest.notes.md",
@@ -503,8 +503,11 @@ public class PackageIntegrationTests
                 File.WriteAllText(Path.Join(outputDir, userFile), "user notes");
             }
 
-            const string temporaryFile = ".fs-0123456789ab.tmp";
-            File.WriteAllText(Path.Join(outputDir, temporaryFile), "partial page");
+            string[] temporaryFiles = [".fs-0123456789ab.tmp", ".apimark-0123456789ab.tmp"];
+            foreach (var temporaryFile in temporaryFiles)
+            {
+                File.WriteAllText(Path.Join(outputDir, temporaryFile), "partial page");
+            }
 
             // Arrange: user files whose names hold characters that MSBuild or NuGet treat specially,
             // in the root, in a plain subfolder, and in a subfolder whose own name holds them too
@@ -540,7 +543,7 @@ public class PackageIntegrationTests
             Assert.Contains("api/api.md", packedEntries);
             Assert.All(userFiles, userFile => Assert.Contains($"api/{userFile}", packedEntries));
             Assert.DoesNotContain("api/.apimark-manifest", packedEntries);
-            Assert.DoesNotContain($"api/{temporaryFile}", packedEntries);
+            Assert.All(temporaryFiles, temporaryFile => Assert.DoesNotContain($"api/{temporaryFile}", packedEntries));
 
             // Assert: each special name is packed once in the root, once in guides/, and once in the
             // special folder, and nowhere else (a name split at ';' would land at a second, wrong path)

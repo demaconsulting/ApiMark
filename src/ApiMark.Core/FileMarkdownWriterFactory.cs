@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using DemaConsulting.FileScope;
 
@@ -8,18 +9,20 @@ namespace ApiMark.Core;
 ///     writes output files under a configured root directory.
 /// </summary>
 /// <remarks>
-///     This is the production implementation of the factory interface. It writes every page
-///     through a FileScope trusted scope as an atomic write: the content goes to a temporary file
-///     next to the page and replaces the page in one step when the emitter calls
-///     <see cref="IMarkdownWriter.Complete"/>, so a reader never sees a partly written page, an
-///     earlier page stays readable until then, a page whose writer is disposed without completion
-///     (an emitter that throws partway) is never published, and a symbolic link, junction, or hard
-///     link at the page path is replaced, never written through. Missing
-///     folders are created on demand so that callers do not need to manage the directory structure
-///     manually; links on the way to a page are followed, as the user's own output folder may use
-///     them. Language generators should accept an injected
-///     <see cref="IMarkdownWriterFactory"/> rather than instantiating this class
-///     directly, enabling test doubles to be substituted without touching the disk.
+///     This is the production implementation of the factory interface. Each page is written to a
+///     new temporary file (<c>.apimark-&lt;hex&gt;.tmp</c>) next to it, created exclusively through a
+///     FileScope scope in the block link mode over the real path of the output folder, and is renamed
+///     over the page when the emitter calls <see cref="IMarkdownWriter.Complete"/>. So a reader never
+///     sees a partly written page, an earlier page stays readable until then, a page whose writer is
+///     disposed without completion (an emitter that throws partway) is never published, a symbolic
+///     link or junction inside the output folder never redirects a page outside it (the page fails
+///     instead), and a link at the page path itself is replaced, never written through. The output
+///     folder itself may be reached through links, as it is the user's own choice. Missing folders
+///     are created on demand so that callers do not need to manage the directory structure manually.
+///     Pages are not flushed to storage one by one: a power loss can lose pages of the last run, never
+///     leave a half-written one in place of a complete page. Language generators should accept an
+///     injected <see cref="IMarkdownWriterFactory"/> rather than instantiating this class directly,
+///     enabling test doubles to be substituted without touching the disk.
 ///     It also remembers every page it publishes (<see cref="WrittenFiles"/>), so the tool can
 ///     record which pages a run owns and remove the pages an earlier run wrote but this run did
 ///     not (see <see cref="OutputManifest"/>). Not thread-safe: emitters write their pages from a
@@ -38,6 +41,12 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
     ///     Ordinal, because each path is spelled exactly as the emitter asked for it.
     /// </summary>
     private readonly HashSet<string> _writtenFiles = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The real path of the output folder (links resolved), determined when the first page is
+    ///     created; the root of every page's block scope.
+    /// </summary>
+    private string? _realRoot;
 
     /// <summary>
     ///     Initializes a new instance that writes files under <paramref name="outputDirectory"/>.
@@ -104,10 +113,13 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
     ///     inside the output folder (a <see cref="PathException"/> from <see cref="FsPath.ResolveUnder"/>).
     /// </exception>
     /// <exception cref="IOException">
-    ///     Thrown when a folder cannot be created or the temporary file cannot be opened, for example
+    ///     Thrown when a folder cannot be created or the temporary file cannot be created, for example
     ///     because a file has a folder's name.
     /// </exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the operating system denies a step.</exception>
+    /// <exception cref="UnauthorizedAccessException">
+    ///     Thrown when a symbolic link or junction inside the output folder is on the way to the page
+    ///     (nothing is written), or when the operating system denies a step.
+    /// </exception>
     public IMarkdownWriter CreateMarkdown(string subFolder, string name)
     {
         // Validate the file name so IO errors are immediately attributable
@@ -135,27 +147,62 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
         // Second, independent layer: FileScope refuses a rooted, device, reserved, or escaping path,
         // so the page always lies inside the output folder
         var relativePath = string.Join('/', segments.Append(name + ".md"));
-        var filePath = FsPath.ResolveUnder(_outputDirectory, relativePath);
+        FsPath.ResolveUnder(_outputDirectory, relativePath);
+        var realRoot = _realRoot ??= ResolveRealRoot();
 
-        // Open the atomic write through a trusted scope (links on the way are followed, missing
-        // folders are created); the writer owns the scope, the stream, and the text writer
-        var scope = Scope.Trusted(_outputDirectory);
-        AtomicWriteStream? stream = null;
+        // Create the temporary file exclusively through a block scope over the real output folder:
+        // a symbolic link or junction inside the folder is refused on the opened handles, so the
+        // content can never land outside it. The writer owns the scope, the stream, and the text writer
+        var temporaryPath = string.Join('/', segments.Append($".apimark-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6))}.tmp"));
+        var scope = Scope.Create(new ScopeOptions
+        {
+            BaseDirectory = realRoot,
+            Roots = [realRoot],
+            LinkMode = LinkMode.Block,
+            AcceptReducedGuarantees = true,
+        });
+        Stream? stream = null;
         try
         {
-            stream = scope.OpenWriteAtomic(filePath);
+            stream = scope.CreateNew(temporaryPath);
             var streamWriter = new StreamWriter(stream, PageEncoding, bufferSize: -1, leaveOpen: true);
 
             // Remember the page only once it is published, as a '/'-separated path relative to the
             // root, so the page list names exactly the pages this run put on disk
-            return new FileMarkdownWriter(streamWriter, stream, scope, () => _writtenFiles.Add(relativePath));
+            return new FileMarkdownWriter(streamWriter, stream, scope, realRoot, temporaryPath, relativePath, () => _writtenFiles.Add(relativePath));
+        }
+        catch (PathAccessException ex) when (ex.Fault == PathFault.LinkRefused)
+        {
+            scope.Dispose();
+            throw new UnauthorizedAccessException(
+                $"Page '{relativePath}' was not written: a symbolic link or junction inside the output folder '{_outputDirectory}' is on its way, and ApiMark never writes a page through one.",
+                ex);
         }
         catch
         {
-            // Nothing was handed over: discard the write and release the scope
+            // Nothing was handed over: close the temporary file if it was opened, and release the scope
             stream?.Dispose();
             scope.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    ///     Creates the output folder when it does not exist and determines its real path.
+    /// </summary>
+    /// <returns>The real path of the output folder, with links on the way resolved.</returns>
+    /// <exception cref="IOException">Thrown when the folder cannot be created or its real path cannot be determined.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the operating system denies a step.</exception>
+    private string ResolveRealRoot()
+    {
+        // The output folder is the user's own choice, so links on the way to it are followed
+        Directory.CreateDirectory(_outputDirectory);
+        using var trusted = Scope.Trusted();
+        if (!trusted.TryGetRealPath(_outputDirectory, out var realRoot, out var decision))
+        {
+            throw new IOException($"Could not resolve the output folder '{_outputDirectory}': {decision.Message}");
+        }
+
+        return realRoot;
     }
 }

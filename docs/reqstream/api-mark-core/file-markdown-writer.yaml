@@ -63,6 +63,7 @@ sections:
             tests:
               - FileMarkdownWriter_Complete_AfterWrite_PublishesAndClosesFile
               - FileMarkdownWriter_Complete_Called_ReleasesWriter
+              - FileMarkdownWriter_Complete_FolderAtPagePath_ThrowsAndLeavesNoTemporaryFile
               - windows@FileMarkdownWriter_Complete_ReadOnlyPage_ThrowsAndKeepsEarlierPage
           - id: ApiMarkCore-FileMarkdownWriter-DiscardWithoutComplete
             title: FileMarkdownWriter shall, when disposed without Complete, publish nothing, remove its temporary file, and leave any earlier page at the path unchanged.

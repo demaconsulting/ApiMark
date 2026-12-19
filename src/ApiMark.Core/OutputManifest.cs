@@ -39,7 +39,9 @@ namespace ApiMark.Core;
 ///         also when the link appears while the run checks the page (on local file systems; on network
 ///         and unknown file systems FileScope falls back to name-based checks). The output folder
 ///         itself is the user's choice and may be reached through a link. Only the pages this run
-///         wrote are read back through a trusted scope, which follows links as the page writer does.
+///         wrote are read back through a trusted scope (faster): the page writer created them without
+///         passing a link, so a link swapped in since then can only change the recorded content, never
+///         what is deleted.
 ///     </para>
 ///     <para>
 ///         Safety rules: only <c>.md</c> entries that are legal relative paths inside the output folder
@@ -291,9 +293,10 @@ public static class OutputManifest
     ///     Exact, so that only the names ApiMark writes are recognized and a user's file with a similar
     ///     name is not: <c>.apimark-manifest</c> and <c>.apimark-manifest-&lt;key&gt;</c> with a valid
     ///     lower-case key, both in exactly that case. The pack exclusion of the MSBuild package uses the
-    ///     same grammar. A name that holds a folder separator is never a page list. ApiMark writes no
-    ///     temporary page list of its own (FileScope's temporary file of an atomic write is named
-    ///     <c>.fs-&lt;hex&gt;.tmp</c>), so no temporary name is recognized. Stateless and thread-safe.
+    ///     same grammar. A name that holds a folder separator is never a page list. No temporary name
+    ///     is recognized: the temporary files of a page (<c>.apimark-&lt;hex&gt;.tmp</c>) and of a page
+    ///     list (FileScope's <c>.fs-&lt;hex&gt;.tmp</c>) are neither page lists nor pages. Stateless and
+    ///     thread-safe.
     /// </remarks>
     /// <param name="fileName">The file name (or relative path with <c>/</c> separators) to check; must not be null.</param>
     /// <returns><see langword="true"/> for a page list name; otherwise <see langword="false"/>.</returns>
@@ -1138,7 +1141,8 @@ public static class OutputManifest
     ///     Records the content of one page written by this run.
     /// </summary>
     /// <param name="workingDirectory">
-    ///     The trusted scope of the run; it follows links, as the page writer did when it wrote the page.
+    ///     The trusted scope of the run. It follows links: the page writer created the page without
+    ///     passing a link, so a link swapped in since then can only change the recorded content.
     /// </param>
     /// <param name="root">Full path of the output folder.</param>
     /// <param name="entry">A valid entry written by this run.</param>

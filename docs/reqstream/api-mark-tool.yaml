@@ -137,13 +137,13 @@ sections:
         tests:
           - ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting
       - id: ApiMarkTool-ReplaceOutputsAtomically
-        title: ApiMarkTool shall replace each page, page list, and results file it writes in one step, so that a reader never sees a partly written file, shall never publish a page whose generation failed partway, shall replace a symbolic link, junction, or hard link at the path of a page, log file, or results file instead of writing through it, and shall never read or write a page list through a symbolic link or junction at its path.
+        title: ApiMarkTool shall replace each page and page list it writes in one step, so that a reader never sees a partly written file, shall never publish a page whose generation failed partway, shall replace a symbolic link, junction, or hard link at the path of a page instead of writing through it, and shall never read or write a page list through a symbolic link or junction at its path.
         tags: [system]
         justification: |
           Readers, AI agents, and packing steps may read the output folder while a build runs,
-          and a run that fails or is stopped must not leave a truncated page behind. A link at an
-          output path, planted on purpose or left by a copy step, must never make ApiMark
-          overwrite a file outside the place the user asked for. A page list at the end of a link
+          and a run that fails or is stopped must not leave a truncated page behind. A link at a
+          page path, planted on purpose or left by a copy step, must never make ApiMark
+          overwrite a file outside the output folder. A page list at the end of a link
           may lead outside the output folder, so it is left in place, unread and unwritten, and
           the run deletes nothing.
         children:
@@ -151,10 +151,19 @@ sections:
           - ApiMarkCore-FileMarkdownWriter-PublishOnComplete
           - ApiMarkCore-FileMarkdownWriter-DiscardWithoutComplete
           - ApiMarkCore-OutputManifest-RecordWrittenPages
-          - ApiMarkTool-Cli-Context-CreateLogFileFolder
-          - ApiMarkTool-SelfTest-Validation-CreateResultsFileFolder
         tests:
           - ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough
+      - id: ApiMarkTool-WritePagesInsideOutputFolder
+        title: ApiMarkTool shall fail with an error that names the page, and write nothing, when a symbolic link or junction inside the output folder is on the way to a page.
+        tags: [system]
+        justification: |
+          A link inside the output folder, planted on purpose or left by a copy step, must never
+          make ApiMark write a page outside the output folder. Failing names the link's place so
+          the user can remove it.
+        children:
+          - ApiMarkCore-FileMarkdownWriterFactory-StayInsideOutputFolder
+        tests:
+          - ApiMarkTool_Outputs_FolderLinkInsideOutputFolder_FailsWithoutWritingOutside
       - id: ApiMarkTool-SharedOutputFolder
         title: ApiMarkTool shall, when runs with different --manifest-key values write to one output folder, delete only the stale pages of the run's own earlier run and never a page that another run's page list names.
         tags: [system]

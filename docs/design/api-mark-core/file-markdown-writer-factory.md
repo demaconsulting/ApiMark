@@ -17,7 +17,7 @@ no longer written (see *OutputManifest*).
 
 ### Data Model
 
-`FileMarkdownWriterFactory` is a `public sealed class` with two private fields:
+`FileMarkdownWriterFactory` is a `public sealed class` with these private fields:
 
 - `_outputDirectory` (`string`, private readonly): the root output directory
   supplied at construction time, resolved once to a fully qualified path against the
@@ -28,6 +28,9 @@ no longer written (see *OutputManifest*).
   the path of every page published so far, relative to the output root, with `/` as
   the separator (for example `api.md` or `Ns/Type.md`). Each path appears once.
   Exposed read-only as `WrittenFiles`.
+- `_realRoot` (`string?`, private): the real path of the output folder (links resolved with
+  `Scope.TryGetRealPath`), determined when the first page is created; the root of every page's
+  block-mode scope.
 
 ### Key Methods
 
@@ -64,26 +67,32 @@ Creates a new `FileMarkdownWriter` targeting `{outputDirectory}/{subFolder}/{nam
      `_outputDirectory` with FileScope's `FsPath.ResolveUnder`, a second check
      independent of the name rule that refuses a rooted, device, reserved, or
      escaping path.
-  4. Create a trusted scope `Scope.Trusted(_outputDirectory)` and open the page with
-     `OpenWriteAtomic`, which creates the missing folders (following links on the way)
-     and writes to a temporary file next to the page.
-  5. Wrap the atomic stream in a `StreamWriter` (UTF-8 without BOM, `leaveOpen: true`).
-  6. Return a new `FileMarkdownWriter` that owns the stream writer, the atomic stream, and
-     the scope, with a callback that adds the relative path to `_writtenFiles` once
-     `Complete` has published the page. A page is recorded only once it is published, so a
-     page that could not be opened, whose writer was disposed without `Complete` (an emitter
-     that threw partway, in a failed run), or whose commit failed is never listed; its
-     earlier content, if any, stays on disk unchanged. When a step after the scope was
-     created fails, the stream and the scope are disposed (the write is discarded) and the
-     exception propagates.
+  4. On the first page, create the output folder (`Directory.CreateDirectory`, following
+     links on the way, as the folder is the user's choice) and set `_realRoot` to its real
+     path; a failure throws `IOException`.
+  5. Create a scope with `LinkMode.Block` rooted at `_realRoot` (with
+     `AcceptReducedGuarantees`) and create the temporary file `.apimark-<12 hex>.tmp` in the
+     page's folder with `CreateNew`, which creates missing folders and refuses any symbolic link
+     or junction on the way, deciding on handles walked from the held root. A
+     `PathAccessException` with `PathFault.LinkRefused` becomes an
+     `UnauthorizedAccessException` that names the page.
+  6. Wrap the stream in a `StreamWriter` (UTF-8 without BOM, `leaveOpen: true`) and return a
+     new `FileMarkdownWriter` that owns the stream writer, the stream, and the scope, with a
+     callback that adds the relative path to `_writtenFiles` once `Complete` has published the
+     page. A page is recorded only once it is published, so a page that could not be created,
+     whose writer was disposed without `Complete` (an emitter that threw partway, in a failed
+     run), or whose rename failed is never listed; its earlier content, if any, stays on disk
+     unchanged. When a step after the scope was created fails, the stream and the scope are
+     disposed and the exception propagates.
 - *Postconditions*: the page itself is unchanged until the returned writer completes it;
   `Complete` replaces it with the whole content in one step, disposal without `Complete`
   leaves it unchanged, and a symbolic link, junction, or hard link at the page path is
   replaced, never written through.
 - *Throws*: `ArgumentException` when `name` is null, empty, or whitespace, when `name`
   or a `subFolder` segment is not a legal Windows and Linux name, or when the page path
-  would leave the output folder; `IOException` or `UnauthorizedAccessException` when a
-  folder cannot be created or the temporary file cannot be opened.
+  would leave the output folder; `UnauthorizedAccessException` when a symbolic link or
+  junction inside the output folder is on the way to the page; `IOException` or
+  `UnauthorizedAccessException` when a folder or the temporary file cannot be created.
 
 **FileMarkdownWriterFactory.WrittenFiles**: Gets the pages published so far.
 
@@ -102,18 +111,21 @@ Creates a new `FileMarkdownWriter` targeting `{outputDirectory}/{subFolder}/{nam
 - `FsPath.ResolveUnder` rejects a page path that resolves outside the output folder,
   preventing directory-traversal vulnerabilities, with a `PathException` (an
   `ArgumentException`).
-- Existing folders are reused; missing ones are created by `OpenWriteAtomic`.
-- I/O exceptions from opening the atomic write (e.g., access-denied, or a file where a
-  folder must be) propagate to the caller unchanged, after the scope is disposed.
+- Existing folders are reused; missing ones are created by `CreateNew`.
+- A symbolic link or junction inside the output folder on the way to a page fails that page
+  with an `UnauthorizedAccessException` that names it; nothing is written.
+- Other I/O exceptions from creating the temporary file (e.g., access-denied, or a file where
+  a folder must be) propagate to the caller unchanged, after the scope is disposed.
 
 ### Dependencies
 
 - **FileScope** (Shared Package, see *FileScope*) — `Scope.Trusted`, `Scope.Resolve`,
-  `FsPath.ResolveUnder`, and `Scope.OpenWriteAtomic` resolve, contain, and atomically
-  write every page.
+  `FsPath.ResolveUnder`, and `Scope.TryGetRealPath` resolve and contain every page path, and a
+  block-mode `Scope.Create` with `CreateNew` creates each page's temporary file without passing
+  a link inside the output folder.
 - **FileNameRules** — `IsLegalSegment` validates each folder segment and the file name.
-- **FileMarkdownWriter** — the writer returned for each page; it commits the atomic write
-  when the page is completed and discards it when disposed without completion.
+- **FileMarkdownWriter** — the writer returned for each page; it renames the temporary file
+  over the page when the page is completed and removes it when disposed without completion.
 
 ### Callers
 

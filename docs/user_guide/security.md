@@ -46,12 +46,16 @@ ApiMark reads the input files you name and writes the generated Markdown (and th
 files) to the paths you name. In the output folder it also writes its page list, the list of the pages it wrote:
 `.apimark-manifest`, or `.apimark-manifest-<key>` with `--manifest-key` (each MSBuild `ApiMarkOutput` item passes a key
 derived from its name). A key is 1 to 64 ASCII letters, digits, `-` or `_`, starting with a letter or digit, so a page
-list name can never leave the output folder; any other key is rejected. Every page, page list, and results file is
-written to a temporary file `.fs-<hex>.tmp` next to it and then replaces it in one step (through the
-DemaConsulting.FileScope package), so a reader never sees a partly written file; the temporary file is removed on every
-failure except a killed process, and ApiMark never deletes or packs one that a killed run left behind. The log file is
-replaced when it is opened. A symbolic link, junction, or hard link at the path of a page, log, or results file is
-replaced as a name, never written through. A symbolic link or junction at the path of a page list is never read,
+list name can never leave the output folder; any other key is rejected. Every page and page list is written to a
+temporary file next to it (`.apimark-<hex>.tmp` for a page, `.fs-<hex>.tmp` for a page list) and then replaces it in one
+step, so a reader never sees a partly written file; the temporary file is removed on every failure except a killed
+process, and ApiMark never deletes or packs one that a killed run left behind. Pages are not flushed to storage one by
+one, so a power loss can lose pages of the last run, never leave a half-written one. A page's temporary file is created
+through the DemaConsulting.FileScope package one name at a time from the output folder, refusing any symbolic link or
+junction inside the output folder, so such a link makes that page fail with an error instead of redirecting it. A
+symbolic link, junction, or hard link at the path of a page is replaced as a name, never written through. The `--log`
+and `--results` files are ordinary files at the paths you name and are written like any other tool's output. A
+symbolic link or junction at the path of a page list is never read,
 written through, or replaced: ApiMark leaves it in place, warns, and deletes no page. The only files ApiMark ever
 deletes in the output folder are `.md`
 pages that its own list, written by an earlier run with the same key, names and the current run did not write again, and
@@ -69,10 +73,11 @@ steps: right before the deletion ApiMark checks that the name still leads to the
 identity, size, and last write time) and keeps a page that was replaced or changed in between, with a warning, for a
 later run to check again. A file swapped in during the brief moment between that last check and the deletion, or a
 rewrite that keeps identity, size, and time, is not detected; running one ApiMark run at a time per output folder, as
-required, rules this out. The handle-based checks have one exception: the pages the current run wrote are
-written and read back
-(for the content hash in the page list) following links, as the pages are written: a link on the way to a page, such as
-a linked folder inside the output folder, is followed, and only a link at the page path itself is replaced. On network
+required, rules this out. The rename that publishes a page finds the page's folder by name, so a folder swapped for a
+link in the brief moment after the temporary file was created makes the rename fail, unless the link's target holds a
+file with the temporary file's random name. The
+pages the current run wrote are read back for the content hash in the page list following links, so a link swapped in
+after a page was written can only change the recorded hash, never what is deleted. On network
 shares, container overlay file systems, and other file systems that are not known to be local, the handle-based checks
 fall back to the file names, which can race with a concurrent change. The output folder itself is the one you chose and
 is used as it is, even when it is a link. `apimark --validate` runs its self-tests in temporary folders that it deletes

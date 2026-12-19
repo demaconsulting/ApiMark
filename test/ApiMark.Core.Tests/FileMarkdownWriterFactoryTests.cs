@@ -128,6 +128,139 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies that a folder link inside the output folder (a junction on Windows, a symbolic link
+    ///     elsewhere) on the way to a page is refused: the page fails with an error that names it, and
+    ///     nothing is written into the folder the link leads to.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriterFactory_CreateMarkdown_FolderLinkInsideOutputFolder_ThrowsAndWritesNothingOutside()
+    {
+        // Arrange: the page's folder inside the output folder is a link to an outside folder
+        var kind = RequireFolderLink();
+        var outside = _scratch.CreateFolder("outside");
+        Assert.True(_scratch.TryCreateLink(kind, "out/Ns", "outside", out _, out var reason), reason);
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+
+        // Act: try to write a page in that folder
+        var exception = Record.Exception(() => factory.CreateMarkdown("Ns", "Page"));
+
+        // Assert: refused with the page named, and nothing outside or listed
+        var refusal = Assert.IsType<UnauthorizedAccessException>(exception);
+        Assert.Contains("'Ns/Page.md'", refusal.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(outside));
+        Assert.Empty(factory.WrittenFiles);
+    }
+
+    /// <summary>
+    ///     Verifies that an output folder reached through a link (a junction on Windows, a symbolic link
+    ///     elsewhere) is the user's choice and is followed: the page is written in the link's target.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriterFactory_CreateMarkdown_OutputFolderIsLink_WritesPageInTarget()
+    {
+        // Arrange: a link to the output folder, used as the output folder
+        var kind = RequireFolderLink();
+        Assert.True(_scratch.TryCreateLink(kind, "alias", "out", out var alias, out var reason), reason);
+        var factory = new FileMarkdownWriterFactory(alias);
+
+        // Act: write a page through the link
+        using (var writer = factory.CreateMarkdown("Ns", "Page"))
+        {
+            writer.WriteParagraph("page");
+            writer.Complete();
+        }
+
+        // Assert: the page is in the target folder
+        Assert.True(File.Exists(Path.Join(_tempDirectory, "Ns", "Page.md")));
+        Assert.Equal(["Ns/Page.md"], factory.WrittenFiles);
+    }
+
+    /// <summary>
+    ///     Verifies that a symbolic link to a file at the page path is replaced by the page and never
+    ///     written through. Needs the symbolic link privilege on Windows (Developer Mode or an
+    ///     administrator); skipped without it unless <c>FILESCOPE_REQUIRE_LINKS=1</c>.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriterFactory_CreateMarkdown_SymbolicLinkAtPagePath_LeavesTargetUnchanged()
+    {
+        // Arrange: the page path is a symbolic link to an outside file
+        RequireLink(LinkKind.SymbolicLinkFile);
+        var outside = _scratch.WriteText("outside.md", "outside content");
+        Assert.True(_scratch.TryCreateLink(LinkKind.SymbolicLinkFile, "out/api.md", "outside.md", out var page, out var reason), reason);
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+
+        // Act: write the page
+        WritePage(factory, "", "api", "new page");
+
+        // Assert: the link was replaced by the page, and the outside file is unchanged
+        Assert.Null(new FileInfo(page).LinkTarget);
+        Assert.Equal("new page" + Environment.NewLine + Environment.NewLine, File.ReadAllText(page));
+        Assert.Equal("outside content", File.ReadAllText(outside));
+    }
+
+    /// <summary>
+    ///     Verifies that a folder link at the page path (a junction on Windows, a symbolic link
+    ///     elsewhere) is replaced by the page, never written through, and that the folder it led to keeps
+    ///     its content. On Windows the rename fails for a folder link, so the link itself is removed first.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriterFactory_CreateMarkdown_FolderLinkAtPagePath_ReplacesLinkAndKeepsTarget()
+    {
+        // Arrange: the page path is a link to an outside folder that holds a file
+        var kind = RequireFolderLink();
+        var kept = _scratch.WriteText("target/keep.txt", "kept");
+        Assert.True(_scratch.TryCreateLink(kind, "out/api.md", "target", out var page, out var reason), reason);
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+
+        // Act: write the page
+        WritePage(factory, "", "api", "new page");
+
+        // Assert: the page is a file with the new content, and the folder the link led to is unchanged
+        Assert.True(File.Exists(page));
+        Assert.Null(new FileInfo(page).LinkTarget);
+        Assert.Equal("new page" + Environment.NewLine + Environment.NewLine, File.ReadAllText(page));
+        Assert.Equal("kept", File.ReadAllText(kept));
+        Assert.Equal([kept], Directory.GetFileSystemEntries(Path.GetDirectoryName(kept)!));
+    }
+
+    /// <summary>Writes and completes one page with one paragraph.</summary>
+    /// <param name="factory">The factory to write with.</param>
+    /// <param name="subFolder">The page's folder.</param>
+    /// <param name="name">The page's name.</param>
+    /// <param name="text">The paragraph.</param>
+    private static void WritePage(FileMarkdownWriterFactory factory, string subFolder, string name, string text)
+    {
+        using var writer = factory.CreateMarkdown(subFolder, name);
+        writer.WriteParagraph(text);
+        writer.Complete();
+    }
+
+    /// <summary>
+    ///     Requires a folder link for the test (a junction on Windows, a symbolic link elsewhere), or skips it.
+    /// </summary>
+    /// <returns>The kind of folder link this platform uses.</returns>
+    private LinkKind RequireFolderLink()
+    {
+        var kind = OperatingSystem.IsWindows() ? LinkKind.Junction : LinkKind.SymbolicLinkFolder;
+        RequireLink(kind);
+        return kind;
+    }
+
+    /// <summary>Requires a kind of link for the test, or skips it when the machine cannot create one.</summary>
+    /// <param name="kind">The kind of link.</param>
+    private void RequireLink(LinkKind kind)
+    {
+        try
+        {
+            _scratch.RequireLink(kind);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+    }
+
+    /// <summary>
     ///     Verifies the system-level guarantee that a page path a generator names can never leave the
     ///     output folder: a <c>..</c> folder or file name, a drive folder, and a name with a separator
     ///     are rejected with <see cref="ArgumentException"/>, and nothing is written outside.

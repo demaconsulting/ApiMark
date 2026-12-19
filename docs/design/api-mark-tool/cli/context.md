@@ -75,10 +75,10 @@ argument array.
 
 **Scope** (`DemaConsulting.FileScope.Scope`, read-only property) — the run's trusted scope,
 created with `Scope.Trusted()` when the context is created: its base folder is the working
-directory at that moment, it follows links, and it enforces no roots. The log file, the
-`--results` file, and the `--output` folder are resolved and written through it, and the
-`--page-list-peer` folders are compared through it (`OutputManifest.FindPeerSharingFolder`), so a
-later change of the working directory does not move them. Disposed by `Dispose` (a trusted scope holds
+directory at that moment, it follows links, and it enforces no roots. The `--output` folder is
+resolved through it, and the `--page-list-peer` folders are compared through it
+(`OutputManifest.FindPeerSharingFolder`), so a later change of the working directory does not move
+them. Disposed by `Dispose` (a trusted scope holds
 no handles).
 
 **Private fields**:
@@ -159,14 +159,11 @@ standard error also with `--silent`, because no log exists yet; the MSBuild task
 standard error lines as build errors. Without `--output` nothing is compared; the
 missing option is reported by `Program`.
 
-**OpenLogFile(string logFile)** (private) — Opens the log through `Scope` with FileScope's
-`CreateOrReplace`, which creates the missing folders of the log file and replaces an earlier
-file, or a symbolic link, junction, or hard link, at the path as a name by a new, empty file, so
-the log is never written into the target of a link. The stream is wrapped in a `StreamWriter`
-(UTF-8 without a byte-order mark) with `AutoFlush` enabled, so every entry is in the file even if
-the tool stops before `Dispose`. On Windows the open log holds delete access, so another process
-can read it during the run only when it shares deletion. Any failure (a refusal, a file where a
-folder must be, or an operating-system error) is wrapped in an `InvalidOperationException`.
+**OpenLogFile(string logFile)** (private) — Creates the missing folders of the log file
+(`Directory.CreateDirectory`), then opens the file with a `StreamWriter` (UTF-8 without a
+byte-order mark, replacing any earlier content) with `AutoFlush` enabled, so every entry is in
+the file even if the tool stops before `Dispose`. Any failure (a file where a folder must be, or
+an operating-system error) is wrapped in an `InvalidOperationException`.
 
 **KnownOptions** (private, in `ArgumentParser`) — the exact set of option names
 the parser recognizes: the global options and the options of every language
@@ -250,8 +247,8 @@ to stderr (in red) and to the log file.
 
 #### Dependencies
 
-- **DemaConsulting.FileScope (Shared Package)** — `Scope.Trusted()` and `CreateOrReplace`
-  create the run's scope and open the log file; see *FileScope*.
+- **DemaConsulting.FileScope (Shared Package)** — `Scope.Trusted()` creates the run's scope;
+  see *FileScope*.
 - **OutputManifest** (ApiMarkCore) — `IsValidKey` and `MaxKeyLength` check `--manifest-key`;
   `FindPeerSharingFolder` and `GetFileName` reject a `--page-list-peer` that is the output folder
   before the log is opened.

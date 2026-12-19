@@ -24,13 +24,10 @@ internal sealed class Context : IContext, IDisposable
     ///     moment the context was created.
     /// </summary>
     /// <remarks>
-    ///     This is the one place the tool reads the working directory for its outputs: the log file,
-    ///     the results file, and the output folder are resolved and written through this scope, and the
-    ///     <c>--page-list-peer</c> folders are compared through it, so a later change of the working
-    ///     directory does not move them. A trusted scope follows links and
-    ///     enforces no roots, as the user's own paths deserve; its writes replace the destination as a
-    ///     name, so a link at an output path is replaced, never written through. Disposed with the
-    ///     context (a trusted scope holds no handles, so this only marks it as no longer usable).
+    ///     The output folder is resolved through this scope and the <c>--page-list-peer</c> folders are
+    ///     compared through it, so a later change of the working directory does not move them. A
+    ///     trusted scope follows links and enforces no roots, as the user's own paths deserve. Disposed
+    ///     with the context (a trusted scope holds no handles, so this only marks it as no longer usable).
     /// </remarks>
     public Scope Scope { get; } = Scope.Trusted();
 
@@ -409,13 +406,9 @@ internal sealed class Context : IContext, IDisposable
     /// </summary>
     /// <param name="logFile">Log file path, absolute or relative to the working directory.</param>
     /// <remarks>
-    ///     The log is opened through <see cref="Scope"/> with <see cref="Scope.CreateOrReplace"/>: the
-    ///     folder of the log file is created when it does not exist, and an earlier file (or a symbolic
-    ///     link, junction, or hard link) at the path is replaced as a name by a new, empty file when it
-    ///     is opened, so the log is never written into the target of a link. Entries are flushed as they
-    ///     are written (UTF-8 without a byte-order mark), so they are in the file even if the tool stops
-    ///     before <see cref="Dispose"/>. On Windows another process can read the log while it is open
-    ///     only when it shares deletion as well as reading and writing.
+    ///     The folder of the log file is created when it does not exist, and an earlier file at the path
+    ///     is overwritten. Entries are flushed as they are written (UTF-8 without a byte-order mark), so
+    ///     they are in the file even if the tool stops before <see cref="Dispose"/>.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the path cannot be resolved, the folder cannot be created, or the file cannot be opened.
@@ -424,10 +417,16 @@ internal sealed class Context : IContext, IDisposable
     {
         try
         {
-            // Replace the log file as a name, creating its folder when it does not exist, and keep
-            // AutoFlush on so log entries reach the file even if the application terminates
+            // Create the folder of the log file when it does not exist
+            var folder = Path.GetDirectoryName(Path.GetFullPath(logFile));
+            if (!string.IsNullOrEmpty(folder))
+            {
+                Directory.CreateDirectory(folder);
+            }
+
+            // Keep AutoFlush on so log entries reach the file even if the application terminates
             // unexpectedly before Dispose is called
-            _logWriter = new StreamWriter(Scope.CreateOrReplace(logFile), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+            _logWriter = new StreamWriter(logFile, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
             {
                 AutoFlush = true,
             };

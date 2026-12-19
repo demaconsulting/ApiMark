@@ -197,8 +197,6 @@ sections:
                   ApiMarkTask invokes ApiMarkTool out-of-process; the log file captures both
                   normal output and error messages, making it a reliable capture path for both
                   stdout and stderr even when console redirection is unavailable.
-                children:
-                  - FileScope-Scope-TrustedScope
                 tests:
                   - Context_Create_WithLogFile_OpensAndWritesToLog
                   - Context_OpenLogFile_ErrorOutputAlsoWrittenToLog
@@ -272,19 +270,15 @@ sections:
                   - Context_Create_UnknownArgument_MessageHasNoParameterName
                   - Context_Create_LogFollowedByOption_ThrowsMissingValueError
               - id: ApiMarkTool-Cli-Context-CreateLogFileFolder
-                title: Context shall create the missing folder of the --log file before opening it, replace an earlier file or a link at the log path as a name instead of writing through it, and throw InvalidOperationException when the folder cannot be created or the file cannot be opened.
+                title: Context shall create the missing folder of the --log file before opening it, and throw InvalidOperationException when the folder cannot be created or the file cannot be opened.
                 justification: |
                   Users and CI pipelines commonly direct the log into a folder that a later step
                   collects, such as artifacts/logs. Creating the folder is the conventional
                   behavior of command-line tools, and a folder that cannot be created must
-                  surface as an error that Program reports with exit code 1. A link at the log path
-                  must never make the log overwrite a file elsewhere.
-                children:
-                  - FileScope-Write-ReplaceOnOpen
+                  surface as an error that Program reports with exit code 1.
                 tests:
                   - Context_Create_LogInMissingFolder_CreatesLogFile
                   - Context_Create_LogFolderBlockedByFile_ThrowsInvalidOperationException
-                  - Context_Create_LogPathIsHardLink_ReplacesLinkNotTarget
               - id: ApiMarkTool-Cli-Context-ParseExcludes
                 title: Context shall parse repeated --exclude flags and accumulate each wildcard pattern into the Excludes array in order.
                 justification: |

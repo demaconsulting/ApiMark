@@ -144,7 +144,8 @@ OTS items:
 Shared Packages:
 
 - **DemaConsulting.FileScope**: verification through the tests of ApiMarkCore and ApiMarkTool that
-  use its atomic writes, link-safe checks and deletions, path containment, and scratch folders.
+  use its link-safe page creation, atomic page list writes, link-safe checks and deletions, path
+  containment, and scratch folders.
 
 ## Companion Artifact Structure
 

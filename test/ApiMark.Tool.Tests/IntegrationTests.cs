@@ -399,14 +399,14 @@ public class IntegrationTests
             $"-- The {name} entity.\nENTITY {name} IS\n    PORT ( {name}_in : IN BIT );\nEND ENTITY {name};\n\n")));
 
     /// <summary>
-    ///     Test that the outputs of a run (a page and the log file) whose paths are hard links to files
-    ///     outside the output folder are replaced as names and never written through: the other names
-    ///     keep their content. A hard link needs no privilege on any operating system.
+    ///     Test that a page whose path is a hard link to a file outside the output folder is replaced as a
+    ///     name and never written through: the other name keeps its content. A hard link needs no
+    ///     privilege on any operating system.
     /// </summary>
     [Fact]
     public void ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough()
     {
-        // Arrange: a VHDL source, and a page and a log path that are hard links to outside files
+        // Arrange: a VHDL source, and a page path that is a hard link to an outside file
         using var scratch = ScratchDirectory.Create("integration_test_");
         try
         {
@@ -420,29 +420,58 @@ public class IntegrationTests
         var source = scratch.PathOf("a.vhd");
         WriteVhdlSource(source, "alpha");
         var outsidePage = scratch.WriteText("outside-page.md", "outside page");
-        var outsideLog = scratch.WriteText("outside.log", "outside log");
-        Assert.True(scratch.TryCreateLink(LinkKind.HardLink, "api/api.md", "outside-page.md", out var page, out var pageReason), pageReason);
-        Assert.True(scratch.TryCreateLink(LinkKind.HardLink, "tool.log", "outside.log", out var log, out var logReason), logReason);
+        Assert.True(scratch.TryCreateLink(LinkKind.HardLink, "api/api.md", "outside-page.md", out var page, out var reason), reason);
+
+        // Act: run the tool
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "vhdl", "--source", source, "--output", scratch.PathOf("api"));
+
+        // Assert: the page holds this run's output, and the outside file is untouched
+        Assert.True(exitCode == 0, output);
+        Assert.Contains("alpha", File.ReadAllText(page), StringComparison.Ordinal);
+        Assert.Equal("outside page", File.ReadAllText(outsidePage));
+    }
+
+    /// <summary>
+    ///     Test that a folder link inside the output folder (a junction on Windows, a symbolic link
+    ///     elsewhere) on the way to a page fails the run with an error that names the page, and that
+    ///     nothing is written into the folder the link leads to.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_Outputs_FolderLinkInsideOutputFolder_FailsWithoutWritingOutside()
+    {
+        // Arrange: the sample assembly, and the namespace folder of its pages linked to an outside folder
+        using var scratch = ScratchDirectory.Create("integration_test_");
+        var kind = OperatingSystem.IsWindows() ? LinkKind.Junction : LinkKind.SymbolicLinkFolder;
+        try
+        {
+            scratch.RequireLink(kind);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        var (assemblyPath, xmlDocPath) = Validation.WriteSampleAssembly(scratch.CreateFolder("sample"));
+        var outside = scratch.CreateFolder("outside");
+        Assert.True(scratch.TryCreateLink(kind, "api/ApiMarkSample", "outside", out _, out var reason), reason);
 
         // Act: run the tool
         var exitCode = Runner.Run(
             out var output,
             "dotnet",
             _dllPath,
-            "vhdl",
-            "--source",
-            source,
+            "dotnet",
+            "--assembly",
+            assemblyPath,
+            "--xml-doc",
+            xmlDocPath,
             "--output",
-            scratch.PathOf("api"),
-            "--log",
-            log);
+            scratch.PathOf("api"));
 
-        // Assert: the page and the log hold this run's output, and the outside files are untouched
-        Assert.True(exitCode == 0, output);
-        Assert.Contains("alpha", File.ReadAllText(page), StringComparison.Ordinal);
-        Assert.Contains("ApiMark.Tool version", File.ReadAllText(log), StringComparison.Ordinal);
-        Assert.Equal("outside page", File.ReadAllText(outsidePage));
-        Assert.Equal("outside log", File.ReadAllText(outsideLog));
+        // Assert: the run fails with the error, and the outside folder stays empty
+        Assert.Equal(1, exitCode);
+        Assert.Contains("symbolic link or junction inside the output folder", output, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(outside));
     }
 
     /// <summary>Lists the Markdown files in a folder.</summary>

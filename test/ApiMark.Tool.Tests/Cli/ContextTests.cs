@@ -1766,37 +1766,6 @@ public sealed class ContextTests
     }
 
     /// <summary>
-    ///     Validates that a log path that is a hard link to another file is replaced as a name by the new
-    ///     log, so the other file keeps its content. A hard link needs no privilege on any operating system.
-    /// </summary>
-    [Fact]
-    public void Context_Create_LogPathIsHardLink_ReplacesLinkNotTarget()
-    {
-        // Arrange: a file outside the log path, hard-linked at the log path
-        using var scratch = ScratchDirectory.Create("context_test_");
-        try
-        {
-            scratch.RequireLink(LinkKind.HardLink);
-        }
-        catch (LinkUnavailableException ex)
-        {
-            Assert.Skip(ex.Message);
-        }
-
-        var other = scratch.WriteText("other.txt", "other content");
-        Assert.True(scratch.TryCreateLink(LinkKind.HardLink, "output.log", "other.txt", out var logFile, out var reason), reason);
-
-        // Act: open the log and write to it
-        using (var context = Context.Create(["--silent", "--log", logFile]))
-        {
-            context.WriteLine("Test message");
-        }
-
-        // Assert: the log holds the message only, and the other file keeps its content
-        Assert.Equal("Test message" + Environment.NewLine, File.ReadAllText(logFile));
-        Assert.Equal("other content", File.ReadAllText(other));
-    }
-    /// <summary>
     ///     Validates that <c>--log</c> reports an <see cref="InvalidOperationException"/> when the
     ///     folder of the log file cannot be created because a file has its name.
     /// </summary>

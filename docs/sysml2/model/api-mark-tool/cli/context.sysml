@@ -13,7 +13,7 @@ package ApiMarkTool_Context {
         }
     }
 
-    // Holds the run's trusted scope and opens the log file through it
+    // Holds the run's trusted scope, which resolves the output folder
     dependency Context to SharedPackages::FileScope;
 
     // Checks the page list key, and refuses a page list peer that is the output folder before the log

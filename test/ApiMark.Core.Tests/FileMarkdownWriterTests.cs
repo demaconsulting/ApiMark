@@ -630,6 +630,31 @@ public sealed class FileMarkdownWriterTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies the failure path of publishing a page on every platform: when a real folder stands at
+    ///     the page path, <see cref="IMarkdownWriter.Complete"/> throws, the folder and its content are
+    ///     kept (it is not a link, so it is never removed), and no temporary file is left.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriter_Complete_FolderAtPagePath_ThrowsAndLeavesNoTemporaryFile()
+    {
+        // Arrange: a folder with a file, named like the page
+        var kept = _scratch.WriteText("folder.md/keep.txt", "kept");
+        var factory = new FileMarkdownWriterFactory(_tempDirectory);
+        var writer = factory.CreateMarkdown("", "folder");
+        writer.WriteParagraph("new content");
+
+        // Act: try to publish the page
+        var exception = Record.Exception(writer.Complete);
+        writer.Dispose();
+
+        // Assert: the failure surfaced, the folder is unchanged, and nothing is left over
+        Assert.True(exception is IOException or UnauthorizedAccessException, exception?.ToString());
+        Assert.Equal("kept", File.ReadAllText(kept));
+        Assert.Empty(Directory.GetFiles(_tempDirectory));
+        Assert.Empty(factory.WrittenFiles);
+    }
+
+    /// <summary>
     ///     Verifies the failure path of publishing a page: when the operating system denies the
     ///     replacement (a read-only page on Windows), <see cref="IMarkdownWriter.Complete"/> throws
     ///     <see cref="UnauthorizedAccessException"/> rather than an <see cref="ObjectDisposedException"/>

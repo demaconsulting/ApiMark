@@ -181,11 +181,10 @@ help example-runner test of ApiMarkTool can stage the same sample as `MyLib.dll`
 - `.trx` → serializes using `TrxSerializer.Serialize`.
 - `.xml` → serializes using `JUnitSerializer.Serialize`.
 - Any other extension → calls `context.WriteError` and returns.
-- Writes the serialized content with `context.Scope.WriteAllText` (FileScope), which
-  creates the folder of the results file when it does not exist and replaces the file
-  in one step (a link at the path is replaced, never written through); a folder-creation
-  or write failure (a FileScope refusal, `IOException`, `UnauthorizedAccessException`, or
-  `ArgumentException` for a malformed path) calls `context.WriteError` with
+- Creates the folder of the results file when it does not exist (`Directory.CreateDirectory`)
+  and writes the serialized content with `File.WriteAllText`; a folder-creation or write
+  failure (`IOException`, `UnauthorizedAccessException`, or `ArgumentException` for a
+  malformed path) calls `context.WriteError` with
   `Error: Failed to write results file: {detail}`.
 
 **PrintValidationHeader(Context context)** — Private static helper.
@@ -235,8 +234,8 @@ help example-runner test of ApiMarkTool can stage the same sample as `MyLib.dll`
 
 - **Context** (Cli subsystem) — used for output routing and to create
   child contexts for each in-process tool run.
-- **DemaConsulting.FileScope** (Shared Package) — `Scope.WriteAllText` writes the results
-  file and `ScratchDirectory` provides the self-test workspaces; see *FileScope*.
+- **DemaConsulting.FileScope** (Shared Package) — `ScratchDirectory` provides the self-test
+  workspaces; see *FileScope*.
 - **Program** — `Program.Run` is called with child contexts, so every test
   exercises the real command-line dispatch and, through it, the
   `DotNetGenerator`, `CppGenerator`, and `VhdlGenerator` pipelines and the

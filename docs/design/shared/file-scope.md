@@ -5,6 +5,20 @@ This document describes the integration and usage design for the `FileScope` Sha
 produced by another repository of the same program, so this document records the advertised features that ApiMark relies
 on and how ApiMark consumes them, not the design of the package.
 
+### Where ApiMark Uses FileScope
+
+ApiMark uses FileScope only where a file operation has a provenance or location concern, and plain .NET
+I/O everywhere else (the `--log` file, the `--results` file, and all input reading). Stale pages are
+deleted through a block-mode scope, so a link inside the output folder never redirects a deletion. The
+page lists that drive those deletions are read, written, and checked through the same scope, and the
+content hash of each page this run wrote is read back through FileScope. The `--page-list-peer` check
+compares real paths. Each page's temporary file is created through a block-mode scope, so a link inside
+the output folder cannot redirect a page write. The self-validation scratch folder is deleted without
+following links. Two residual risks remain: folders emptied by stale-page deletion are left in place,
+because FileScope has no race-safe deletion of an empty folder (demaconsulting/FileScope#30), and a stale
+page is deleted by name after its identity re-check, leaving a short window in which a swapped-in file
+would be deleted unchecked (demaconsulting/FileScope#31).
+
 ### Advertised Features Consumed
 
 Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
@@ -12,21 +26,17 @@ Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
 - **Trusted scope** (`FileScope-Scope-TrustedScope`) — `Scope.Trusted()` and `Scope.Trusted(string)`
   create a scope that follows symbolic links and junctions, enforces no roots, and resolves a relative
   path against the base folder captured when the scope was created (`Scope.Resolve`).
-- **Atomic output writes** (`FileScope-Write-AtomicReplace`) — `Scope.OpenWriteAtomic` with
-  `AtomicWriteStream.Commit`, `Scope.WriteAllText`, and `Scope.TryWriteAllText` write a temporary file
-  next to the destination and rename it over the destination in one step, create missing folders,
-  replace a symbolic link, junction, or hard link at the destination instead of writing through it, and
-  leave the destination as it was when the write is not committed or fails (the temporary file is
-  removed on every failure except a killed process).
-- **Replace-on-open log stream** (`FileScope-Write-ReplaceOnOpen`) — `Scope.CreateOrReplace` replaces the
-  destination as a name with a new, empty file when it is opened, creates missing folders, never writes
-  through a link at the destination, and returns an ordinary stream whose flushed bytes are in the file
-  at once.
+- **Atomic page list writes** (`FileScope-Write-AtomicReplace`) — `Scope.TryWriteAllText` writes a
+  temporary file next to the page list and renames it over the list in one step, and leaves the list as
+  it was when the write fails (the temporary file is removed on every failure except a killed process).
+- **Exclusive creation** (`FileScope-Write-CreateNew`) — `Scope.CreateNew` creates a new file, creating
+  missing folders, and refuses an existing name, a link included; in the block link mode the folders on
+  the way are reached on handles from the held root, so a link inside the root is refused.
 - **Block link mode** (`FileScope-Scope-BlockLinks`) — `Scope.Create` with `LinkMode.Block` opens and
   holds the root, walks every path one name at a time from it without following links, and decides on the
   opened handles, so a symbolic link or junction at or below the root is refused (`PathFault.LinkRefused`)
-  for queries, listings, reads, writes, and deletions, also when it appears during the operation. The
-  root itself is captured as its real path, so it may be reached through a link.
+  for queries, listings, reads, writes, creations, and deletions, also when it appears during the
+  operation. The root itself is captured as its real path, so it may be reached through a link.
 - **Hard links in a contained scope** (`FileScope-Scope-AllowHardLinks`) — with
   `ScopeOptions.AllowHardLinks` a contained scope reads, queries, and deletes a file that has more than
   one hard link; `TryDelete` removes only the name it was given.
@@ -65,25 +75,28 @@ The tests also use the link fixtures of `ScratchDirectory` (`TryCreateLink`, `Re
 state, so they have no requirement of their own; the CI test step sets `FILESCOPE_REQUIRE_LINKS=1`, so a
 test that cannot create a link it needs fails instead of skipping.
 
-FileScope also offers glob matching, input reads for tools, exclusive creation, path-to-path identity
+FileScope also offers glob matching, input reads for tools, replace-on-open streams, path-to-path identity
 comparison (`FileId.IsSameFile`, `FileId.TryGet`), and a banned-API list for the Roslyn analyzer. ApiMark
 does not use them yet (input reading and globbing stay on their current code) and does not claim them.
 
 ### Integration Pattern
 
 - **One trusted scope per tool run.** `Context` creates `Scope.Trusted()` when it is created, exposes it
-  as `Context.Scope`, and disposes it with the context (a trusted scope holds no handles). The log file
-  is opened through it with `CreateOrReplace`, wrapped in a `StreamWriter` with `AutoFlush` (UTF-8
-  without a byte-order mark), and `Program` resolves the `--output` folder once through it with
-  `Scope.Resolve`, so the pages and the page list use the same fully qualified folder.
+  as `Context.Scope`, and disposes it with the context (a trusted scope holds no handles). `Program`
+  resolves the `--output` folder once through it with `Scope.Resolve`, so the pages and the page list use
+  the same fully qualified folder.
 - **Pages.** `FileMarkdownWriterFactory` resolves its output folder once, checks each page path with
-  `FsPath.ResolveUnder` after its own name rules, and opens the page with `OpenWriteAtomic` through a
-  `Scope.Trusted(outputFolder)` that the returned `FileMarkdownWriter` owns. The emitter's call to
-  `IMarkdownWriter.Complete` flushes the text, commits the atomic stream (the page is replaced in one
-  step), and disposes the stream and the scope; after a failed commit the earlier page is unchanged
-  and the error propagates. Disposing a writer without `Complete` (an emitter that threw partway)
-  disposes the stream without committing, so the temporary file is removed and the earlier page is
-  unchanged.
+  `FsPath.ResolveUnder` after its own name rules, and, on the first page, creates the output folder and
+  takes its real path with `TryGetRealPath`. For each page it creates a scope with `Scope.Create(new
+  ScopeOptions { BaseDirectory = realRoot, Roots = [realRoot], LinkMode = LinkMode.Block,
+  AcceptReducedGuarantees = true })` and creates the temporary file `.apimark-<12 hex>.tmp` in the page's
+  folder with `CreateNew`; a refusal with `PathFault.LinkRefused` becomes an `UnauthorizedAccessException`
+  that names the page. `IMarkdownWriter.Complete` flushes the text into the temporary file, closes it, and
+  renames it over the page with `File.Move(..., overwrite: true)`; no flush to storage. A rename replaces
+  a link at the page path as a name. On Windows a folder link at the page path makes the rename fail; then,
+  only when `TryGetInfo` of the page reports `LinkRefused`, `TryDelete` removes that link and the rename is
+  tried once more. Any failure, and disposing a writer without `Complete`, removes the temporary file
+  with `TryDelete`, so the earlier page is unchanged.
 - **Page lists and stale pages.** `OutputManifest.Update` resolves the output folder with a trusted scope
   over the working directory, probes the folder itself through it (the user's folder may be reached
   through a link), finds its real path with `TryGetRealPath`, and then creates one contained scope per
@@ -95,10 +108,12 @@ does not use them yet (input reading and globbing stay on their current code) an
   Right before a stale page is read for its hash, `TryGetInfo` gives its stamp (`FileId`, `Length`,
   `LastWriteTimeUtc`); right before it is deleted, `TryGetInfo` is asked again, and the page is deleted
   only when the stamp is unchanged, so a file that replaced or changed the page after the check is kept.
-  Only the pages this run wrote are read back through the trusted scope, because the writer reached
-  them following links.
-- **Why the block mode.** It enforces the documented rule that nothing is read or deleted through a
-  symbolic link or junction inside the output folder, and makes it race-safe on local file systems: a
+  Only the pages this run wrote are read back through the trusted scope (`TryOpenRead`), which is
+  cheaper: the writer created them without passing a link, so a link swapped in since then can only change
+  the recorded hash, never what is deleted.
+- **Why the block mode.** It enforces the documented rule that nothing is written, read, or deleted
+  through a symbolic link or junction inside the output folder, and makes it race-safe on local file
+  systems: a
   link swapped in between the check and the deletion is refused, which the earlier name-based checks
   could not guarantee. `LinkMode.Within` was rejected because it would follow a link whose target is
   inside the output folder.
@@ -120,8 +135,6 @@ does not use them yet (input reading and globbing stay on their current code) an
   it before it opens the `--log` file, so two outputs that would share a page list in one folder fail before
   either writes anything, its log included. The MSBuild task, which targets `netstandard2.0` and cannot use
   FileScope, only passes the configured folders; it has no file-system link logic of its own.
-- **Results file.** `Validation` writes the `--results` file with `Context.Scope.WriteAllText`, which
-  creates missing folders and replaces the file atomically.
 - **Self-validation workspaces.** `Validation` runs each self-test in a `ScratchDirectory` (wrapped by its
   private `TemporaryDirectory` helper), so the cleanup never follows a link. As for every
   `ScratchDirectory`, setting the environment variable `DEMA_KEEP_TEMP` to `1` keeps the workspaces on
@@ -154,11 +167,11 @@ never fails the run:
 
 ### Assumptions and Known Limits
 
-- **Temporary file name.** An atomic write that a killed process interrupts leaves a temporary file named
-  `.fs-<hex>.tmp` next to its destination. The name is observed behavior of the release in use, not an
-  advertised contract; the MSBuild package's pack exclusion relies on it, and ApiMark never deletes such a
-  file (FileScope offers no way to find the leftovers of its own writes). An advertised temporary-name
-  pattern is requested in demaconsulting/FileScope#32.
+- **Temporary file names.** A page write that a killed process interrupts leaves ApiMark's own
+  `.apimark-<hex>.tmp`; a page list write leaves FileScope's `.fs-<hex>.tmp`. FileScope's name is observed
+  behavior of the release in use, not an advertised contract (an advertised pattern is requested in
+  demaconsulting/FileScope#32). The MSBuild package's pack exclusion relies on both names, and ApiMark
+  never deletes such a file.
 - **No non-recursive folder deletion.** FileScope has no deletion of an empty folder: `TryDelete`
   refuses a folder and `TryDeleteTree` is recursive. A name-based `Directory.Delete(path, recursive:
   false)` after the block scope's check would leave a window in which a link swapped in on the way could
@@ -166,11 +179,6 @@ never fails the run:
   in place. An empty folder holds no stale content and is not packed. A handle-relative deletion of an
   empty folder in FileScope (demaconsulting/FileScope#30) would let ApiMark remove emptied folders again
   without that window.
-- **Pages written and read back through links.** Pages are written through a trusted scope, so a link
-  on the way to a page (for example a junction at `out/Ns`) is followed and the page is written where it
-  points; only a link at the page path itself is replaced. The pages this run wrote are read back for
-  their content hash through the same trusted scope (`OutputManifest.HashWrittenPage`). The block-mode
-  guarantees therefore cover the page lists and the stale pages, not the pages of the current run.
 - **No conditional deletion.** A stale page is hashed on the opened handle and then deleted by name, and
   `ScopedFile` exposes no identity to tie the deletion to the handle that was hashed. ApiMark narrows the
   window by comparing the `TryGetInfo` stamp taken before the hash with one taken right before the
@@ -179,13 +187,11 @@ never fails the run:
   write time (timestamps are coarse on some file systems, and under reduced guarantees the `FileId` may be
   `default`, so only length and time are compared). A deletion conditional on the identity in FileScope
   (demaconsulting/FileScope#31) would close it; the one-run-per-folder rule excludes it in practice.
-- **Durability cost.** `AtomicWriteStream.Commit` flushes each page to storage before it replaces the
-  page, and FileScope offers no way to skip the flush for bulk output. Measured on a Windows development
-  machine under load, generating the 1,039 gradual-disclosure pages of a large .NET library took about 4.1 s
-  instead of 2.2 s on a fresh folder and about 3.8 s instead of 1.6 s on a rerun. An option to skip the
-  flush is requested in demaconsulting/FileScope#33.
-- **Log sharing on Windows.** The log stream holds delete access while it is open, so another process can
-  read the log during the run only when it shares deletion as well as reading and writing.
+- **Page rename by name.** FileScope has no rename, so `File.Move` finds the page's folder by name. A
+  folder swapped for a link between the creation of the temporary file and the rename is followed; the
+  rename then fails, unless the link's target holds a file with the temporary file's random name. Pages
+  are not flushed to storage, so a power loss can lose the pages of the last run but never leaves a
+  half-written page.
 - **Link segment.** `PathFault.LinkRefused` does not say which name on the way is the link, so
   `OutputManifest` probes the folders above a refused page to tell "inside a linked folder" from "the page
   itself is a link". Reporting the refused component is requested in demaconsulting/FileScope#34.

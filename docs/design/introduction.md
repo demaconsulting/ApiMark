@@ -17,8 +17,8 @@ Antlr4.Runtime.Standard for the Vhdl system (it executes the lexer and parser ge
 ApiMark's own VHDL grammars, which are local code, not OTS), and
 Microsoft.Extensions.FileSystemGlobbing for glob-based file discovery in ApiMarkCore.
 One Shared Package, DemaConsulting.FileScope (produced by another repository of the same program),
-gives ApiMarkCore and ApiMarkTool safe output-file access: atomic writes, link-safe checks and
-deletions in the output folder, path containment, real paths, and scratch folders.
+gives ApiMarkCore and ApiMarkTool link-safe output-folder access: page creation, atomic page list
+writes, checks and deletions in the output folder, path containment, real paths, and scratch folders.
 OTS tools (BuildMark,
 CanvasNet, FileAssert, LintMark, Pandoc, ReqStream, ReviewMark, SarifMark, SonarMark,
 SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and YamlLint) build, test,

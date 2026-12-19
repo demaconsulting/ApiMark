@@ -157,12 +157,19 @@ log was written either. A third run whose peer is another folder exits with
 code 0 and writes its page and page list (requirement `ApiMarkTool-RejectPageListPeerInSameFolder`). This scenario
 is tested by `ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting`.
 
-**Outputs replace hard links instead of writing through them**: Runs the compiled tool with the `vhdl`
-subcommand while the path of a page (`api/api.md`) and the `--log` path are hard links (created with
-FileScope's `ScratchDirectory.TryCreateLink`) to files outside the output folder; asserts exit code 0, that
-the page and the log hold this run's output, and that both outside files keep their content (requirement
+**Pages replace hard links instead of writing through them**: Runs the compiled tool with the `vhdl`
+subcommand while the path of a page (`api/api.md`) is a hard link (created with FileScope's
+`ScratchDirectory.TryCreateLink`) to a file outside the output folder; asserts exit code 0, that the page
+holds this run's output, and that the outside file keeps its content (requirement
 `ApiMarkTool-ReplaceOutputsAtomically`). This scenario is tested by
 `ApiMarkTool_Outputs_HardLinkAtPagePath_IsReplacedNotWrittenThrough`.
+
+**A link inside the output folder fails the run**: Runs the compiled tool with the `dotnet` subcommand on
+the sample assembly while the namespace folder of its pages (`api/ApiMarkSample`) is a link (a junction on
+Windows, a symbolic link elsewhere) to an outside folder; asserts exit code 1, an error that names the link
+inside the output folder, and an outside folder that stays empty (requirement
+`ApiMarkTool-WritePagesInsideOutputFolder`). This scenario is tested by
+`ApiMarkTool_Outputs_FolderLinkInsideOutputFolder_FailsWithoutWritingOutside`.
 
 **A log folder that cannot be created is an error**: Runs the compiled tool with a `--log` path
 whose folder name is taken by an existing file; asserts exit code 1, output that starts with

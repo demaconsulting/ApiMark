@@ -49,7 +49,7 @@ Names in the root of the output folder:
   whether it ignores case or not.
 - ApiMark writes no temporary page list of its own. FileScope replaces a list atomically through a
   temporary file next to it, named `.fs-<hex>.tmp`, which it removes on every failure except a killed
-  process; ApiMark never deletes such a file.
+  process; a page's temporary file is named `.apimark-<hex>.tmp`. ApiMark never deletes such a file.
 
 The page list file has this format (version 2):
 

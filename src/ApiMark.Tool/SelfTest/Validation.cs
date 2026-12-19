@@ -443,9 +443,14 @@ internal static partial class Validation
                 return;
             }
 
-            // Write the file atomically through the run's scope, creating its folder when it does not
-            // exist; a link at the path is replaced, never written through
-            context.Scope.WriteAllText(context.ResultsFile, content);
+            // Create the folder of the results file when it does not exist, then write the file
+            var folder = Path.GetDirectoryName(Path.GetFullPath(context.ResultsFile));
+            if (!string.IsNullOrEmpty(folder))
+            {
+                Directory.CreateDirectory(folder);
+            }
+
+            File.WriteAllText(context.ResultsFile, content);
             context.WriteLine($"Results written to {context.ResultsFile}");
         }
         // Generic catch is justified here as a top-level handler: folder-creation and file-write
