@@ -105,7 +105,10 @@ parse-time deprecated filter, builds the known-type map, and returns a
   `FileNotFoundException` before clang runs when a pattern without wildcards names a
   missing file. Each folder
   link that is not searched is written to `context` as a `Warning:` line, so a link loop
-  cannot hang the run or document a header twice. `ClangAstParser` then writes a
+  cannot hang the run or document a header twice, and a header reached through two
+  include folders that are one folder (one is a link to the other) is collected once
+  (`GlobFileCollector` keeps one name per file identity), so a header without an
+  include guard is not given to clang twice. `ClangAstParser` then writes a
   combined header that includes every selected file;
   `ClangAstParser.Parse` returns `CppCompilationResult`; `CheckForErrors`
   separates public-header failures from system-header diagnostics;

@@ -127,7 +127,9 @@ Passed to Clang as `-I` paths so `#include` statements in headers can be resolve
 Also serves as the default search root when `--api-headers` is not specified. Accepts
 absolute or relative directory paths. At least one `--includes` is required. The folder name
 is taken literally (a folder named `inc[1]` is not a pattern), and a folder that is itself a
-link is searched. Below it, links to folders are not searched (see *Glob Patterns*).
+link is searched. Below it, links to folders are not searched (see *Glob Patterns*). A header
+reached through two include folders that are one folder (one is a link to the other) is
+documented once.
 
 ### `--api-headers <pattern>` (repeatable, optional)
 

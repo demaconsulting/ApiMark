@@ -36,6 +36,9 @@ another case) are skipped on other platforms.
 - An include pattern without wildcards that names a missing file throws
   `FileNotFoundException` naming each such pattern once, as written, with its full path; an
   exclusion of a missing file is ignored.
+- A file reached under two names (through a folder link and its real folder, by `Collect` or
+  `CollectBelow`, or through two hard links) is returned once, under the name that sorts first,
+  without a warning.
 - Overlapping patterns produce a deduplicated, sorted result, in the ordinal order of the
   forward-slash form whatever the order of the patterns.
 - The last matching pattern decides; an include after an exclusion brings a file back.
@@ -103,6 +106,15 @@ existing file without an exception or a message. Tested by
 `notes.txt` that does not exist, given with `*.vhd`, is dropped rather than reported as
 missing. Tested by
 `GlobFileCollector_Collect_MissingAbsoluteLiteralOfOtherLanguage_IsIgnored`.
+
+**File reached through a link and its real folder is returned once**: Verifies that with
+`a_link` a folder link to `real`, the patterns `real/*.vhd` and `a_link/a.vhd` return only
+`a_link/a.vhd` (the name that sorts first) and write no warning. Tested by
+`GlobFileCollector_Collect_FileReachedThroughLinkAndRealFolder_ReturnsFirstNameOnly`.
+
+**Two hard links of one file are returned once**: Verifies that with `src/a.vhd` a hard link of
+`src/b.vhd`, `src/*.vhd` returns only `src/a.vhd`. Tested by
+`GlobFileCollector_Collect_TwoHardLinksOfOneFile_ReturnsFirstNameOnly`.
 
 **Overlapping patterns produce sorted, deduplicated result**: Verifies that
 supplying two identical patterns that both match the same files returns each
@@ -212,6 +224,11 @@ by `GlobFileCollector_CollectBelow_FolderIsLinkWithLoopInside_ReturnsEachFileOnc
 `inc/sub/loop` linking back to `inc`, return each header once and name the link in one warning,
 although both walks meet it. Tested by
 `GlobFileCollector_CollectBelow_OverlappingFoldersWithLink_WarnsOnce`.
+
+**A folder and a link to it give each file once for CollectBelow**: Verifies that `inc` and
+`inc_alias`, a folder link to `inc`, return `inc/a.h` and `inc/sub/b.hpp` once each, named
+through `inc`, without a warning. Tested by
+`GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce`.
 
 **Pattern folders**: Verifies that `src/**/*.vhd`, `../lib/a.vhd`, an absolute `x/*.vhd`,
 `!tb/**`, `missing/**`, and a repeated `src/*.vhd` give `src`, `lib`, and `x`, fully

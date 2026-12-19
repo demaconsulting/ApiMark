@@ -451,6 +451,35 @@ public class VhdlGeneratorTests
     }
 
     /// <summary>
+    ///     Validates that a source reached through a folder link and through its real folder is parsed and
+    ///     documented once.
+    /// </summary>
+    [Fact]
+    public void VhdlGenerator_Parse_SourceReachedThroughLinkAndRealFolder_ParsesItOnce()
+    {
+        // Arrange: src/a.vhd, and alias pointing at src
+        using var scratch = ScratchDirectory.Create("ApiMarkVhdlTests_");
+        scratch.WriteText("src/a.vhd", EntityText("unit_a"));
+        CreateLink(scratch, FolderLinkKind, "alias", "src");
+        var options = new VhdlGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            WorkingDirectory = scratch.Path,
+            Sources = ["src/*.vhd", "alias/a.vhd"],
+        };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        new VhdlGenerator(options).Parse(context).Emit(factory, new EmitConfig(), context);
+
+        // Assert: one file parsed, no error, and the entity documented
+        Assert.Single(context.Lines, l => l.StartsWith("Parsing ", StringComparison.Ordinal));
+        Assert.Empty(context.Errors);
+        Assert.Contains(factory.Writers.Keys, k => k.Contains("unit_a", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     ///     Validates that a source pattern without wildcards that names a missing file stops the parse with
     ///     <see cref="FileNotFoundException"/> naming it, before any file is parsed.
     /// </summary>

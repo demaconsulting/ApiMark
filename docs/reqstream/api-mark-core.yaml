@@ -284,6 +284,7 @@ sections:
           - ApiMarkCore-GlobFileCollector-SupportExclusionPatterns
           - ApiMarkCore-GlobFileCollector-SkipNonExistentRoots
           - ApiMarkCore-GlobFileCollector-RejectMissingLiteralFiles
+          - ApiMarkCore-GlobFileCollector-ReturnEachFileOnce
           - ApiMarkCore-GlobFileCollector-SupportLiteralAbsolutePaths
           - ApiMarkCore-GlobFileCollector-RejectNullArguments
           - ApiMarkCore-GlobFileCollector-DoNotFollowFoundLinks

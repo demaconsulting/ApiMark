@@ -80,6 +80,19 @@ sections:
               - GlobFileCollector_Collect_MissingLiteralFile_ThrowsFileNotFoundExceptionNamingIt
               - GlobFileCollector_Collect_SeveralMissingLiteralFiles_NamesEachOnce
               - GlobFileCollector_Collect_MissingLiteralExclusion_IsIgnored
+          - id: ApiMarkCore-GlobFileCollector-ReturnEachFileOnce
+            title: GlobFileCollector shall return a file that the patterns or folders reach under more than one name, through a symbolic link or junction and its real folder or through two hard links, once, under the name that comes first in the result order.
+            justification: |
+              A header without an include guard given to clang twice fails with a
+              redefinition error, and a VHDL file parsed twice documents its entities
+              twice. Keeping the name that comes first makes the choice the same whatever
+              the order of the patterns.
+            children:
+              - FileScope-Path-FileIdentity
+            tests:
+              - GlobFileCollector_Collect_FileReachedThroughLinkAndRealFolder_ReturnsFirstNameOnly
+              - GlobFileCollector_Collect_TwoHardLinksOfOneFile_ReturnsFirstNameOnly
+              - GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce
           - id: ApiMarkCore-GlobFileCollector-SupportLiteralAbsolutePaths
             title: GlobFileCollector shall treat an absolute pattern with no glob metacharacters as a literal file path that selects or removes exactly that file when its extension appears in languageExtensions, and shall ignore it, also when the file does not exist, when its extension does not.
             justification: |

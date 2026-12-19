@@ -100,6 +100,11 @@ Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
 - **Missing literals** (`FileScope-Glob-MissingLiterals`) — `GlobResult.MissingLiterals` lists each
   wildcard-free include pattern whose path does not exist, as written (also when its folder is missing);
   whether that is an error is the caller's decision. An exclusion is never listed.
+- **File identity by path** (`FileScope-Path-FileIdentity`) — `FileId.TryGet` reads, for a fully qualified
+  path and without a scope, the identity of the entry it names after links (volume serial and file index on
+  Windows, device and inode on Linux and macOS), the same for every name of one file, hard links included,
+  and returns false when the entry does not exist or cannot be opened. `FileId` is a record struct with
+  value equality, so it is a set key.
 - **Within link mode** (`FileScope-Scope-WithinLinks`) — `Scope.Create` with `LinkMode.Within` and
   `ReadOnly` gives a scope that follows a link only when its final target is under an allowed root, reached
   from a held folder handle; `TryReadAllText` reads a file through it (UTF-8 unless a byte-order mark says
@@ -112,8 +117,8 @@ The tests also use the link fixtures of `ScratchDirectory` (`TryCreateLink`, `Re
 state, so they have no requirement of their own; the CI test step sets `FILESCOPE_REQUIRE_LINKS=1`, so a
 test that cannot create a link it needs fails instead of skipping.
 
-FileScope also offers replace-on-open streams, path-to-path identity comparison (`FileId.IsSameFile`,
-`FileId.TryGet`), brace expansion and depth limits for globs, and a banned-API list for the Roslyn
+FileScope also offers replace-on-open streams, path-to-path identity comparison (`FileId.IsSameFile`),
+brace expansion and depth limits for globs, and a banned-API list for the Roslyn
 analyzer. ApiMark does not use them and does not claim them.
 
 ### Integration Pattern
@@ -188,7 +193,10 @@ analyzer. ApiMark does not use them and does not claim them.
   as optional folders are common. Each entry of `GlobResult.MissingLiterals` (a file named without
   wildcards that does not exist) makes `Collect` throw one `FileNotFoundException` that names them all,
   so the run stops before any file is read. `GlobMatch.FullPath` is normalized with
-  `PathHelpers.NormalizeCase`, deduplicated, and sorted by its forward-slash form.
+  `PathHelpers.NormalizeCase`, deduplicated, and sorted by its forward-slash form; then each path's
+  `FileId.TryGet` identity keeps only the first name of a file (a file reached through a link and its real
+  folder, by separate patterns or by separate `CollectBelow` walks, or through two hard links), and a path
+  whose identity cannot be read, or has no file index, is kept.
 - **VHDL source reads.** `VhdlGenerator` takes the folders the include `--source` patterns name
   (`GlobFileCollector.GetPatternFolders`, from `GlobPattern.LiteralBase`), resolves each with
   `TryGetRealPath` through a trusted scope, and creates one scope per run with `Scope.Create(new
@@ -272,6 +280,9 @@ never fails the run:
   ApiMark relies on this to show the paths the user wrote. In the follow mode of a trusted scope, a link to
   a file that a pattern selects is returned like a file; for VHDL the within-mode read decides whether it is
   read.
+- **File identities.** On a file system that reports no file index (identity `Index` 0) or whose entries
+  cannot be opened, the identity of a match is unknown and its name is kept, so such a file reached under
+  two names can be listed twice; two different files are never taken for one.
 - **Short names.** A contained scope refuses a path with an 8.3 short name in it (`PathFault.ShortName`), and
   the temporary folder of GitHub's Windows runners has one (`C:\Users\RUNNER~1\...`). The VHDL source scope
   is therefore rooted at real paths and reads each file at its real path, which never contains a short name.

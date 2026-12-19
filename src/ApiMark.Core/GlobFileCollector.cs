@@ -29,6 +29,9 @@ namespace ApiMark.Core;
 ///         folders can stay in a shared configuration; an include pattern without wildcards names one file,
 ///         and when that file does not exist <see cref="Collect"/> throws
 ///         <see cref="FileNotFoundException"/>.</item>
+///         <item>Each file is returned once by its identity: a file reached under two names (through a
+///         link and its real folder, or through two hard links) is returned under the name that sorts
+///         first.</item>
 ///     </list>
 ///     <para>
 ///         All members are stateless and thread-safe; each call creates and disposes its own scope.
@@ -79,6 +82,14 @@ public static class GlobFileCollector
     ///         throws <see cref="FileNotFoundException"/> naming every such pattern; an exclusion of a
     ///         missing file is fine. Reads the file system; writes nothing.
     ///     </para>
+    ///     <para>
+    ///         A file that the patterns reach under more than one name (for example <c>src/*.vhd</c> and
+    ///         <c>alias/a.vhd</c> with <c>alias</c> a link to <c>src</c>, or two hard links of one file) is
+    ///         returned once, under the name that sorts first, so a header without an include guard is not
+    ///         given to clang twice and an entity is not documented twice. This costs one identity query
+    ///         (one handle opened and closed) per selected file; a file whose identity cannot be read keeps
+    ///         its name.
+    ///     </para>
     /// </remarks>
     /// <param name="patterns">
     ///     Ordered glob patterns; entries prefixed with <c>!</c> exclude. Must not be null; leading and
@@ -93,9 +104,9 @@ public static class GlobFileCollector
     /// </param>
     /// <param name="context">Receives the warnings of the walk. Must not be null.</param>
     /// <returns>
-    ///     The fully qualified paths of the selected files, each once, every existing name in its on-disk
-    ///     case, sorted by ordinal comparison of their forward-slash form, so the order is the same on
-    ///     every operating system.
+    ///     The fully qualified paths of the selected files, each once (also by identity, see the remarks),
+    ///     every existing name in its on-disk case, sorted by ordinal comparison of their forward-slash
+    ///     form, so the order is the same on every operating system.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="patterns"/>, <paramref name="languageExtensions"/>,
@@ -156,8 +167,9 @@ public static class GlobFileCollector
     ///     <c>?</c>, and a folder that is itself a symbolic link or junction is entered. Below it, the walk
     ///     follows the rules of <see cref="Collect"/>: links to folders are not entered and each is reported
     ///     as a <c>Warning:</c> line through <see cref="IContext.WriteLine"/>. A missing folder selects
-    ///     nothing (callers check existence first when that is an error). Reads the file system; writes
-    ///     nothing.
+    ///     nothing (callers check existence first when that is an error). A file found below two folders
+    ///     that are one folder (one is a link to the other), or under two hard links, is returned once,
+    ///     under the name that sorts first. Reads the file system; writes nothing.
     /// </remarks>
     /// <param name="folders">Fully qualified folders to search. Must not be null or contain null.</param>
     /// <param name="languageExtensions">
@@ -166,8 +178,8 @@ public static class GlobFileCollector
     /// </param>
     /// <param name="context">Receives the warnings of the walk. Must not be null.</param>
     /// <returns>
-    ///     The fully qualified paths of the files found, each once, every existing name in its on-disk case,
-    ///     sorted by ordinal comparison of their forward-slash form.
+    ///     The fully qualified paths of the files found, each once (also by identity), every existing name
+    ///     in its on-disk case, sorted by ordinal comparison of their forward-slash form.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="folders"/>, <paramref name="languageExtensions"/>,
@@ -425,24 +437,58 @@ public static class GlobFileCollector
             : Path.Join(baseDirectory, diagnosticPath)));
 
     /// <summary>
-    ///     Normalizes the matched paths to their on-disk case, removes duplicates, and sorts them by the
-    ///     ordinal order of their forward-slash form.
+    ///     Normalizes the matched paths to their on-disk case, removes duplicates, sorts them by the
+    ///     ordinal order of their forward-slash form, and keeps one name per file.
     /// </summary>
     /// <remarks>
     ///     FileScope returns the folder part of a match as the pattern spelled it, so two patterns that
     ///     spell one folder in different case would otherwise yield two strings for one file. Sorting the
-    ///     forward-slash form gives the same order on every operating system.
+    ///     forward-slash form gives the same order on every operating system, and removing other names of
+    ///     one file after sorting keeps the name that sorts first, whatever the order of the patterns.
     /// </remarks>
     /// <param name="fullPaths">The full paths of the matches.</param>
-    /// <returns>The ordered, distinct, normalized paths.</returns>
+    /// <returns>The ordered, distinct, normalized paths, one per file.</returns>
     private static List<string> OrderFiles(IEnumerable<string> fullPaths)
     {
         var directoryEntryCache = new Dictionary<string, string[]>(PathHelpers.Comparer);
-        return fullPaths
+        var ordered = fullPaths
             .Select(path => PathHelpers.NormalizeCase(Path.GetFullPath(path), directoryEntryCache))
             .Distinct(PathHelpers.Comparer)
-            .OrderBy(ToForwardSlashes, StringComparer.Ordinal)
-            .ToList();
+            .OrderBy(ToForwardSlashes, StringComparer.Ordinal);
+        return RemoveOtherNamesOfSameFile(ordered);
+    }
+
+    /// <summary>Keeps the first name of each file, comparing files by their identity.</summary>
+    /// <remarks>
+    ///     <para>
+    ///         Names cannot tell that two paths are one file: a file reached through a link and through
+    ///         its real folder, or through two hard links, has two different names. FileScope's walk enters
+    ///         each folder once within one glob, but files reached by separate patterns, separate walks
+    ///         (<see cref="CollectBelow"/>), or hard links are all returned. The identity (volume and file
+    ///         index on Windows, device and inode on Linux and macOS, read after links) is the same for
+    ///         every name of one file.
+    ///     </para>
+    ///     <para>
+    ///         A name whose identity cannot be read (the file vanished or cannot be opened), or whose file
+    ///         system reports no file index, is kept: a duplicate is less harmful than a file silently
+    ///         dropped because two different files were taken for one.
+    ///     </para>
+    /// </remarks>
+    /// <param name="orderedPaths">The fully qualified paths, in result order.</param>
+    /// <returns>The paths in the same order, without the later names of a file already listed.</returns>
+    private static List<string> RemoveOtherNamesOfSameFile(IEnumerable<string> orderedPaths)
+    {
+        var seen = new HashSet<FileId>();
+        var kept = new List<string>();
+        foreach (var path in orderedPaths)
+        {
+            if (!FileId.TryGet(path, out var id) || id.Index == UInt128.Zero || seen.Add(id))
+            {
+                kept.Add(path);
+            }
+        }
+
+        return kept;
     }
 
     /// <summary>Returns a path with the Windows separator replaced by <c>/</c>; unchanged elsewhere.</summary>

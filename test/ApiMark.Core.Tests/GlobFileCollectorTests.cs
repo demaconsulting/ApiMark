@@ -544,6 +544,55 @@ public sealed class GlobFileCollectorTests : IDisposable
     }
 
     // =========================================================================
+    // File identity tests
+    // =========================================================================
+
+    /// <summary>
+    ///     Verifies that a file reached through a folder link and through its real folder is returned once,
+    ///     under the name that sorts first.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_Collect_FileReachedThroughLinkAndRealFolder_ReturnsFirstNameOnly()
+    {
+        // Arrange: real/a.vhd, and a_link pointing at real
+        _scratch.WriteText("real/a.vhd", string.Empty);
+        var link = CreateFolderLink("a_link", "real");
+
+        // Act: one pattern reaches the file through its real folder, the other through the link
+        var result = GlobFileCollector.Collect(["real/*.vhd", "a_link/a.vhd"], VhdlExtensions, _root, _context);
+
+        // Assert: one name, the one that sorts first, and no warning
+        Assert.Equal([Path.GetFullPath(Path.Join(link, "a.vhd"))], result);
+        Assert.DoesNotContain(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Verifies that two hard links of one file are returned once, under the name that sorts first.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_Collect_TwoHardLinksOfOneFile_ReturnsFirstNameOnly()
+    {
+        // Arrange: src/a.vhd is a second name of src/b.vhd
+        _scratch.WriteText("src/b.vhd", string.Empty);
+        try
+        {
+            _scratch.RequireLink(LinkKind.HardLink);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        Assert.True(_scratch.TryCreateLink(LinkKind.HardLink, "src/a.vhd", "src/b.vhd", out var a, out var reason), reason);
+
+        // Act
+        var result = GlobFileCollector.Collect(["src/*.vhd"], VhdlExtensions, _root, _context);
+
+        // Assert: one name, the one that sorts first
+        Assert.Equal([Path.GetFullPath(a)], result);
+    }
+
+    // =========================================================================
     // Deduplication and normalization tests
     // =========================================================================
 
@@ -741,6 +790,27 @@ public sealed class GlobFileCollectorTests : IDisposable
         Assert.Equal([Path.GetFullPath(a), Path.GetFullPath(b)], result);
         var warning = Assert.Single(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
         Assert.Contains($"'{loop}'", warning, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a folder and a link to it, both given, return each file once, under the name that
+    ///     sorts first, without a warning.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce()
+    {
+        // Arrange: inc holds two headers, and inc_alias points at inc
+        var inc = _scratch.CreateFolder("inc");
+        var a = _scratch.WriteText("inc/a.h", string.Empty);
+        var b = _scratch.WriteText("inc/sub/b.hpp", string.Empty);
+        var alias = CreateFolderLink("inc_alias", "inc");
+
+        // Act
+        var result = GlobFileCollector.CollectBelow([inc, alias], CppExtensions, _context);
+
+        // Assert: each header once, named through inc ('/' sorts before '_'), and no warning
+        Assert.Equal([Path.GetFullPath(a), Path.GetFullPath(b)], result);
+        Assert.DoesNotContain(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
     }
 
     // =========================================================================

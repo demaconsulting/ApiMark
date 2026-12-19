@@ -60,7 +60,9 @@ ordered pattern list selects.
     are resolved against.
   - `IContext context` — receives the warnings of the walk.
 - *Returns*: `IReadOnlyList<string>` — the fully qualified selected files, each
-  once, every existing name in its on-disk case, sorted by ordinal comparison
+  once (also by file identity: a file reached through a link and its real
+  folder, or through two hard links, is returned under the name that sorts
+  first), every existing name in its on-disk case, sorted by ordinal comparison
   of their forward-slash form.
 - *Preconditions*: no argument and no pattern is null.
 - *Algorithm*:
@@ -100,7 +102,8 @@ language extension below each given folder.
   written messages shared by all walks so folders that overlap do not repeat a
   link warning (other FileScope diagnostics name a path relative to the walk's
   folder, so overlapping folders can report one such problem once per walk),
-  and the matches of all walks are ordered together.
+  and the matches of all walks are ordered together, keeping one name per file
+  (two folders that are one folder through a link give each file once).
 
 **GlobFileCollector.GetPatternFolders** (public static): Returns the existing
 folders that the include patterns name before their first wildcard.
@@ -135,11 +138,29 @@ than one pattern is missing).
 
 **GlobFileCollector.OrderFiles** (private static): Normalizes each match with
 `PathHelpers.NormalizeCase` (one directory-entry cache per call), removes
-duplicates with `PathHelpers.Comparer`, and sorts by the ordinal order of the
-forward-slash form. FileScope returns the literal base of a match as the
-pattern spelled it, so the normalization keeps two spellings of one folder from
-yielding two strings for one file; sorting the forward-slash form gives the
-same order on every operating system.
+duplicates with `PathHelpers.Comparer`, sorts by the ordinal order of the
+forward-slash form, and keeps one name per file (`RemoveOtherNamesOfSameFile`).
+FileScope returns the literal base of a match as the pattern spelled it, so the
+normalization keeps two spellings of one folder from yielding two strings for
+one file; sorting the forward-slash form gives the same order on every
+operating system.
+
+**GlobFileCollector.RemoveOtherNamesOfSameFile** (private static): Walks the
+sorted paths and keeps a path when `FileId.TryGet` cannot read its identity
+(the file vanished or cannot be opened), when the identity has no file index
+(`Index == 0`, reported by some file systems), or when the identity was not
+seen before. So the first name of a file in result order is kept, whatever the
+order of the patterns, and an unknown identity never merges two files.
+FileScope's walk enters each folder once within one `Glob` (a folder reached
+again is a `CycleSkipped` diagnostic), but files reached by separate patterns
+(a wildcard-free pattern through a link and a wildcard pattern through the
+real folder), by separate walks (`CollectBelow`, one per folder), or through
+hard links are all matches; names cannot tell these apart, the identity
+(volume and file index on Windows, device and inode on Linux and macOS, read
+after links) can. A duplicate header without an include guard would fail
+clang with a redefinition error, and a duplicate VHDL file would document its
+entities twice. The cost is one handle opened and closed per selected file,
+small next to parsing it.
 
 **GlobFileCollector.ExpandForLanguage**, **GetLastSegment**, **ToFullPath**,
 **ToForwardSlashes** (private static): helpers for the steps above; the last
@@ -169,7 +190,8 @@ segment is split on `/` and, on Windows, `\`.
 ### Dependencies
 
 - **FileScope** (Shared Package) — `Scope.Trusted`, `Scope.Glob`, `GlobOptions`,
-  `PatternList`, `GlobPattern`, and the glob diagnostics; see *FileScope*.
+  `PatternList`, `GlobPattern`, the glob diagnostics, `GlobResult.MissingLiterals`,
+  and `FileId.TryGet`; see *FileScope*.
 - **PathHelpers** — on-disk case of the matches and the ordinal comparer.
 - **IContext** — output channel of the warnings.
 

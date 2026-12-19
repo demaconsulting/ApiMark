@@ -245,7 +245,9 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     ///         (a folder named <c>inc[1]</c> is not a pattern), enters a folder that is itself a
     ///         link, and does not enter links to folders found below it (each is reported as a
     ///         warning through <paramref name="context"/>), so a link loop cannot hang the run or
-    ///         document a header twice. <paramref name="options"/> is expected to already carry
+    ///         document a header twice. A header below two include folders that are one folder (one is
+    ///         a link to the other) is collected once, so a header without an include guard is not
+    ///         given to clang twice. <paramref name="options"/> is expected to already carry
     ///         normalized (on-disk-cased), fully qualified roots produced by
     ///         <see cref="PathHelpers.NormalizeCaseDirectory"/>, so this existence check is reliable
     ///         on a case-sensitive file system even when the caller originally supplied a

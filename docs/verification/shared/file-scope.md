@@ -177,6 +177,13 @@ missing file, also one in a missing folder, is listed as written, once, and beco
 Tested by `GlobFileCollector_Collect_MissingLiteralFile_ThrowsFileNotFoundExceptionNamingIt` and
 `GlobFileCollector_Collect_SeveralMissingLiteralFiles_NamesEachOnce`.
 
+**File Identity** (`FileScope-Path-FileIdentity`): a file reached through a folder link and its real
+folder, through two include folders that are one folder, or through two hard links has one identity, so it
+is returned once. Tested by
+`GlobFileCollector_Collect_FileReachedThroughLinkAndRealFolder_ReturnsFirstNameOnly`,
+`GlobFileCollector_Collect_TwoHardLinksOfOneFile_ReturnsFirstNameOnly`, and
+`GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce`.
+
 **Within Links** (`FileScope-Scope-WithinLinks`): a VHDL source that is a symbolic link to a file outside
 the folders the patterns name is refused and its content never read, while a link to a file inside them and
 a pattern folder that is itself a link are read. Tested by

@@ -199,6 +199,15 @@ sections:
             tests:
               - GlobFileCollector_Collect_MissingLiteralFile_ThrowsFileNotFoundExceptionNamingIt
               - GlobFileCollector_Collect_SeveralMissingLiteralFiles_NamesEachOnce
+          - id: FileScope-Path-FileIdentity
+            title: FileScope shall read, for a fully qualified path and without a scope, the identity of the file it names after symbolic links and junctions (volume and file index, or device and inode), the same for every name of one file including hard links, and shall report when the identity cannot be read.
+            justification: |
+              ApiMark lists a file reached under two names once; names cannot tell that two
+              paths are one file, while the identity of the file can, on every host.
+            tests:
+              - GlobFileCollector_Collect_FileReachedThroughLinkAndRealFolder_ReturnsFirstNameOnly
+              - GlobFileCollector_Collect_TwoHardLinksOfOneFile_ReturnsFirstNameOnly
+              - GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce
           - id: FileScope-Scope-WithinLinks
             title: FileScope shall provide a read-only contained scope in the within link mode that reads a file only when the file it opened, after links, is under one of its roots, deciding on the opened handle, and that reports a refusal as a decision instead of throwing.
             justification: |

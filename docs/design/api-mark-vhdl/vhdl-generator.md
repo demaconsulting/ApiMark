@@ -56,8 +56,9 @@ returns a ready-to-emit `VhdlEmitter`.
   1. Resolve the working directory: use `options.WorkingDirectory` when non-null,
      otherwise `Directory.GetCurrentDirectory()`.
   2. Call `GlobFileCollector.Collect(_options.Sources, VhdlExtensions, cwd, context)` to
-     build the sorted, deduplicated list of matched `.vhd` and `.vhdl` files; each
-     folder link not searched is written as a `Warning:` line. A
+     build the sorted, deduplicated list of matched `.vhd` and `.vhdl` files (a file
+     reached through a link and through its folder, or through two hard links, once);
+     each folder link not searched is written as a `Warning:` line. A
      `FileNotFoundException` for a pattern without wildcards that names a missing
      file propagates from here, before any file is read or parsed.
   3. When no files are matched, emit `"Error: no .vhd or .vhdl files matched the

@@ -14,6 +14,7 @@ sections:
         children:
           - ApiMarkVhdl-VhdlGenerator-AcceptSourceGlobPatterns
           - ApiMarkVhdl-VhdlGenerator-ReadSourcesInsidePatternFolders
+          - ApiMarkVhdl-VhdlGenerator-ParseEachSourceOnce
           - ApiMarkVhdl-VhdlAstModel
           - ApiMarkVhdl-VhdlAstParser-ParseEntity
           - ApiMarkVhdl-VhdlAstParser-ParseArchitecture

@@ -338,15 +338,18 @@ sections:
           - id: ApiMarkCpp-CppGenerator-SearchIncludeFoldersWithoutFollowingFoundLinks
             title: >-
               CppGenerator shall, when ApiHeaderPatterns is empty, document the headers below each include
-              folder once, searching an include folder that is itself a symbolic link or junction but not
+              folder once, also when two include folders are one folder through a symbolic link or junction,
+              searching an include folder that is itself a symbolic link or junction but not
               the links to folders found below it, and shall write a warning naming each link not searched.
             justification: |
               A link loop below an include folder must not hang a run or document a header twice, and a link
               to a folder elsewhere must not pull headers that are not part of the library into its reference.
               Include folders are named explicitly, so one that is a link (for example to a vendored SDK) is
-              searched.
+              searched. A header without an include guard given to clang twice fails with a redefinition
+              error.
             tests:
               - CppGenerator_Generate_IncludeFolderWithLinkLoop_DocumentsEachHeaderOnce
+              - CppGenerator_Generate_IncludeFolderAndLinkToIt_DocumentsEachHeaderOnce
           - id: ApiMarkCpp-CppGenerator-RejectMissingApiHeaderFiles
             title: >-
               CppGenerator shall fail with an error naming each ApiHeaderPatterns entry without wildcards

@@ -275,6 +275,34 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates that a header below an include folder and below a link to that folder, both given as
+    ///     include folders, is given to clang once, so a header without an include guard is documented
+    ///     without a redefinition error.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_IncludeFolderAndLinkToIt_DocumentsEachHeaderOnce()
+    {
+        // Arrange: a header without an include guard, and include_alias pointing at include
+        using var scratch = ScratchDirectory.Create("ApiMarkCppGeneratorTests_");
+        var include = scratch.CreateFolder("include");
+        scratch.WriteText("include/dup/widget.h", "namespace dup {\n/// A widget.\nclass Widget {};\n}\n");
+        CreateFolderLink(scratch, "include_alias", "include");
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Dup",
+            PublicIncludeRoots = [include, scratch.PathOf("include_alias")],
+        };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        new CppGenerator(options).Parse(context).Emit(factory, new EmitConfig(), context);
+
+        // Assert: one page for the class
+        Assert.Single(factory.Writers.Keys, k => k.EndsWith("Widget", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     ///     Creates a link to a folder below a scratch folder: a junction on Windows, which needs no
     ///     privilege, and a symbolic link elsewhere. Skips the test when the machine cannot create it
     ///     (and fails it when the run requires links with <c>FILESCOPE_REQUIRE_LINKS=1</c>).

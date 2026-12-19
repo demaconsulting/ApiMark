@@ -36,6 +36,8 @@ skipped, or fails when `FILESCOPE_REQUIRE_LINKS=1` is set, as in CI.
   a source with a second hard link elsewhere are read without an error.
 - A link loop below a source folder parses each file once and is reported as a warning, not an
   error.
+- A source reached through a folder link and through its real folder is parsed and documented
+  once.
 - A source pattern without wildcards that names a missing file makes `Parse` throw
   `FileNotFoundException` naming it, before any file is parsed and without an error line.
 
@@ -103,6 +105,11 @@ This scenario is tested by `VhdlGenerator_Parse_LinkLoopBelowSourceFolder_Parses
 **Source with a second hard link is read**: Verifies that `src/h.vhd`, a hard link to a file
 outside `src`, is read and documented without an error.
 This scenario is tested by `VhdlGenerator_Parse_SourceWithSecondHardLink_IsRead`.
+
+**Source reached through a link and its real folder is parsed once**: Verifies that with `alias` a
+folder link to `src`, the patterns `src/*.vhd` and `alias/a.vhd` write one `Parsing` line, no error,
+and a page for the entity.
+This scenario is tested by `VhdlGenerator_Parse_SourceReachedThroughLinkAndRealFolder_ParsesItOnce`.
 
 **Missing source file named without wildcards stops the parse**: Verifies that with
 `src/good.vhd` present and the patterns `src/good.vhd` and `src/typo.vhd`, `Parse` throws
