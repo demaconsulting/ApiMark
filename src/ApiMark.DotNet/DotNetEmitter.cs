@@ -35,6 +35,12 @@ internal sealed class DotNetEmitter : IApiEmitter
     private const string RequiresLocationAttributeName = "System.Runtime.CompilerServices.RequiresLocationAttribute";
 
     /// <summary>
+    ///     The <c>AllowByRefLike</c> flag (<c>0x0020</c>) of <see cref="GenericParameterAttributes"/>, which the
+    ///     compiler sets for <c>allows ref struct</c> (C# 13, .NET 9). Mono.Cecil does not name it.
+    /// </summary>
+    private const GenericParameterAttributes AllowByRefLikeFlag = (GenericParameterAttributes)0x0020;
+
+    /// <summary>
     ///     Name of the entry-point type that the Microsoft.NET.Test.Sdk package generates (in the global
     ///     namespace) for every test project; see <see cref="IsToolGeneratedEntryPoint"/>.
     /// </summary>
@@ -2093,8 +2099,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <summary>Builds the C# <c>where</c> clauses for a list of generic parameters.</summary>
     /// <remarks>
     ///     The order follows C# rules: <c>class</c>/<c>struct</c>/<c>unmanaged</c>/<c>notnull</c> first, then type
-    ///     constraints, then <c>new()</c>. The implicit <c>System.ValueType</c> constraint emitted by the
-    ///     compiler for <c>struct</c> is not shown separately. Parameters with no constraints produce nothing.
+    ///     constraints, then <c>new()</c>, and last the C# 13 anti-constraint <c>allows ref struct</c>. The implicit
+    ///     <c>System.ValueType</c> constraint emitted by the compiler for <c>struct</c> is not shown separately.
+    ///     Parameters with no constraints produce nothing.
     /// </remarks>
     /// <param name="parameters">The generic parameters of a method.</param>
     /// <param name="contextNamespace">Used to simplify constraint type names.</param>
@@ -2126,6 +2133,12 @@ internal sealed class DotNetEmitter : IApiEmitter
                 parts.Add("new()");
             }
 
+            // C# requires the anti-constraint last; it widens the accepted type arguments to ref structs
+            if (AllowsByRefLike(parameter))
+            {
+                parts.Add("allows ref struct");
+            }
+
             if (parts.Count > 0)
             {
                 builder.Append($" where {parameter.Name} : {string.Join(", ", parts)}");
@@ -2134,6 +2147,18 @@ internal sealed class DotNetEmitter : IApiEmitter
 
         return builder.ToString();
     }
+
+    /// <summary>
+    ///     Determines whether a generic parameter carries the C# 13 anti-constraint <c>allows ref struct</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The anti-constraint is part of the caller's contract (a <c>Span&lt;T&gt;</c> or other ref struct is an
+    ///     accepted type argument), so it is shown like a constraint. Reads only metadata; thread-safe.
+    /// </remarks>
+    /// <param name="parameter">The generic parameter to inspect.</param>
+    /// <returns><see langword="true"/> when the parameter accepts ref struct type arguments.</returns>
+    private static bool AllowsByRefLike(GenericParameter parameter) =>
+        (parameter.Attributes & AllowByRefLikeFlag) != 0;
 
     /// <summary>Determines whether a generic parameter carries the C# <c>unmanaged</c> constraint.</summary>
     /// <param name="parameter">The generic parameter to inspect.</param>

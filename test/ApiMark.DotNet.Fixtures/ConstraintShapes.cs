@@ -86,4 +86,43 @@ public class ConstraintShapes
     public void Unconstrained<T>(T value)
     {
     }
+
+#if NET9_0_OR_GREATER
+    /// <summary>The allows ref struct anti-constraint alone (C# 13).</summary>
+    /// <typeparam name="T">The type, which may be a ref struct.</typeparam>
+    /// <param name="value">The value.</param>
+    public void AllowsRefStructOnly<T>(T value)
+        where T : allows ref struct
+    {
+    }
+
+    /// <summary>An interface constraint followed by the allows ref struct anti-constraint.</summary>
+    /// <typeparam name="T">The type, which may be a ref struct.</typeparam>
+    public void InterfaceAndAllowsRefStruct<T>()
+        where T : IDisposable, allows ref struct
+    {
+    }
+
+    /// <summary>A class, new(), and allows ref struct on separate parameters, in C# order.</summary>
+    /// <typeparam name="TKey">The key.</typeparam>
+    /// <typeparam name="TValue">The value, which may be a ref struct.</typeparam>
+    public void NewAndAllowsRefStruct<TKey, TValue>()
+        where TKey : class, new()
+        where TValue : notnull, allows ref struct
+    {
+    }
+#endif
 }
+
+#if NET9_0_OR_GREATER
+/// <summary>A generic type whose type parameter allows ref struct type arguments.</summary>
+/// <typeparam name="T">The type, which may be a ref struct.</typeparam>
+public class AllowsRefStructBox<T>
+    where T : allows ref struct
+{
+    /// <summary>Returns whether a value is given.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>Always <see langword="true"/>.</returns>
+    public bool Accept(T value) => true;
+}
+#endif

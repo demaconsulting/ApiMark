@@ -656,6 +656,14 @@ counterpart, do not. Tested by
 with an interface, a nullable interface constraint, and none for an unconstrained parameter. Tested by
 `DotNetEmitterGradualDisclosure_Emit_GenericConstraints_RenderedForEveryRecoverableShape`.
 
+**The allows ref struct anti-constraint**: Arrange the C# 13 fixtures (built for .NET 9 or later)
+`ConstraintShapes.AllowsRefStructOnly`, `InterfaceAndAllowsRefStruct`, and `NewAndAllowsRefStruct`, and the type
+`AllowsRefStructBox<T>`. Expected: `where T : allows ref struct`, `where T : IDisposable, allows ref struct`,
+`where TKey : class, new() where TValue : notnull, allows ref struct`, and the type signature
+`public class AllowsRefStructBox<T> where T : allows ref struct`, with the anti-constraint always last. Tested by
+`DotNetEmitterGradualDisclosure_Emit_GenericConstraints_RenderedForEveryRecoverableShape` and
+`DotNetEmitterGradualDisclosure_Emit_AllowsRefStructTypeParameter_RenderedInTypeSignature`.
+
 **Required-members constructors are not obsolete**: Arrange the required-member fixtures (`RequiredExportOptions`
 with an implicit constructor, `RequiredConstructorsClass`, `RequiredDerivedClass`, and the positional
 `RequiredRecord`) and synthetic constructors with every variation of the compiler marker. Expected: a constructor

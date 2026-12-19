@@ -583,7 +583,9 @@ method's generic parameters.
   (an `IsUnmanagedAttribute` on the parameter or a constraint modreq), `struct` (not-nullable
   value type), `class` (reference type), or `notnull` (see below); then each type constraint
   simplified by `TypeNameSimplifier` (the implicit `System.ValueType` is skipped for `struct` and
-  `unmanaged`); then `new()` unless `struct` or `unmanaged` already implies it.
+  `unmanaged`); then `new()` unless `struct` or `unmanaged` already implies it; and last, as C# requires,
+  the C# 13 anti-constraint `allows ref struct` when the parameter carries the `AllowByRefLike` flag
+  (`0x0020` of `GenericParameterAttributes`, which Mono.Cecil does not name; private `AllowsByRefLike`).
   A parameter with no parts produces no clause.
 - *notnull*: encoded only through nullable metadata. A parameter is `notnull` when it has no
   `class`, `struct`, `unmanaged`, or non-`System.Object` type constraint and its effective
@@ -842,7 +844,7 @@ The `new` modifier is recovered from the compiler's hiding rule (CS0108) for fie
 properties, events, and methods: a method hides base methods with identical parameter types and any base
 non-method of the same name; other members hide any accessible base member of the same name.
 Generic constraints are rebuilt from metadata flags and attributes (`notnull`, `unmanaged`, `struct`, `class`,
-`class?`, type constraints with their nullable annotation, `new()`).
+`class?`, type constraints with their nullable annotation, `new()`, `allows ref struct`).
 
 **Irreducible limits** (metadata does not record the source construct; the emitter prefers a missing
 modifier over a wrong one):
@@ -853,6 +855,6 @@ modifier over a wrong one):
 - A method that differs from a base method only by generic arity or modifiers (`ref` vs `out`) is matched by
   parameter-type full names only.
 - `notnull` is inferred from a nullable annotation of 1 on an otherwise unconstrained parameter, so code
-  compiled in a nullable-oblivious context loses it; `allows ref struct`, `default` constraints on overrides,
-  and explicit-interface-implementation constraints are not rendered.
+  compiled in a nullable-oblivious context loses it; `default` constraints on overrides and
+  explicit-interface-implementation constraints are not rendered.
 - Default interface method nuances (sealed or re-abstracted members) are not distinguished.

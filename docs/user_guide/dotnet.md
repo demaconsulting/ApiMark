@@ -221,14 +221,13 @@ Additional details rendered in signatures:
   (a `private set` or `internal set` does not appear at the default tiers).
 - Types from referenced assemblies always appear by their short name (`ExternalBaseClass`, never
   `External.ExternalBaseClass`).
-- The `new` modifier is recovered for fields, constants, properties, events, and methods that hide an
-  accessible base member, and `where` clauses show `notnull`, `unmanaged`, `struct`, `class`, `class?`,
-  `new()`, and nullable type constraints. Compiled metadata does not record some source constructs, so
-  these limits remain: `new` on a member that hides nothing cannot be reproduced; `new` is omitted when the
-  base type's assembly is not resolved (use `--reference-paths`) and when the hidden member is `internal` in
-  another assembly; `notnull` is not recoverable from code compiled without nullable annotations; and
-  `allows ref struct` constraints are not shown. When in doubt the tool omits a modifier rather than
-  inventing one.
+- The `new` modifier is recovered for fields, constants, properties, events, and methods that hide an accessible base
+  member, and `where` clauses show `notnull`, `unmanaged`, `struct`, `class`, `class?`, `new()`, nullable type
+  constraints, and last the C# 13 anti-constraint `allows ref struct` (`where T : IDisposable, allows ref struct`).
+  Compiled metadata does not record some source constructs, so these limits remain: `new` on a member that hides nothing
+  cannot be reproduced; `new` is omitted when the base type's assembly is not resolved (use `--reference-paths`) and
+  when the hidden member is `internal` in another assembly; and `notnull` is not recoverable from code compiled without
+  nullable annotations. When in doubt the tool omits a modifier rather than inventing one.
 - Overview rows list parameter names, defaults, nullability and `params`, and prefix non-public
   members with their accessibility (for example `protected OnResized()`) so overloads are
   distinguishable; page headings use the type-only form. The Type and Returns cells of a member that

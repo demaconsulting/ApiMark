@@ -359,11 +359,12 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_NewModifier_BaseTypeMembersHaveNone
               - DotNetEmitter_BuildMethodSignature_HidingInAndRefReadonlyMethods_RendersNewModifier
           - id: ApiMarkDotNet-DotNetEmitter-RecoverableConstraints
-            title: DotNetEmitter shall render the notnull, unmanaged, struct, class, class?, new(), and nullable type constraints that metadata allows recovering, and no clause for unconstrained parameters.
+            title: DotNetEmitter shall render the notnull, unmanaged, struct, class, class?, new(), and nullable type constraints that metadata allows recovering, and the allows ref struct anti-constraint last, for method and type parameters, and no clause for unconstrained parameters.
             justification: |
               Generic signatures are incomplete without their constraints.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_GenericConstraints_RenderedForEveryRecoverableShape
+              - DotNetEmitterGradualDisclosure_Emit_AllowsRefStructTypeParameter_RenderedInTypeSignature
           - id: ApiMarkDotNet-DotNetEmitter-RenderReferenceKindKeywords
             title: DotNetEmitter shall render the out, ref, in, and ref readonly keywords on by-reference parameters and the ref or ref readonly keyword on by-reference returns of methods and properties and on ref fields in signatures, overview rows, and page headings, without exposing compiler custom modifiers.
             justification: |
