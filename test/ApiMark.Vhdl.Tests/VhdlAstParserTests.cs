@@ -1204,6 +1204,42 @@ public class VhdlAstParserTests
         Assert.Equal("\\my entity\\", Assert.Single(model.Architectures).EntityName);
     }
 
+    /// <summary>
+    ///     Validates that an <c>@param</c> tag naming an extended identifier keeps the whole identifier as
+    ///     the name, including spaces and doubled (escaped) backslashes, so the description matches the
+    ///     parameter.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ExtendedParamTagWithSpace_NameEndsAtClosingBackslash()
+    {
+        // Arrange: parameters \my name\ and \a\\b\, documented with @param
+        string[] source =
+        [
+            "package p is",
+            "  --! @brief Does it.",
+            "  --! @param \\my name\\ The value.",
+            "  --! @param \\a\\\\b\\ The escaped one.",
+            "  --! @param \\only name\\",
+            "  procedure q(\\my name\\ : in bit; \\a\\\\b\\ : in bit; \\only name\\ : in bit);",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert: each @param name is the identifier as written, and the description is the rest
+        var subprogram = Assert.Single(Assert.Single(model.Packages).Subprograms);
+        Assert.Equal(["\\my name\\", "\\a\\\\b\\", "\\only name\\"], subprogram.Parameters.Select(p => p.Name));
+        Assert.NotNull(subprogram.Doc);
+        Assert.Equal(
+            [
+                new VhdlParamDoc("\\my name\\", "The value."),
+                new VhdlParamDoc("\\a\\\\b\\", "The escaped one."),
+                new VhdlParamDoc("\\only name\\", string.Empty),
+            ],
+            subprogram.Doc.Params);
+    }
+
     /// <summary>Validates that bit-string literals, block comments and tool directives are accepted.</summary>
     [Fact]
     public void VhdlAstParser_Parse_BitStringBlockCommentToolDirective_Accepted()

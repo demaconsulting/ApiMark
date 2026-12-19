@@ -294,8 +294,9 @@ that renders exactly as written and computes the id GitHub gives a heading, with
 literally in Markdown.
 
 - *Type*: In-process .NET public API.
-- *Role*: Shared utility — the C++ emitters and `CppTypeLinkResolver` escape every name,
-  signature, and type they write into headings, lists, link texts, paragraphs, and table cells.
+- *Role*: Shared utility — the C++ and VHDL emitters and `CppTypeLinkResolver` escape every
+  name, signature, and type they write into headings, lists, link texts, paragraphs, and table
+  cells.
 - *Contract*: `static string Escape(string text)` backslash-escapes the characters that would
   change the rendering, leaves `|` for the table writer and in-word `_` as written, and joins
   line breaks; `static string CodeSpan(string code)` returns an inline code span with a fence the

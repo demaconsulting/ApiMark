@@ -14,6 +14,9 @@ configuration are required.
 
 ### Acceptance Criteria
 
+- Architecture internal names are escaped and their code texts are code spans on one line.
+- `IdentifiersEqual` matches basic identifiers without regard to case and extended identifiers
+  exactly, and never matches an extended identifier to a basic one.
 - `VhdlEmitter.Emit` with a null factory argument throws `ArgumentNullException` immediately,
   before any writer or pipeline logic is invoked.
 - `VhdlEmitter.Emit` with the default (`GradualDisclosure`) format and at least one file model
@@ -41,3 +44,12 @@ This scenario is tested by `VhdlEmitter_Emit_SingleFileFormat_ProducesSingleOutp
 **Empty file models produces no output**: Verifies that when no file models are present,
 `Emit` returns early and no writers are created by the factory.
 This scenario is tested by `VhdlEmitter_Emit_EmptyFileModels_ProducesNoOutput`.
+
+**Architecture internals with extended identifiers**: Verifies that the internals `\st*\` (type
+written over two lines), `\k|v\`, `\s_\`, and `\p*\` are listed as `**\\st\*\\**` with the code
+span `(idle, run)`, `**\\k|v\\**`, `**\\s\_\\**`, and `**\\p\*\\**`. Tested by
+`VhdlEmitter_FormatArchitectureInternals_ExtendedIdentifiers_EscapesNamesAndFencesCode`.
+
+**VHDL identifier comparison**: Verifies that `Counter` equals `COUNTER`, `\Bus\` equals only
+`\Bus\`, not `\bus\`, and `\bus\` and `bus` differ in both orders. Tested by
+`VhdlEmitter_IdentifiersEqual_ExtendedAndBasic_FollowVhdlCaseRules`.

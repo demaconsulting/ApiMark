@@ -131,6 +131,9 @@ IDocumentationCoverageCapable from ApiMarkCore.
 
 ## Dependencies
 
+- **ApiMarkCore**: provides `IApiGenerator`, `IApiEmitter`, `EmitConfig`, `IContext`,
+  `IMarkdownWriterFactory`, `GlobFileCollector`, `CompactHeadingMarkdownWriter`, and
+  `MarkdownEscaper`.
 - **Antlr4.Runtime.Standard**: NuGet package providing the ANTLR4 runtime that
   executes the lexer and parser generated from ApiMark's own VHDL grammars
   (`VhdlLexer.g4`, `VhdlDeclParser.g4`, written by DEMA Consulting, MIT license);
@@ -176,6 +179,14 @@ N/A - not a safety-classified software item.
    architectures rendered inline); `factory.CreateMarkdown("", packageName)` creates
    each package page.
 8. For single-file: `factory.CreateMarkdown("", "api")` is the only file created.
+9. In both formats every VHDL name, including an extended identifier such as `\my*name\`, is
+   escaped with `MarkdownEscaper` before it is written into a heading, link text, bold entry, or
+   table cell, and types, values, definitions, and file names are code spans, so they render as
+   declared and table cells stay on one line. Gradual pages are addressed by file name and carry
+   no anchors; on a single-file page a heading id is the GitHub slug of the identifier as shown
+   (`\bus*\` gets `bus`), numbered `-1`, `-2` on repeats, and escaping never changes it.
+   Architectures are matched to entities with the VHDL identifier rules: basic identifiers
+   without regard to case, extended identifiers exactly.
 
 ## Design Constraints
 

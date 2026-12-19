@@ -123,10 +123,10 @@ internal sealed class VhdlEmitterSingleFile
         List<(VhdlArchitectureDecl Arch, string FileName)> allArchitectures,
         int depth)
     {
-        writer.WriteHeading(depth + 2, entity.Name);
+        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape(entity.Name));
 
         // Attribution: kind and source file
-        writer.WriteParagraph($"*Entity declared in `{fileName}`*");
+        writer.WriteParagraph($"*Entity declared in {MarkdownEscaper.CodeSpan(fileName)}*");
 
         var summary = VhdlEmitter.GetSummary(entity.Doc);
         writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : VhdlEmitter.NoDescriptionPlaceholder);
@@ -147,9 +147,9 @@ internal sealed class VhdlEmitterSingleFile
             var headers = new[] { "Name", "Type", "Default", VhdlEmitter.DescriptionColumnHeader };
             var rows = entity.Generics.Select(g => new[]
             {
-                g.Name,
-                g.TypeName,
-                g.DefaultValue ?? string.Empty,
+                MarkdownEscaper.Escape(g.Name),
+                MarkdownEscaper.Escape(g.TypeName),
+                MarkdownEscaper.Escape(g.DefaultValue ?? string.Empty),
                 VhdlEmitter.GetSummary(g.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder,
             });
             writer.WriteTable(headers, rows);
@@ -161,16 +161,16 @@ internal sealed class VhdlEmitterSingleFile
             var headers = new[] { "Name", "Direction", "Type", VhdlEmitter.DescriptionColumnHeader };
             var rows = entity.Ports.Select(p => new[]
             {
-                p.Name,
-                p.Direction,
-                p.TypeName,
+                MarkdownEscaper.Escape(p.Name),
+                MarkdownEscaper.Escape(p.Direction),
+                MarkdownEscaper.Escape(p.TypeName),
                 VhdlEmitter.GetSummary(p.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder,
             });
             writer.WriteTable(headers, rows);
         }
 
         var archsForEntity = allArchitectures
-            .Where(t => string.Equals(t.Arch.EntityName, entity.Name, StringComparison.OrdinalIgnoreCase))
+            .Where(t => VhdlEmitter.IdentifiersEqual(t.Arch.EntityName, entity.Name))
             .ToList();
         if (archsForEntity.Count > 0)
         {
@@ -179,9 +179,10 @@ internal sealed class VhdlEmitterSingleFile
             {
                 // Emit architecture as: **name** (`filename`): summary  or  **name** (`filename`)
                 var archSummary = VhdlEmitter.GetSummary(arch.Doc);
+                var archLabel = $"**{MarkdownEscaper.Escape(arch.Name)}** ({MarkdownEscaper.CodeSpan(archFileName)})";
                 writer.WriteParagraph(!string.IsNullOrEmpty(archSummary)
-                    ? $"**{arch.Name}** (`{archFileName}`): {archSummary}"
-                    : $"**{arch.Name}** (`{archFileName}`)");
+                    ? $"{archLabel}: {archSummary}"
+                    : archLabel);
 
                 // Emit extended architecture details as a follow-on paragraph if present
                 var archDetails = arch.Doc?.Details;
@@ -215,7 +216,7 @@ internal sealed class VhdlEmitterSingleFile
         VhdlDocComment? fileDoc,
         int depth)
     {
-        writer.WriteHeading(depth + 2, pkg.Name);
+        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape(pkg.Name));
 
         EmitPackageSummary(writer, pkg, fileName);
         VhdlEmitter.WriteFileDescription(writer, fileDoc, fileName);
@@ -238,7 +239,7 @@ internal sealed class VhdlEmitterSingleFile
     private static void EmitPackageSummary(IMarkdownWriter writer, VhdlPackageDecl pkg, string fileName)
     {
         // Attribution: kind and source file
-        writer.WriteParagraph($"*Package declared in `{fileName}`*");
+        writer.WriteParagraph($"*Package declared in {MarkdownEscaper.CodeSpan(fileName)}*");
 
         // Emit package summary paragraph
         var summary = VhdlEmitter.GetSummary(pkg.Doc);
@@ -267,7 +268,7 @@ internal sealed class VhdlEmitterSingleFile
         foreach (var t in pkg.Types)
         {
             // First paragraph: bold name, em-dash, backtick-wrapped definition
-            writer.WriteParagraph($"**{t.Name}** — `{t.Definition}`");
+            writer.WriteParagraph($"**{MarkdownEscaper.Escape(t.Name)}** — {MarkdownEscaper.CodeSpan(t.Definition)}");
 
             // Second paragraph: summary or placeholder
             var typeSummary = VhdlEmitter.GetSummary(t.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
@@ -298,8 +299,8 @@ internal sealed class VhdlEmitterSingleFile
         {
             // First paragraph: bold name, colon, backtick-wrapped type, equals and backtick-wrapped value if present
             var constHeader = string.IsNullOrEmpty(c.Value)
-                ? $"**{c.Name}** : `{c.TypeName}`"
-                : $"**{c.Name}** : `{c.TypeName}` = `{c.Value}`";
+                ? $"**{MarkdownEscaper.Escape(c.Name)}** : {MarkdownEscaper.CodeSpan(c.TypeName)}"
+                : $"**{MarkdownEscaper.Escape(c.Name)}** : {MarkdownEscaper.CodeSpan(c.TypeName)} = {MarkdownEscaper.CodeSpan(c.Value)}";
             writer.WriteParagraph(constHeader);
 
             // Second paragraph: summary or placeholder
@@ -331,7 +332,7 @@ internal sealed class VhdlEmitterSingleFile
         {
             // Single paragraph: bold component name em-dashed with summary to avoid standalone-bold MD036
             var compSummary = VhdlEmitter.GetSummary(c.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
-            writer.WriteParagraph($"**{c.Name}** — {compSummary}");
+            writer.WriteParagraph($"**{MarkdownEscaper.Escape(c.Name)}** — {compSummary}");
 
             // Optional extended details paragraph
             var compDetails = c.Doc?.Details;
@@ -357,7 +358,7 @@ internal sealed class VhdlEmitterSingleFile
     /// <param name="depth">Base heading depth for the library root; subprogram heading uses depth+3.</param>
     private static void EmitSubprogramSection(IMarkdownWriter writer, VhdlSubprogramDecl s, int depth)
     {
-        writer.WriteHeading(depth + 3, s.Name);
+        writer.WriteHeading(depth + 3, MarkdownEscaper.Escape(s.Name));
 
         // Signature first, as a fenced vhdl code block, matching the C++ and .NET member layout
         writer.WriteSignature("vhdl", s.Signature);
@@ -382,9 +383,9 @@ internal sealed class VhdlEmitterSingleFile
             var headers = new[] { "Name", "Type", VhdlEmitter.DescriptionColumnHeader };
             var rows = s.Parameters.Select(p => new[]
             {
-                p.Name,
-                VhdlEmitter.FormatParamType(p),
-                s.Doc?.Params.FirstOrDefault(pd => string.Equals(pd.Name, p.Name, StringComparison.OrdinalIgnoreCase))?.Description ?? VhdlEmitter.NoDescriptionPlaceholder,
+                MarkdownEscaper.Escape(p.Name),
+                MarkdownEscaper.Escape(VhdlEmitter.FormatParamType(p)),
+                s.Doc?.Params.FirstOrDefault(pd => VhdlEmitter.IdentifiersEqual(pd.Name, p.Name))?.Description ?? VhdlEmitter.NoDescriptionPlaceholder,
             });
             writer.WriteTable(headers, rows);
         }

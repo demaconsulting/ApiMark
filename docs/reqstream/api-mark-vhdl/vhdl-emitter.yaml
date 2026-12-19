@@ -15,7 +15,10 @@ sections:
               the dispatch from format-specific logic allows each format
               emitter to be tested in isolation while keeping the IApiEmitter
               contract uniform across all language modules.
-            children: [ApiMarkVhdl-VhdlEmitter-ImplementsIApiEmitter]
+            children:
+              - ApiMarkVhdl-VhdlEmitter-ImplementsIApiEmitter
+              - ApiMarkVhdl-VhdlEmitter-RenderNamesLiterally
+              - ApiMarkVhdl-VhdlEmitter-MatchIdentifiersAsVhdl
             tests:
               - VhdlEmitter_Emit_GradualDisclosureFormat_ProducesMultipleOutputFiles
               - VhdlEmitter_Emit_SingleFileFormat_ProducesSingleOutputFile
@@ -44,3 +47,22 @@ sections:
               Failing fast on a null factory provides a clear error before any writer
               or pipeline logic is invoked.
             tests: [VhdlEmitter_Emit_NullFactory_ThrowsArgumentNullException]
+          - id: ApiMarkVhdl-VhdlEmitter-RenderNamesLiterally
+            title: >-
+              VhdlEmitter shall Markdown-escape the names of the architecture internals it lists, and write their
+              definitions, types, values, and the file name of a file description as code spans on one line.
+            justification: |
+              Both output formats share these lists; an extended identifier such as \st*\ would otherwise lose
+              its backslashes and start emphasis.
+            tests:
+              - VhdlEmitter_FormatArchitectureInternals_ExtendedIdentifiers_EscapesNamesAndFencesCode
+          - id: ApiMarkVhdl-VhdlEmitter-MatchIdentifiersAsVhdl
+            title: >-
+              VhdlEmitter shall compare VHDL identifiers as VHDL does, treating basic identifiers as equal without
+              regard to case and extended identifiers as equal only when they are written identically, and never
+              treating an extended identifier as equal to a basic identifier.
+            justification: |
+              IEEE 1076-2008 makes extended identifiers case-sensitive and distinct from basic identifiers, so
+              matching architectures to entities and @param descriptions to parameters must follow the same rule.
+            tests:
+              - VhdlEmitter_IdentifiersEqual_ExtendedAndBasic_FollowVhdlCaseRules

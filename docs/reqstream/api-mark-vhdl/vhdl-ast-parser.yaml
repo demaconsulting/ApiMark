@@ -112,9 +112,22 @@ sections:
               Doc comment @param and @return entries carry human-readable descriptions
               for each parameter and the return value; capturing them enables richer
               generated documentation.
+            children:
+              - ApiMarkVhdl-VhdlAstParser-ParseExtendedParamTagNames
             tests:
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalDocHasParamEntry
               - VhdlAstParser_Parse_CommonTypesFixture_ToNaturalDocHasReturnEntry
+          - id: ApiMarkVhdl-VhdlAstParser-ParseExtendedParamTagNames
+            title: >-
+              VhdlAstParser shall take the name of an @param tag that starts with a backslash as the whole extended
+              identifier, up to its closing backslash, with a doubled backslash read as part of the name, and
+              shall take the rest of the line as the description.
+            justification: |
+              An extended identifier may contain spaces (IEEE 1076-2008), for example \my name\. Cutting the name
+              at the first space would record a name that matches no parameter and put the rest of the name into
+              the description, so the parameter would be shown without its description.
+            tests:
+              - VhdlAstParser_Parse_ExtendedParamTagWithSpace_NameEndsAtClosingBackslash
           - id: ApiMarkVhdl-VhdlAstParser-RejectInvalidSyntax
             title: VhdlAstParser shall throw InvalidOperationException when the declaration structure of a design-unit header, an entity generic or port clause, or a package declaration has a syntax error (including a generic, port, parameter, or generic map clause whose reserved word is not followed by its parenthesized list, in an entity or component header, a package header, a package or subprogram instantiation, a subprogram declaration, or a protected type declaration), when the file contains a character that is not valid VHDL or a block comment that is not closed, when a design unit is not closed, when an end clause in a body is not terminated by its semicolon, or when the file contains no design unit.
             justification: |

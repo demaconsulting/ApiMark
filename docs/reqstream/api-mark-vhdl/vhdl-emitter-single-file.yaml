@@ -20,6 +20,9 @@ sections:
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderArchitectureInternals
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderFileDescription
               - ApiMarkVhdl-VhdlEmitterSingleFile-CompletePage
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RenderNamesLiterally
+              - ApiMarkVhdl-VhdlEmitterSingleFile-ListOwnArchitectures
+              - ApiMarkVhdl-VhdlEmitterSingleFile-DescribeOwnParameters
             tests:
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesExactlyOneWriter
               - VhdlEmitterSingleFile_Emit_MinimalData_CreatesApiFileOnly
@@ -121,3 +124,38 @@ sections:
               complete would therefore be missing from the output.
             tests:
               - VhdlEmitterSingleFile_Emit_PackageWithSubprograms_CompletesPage
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderNamesLiterally
+            title: >-
+              VhdlEmitterSingleFile shall Markdown-escape the VHDL names, including extended identifiers, that it
+              writes into headings, bold entries, and table cells, write file names, types, definitions, and
+              values as code spans, leave a pipe for the table writer, and write every cell on one line, so that
+              each heading id is the GitHub slug of the identifier as declared.
+            justification: |
+              Extended identifiers such as \my*name\ and \a|b\ contain backslashes and Markdown syntax. Written
+              raw, the backslash escapes the next character and the asterisk starts emphasis, so the name is
+              shown wrongly. The anchors of single-file headings and compact entries must stay predictable: the
+              slug of the escaped heading is the slug of the identifier.
+            tests:
+              - VhdlEmitterSingleFile_Emit_ExtendedIdentifiers_EscapesHeadingsEntriesAndCells
+              - VhdlEmitterSingleFile_Emit_ExtendedIdentifiers_AnchorsAreSlugOfIdentifier
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-ListOwnArchitectures
+            title: >-
+              VhdlEmitterSingleFile shall list under an entity exactly the architectures whose entity name is the
+              same VHDL identifier, comparing basic identifiers without regard to case and extended identifiers
+              exactly.
+            justification: |
+              Extended identifiers are case-sensitive (IEEE 1076-2008), so \Bus\ and \bus\ are different
+              entities; listing the architectures of one under the other documents the wrong implementation.
+            tests:
+              - VhdlEmitterSingleFile_Emit_ExtendedEntitiesDifferingInCase_ListOwnArchitecturesOnly
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-DescribeOwnParameters
+            title: >-
+              VhdlEmitterSingleFile shall show for each subprogram parameter the @param description whose name is
+              the same VHDL identifier, comparing basic identifiers without regard to case and extended
+              identifiers exactly.
+            justification: |
+              Extended identifiers are case-sensitive (IEEE 1076-2008), so \Bus\ and \bus\ are different
+              parameters; showing the description of one for the other documents the wrong argument.
+            tests:
+              - VhdlEmitterSingleFile_Emit_ExtendedParametersDifferingInCase_DescribeOwnParameters
+              - VhdlEmitterSingleFile_Emit_BasicParameterDifferingInCase_ShowsDescription

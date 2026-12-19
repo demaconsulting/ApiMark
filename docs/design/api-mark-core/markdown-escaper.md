@@ -88,3 +88,6 @@ N/A - the unit uses only the .NET base class library.
 - **CppEmitter**, **CppEmitterGradualDisclosure**, **CppEmitterSingleFile**, and
   **CppTypeLinkResolver** (ApiMarkCpp) — escape C++ names, signatures, and types in headings,
   link text, paragraphs, and table cells, and fence using-declarations as code spans.
+- **VhdlEmitter**, **VhdlEmitterGradualDisclosure**, and **VhdlEmitterSingleFile** (ApiMarkVhdl)
+  — escape VHDL names, including extended identifiers, and fence types, values, definitions, and
+  file names as code spans.

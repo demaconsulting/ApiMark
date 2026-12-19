@@ -270,4 +270,55 @@ public class VhdlGeneratorTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    /// <summary>
+    ///     Validates end to end that VHDL extended identifiers with Markdown-significant characters render
+    ///     literally in gradual and single-file output, and that their heading ids are the GitHub slugs of
+    ///     the identifiers as declared.
+    /// </summary>
+    [Fact]
+    public void VhdlGenerator_Generate_ExtendedIdentifiers_RenderLiterally()
+    {
+        // Arrange: an entity and a port named with extended identifiers
+        var tempDir = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllText(
+                Path.Join(tempDir, "ext.vhd"),
+                """
+                --! @brief Extended entity.
+                ENTITY \my*name\ IS
+                    PORT (
+                        \a|b\ : IN STD_LOGIC --! Extended port.
+                    );
+                END ENTITY \my*name\;
+                """);
+            var options = new VhdlGeneratorOptions { LibraryName = "TestLib", WorkingDirectory = tempDir, Sources = ["*.vhd"] };
+            var context = new InMemoryContext();
+            var parsed = new VhdlGenerator(options).Parse(context);
+            var gradual = new InMemoryMarkdownWriterFactory();
+            var single = new InMemoryMarkdownWriterFactory();
+
+            // Act
+            parsed.Emit(gradual, new EmitConfig(), context);
+            parsed.Emit(single, new EmitConfig { Format = OutputFormat.SingleFile }, context);
+
+            // Assert: the identifiers are escaped in headings and cells of both formats
+            Assert.Empty(context.Errors);
+            foreach (var factory in new[] { gradual, single })
+            {
+                var operations = factory.Writers.Values.SelectMany(w => w.Operations).ToList();
+                var heading = Assert.Single(operations.OfType<HeadingOperation>(), h => h.Text == @"\\my\*name\\");
+                Assert.Contains(operations.OfType<TableOperation>().SelectMany(t => t.Rows), r => r[0] == @"\\a|b\\");
+
+                // Assert: the heading id is the slug of the identifier as declared
+                Assert.Equal(PageAnchorAllocator.Slug(@"\my*name\"), PageAnchorAllocator.Slug(heading.Text));
+            }
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

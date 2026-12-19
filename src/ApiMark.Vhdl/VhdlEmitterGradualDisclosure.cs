@@ -84,7 +84,7 @@ internal sealed class VhdlEmitterGradualDisclosure
             writer.WriteHeading(2, "Entities");
             var headers = new[] { "Name", VhdlEmitter.DescriptionColumnHeader };
             var rows = allEntities.Select(e =>
-                new[] { $"[{e.Name}]({_emitter.Names.Link(string.Empty, e)})", VhdlEmitter.GetSummary(e.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder });
+                new[] { $"[{MarkdownEscaper.Escape(e.Name)}]({_emitter.Names.Link(string.Empty, e)})", VhdlEmitter.GetSummary(e.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder });
             writer.WriteTable(headers, rows);
         }
 
@@ -93,7 +93,7 @@ internal sealed class VhdlEmitterGradualDisclosure
             writer.WriteHeading(2, "Packages");
             var headers = new[] { "Name", VhdlEmitter.DescriptionColumnHeader };
             var rows = allPackages.Select(p =>
-                new[] { $"[{p.Name}]({_emitter.Names.Link(string.Empty, p)})", VhdlEmitter.GetSummary(p.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder });
+                new[] { $"[{MarkdownEscaper.Escape(p.Name)}]({_emitter.Names.Link(string.Empty, p)})", VhdlEmitter.GetSummary(p.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder });
             writer.WriteTable(headers, rows);
         }
 
@@ -120,10 +120,10 @@ internal sealed class VhdlEmitterGradualDisclosure
         List<(VhdlArchitectureDecl Arch, string FileName)> allArchitectures)
     {
         using var writer = factory.CreateMarkdown(_emitter.Names.Directory(entity), _emitter.Names.Name(entity));
-        writer.WriteHeading(1, entity.Name);
+        writer.WriteHeading(1, MarkdownEscaper.Escape(entity.Name));
 
         // Attribution: kind and source file
-        writer.WriteParagraph($"*Entity declared in `{fileName}`*");
+        writer.WriteParagraph($"*Entity declared in {MarkdownEscaper.CodeSpan(fileName)}*");
 
         var summary = VhdlEmitter.GetSummary(entity.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
         writer.WriteParagraph(summary);
@@ -144,9 +144,9 @@ internal sealed class VhdlEmitterGradualDisclosure
             var headers = new[] { "Name", "Type", "Default", VhdlEmitter.DescriptionColumnHeader };
             var rows = entity.Generics.Select(g => new[]
             {
-                g.Name,
-                g.TypeName,
-                g.DefaultValue ?? string.Empty,
+                MarkdownEscaper.Escape(g.Name),
+                MarkdownEscaper.Escape(g.TypeName),
+                MarkdownEscaper.Escape(g.DefaultValue ?? string.Empty),
                 VhdlEmitter.GetSummary(g.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder,
             });
             writer.WriteTable(headers, rows);
@@ -158,9 +158,9 @@ internal sealed class VhdlEmitterGradualDisclosure
             var headers = new[] { "Name", "Direction", "Type", VhdlEmitter.DescriptionColumnHeader };
             var rows = entity.Ports.Select(p => new[]
             {
-                p.Name,
-                p.Direction,
-                p.TypeName,
+                MarkdownEscaper.Escape(p.Name),
+                MarkdownEscaper.Escape(p.Direction),
+                MarkdownEscaper.Escape(p.TypeName),
                 VhdlEmitter.GetSummary(p.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder,
             });
             writer.WriteTable(headers, rows);
@@ -168,7 +168,7 @@ internal sealed class VhdlEmitterGradualDisclosure
 
         // List architectures that implement this entity
         var archsForEntity = allArchitectures
-            .Where(t => string.Equals(t.Arch.EntityName, entity.Name, StringComparison.OrdinalIgnoreCase))
+            .Where(t => VhdlEmitter.IdentifiersEqual(t.Arch.EntityName, entity.Name))
             .ToList();
         if (archsForEntity.Count > 0)
         {
@@ -177,9 +177,10 @@ internal sealed class VhdlEmitterGradualDisclosure
             {
                 // Emit architecture as: **name** (`filename`): summary  or  **name** (`filename`)
                 var archSummary = VhdlEmitter.GetSummary(arch.Doc);
+                var archLabel = $"**{MarkdownEscaper.Escape(arch.Name)}** ({MarkdownEscaper.CodeSpan(archFileName)})";
                 writer.WriteParagraph(!string.IsNullOrEmpty(archSummary)
-                    ? $"**{arch.Name}** (`{archFileName}`): {archSummary}"
-                    : $"**{arch.Name}** (`{archFileName}`)");
+                    ? $"{archLabel}: {archSummary}"
+                    : archLabel);
 
                 // Emit extended architecture details as a follow-on paragraph if present
                 var archDetails = arch.Doc?.Details;
@@ -211,7 +212,7 @@ internal sealed class VhdlEmitterGradualDisclosure
     {
         var names = _emitter.Names;
         using var writer = factory.CreateMarkdown(names.Directory(pkg), names.Name(pkg));
-        writer.WriteHeading(1, pkg.Name);
+        writer.WriteHeading(1, MarkdownEscaper.Escape(pkg.Name));
 
         EmitPackageSummary(writer, pkg, fileName);
         VhdlEmitter.WriteFileDescription(writer, fileDoc, fileName);
@@ -237,7 +238,7 @@ internal sealed class VhdlEmitterGradualDisclosure
     private static void EmitPackageSummary(IMarkdownWriter writer, VhdlPackageDecl pkg, string fileName)
     {
         // Attribution: kind and source file
-        writer.WriteParagraph($"*Package declared in `{fileName}`*");
+        writer.WriteParagraph($"*Package declared in {MarkdownEscaper.CodeSpan(fileName)}*");
 
         // Emit package summary paragraph
         var summary = VhdlEmitter.GetSummary(pkg.Doc);
@@ -265,7 +266,7 @@ internal sealed class VhdlEmitterGradualDisclosure
         foreach (var t in pkg.Types)
         {
             // First paragraph: bold name, em-dash, backtick-wrapped definition
-            writer.WriteParagraph($"**{t.Name}** — `{t.Definition}`");
+            writer.WriteParagraph($"**{MarkdownEscaper.Escape(t.Name)}** — {MarkdownEscaper.CodeSpan(t.Definition)}");
 
             // Second paragraph: summary or placeholder
             var typeSummary = VhdlEmitter.GetSummary(t.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
@@ -295,8 +296,8 @@ internal sealed class VhdlEmitterGradualDisclosure
         {
             // First paragraph: bold name, colon, backtick-wrapped type, equals and backtick-wrapped value if present
             var constHeader = string.IsNullOrEmpty(c.Value)
-                ? $"**{c.Name}** : `{c.TypeName}`"
-                : $"**{c.Name}** : `{c.TypeName}` = `{c.Value}`";
+                ? $"**{MarkdownEscaper.Escape(c.Name)}** : {MarkdownEscaper.CodeSpan(c.TypeName)}"
+                : $"**{MarkdownEscaper.Escape(c.Name)}** : {MarkdownEscaper.CodeSpan(c.TypeName)} = {MarkdownEscaper.CodeSpan(c.Value)}";
             writer.WriteParagraph(constHeader);
 
             // Second paragraph: summary or placeholder
@@ -327,7 +328,7 @@ internal sealed class VhdlEmitterGradualDisclosure
         {
             // Single paragraph: bold component name em-dashed with summary to avoid standalone-bold MD036
             var compSummary = VhdlEmitter.GetSummary(c.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
-            writer.WriteParagraph($"**{c.Name}** — {compSummary}");
+            writer.WriteParagraph($"**{MarkdownEscaper.Escape(c.Name)}** — {compSummary}");
 
             // Optional extended details paragraph
             var compDetails = c.Doc?.Details;
@@ -355,7 +356,7 @@ internal sealed class VhdlEmitterGradualDisclosure
             // Paragraph: linked name and kind label — subfolder path so the reader can navigate
             var detailFile = _emitter.Names.Link(pageDirectory, s);
             var kindText = s.Kind == VhdlSubprogramKind.Function ? "Function" : "Procedure";
-            writer.WriteParagraph($"**[{s.Name}]({detailFile})** — *{kindText}*");
+            writer.WriteParagraph($"**[{MarkdownEscaper.Escape(s.Name)}]({detailFile})** — *{kindText}*");
 
             // Summary paragraph
             var subSummary = VhdlEmitter.GetSummary(s.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
@@ -376,11 +377,11 @@ internal sealed class VhdlEmitterGradualDisclosure
         VhdlSubprogramDecl s)
     {
         using var subWriter = factory.CreateMarkdown(_emitter.Names.Directory(s), _emitter.Names.Name(s));
-        subWriter.WriteHeading(1, s.Name);
+        subWriter.WriteHeading(1, MarkdownEscaper.Escape(s.Name));
 
         // Attribution: kind and owning package name
         var kindText = s.Kind == VhdlSubprogramKind.Function ? "Function" : "Procedure";
-        subWriter.WriteParagraph($"*{kindText} in `{pkg.Name}`*");
+        subWriter.WriteParagraph($"*{kindText} in {MarkdownEscaper.CodeSpan(pkg.Name)}*");
 
         // Summary paragraph
         var subSummary = VhdlEmitter.GetSummary(s.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
@@ -402,9 +403,9 @@ internal sealed class VhdlEmitterGradualDisclosure
             var headers = new[] { "Name", "Type", VhdlEmitter.DescriptionColumnHeader };
             var rows = s.Parameters.Select(p => new[]
             {
-                p.Name,
-                VhdlEmitter.FormatParamType(p),
-                s.Doc?.Params.FirstOrDefault(pd => string.Equals(pd.Name, p.Name, StringComparison.OrdinalIgnoreCase))?.Description ?? VhdlEmitter.NoDescriptionPlaceholder,
+                MarkdownEscaper.Escape(p.Name),
+                MarkdownEscaper.Escape(VhdlEmitter.FormatParamType(p)),
+                s.Doc?.Params.FirstOrDefault(pd => VhdlEmitter.IdentifiersEqual(pd.Name, p.Name))?.Description ?? VhdlEmitter.NoDescriptionPlaceholder,
             });
             subWriter.WriteTable(headers, rows);
         }
