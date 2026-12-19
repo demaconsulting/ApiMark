@@ -304,6 +304,79 @@ public class CppEmitterSingleFileTests
         Assert.Contains(writer.Operations.OfType<TableOperation>(), t => t.Rows.Any(r => r[0] == "Fast" && r[1] == "Runs fast."));
     }
 
+    /// <summary>
+    ///     Emits the declaration model of <see cref="CppEmitterGradualDisclosureTests.BuildDeclarationData"/> in the
+    ///     single-file format.
+    /// </summary>
+    /// <returns>The operations written to <c>api.md</c>.</returns>
+    private static List<object> EmitDeclarationData()
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = CppEmitterGradualDisclosureTests.BuildDeclarationData();
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+        return factory.GetWriter("", "api").Operations.Cast<object>().ToList();
+    }
+
+    /// <summary>
+    ///     Validates that a class section shows the qualified name with the template parameters, the <c>#include</c>,
+    ///     the template header, and the declaration line, as the gradual type page does.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_ClassSection_ShowsDeclarationLine()
+    {
+        // Arrange / Act
+        var signatures = EmitDeclarationData().OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert
+        Assert.Contains(
+            "// testlib::v1::Array<T, N>\n#include \"fixtures/decl.h\"\ntemplate <typename T, std::size_t N = 4>\nclass Array final : Base<Array>",
+            signatures);
+    }
+
+    /// <summary>Validates that a nested class section is qualified with its enclosing class, as on its gradual page.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_NestedClass_QualifiesWithEnclosingClass()
+    {
+        // Arrange / Act
+        var signatures = EmitDeclarationData().OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+        // Assert
+        Assert.Contains("// testlib::v1::Array::Node\n#include \"fixtures/decl.h\"\nstruct Node", signatures);
+        Assert.DoesNotContain(signatures, s => s.StartsWith("// testlib::v1::Node", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that an enum section shows the qualified name, the <c>#include</c>, and the declaration line, and
+    ///     each enumerator with its initializer as written.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_EnumSection_ShowsSignature()
+    {
+        // Arrange / Act
+        var operations = EmitDeclarationData();
+
+        // Assert
+        Assert.Contains(
+            "// testlib::v1::Mode\n#include \"fixtures/decl.h\"\nenum class Mode : unsigned char",
+            operations.OfType<SignatureOperation>().Select(s => s.Code));
+        Assert.Contains(operations.OfType<TableOperation>(), t => t.Rows.Select(r => r[0]).SequenceEqual(["Off", "On = 0x10"]));
+    }
+
+    /// <summary>Validates that the heading of an inline namespace is followed by the inline-namespace note.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_InlineNamespace_WritesInlineNote()
+    {
+        // Arrange / Act
+        var operations = EmitDeclarationData();
+
+        // Assert
+        var heading = operations.FindIndex(op => op is HeadingOperation { Text: "testlib::v1" });
+        Assert.True(heading >= 0, "Expected the namespace heading");
+        Assert.Equal(
+            "Inline namespace: its declarations are also members of `testlib`.",
+            Assert.IsType<ParagraphOperation>(operations[heading + 1]).Text);
+    }
+
     /// <summary>Validates that a namespace-scope variable template is emitted as an H3 section with its declaration.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_Variable_ContainsVariableSection()

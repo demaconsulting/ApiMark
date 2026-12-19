@@ -53,6 +53,8 @@ words:
   - cout
   - cppreference
   - Crefs
+  - Crtp
+  - cstddef
   - cstdint
   - declspec
   - dedented

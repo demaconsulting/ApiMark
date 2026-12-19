@@ -113,6 +113,12 @@ internal sealed class CppEmitterSingleFile
             var nsDisplay = nsDecls.QualifiedName;
             writer.WriteHeading(depth + 1, MarkdownEscaper.Escape(nsDecls.DisplayName));
 
+            // An inline namespace says that its declarations are also members of the enclosing namespace
+            if (CppEmitter.BuildInlineNamespaceNote(nsDecls) is { } inlineNote)
+            {
+                writer.WriteParagraph(inlineNote);
+            }
+
             // The namespace's own documentation, when it has a doc comment
             CppEmitter.WriteDocumentation(writer, nsDecls.Doc, InlineLayout with { WritePlaceholder = false });
 
@@ -132,7 +138,7 @@ internal sealed class CppEmitterSingleFile
             // Emit each enum as an H{depth+2} section
             foreach (var en in nsDecls.Enums.OrderBy(e => e.Name, StringComparer.Ordinal))
             {
-                WriteSingleFileEnumSection(writer, depth, en);
+                WriteSingleFileEnumSection(writer, depth + 2, nsDisplay, en);
             }
 
             // Emit each namespace-level type alias as an H{depth+2} section
@@ -163,15 +169,23 @@ internal sealed class CppEmitterSingleFile
     ///     bullet list and H{depth+3} sections for each visible member, followed by
     ///     peer H{depth+2} sections for any nested classes.
     /// </summary>
+    /// <remarks>
+    ///     A nested class is qualified with its enclosing classes (<c>mylib::Widget::Inner</c>), as on its
+    ///     gradual-disclosure page, so the qualified names of the class, its members, aliases, and enums are the same in
+    ///     both formats.
+    /// </remarks>
     /// <param name="writer">Markdown writer to write to.</param>
     /// <param name="depth">Heading depth offset from the library-level heading.</param>
-    /// <param name="nsDisplay">Display name of the enclosing namespace (e.g. <c>"mylib"</c>).</param>
+    /// <param name="scope">
+    ///     The qualified name of the enclosing scope: the namespace (e.g. <c>"mylib"</c>, empty for the global
+    ///     namespace) or, for a nested class, the enclosing class (e.g. <c>"mylib::Widget"</c>).
+    /// </param>
     /// <param name="cls">The class to emit.</param>
     /// <param name="parentClassName">When non-null, a parent-context note is emitted for nested types.</param>
     private void WriteSingleFileClassSection(
         IMarkdownWriter writer,
         int depth,
-        string nsDisplay,
+        string scope,
         CppClass cls,
         string? parentClassName = null)
     {
@@ -183,47 +197,22 @@ internal sealed class CppEmitterSingleFile
             writer.WriteParagraph($"Nested type of {MarkdownEscaper.CodeSpan(parentClassName)}.");
         }
 
-        WriteSingleFileClassSignature(writer, nsDisplay, cls);
+        // The signature names the class with its template parameters, like the gradual type page
+        var qualifiedName = CppEmitter.Qualify(scope, cls.Name + CppEmitter.BuildTemplateParamDisplay(cls));
+        writer.WriteSignature("cpp", CppEmitter.BuildClassSignature(cls, qualifiedName, _emitter.GetIncludePathOrNull(cls.Location)));
         CppEmitter.WriteDocumentation(writer, cls.Doc, InlineLayout with { TemplateParams = cls.TemplateParams });
-        WriteSingleFileClassMembers(writer, depth, nsDisplay, cls);
-        WriteSingleFileClassTypeAliases(writer, depth, nsDisplay, cls);
-        WriteSingleFileClassEnums(writer, depth, cls);
+        WriteSingleFileClassMembers(writer, depth, scope, cls);
+        WriteSingleFileClassTypeAliases(writer, depth, scope, cls);
+        WriteSingleFileClassEnums(writer, depth, scope, cls);
         WriteSingleFileClassUsingDeclarations(writer, depth, cls);
 
         // Emit nested classes as peer H{depth+2} sections with a parent-context note, each
         // specialization of a member class template right after its primary template
+        var classScope = CppEmitter.Qualify(scope, cls.Name);
         foreach (var nested in CppEmitter.OrderClasses(cls.NestedClasses))
         {
-            WriteSingleFileClassSection(writer, depth, nsDisplay, nested, cls.Name);
+            WriteSingleFileClassSection(writer, depth, classScope, nested, cls.Name);
         }
-    }
-
-    /// <summary>
-    ///     Emits the fenced C++ signature block for a class (qualified name comment, optional
-    ///     template declaration, and <c>#include</c> directive) when a source location is available.
-    /// </summary>
-    /// <param name="writer">Markdown writer to write to.</param>
-    /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
-    /// <param name="cls">The class whose signature to emit.</param>
-    private void WriteSingleFileClassSignature(IMarkdownWriter writer, string nsDisplay, CppClass cls)
-    {
-        var sourceFile = cls.Location?.File;
-        if (string.IsNullOrEmpty(sourceFile))
-        {
-            return;
-        }
-
-        var includePath = _emitter.GetIncludePath(sourceFile);
-        var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? cls.Name : $"{nsDisplay}::{cls.Name}";
-        var sigParts = new List<string> { $"// {qualifiedName}" };
-        var templateDecl = CppEmitter.BuildTemplateDeclaration(cls);
-        if (!string.IsNullOrEmpty(templateDecl))
-        {
-            sigParts.Add(templateDecl);
-        }
-
-        sigParts.Add($"#include \"{includePath}\"");
-        writer.WriteSignature("cpp", string.Join("\n", sigParts));
     }
 
     /// <summary>
@@ -232,7 +221,7 @@ internal sealed class CppEmitterSingleFile
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
     /// <param name="depth">Heading depth offset from the library-level heading.</param>
-    /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
+    /// <param name="nsDisplay">Qualified name of the scope enclosing the class: its namespace, or its enclosing class for a nested class.</param>
     /// <param name="cls">The class whose members to emit.</param>
     private void WriteSingleFileClassMembers(IMarkdownWriter writer, int depth, string nsDisplay, CppClass cls)
     {
@@ -273,7 +262,7 @@ internal sealed class CppEmitterSingleFile
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
     /// <param name="depth">Heading depth offset from the library-level heading.</param>
-    /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
+    /// <param name="nsDisplay">Qualified name of the scope enclosing the class: its namespace, or its enclosing class for a nested class.</param>
     /// <param name="cls">The class whose type aliases to emit.</param>
     private static void WriteSingleFileClassTypeAliases(IMarkdownWriter writer, int depth, string nsDisplay, CppClass cls)
     {
@@ -288,24 +277,19 @@ internal sealed class CppEmitterSingleFile
     }
 
     /// <summary>
-    ///     Emits the public nested enums of a class as H{depth+3} sub-entries, each with its summary
+    ///     Emits the public nested enums of a class as H{depth+3} sub-entries, each with its signature, summary,
     ///     and values table, below the class-scoped type aliases.
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
     /// <param name="depth">Heading depth offset from the library-level heading.</param>
+    /// <param name="scope">The qualified name of the scope enclosing the class.</param>
     /// <param name="cls">The class whose nested enums to emit.</param>
-    private static void WriteSingleFileClassEnums(IMarkdownWriter writer, int depth, CppClass cls)
+    private void WriteSingleFileClassEnums(IMarkdownWriter writer, int depth, string scope, CppClass cls)
     {
+        var classScope = CppEmitter.Qualify(scope, cls.Name);
         foreach (var en in cls.Enums.OrderBy(e => e.Name, StringComparer.Ordinal))
         {
-            writer.WriteHeading(depth + 3, MarkdownEscaper.Escape(en.Name));
-            CppEmitter.WriteDocumentation(writer, en.Doc, InlineLayout);
-            if (en.Values.Count > 0)
-            {
-                writer.WriteTable(
-                    new[] { "Value", CppEmitter.DescriptionColumnHeader },
-                    en.Values.Select(item => new[] { MarkdownEscaper.Escape(item.Name), CppEmitter.GetSummary(item.Doc) ?? CppEmitter.NoDescriptionPlaceholder }));
-            }
+            WriteSingleFileEnumSection(writer, depth + 3, classScope, en);
         }
     }
 
@@ -358,25 +342,22 @@ internal sealed class CppEmitterSingleFile
     }
 
     /// <summary>
-    ///     Emits an H{depth+2} section for a single C++ enum.
+    ///     Emits a section for a single C++ enum at a namespace (H{depth+2}) or in a class (H{depth+3}): its
+    ///     signature, documentation, and values table, as on the gradual-disclosure enum page.
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
-    /// <param name="depth">Heading depth offset from the library-level heading.</param>
+    /// <param name="level">The heading level of the section.</param>
+    /// <param name="scope">The qualified name of the enclosing namespace or class.</param>
     /// <param name="en">The enum to emit.</param>
-    private static void WriteSingleFileEnumSection(IMarkdownWriter writer, int depth, CppEnum en)
+    private void WriteSingleFileEnumSection(IMarkdownWriter writer, int level, string scope, CppEnum en)
     {
-        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape(en.Name));
+        writer.WriteHeading(level, MarkdownEscaper.Escape(en.Name));
+        writer.WriteSignature("cpp", CppEmitter.BuildEnumSignature(en, CppEmitter.Qualify(scope, en.Name), _emitter.GetIncludePathOrNull(en.Location)));
         CppEmitter.WriteDocumentation(writer, en.Doc, InlineLayout);
 
         if (en.Values.Count > 0)
         {
-            var enumHeaders = new[] { "Value", CppEmitter.DescriptionColumnHeader };
-            var enumRows = en.Values.Select(item =>
-            {
-                var itemSummary = CppEmitter.GetSummary(item.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                return new[] { MarkdownEscaper.Escape(item.Name), itemSummary };
-            });
-            writer.WriteTable(enumHeaders, enumRows);
+            writer.WriteTable(CppEmitter.EnumValueHeaders, en.Values.Select(CppEmitter.BuildEnumValueRow));
         }
     }
 
@@ -465,7 +446,7 @@ internal sealed class CppEmitterSingleFile
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
     /// <param name="depth">Heading depth offset from the library-level heading.</param>
-    /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
+    /// <param name="nsDisplay">Qualified name of the scope enclosing the class: its namespace, or its enclosing class for a nested class.</param>
     /// <param name="member">The member to emit; either <see cref="CppFunction"/> or <see cref="CppField"/>.</param>
     /// <param name="className">The declaring class name, used to build qualified names.</param>
     private static void WriteSingleFileMemberSection(
@@ -495,7 +476,7 @@ internal sealed class CppEmitterSingleFile
     ///     function/method member section.
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
-    /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
+    /// <param name="nsDisplay">Qualified name of the scope enclosing the class: its namespace, or its enclosing class for a nested class.</param>
     /// <param name="className">The declaring class name, used to build the qualified name comment.</param>
     /// <param name="fn">The function/method to emit.</param>
     private static void WriteSingleFileFunctionMemberBody(
@@ -518,7 +499,7 @@ internal sealed class CppEmitterSingleFile
     ///     Emits the declaration and the documentation of a single field member section.
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
-    /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
+    /// <param name="nsDisplay">Qualified name of the scope enclosing the class: its namespace, or its enclosing class for a nested class.</param>
     /// <param name="className">The declaring class name, used to build the qualified name comment.</param>
     /// <param name="field">The field to emit.</param>
     private static void WriteSingleFileFieldMemberBody(

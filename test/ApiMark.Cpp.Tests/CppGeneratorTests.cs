@@ -3892,4 +3892,141 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.True(factory.Writers.ContainsKey("global/Widget"), "Expected the page of global::Widget");
         Assert.True(factory.Writers.ContainsKey("global-namespace/Widget"), "Expected the page of the global Widget");
     }
+
+    /// <summary>Returns the code of every signature block of the single-file output.</summary>
+    /// <param name="factory">The single-file factory.</param>
+    /// <returns>The signature code blocks of <c>api.md</c>, in order.</returns>
+    private static List<string> GetSingleFileSignatures(InMemoryMarkdownWriterFactory factory) =>
+        factory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+    /// <summary>
+    ///     Validates that every class of the declaration fixture shows its declaration line, as declared (class key,
+    ///     template header after the <c>#include</c>, <c>final</c>, and the bases as written), the same in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TypeDeclarations_ShownInBothFormats()
+    {
+        // Arrange
+        const string include = "#include \"fixtures/DeclarationFixtures.h\"\n";
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Point"] = "// fixtures::declarations::Point\n" + include + "struct Point",
+            ["Value"] = "// fixtures::declarations::Value\n" + include + "union Value",
+            ["Array"] = "// fixtures::declarations::Array<T, N>\n" + include + "template <typename T, std::size_t N = 4>\nclass Array",
+            ["Derived"] = "// fixtures::declarations::Derived\n" + include + "class Derived final : public Widget",
+            ["Crtp"] = "// fixtures::declarations::Crtp\n" + include + "struct Crtp : Base<Crtp>",
+            ["Mixed"] = "// fixtures::declarations::Mixed\n" + include + "struct Mixed : private Point, protected virtual Widget",
+            ["Pack"] = "// fixtures::declarations::Pack<Bs...>\n" + include + "template <typename... Bs>\nstruct Pack : Bs...",
+        };
+
+        // Act
+        var singleFile = GetSingleFileSignatures(_fixture.PublicSingleFileFactory);
+
+        // Assert
+        foreach (var (type, signature) in expected)
+        {
+            Assert.Equal(signature, GetSignature(_fixture.PublicFactory, $"fixtures.declarations/{type}"));
+            Assert.Contains(signature, singleFile);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a typedef-named record and enumeration show the typedef form as their declaration line in
+    ///     both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TypedefNamedTags_ShowTypedefDeclaration()
+    {
+        // Act
+        var singleFile = GetSingleFileSignatures(_fixture.PublicSingleFileFactory);
+
+        // Assert
+        Assert.EndsWith("\ntypedef struct { ... } point_t;", GetSignature(_fixture.PublicFactory, "fixtures/point_t"), StringComparison.Ordinal);
+        Assert.EndsWith("\ntypedef enum { ... } power_mode_t;", GetSignature(_fixture.PublicFactory, "fixtures/power_mode_t"), StringComparison.Ordinal);
+        Assert.Contains(singleFile, s => s.EndsWith("\ntypedef union { ... } number_t;", StringComparison.Ordinal));
+        Assert.Contains(singleFile, s => s.EndsWith("\ntypedef enum { ... } power_mode_t;", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that every enumeration of the declaration fixture shows its declaration line (scoped keyword and
+    ///     underlying type as written) and each enumerator with its initializer as written, the same in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_EnumDeclarationsAndValues_ShownInBothFormats()
+    {
+        // Arrange
+        const string include = "#include \"fixtures/DeclarationFixtures.h\"\n";
+        var expected = new Dictionary<string, (string Signature, string[] Values)>(StringComparer.Ordinal)
+        {
+            ["Mode"] = ("// fixtures::declarations::Mode\n" + include + "enum class Mode : unsigned char", ["Off", "On = 0x10"]),
+            ["Flags"] = ("// fixtures::declarations::Flags\n" + include + "enum Flags : unsigned", [@"F1 = 1u \<\< 0", @"F2 = 1u \<\< 1"]),
+            ["Color"] = ("// fixtures::declarations::Color\n" + include + "enum Color", ["Red = 1", "Green"]),
+            ["Level"] = ("// fixtures::declarations::Level\n" + include + "enum struct Level : short", ["Low = -1"]),
+            ["Phase"] = ("// fixtures::declarations::Phase\n" + include + "enum class Phase", ["Start"]),
+            ["Widget/Kind"] = ("// fixtures::declarations::Widget::Kind\n" + include + "enum class Kind : char", ["First = 'a'", "Second"]),
+        };
+
+        // Act
+        var singleFile = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+        var singleFileSignatures = GetSingleFileSignatures(_fixture.PublicSingleFileFactory);
+        var singleFileTables = singleFile.OfType<TableOperation>().Select(t => t.Rows.Select(r => r[0]).ToList()).ToList();
+
+        // Assert
+        foreach (var (page, (signature, values)) in expected)
+        {
+            var writer = _fixture.PublicFactory.Writers[$"fixtures.declarations/{page}"];
+            Assert.Equal(signature, Assert.Single(writer.Operations.OfType<SignatureOperation>()).Code);
+            Assert.Equal(values, writer.Operations.OfType<TableOperation>().Single().Rows.Select(r => r[0]));
+            Assert.Contains(signature, singleFileSignatures);
+            Assert.Contains(singleFileTables, rows => rows.SequenceEqual(values));
+        }
+    }
+
+    /// <summary>
+    ///     Validates that the single file qualifies nested types, and their members, with their enclosing classes, as
+    ///     the gradual pages do.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_NestedTypeNames_QualifiedInSingleFile()
+    {
+        // Arrange
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Widget/Inner"] = "// fixtures::declarations::Widget::Inner\n",
+            ["Outer/In{int}"] = "// fixtures::declarations::Outer::In<int>\n",
+            ["Array/Node"] = "// fixtures::declarations::Array::Node<K>\n",
+        };
+
+        // Act
+        var singleFile = GetSingleFileSignatures(_fixture.PublicSingleFileFactory);
+
+        // Assert
+        foreach (var (page, comment) in expected)
+        {
+            Assert.StartsWith(comment, GetSignature(_fixture.PublicFactory, $"fixtures.declarations/{page}"), StringComparison.Ordinal);
+            Assert.Contains(singleFile, s => s.StartsWith(comment, StringComparison.Ordinal));
+        }
+
+        Assert.Contains(singleFile, s => s.StartsWith("// fixtures::declarations::Widget::Inner::z\n", StringComparison.Ordinal));
+        Assert.DoesNotContain(singleFile, s => s.StartsWith("// fixtures::declarations::Inner", StringComparison.Ordinal));
+        Assert.DoesNotContain(singleFile, s => s.StartsWith("// fixtures::declarations::In<int>", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that an inline namespace is marked as inline under its heading in both formats.</summary>
+    [Fact]
+    public void CppGenerator_Generate_InlineNamespace_MarkedInline()
+    {
+        // Arrange
+        const string note = "Inline namespace: its declarations are also members of `fixtures::declarations`.";
+        var singleFile = _fixture.PublicSingleFileFactory.Writers["api"].Operations.ToList();
+
+        // Act
+        var heading = singleFile.FindIndex(op => op is HeadingOperation { Text: "fixtures::declarations::v1" });
+
+        // Assert
+        Assert.Equal(note, _fixture.PublicFactory.Writers["fixtures.declarations.v1"].Operations.OfType<ParagraphOperation>().First().Text);
+        Assert.True(heading >= 0, "Expected the heading of the inline namespace");
+        Assert.Equal(note, Assert.IsType<ParagraphOperation>(singleFile[heading + 1]).Text);
+        Assert.DoesNotContain(_fixture.PublicFactory.Writers["fixtures.declarations"].Operations.OfType<ParagraphOperation>(), p => p.Text.StartsWith("Inline namespace", StringComparison.Ordinal));
+    }
 }

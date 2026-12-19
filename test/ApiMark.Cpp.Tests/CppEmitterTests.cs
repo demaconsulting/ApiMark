@@ -874,7 +874,7 @@ public class CppEmitterTests
         // Arrange
         var cls = new CppClass(
             "FinalWidget",
-            [new CppBaseType("Base")],
+            [new CppBaseType("Base") { Access = "public" }],
             [],
             [],
             [],
@@ -1023,7 +1023,7 @@ public class CppEmitterTests
         // Arrange
         var cls = new CppClass(
             "Circle",
-            [new CppBaseType("Shape"), new CppBaseType("Renderable")],
+            [new CppBaseType("Shape") { Access = "public" }, new CppBaseType("Renderable") { Access = "public" }],
             [],
             [],
             [],
@@ -1039,6 +1039,169 @@ public class CppEmitterTests
 
         // Assert
         Assert.Equal("class Circle : public Shape, public Renderable", result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildClassDeclaration"/> writes the class key as declared and a base
+    ///     written without an access specifier without one, as in <c>struct Crtp : Base&lt;Crtp&gt;</c>.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildClassDeclaration_StructWithUnwrittenAccess_OmitsAccess()
+    {
+        // Arrange
+        var crtp = new CppClass("Crtp", [new CppBaseType("Base<Crtp>")], [], [], [], [], [], false, false, null, null) { ClassKey = "struct" };
+        var value = new CppClass("Value", [], [], [], [], [], [], false, false, null, null) { ClassKey = "union" };
+
+        // Act / Assert
+        Assert.Equal("struct Crtp : Base<Crtp>", CppEmitter.BuildClassDeclaration(crtp));
+        Assert.Equal("union Value", CppEmitter.BuildClassDeclaration(value));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildClassDeclaration"/> writes each base as written: its access,
+    ///     <c>virtual</c>, and the ellipsis of a pack expansion.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildClassDeclaration_VirtualAndPackBases_RendersAsWritten()
+    {
+        // Arrange
+        var mixed = new CppClass(
+            "Mixed",
+            [
+                new CppBaseType("Point") { Access = "private" },
+                new CppBaseType("Widget") { Access = "protected", IsVirtual = true },
+                new CppBaseType("Bs") { IsPackExpansion = true },
+            ],
+            [],
+            [],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            null)
+        { ClassKey = "struct" };
+
+        // Act
+        var result = CppEmitter.BuildClassDeclaration(mixed);
+
+        // Assert
+        Assert.Equal("struct Mixed : private Point, protected virtual Widget, Bs...", result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildClassDeclaration"/> writes an unnamed record named by a
+    ///     <c>typedef</c> in the typedef form.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildClassDeclaration_TypedefNamedRecord_WritesTypedefForm()
+    {
+        // Arrange
+        var point = new CppClass("point", [], [], [], [], [], [], false, false, null, null) { ClassKey = "struct", IsTypedefNamed = true };
+
+        // Act
+        var result = CppEmitter.BuildClassDeclaration(point);
+
+        // Assert
+        Assert.Equal("typedef struct { ... } point;", result);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildClassSignature"/> writes the qualified-name comment, the
+    ///     <c>#include</c>, the template header, and the declaration line, in that order.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildClassSignature_Template_IncludeThenHeaderThenDeclaration()
+    {
+        // Arrange
+        var array = new CppClass(
+            "Array",
+            [],
+            [new CppTemplateParam("T") { Declaration = "typename T" }, new CppTemplateParam("N") { Declaration = "std::size_t N = 4" }],
+            [],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            null);
+
+        // Act
+        var withInclude = CppEmitter.BuildClassSignature(array, "conf::Array<T, N>", "conf/conf.hpp");
+        var withoutInclude = CppEmitter.BuildClassSignature(array, "conf::Array<T, N>", null);
+
+        // Assert
+        Assert.Equal("// conf::Array<T, N>\n#include \"conf/conf.hpp\"\ntemplate <typename T, std::size_t N = 4>\nclass Array", withInclude);
+        Assert.Equal("// conf::Array<T, N>\ntemplate <typename T, std::size_t N = 4>\nclass Array", withoutInclude);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildEnumDeclaration"/> writes the scoped keyword and the fixed
+    ///     underlying type of an enumeration as declared, and the typedef form for a typedef-named one.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildEnumDeclaration_ScopedWithUnderlyingType_ReturnsEnumClassLine()
+    {
+        // Arrange
+        var mode = new CppEnum("Mode", [], false, null, null) { ScopedKeyword = "class", UnderlyingType = "unsigned char" };
+        var flags = new CppEnum("Flags", [], false, null, null) { UnderlyingType = "unsigned" };
+        var level = new CppEnum("Level", [], false, null, null) { ScopedKeyword = "struct" };
+        var color = new CppEnum("Color", [], false, null, null);
+        var typedefNamed = new CppEnum("mode_t", [], false, null, null) { IsTypedefNamed = true };
+
+        // Act / Assert
+        Assert.Equal("enum class Mode : unsigned char", CppEmitter.BuildEnumDeclaration(mode));
+        Assert.Equal("enum Flags : unsigned", CppEmitter.BuildEnumDeclaration(flags));
+        Assert.Equal("enum struct Level", CppEmitter.BuildEnumDeclaration(level));
+        Assert.Equal("enum Color", CppEmitter.BuildEnumDeclaration(color));
+        Assert.Equal("typedef enum { ... } mode_t;", CppEmitter.BuildEnumDeclaration(typedefNamed));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildEnumSignature"/> writes the qualified-name comment, the
+    ///     <c>#include</c>, and the declaration line, and that <see cref="CppEmitter.BuildEnumValueRow"/> writes an
+    ///     enumerator with its initializer as written, escaped.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildEnumSignature_WithInitializers_WritesDeclarationAndValues()
+    {
+        // Arrange
+        var flags = new CppEnum(
+            "Flags",
+            [new CppEnumValue("F1", null) { Initializer = "1u << 0" }, new CppEnumValue("F2", null)],
+            false,
+            null,
+            null)
+        { UnderlyingType = "unsigned" };
+
+        // Act
+        var signature = CppEmitter.BuildEnumSignature(flags, "conf::Flags", "conf/conf.hpp");
+        var rows = flags.Values.Select(CppEmitter.BuildEnumValueRow).ToList();
+
+        // Assert
+        Assert.Equal("// conf::Flags\n#include \"conf/conf.hpp\"\nenum Flags : unsigned", signature);
+        Assert.Equal(@"F1 = 1u \<\< 0", rows[0][0]);
+        Assert.Equal("F2", rows[1][0]);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildInlineNamespaceNote"/> names the enclosing namespace of an inline
+    ///     namespace (or the global namespace) and writes nothing for a namespace that is not inline.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildInlineNamespaceNote_InlineNamespace_NamesEnclosingNamespace()
+    {
+        // Arrange
+        var nested = new CppEmitter.NamespaceDeclarations("conf::v1") { IsInline = true };
+        var topLevel = new CppEmitter.NamespaceDeclarations("v2") { IsInline = true };
+        var plain = new CppEmitter.NamespaceDeclarations("conf::detail");
+
+        // Act / Assert
+        Assert.Equal("Inline namespace: its declarations are also members of `conf`.", CppEmitter.BuildInlineNamespaceNote(nested));
+        Assert.Equal("Inline namespace: its declarations are also members of the global namespace.", CppEmitter.BuildInlineNamespaceNote(topLevel));
+        Assert.Null(CppEmitter.BuildInlineNamespaceNote(plain));
     }
 
     /// <summary>

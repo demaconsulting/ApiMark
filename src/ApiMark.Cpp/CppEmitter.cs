@@ -475,50 +475,181 @@ internal sealed partial class CppEmitter : IApiEmitter
     }
 
     /// <summary>
-    ///     Builds the class declaration line for a <see cref="CppClass"/> for display in the
-    ///     signature block of its type page, appending <c>final</c> when the class is marked
-    ///     final and base class names when inheritance is present.
+    ///     Builds the class declaration line for a <see cref="CppClass"/> for display in the signature block of its
+    ///     type page or section, as declared: the class key, the name, <c>final</c>, and the base clause.
     /// </summary>
     /// <remarks>
-    ///     Used when <see cref="CppClass.IsFinal"/> is true or when the class has direct base
-    ///     types so that the declaration fragment makes the constraint and inheritance chain
-    ///     immediately visible to readers without them needing to open the header file.
+    ///     Every class shows this line so readers see at a glance whether the type is a <c>class</c>, <c>struct</c>,
+    ///     or <c>union</c>, whether it can be derived from, and what it inherits, without opening the header. Each base
+    ///     shows the access and <c>virtual</c> written in the header and nothing more, so <c>struct Crtp :
+    ///     Base&lt;Crtp&gt;</c> is not shown as <c>public Base&lt;Crtp&gt;</c>, and a pack expansion keeps its
+    ///     <c>...</c>. An unnamed record named by a <c>typedef</c> is shown in the typedef form, because it has no
+    ///     name of its own to declare. Stateless and thread-safe.
     /// </remarks>
     /// <param name="cls">The C++ class to produce a declaration line for.</param>
     /// <returns>
-    ///     A C++ declaration string such as <c>class FinalClass final</c>,
-    ///     <c>class FinalClass final : public Shape</c>, or
-    ///     <c>class Circle : public Shape</c>.
+    ///     A C++ declaration string such as <c>struct Point</c>, <c>class FinalClass final : public Shape</c>,
+    ///     <c>struct Crtp : Base&lt;Crtp&gt;</c>, or <c>typedef struct { ... } point;</c>.
     /// </returns>
     internal static string BuildClassDeclaration(CppClass cls)
     {
-        var sb = new System.Text.StringBuilder();
-        sb.Append("class ");
-        sb.Append(cls.Name);
-
-        // Append the final specifier so readers can see at a glance that the class
-        // cannot be used as a base class
-        if (cls.IsFinal)
+        var baseClause = BuildBaseClause(cls.BaseTypes);
+        if (cls.IsTypedefNamed)
         {
-            sb.Append(" final");
+            return $"typedef {cls.ClassKey}{baseClause} {{ ... }} {cls.Name};";
         }
 
-        // Append base class names in the declaration when inheritance is present
-        // so the inheritance chain is visible without opening the header
-        if (cls.BaseTypes.Count > 0)
+        // The final specifier tells readers the class cannot be used as a base class
+        var final = cls.IsFinal ? " final" : string.Empty;
+        return $"{cls.ClassKey} {cls.Name}{final}{baseClause}";
+    }
+
+    /// <summary>Builds the base clause of a class declaration, such as <c> : public Shape, Renderable</c>.</summary>
+    /// <param name="baseTypes">The direct base types, in declaration order.</param>
+    /// <returns>The clause with its leading <c> : </c>, or an empty string when the class has no named base.</returns>
+    private static string BuildBaseClause(IReadOnlyList<CppBaseType> baseTypes)
+    {
+        var specifiers = baseTypes
+            .Select(BuildBaseSpecifier)
+            .Where(specifier => specifier.Length > 0)
+            .ToList();
+        return specifiers.Count > 0 ? $" : {string.Join(", ", specifiers)}" : string.Empty;
+    }
+
+    /// <summary>
+    ///     Builds one base specifier as written: the written access, <c>virtual</c>, and the type, with <c>...</c>
+    ///     after a pack expansion.
+    /// </summary>
+    /// <param name="baseType">The base type.</param>
+    /// <returns>A specifier such as <c>protected virtual Base&lt;int&gt;</c> or <c>Bs...</c>; empty when the type has no name.</returns>
+    private static string BuildBaseSpecifier(CppBaseType baseType)
+    {
+        var name = SimplifyTypeName(baseType.Name);
+        if (string.IsNullOrEmpty(name))
         {
-            var baseNames = cls.BaseTypes
-                .Select(bt => SimplifyTypeName(bt.Name))
-                .Where(n => !string.IsNullOrEmpty(n))
-                .ToList();
-            if (baseNames.Count > 0)
-            {
-                sb.Append(" : ");
-                sb.Append(string.Join(", ", baseNames.Select(n => $"public {n}")));
-            }
+            return string.Empty;
         }
 
-        return sb.ToString();
+        string?[] parts = [baseType.Access, baseType.IsVirtual ? "virtual" : null, baseType.IsPackExpansion ? $"{name}..." : name];
+        return string.Join(' ', parts.Where(part => !string.IsNullOrEmpty(part)));
+    }
+
+    /// <summary>
+    ///     Builds the enumeration declaration line for a <see cref="CppEnum"/> for display in the signature block of its
+    ///     page or section, as declared: <c>enum</c>, the scoped keyword, the name, and the fixed underlying type.
+    /// </summary>
+    /// <remarks>
+    ///     Readers need to know whether the enumerators are scoped (written <c>Mode::On</c>) and which type holds them,
+    ///     so the line shows both. An unnamed enumeration named by a <c>typedef</c> is shown in the typedef form.
+    ///     Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="en">The enumeration.</param>
+    /// <returns>
+    ///     A declaration such as <c>enum class Mode : unsigned char</c>, <c>enum Flags : unsigned</c>, <c>enum Color</c>,
+    ///     or <c>typedef enum { ... } mode_t;</c>.
+    /// </returns>
+    internal static string BuildEnumDeclaration(CppEnum en)
+    {
+        var enumBase = string.IsNullOrEmpty(en.UnderlyingType) ? string.Empty : $" : {en.UnderlyingType}";
+        if (en.IsTypedefNamed)
+        {
+            return $"typedef enum{enumBase} {{ ... }} {en.Name};";
+        }
+
+        var key = string.IsNullOrEmpty(en.ScopedKeyword) ? "enum" : $"enum {en.ScopedKeyword}";
+        return $"{key} {en.Name}{enumBase}";
+    }
+
+    /// <summary>
+    ///     Builds the signature block of a class: the qualified-name comment, the <c>#include</c> directive, the
+    ///     template header, and the class declaration line, in that order.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by the type page and the single-file section, so both formats show the same block. The template
+    ///     header goes right before the declaration it introduces (never before the <c>#include</c>), so the last
+    ///     lines form a valid declaration head.
+    /// </remarks>
+    /// <param name="cls">The class.</param>
+    /// <param name="qualifiedName">The qualified name shown in the comment, such as <c>mylib::Array&lt;T, N&gt;</c>.</param>
+    /// <param name="includePath">The include path of the header declaring the class, or <see langword="null"/> when unknown.</param>
+    /// <returns>The signature block text, lines separated by <c>\n</c>.</returns>
+    internal static string BuildClassSignature(CppClass cls, string qualifiedName, string? includePath) =>
+        BuildTypeSignature(qualifiedName, includePath, BuildTemplateDeclaration(cls), BuildClassDeclaration(cls));
+
+    /// <summary>
+    ///     Builds the signature block of an enumeration: the qualified-name comment, the <c>#include</c> directive, and
+    ///     the enumeration declaration line.
+    /// </summary>
+    /// <remarks>Shared by the enum page and the single-file section, so both formats show the same block.</remarks>
+    /// <param name="en">The enumeration.</param>
+    /// <param name="qualifiedName">The qualified name shown in the comment, such as <c>mylib::Mode</c>.</param>
+    /// <param name="includePath">The include path of the header declaring the enumeration, or <see langword="null"/> when unknown.</param>
+    /// <returns>The signature block text, lines separated by <c>\n</c>.</returns>
+    internal static string BuildEnumSignature(CppEnum en, string qualifiedName, string? includePath) =>
+        BuildTypeSignature(qualifiedName, includePath, string.Empty, BuildEnumDeclaration(en));
+
+    /// <summary>Gets the column headers of the values table of an enumeration, shared by both formats.</summary>
+    internal static string[] EnumValueHeaders => ["Value", DescriptionColumnHeader];
+
+    /// <summary>
+    ///     Builds the row of an enumerator in the values table of an enumeration: the enumerator with its initializer as
+    ///     written (<c>On = 0x10</c>), escaped, and its summary.
+    /// </summary>
+    /// <remarks>Shared by both formats so an enumerator reads the same everywhere. Stateless and thread-safe.</remarks>
+    /// <param name="value">The enumerator.</param>
+    /// <returns>The two table cells.</returns>
+    internal static string[] BuildEnumValueRow(CppEnumValue value)
+    {
+        var text = value.Initializer == null ? value.Name : $"{value.Name} = {value.Initializer}";
+        return [MarkdownEscaper.Escape(text), GetSummary(value.Doc) ?? NoDescriptionPlaceholder];
+    }
+
+    /// <summary>Joins the lines of a type signature block, leaving out the include and template lines when empty.</summary>
+    /// <param name="qualifiedName">The qualified name shown in the comment.</param>
+    /// <param name="includePath">The include path, or <see langword="null"/> when unknown.</param>
+    /// <param name="templateHeader">The template header, or empty for a declaration that is not a template.</param>
+    /// <param name="declaration">The declaration line.</param>
+    /// <returns>The signature block text.</returns>
+    private static string BuildTypeSignature(string qualifiedName, string? includePath, string templateHeader, string declaration)
+    {
+        string?[] lines =
+        [
+            $"// {qualifiedName}",
+            includePath == null ? null : $"#include \"{includePath}\"",
+            templateHeader.Length > 0 ? templateHeader : null,
+            declaration,
+        ];
+        return string.Join("\n", lines.OfType<string>());
+    }
+
+    /// <summary>Returns the include path of the header a declaration is in, or <see langword="null"/> when its location is unknown.</summary>
+    /// <param name="location">The declaration's source location, or <see langword="null"/>.</param>
+    /// <returns>The include path (see <see cref="GetIncludePath(string)"/>), or <see langword="null"/>.</returns>
+    internal string? GetIncludePathOrNull(CppSourceLocation? location) =>
+        string.IsNullOrEmpty(location?.File) ? null : GetIncludePath(location.File);
+
+    /// <summary>
+    ///     Builds the paragraph that marks an inline namespace, naming the namespace whose members its declarations also
+    ///     are, or <see langword="null"/> for a namespace that is not inline.
+    /// </summary>
+    /// <remarks>
+    ///     The declarations of an inline namespace (<c>inline namespace v1</c>) can be named without it (<c>conf::f</c>
+    ///     for <c>conf::v1::f</c>), so both formats say so under the namespace heading.
+    /// </remarks>
+    /// <param name="nsDecls">The namespace.</param>
+    /// <returns>The paragraph Markdown, or <see langword="null"/>.</returns>
+    internal static string? BuildInlineNamespaceNote(NamespaceDeclarations nsDecls)
+    {
+        if (!nsDecls.IsInline)
+        {
+            return null;
+        }
+
+        var separator = nsDecls.QualifiedName.LastIndexOf("::", StringComparison.Ordinal);
+        var enclosing = separator < 0
+            ? "the global namespace"
+            : MarkdownEscaper.CodeSpan(nsDecls.QualifiedName[..separator]);
+        return $"Inline namespace: its declarations are also members of {enclosing}.";
     }
 
     /// <summary>
@@ -597,8 +728,8 @@ internal sealed partial class CppEmitter : IApiEmitter
     }
 
     /// <summary>
-    ///     Builds the <c>template &lt;...&gt;</c> declaration line for a class, suitable for inclusion
-    ///     before the <c>#include</c> line in the signature block.
+    ///     Builds the <c>template &lt;...&gt;</c> declaration line for a class, shown right before its declaration line
+    ///     in the signature block (see <see cref="BuildClassSignature"/>).
     /// </summary>
     /// <param name="cls">The class to inspect for template parameters.</param>
     /// <returns>
@@ -1150,6 +1281,12 @@ internal sealed partial class CppEmitter : IApiEmitter
 
         /// <summary>Gets the doc comment attached to the namespace declaration, if any.</summary>
         public CppDocComment? Doc { get; }
+
+        /// <summary>
+        ///     Gets a value indicating whether the namespace is an inline namespace, whose declarations are also members
+        ///     of the enclosing namespace (see <see cref="BuildInlineNamespaceNote"/>).
+        /// </summary>
+        public bool IsInline { get; init; }
 
         /// <summary>Gets the list of owned classes and structs declared in this namespace.</summary>
         public List<CppClass> Classes { get; } = [];

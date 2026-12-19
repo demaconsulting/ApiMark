@@ -21,14 +21,14 @@ the C++ type and expression spellings those records hold.
 | `CppParamDoc` | Documented parameter name and description. |
 | `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Example (members listed below). |
 | `CppDocSection` | Labeled block of a doc comment (`@note`, `@warning`, `@pre`, titled `@par`, ...): label and text. |
-| `CppBaseType` | Direct base-class display name. |
+| `CppBaseType` | Direct base: name, written access (`null` if none), `virtual` and pack-expansion flags. |
 | `CppTemplateParam` | Template parameter: name (empty when unnamed), declaration as written, pack flag. |
-| `CppEnumValue` | Enumerator name and optional doc comment. |
+| `CppEnumValue` | Enumerator name, optional doc comment, and initializer as written (`null` when none). |
 | `CppParameter` | Function parameter: name, type name, optional default value. |
 | `CppField` | Class field (members listed below the table). |
 | `CppFunction` | Function or method (members listed below the table). |
 | `CppClass` | Class or struct (members listed below the table). |
-| `CppEnum` | Scoped or unscoped enum: name, values, deprecated flag, location, doc. |
+| `CppEnum` | Scoped or unscoped enum: name, values, deprecated flag, location, doc (init members listed below). |
 | `CppTypeAlias` | `using` alias, `typedef`, or alias template: name, underlying type, flags, location, doc. |
 | `CppUsingDeclaration` | Dependent using-declaration: name, declaration as written, accessibility, location, doc. |
 | `CppConcept` | C++20 concept: name, template params, header, constraint, deprecated flag, location, doc. |
@@ -64,6 +64,20 @@ The members of the larger model types are:
   arguments as written (`traits<int>`, `traits<T *>`).
 - `CppClass`: also `UsingDeclarations` (init property, default empty) for the dependent using-declarations of a
   class template, which cannot be resolved to members.
+- `CppClass`: also `ClassKey` (init property, default `class`; `struct` or `union` as declared) and
+  `IsTypedefNamed` (init property, default `false`) for an unnamed record named by a `typedef`, so the declaration
+  line shows the class as declared.
+- `CppBaseType`: also the init properties `Access` (the access specifier written for the base, or `null` when none
+  is written and the class key's default applies), `IsVirtual`, and `IsPackExpansion` (`Bs...`; `Name` holds the
+  pattern without the ellipsis).
+- `CppEnum`: also the init properties `ScopedKeyword` (`class` or `struct` for a scoped enumeration, else `null`),
+  `UnderlyingType` (the fixed underlying type as written, else as clang reports it, or `null` when none is declared),
+  and `IsTypedefNamed`.
+- `CppEnumValue`: also `Initializer` (init property): the initializer as written on one line (`0x10`, `1u << 0`), the
+  computed value when the text cannot be read, `/* ... */` when it is longer than 64 characters, or `null` when the
+  enumerator has none.
+- `CppNamespaceDecl`: also `IsInline` (init property, default `false`) for a namespace declared `inline` in any of
+  its declarations.
 - `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template.
 - `CppVariable`: also `IsSpecialization` (init property, default `false`) for an explicit or partial variable template
   specialization, whose `Name` holds its template arguments as written (`size_v<int>`); an init property rather than a

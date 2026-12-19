@@ -28,6 +28,14 @@ accurate type pages, member detail pages, and function signatures. Tested by
 `CppGenerator_Generate_ValidHeaders_CreatesEnumPage`, and
 `CppGenerator_Generate_TemplateClass_CreatesTypePage`.
 
+**Declaration heads are reported as written**: Verifies that clang reports the class key of each record, the type,
+written access, `virtual`, and pack expansion of each base, the scoped keyword and fixed underlying type of each
+enumeration, an enumerator initializer whose range covers it exactly (whether clang wraps it in a `ConstantExpr` or an
+`ImplicitCastExpr`), and whether a namespace is inline. Tested by
+`ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack`,
+`ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers`, and
+`ClangAstParser_Parse_InlineNamespace_MarkedInline`.
+
 **Doxygen doc comments are accessible on parsed declarations**: Verifies that structured Doxygen comment data is
 available on parsed declarations so ClangAstParser can render `@brief` descriptions as paragraphs in the output, that
 block commands such as `@throws` carry their exception type (as a command argument in clang 22, as text in clang 18),

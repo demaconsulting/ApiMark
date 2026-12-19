@@ -105,11 +105,30 @@ public record CppDocComment(
 }
 
 /// <summary>Names a base type in a C++ class inheritance list.</summary>
+/// <remarks>
+///     The base is shown in the class declaration line as written in the header, so the access, <c>virtual</c>, and
+///     pack expansion are kept as declared: a base of a <c>struct</c> written without an access specifier
+///     (<c>struct Crtp : Base&lt;Crtp&gt;</c>) has no <see cref="Access"/> and is not shown as <c>public</c>.
+/// </remarks>
 /// <param name="Name">
 ///     The display name of the base type as clang reports it in <c>type.qualType</c>,
-///     e.g. <c>"Shape"</c> or <c>"std::enable_shared_from_this&lt;Foo&gt;"</c>.
+///     e.g. <c>"Shape"</c> or <c>"std::enable_shared_from_this&lt;Foo&gt;"</c>; the pattern of a pack
+///     expansion (<c>"Bs"</c> for <c>Bs...</c>) without the ellipsis.
 /// </param>
-public record CppBaseType(string Name);
+public record CppBaseType(string Name)
+{
+    /// <summary>
+    ///     Gets the access specifier written for the base (<c>public</c>, <c>protected</c>, or <c>private</c>), or
+    ///     <see langword="null"/> when none is written and the default access of the class key applies.
+    /// </summary>
+    public string? Access { get; init; }
+
+    /// <summary>Gets a value indicating whether the base is declared <c>virtual</c>.</summary>
+    public bool IsVirtual { get; init; }
+
+    /// <summary>Gets a value indicating whether the base is a pack expansion (<c>Bs...</c>).</summary>
+    public bool IsPackExpansion { get; init; }
+}
 
 /// <summary>
 ///     Describes a single template parameter of a class, function, alias, variable, or concept template.
@@ -135,7 +154,16 @@ public record CppTemplateParam(string Name)
 /// <summary>Represents a single enumerator constant declared inside a C++ enum.</summary>
 /// <param name="Name">The enumerator name, e.g. <c>"Active"</c>.</param>
 /// <param name="Doc">Doxygen documentation attached to this value, or <see langword="null"/> when absent.</param>
-public record CppEnumValue(string Name, CppDocComment? Doc);
+public record CppEnumValue(string Name, CppDocComment? Doc)
+{
+    /// <summary>
+    ///     Gets the initializer of the enumerator as written in the header, on one line (e.g. <c>"0x10"</c> for
+    ///     <c>On = 0x10</c>, <c>"1u &lt;&lt; 0"</c>); the value clang computed when the text cannot be read from the
+    ///     header; <c>"/* ... */"</c> when it is longer than 64 characters; or <see langword="null"/> when the
+    ///     enumerator has no initializer (its value follows from the previous one).
+    /// </summary>
+    public string? Initializer { get; init; }
+}
 
 /// <summary>Represents a single parameter in a C++ function or method signature.</summary>
 /// <param name="Name">The parameter name as declared in the header.</param>
@@ -349,6 +377,23 @@ public record CppClass(
     ///     cannot be resolved to a member and are shown as written, in declaration order; empty when there are none.
     /// </summary>
     public IReadOnlyList<CppUsingDeclaration> UsingDeclarations { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the class key the class is declared with: <c>class</c>, <c>struct</c>, or <c>union</c>. Defaults to
+    ///     <c>class</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The class key tells readers the default member and base access (public for <c>struct</c> and
+    ///     <c>union</c>) and whether the type is a union, so the declaration line shows it as written.
+    /// </remarks>
+    public string ClassKey { get; init; } = "class";
+
+    /// <summary>
+    ///     Gets a value indicating whether the class is an unnamed record that a <c>typedef</c> names
+    ///     (<c>typedef struct { ... } point;</c>), so its <see cref="Name"/> is the typedef name and the
+    ///     declaration line shows the typedef form.
+    /// </summary>
+    public bool IsTypedefNamed { get; init; }
 }
 
 /// <summary>
@@ -391,7 +436,28 @@ public record CppEnum(
     IReadOnlyList<CppEnumValue> Values,
     bool IsDeprecated,
     CppSourceLocation? Location,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>
+    ///     Gets the keyword of a scoped enumeration as written (<c>class</c> for <c>enum class</c>, <c>struct</c> for
+    ///     <c>enum struct</c>), or <see langword="null"/> for an unscoped enumeration.
+    /// </summary>
+    public string? ScopedKeyword { get; init; }
+
+    /// <summary>
+    ///     Gets the fixed underlying type as written in the header (e.g. <c>"unsigned char"</c>,
+    ///     <c>"std::uint8_t"</c>, <c>"unsigned"</c>), as clang reports it when the text cannot be read from the
+    ///     header (e.g. <c>"unsigned int"</c>), or <see langword="null"/> when the enumeration declares none.
+    /// </summary>
+    public string? UnderlyingType { get; init; }
+
+    /// <summary>
+    ///     Gets a value indicating whether the enum is an unnamed enumeration that a <c>typedef</c> names
+    ///     (<c>typedef enum { ... } mode_t;</c>), so its <see cref="Name"/> is the typedef name and the
+    ///     declaration line shows the typedef form.
+    /// </summary>
+    public bool IsTypedefNamed { get; init; }
+}
 
 /// <summary>Represents a <c>using</c> type alias, <c>typedef</c>, or alias template declared in a C++ namespace or class.</summary>
 /// <param name="Name">The alias name (e.g. <c>fatal_error_code_t</c>).</param>
@@ -524,6 +590,12 @@ public record CppNamespaceDecl(
 
     /// <summary>Gets all owned namespace-scope variables and variable templates contributed to this namespace.</summary>
     public IReadOnlyList<CppVariable> Variables { get; init; } = [];
+
+    /// <summary>
+    ///     Gets a value indicating whether the namespace is declared <c>inline</c> (<c>inline namespace v1</c> or
+    ///     <c>namespace a::inline v1</c>), so its declarations are also members of the enclosing namespace.
+    /// </summary>
+    public bool IsInline { get; init; }
 }
 
 /// <summary>Encapsulates the complete parsed result returned by <see cref="ClangAstParser"/>.</summary>

@@ -22,7 +22,14 @@ Tests run with the standard xUnit.net test runner.
   function, concept).
 - A variable with the same name as a concept gets its own page after the concept (kind order class, enum, alias,
   function, concept, variable).
-- `BuildClassDeclaration` renders non-final, final, and inherited class declarations correctly.
+- `BuildClassDeclaration` renders non-final, final, and inherited class declarations correctly, with the class key
+  as declared, each base with only the access and `virtual` written in the header and the ellipsis of a pack
+  expansion, and a typedef-named record in the typedef form; `BuildEnumDeclaration` renders `enum`, the scoped
+  keyword, and the fixed underlying type, and a typedef-named enumeration in the typedef form.
+- `BuildClassSignature` writes the qualified-name comment, the `#include` (when known), the template header, and the
+  declaration line in that order; `BuildEnumSignature` writes the comment, the `#include`, and the declaration line;
+  `BuildEnumValueRow` writes an enumerator with its initializer as written, escaped; `BuildInlineNamespaceNote` names
+  the enclosing namespace of an inline namespace (or the global namespace) and is `null` for other namespaces.
 - `BuildVariableDeclaration` writes the storage class, `inline`, and `constexpr`, drops the top-level `const` a
   `constexpr` variable implies, binds a pointer to its name, and puts the name inside a function-pointer,
   member-pointer, or array declarator; `BuildTemplateHeader` writes `template <...>`,
@@ -104,6 +111,32 @@ the class declaration line in the form `class X : public Base`. Tested by
 **BuildClassDeclaration non-final no-base**: Verifies that a non-final class with no base types
 produces a declaration string containing only the class keyword and name. Tested by
 `CppEmitter_BuildClassDeclaration_NonFinalNoBase_ReturnsJustClassName`.
+
+**BuildClassDeclaration class key and unwritten access**: Verifies that a struct and a union show their class key and
+that a base written without an access specifier is shown without one (`struct Crtp : Base<Crtp>`). Tested by
+`CppEmitter_BuildClassDeclaration_StructWithUnwrittenAccess_OmitsAccess`.
+
+**BuildClassDeclaration virtual and pack bases**: Verifies that a private base, a protected virtual base, and a pack
+expansion are shown as written (`struct Mixed : private Point, protected virtual Widget, Bs...`). Tested by
+`CppEmitter_BuildClassDeclaration_VirtualAndPackBases_RendersAsWritten`.
+
+**BuildClassDeclaration typedef-named record**: Verifies that an unnamed record named by a typedef is shown as
+`typedef struct { ... } point;`. Tested by `CppEmitter_BuildClassDeclaration_TypedefNamedRecord_WritesTypedefForm`.
+
+**BuildClassSignature order**: Verifies that a class template's signature block is the qualified-name comment, the
+`#include`, the template header with its defaults, and the declaration line, and leaves out the `#include` when the
+header is unknown. Tested by `CppEmitter_BuildClassSignature_Template_IncludeThenHeaderThenDeclaration`.
+
+**BuildEnumDeclaration forms**: Verifies `enum class Mode : unsigned char`, `enum Flags : unsigned`,
+`enum struct Level`, `enum Color`, and `typedef enum { ... } mode_t;`. Tested by
+`CppEmitter_BuildEnumDeclaration_ScopedWithUnderlyingType_ReturnsEnumClassLine`.
+
+**BuildEnumSignature and values**: Verifies the enum signature block and that an enumerator with an initializer is
+shown as `F1 = 1u \<\< 0` and one without as its name. Tested by
+`CppEmitter_BuildEnumSignature_WithInitializers_WritesDeclarationAndValues`.
+
+**BuildInlineNamespaceNote**: Verifies the note of a nested and a top-level inline namespace and no note for a
+namespace that is not inline. Tested by `CppEmitter_BuildInlineNamespaceNote_InlineNamespace_NamesEnclosingNamespace`.
 
 **WriteCombinedMemberPage for overloads**: Verifies that overloads of one member name are written
 onto a single shared page. Tested by

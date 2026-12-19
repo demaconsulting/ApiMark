@@ -69,7 +69,8 @@ single `api.md` file.
   `OmitTitle` is set, the optional description paragraph, and
   iterates over namespaces. Within each namespace iteration, writes an H{depth+1}
   namespace heading (`nsDecls.DisplayName`, `(global namespace)` for the global namespace; declarations are
-  qualified with `nsDecls.QualifiedName`, which is empty for the global namespace, so they read unqualified) and the
+  qualified with `nsDecls.QualifiedName`, which is empty for the global namespace, so they read unqualified), for an
+  inline namespace the note of `CppEmitter.BuildInlineNamespaceNote` right under the heading, and the
   namespace's doc comment (`WriteDocumentation` without the
   placeholder; nothing when it has none), then calls `WriteSingleFileClassSection`,
   `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`,
@@ -79,18 +80,24 @@ single `api.md` file.
   concepts).
 
 **WriteSingleFileClassSection** (private): Emits an H{depth+2} section for a
-class.
+class, given the qualified name of its enclosing scope (the namespace, or the enclosing class of a nested class).
 
 - Writes the class name heading, optional parent-context note for nested types,
-  signature block (when a source location is available), the documentation and template parameter table
+  the signature block of `CppEmitter.BuildClassSignature` (the qualified name with the template parameters of a class
+  template, as on the gradual type page, the `#include` directive when the location is known, the template header, and
+  the declaration line), the documentation and template parameter table
   (`WriteDocumentation`), a compact member bullet list, H{depth+3} sections for each visible
   member via `WriteSingleFileMemberSection`, H{depth+3} sub-entries for each
   class-scoped type alias (with the Template Parameters table of an alias template) and (through
-  `WriteSingleFileClassEnums`, with the documentation and values table)
+  `WriteSingleFileClassEnums`, with the signature, documentation, and values table)
   each public nested enum, an H{depth+3} Using Declarations table (through
   `WriteSingleFileClassUsingDeclarations`) of the visible dependent using-declarations as written, and peer
   H{depth+2} sections for nested classes (in `CppEmitter.OrderClasses` order, so a
   specialization of a member class template follows its primary).
+- **Design decision**: a nested class is written with the class's qualified name as its enclosing scope, so the
+  qualified-name comments of the nested class and of its members, aliases, and enums name it with its enclosing
+  classes (`conf::Widget::Inner`, `conf::Outer::In<int>`), the same text as its gradual page. The scope used to stay
+  the namespace, which named a nested type as if it were declared in the namespace (`conf::Inner`).
 
 **WriteSingleFileFreeFunctionSection** (private static): Emits an H{depth+2}
 section for a free function, including parameter types in the heading,
@@ -106,8 +113,11 @@ signature. **Design decision**: the section used its own signature builder, whic
 the ellipsis and wrote a function-pointer return type before the name; it was removed so one builder serves every
 path.
 
-**WriteSingleFileEnumSection** (private static): Emits an H{depth+2} section for
-a C++ enum, including the documentation and an enum values table.
+**WriteSingleFileEnumSection** (private): Emits a section for a C++ enum at a given heading level (H{depth+2} at
+namespace scope, H{depth+3} for a nested enum through `WriteSingleFileClassEnums`): the heading, the signature block of
+`CppEmitter.BuildEnumSignature` (qualified name in its namespace or class, `#include` directive, and declaration line),
+the documentation, and a values table of `CppEmitter.BuildEnumValueRow` rows (each enumerator with its initializer as
+written), the same content as the gradual enum page.
 
 **WriteSingleFileTypeAliasSection** (private static): Emits an H{depth+2} section
 for a namespace-level C++ type alias.

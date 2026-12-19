@@ -112,6 +112,19 @@ from a single deterministic location. Tested by
 `{namespace}/{EnumName}` with an H1 heading matching the enum name and a values table listing all
 enumerators. Tested by `CppEmitterGradualDisclosure_Emit_Enum_CreatesEnumPage`.
 
+**Class page declaration line**: Verifies that the type page of a class template shows its qualified name with the
+template parameters, the `#include`, the template header with its defaults, and the declaration line with `final` and
+an unwritten base access left out, in that order, and that a nested struct's page shows `struct Node` qualified with
+its enclosing class. Tested by `CppEmitterGradualDisclosure_Emit_ClassPage_ShowsDeclarationLineAfterInclude`.
+
+**Enum page declaration and initializers**: Verifies that an enum page shows `enum class Mode : unsigned char` after
+the `#include` and the values `Off` and `On = 0x10`. Tested by
+`CppEmitterGradualDisclosure_Emit_EnumPage_ShowsDeclarationAndInitializers`.
+
+**Inline namespace note**: Verifies that the first paragraph of an inline namespace's page names the enclosing
+namespace whose members its declarations also are. Tested by
+`CppEmitterGradualDisclosure_Emit_InlineNamespace_WritesInlineNote`.
+
 **Type alias page**: Verifies that both namespace-level and class-scoped `using` type alias
 declarations produce their own pages at `{namespace}/{AliasName}` and
 `{namespace}/{ClassName}/{AliasName}` respectively, each containing the `using` declaration in a

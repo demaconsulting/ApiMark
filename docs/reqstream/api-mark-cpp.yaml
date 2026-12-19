@@ -23,6 +23,9 @@ sections:
           - ApiMarkCpp-CppGenerator-ApiMdListsAllNamespacesWithTypeCount
           - ApiMarkCpp-CppGenerator-GroupOperatorOverloadsOnSinglePage
           - ApiMarkCpp-CppGenerator-ShowDirectInheritanceInTypeSignature
+          - ApiMarkCpp-CppGenerator-RenderEnumDeclarationsAndValues
+          - ApiMarkCpp-CppGenerator-QualifyNestedTypeNames
+          - ApiMarkCpp-CppGenerator-MarkInlineNamespaces
           - ApiMarkCpp-CppGenerator-EmitIntraDocLinksInTableCells
           - ApiMarkCpp-CppGenerator-ApplyGitignoreStylePatternSelectionToHeaders
           - ApiMarkCpp-CppGenerator-SearchIncludeFoldersWithoutFollowingFoundLinks

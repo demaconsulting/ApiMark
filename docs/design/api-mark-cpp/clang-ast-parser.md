@@ -29,6 +29,9 @@ while walking the JSON AST; `Build(doc)` freezes it with the namespace's doc com
 name: the doc comment of the first documented block of each namespace in an owned header, filled by
 `WalkNamespace` and passed to `NamespaceBuilder.Build` by `BuildNamespaces`.
 
+**_inlineNamespaces** (private field): `HashSet<string>` of the qualified names of the namespaces declared `inline` in
+any declaration walked, filled by `WalkNamespace`; `BuildNamespaces` sets `CppNamespaceDecl.IsInline` from it.
+
 **_enclosingScopes** (private field): `List<(string Name, bool IsInlineNamespace)>` of the namespaces and classes
 whose bodies are being walked, outermost first, pushed and popped by `WalkNamespace` (with clang's `isInline`) and
 `BuildClass` (the class name without template arguments); used by `NormalizeMemberPointerScopes`.
@@ -417,13 +420,15 @@ to a member function a macro declares together with a hidden helper (for example
   names; a depth or index out of range, or an unnamed parameter, keeps the canonical spelling. When no argument is
   reported it uses `<...>`. The checks and naming are in `BuildClassSpecialization`, shared with the class-body walk, so
   a public explicit or partial specialization of a member class template is a nested class of the enclosing class.
-- **WalkNamespace** — extends the namespace qualification and recurses; a namespace
-  with a reserved name is skipped with its contents. A namespace block in an owned header records its own
-  `FullComment` (`ReadOwnDoc`) in `_namespaceDocs` when the namespace has none yet, so the first documented
-  block wins. clang attaches the comment of a nested namespace definition (`namespace a::b`) to `a` and to
-  the nested `b`, which it marks `isNested`; the author wrote it for `b`, so a block whose children include an
-  `isNested` namespace (`HasNestedNamespaceDefinition`) does not take it. The streaming pruner keeps the `inner`
-  of every namespace, so its `FullComment` is in the pruned document.
+- **WalkNamespace** — extends the namespace qualification and recurses; a namespace with a reserved name is skipped with
+  its contents. A namespace whose `NamespaceDecl` has `isInline` (also `namespace a::inline b`) is recorded in
+  `_inlineNamespaces`, and `BuildNamespaces` sets `CppNamespaceDecl.IsInline` for it, so a namespace is inline when any
+  of its declarations is (a reopening may omit the keyword). A namespace block in an owned header records its own
+  `FullComment` (`ReadOwnDoc`) in `_namespaceDocs` when the namespace has none yet, so the first documented block wins.
+  clang attaches the comment of a nested namespace definition (`namespace a::b`) to `a` and to the nested `b`, which it
+  marks `isNested`; the author wrote it for `b`, so a block whose children include an `isNested` namespace
+  (`HasNestedNamespaceDefinition`) does not take it. The streaming pruner keeps the `inner` of every namespace, so its
+  `FullComment` is in the pruned document.
 - **WalkClassTemplate** — collects template parameters before delegating the
   primary `CXXRecordDecl`.
 
@@ -432,11 +437,16 @@ to a member function a macro declares together with a hidden helper (for example
 - **ParseClass / BuildClass** — build `CppClass` records, including methods,
   fields, nested classes, aliases, deprecation, `final`, and direct base types.
   Members declared before any access specifier take the default access of the
-  class key in `tagUsed`: public for `struct` and `union`, private for `class`.
+  class key in `tagUsed`: public for `struct` and `union`, private for `class`; the class key is also kept as
+  `CppClass.ClassKey` for the declaration line, and `ParseTypedefNamedTag`/`HandleTypedefNamedTagInClass` mark a
+  record or enum named by a typedef `IsTypedefNamed`.
   Nested records go through the same method, so nested unions follow the same rule.
   Base-type extraction uses two paths: clang 18+ top-level `bases` array first,
   and older-clang `CXXBaseSpecifier` children through `HandleCxxBaseSpecifier`
-  when the top-level array is absent.
+  when the top-level array is absent. Both parse each specifier with `ParseBaseSpecifier`, which keeps the base as
+  written: the type (`type.qualType`, as written, such as `Base<Crtp>`), `writtenAccess` as `CppBaseType.Access`
+  (`null` for `none`, so an unwritten access is never shown as the access in effect), `isVirtual`, and
+  `isPackExpansion`; the fields are the same in clang 18 and 22.
 - **HandleNestedCxxRecord** — parses public nested class definitions.
 - **HandleTypedefNamedTagInClass** — an unnamed record held in `ClassBodyState.PendingAnonymousRecord` or an unnamed
   enum held in `ClassBodyState.PendingUnnamedEnum`, followed by a public `TypedefDecl` that owns it, becomes a nested
@@ -539,7 +549,29 @@ to a member function a macro declares together with a hidden helper (for example
   This documents the prototype and definition head that CppUnitTest.h's `TEST_MODULE_INITIALIZE` and
   `TEST_MODULE_CLEANUP` expand to once (clang attaches the comment above the macro use to both).
 - **ParseEnum** — builds `CppEnum` and enumerator records, including per-value
-  comments.
+  comments, through `BuildEnum`, which also keeps the scoped keyword (`scopedEnumTag`) and the fixed underlying type
+  (`ReadEnumUnderlyingType`), and each enumerator's initializer (`ReadEnumeratorInitializer`).
+
+#### Source text readers (`ClangAstParser.SourceText.cs`)
+
+Readers that recover parts of a declaration as written from the source ranges clang reports, where the JSON holds only
+a normalized or computed form. The offsets are the same in clang 18 and 22; the computed values are not, so the text is
+preferred and the AST value is only the fallback (header unreadable, text from a macro).
+
+- **ReadEnumeratorInitializer** — the initializer of an `EnumConstantDecl` is its one child that is not the doc comment
+  or an attribute (`IsInitializerExpression`), whatever its kind: clang 22 wraps it in a `ConstantExpr` holding the
+  computed `value`, clang 18 may give an `ImplicitCastExpr` without one, and the range covers the expression exactly in
+  both. The text is read with `ReadDefaultArgumentText` (a lone `=` must precede it; a function-like macro at the end
+  is extended through its arguments; lines are joined), else the `ConstantExpr` value (`ReadConstantExpressionValue`),
+  else a simple literal (`ExtractDefaultValue`), else `/* ... */`, which also replaces a text longer than 64
+  characters. `null` when the enumerator has no initializer.
+- **ReadEnumUnderlyingType / ReadEnumBaseText** — `fixedUnderlyingType.qualType` keeps an alias as written
+  (`std::uint8_t`) but spells a builtin type in full (`unsigned int` for `unsigned`), and is `int` for every scoped
+  enumeration, even one with no type written, so the header decides when it can be read: the text between the `:`
+  after the enumeration name (`loc`, not from a macro, separated only by whitespace) and the next `{` or `;` is the
+  type (whitespace runs collapsed), and a `{` or `;` right after the name means none is written (`null`). When the
+  header cannot be read there, or the text holds a comment or preprocessor line, the reported type is used. `null`
+  when clang reports no fixed underlying type.
 - **ParseTypeAlias / ParseTypeAliasTemplate** — build namespace-level `CppTypeAlias` records from
   `TypeAliasDecl`, `TypedefDecl` (a `typedef` declares the same thing as a `using` alias, so both
   share one record), and `TypeAliasTemplateDecl` nodes, through the shared builders:

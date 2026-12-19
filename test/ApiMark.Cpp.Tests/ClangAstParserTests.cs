@@ -2355,6 +2355,126 @@ public partial class ClangAstParserTests
         return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
     }
 
+    /// <summary>Parses the declaration fixture header and returns its namespaces by qualified name.</summary>
+    /// <returns>The namespaces of <c>DeclarationFixtures.h</c>, keyed by qualified name.</returns>
+    private static Dictionary<string, CppNamespaceDecl> ParseDeclarationFixture()
+    {
+        var header = Path.Join(FixturePaths.GetFixtureNamespaceDir(), "DeclarationFixtures.h");
+        var result = ClangAstParser.Parse([header], BuildOptions());
+        Assert.Empty(result.Errors);
+        return result.Namespaces.ToDictionary(ns => ns.QualifiedName, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that classes are returned with their class key (<c>class</c>, <c>struct</c>, <c>union</c>) and
+    ///     their bases as written: the written access only (none for <c>struct Crtp : Base&lt;Crtp&gt;</c>),
+    ///     <c>virtual</c>, and a pack expansion.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseDeclarationFixture()["fixtures::declarations"].Classes.ToDictionary(c => c.Name, StringComparer.Ordinal);
+
+        // Assert: class keys as declared
+        Assert.Equal("struct", classes["Point"].ClassKey);
+        Assert.Equal("union", classes["Value"].ClassKey);
+        Assert.Equal("class", classes["Array"].ClassKey);
+        Assert.Equal("class", classes["Derived"].ClassKey);
+
+        // Assert: bases as written
+        Assert.Equal(new CppBaseType("Widget") { Access = "public" }, Assert.Single(classes["Derived"].BaseTypes));
+        Assert.Equal(new CppBaseType("Base<Crtp>"), Assert.Single(classes["Crtp"].BaseTypes));
+        Assert.Equal(
+            [new CppBaseType("Point") { Access = "private" }, new CppBaseType("Widget") { Access = "protected", IsVirtual = true }],
+            classes["Mixed"].BaseTypes);
+        Assert.Equal(new CppBaseType("Bs") { IsPackExpansion = true }, Assert.Single(classes["Pack"].BaseTypes));
+    }
+
+    /// <summary>
+    ///     Validates that enumerations are returned with their scoped keyword, their fixed underlying type as written,
+    ///     and each enumerator's initializer as written, also for a nested enumeration.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var ns = ParseDeclarationFixture()["fixtures::declarations"];
+        var enums = ns.Enums.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        var kind = Assert.Single(ns.Classes.Single(c => c.Name == "Widget").Enums);
+
+        // Assert: declaration line parts
+        Assert.Equal<(string?, string?)>(("class", "unsigned char"), (enums["Mode"].ScopedKeyword, enums["Mode"].UnderlyingType));
+        Assert.Equal<(string?, string?)>((null, "unsigned"), (enums["Flags"].ScopedKeyword, enums["Flags"].UnderlyingType));
+        Assert.Equal<(string?, string?)>((null, null), (enums["Color"].ScopedKeyword, enums["Color"].UnderlyingType));
+        Assert.Equal<(string?, string?)>(("struct", "short"), (enums["Level"].ScopedKeyword, enums["Level"].UnderlyingType));
+        Assert.Equal<(string?, string?)>(("class", null), (enums["Phase"].ScopedKeyword, enums["Phase"].UnderlyingType));
+        Assert.Equal<(string?, string?)>(("class", "char"), (kind.ScopedKeyword, kind.UnderlyingType));
+
+        // Assert: initializers as written; none for an enumerator without one
+        Assert.Equal(new string?[] { null, "0x10" }, enums["Mode"].Values.Select(v => v.Initializer));
+        Assert.Equal(new string?[] { "1u << 0", "1u << 1" }, enums["Flags"].Values.Select(v => v.Initializer));
+        Assert.Equal(new string?[] { "1", null }, enums["Color"].Values.Select(v => v.Initializer));
+        Assert.Equal(new string?[] { "-1" }, enums["Level"].Values.Select(v => v.Initializer));
+        Assert.Equal(new string?[] { "'a'", null }, kind.Values.Select(v => v.Initializer));
+    }
+
+    /// <summary>Validates that an inline namespace is marked inline and its enclosing namespace is not.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_InlineNamespace_MarkedInline()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var namespaces = ParseDeclarationFixture();
+
+        // Assert
+        Assert.True(namespaces["fixtures::declarations::v1"].IsInline);
+        Assert.False(namespaces["fixtures::declarations"].IsInline);
+    }
+
+    /// <summary>
+    ///     Validates that an unnamed record or enumeration named by a <c>typedef</c> is marked typedef-named, at
+    ///     namespace scope and in a class.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TypedefNamedTags_MarkedTypedefNamed()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("TypedefRecordFixtures.h");
+        var host = fixturesNs.Classes.Single(c => c.Name == "TypedefRecordHost");
+
+        // Assert
+        Assert.True(fixturesNs.Classes.Single(c => c.Name == "point_t").IsTypedefNamed);
+        Assert.Equal("union", fixturesNs.Classes.Single(c => c.Name == "number_t").ClassKey);
+        Assert.True(fixturesNs.Enums.Single(e => e.Name == "power_mode_t").IsTypedefNamed);
+        Assert.True(host.NestedClasses.Single(c => c.Name == "cell_t").IsTypedefNamed);
+        Assert.True(host.Enums.Single(e => e.Name == "cell_kind_t").IsTypedefNamed);
+        Assert.False(host.IsTypedefNamed);
+    }
+
     /// <summary>
     ///     Validates that a namespace-scope <c>inline constexpr</c> variable is returned with its type,
     ///     qualifiers, literal value, and doc comment.

@@ -185,6 +185,13 @@ internal sealed partial class ClangAstParser
     private readonly Dictionary<string, CppDocComment> _namespaceDocs = new(StringComparer.Ordinal);
 
     /// <summary>
+    ///     The fully-qualified names of the namespaces declared <c>inline</c> in any declaration walked, filled by
+    ///     <see cref="WalkNamespace"/>, so each namespace's <see cref="CppNamespaceDecl.IsInline"/> is set when any of
+    ///     its declarations is inline (a reopening may omit the keyword).
+    /// </summary>
+    private readonly HashSet<string> _inlineNamespaces = new(StringComparer.Ordinal);
+
+    /// <summary>
     ///     Caches the raw bytes of each header file read while recovering concept, template-parameter, and
     ///     default-argument source text or the doc comment above a macro use, keyed by the file path exactly as
     ///     clang reports it.
@@ -2059,8 +2066,15 @@ internal sealed partial class ClangAstParser
             _namespaceDocs[qualName] = doc;
         }
 
-        // The namespace is an enclosing scope of its declarations while its body is walked
-        _enclosingScopes.Add((name, GetBoolProperty(node, "isInline")));
+        // The namespace is an enclosing scope of its declarations while its body is walked; an inline namespace is
+        // recorded so its page can say that its declarations are also members of the enclosing namespace
+        var isInline = GetBoolProperty(node, "isInline");
+        if (isInline)
+        {
+            _inlineNamespaces.Add(qualName);
+        }
+
+        _enclosingScopes.Add((name, isInline));
         try
         {
             WalkNodes(inner, qualName);
@@ -2239,12 +2253,12 @@ internal sealed partial class ClangAstParser
         {
             if (IsOwned(_currentFile) && BuildEnum(tag, name, typedefDoc) is { } cppEnum)
             {
-                GetNsBuilder(nsQualName).Enums.Add(cppEnum);
+                GetNsBuilder(nsQualName).Enums.Add(cppEnum with { IsTypedefNamed = true });
             }
         }
         else if (BuildClass(tag, nsQualName, null, name, typedefDoc) is { } cls)
         {
-            GetNsBuilder(nsQualName).Classes.Add(cls);
+            GetNsBuilder(nsQualName).Classes.Add(cls with { IsTypedefNamed = true });
         }
     }
 
@@ -2780,6 +2794,7 @@ internal sealed partial class ClangAstParser
         {
             Enums = state.Enums,
             UsingDeclarations = state.UsingDeclarations,
+            ClassKey = tagUsed is "struct" or "union" ? tagUsed : "class",
         };
     }
 
@@ -2872,19 +2887,47 @@ internal sealed partial class ClangAstParser
     /// </returns>
     private static bool CollectTopLevelBaseTypes(JsonElement node, List<CppBaseType> baseTypes)
     {
-        var hasTopLevelBases = false;
-        if (node.TryGetProperty("bases", out var bases))
+        if (!node.TryGetProperty("bases", out var bases) || bases.ValueKind != JsonValueKind.Array)
         {
-            foreach (var baseName in bases.EnumerateArray()
-                .Select(GetQualType)
-                .Where(n => n.Length > 0))
-            {
-                baseTypes.Add(new CppBaseType(baseName));
-                hasTopLevelBases = true;
-            }
+            return false;
         }
 
-        return hasTopLevelBases;
+        var count = baseTypes.Count;
+        baseTypes.AddRange(bases.EnumerateArray()
+            .Select(ParseBaseSpecifier)
+            .OfType<CppBaseType>());
+        return baseTypes.Count > count;
+    }
+
+    /// <summary>
+    ///     Parses one base specifier (an entry of the <c>bases</c> array or a <c>CXXBaseSpecifier</c> node) into a
+    ///     <see cref="CppBaseType"/> as written: the type, the written access, <c>virtual</c>, and a pack expansion.
+    /// </summary>
+    /// <remarks>
+    ///     clang reports the access in effect as <c>access</c> and the access written in the header as
+    ///     <c>writtenAccess</c>, which is <c>none</c> when no access specifier is written; only the written one is
+    ///     kept, so <c>struct Crtp : Base&lt;Crtp&gt;</c> is not shown as <c>public Base&lt;Crtp&gt;</c>. Both fields,
+    ///     <c>isVirtual</c>, and <c>isPackExpansion</c> are the same in clang 18 and 22.
+    /// </remarks>
+    /// <param name="specifier">The base specifier JSON node.</param>
+    /// <returns>The base type, or <see langword="null"/> when the specifier has no type name.</returns>
+    private static CppBaseType? ParseBaseSpecifier(JsonElement specifier)
+    {
+        var name = GetQualType(specifier);
+        if (name.Length == 0)
+        {
+            return null;
+        }
+
+        var access = specifier.TryGetProperty("writtenAccess", out var written) && written.ValueKind == JsonValueKind.String
+            ? written.GetString()
+            : null;
+        return new CppBaseType(name)
+        {
+            Access = access is "public" or "protected" or "private" ? access : null,
+            IsVirtual = GetBoolProperty(specifier, "isVirtual"),
+            IsPackExpansion = GetBoolProperty(specifier, "isPackExpansion"),
+        };
     }
 
     /// <summary>
@@ -3118,12 +3161,12 @@ internal sealed partial class ClangAstParser
         {
             if (BuildEnum(tag, name, typedefDoc) is { } nestedEnum)
             {
-                state.Enums.Add(nestedEnum);
+                state.Enums.Add(nestedEnum with { IsTypedefNamed = true });
             }
         }
         else if (BuildClass(tag, classQualName, null, name, typedefDoc) is { } nestedClass)
         {
-            state.NestedClasses.Add(nestedClass);
+            state.NestedClasses.Add(nestedClass with { IsTypedefNamed = true });
         }
     }
 
@@ -3956,9 +3999,9 @@ internal sealed partial class ClangAstParser
         // as CXXBaseSpecifier child nodes in InnerProperty rather than in a top-level
         // "bases" array. Skipped when base types were already collected from the
         // top-level "bases" array to avoid duplicates across clang versions.
-        if (!hasTopLevelBases && GetQualType(child) is { Length: > 0 } baseName)
+        if (!hasTopLevelBases && ParseBaseSpecifier(child) is { } baseType)
         {
-            baseTypes.Add(new CppBaseType(baseName));
+            baseTypes.Add(baseType);
         }
     }
 
@@ -4196,8 +4239,16 @@ internal sealed partial class ClangAstParser
             }
         }
 
-        // An enum a macro produces takes the comment above the macro use when clang attaches none
-        return new CppEnum(name, values, isDeprecated, location, doc ?? fallbackDoc ?? GetUseSiteDoc());
+        // An enum a macro produces takes the comment above the macro use when clang attaches none; the
+        // declaration line shows the scoped keyword and the fixed underlying type as written
+        var scopedKeyword = node.TryGetProperty("scopedEnumTag", out var scoped) && scoped.ValueKind == JsonValueKind.String
+            ? scoped.GetString()
+            : null;
+        return new CppEnum(name, values, isDeprecated, location, doc ?? fallbackDoc ?? GetUseSiteDoc())
+        {
+            ScopedKeyword = scopedKeyword is "class" or "struct" ? scopedKeyword : null,
+            UnderlyingType = ReadEnumUnderlyingType(node),
+        };
     }
 
     /// <summary>
@@ -4209,7 +4260,7 @@ internal sealed partial class ClangAstParser
     /// <param name="values">Accumulator list that receives parsed enumerator values.</param>
     /// <param name="isDeprecated">Whether the enum is deprecated, set in place by a <c>DeprecatedAttr</c> child.</param>
     /// <param name="doc">The enum documentation comment, set in place by a <c>FullComment</c> child.</param>
-    private static void ProcessEnumBodyChild(
+    private void ProcessEnumBodyChild(
         JsonElement child,
         List<CppEnumValue> values,
         ref bool isDeprecated,
@@ -4232,11 +4283,12 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Parses a single <c>EnumConstantDecl</c> child node and appends a new
-    ///     <see cref="CppEnumValue"/> entry to <paramref name="values"/> when it carries a name.
+    ///     <see cref="CppEnumValue"/> entry to <paramref name="values"/> when it carries a name, with its
+    ///     initializer as written (see <see cref="ReadEnumeratorInitializer"/>).
     /// </summary>
     /// <param name="child">The <c>EnumConstantDecl</c> JSON node.</param>
     /// <param name="values">Accumulator list that receives the parsed enumerator value.</param>
-    private static void AddEnumConstantValue(JsonElement child, List<CppEnumValue> values)
+    private void AddEnumConstantValue(JsonElement child, List<CppEnumValue> values)
     {
         var valueName = GetDeclarationName(child);
         if (string.IsNullOrEmpty(valueName))
@@ -4254,7 +4306,7 @@ internal sealed partial class ClangAstParser
                 .FirstOrDefault();
         }
 
-        values.Add(new CppEnumValue(valueName, valueDoc));
+        values.Add(new CppEnumValue(valueName, valueDoc) { Initializer = ReadEnumeratorInitializer(child) });
     }
 
     /// <summary>
@@ -8276,7 +8328,10 @@ internal sealed partial class ClangAstParser
     private List<CppNamespaceDecl> BuildNamespaces()
     {
         return _nsBuilders.Values
-            .Select(b => b.Build(_namespaceDocs.GetValueOrDefault(b.QualifiedName)))
+            .Select(b => b.Build(_namespaceDocs.GetValueOrDefault(b.QualifiedName)) with
+            {
+                IsInline = _inlineNamespaces.Contains(b.QualifiedName),
+            })
             .ToList();
     }
 

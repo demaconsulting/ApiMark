@@ -28,6 +28,8 @@ accumulator populated during `CppGenerator.Parse`.
 - `QualifiedName`: `string` — the qualifier of the namespace's declarations in signatures, comments, type links,
   and coverage reports; empty for the global namespace (defaults to `DisplayName` when not given).
 - `Doc`: `CppDocComment?` — optional namespace documentation.
+- `IsInline`: `bool` (init) — whether the namespace is an inline namespace, copied from `CppNamespaceDecl.IsInline`;
+  drives `BuildInlineNamespaceNote`.
 - `Classes`: `List<CppClass>` — owned classes and structs.
 - `Enums`: `List<CppEnum>` — owned enums.
 - `TypeAliases`: `List<CppTypeAlias>` — owned namespace-level aliases.
@@ -208,8 +210,29 @@ supplies non-null values).
   a template. Shared by the free-function pages and sections and the class member pages and sections of both
   formats, so member function templates and constructor templates show their header the same way free function
   templates do.
-- **BuildClassDeclaration** — renders `class Name`, optional `final`, and direct
-  inheritance (`: public Base1, public Base2`).
+- **BuildClassDeclaration** — renders the declaration line of a class as declared: the class key (`CppClass.ClassKey`:
+  `class`, `struct`, or `union`), the name, `final`, and the base clause, each base as written: its written access
+  (none when `CppBaseType.Access` is `null`, so `struct Crtp : Base<Crtp>` is not shown as `public Base<Crtp>`),
+  `virtual`, and the type, with `...` after a pack expansion (`struct Mixed : private Point, protected virtual
+  Widget, Bs...`). A typedef-named record (`IsTypedefNamed`) is shown in the typedef form
+  (`typedef struct { ... } point;`) because it has no name of its own to declare.
+- **BuildEnumDeclaration** — renders the declaration line of an enumeration: `enum`, the scoped keyword
+  (`ScopedKeyword`, `class` or `struct`), the name, and `:` with the fixed underlying type as written
+  (`enum class Mode : unsigned char`, `enum Flags : unsigned`); a typedef-named enumeration is shown as
+  `typedef enum { ... } mode_t;`.
+- **BuildClassSignature / BuildEnumSignature** — the signature block of a type page and of a single-file type
+  section, shared by both formats so they cannot drift: `// {qualified name}`, `#include "{path}"` when the location
+  is known (`GetIncludePathOrNull`), the template header (`BuildTemplateDeclaration`, classes only), and the
+  declaration line, in that order. **Design decision**: every class and enumeration shows a declaration line (it
+  was shown only for a class with bases or `final`), and the template header goes right before it, never before the
+  `#include`, so the last lines form a valid declaration head.
+- **BuildEnumValueRow / EnumValueHeaders** — the values-table row of an enumerator, `Name = {initializer}` when
+  `CppEnumValue.Initializer` is set (escaped with `MarkdownEscaper.Escape`), and its summary; shared by the enum page
+  and the single-file enum sections.
+- **BuildInlineNamespaceNote** — for an inline namespace (`NamespaceDeclarations.IsInline`), the paragraph
+  `Inline namespace: its declarations are also members of {enclosing}.`, the enclosing namespace being the qualified
+  name up to the last `::` in a code span, or `the global namespace`; `null` otherwise. Written under the namespace
+  heading by both formats.
 - **BuildTemplateParamDisplay** — renders `<T, U, Ts...>` (named parameters, `...` after a pack) for
   headings and qualified names; empty for a specialization, whose name already holds its arguments.
 - **BuildTemplateDeclaration** — delegates to `BuildTemplateHeader` with the class's parameters

@@ -357,10 +357,110 @@ public partial class CppEmitterGradualDisclosureTests
 
         // Assert
         var enumPage = factory.GetWriter("testlib/Runner", "Mode");
-        Assert.Contains(enumPage.Operations.OfType<SignatureOperation>(), s => s.Code == "// testlib::Runner::Mode");
+        Assert.Contains(enumPage.Operations.OfType<SignatureOperation>(), s => s.Code == "// testlib::Runner::Mode\nenum Mode");
         var typePage = factory.GetWriter("testlib", "Runner");
         Assert.Contains(typePage.Operations.OfType<HeadingOperation>(), h => h.Text == "Enums");
         Assert.Contains(typePage.Operations.OfType<TableOperation>().SelectMany(t => t.Rows), r => r[0] == "[Mode](Runner/Mode.md)" && r[1] == "Run modes.");
+    }
+
+    /// <summary>
+    ///     Builds the inline namespace <c>testlib::v1</c> holding the class template <c>Array</c> (with the nested
+    ///     struct <c>Node</c>) and the scoped enumeration <c>Mode</c>, both located in <c>fixtures/decl.h</c>.
+    /// </summary>
+    /// <returns>The emitter, the namespace declarations, and the resolver.</returns>
+    internal static (CppEmitter Emitter, SortedDictionary<string, CppEmitter.NamespaceDeclarations> NsDecls, CppTypeLinkResolver Resolver) BuildDeclarationData()
+    {
+        var location = new CppSourceLocation(Path.Join(FixturePaths.GetFixtureNamespaceDir(), "decl.h"), 1);
+        var doc = new CppDocComment("Documented.", null, [], null);
+        var node = new CppClass("Node", [], [], [], [], [], [], false, false, location, doc) { ClassKey = "struct" };
+        var array = new CppClass(
+            "Array",
+            [new CppBaseType("Base<Array>")],
+            [new CppTemplateParam("T") { Declaration = "typename T" }, new CppTemplateParam("N") { Declaration = "std::size_t N = 4" }],
+            [],
+            [],
+            [node],
+            [],
+            false,
+            true,
+            location,
+            doc);
+        var mode = new CppEnum(
+            "Mode",
+            [new CppEnumValue("Off", doc), new CppEnumValue("On", doc) { Initializer = "0x10" }],
+            false,
+            location,
+            doc)
+        { ScopedKeyword = "class", UnderlyingType = "unsigned char" };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib::v1", doc) { IsInline = true };
+        ns.Classes.Add(array);
+        ns.Enums.Add(mode);
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib.v1"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        return (new CppEmitter(options, nsDecls, resolver), nsDecls, resolver);
+    }
+
+    /// <summary>
+    ///     Validates that a type page shows the qualified name, the <c>#include</c>, the template header, and the
+    ///     declaration line with the class key, <c>final</c>, and the bases as written, in that order, also for a
+    ///     nested struct.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_ClassPage_ShowsDeclarationLineAfterInclude()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildDeclarationData();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Equal(
+            "// testlib::v1::Array<T, N>\n#include \"fixtures/decl.h\"\ntemplate <typename T, std::size_t N = 4>\nclass Array final : Base<Array>",
+            Assert.Single(factory.GetWriter("testlib.v1", "Array").Operations.OfType<SignatureOperation>()).Code);
+        Assert.Equal(
+            "// testlib::v1::Array::Node\n#include \"fixtures/decl.h\"\nstruct Node",
+            Assert.Single(factory.GetWriter("testlib.v1/Array", "Node").Operations.OfType<SignatureOperation>()).Code);
+    }
+
+    /// <summary>
+    ///     Validates that an enum page shows the declaration line after the <c>#include</c>, and each enumerator with
+    ///     its initializer as written in the values table.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_EnumPage_ShowsDeclarationAndInitializers()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildDeclarationData();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var page = factory.GetWriter("testlib.v1", "Mode");
+        Assert.Equal(
+            "// testlib::v1::Mode\n#include \"fixtures/decl.h\"\nenum class Mode : unsigned char",
+            Assert.Single(page.Operations.OfType<SignatureOperation>()).Code);
+        Assert.Equal(["Off", "On = 0x10"], page.Operations.OfType<TableOperation>().Single().Rows.Select(r => r[0]));
+    }
+
+    /// <summary>Validates that the page of an inline namespace says that its declarations are also members of the enclosing namespace.</summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_InlineNamespace_WritesInlineNote()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildDeclarationData();
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var paragraphs = factory.GetWriter("", "testlib.v1").Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Equal("Inline namespace: its declarations are also members of `testlib`.", paragraphs[0]);
     }
 
     /// <summary>

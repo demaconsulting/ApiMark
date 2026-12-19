@@ -174,7 +174,10 @@ union members too), static data members, public nested types and
 aliases, base members and types named by `using Base::f;` (dependent
 ones as written), and inherited constructors. Union members are
 public by default. Template parameters and signatures are shown as
-declared; a default over 64 characters is `/* ... */`; a longer `constexpr`
+declared, as are type heads (`struct Crtp : Base<Crtp>`,
+`enum class Mode : unsigned char`) and enum values (`On = 0x10`); an
+inline namespace is marked as such. A default over 64 characters is
+`/* ... */`; a longer `constexpr`
 value is omitted. Calling conventions are left out; a redeclaration shares
 one entry.
 

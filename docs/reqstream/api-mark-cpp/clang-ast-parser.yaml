@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten, ApiMarkCpp-ClangAstParser-SplitFunctionTypes, ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers, ApiMarkCpp-ClangAstParser-ParseConversionFunctions, ApiMarkCpp-ClangAstParser-ParseExplicitSpecifiers, ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseLargeAstOutput, ApiMarkCpp-ClangAstParser-ParseDocCommentSections, ApiMarkCpp-ClangAstParser-ParseDetailedDescription, ApiMarkCpp-ClangAstParser-RenderInlineMarkup, ApiMarkCpp-ClangAstParser-ParseNamespaceDocComments, ApiMarkCpp-ClangAstParser-OmitSourceLocationsFromTypes, ApiMarkCpp-ClangAstParser-NormalizeMemberPointerScopes, ApiMarkCpp-ClangAstParser-JoinSplitLineText, ApiMarkCpp-ClangAstParser-KeepClangFilesInScratchFolder]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten, ApiMarkCpp-ClangAstParser-SplitFunctionTypes, ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers, ApiMarkCpp-ClangAstParser-ParseConversionFunctions, ApiMarkCpp-ClangAstParser-ParseExplicitSpecifiers, ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseLargeAstOutput, ApiMarkCpp-ClangAstParser-ParseDocCommentSections, ApiMarkCpp-ClangAstParser-ParseDetailedDescription, ApiMarkCpp-ClangAstParser-RenderInlineMarkup, ApiMarkCpp-ClangAstParser-ParseNamespaceDocComments, ApiMarkCpp-ClangAstParser-OmitSourceLocationsFromTypes, ApiMarkCpp-ClangAstParser-NormalizeMemberPointerScopes, ApiMarkCpp-ClangAstParser-JoinSplitLineText, ApiMarkCpp-ClangAstParser-KeepClangFilesInScratchFolder, ApiMarkCpp-ClangAstParser-ParseClassKeysAndBaseSpecifiers, ApiMarkCpp-ClangAstParser-ParseEnumDeclarationsAndInitializers, ApiMarkCpp-ClangAstParser-ParseInlineNamespaces]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -666,6 +666,45 @@ sections:
             tests:
               - ClangAstParser_Parse_TypedefNamedRecords_ReturnedAsNamedClassesAndEnum
               - ClangAstParser_Parse_ClassScopeTypedefNamedRecord_ReturnedAsNestedClass
+              - ClangAstParser_Parse_TypedefNamedTags_MarkedTypedefNamed
+          - id: ApiMarkCpp-ClangAstParser-ParseClassKeysAndBaseSpecifiers
+            title: >-
+              ClangAstParser shall return each class with the class key it is declared with (class, struct, or
+              union) and, for a record named by a typedef, a mark that it is typedef-named, and each direct base
+              as written: its type, the access specifier only when one is written, virtual, and a pack expansion.
+            justification: |
+              The class declaration line shows the class as declared. Without the class key every type read as a
+              class, and without the written access every base read as public, so struct Crtp : Base<Crtp> was
+              shown as class Crtp : public Base<Crtp>, and virtual and pack-expansion bases lost what made them so.
+            children:
+              - Clang-AstDump-ExposesDeclarationDetails
+            tests:
+              - ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack
+              - ClangAstParser_Parse_TypedefNamedTags_MarkedTypedefNamed
+          - id: ApiMarkCpp-ClangAstParser-ParseEnumDeclarationsAndInitializers
+            title: >-
+              ClangAstParser shall return each enumeration with its scoped keyword (class or struct) and its fixed
+              underlying type as written (as clang reports it when the text cannot be read), and each enumerator
+              with its initializer as written on one line, the computed value when the text cannot be read, or none
+              when the enumerator has no initializer, the same with clang 18 and 22.
+            justification: |
+              Readers need to know whether enumerators are scoped, which type holds them, and the values they
+              have (On = 0x10, F1 = 1u << 0); clang 22 wraps an initializer in a ConstantExpr with its computed
+              value while clang 18 may give an ImplicitCastExpr without one, so the text is read from the header.
+            children:
+              - Clang-AstDump-ExposesDeclarationDetails
+              - Clang-AstDump-ExposesDeclarationSourceRanges
+            tests:
+              - ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers
+          - id: ApiMarkCpp-ClangAstParser-ParseInlineNamespaces
+            title: ClangAstParser shall mark each namespace that is declared inline in any of its declarations as inline.
+            justification: |
+              The declarations of an inline namespace are also members of the enclosing namespace, so readers can
+              name them without it; the documentation must say so.
+            children:
+              - Clang-AstDump-ExposesDeclarationDetails
+            tests:
+              - ClangAstParser_Parse_InlineNamespace_MarkedInline
           - id: ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations
             title: >-
               ClangAstParser shall return each owned explicit and partial specialization of a

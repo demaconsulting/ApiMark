@@ -540,7 +540,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     {
         if (!result.ContainsKey(key))
         {
-            result[key] = new CppEmitter.NamespaceDeclarations(displayName, ns.Doc, ns.QualifiedName);
+            result[key] = new CppEmitter.NamespaceDeclarations(displayName, ns.Doc, ns.QualifiedName) { IsInline = ns.IsInline };
         }
     }
 }

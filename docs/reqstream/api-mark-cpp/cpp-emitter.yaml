@@ -20,6 +20,9 @@ sections:
               - ApiMarkCpp-CppEmitter-RejectNullFactory
               - ApiMarkCpp-CppEmitter-FileNames
               - ApiMarkCpp-CppEmitter-BuildClassDeclaration
+              - ApiMarkCpp-CppEmitter-BuildEnumDeclaration
+              - ApiMarkCpp-CppEmitter-BuildTypeSignatures
+              - ApiMarkCpp-CppEmitter-BuildInlineNamespaceNote
               - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
               - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
               - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
@@ -79,16 +82,53 @@ sections:
               - CppEmitter_CollisionModel_IsDeterministic
           - id: ApiMarkCpp-CppEmitter-BuildClassDeclaration
             title: >-
-              CppEmitter shall render class declaration lines with final and direct
-              public base-type information when present.
+              CppEmitter shall render the declaration line of a class as declared: its class key (class, struct, or
+              union), its name, final, and its direct bases, each with the access specifier and virtual written in
+              the header and the ellipsis of a pack expansion, and a record named by a typedef in the typedef form.
             justification: |
-              The class declaration line gives readers immediate inheritance and finality
-              context without opening the source header.
+              The class declaration line gives readers the class key, inheritance, and finality without opening the
+              source header; showing an access that was not written, or class for a struct or union, misstates the
+              declaration.
             tests:
               - CppEmitter_BuildClassDeclaration_NonFinalNoBase_ReturnsJustClassName
               - CppEmitter_BuildClassDeclaration_FinalClass_AppendsFinalKeyword
               - CppEmitter_BuildClassDeclaration_WithBaseTypes_AppendsInheritanceList
               - CppEmitter_BuildClassDeclaration_FinalClassWithBaseTypes_AppendsFinalAndInheritance
+              - CppEmitter_BuildClassDeclaration_StructWithUnwrittenAccess_OmitsAccess
+              - CppEmitter_BuildClassDeclaration_VirtualAndPackBases_RendersAsWritten
+              - CppEmitter_BuildClassDeclaration_TypedefNamedRecord_WritesTypedefForm
+          - id: ApiMarkCpp-CppEmitter-BuildEnumDeclaration
+            title: >-
+              CppEmitter shall render the declaration line of an enumeration as declared: enum, its scoped keyword
+              (class or struct), its name, and its fixed underlying type, and an enumeration named by a typedef in
+              the typedef form.
+            justification: |
+              Readers need to know whether enumerators are scoped and which type holds them to use the enumeration
+              correctly.
+            tests:
+              - CppEmitter_BuildEnumDeclaration_ScopedWithUnderlyingType_ReturnsEnumClassLine
+          - id: ApiMarkCpp-CppEmitter-BuildTypeSignatures
+            title: >-
+              CppEmitter shall build the signature block of a class as the qualified-name comment, the #include
+              directive when the header is known, the template header, and the declaration line, in that order, the
+              signature block of an enumeration as the qualified-name comment, the #include directive, and the
+              declaration line, and the values-table row of an enumerator as its name with its initializer as
+              written, for both output formats.
+            justification: |
+              Both output formats must show the same block for a type, and the template header belongs right before
+              the declaration it introduces; putting it before the #include left a class template with no
+              declaration to apply to.
+            tests:
+              - CppEmitter_BuildClassSignature_Template_IncludeThenHeaderThenDeclaration
+              - CppEmitter_BuildEnumSignature_WithInitializers_WritesDeclarationAndValues
+          - id: ApiMarkCpp-CppEmitter-BuildInlineNamespaceNote
+            title: >-
+              CppEmitter shall build, for an inline namespace, a note naming the enclosing namespace (or the global
+              namespace) whose members its declarations also are, and no note for any other namespace.
+            justification: |
+              Both output formats mark an inline namespace with the same text.
+            tests:
+              - CppEmitter_BuildInlineNamespaceNote_InlineNamespace_NamesEnclosingNamespace
           - id: ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
             title: >-
               CppEmitter shall render the template header of a templated declaration (template <> for

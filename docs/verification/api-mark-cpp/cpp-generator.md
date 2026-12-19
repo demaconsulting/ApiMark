@@ -133,6 +133,30 @@ on Windows and a symbolic link elsewhere, and the test is skipped where it canno
 base class in the rendered class declaration line. Tested by
 `CppGenerator_Generate_InheritanceClass_EmitsBaseClassInSignature`.
 
+**Type declaration lines in both formats**: Verifies that every class of `DeclarationFixtures.h` shows the same
+signature block on its gradual page and in the single file: `struct Point`, `union Value`,
+`template <typename T, std::size_t N = 4>` then `class Array` after the `#include`, `class Derived final : public
+Widget`, `struct Crtp : Base<Crtp>`, `struct Mixed : private Point, protected virtual Widget`, and
+`struct Pack : Bs...`. Tested by `CppGenerator_Generate_TypeDeclarations_ShownInBothFormats`.
+
+**Typedef-named declaration lines**: Verifies that `point_t`, `number_t`, and `power_mode_t` end their signature
+blocks with the typedef form in both formats. Tested by `CppGenerator_Generate_TypedefNamedTags_ShowTypedefDeclaration`.
+
+**Enum declaration lines and values in both formats**: Verifies that `Mode`, `Flags`, `Color`, `Level`, `Phase`, and
+the nested `Widget::Kind` show `enum class Mode : unsigned char`, `enum Flags : unsigned`, `enum Color`,
+`enum struct Level : short`, `enum class Phase`, and `enum class Kind : char`, and the values `On = 0x10`,
+`F1 = 1u << 0`, `Red = 1`,
+`Low = -1`, and `First = 'a'` as written, on the gradual pages and in the single file. Tested by
+`CppGenerator_Generate_EnumDeclarationsAndValues_ShownInBothFormats`.
+
+**Nested type names in the single file**: Verifies that the single file names `Widget::Inner`, `Outer::In<int>`, and
+`Array::Node<K>` (and the member `Widget::Inner::z`) with their enclosing classes, as their gradual pages do. Tested by
+`CppGenerator_Generate_NestedTypeNames_QualifiedInSingleFile`.
+
+**Inline namespace marked in both formats**: Verifies that the page and the single-file section of the inline
+namespace `fixtures::declarations::v1` start with the inline-namespace note, and that its enclosing namespace has none.
+Tested by `CppGenerator_Generate_InlineNamespace_MarkedInline`.
+
 **Union members appear under Public visibility**: Verifies that a union's field and method
 declared before any access specifier receive member pages and are listed on the union's type
 page under `Public` visibility. Tested by

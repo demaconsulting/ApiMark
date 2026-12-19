@@ -60,17 +60,21 @@ sections:
           - id: ApiMarkCpp-CppAstModel-SetsCoreProperties
             title: >-
               CppAstModel complex record types (CppField, CppFunction, CppClass) shall
-              expose their core properties correctly after construction.
+              expose their core properties correctly after construction, and the declaration details of classes,
+              bases, enumerations, enumerators, and namespaces shall default to undeclared.
             justification: |
               CppField, CppFunction, and CppClass carry multiple behavioral flags
               (IsStatic, IsConstructor, IsFinal, etc.) in addition to basic name and
               type properties. Verifying these core properties at construction time
-              ensures that the flag-based logic in the emitters operates on correct data.
+              ensures that the flag-based logic in the emitters operates on correct data. A record built without
+              the declaration details (class key, written base access, scoped keyword, underlying type, enumerator
+              initializer, inline namespace) must not claim any it was not given.
             tests:
               - CppField_Construction_SetsCoreProperties
               - CppFunction_Construction_SetsCoreProperties
               - CppFunction_DeclaratorDetails_DefaultToUndeclared
               - CppClass_Construction_SetsCoreProperties
+              - CppTypeDeclarationDetails_Defaults_AreUndeclared
           - id: ApiMarkCpp-CppAstModel-ScanSpellingsOutsideLiterals
             title: >-
               CppAstModel shall locate the parentheses, brackets, and angle brackets of a C++ type or expression

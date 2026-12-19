@@ -127,6 +127,38 @@ public class CppAstModelTests
         Assert.Equal("Shape", baseType.Name);
     }
 
+    /// <summary>
+    ///     Validates that the declaration details of classes, bases, enumerations, enumerators, and namespaces default to
+    ///     undeclared (a <c>class</c> key, no written access, unscoped, no underlying type or initializer, not inline)
+    ///     and store the supplied values.
+    /// </summary>
+    [Fact]
+    public void CppTypeDeclarationDetails_Defaults_AreUndeclared()
+    {
+        // Arrange / Act
+        var cls = new CppClass("Widget", [], [], [], [], [], [], false, false, null, null);
+        var baseType = new CppBaseType("Bs") { Access = "protected", IsVirtual = true, IsPackExpansion = true };
+        var en = new CppEnum("Mode", [], false, null, null);
+        var value = new CppEnumValue("On", null) { Initializer = "0x10" };
+        var ns = new CppNamespaceDecl("conf", [], [], [], [], null);
+
+        // Assert: defaults
+        Assert.Equal("class", cls.ClassKey);
+        Assert.False(cls.IsTypedefNamed);
+        Assert.Null(new CppBaseType("Shape").Access);
+        Assert.Null(en.ScopedKeyword);
+        Assert.Null(en.UnderlyingType);
+        Assert.False(en.IsTypedefNamed);
+        Assert.Null(new CppEnumValue("Off", null).Initializer);
+        Assert.False(ns.IsInline);
+
+        // Assert: supplied values
+        Assert.Equal<(string?, bool, bool)>(("protected", true, true), (baseType.Access, baseType.IsVirtual, baseType.IsPackExpansion));
+        Assert.Equal("0x10", value.Initializer);
+        Assert.Equal("union", (cls with { ClassKey = "union" }).ClassKey);
+        Assert.True((ns with { IsInline = true }).IsInline);
+    }
+
     /// <summary>Validates that <see cref="CppTemplateParam"/> stores Name correctly.</summary>
     [Fact]
     public void CppTemplateParam_Construction_SetsName()

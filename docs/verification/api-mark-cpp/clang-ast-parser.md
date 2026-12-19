@@ -816,6 +816,25 @@ with their docs and the summary `A point in the plane.`), `number_t` (fields `i`
 `a` and its summary, the nested enum `cell_kind_t` with the value `cell_empty`, and no type alias. Tested by
 `ClangAstParser_Parse_ClassScopeTypedefNamedRecord_ReturnedAsNestedClass`.
 
+**Typedef-named marks**: Verifies that `point_t`, `power_mode_t`, `cell_t`, and `cell_kind_t` are marked
+typedef-named, `number_t` has the `union` key, and `TypedefRecordHost` is not marked. Tested by
+`ClangAstParser_Parse_TypedefNamedTags_MarkedTypedefNamed`.
+
+**Class keys and bases as written**: Verifies that the classes of `DeclarationFixtures.h` have the keys `struct`,
+`union`, and `class` as declared, that `Derived` has the base `Widget` with access `public`, `Crtp` the base
+`Base<Crtp>` with no access, `Mixed` the bases `private Point` and `protected virtual Widget`, and `Pack` the pack
+expansion `Bs`. Tested by `ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack`.
+
+**Enum declarations and initializers**: Verifies the scoped keyword and underlying type of `Mode` (`class`,
+`unsigned char`), `Flags` (`unsigned`, as written rather than clang's `unsigned int`), `Color` (none), `Level`
+(`struct`, `short`), `Phase` (`class` and no underlying type, although clang reports `int` for it), and the nested
+`Kind` (`class`, `char`), and the initializers `0x10`, `1u << 0`, `1u << 1`, `1`,
+`-1`, and `'a'` as written, with none for an enumerator without an initializer. Tested by
+`ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers`.
+
+**Inline namespaces**: Verifies that `fixtures::declarations::v1` is marked inline and `fixtures::declarations` is not.
+Tested by `ClangAstParser_Parse_InlineNamespace_MarkedInline`.
+
 **Member class template specializations**: Verifies that `SpecializationHost` has the nested primary `inner`, the
 explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial
 specialization `inner<T*>` (parameter `T`). Tested by

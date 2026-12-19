@@ -195,14 +195,23 @@ constructs.
   pages an unqualified type name links to the type C++ finds from where it is written, from the enclosing class and
   namespace outward and the global namespace last: `void f(Widget* w);` inside `namespace global` links
   `global::Widget`, even when the global namespace declares a `Widget` too. Earlier versions listed the
-  global namespace as `global` (`global.md`); the old pages are removed on the next run
+  global namespace as `global` (`global.md`); the old pages are removed on the next run. An inline namespace
+  (`inline namespace v1`) is marked under its heading in both formats: *Inline namespace: its declarations are also
+  members of `conf`.*
 - **Template parameters** — every class, function, alias, variable, and concept template shows its template
   header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as
   `std::size_t N`, template template parameters, packs, and defaults) and a *Template Parameters* table with
   each named parameter's `@tparam` description
-- **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier; an unnamed struct,
+- **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier. Every type page and
+  single-file section shows the type's declaration line as declared, after the `#include` and the template header:
+  the class key (`struct Point`, `union Value`), `final`, and the direct bases with the access and `virtual` written in
+  the header and the `...` of a pack expansion (`class Derived final : public Widget`, `struct Crtp : Base<Crtp>`, a
+  base written without an access specifier being shown without one); a class template shows
+  `template <typename T, std::size_t N = 4>` and then `class Array`. A nested type is named with its enclosing classes
+  in both formats (`// conf::Widget::Inner`, `// conf::Outer::In<int>`); an unnamed struct,
   union, or enum declared by a `typedef` (`typedef struct { ... } point_t;`, also in a class) is documented as the class
-  or enum `point_t` with its fields or values, and the `typedef` is not listed as an alias as well; union members follow
+  or enum `point_t` with its fields or values, its declaration line is the typedef form
+  (`typedef struct { ... } point_t;`), and the `typedef` is not listed as an alias as well; union members follow
   the same visibility rules as struct members (public by default). Public nested classes, enums, `using` aliases, and
   `typedef`s are documented with the class (nested enums get a page in the class folder); the members of an anonymous
   union or struct are documented as fields of the enclosing class, with the access in effect where the anonymous member
@@ -244,7 +253,10 @@ constructs.
   example `using callback_t = void (*)(int)`), and alias templates (with their template header)
 - **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint
   expression (as written in the header), and doc comment; parse with `--cpp-standard c++20`
-- **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations
+- **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations, each with its declaration line as
+  declared (`enum class Mode : unsigned char`, `enum Flags : unsigned`) in both formats, and each enumerator with its
+  initializer as written in the values table (`On = 0x10`, `F1 = 1u << 0`; an initializer longer than 64 characters is
+  shown as `/* ... */`)
 - **Class template specializations** — explicit (`template <> struct traits<int>`) and partial
   (`template <typename T> struct traits<T*>`) specializations at namespace scope, and those of a member class template
   in a class (documented as nested classes), each on its own page next to the primary template; implicit and explicit

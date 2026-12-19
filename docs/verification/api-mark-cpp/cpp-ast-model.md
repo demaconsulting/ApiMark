@@ -91,6 +91,11 @@ property. Tested by `CppFunction_Construction_SetsCoreProperties`.
 `IsFinal = false` reports that value correctly. Tested by
 `CppClass_Construction_SetsCoreProperties`.
 
+**Type declaration details default to undeclared**: Verifies that a class defaults to the `class` key and not
+typedef-named, a base to no written access, an enumeration to unscoped with no underlying type, an enumerator to no
+initializer, and a namespace to not inline, and that supplied values (a protected virtual pack base, `0x10`, `union`,
+inline) are stored. Tested by `CppTypeDeclarationDetails_Defaults_AreUndeclared`.
+
 **CppField.IsDeprecated flag**: Verifies that a `CppField` constructed with `IsDeprecated = false`
 reports that value correctly from the `IsDeprecated` property. Tested by
 `CppField_Construction_SetsCoreProperties`.

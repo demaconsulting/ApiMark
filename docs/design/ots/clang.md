@@ -76,6 +76,15 @@ users to control the exact compiler version used for parsing.
 - **Template parameter nodes** — `ClassTemplateDecl` nodes wrap `CXXRecordDecl` children and
   carry `TemplateTypeParmDecl` and `NonTypeTemplateParmDecl` children that describe template
   parameters.
+- **Declaration heads** — a `CXXRecordDecl` reports its class key in `"tagUsed"` (`class`, `struct`, `union`) and
+  its bases in a `"bases"` array whose entries hold `"type"."qualType"` as written (`Base<Crtp>`), `"access"` (the
+  access in effect), `"writtenAccess"` (`none` when no access specifier is written), `"isVirtual"`, and
+  `"isPackExpansion"`. An `EnumDecl` reports `"scopedEnumTag"` (`class`/`struct`) and `"fixedUnderlyingType"` (with
+  `"qualType"` keeping an alias as written but a builtin in full, `unsigned int` for `unsigned`). An
+  `EnumConstantDecl`'s initializer is its expression child, whose `"range"` covers the initializer exactly: clang 22
+  wraps it in a `ConstantExpr` with the computed `"value"`, clang 18 may give an `ImplicitCastExpr` without one, so
+  `ClangAstParser` reads the text through the range. A `NamespaceDecl` reports `"isInline"` (also for
+  `namespace a::inline b`). All of these were verified identical in clang 18 and 22.
 - **Unnamed-entity and member-pointer spellings** — clang names a lambda's closure type and an unnamed type after
   its source location, with the absolute path of the header: `ns::(lambda at C:\src\p.hpp:18:19)`; clang 18 writes
   `(unnamed struct at ...)` where clang 22 writes `(unnamed at ...)`. clang 18 also writes the class of a member

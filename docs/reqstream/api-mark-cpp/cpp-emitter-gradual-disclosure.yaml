@@ -21,6 +21,7 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitGlobalNamespacePage
               - ApiMarkCpp-CppEmitterGradualDisclosure-ResolveTypesFromDeclarationScope
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceSummaryPage
+              - ApiMarkCpp-CppEmitterGradualDisclosure-MarkInlineNamespaces
               - ApiMarkCpp-CppEmitterGradualDisclosure-OrderSpecializationsInTypesTable
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitTypePage
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitMemberDetailPage
@@ -122,9 +123,30 @@ sections:
               Type pages aggregate member links, nested types, aliases, and inheritance context.
             children:
               - ApiMarkCpp-CppEmitterGradualDisclosure-ListUsingDeclarations
+              - ApiMarkCpp-CppEmitterGradualDisclosure-ShowTypeDeclarations
             tests:
               - CppEmitterGradualDisclosure_Emit_MinimalData_CreatesTypePage
               - CppEmitterGradualDisclosure_Emit_NestedClass_CreatesNestedClassPage
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-ShowTypeDeclarations
+            title: >-
+              CppEmitterGradualDisclosure shall show on every type page and enum page, also of a nested type, a
+              signature block with the qualified name, the #include directive, the template header, and the
+              declaration line, in that order, and each enumerator in the Values table with its initializer as
+              written.
+            justification: |
+              A type page without a declaration line hid whether the type is a class, struct, or union, and an
+              enum page hid whether the enumeration is scoped, its underlying type, and its values.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_ClassPage_ShowsDeclarationLineAfterInclude
+              - CppEmitterGradualDisclosure_Emit_EnumPage_ShowsDeclarationAndInitializers
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-MarkInlineNamespaces
+            title: >-
+              CppEmitterGradualDisclosure shall write, under the heading of the page of an inline namespace, a note
+              that its declarations are also members of the enclosing namespace.
+            justification: |
+              Readers can name the declarations of an inline namespace without it; the page must say so.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_InlineNamespace_WritesInlineNote
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitMemberDetailPage
             title: >-
               CppEmitterGradualDisclosure shall produce a member detail page for each

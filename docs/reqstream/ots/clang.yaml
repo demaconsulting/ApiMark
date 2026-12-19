@@ -77,12 +77,13 @@ sections:
             title: >-
               Clang shall report, for each declaration in the JSON AST, the byte offsets and token
               lengths of its name and of the first and last tokens of its source range (for a constructor or
-              conversion function, from its first decl-specifier), and of each default-argument expression, using
-              the macro expansion location when a token comes from a macro.
+              conversion function, from its first decl-specifier), and of each default-argument and enumerator
+              initializer expression, using the macro expansion location when a token comes from a macro.
             justification: |
-              Clang exposes the constraint expression of a C++20 concept, and a default argument, only as an
-              expression tree, so ClangAstParser recovers the template header and constraint, and each default
-              argument, as written from the header text, and a using-declaration of a dependent base as written.
+              Clang exposes the constraint expression of a C++20 concept, a default argument, and an enumerator
+              initializer only as an expression tree (or its computed value), so ClangAstParser recovers the template
+              header and constraint, each default argument, and each enumerator initializer as written from the header
+              text, and a using-declaration of a dependent base as written.
               That needs exact byte offsets for the declaration's name and range and for the expression.
             tests:
               - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
@@ -94,6 +95,21 @@ sections:
               - ClangAstParser_Parse_MacroDefaultArguments_ReturnedAsWritten
               - ClangAstParser_Parse_MacroSuppliedDefaultArgument_FallsBackToValue
               - ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier
+              - ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers
+          - id: Clang-AstDump-ExposesDeclarationDetails
+            title: >-
+              Clang shall report in the JSON AST the class key of each record (tagUsed), the type, written access
+              (writtenAccess, none when not written), virtual, and pack expansion of each base specifier, the scoped
+              keyword (scopedEnumTag) and fixed underlying type (fixedUnderlyingType) of each enumeration, the
+              initializer expression of each enumerator, and whether each namespace is inline (isInline).
+            justification: |
+              ClangAstParser shows class and enumeration declaration lines as declared and marks inline namespaces,
+              which needs these details of the declaration as written rather than as clang resolved them (the access
+              in effect, the computed enumerator value).
+            tests:
+              - ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack
+              - ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers
+              - ClangAstParser_Parse_InlineNamespace_MarkedInline
           - id: Clang-AcceptsTargetSelection
             title: Clang shall parse headers for the target named by a --target argument, including that target's builtins.
             justification: |
