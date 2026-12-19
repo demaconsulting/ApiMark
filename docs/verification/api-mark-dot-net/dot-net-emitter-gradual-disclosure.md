@@ -1,6 +1,6 @@
 ## DotNetEmitterGradualDisclosure
 
-<!-- cspell:ignore processint resetint resetstring anchorclash itemint itemstring extensionstringsize extensionref intsize -->
+<!-- cspell:ignore processint resetint resetstring anchorclash itemint itemstring extensionstringsize extensionref intsize yint xint caféint -->
 
 ### Verification Approach
 
@@ -367,6 +367,14 @@ overloads whose types differ only in punctuation, and `Reset(string)` gets `rese
 `DotNetEmitterGradualDisclosure_Emit_CollidingOverloadHeadingCrefs_LinkToNumberedAnchors` and
 `DotNetEmitterGradualDisclosure_BuildOverloadAnchors_CollidingHeadings_NumberedLikeGitHub`.
 
+**Overload anchors of names outside ASCII**: Arrange the `AnchorSlugShapes` fixture, whose overload groups are
+named with a letter number (`Ⅻ`), connector punctuation (`x‿y`), a capital I with dot above (`İx`), and a
+combining acute accent (`Café`), each with a parameterless and an `int` overload. Act by computing each group's
+overload anchors. Expected: the ids github-slugger gives the headings, with the characters kept and lower-cased
+(`ⅻ-1` and `ⅻint`, `x‿y-1` and `x‿yint`, `i` and U+0307 followed by `x-1` and `xint`, `café-1` and `caféint`),
+where the earlier slug dropped them (`""` and `int` for `Ⅻ`). Tested by
+`DotNetEmitterGradualDisclosure_BuildOverloadAnchors_NonAsciiIdentifierCharacters_MatchGitHubIds`.
+
 **Indexer parameters**: Arrange the `CrefLinkingClass` indexer, which documents its `index` parameter, and
 `ImplicitIndexerClass`, whose indexer inherits the interface indexer's documentation. Act by emitting gradual
 disclosure. Expected: each indexer page has a Parameters table with the single row `index`, `int`, and the
@@ -464,8 +472,9 @@ destination. Escaping adds only backslashes, so heading anchors are unchanged. T
 `DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped`,
 `DotNetEmitterGradualDisclosure_Emit_UndocumentedGenericBase_InheritedHeadingCodeSpanHasNoBackslash`,
 `DotNetEmitterGradualDisclosure_Emit_UnderscoreNamespace_NameEscapedEverywhere`,
-`DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedEmphasisOrCodeDelimitersInHeadingsOrLinkLabels`, and
-`DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor`.
+`DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedEmphasisOrCodeDelimitersInHeadingsOrLinkLabels`,
+`DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor`, and
+`DotNetEmitter_EscapeMarkdownHeading_DollarAndClosingHash_AreEscaped`.
 
 **Bracketed default values keep member links intact**: Arrange the `UnderscoreNames` methods `Describe`, `Open`,
 and `Close`, whose string defaults are `"[a](b) &amp; *c*"`, a lone `"["`, and a lone `"]"`. Act by emitting

@@ -391,6 +391,16 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_SharedPageCrefs_LinkToOwnSections
               - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-GitHubSlugAnchorIds
+            title: DotNetEmitterGradualDisclosure shall link every overload section of an overload page to the id GitHub gives the section's heading for every character of the heading text, keeping letters, combining marks, letter numbers, and connector punctuation outside ASCII as GitHub does.
+            justification: |
+              C# identifiers may contain combining marks, letter numbers such as Ⅻ, connector
+              punctuation such as ‿, and İ, which GitHub keeps (lower-cased) in a heading id. An
+              anchor that drops them differs from the id of the rendered heading, so links to such
+              members land at the top of the page, or on another overload's section, instead of
+              their own section.
+            tests:
+              - DotNetEmitterGradualDisclosure_BuildOverloadAnchors_NonAsciiIdentifierCharacters_MatchGitHubIds
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexerParameterTable
             title: DotNetEmitterGradualDisclosure shall document an indexer's index parameters on its member page in a Parameters table with their descriptions, written on the indexer or inherited, as for a method.
             justification: |
@@ -443,6 +453,7 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_UnderscoreNamespace_NameEscapedEverywhere
               - DotNetEmitter_EscapeMarkdownHeading_PointerOperatorName_EscapesAsterisks
               - DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor
+              - DotNetEmitter_EscapeMarkdownHeading_DollarAndClosingHash_AreEscaped
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-ShowRefReturnsInTypeCells
             title: DotNetEmitterGradualDisclosure shall begin the Type or Returns cell of a property or method that returns by reference, or of a field that holds a reference, with ref or ref readonly, including each return type of an overload group and the rows of members that share a combined page.
             justification: |

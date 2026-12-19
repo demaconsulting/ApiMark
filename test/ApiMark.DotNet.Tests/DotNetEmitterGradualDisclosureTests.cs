@@ -1,6 +1,6 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
-// cspell:ignore resetint resetstring
+// cspell:ignore resetint resetstring undertie Bint Fyint xint
 
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
@@ -1412,7 +1412,7 @@ public class DotNetEmitterGradualDisclosureTests
         var anchors = DotNetEmitterGradualDisclosure.BuildOperatorAnchors([plus, minus]);
 
         // Assert: the heading "operator +(Negate, S)" keeps operator-negate-s, so the anchor of - is numbered
-        Assert.Equal("operator-negate-s", MarkdownText.BuildHeadingAnchor(DotNetEmitter.EscapeMarkdownHeading(DotNetEmitter.BuildMethodDisplayName(plus))));
+        Assert.Equal("operator-negate-s", PageAnchorAllocator.Slug(DotNetEmitter.EscapeMarkdownHeading(DotNetEmitter.BuildMethodDisplayName(plus))));
         Assert.Equal("operator-plus-negate-s", anchors[plus]);
         Assert.Equal("operator-negate-s-1", anchors[minus]);
     }
@@ -1448,6 +1448,40 @@ public class DotNetEmitterGradualDisclosureTests
         Assert.Equal("resetint-1", anchors[vector]);
         Assert.Equal("resetint-2", anchors[nullable]);
         Assert.Equal("resetstring", anchors[text]);
+    }
+
+    /// <summary>
+    ///     Validates that the overload anchors of names holding C# identifier characters outside ASCII (a
+    ///     letter number, connector punctuation, a capital I with dot above, and a combining mark) are
+    ///     the ids github-slugger gives the overload headings: the characters are kept (lower-cased),
+    ///     not dropped, so a parameterless overload is numbered after its page heading.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_BuildOverloadAnchors_NonAsciiIdentifierCharacters_MatchGitHubIds()
+    {
+        // Arrange: each overload group of the fixture in page order (parameterless overload first)
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.Anchors.AnchorSlugShapes");
+        List<MethodDefinition> Group(string name) =>
+            type.Methods.Where(m => m.Name == name).OrderBy(m => m.Parameters.Count).ToList();
+        List<string> Anchors(List<MethodDefinition> group)
+        {
+            var anchors = DotNetEmitterGradualDisclosure.BuildOverloadAnchors(group);
+            return group.Select(m => anchors[m]).ToList();
+        }
+
+        // Act
+        var twelve = Anchors(Group("\u216B"));
+        var undertie = Anchors(Group("x\u203Fy"));
+        var dottedI = Anchors(Group("\u0130x"));
+        var acute = Anchors(Group("Cafe\u0301"));
+
+        // Assert: Roman numeral twelve lower-cased, the undertie and the combining acute kept, and the
+        // dotted capital I lower-cased to i and a combining dot above, as github-slugger does
+        Assert.Equal(["\u217B-1", "\u217Bint"], twelve);
+        Assert.Equal(["x\u203Fy-1", "x\u203Fyint"], undertie);
+        Assert.Equal(["i\u0307x-1", "i\u0307xint"], dottedI);
+        Assert.Equal(["cafe\u0301-1", "cafe\u0301int"], acute);
     }
 
     /// <summary>Adds a public instance method returning <c>void</c> with the given parameter types to a synthetic type.</summary>

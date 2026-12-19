@@ -132,19 +132,6 @@ reviews:
       - docs/verification/api-mark-core/compact-heading-markdown-writer.md
       - src/ApiMark.Core/CompactHeadingMarkdownWriter.cs
       - test/ApiMark.Core.Tests/CompactHeadingMarkdownWriterTests.cs
-  - id: ApiMark-Core-MarkdownText
-    title: Review that ApiMark Core MarkdownText Implementation is Correct
-    context:
-      - docs/design/api-mark-core.md
-      - docs/reqstream/api-mark-core.yaml
-    paths:
-      - docs/reqstream/api-mark-core/markdown-text.yaml
-      - docs/design/api-mark-core/markdown-text.md
-      - docs/verification/api-mark-core/markdown-text.md
-      - src/ApiMark.Core/MarkdownText.cs
-      - src/ApiMark.Core/HeadingAnchorTable.cs
-      - test/ApiMark.Core.Tests/MarkdownTextTests.cs
-      - test/ApiMark.Core.Tests/HeadingAnchorTableTests.cs
   - id: ApiMark-Core-PageAnchorAllocator
     title: Review that ApiMark Core PageAnchorAllocator Implementation is Correct
     context:

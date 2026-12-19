@@ -719,7 +719,7 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     </para>
     ///     <para>
     ///         The renderer numbers only the headings of the page, never an explicit anchor, so the
-    ///         page's ids are allocated in one <see cref="HeadingAnchorTable"/> in two passes: first every
+    ///         page's ids are allocated in one <see cref="PageAnchorAllocator"/> in two passes: first every
     ///         heading the page writes, in page order (the H1, each operator's H2, and the External
     ///         Types heading, whose id is reserved whether or not the section is written), which gives
     ///         each heading exactly the id the renderer gives it; then the explicit anchors, in page
@@ -738,21 +738,21 @@ internal sealed class DotNetEmitterGradualDisclosure
     internal static IReadOnlyDictionary<MethodDefinition, string> BuildOperatorAnchors(IReadOnlyList<MethodDefinition> orderedOperators)
     {
         // First pass: every heading of the page, in page order, takes the id the renderer gives it
-        var table = new HeadingAnchorTable();
+        var table = new PageAnchorAllocator();
         var headings = orderedOperators
             .Select(op => EscapeMarkdownHeading(BuildMethodDisplayName(op)))
             .Prepend(OperatorsPageHeading)
             .Append(ExternalTypesHeading);
         foreach (var heading in headings)
         {
-            table.RegisterHeading(heading);
+            table.AddHeading(heading);
         }
 
         // Second pass: each explicit anchor, in page order, is numbered past every id already taken
         var anchors = new Dictionary<MethodDefinition, string>();
         foreach (var op in orderedOperators)
         {
-            anchors[op] = table.RegisterHeading(EscapeMarkdownHeading(BuildOperatorAnchorText(op)));
+            anchors[op] = table.AddAnchor(EscapeMarkdownHeading(BuildOperatorAnchorText(op)));
         }
 
         return anchors;
@@ -768,26 +768,29 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     <c>T[]</c>, <c>int</c> and <c>int?</c>) share one slug, and a parameterless overload
     ///     (<c>Process()</c>) shares the slug of the page's H1 (<c>Process</c>). GitHub keeps the first
     ///     occurrence and appends <c>-1</c>, <c>-2</c>, … to each repeat (<c>process-1</c>), so the same
-    ///     numbering here, by the page's <see cref="HeadingAnchorTable"/>, makes every link land on its
+    ///     numbering here, by the page's <see cref="PageAnchorAllocator"/>, makes every link land on its
     ///     own overload. An anchor that collides with no earlier heading is the plain heading slug,
     ///     unchanged. The page writes no explicit anchor: <see cref="WriteMethodOverloadPage"/> writes the
     ///     H1 and then one H2 per overload in exactly this order, with exactly these texts, and no other
     ///     heading before the trailing External Types section, so these are the ids the renderer
-    ///     assigns. The cref-link index (<see cref="BuildMemberPageIndex"/>) uses this map.
+    ///     assigns. The cref-link index (<see cref="BuildMemberPageIndex"/>) uses this map. Every slug is
+    ///     <see cref="PageAnchorAllocator.Slug"/>, GitHub's own rule for every character, so a name with
+    ///     a combining mark, a letter number such as <c>Ⅻ</c>, connector punctuation such as <c>‿</c>, or
+    ///     <c>İ</c> gets the id the renderer gives it.
     /// </remarks>
     /// <param name="orderedOverloads">The overload group in page order (see <see cref="GetOrderedOverloads"/>); at least one element.</param>
     /// <returns>The anchor of each overload, without the leading <c>#</c>.</returns>
     internal static IReadOnlyDictionary<MethodDefinition, string> BuildOverloadAnchors(IReadOnlyList<MethodDefinition> orderedOverloads)
     {
         // The H1 (the group name) comes first and keeps its plain slug, so it is counted first
-        var table = new HeadingAnchorTable();
-        table.RegisterHeading(EscapeMarkdownHeading(GetMethodGroupName(orderedOverloads[0])));
+        var table = new PageAnchorAllocator();
+        table.AddHeading(EscapeMarkdownHeading(GetMethodGroupName(orderedOverloads[0])));
 
         // Each overload's H2 follows in page order
         var anchors = new Dictionary<MethodDefinition, string>();
         foreach (var overload in orderedOverloads)
         {
-            anchors[overload] = table.RegisterHeading(EscapeMarkdownHeading(BuildMethodDisplayName(overload)));
+            anchors[overload] = table.AddHeading(EscapeMarkdownHeading(BuildMethodDisplayName(overload)));
         }
 
         return anchors;
@@ -801,7 +804,7 @@ internal sealed class DotNetEmitterGradualDisclosure
     /// <remarks>
     ///     Follows <see cref="BuildOverloadAnchors"/>: a heading's slug drops all punctuation, so sections
     ///     whose headings differ only in punctuation (<c>Item[int] (Property)</c> and
-    ///     <c>Item[int[]] (Property)</c>) share one slug, which the page's <see cref="HeadingAnchorTable"/>
+    ///     <c>Item[int[]] (Property)</c>) share one slug, which the page's <see cref="PageAnchorAllocator"/>
     ///     numbers as GitHub does (<c>itemint-property</c>, <c>itemint-property-1</c>). The page writes no
     ///     explicit anchor: it writes the H1 and then one H2 per member in exactly this order, with exactly
     ///     these texts, and no other heading before the trailing External Types section, so these are the
@@ -815,11 +818,11 @@ internal sealed class DotNetEmitterGradualDisclosure
     internal static IReadOnlyDictionary<IMemberDefinition, string> BuildCombinedPageAnchors(string lowerKey, IReadOnlyList<IMemberDefinition> group)
     {
         // The H1 (the page key) comes first and keeps its plain slug, so it is counted first
-        var table = new HeadingAnchorTable();
-        table.RegisterHeading(EscapeMarkdownHeading(lowerKey));
+        var table = new PageAnchorAllocator();
+        table.AddHeading(EscapeMarkdownHeading(lowerKey));
 
         // Each member's H2 follows in page order
-        return group.ToDictionary(member => member, member => table.RegisterHeading(GetCombinedSectionHeading(member)));
+        return group.ToDictionary(member => member, member => table.AddHeading(GetCombinedSectionHeading(member)));
     }
 
     /// <summary>

@@ -103,13 +103,6 @@ and `ApiMarkCore-PageAnchorAllocator-ProvidePageAnchorIds`). This scenario is te
 `CompactHeadingMarkdownWriter_WriteHeading_BelowMaxLevel_WritesAnchoredBoldEntry` and
 `ApiMarkCore_CompactPage_HeadingsAndAnchors_AllIdsUnique`.
 
-**API text renders literally**: Verifies that the Markdown text helper escapes the characters of raw API
-text that would form emphasis, code spans, HTML tags, or strikethrough, and escapes an underscore run only at a
-word edge, and that repeated heading ids of a page are numbered as GitHub numbers them. This scenario is tested by
-`MarkdownText_EscapeInline_EmphasisAndCodeDelimiters_AreEscaped`,
-`MarkdownText_EscapeInline_BoundaryUnderscoreRuns_AreEscaped`, and
-`HeadingAnchorTable_Register_RepeatedBase_AppendsCounter`.
-
 **Escaping keeps ids and table cells intact**: Verifies that escaping C++ signatures, templates,
 edge underscores, and VHDL extended identifiers never changes their GitHub slug, and that table
 cells holding an escaped identifier and a code span with pipes, written through the file writer,

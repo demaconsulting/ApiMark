@@ -15,7 +15,6 @@ input-files:
   - docs/design/api-mark-core/output-manifest.md
   - docs/design/api-mark-core/file-markdown-writer.md
   - docs/design/api-mark-core/compact-heading-markdown-writer.md
-  - docs/design/api-mark-core/markdown-text.md
   - docs/design/api-mark-core/page-anchor-allocator.md
   - docs/design/api-mark-core/markdown-escaper.md
   - docs/design/api-mark-core/glob-file-collector.md

@@ -537,12 +537,14 @@ These helpers are grouped by concern:
   returns the character unchanged. Mono.Cecil already decodes a lone surrogate in a metadata
   string constant to `U+FFFD`, so the surrogate escape applies to values that reach the formatter
   in another way.
-- *Markdown escaping* — `EscapeMarkdownHeading` applies the shared `MarkdownText.EscapeInline` rule (see
-  *MarkdownText*) to raw text the emitters write into a heading, breadcrumb, link label, table cell, or prose:
-  `\`, `` ` ``, `*`, `<`, `>`, and `~` always, a run of `_` unless it is between two letters or digits, `&` only
-  where it would start a character reference, and `[` and `]` where they have no partner or would form a link, so
-  a display name stays intact as a link label. It adds only backslashes, so the heading
-  anchors computed from the escaped text are unchanged. `BuildTypeParameterRows` escapes the type-parameter
+- *Markdown escaping* — `EscapeMarkdownHeading` applies the shared `MarkdownEscaper.EscapeCompact` rule (see
+  *MarkdownEscaper*) to raw text the emitters write into a heading, breadcrumb, link label, table cell, or prose:
+  `\`, `` ` ``, `*`, `<`, `>`, `~`, and `$` always, a run of `_` unless it is between two letters or digits, `&`
+  before an ASCII letter or `#`, where it could start a character reference, the first `#` of a trailing run a
+  heading would strip as its closing sequence, and `[` and `]` only where they have no partner or would form a
+  link, so `int[]` stays compact and a display name stays intact as a link label; line breaks become one space.
+  It adds only backslashes, so the heading anchors computed from the escaped text are unchanged.
+  `BuildTypeParameterRows` escapes the type-parameter
   name cell (`\_TValue`). It is applied once, to raw text, never to Markdown or to text placed in a code span.
 - *Accessibility helpers* — `GetAccessibilityKeyword(MethodDefinition)`,
   `GetAccessibilityKeyword(FieldDefinition)`, `GetAccessibilityKeyword(EventDefinition)`:
@@ -1018,6 +1020,7 @@ Signature rendering is deliberately tolerant of incomplete metadata and never th
 - **TypeNameSimplifier** — used by `BuildTypeSignature` and related signature-builder
   helpers to produce idiomatic C# type names; `DotNetEmitter.FlattenArity` delegates
   to `TypeNameSimplifier.FlattenArity` for file-system-safe generic type name segments.
+- **MarkdownEscaper** (ApiMarkCore) — `EscapeCompact`, the escaping rule `EscapeMarkdownHeading` delegates to.
 - **Mono.Cecil** — DotNetEmitter uses Mono.Cecil types (`TypeDefinition`, `MethodDefinition`,
   `PropertyDefinition`, `FieldDefinition`, `EventDefinition`, `TypeReference`, `RequiredModifierType`)
   directly in the signatures and bodies of its static helper methods (signature builders,

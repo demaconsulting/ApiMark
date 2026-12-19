@@ -26,8 +26,7 @@ flowchart TD
     FileMarkdownWriterFactory --> |implements| IMarkdownWriterFactory
     FileMarkdownWriter --> |implements| IMarkdownWriter
     CompactHeadingMarkdownWriter --> |decorates| IMarkdownWriter
-    CompactHeadingMarkdownWriter --> |strips heading content with| MarkdownText
-    CompactHeadingMarkdownWriter --> |allocates ids with| PageAnchorAllocator
+    CompactHeadingMarkdownWriter --> |strips heading content and allocates ids with| PageAnchorAllocator
     MarkdownEscaper
     IMarkdownWriterFactory --> |creates| IMarkdownWriter
     FileMarkdownWriterFactory --> |writes through| FileScope
@@ -259,36 +258,17 @@ no two ids of a Markdown page are equal.
 
 - *Type*: In-process .NET public API.
 - *Role*: Shared utility — `CompactHeadingMarkdownWriter` uses it for every heading and anchor of
-  a compact single-file page; the language emitters can use it for any page that mixes headings
-  and explicit anchors.
+  a compact single-file page, and the .NET gradual-disclosure emitter for the overload,
+  combined-member, and operator anchors its pages and cref links use; the language emitters can
+  use it for any page that mixes headings and explicit anchors.
 - *Contract*: `static string Slug(string text)` returns the GitHub (github-slugger) base id of
   raw or Markdown-escaped text; `string AddHeading(string text)` records a heading in page order
   and returns the id a renderer gives it; `string AddAnchor(string text)` returns an anchor id
   numbered past every heading id and earlier anchor id, or `""` when no anchor is to be written.
-  See `docs/design/api-mark-core/page-anchor-allocator.md`.
+  The internal `TrimHeadingContent` strips heading content as `Slug` does, for
+  `CompactHeadingMarkdownWriter`'s entry text. See `docs/design/api-mark-core/page-anchor-allocator.md`.
 - *Constraints*: every heading must be added before the first anchor (`AddHeading` then throws
   `InvalidOperationException`); not thread-safe; one instance per page.
-
-**MarkdownText (public)**: Public static utility that turns raw API text into inline Markdown
-that renders exactly as written and computes the id GitHub gives a heading, with
-**HeadingAnchorTable**, which numbers the ids of one page as GitHub numbers repeated heading ids.
-
-- *Type*: In-process .NET public API.
-- *Role*: Shared utility — the .NET emitters escape every name and default value they place in
-  a heading, breadcrumb, link label, table cell, or prose with it, so every name is escaped by
-  one rule; the .NET gradual-disclosure emitter computes and numbers its anchors with it, and
-  `CompactHeadingMarkdownWriter` strips heading content with it.
-- *Contract*: `string EscapeInline(string text)` backslash-escapes `\`, `` ` ``, `*`, `<`, `>`,
-  and `~`; a run of `_` unless it is between two letters or digits; `&` only where it starts a
-  character reference; and `[` and `]` without a partner, or paired around a `]` that `(` follows, so
-  the text stays intact inside a link label. `string BuildHeadingAnchor(string heading)`
-  returns a heading's GitHub base id. `HeadingAnchorTable.RegisterHeading(string)` and
-  `Register(string)` return a page-unique id, numbered `-1`, `-2` past every id already taken. See
-  `docs/design/api-mark-core/markdown-text.md`.
-- *Constraints*: `MarkdownText` is pure and thread-safe; `EscapeInline` adds only backslashes, so a
-  heading id is unchanged, and must be applied once, to raw text, and never to text placed in a code
-  span. A `HeadingAnchorTable` belongs to one page and is not thread-safe; a page with explicit anchors
-  registers all of its headings before them.
 
 **MarkdownEscaper (public)**: Stateless static utility that makes code-derived text render
 literally in Markdown.
@@ -296,13 +276,18 @@ literally in Markdown.
 - *Type*: In-process .NET public API.
 - *Role*: Shared utility — the C++ and VHDL emitters and `CppTypeLinkResolver` escape every
   name, signature, and type they write into headings, lists, link texts, paragraphs, and table
-  cells.
+  cells with `Escape`; the .NET emitters (through `DotNetEmitter.EscapeMarkdownHeading`) and
+  `XmlDocReader` escape every name, default value, and prose cref label with `EscapeCompact`.
 - *Contract*: `static string Escape(string text)` backslash-escapes the characters that would
   change the rendering, leaves `|` for the table writer and in-word `_` as written, and joins
-  line breaks; `static string CodeSpan(string code)` returns an inline code span with a fence the
-  code cannot close. The slug of escaped text equals the slug of the raw text, so escaping never
-  changes a heading id. See `docs/design/api-mark-core/markdown-escaper.md`.
-- *Constraints*: not for doc-comment text, which is Markdown; pure and thread-safe.
+  line breaks; `static string EscapeCompact(string text)` applies the same rules except that it
+  leaves balanced square brackets not followed by `(` unescaped (escaping unpaired brackets and
+  link-shaped pairs), so `int[]` stays compact and the text stays intact inside a link label;
+  `static string CodeSpan(string code)` returns an inline code span with a fence the code cannot
+  close. The slug of escaped text equals the slug of the raw text, so escaping never changes a
+  heading id. See `docs/design/api-mark-core/markdown-escaper.md`.
+- *Constraints*: not for doc-comment text, which is Markdown; apply once, to raw text, and never to
+  text placed in a code span; pure and thread-safe.
 
 **GlobFileCollector (public utility)**: Stateless public static utility for discovering
 files on the filesystem using gitignore-style glob patterns.

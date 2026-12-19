@@ -282,12 +282,12 @@ long tuple included) so flag positions stay aligned with the signature block.
 
 #### Markdown escaping
 
-Every raw name fragment the resolver writes (an intra-assembly, external, or generic container type name, each
-enclosing segment name of a nested generic type, a generic parameter name, and a tuple element name) is escaped
-on its own with `Escape`, which applies `DotNetEmitter.EscapeMarkdownHeading` (the shared `MarkdownText` rule),
-before the resolver adds its own Markdown: link syntax, `\<` and `\>` around type arguments, and `\*` after a
-pointer type. The added punctuation is written already escaped, so nothing is escaped twice, and a name such
-as `_Hidden` or a pointer such as `T*` cannot open emphasis in a table cell.
+Every raw name fragment the resolver writes (an intra-assembly, external, or generic container type name, each enclosing
+segment name of a nested generic type, a generic parameter name, and a tuple element name) is escaped on its own with
+`Escape`, which applies `DotNetEmitter.EscapeMarkdownHeading` (the shared `MarkdownEscaper.EscapeCompact` rule), before
+the resolver adds its own Markdown: link syntax, `\<` and `\>` around type arguments, and `\*` after a pointer type. The
+added punctuation is written already escaped, so nothing is escaped twice, and a name such as `_Hidden` or a pointer
+such as `T*` cannot open emphasis in a table cell.
 
 #### External cref links
 

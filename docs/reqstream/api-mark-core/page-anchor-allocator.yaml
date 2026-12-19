@@ -28,6 +28,7 @@ sections:
               - PageAnchorAllocator_AddHeading_RepeatedText_NumbersLikeGitHub
               - PageAnchorAllocator_AddHeading_GeneratedIdTaken_SkipsToNextNumber
               - PageAnchorAllocator_AddHeading_EmptySlug_NumbersFromEmpty
+              - PageAnchorAllocator_AddHeading_EscapedAndRawText_ShareIdAndNumber
           - id: ApiMarkCore-PageAnchorAllocator-AnchorsAvoidEveryId
             title: PageAnchorAllocator shall give each explicit anchor the base id of its text when that id is free, and otherwise number it past every heading id and every earlier anchor id of the page.
             justification: |

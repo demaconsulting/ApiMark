@@ -55,6 +55,15 @@ as JavaScript lower-cases it. Tested by
 **No id characters**: Verifies that `+=` gives an empty slug. Tested by
 `PageAnchorAllocator_Slug_NoIdCharacters_ReturnsEmpty`.
 
+**Slug of a slug**: Verifies that the slug of a slug holding a hyphen, an underscore, a combining dot,
+and a lower-cased letter number is the slug itself. Tested by
+`PageAnchorAllocator_Slug_OfSlug_IsUnchanged`.
+
+**Escaped and raw headings**: Verifies that the escaped .NET heading `\_\_Reset\_\_(List\<int\>)`
+takes the id of its raw text, the raw text added after it is numbered `-1`, and an escaped
+`__init__ - x` keeps its underscores and hyphens. Tested by
+`PageAnchorAllocator_AddHeading_EscapedAndRawText_ShareIdAndNumber`.
+
 **Repeated headings**: Verifies that `get()`, `Get`, and `get()` get `get`, `get-1`, and `get-2`.
 Tested by `PageAnchorAllocator_AddHeading_RepeatedText_NumbersLikeGitHub`.
 

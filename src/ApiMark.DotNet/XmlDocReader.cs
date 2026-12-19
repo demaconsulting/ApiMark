@@ -1849,7 +1849,7 @@ public sealed partial class XmlDocReader
     /// </summary>
     /// <remarks>
     ///     The cell is prose, not a code span, so the raw label <see cref="FormatCref"/> returns for a
-    ///     code span is escaped once with the shared rule (see <see cref="MarkdownText.EscapeInline"/>),
+    ///     code span is escaped once with the shared rule (see <see cref="MarkdownEscaper.EscapeCompact"/>),
     ///     and a name such as <c>_Fault</c> or <c>List&lt;T&gt;</c> renders literally. A result that is
     ///     never wrapped in a code span (a constructor, or an unresolved <c>!:</c> cref) is already
     ///     escaped by <see cref="FormatCref"/> and is used as it is.
@@ -1860,7 +1860,7 @@ public sealed partial class XmlDocReader
     private static string FormatCrefForCell(string cref, CrefTargetResolver? targets)
     {
         var (text, isCodeLabel) = FormatCref(cref, targets);
-        return isCodeLabel ? MarkdownText.EscapeInline(text) : text;
+        return isCodeLabel ? MarkdownEscaper.EscapeCompact(text) : text;
     }
 
     /// <summary>
@@ -1884,7 +1884,7 @@ public sealed partial class XmlDocReader
     ///     angle brackets (<c>List&lt;T&gt;</c>), because a code span shows its content literally; a
     ///     caller that writes it as prose escapes it once (see <see cref="FormatCrefForCell"/>). The
     ///     constructor branch and an unresolved or unknown-kind cref (<c>!:</c>) are never wrapped, so
-    ///     they are returned already escaped for prose with <see cref="MarkdownText.EscapeInline"/>.
+    ///     they are returned already escaped for prose with <see cref="MarkdownEscaper.EscapeCompact"/>.
     /// </returns>
     private static (string Text, bool ShouldWrapInCodeSpan) FormatCref(string cref, CrefTargetResolver? targets)
     {
@@ -1931,7 +1931,7 @@ public sealed partial class XmlDocReader
             'T' => (FormatTypeName(memberTarget), true),
             'M' or 'P' or 'F' or 'E' => FormatMemberReference(kind, memberTarget, parameters, returnType, resolvedMember),
             // An unresolved (!:) or unknown-kind cref is written as prose, so its raw text is escaped
-            _ => (MarkdownText.EscapeInline(target), false),
+            _ => (MarkdownEscaper.EscapeCompact(target), false),
         };
     }
 
@@ -2021,7 +2021,7 @@ public sealed partial class XmlDocReader
             // An instance (#ctor) or static (#cctor) constructor collapses to its type name. Never
             // wrapped in a code span (ShouldWrapInCodeSpan is false here), so the raw name is
             // escaped for prose with the shared rule, not only its angle brackets
-            return (MarkdownText.EscapeInline(FormatTypeName(typeName)), false);
+            return (MarkdownEscaper.EscapeCompact(FormatTypeName(typeName)), false);
         }
 
         // A resolved method reads exactly like its own heading, so the reader sees the same

@@ -640,7 +640,7 @@ unescaped form, because a label that `ShouldWrapInCodeSpan` marks for wrapping
 is shown in a code span, whose content is rendered literally — an escaping
 backslash would otherwise appear as a stray visible character (rendering as
 `List\<T\>.Add()` instead of the intended `List<T>.Add()`). A caller that
-writes such a label as prose escapes it once with `MarkdownText.EscapeInline`
+writes such a label as prose escapes it once with `MarkdownEscaper.EscapeCompact`
 (see *FormatCrefForCell* below).
 
 - `GetInlineReferenceText` wraps a type or member cref's raw label in a code
@@ -648,12 +648,12 @@ writes such a label as prose escapes it once with `MarkdownText.EscapeInline`
   `ShouldWrapInCodeSpan` is `true`.
 - The two results that are never wrapped are escaped where they are made:
   - `FormatMemberReference`'s constructor (`#ctor` or `#cctor`) branch escapes the raw
-    type name with the shared `MarkdownText.EscapeInline` rule (see
-    *MarkdownText*), because a constructor cref collapses to the bare type
+    type name with the shared `MarkdownEscaper.EscapeCompact` rule (see
+    *MarkdownEscaper*), because a constructor cref collapses to the bare type
     name, which is written as prose: a name such as `_Builder<T>` becomes
     `\_Builder\<T\>`, not only its angle brackets escaped.
   - `FormatCref`'s fallback branch, for an unresolved (`!:`) or unknown-kind
-    cref, returns the raw text escaped with `MarkdownText.EscapeInline`:
+    cref, returns the raw text escaped with `MarkdownEscaper.EscapeCompact`:
     `!:M(delegate*<int, void>)` reads `M(delegate\*\<int, void\>)` instead of
     turning the `*` into emphasis.
 - This resolves the chicken-and-egg problem that `FormatCref` cannot know
@@ -664,7 +664,7 @@ writes such a label as prose escapes it once with `MarkdownText.EscapeInline`
 
 **FormatCrefForCell** (private static): Formats the `cref` of an exception table row as the
 type cell. The cell is prose, so it escapes the raw label `FormatCref` returns once with
-`MarkdownText.EscapeInline`; a constructor or unresolved cref, which `FormatCref`
+`MarkdownEscaper.EscapeCompact`; a constructor or unresolved cref, which `FormatCref`
 already returns escaped, is used as it is. A type such as `_Fault<T>` reads `\_Fault\<T\>`.
 
 **DedentCode** (private static): Removes common leading whitespace

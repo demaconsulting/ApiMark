@@ -3,8 +3,9 @@
 ### Verification Approach
 
 MarkdownEscaper is verified by unit tests in `MarkdownEscaperTests`. The unit is a stateless
-static class with no dependencies to mock; each test passes a literal name or signature and
-asserts the exact escaped text or code span. Two system tests in the same class check the
+static class with no dependencies to mock; each test passes a literal name, signature, or default
+value and asserts the exact escaped text or code span, for `Escape`, `EscapeCompact`, and
+`CodeSpan`. Two system tests in the same class check the
 guarantees the escaper gives the rest of ApiMark: escaping never changes a heading id (checked
 with `PageAnchorAllocator.Slug`), and escaped cells written through the real
 `FileMarkdownWriterFactory` into a scratch folder keep one cell per column.
@@ -24,7 +25,11 @@ that it deletes.
   tab, and leaves every other `#` unchanged.
 - `CodeSpan` escapes nothing, uses a fence longer than the longest backtick run, pads when
   required, joins line-break runs, and returns `""` for empty code.
-- The slug of every escaped test heading equals the slug of its raw text.
+- `EscapeCompact` leaves balanced square brackets not directly followed by `(` unchanged, escapes
+  every bracket without a partner and both brackets of every pair whose `]` is followed by `(`, and
+  escapes every other character exactly as `Escape` does.
+- The slug of every escaped test heading equals the slug of its raw text, for `Escape` and
+  `EscapeCompact`.
 - A table row of escaped cells containing pipes is written with each pipe escaped once.
 - Null input throws `ArgumentNullException`.
 
@@ -83,8 +88,33 @@ Tested by `MarkdownEscaper_CodeSpan_LineBreaks_BecomeOneSpace`.
 **Empty code**: Verifies that empty code gives `""`. Tested by
 `MarkdownEscaper_CodeSpan_Empty_ReturnsEmpty`.
 
-**Null input**: Verifies that both methods throw `ArgumentNullException`. Tested by
-`MarkdownEscaper_Methods_Null_ThrowArgumentNullException`.
+**Null input**: Verifies that `Escape`, `EscapeCompact`, and `CodeSpan` throw
+`ArgumentNullException`. Tested by `MarkdownEscaper_Methods_Null_ThrowArgumentNullException`.
+
+**Compact form keeps balanced brackets**: Verifies that `int[]`, `int[,][]`, `unmanaged[Cdecl]`,
+`[[a]] (b)` (balanced, and the `(` is not directly after the `]`), and empty text are unchanged by
+`EscapeCompact`. Tested by `MarkdownEscaper_EscapeCompact_BalancedBrackets_AreKept`.
+
+**Compact form escapes unpaired brackets**: Verifies that a lone `[` and a lone `]` in a string
+default (`Foo(string s = "]")`), `a]b[c` (closing before opening), the extra `[` of `[[a]`, and the
+extra `]` of `[a]]` are escaped, so the text cannot end or split a link label. Tested by
+`MarkdownEscaper_EscapeCompact_UnpairedBrackets_AreEscaped`.
+
+**Compact form escapes link-shaped pairs**: Verifies that `"[a](b)"` and `![a](b)` get both brackets
+of the pair escaped, that in `[[a](b)]` only the inner pair and in `[[a]](b)` only the outer pair is
+escaped, and that a trailing `[` after an escaped pair is escaped. Tested by
+`MarkdownEscaper_EscapeCompact_LinkShapedPair_IsEscaped`.
+
+**Compact form applies every other rule**: Verifies for text without brackets (a pointer operator
+with a generic type, a backtick, tilde, and backslash, edge and in-word underscores, a dollar sign,
+character-reference and plain ampersands, a pipe and a trailing `#`, `C#`, and a line break) the
+exact escaped text, and that it equals the result of `Escape`. Tested by
+`MarkdownEscaper_EscapeCompact_OtherCharacters_EscapedAsEscape`.
+
+**Compact form keeps heading ids**: Verifies for .NET signatures with array brackets, string defaults
+with a lone bracket and a link-shaped pair, edge underscores with a generic type, and a default with
+`$`, `&amp;`, and a trailing `#` that the slug of the compact-escaped text equals the slug of the
+raw text. Tested by `MarkdownEscaper_EscapeCompact_EscapedHeading_KeepsSlugOfRawText`.
 
 **Escaping keeps heading ids**: Verifies for C++ signatures, templates, edge underscores, VHDL
 extended identifiers, and Markdown punctuation that the slug of the escaped text equals the slug

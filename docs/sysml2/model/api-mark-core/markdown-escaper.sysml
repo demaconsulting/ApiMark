@@ -2,9 +2,11 @@ package ApiMarkCore_MarkdownEscaper {
     private import SoftwareItemMetadata::*;
 
     part def MarkdownEscaper {
-        doc /* MarkdownEscaper makes code-derived text (names, signatures, types, identifiers) render
-              literally in Markdown headings, paragraphs, link text, and table cells, and writes code as
-              inline code spans, without changing the GitHub slug of the text. */
+        doc /* MarkdownEscaper makes code-derived text (names, signatures, types, identifiers, and
+              rendered default values) render literally in Markdown headings, paragraphs, link text,
+              and table cells, and writes code as inline code spans, without changing the GitHub slug
+              of the text. Its compact form, used by the .NET emitters, leaves balanced square brackets
+              that cannot form a link unescaped. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/ApiMark.Core/MarkdownEscaper.cs");

@@ -925,6 +925,11 @@ struct, which carry the compiler's markers in metadata. Act by calling `BuildMem
 `DotNetEmitter_EscapeMarkdownHeading_PointerOperatorName_EscapesAsterisks` and
 `DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor`.
 
+**Dollar signs and closing number signs are escaped**: Expected `Price(int[] values, string unit = "$")` to become
+`Price(int[] values, string unit = "\$")`, with the array brackets unescaped, and `Tag(string s) #` to become
+`Tag(string s) \#` with the slug of its raw text. Tested by
+`DotNetEmitter_EscapeMarkdownHeading_DollarAndClosingHash_AreEscaped`.
+
 **Function pointer member IDs match the compiler**: Arrange the `FunctionPointerShapes` fixture and the compiler's
 XML documentation file. Expected: every member's ID is one the compiler wrote, with nothing for a function pointer
 type (`M:…FunctionPointerShapes.Invoke(,,)`, ``M:…Map``1()``, `M:…Store([],@,*,System.Int32)`,

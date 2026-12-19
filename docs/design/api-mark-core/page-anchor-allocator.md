@@ -51,8 +51,14 @@ that place; there is one instance per page.
 - *Postconditions*: the result contains no character that needs quoting in an HTML attribute.
   Because a Markdown backslash escape only protects ASCII punctuation, and every such character
   is either removed or kept, `Slug` of escaped text equals `Slug` of the text it renders: for
-  example `Slug("\*value \<int\>")` and `Slug("*value <int>")` are both `value-int`. Pure and
-  thread-safe.
+  example `Slug("\*value \<int\>")` and `Slug("*value <int>")` are both `value-int`. `Slug` is
+  idempotent (`Slug(Slug(x)) == Slug(x)`): every character it keeps is already lower-case and
+  kept again, so an id can be passed back as anchor text unchanged. Pure and thread-safe.
+
+**TrimHeadingContent(heading)** (internal static): step 1 of `Slug` — removes the leading and
+trailing spaces and tabs, the only characters CommonMark strips from ATX heading content; any
+other whitespace is kept. `CompactHeadingMarkdownWriter` writes the result as the text of a bold
+entry, so the entry text and its id are built from the same content.
 
 **AddHeading(text)** (public): records a heading in page order and returns the id a renderer
 gives it: `Slug(text)` the first time, then `{slug}-1`, `{slug}-2`, and so on, skipping any id
@@ -97,4 +103,10 @@ N/A - the unit uses only the .NET base class library (`System.Text.Rune` and
 ### Callers
 
 - **CompactHeadingMarkdownWriter** (ApiMarkCore) — adds each passed-through heading as it is
-  written and allocates the anchors of its compact entries when the page is completed.
+  written and allocates the anchors of its compact entries when the page is completed; strips the
+  entry text with `TrimHeadingContent`.
+- **DotNetEmitterGradualDisclosure** (ApiMarkDotNet) — one instance per overload page, combined
+  member page, and operators page, in `BuildOverloadAnchors`, `BuildCombinedPageAnchors`, and
+  `BuildOperatorAnchors`: the page's headings with `AddHeading` in page order, then, on the
+  operators page, the explicit operator anchors with `AddAnchor`. The ids feed the type-page rows
+  and the cref-link index before any page is written.

@@ -2211,11 +2211,11 @@ public partial class DotNetGeneratorTests
 
         // Assert: every heading has its own anchor, so a checked operator and its unchecked
         // counterpart are linked separately
-        var anchors = h2Headings.Select(MarkdownText.BuildHeadingAnchor).ToList();
+        var anchors = h2Headings.Select(PageAnchorAllocator.Slug).ToList();
         Assert.Equal(anchors.Count, anchors.Distinct(StringComparer.Ordinal).Count());
         Assert.NotEqual(
-            MarkdownText.BuildHeadingAnchor("operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)"),
-            MarkdownText.BuildHeadingAnchor("operator +(CheckedOperatorsStruct, CheckedOperatorsStruct)"));
+            PageAnchorAllocator.Slug("operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)"),
+            PageAnchorAllocator.Slug("operator +(CheckedOperatorsStruct, CheckedOperatorsStruct)"));
     }
 
     /// <summary>

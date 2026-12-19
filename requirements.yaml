@@ -20,7 +20,6 @@ includes:
   - docs/reqstream/api-mark-core/path-helpers.yaml
   - docs/reqstream/api-mark-core/symbol-name-registry.yaml
   - docs/reqstream/api-mark-core/compact-heading-markdown-writer.yaml
-  - docs/reqstream/api-mark-core/markdown-text.yaml
   - docs/reqstream/api-mark-core/page-anchor-allocator.yaml
   - docs/reqstream/api-mark-core/markdown-escaper.yaml
   - docs/reqstream/api-mark-core/glob-file-collector.yaml

@@ -26,8 +26,12 @@ namespace ApiMark.Core;
 ///     <para>
 ///         Ids follow github-slugger: GitHub's own server-side numbering does not skip a literal heading
 ///         id (such as a heading <c>baz-1</c>) that equals a generated one, while github-slugger and
-///         pandoc do; this class follows github-slugger and pandoc. Not thread-safe; use one instance
-///         per page.
+///         pandoc do; this class follows github-slugger and pandoc. It is the one id allocator of
+///         ApiMark: <see cref="CompactHeadingMarkdownWriter"/> uses it for the headings and entries of
+///         every single-file page, and the .NET gradual-disclosure emitter for the overload,
+///         combined-member, and operator anchors it links to. <see cref="Slug"/> is idempotent on its
+///         own output, so an id can be passed back as anchor text unchanged. Not thread-safe; use one
+///         instance per page.
 ///     </para>
 /// </remarks>
 public sealed class PageAnchorAllocator
@@ -74,7 +78,7 @@ public sealed class PageAnchorAllocator
 
         // Build the id from the heading content as the renderer parses it, without the
         // surrounding spaces and tabs that would otherwise become leading or trailing hyphens
-        var content = text.Trim(' ', '\t');
+        var content = TrimHeadingContent(text);
         var builder = new StringBuilder(content.Length);
         Span<char> utf16 = stackalloc char[2];
         foreach (var rune in content.EnumerateRunes())
@@ -101,6 +105,20 @@ public sealed class PageAnchorAllocator
 
         return builder.ToString();
     }
+
+    /// <summary>
+    ///     Removes the leading and trailing spaces and tabs that a CommonMark renderer strips from
+    ///     the content of an ATX heading.
+    /// </summary>
+    /// <param name="heading">The heading text as written. Must not be null.</param>
+    /// <returns>The heading content as the renderer parses it; empty when the text is only spaces and tabs.</returns>
+    /// <remarks>
+    ///     Only spaces and tabs are removed, as CommonMark specifies; any other whitespace character
+    ///     is kept as content. <see cref="Slug"/> builds its id from this content, and
+    ///     <see cref="CompactHeadingMarkdownWriter"/> writes it as the text of a bold entry, so the
+    ///     entry text and its id always describe the same content. Pure and thread-safe.
+    /// </remarks>
+    internal static string TrimHeadingContent(string heading) => heading.Trim(' ', '\t');
 
     /// <summary>
     ///     Records a heading of the page, in page order, and returns the id a renderer gives it.

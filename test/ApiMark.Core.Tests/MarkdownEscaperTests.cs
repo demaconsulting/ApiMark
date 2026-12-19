@@ -207,13 +207,116 @@ public sealed class MarkdownEscaperTests
         Assert.Equal(string.Empty, MarkdownEscaper.CodeSpan(string.Empty));
     }
 
-    /// <summary>Validates that both methods reject null text.</summary>
+    /// <summary>Validates that every method rejects null text.</summary>
     [Fact]
     public void MarkdownEscaper_Methods_Null_ThrowArgumentNullException()
     {
         // Act / Assert
         Assert.Throws<ArgumentNullException>(() => MarkdownEscaper.Escape(null!));
+        Assert.Throws<ArgumentNullException>(() => MarkdownEscaper.EscapeCompact(null!));
         Assert.Throws<ArgumentNullException>(() => MarkdownEscaper.CodeSpan(null!));
+    }
+
+    /// <summary>
+    ///     Validates that the compact form leaves balanced brackets that are not directly followed by
+    ///     <c>(</c> unescaped, so array and calling-convention brackets stay compact, and that empty text
+    ///     stays empty.
+    /// </summary>
+    /// <param name="raw">The raw text, which needs no escape.</param>
+    [Theory]
+    [InlineData("int[]")]
+    [InlineData("int[,][]")]
+    [InlineData("unmanaged[Cdecl]")]
+    [InlineData("[[a]] (b)")]
+    [InlineData("")]
+    public void MarkdownEscaper_EscapeCompact_BalancedBrackets_AreKept(string raw)
+    {
+        // Act / Assert
+        Assert.Equal(raw, MarkdownEscaper.EscapeCompact(raw));
+    }
+
+    /// <summary>
+    ///     Validates that the compact form escapes every bracket without a partner, so the text cannot end
+    ///     a link label early or start a new one when an emitter writes it inside a link.
+    /// </summary>
+    /// <param name="raw">The raw text.</param>
+    /// <param name="expected">The expected escaped text.</param>
+    [Theory]
+    [InlineData("\"[\"", "\"\\[\"")]
+    [InlineData("Foo(string s = \"]\")", "Foo(string s = \"\\]\")")]
+    [InlineData("a]b[c", "a\\]b\\[c")]
+    [InlineData("[[a]", "\\[[a]")]
+    [InlineData("[a]]", "[a]\\]")]
+    public void MarkdownEscaper_EscapeCompact_UnpairedBrackets_AreEscaped(string raw, string expected)
+    {
+        // Act / Assert
+        Assert.Equal(expected, MarkdownEscaper.EscapeCompact(raw));
+    }
+
+    /// <summary>
+    ///     Validates that the compact form escapes both brackets of every pair whose <c>]</c> is directly
+    ///     followed by <c>(</c>, the only shape that forms an inline link or image, and leaves the other
+    ///     pairs of the same text unescaped.
+    /// </summary>
+    /// <param name="raw">The raw text.</param>
+    /// <param name="expected">The expected escaped text.</param>
+    [Theory]
+    [InlineData("\"[a](b)\"", "\"\\[a\\](b)\"")]
+    [InlineData("![a](b)", "!\\[a\\](b)")]
+    [InlineData("[[a](b)]", "[\\[a\\](b)]")]
+    [InlineData("[[a]](b)", "\\[[a]\\](b)")]
+    [InlineData("[a](b) [", "\\[a\\](b) \\[")]
+    public void MarkdownEscaper_EscapeCompact_LinkShapedPair_IsEscaped(string raw, string expected)
+    {
+        // Act / Assert
+        Assert.Equal(expected, MarkdownEscaper.EscapeCompact(raw));
+    }
+
+    /// <summary>
+    ///     Validates that the compact form applies every rule of <see cref="MarkdownEscaper.Escape"/> other
+    ///     than the bracket rule: syntax characters, the dollar sign, underscore runs at word edges, an
+    ///     ampersand before a letter or <c>#</c>, the first <c>#</c> of a trailing closing run, and line
+    ///     breaks, while in-word underscores, pipes, and other ampersands are kept.
+    /// </summary>
+    /// <param name="raw">The raw text, without square brackets.</param>
+    /// <param name="expected">The expected escaped text.</param>
+    [Theory]
+    [InlineData("operator *(Pair<int>*, V)", @"operator \*(Pair\<int\>\*, V)")]
+    [InlineData(@"a`b~c\d", @"a\`b\~c\\d")]
+    [InlineData("__init__(my_field)", @"\_\_init\_\_(my_field)")]
+    [InlineData("Price(string s = \"$1\")", "Price(string s = \"\\$1\")")]
+    [InlineData("&amp; &x operator &(A, B)", @"\&amp; \&x operator &(A, B)")]
+    [InlineData("a|b #", @"a|b \#")]
+    [InlineData("C#", "C#")]
+    [InlineData("Join(int a,\r\n    int b)", "Join(int a, int b)")]
+    public void MarkdownEscaper_EscapeCompact_OtherCharacters_EscapedAsEscape(string raw, string expected)
+    {
+        // Act
+        var compact = MarkdownEscaper.EscapeCompact(raw);
+
+        // Assert: the expected text, and the same text Escape writes when there is no bracket
+        Assert.Equal(expected, compact);
+        Assert.Equal(MarkdownEscaper.Escape(raw), compact);
+    }
+
+    /// <summary>
+    ///     Validates that the compact form, like <see cref="MarkdownEscaper.Escape"/>, never changes the
+    ///     GitHub slug of a heading: the slug of the escaped text equals the slug of the raw text.
+    /// </summary>
+    /// <param name="raw">A raw .NET name, signature, or default value.</param>
+    [Theory]
+    [InlineData("Process(int[], int[,])")]
+    [InlineData("Close(string bracket = \"]\")")]
+    [InlineData("Link(string s = \"[a](b)\")")]
+    [InlineData("__Reset__(List<int>)")]
+    [InlineData("Price(string s = \"$1 &amp;\") #")]
+    public void MarkdownEscaper_EscapeCompact_EscapedHeading_KeepsSlugOfRawText(string raw)
+    {
+        // Act
+        var escaped = MarkdownEscaper.EscapeCompact(raw);
+
+        // Assert
+        Assert.Equal(PageAnchorAllocator.Slug(raw), PageAnchorAllocator.Slug(escaped));
     }
 
     /// <summary>

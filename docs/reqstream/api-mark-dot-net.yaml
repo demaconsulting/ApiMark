@@ -143,6 +143,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOperatorAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOverloadAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueCombinedPageAnchors
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-GitHubSlugAnchorIds
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexerParameterTable
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LegalFileNames

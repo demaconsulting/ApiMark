@@ -15,4 +15,7 @@ package ApiMarkDotNet_DotNetEmitter {
 
     // Reads signatures, accessibility, and attributes from the Mono.Cecil definitions it renders
     dependency DotNetEmitter to OtsDependencies::MonoCecil;
+
+    // Escapes .NET names and default values in the compact form so they render literally in Markdown
+    dependency DotNetEmitter to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
 }

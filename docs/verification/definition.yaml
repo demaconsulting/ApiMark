@@ -14,7 +14,6 @@ input-files:
   - docs/verification/api-mark-core/output-manifest.md
   - docs/verification/api-mark-core/file-markdown-writer.md
   - docs/verification/api-mark-core/compact-heading-markdown-writer.md
-  - docs/verification/api-mark-core/markdown-text.md
   - docs/verification/api-mark-core/page-anchor-allocator.md
   - docs/verification/api-mark-core/markdown-escaper.md
   - docs/verification/api-mark-core/glob-file-collector.md

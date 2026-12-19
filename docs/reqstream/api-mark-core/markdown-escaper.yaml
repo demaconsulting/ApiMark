@@ -8,10 +8,10 @@ sections:
           - id: ApiMarkCore-MarkdownEscaper-EscapeInlineText
             title: MarkdownEscaper shall escape code-derived text so that it renders literally in a heading, paragraph, bold entry, link text, or table cell, backslash-escaping every backslash, backtick, asterisk, square bracket, angle bracket, tilde, and dollar sign, and every ampersand that precedes an ASCII letter or a number sign.
             justification: |
-              C++ signatures and types (int* operator*(int*), std::vector<int>) and VHDL extended
-              identifiers (\my*name\) contain characters that start emphasis, raw HTML, links, code
-              spans, strikethrough, math, character references, or escapes, so written raw they
-              render wrongly or vanish.
+              C++ signatures and types (int* operator*(int*), std::vector<int>), .NET names and
+              default values (List<T>, __Reset__()), and VHDL extended identifiers (\my*name\)
+              contain characters that start emphasis, raw HTML, links, code spans, strikethrough,
+              math, character references, or escapes, so written raw they render wrongly or vanish.
             tests:
               - MarkdownEscaper_Escape_PointerOperatorSignature_EscapesAsterisks
               - MarkdownEscaper_Escape_MarkdownPunctuation_IsBackslashEscaped
@@ -52,6 +52,22 @@ sections:
             tests:
               - MarkdownEscaper_Escape_TrailingHashRun_IsEscaped
               - MarkdownEscaper_Escape_HashThatCannotCloseHeading_IsKept
+          - id: ApiMarkCore-MarkdownEscaper-CompactBalancedBrackets
+            title: MarkdownEscaper shall also provide a compact escaping that applies every other escaping rule unchanged but leaves unescaped each pair of square brackets that is balanced and whose closing bracket is not directly followed by an opening parenthesis, while backslash-escaping every square bracket without a partner and both brackets of every pair whose closing bracket is directly followed by an opening parenthesis, so that the escaped text renders literally also inside a link label and keeps the GitHub id of the raw text.
+            justification: |
+              .NET names and signatures contain array and calling-convention brackets (int[], int[,],
+              unmanaged[Cdecl]) in almost every heading and table cell; escaping each one would make
+              the raw Markdown noticeably larger for AI readers without changing the rendering, since
+              balanced brackets that are not followed by an opening parenthesis can neither form a link
+              nor break the label of a link the emitter writes around the name. A lone bracket or a
+              link-shaped pair in a rendered string default value would end a link label early or start
+              another link, so those brackets must still be escaped.
+            tests:
+              - MarkdownEscaper_EscapeCompact_BalancedBrackets_AreKept
+              - MarkdownEscaper_EscapeCompact_UnpairedBrackets_AreEscaped
+              - MarkdownEscaper_EscapeCompact_LinkShapedPair_IsEscaped
+              - MarkdownEscaper_EscapeCompact_OtherCharacters_EscapedAsEscape
+              - MarkdownEscaper_EscapeCompact_EscapedHeading_KeepsSlugOfRawText
           - id: ApiMarkCore-MarkdownEscaper-CodeSpanFence
             title: MarkdownEscaper shall write code as an inline code span without backslash escapes, with a fence longer than the longest backtick run of the code, with one space of padding when the code starts or ends with a backtick or starts and ends with a space and is not all spaces, and as an empty string when the code is empty.
             justification: |

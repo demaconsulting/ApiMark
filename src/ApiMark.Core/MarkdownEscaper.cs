@@ -8,12 +8,20 @@ namespace ApiMark.Core;
 /// <remarks>
 ///     <para>
 ///         Emitters write names such as the C++ <c>int* operator*(int* a, int* b)</c>,
-///         <c>std::vector&lt;int&gt;</c>, or the VHDL extended identifier <c>\my*name\</c> into headings,
-///         bold entries, link text, paragraphs, and table cells. Written raw, the <c>*</c> starts
-///         emphasis, <c>&lt;int&gt;</c> is swallowed as an HTML tag, and the backslash escapes the next
-///         character. <see cref="Escape"/> backslash-escapes the characters that would change the
-///         rendering, and <see cref="CodeSpan"/> wraps code in a code span whose fence cannot be closed by
-///         the code. Neither is for doc-comment text, which is Markdown and is written as it is.
+///         <c>std::vector&lt;int&gt;</c>, the .NET <c>List&lt;T&gt;</c> and <c>__Reset__()</c>, or the VHDL
+///         extended identifier <c>\my*name\</c> into headings, bold entries, link text, paragraphs, and
+///         table cells. Written raw, the <c>*</c> starts emphasis, <c>&lt;int&gt;</c> is swallowed as an
+///         HTML tag, and the backslash escapes the next character. <see cref="Escape"/> backslash-escapes
+///         the characters that would change the rendering, and <see cref="CodeSpan"/> wraps code in a
+///         code span whose fence cannot be closed by the code. Neither is for doc-comment text, which is
+///         Markdown and is written as it is.
+///     </para>
+///     <para>
+///         There are two bracket policies. <see cref="Escape"/> (C++ and VHDL) escapes every square
+///         bracket. <see cref="EscapeCompact"/> (.NET, whose array and calling-convention brackets
+///         appear in almost every signature) applies every other rule of <see cref="Escape"/> but
+///         leaves the balanced brackets that cannot form a link unescaped, so <c>int[]</c> stays as it
+///         is while the text still renders literally inside a link label.
 ///     </para>
 ///     <para>
 ///         Only ASCII punctuation is ever backslash-escaped, so the GitHub slug of escaped text equals
@@ -66,8 +74,64 @@ public static class MarkdownEscaper
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        // Work on one line first, so the neighbor checks below see the text as it renders
+        // Work on one line first, so the neighbor checks below see the text as it renders; every
+        // square bracket is escaped
+        return EscapeLine(JoinLines(text), bracketsToEscape: null);
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="text"/> escaped exactly as <see cref="Escape"/> escapes it, except that
+    ///     square brackets that can neither form nor break a link are left unescaped, so names such as
+    ///     <c>int[]</c>, <c>int[,]</c>, and <c>unmanaged[Cdecl]</c> stay compact.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         .NET names and rendered default values contain array and calling-convention brackets in
+    ///         almost every signature; escaping each one would roughly double the brackets an AI reader
+    ///         has to skip. The brackets are paired as nested brackets (a <c>]</c> closes the latest open
+    ///         <c>[</c>), and a bracket gets a backslash when it has no partner (<c>"["</c>, <c>"]"</c>),
+    ///         and both brackets of a pair get one when <c>(</c> directly follows the <c>]</c>
+    ///         (<c>"[a](b)"</c>), which is the only way an inline link or image can form, since ApiMark
+    ///         writes no link reference definitions. The brackets left unescaped are therefore balanced
+    ///         and never followed by <c>(</c>, so the text stays intact as the label of a link the
+    ///         emitter writes around it (<c>[Foo(string s = "]")](Foo.md)</c>).
+    ///     </para>
+    ///     <para>
+    ///         Every other rule of <see cref="Escape"/> applies unchanged: backslash, backtick, asterisk,
+    ///         angle brackets, tilde, and dollar sign; an ampersand before an ASCII letter or <c>#</c>;
+    ///         underscore runs that are not in-word; the first <c>#</c> of a trailing closing run; and
+    ///         line breaks joined to one space. Only backslashes are added, so the GitHub slug of the
+    ///         result equals the slug of the raw text. Pure and thread-safe.
+    ///     </para>
+    /// </remarks>
+    /// <param name="text">Code-derived text. Must not be null; may be empty.</param>
+    /// <returns>The escaped text, on one line.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> is null.</exception>
+    public static string EscapeCompact(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        // Brackets depend on their partners, so they are paired on the joined line before the copy
         var line = JoinLines(text);
+        return EscapeLine(line, FindBracketsToEscape(line));
+    }
+
+    /// <summary>
+    ///     Escapes text that is already on one line, applying the rules shared by <see cref="Escape"/>
+    ///     and <see cref="EscapeCompact"/>.
+    /// </summary>
+    /// <param name="line">The text to escape, with its line breaks already joined. Not null.</param>
+    /// <param name="bracketsToEscape">
+    ///     The positions of the square brackets to escape, or <see langword="null"/> to escape every
+    ///     square bracket.
+    /// </param>
+    /// <returns>The escaped text.</returns>
+    /// <remarks>
+    ///     One copy loop serves both public methods, so the two differ only in their bracket policy and
+    ///     can never drift apart on any other character. Pure and thread-safe.
+    /// </remarks>
+    private static string EscapeLine(string line, HashSet<int>? bracketsToEscape)
+    {
         var closingStart = FindClosingSequenceStart(line);
         var builder = new StringBuilder(line.Length + 8);
         var i = 0;
@@ -76,10 +140,12 @@ public static class MarkdownEscaper
             var c = line[i];
             switch (c)
             {
-                case '\\' or '`' or '*' or '[' or ']' or '<' or '>' or '~' or '$':
+                case '\\' or '`' or '*' or '<' or '>' or '~' or '$':
+                case '[' or ']' when bracketsToEscape == null || bracketsToEscape.Contains(i):
                 case '#' when i == closingStart:
-                    // Characters that start or end Markdown constructs anywhere in a line, and the first
-                    // # of a trailing run that a heading would strip as its closing sequence
+                    // Characters that start or end Markdown constructs anywhere in a line, the square
+                    // brackets the bracket policy selects, and the first # of a trailing run that a
+                    // heading would strip as its closing sequence
                     builder.Append('\\').Append(c);
                     i++;
                     break;
@@ -190,6 +256,58 @@ public static class MarkdownEscaper
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Finds the positions of the <c>[</c> and <c>]</c> characters of <paramref name="line"/> that
+    ///     <see cref="EscapeCompact"/> escapes, so the brackets left unescaped can never form or break a
+    ///     link.
+    /// </summary>
+    /// <param name="line">The text being escaped, on one line. Not null.</param>
+    /// <returns>
+    ///     The positions to escape: every bracket without a partner, and both brackets of every pair
+    ///     whose <c>]</c> is directly followed by <c>(</c>. Empty when the text has no such bracket.
+    /// </returns>
+    /// <remarks>
+    ///     Brackets are paired as nested brackets with a stack: a <c>]</c> closes the latest open
+    ///     <c>[</c>. A link's label may contain brackets only when they are balanced, and a pair whose
+    ///     <c>]</c> is followed by <c>(</c> would itself be read as a link, so escaping exactly these
+    ///     brackets keeps the text one piece of literal text wherever it is written, including inside
+    ///     the label of a link the emitter writes around it. Pure and thread-safe.
+    /// </remarks>
+    private static HashSet<int> FindBracketsToEscape(string line)
+    {
+        var escaped = new HashSet<int>();
+        var open = new Stack<int>();
+        for (var i = 0; i < line.Length; i++)
+        {
+            if (line[i] == '[')
+            {
+                open.Push(i);
+                continue;
+            }
+
+            if (line[i] != ']')
+            {
+                continue;
+            }
+
+            if (!open.TryPop(out var start))
+            {
+                // A closing bracket without an open partner
+                escaped.Add(i);
+            }
+            else if (i + 1 < line.Length && line[i + 1] == '(')
+            {
+                // A pair that would read as a link: escape both of its brackets
+                escaped.Add(start);
+                escaped.Add(i);
+            }
+        }
+
+        // Opening brackets left without a closing partner
+        escaped.UnionWith(open);
+        return escaped;
     }
 
     /// <summary>

@@ -7,13 +7,21 @@
 
 ### Purpose
 
-MarkdownEscaper makes code-derived text — names, signatures, types, and identifiers — render
-literally in Markdown. The emitters write such text into headings, bold entries, link text,
-paragraphs, and table cells. Written raw, the `*` of `int* operator*(int* a, int* b)` starts
-emphasis, the `<int>` of `std::vector<int>` is swallowed as an HTML tag, and the backslashes of
-the VHDL extended identifier `\my*name\` escape the next character. One shared escaper gives
-every emitter the same, tested rules. It is not for doc-comment text, which is Markdown and is
-written as it is.
+MarkdownEscaper makes code-derived text — names, signatures, types, identifiers, and rendered
+default values — render literally in Markdown. The emitters write such text into headings, bold
+entries, link text, paragraphs, and table cells. Written raw, the `*` of
+`int* operator*(int* a, int* b)` starts emphasis, the `<int>` of `std::vector<int>` or `List<int>`
+is swallowed as an HTML tag, the `_` of `__Reset__()` starts emphasis, and the backslashes of the
+VHDL extended identifier `\my*name\` escape the next character. One shared escaper gives every
+emitter the same, tested rules. It is not for doc-comment text, which is Markdown and is written
+as it is.
+
+The escaper has two bracket policies. `Escape` (C++ and VHDL) escapes every square bracket.
+`EscapeCompact` (.NET) applies every other rule unchanged but leaves the balanced brackets that
+can neither form nor break a link unescaped: .NET array and calling-convention brackets (`int[]`,
+`int[,]`, `unmanaged[Cdecl]`) appear in almost every signature, and escaping each one would only
+make the raw Markdown larger for AI readers. Both share one copy loop, so they cannot drift apart
+on any other character.
 
 ### Data Model
 
@@ -48,6 +56,30 @@ link text, or table cell written through `IMarkdownWriter.WriteTable`.
   backslash-escaped, so `PageAnchorAllocator.Slug(Escape(x)) == PageAnchorAllocator.Slug(x)`:
   escaping never changes a heading id.
 
+**EscapeCompact(text)** (public static): returns the text escaped as `Escape` escapes it, except
+for the square brackets, for the .NET emitters.
+
+- *Parameters*: `string text` — code-derived text; not null, may be empty.
+- *Algorithm*:
+  1. Join the text into one line (see `JoinLines`).
+  2. Choose the square brackets to escape (see `FindBracketsToEscape`): pair the brackets as nested
+     brackets with a stack (each `]` closes the latest open `[`); escape every bracket without a
+     partner (`"["`, `"]"`, `a]b[c`), and both brackets of every pair whose `]` is directly followed
+     by `(` (`"[a](b)"` becomes `"\[a\](b)"`), which is the only way an inline link or image can
+     form, because ApiMark writes no link reference definitions.
+  3. Apply steps 2 to 6 of `Escape` to every other character, unchanged (`$`, `&` before an ASCII
+     letter or `#`, underscore runs, pipes, the closing `#` run).
+- *Postconditions*: the result renders as the input text on one line. The brackets left unescaped
+  are balanced and never followed by `(`, which is what CommonMark needs for text inside a link
+  label: the .NET gradual-disclosure emitter writes a member's display name, with its string default
+  values, as the label of the member's link (`[Close(string bracket = "\]")](Close.md)`), and an
+  unbalanced bracket would end that label early or start another link. Only backslashes are added,
+  so `PageAnchorAllocator.Slug(EscapeCompact(x)) == PageAnchorAllocator.Slug(x)`.
+- *Differences from the escaping the .NET emitters used before*: `$` is escaped (GitHub math); `&`
+  is escaped before any ASCII letter or `#`, not only when a complete character reference
+  (`&amp;`) follows; the first `#` of a trailing closing run is escaped; and line breaks are joined.
+  Each adds only a backslash or a space where a line break was, so no heading id changes.
+
 **CodeSpan(code)** (public static): returns the code as an inline code span.
 
 - *Parameters*: `string code` — code to show; not null, may be empty.
@@ -67,6 +99,15 @@ link text, or table cell written through `IMarkdownWriter.WriteTable`.
 return or line feed with one space; other whitespace runs are kept. Text without a line break is
 returned without copying.
 
+**EscapeLine(line, bracketsToEscape)** (private static): the copy loop shared by `Escape` (every
+square bracket escaped, `bracketsToEscape` null) and `EscapeCompact` (only the given bracket
+positions escaped); applies steps 2 to 6 of `Escape`.
+
+**FindBracketsToEscape(line)** (private static): step 2 of `EscapeCompact`. One pass pushes the
+position of each `[` on a stack and pops it at the next `]`; a `]` with an empty stack is recorded,
+as are both positions of a pair whose `]` is directly followed by `(`, and every `[` still on the
+stack at the end. Returns the recorded positions as a set, empty when there is no such bracket.
+
 **AppendUnderscoreRun(line, start, builder)** (private static): step 4 of `Escape`.
 
 **FindClosingSequenceStart(line)** (private static): step 6 of `Escape`; returns the index of the
@@ -76,8 +117,8 @@ first `#` of the closing-sequence run, or -1 when the text has none.
 
 ### Error Handling
 
-- `Escape` and `CodeSpan` throw `ArgumentNullException` for null input. Nothing else is
-  detected; every string has an escaped form.
+- `Escape`, `EscapeCompact`, and `CodeSpan` throw `ArgumentNullException` for null input. Nothing
+  else is detected; every string has an escaped form.
 
 ### Dependencies
 
@@ -91,3 +132,10 @@ N/A - the unit uses only the .NET base class library.
 - **VhdlEmitter**, **VhdlEmitterGradualDisclosure**, and **VhdlEmitterSingleFile** (ApiMarkVhdl)
   — escape VHDL names, including extended identifiers, and fence types, values, definitions, and
   file names as code spans.
+- **DotNetEmitter** (ApiMarkDotNet, `EscapeMarkdownHeading`, which calls `EscapeCompact`) and,
+  through it, **DotNetEmitterGradualDisclosure**, **DotNetEmitterSingleFile**, and
+  **TypeLinkResolver** — escape every .NET name and default value written into a heading,
+  breadcrumb, link label, table cell, or paragraph.
+- **XmlDocReader** (ApiMarkDotNet) — `EscapeCompact` for the labels of crefs written as prose
+  rather than as code spans (a constructor, an unresolved `!:` cref, the type cell of an exception
+  table).

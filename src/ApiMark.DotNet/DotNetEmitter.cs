@@ -2375,18 +2375,20 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     headings, breadcrumbs, link text, and table cells instead of becoming HTML tags or emphasis.
     /// </summary>
     /// <remarks>
-    ///     Delegates to <see cref="MarkdownText.EscapeInline"/>, the escaping rule shared by every
-    ///     emitter: <c>\</c>, <c>`</c>, <c>*</c>, <c>&lt;</c>, <c>&gt;</c>, and <c>~</c> are always escaped,
-    ///     a run of <c>_</c> unless it is between two letters or digits, <c>&amp;</c> only where it would
-    ///     start a character reference, and <c>[</c> and <c>]</c> where they have no partner or would form
-    ///     a link, so the text stays intact as a link label. Only backslashes are added, so the
+    ///     Delegates to <see cref="MarkdownEscaper.EscapeCompact"/>, the shared Core escaping rule:
+    ///     <c>\</c>, <c>`</c>, <c>*</c>, <c>&lt;</c>, <c>&gt;</c>, <c>~</c>, and <c>$</c> are always
+    ///     escaped, a run of <c>_</c> unless it is between two letters or digits, <c>&amp;</c> before an
+    ///     ASCII letter or <c>#</c>, where it could start a character reference, the first <c>#</c> of a
+    ///     trailing run a heading would strip as its closing sequence, and <c>[</c> and <c>]</c> only where
+    ///     they have no partner or would form a link, so <c>int[]</c> stays compact and the text stays
+    ///     intact as a link label; line breaks become one space. Only backslashes are added, so the
     ///     GitHub heading id of the escaped text equals that of the raw text. Apply it exactly once,
     ///     to raw text; never to text that is already Markdown, and never to text placed in a code
     ///     span, where a backslash is literal.
     /// </remarks>
     /// <param name="text">The raw heading, crumb, link-text, or cell text. Must not be null.</param>
     /// <returns>The text as inline Markdown that renders as <paramref name="text"/>.</returns>
-    internal static string EscapeMarkdownHeading(string text) => MarkdownText.EscapeInline(text);
+    internal static string EscapeMarkdownHeading(string text) => MarkdownEscaper.EscapeCompact(text);
 
     /// <summary>Determines the source-level modifier prefix (<c>static</c>, <c>abstract</c>, <c>sealed</c>, <c>readonly</c>, <c>ref</c>) for a type.</summary>
     /// <param name="type">The type definition to inspect.</param>
