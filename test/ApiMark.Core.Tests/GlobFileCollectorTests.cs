@@ -1054,6 +1054,7 @@ public sealed class GlobFileCollectorTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => GlobFileCollector.GetReadRoots([null!]));
         Assert.Throws<ArgumentException>(() => GlobFileCollector.GetReadRoots([Path.Join("rel", "a.vhd")]));
     }
+
     // =========================================================================
     // Helpers
     // =========================================================================

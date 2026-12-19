@@ -31,7 +31,8 @@ public sealed class VhdlGeneratorOptions
     ///         the last pattern that matches a file decides, so a later include brings an excluded
     ///         file back. Links to folders found while searching are not entered (see
     ///         <see cref="ApiMark.Core.GlobFileCollector"/>), and a selected file is read only when its real
-    ///         location is inside a folder that an include pattern names before its first wildcard.
+    ///         location is inside, at any depth, the real folder of a selected file that is not itself a
+    ///         link (see <see cref="ApiMark.Core.GlobFileCollector.GetReadRoots"/>).
     ///         An empty list or a list containing only exclusion patterns produces an error; no
     ///         output files are written.
     ///     </para>

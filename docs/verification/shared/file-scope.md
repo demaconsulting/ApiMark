@@ -13,9 +13,9 @@ proven through the tests of the ApiMark units that use it, with the real package
 the `VhdlGeneratorTests` of ApiMarkVhdl, and the `ValidationTests`, `ValidationWorkspaceTests`, and
 `IntegrationTests` of ApiMarkTool. The tests prove that ApiMark gets what it needs from the package (a page
 created in a checked folder, an atomic page list, a link that is never written or deleted through, a proven
-absence, a contained path, an ordered and loop-safe pattern walk, a source read only inside the folders the
-user named, a scratch folder removed without following links); they do not re-verify the internals of the
-package.
+absence, a contained path, an ordered and loop-safe pattern walk, a source read only inside the folders of
+the selected files, a scratch folder removed without following links); they do not re-verify the internals
+of the package.
 
 ### Test Environment
 
