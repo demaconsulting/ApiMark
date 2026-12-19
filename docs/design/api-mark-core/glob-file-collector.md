@@ -90,7 +90,9 @@ language extension below each given folder.
   (a folder named `inc[1]` works) and a folder that is itself a link is
   entered; the diagnostics of each walk are reported, through one set of
   written messages shared by all walks so folders that overlap do not repeat a
-  warning, and the matches of all walks are ordered together.
+  link warning (other FileScope diagnostics name a path relative to the walk's
+  folder, so overlapping folders can report one such problem once per walk),
+  and the matches of all walks are ordered together.
 
 **GlobFileCollector.GetPatternFolders** (public static): Returns the existing
 folders that the include patterns name before their first wildcard.

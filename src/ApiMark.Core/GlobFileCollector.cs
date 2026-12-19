@@ -342,7 +342,8 @@ public static class GlobFileCollector
     ///     because optional folders are common in shared configurations. Each message is written once
     ///     per call of <see cref="Collect"/> or <see cref="CollectBelow"/>, and a link is named by its
     ///     full path in its on-disk case, so a pattern that spells a folder in another case, or folders
-    ///     that overlap, do not repeat a warning.
+    ///     that overlap, do not repeat a link warning. The other kinds name a path relative to the walk's
+    ///     folder, so folders that overlap can report one such problem once per walk.
     /// </remarks>
     /// <param name="result">The outcome of the walk.</param>
     /// <param name="baseDirectory">The base folder of the walk, to turn relative diagnostic paths into full paths.</param>
