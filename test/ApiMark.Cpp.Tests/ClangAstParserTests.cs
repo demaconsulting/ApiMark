@@ -5296,7 +5296,8 @@ public partial class ClangAstParserTests
     ///     Validates that member-pointer types are written relative to the enclosing namespaces and classes, the same
     ///     with clang 18 (which qualifies the class fully and drops inline namespaces) and clang 22 (which keeps the
     ///     spelling as written): fields, a nested class, an explicitly qualified class, another class, an inline
-    ///     namespace, a class template, an alias, and a free-function parameter.
+    ///     namespace, a class template, an alias, a member pointer to a member pointer (two qualifier chains), and a
+    ///     free-function parameter.
     /// </summary>
     [Fact]
     public void ClangAstParser_Parse_MemberPointerTypes_RelativeToEnclosingScope()
@@ -5319,6 +5320,7 @@ public partial class ClangAstParserTests
                 int conf::Statics::*qualified;
                 int other::Thing::*foreign;
                 using Method = void (Statics::*)() const;
+                using Chain = int conf::Statics::* conf::Statics::*;
                 struct Inner {
                     int Inner::*inner;
                 };
@@ -5349,6 +5351,7 @@ public partial class ClangAstParserTests
         Assert.Equal("int Statics::*", statics.Fields.Single(f => f.Name == "qualified").TypeName);
         Assert.Equal("int other::Thing::*", statics.Fields.Single(f => f.Name == "foreign").TypeName);
         Assert.Equal("void (Statics::*)() const", statics.TypeAliases.Single(a => a.Name == "Method").UnderlyingTypeName);
+        Assert.Equal("int Statics::*Statics::*", statics.TypeAliases.Single(a => a.Name == "Chain").UnderlyingTypeName);
         Assert.Equal("int Inner::*", statics.NestedClasses.Single().Fields.Single().TypeName);
         Assert.Equal("int Statics::*", conf.FreeFunctions.Single(f => f.Name == "apply").Parameters.Single().TypeName);
         Assert.Equal("T Box<T>::*", conf.Classes.Single(c => c.Name == "Box").Fields.Single().TypeName);

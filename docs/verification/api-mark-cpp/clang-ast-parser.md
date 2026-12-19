@@ -967,7 +967,8 @@ for a `constexpr` variable. Tested by `ClangAstParser_Parse_LambdaVariable_TypeI
 `ClangAstParser_Parse_UnnamedStructFieldType_OmitsSourceLocation`.
 
 **Member pointers relative to scope**: Verifies the field, alias, nested class, parameter, template, and inline
-namespace member pointers with exact spellings. Tested by
+namespace member pointers with exact spellings, and a member pointer to a member pointer
+(`int conf::Statics::* conf::Statics::*` reads `int Statics::*Statics::*`, both qualifier chains shortened). Tested by
 `ClangAstParser_Parse_MemberPointerTypes_RelativeToEnclosingScope` and, for a returned member-function pointer,
 `ClangAstParser_Parse_DeclaratorReturnTypes_ReturnTypeIsAbstractDeclarator`.
 

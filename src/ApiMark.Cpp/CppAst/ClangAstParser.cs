@@ -3644,35 +3644,43 @@ internal sealed partial class ClangAstParser
         }
 
         var patternMembers = new Dictionary<(string Kind, string Name, long Offset), JsonElement>();
-        foreach (var member in patternInner.EnumerateArray())
+        foreach (var (key, member) in patternInner.EnumerateArray()
+                     .Select(member => (Key: GetPatternMatchKey(member), Member: member))
+                     .Where(entry => entry.Key is not null))
         {
-            if (GetName(member) is { } name && TryGetDeclarationOffset(member, out var offset))
-            {
-                patternMembers.TryAdd((GetKind(member), name, offset), member);
-            }
+            patternMembers.TryAdd(key!.Value, member);
         }
 
         // Map each member of each implicit instantiation to the pattern member at the same place
-        foreach (var specialization in inner.EnumerateArray())
+        var instantiatedMembers = inner.EnumerateArray()
+            .Where(specialization => GetKind(specialization) == "ClassTemplateSpecializationDecl" &&
+                specialization.TryGetProperty(InnerProperty, out var members) &&
+                members.ValueKind == JsonValueKind.Array)
+            .SelectMany(specialization => specialization.GetProperty(InnerProperty).EnumerateArray());
+        foreach (var (id, key) in instantiatedMembers
+                     .Select(member => (Id: GetStringId(member), Key: GetPatternMatchKey(member)))
+                     .Where(entry => entry.Id is not null && entry.Key is { } matchKey && patternMembers.ContainsKey(matchKey)))
         {
-            if (GetKind(specialization) != "ClassTemplateSpecializationDecl" ||
-                !specialization.TryGetProperty(InnerProperty, out var members) ||
-                members.ValueKind != JsonValueKind.Array)
-            {
-                continue;
-            }
-
-            foreach (var member in members.EnumerateArray())
-            {
-                if (member.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String &&
-                    GetName(member) is { } name && TryGetDeclarationOffset(member, out var offset) &&
-                    patternMembers.TryGetValue((GetKind(member), name, offset), out var patternMember))
-                {
-                    _patternMembersById!.TryAdd(id.GetString()!, patternMember);
-                }
-            }
+            _patternMembersById!.TryAdd(id!, patternMembers[key!.Value]);
         }
     }
+
+    /// <summary>Reads a node's <c>id</c> when it is a string.</summary>
+    /// <param name="node">The JSON node.</param>
+    /// <returns>The id, or <see langword="null"/> when the node has no string <c>id</c>.</returns>
+    private static string? GetStringId(JsonElement node) =>
+        node.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null;
+
+    /// <summary>
+    ///     Reads the key that matches an instantiated member to the template-definition member it was instantiated
+    ///     from: its kind, name, and declaration offset.
+    /// </summary>
+    /// <param name="member">The member node.</param>
+    /// <returns>The key, or <see langword="null"/> when the member has no name or no declaration offset.</returns>
+    private static (string Kind, string Name, long Offset)? GetPatternMatchKey(JsonElement member) =>
+        GetName(member) is { } name && TryGetDeclarationOffset(member, out var offset)
+            ? (GetKind(member), name, offset)
+            : null;
 
     /// <summary>
     ///     Reads the byte offset of a declaration's location: its own <c>loc.offset</c>, or for a declaration
@@ -7280,21 +7288,15 @@ internal sealed partial class ClangAstParser
     /// <returns>The lines; empty when the block has none.</returns>
     private static List<string> CollectVerbatimLines(JsonElement node)
     {
-        var lines = new List<string>();
         if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
         {
-            return lines;
+            return [];
         }
 
-        foreach (var child in inner.EnumerateArray())
-        {
-            if (GetKind(child) == "VerbatimBlockLineComment" && child.TryGetProperty("text", out var textEl))
-            {
-                lines.Add(textEl.GetString() ?? string.Empty);
-            }
-        }
-
-        return lines;
+        return inner.EnumerateArray()
+            .Where(child => GetKind(child) == "VerbatimBlockLineComment" && child.TryGetProperty("text", out _))
+            .Select(child => child.GetProperty("text").GetString() ?? string.Empty)
+            .ToList();
     }
 
     /// <summary>
@@ -7935,7 +7937,7 @@ internal sealed partial class ClangAstParser
 
         // Work right to left, so the offsets of the chains still to visit stay valid
         var masked = CppSpellingScanner.MaskNestedText(type);
-        var result = type;
+        var result = new StringBuilder(type);
         var star = masked.LastIndexOf("::*", StringComparison.Ordinal);
         while (star > 0)
         {
@@ -7957,14 +7959,14 @@ internal sealed partial class ClangAstParser
 
                 if (keep > 0 || prefixStart < chainStart)
                 {
-                    result = result[..prefixStart] + result[components[keep].Start..];
+                    result.Remove(prefixStart, components[keep].Start - prefixStart);
                 }
             }
 
             star = prefixStart > 0 ? masked.LastIndexOf("::*", prefixStart - 1, StringComparison.Ordinal) : -1;
         }
 
-        return result;
+        return result.ToString();
     }
 
     /// <summary>
