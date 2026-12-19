@@ -36,7 +36,9 @@ coupling to the documented assembly.
   cannot: `NullableAttribute`, `TupleElementNamesAttribute`, `DynamicAttribute`, and
   `NativeIntegerAttribute` (per-position type transforms), `FixedBufferAttribute`, `DecimalConstantAttribute`,
   `IsReadOnlyAttribute`, `PreserveBaseOverridesAttribute`, and `FlagsAttribute`, plus the assembly's
-  `TargetFrameworkAttribute`. Mono.Cecil decodes a metadata string constant with lone surrogates
+  `TargetFrameworkAttribute`, and `ObsoleteAttribute` with its constructor arguments and named
+  `DiagnosticId`/`UrlFormat` arguments (`CustomAttribute.Properties`), decoded without loading the
+  attribute's assembly. Mono.Cecil decodes a metadata string constant with lone surrogates
   replaced by `U+FFFD`.
 
 ### Integration Pattern

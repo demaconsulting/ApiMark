@@ -1128,9 +1128,9 @@ public class DotNetEmitterGradualDisclosureTests
     [InlineData(
         "NullableListHost",
         "IReadOnlyList",
-        "[IReadOnlyList\\<string?\\>.Item](NullableListHost/IReadOnlyList{string}.Item.md)",
+        "[IReadOnlyList\\<string?\\>.Item[int]](NullableListHost/IReadOnlyList{string}.Item.md)",
         "NullableListHost/IReadOnlyList{string}.Item",
-        "IReadOnlyList\\<string?\\>.Item")]
+        "IReadOnlyList\\<string?\\>.Item[int]")]
     [InlineData(
         "ObliviousEquatable",
         "IEquatable",

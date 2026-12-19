@@ -1084,7 +1084,7 @@ public class DotNetEmitterSingleFileTests
         var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
         Assert.Contains("IAdditionOperators\\<GenericMathVector, GenericMathVector, GenericMathVector\\>.operator checked +(GenericMathVector, GenericMathVector)", headings);
         Assert.Contains("implicit IConvertibleShape\\<ConvertibleShape\\>.operator ConvertibleShape(int)", headings);
-        Assert.Contains("IIndexerSource.Item", headings);
+        Assert.Contains("IIndexerSource.Item[int]", headings);
         // Only an ordinary interface method that is merely named like an operator keeps its op_ name
         Assert.Contains("IOperatorNamedMethods.op_Addition(int, int)", headings);
         Assert.DoesNotContain(headings, h => h.Contains(".op_", StringComparison.Ordinal) && !h.StartsWith("IOperatorNamedMethods.", StringComparison.Ordinal));

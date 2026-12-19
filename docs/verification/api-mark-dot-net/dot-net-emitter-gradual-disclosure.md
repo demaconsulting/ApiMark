@@ -1,6 +1,6 @@
 ## DotNetEmitterGradualDisclosure
 
-<!-- cspell:ignore processint resetint resetstring anchorclash -->
+<!-- cspell:ignore processint resetint resetstring anchorclash itemint itemstring extensionstringsize extensionref intsize -->
 
 ### Verification Approach
 
@@ -486,6 +486,22 @@ synthetic type for the allocator alone. Expected: `operator-plus-negate-s` and `
 `DotNetEmitterGradualDisclosure_BuildOperatorAnchors_AnchorEqualsAnotherHeadingSlug_NumberedPastHeading`, and
 `DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings`.
 
+**Indexer overloads share a page with a section each**: Arrange `IndexerOverloads` of the `MemberListingShapes`
+fixture, with indexers over `int`, `int[]`, and `string, int`, and `ListingCrefHost`, whose summary references every
+indexer, the single indexer of `SingleIndexer`, and the record members `ListedPoint.Deconstruct` and
+`ListedPoint.operator ==`. Act by emitting gradual disclosure at `All` and by building the member page index of
+`IndexerOverloads`. Expected: the shared `Item` page has the headings `Item`, `Item[int] (Property)`,
+`Item[int[]] (Property)`, and `Item[string, int] (Property)` with the ids `item`, `itemint-property`,
+`itemint-property-1`, and `itemstring-int-property`; each Properties row links to its own section
+(`[Item[int[]]](IndexerOverloads/Item.md#itemint-property-1)`); the index maps each indexer to its section, by an id
+of a heading of the written page; the crefs are labeled like the headings and link to the same sections, the single
+indexer to its own page headed `Item[string?]`; and the record member crefs link to their pages. Tested by
+`DotNetEmitterGradualDisclosure_Emit_IndexerOverloads_DistinctHeadingsAndAnchors`,
+`DotNetEmitterGradualDisclosure_BuildMemberPageIndex_IndexerOverloads_LinkToSectionAnchors`,
+`DotNetEmitterGradualDisclosure_Emit_SharedPageCrefs_LinkToOwnSections`, and
+`DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings` (a link labeled with a member's name lands on
+the section headed by that member, ignoring the kind that a shared page's heading adds).
+
 **Names sort in ordinal order on every culture**: Emit gradual disclosure under the `sv-SE` culture. Expected: the
 `OrdinalSort` namespace page lists the child namespaces `OrdinalSort.Beta`, then `OrdinalSort.alpha`, and the types
 `SortedMembers`, `Zulu`, then `alphaShape`, and the `SortedMembers` Methods table lists `Beta()` before `alpha()`:
@@ -549,7 +565,8 @@ the same-named properties of two blocks with different receivers. Expected: all 
 `ExtensionBlockShapes.extension(ExtensionReceiver).Add(int)`,
 `ExtensionBlockShapes.extension(ExtensionReceiver).Doubled`, `ExtensionBlockShapes.Add(ExtensionReceiver, int)`,
 `ExtensionBlockShapes.get_Doubled(ExtensionReceiver)`, `ExtensionBlockShapes.extension(string?).Size`, and
-`ExtensionBlockShapes.extension(ref int).Size` (both on the shared `Size` page); the member page index maps the
+`ExtensionBlockShapes.extension(ref int).Size` (each linked to its own section of the shared `Size` page,
+`Size.md#extensionstringsize-property` and `Size.md#extensionref-intsize-property`); the member page index maps the
 members and every implementation method to the same page or section (51 entries for the class). With extension
 conversion operators synthesized in the model (the compiler rejects them in extension blocks, CS9282), the index
 maps each conversion's implementation method to the conversion's section on the operators page. Tested by

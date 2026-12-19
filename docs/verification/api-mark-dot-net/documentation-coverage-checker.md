@@ -242,6 +242,12 @@ the exclusion is scoped to compiler-generated members only, not to the name.
 This scenario is tested by
 `Check_HandWrittenEqualityContractProperty_IsStillReported`.
 
+**Listed record synthesized members are not reported**: Scope the scan to the records of the `MemberListingShapes`
+fixture (positional records, a derived record, a generic record, two record structs, and a record with hand-written
+record members) at `All` with obsolete APIs included. Expected: no undocumented item names a `Deconstruct`, an
+`Equals`, or an operator, although the documentation lists the synthesized ones. This scenario is tested by
+`DocumentationCoverageChecker_Check_RecordSynthesizedMembers_NotReported`.
+
 **Documented field-like event does not report its backing field**: Verifies
 that a field-like event's compiler-generated backing field (which shares the
 event's exact name) is not separately reported as an undocumented `Field`

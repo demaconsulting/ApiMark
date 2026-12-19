@@ -632,25 +632,33 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///         the static method the compiler turns it into. Classic <c>this</c>-parameter extension methods are
     ///         ordinary candidates.
     ///     </para>
+    ///     <para>
+    ///         Compiler-generated methods are left out, except the public API the compiler synthesizes for a
+    ///         record that C# code calls directly (see <see cref="IsListedRecordSynthesizedMember"/>), so the
+    ///         page writer, the cref-link index, the name registry, the single-file output, and the
+    ///         inherited-members table all list the same record members.
+    ///     </para>
     /// </remarks>
     /// <param name="type">The type whose candidate members to inspect.</param>
     /// <returns>An enumerable of structurally-eligible member definitions, unfiltered by visibility.</returns>
     internal static IEnumerable<IMemberDefinition> GetCandidateMembers(TypeDefinition type)
     {
         // Methods: exclude special-name accessors (property getters/setters, event add/remove)
-        // but always include constructors, and leave out the implementation methods of extension members
+        // but always include constructors, leave out compiler-generated methods other than the
+        // listed record members, and leave out the implementation methods of extension members
         var extensionBlocks = DotNetExtensionBlocks.ForContainer(type);
         foreach (var method in type.Methods
-            .Where(m => !IsSpecialNameNonConstructor(m) && !IsCompilerGenerated(m) && !(extensionBlocks?.IsImplementation(m) ?? false)))
+            .Where(m => !IsSpecialNameNonConstructor(m) &&
+                        (!IsCompilerGenerated(m) || IsListedRecordSynthesizedMember(m)) &&
+                        !(extensionBlocks?.IsImplementation(m) ?? false)))
         {
             yield return method;
         }
 
         // Properties: skip compiler-generated properties such as a record's synthesized
         // `EqualityContract` (used by the generated `Equals` to distinguish types in an
-        // inheritance hierarchy), which has no source line to attach a <summary> to and is
-        // filtered out the same way the record's other generated members (PrintMembers,
-        // <Clone>$, Deconstruct, Equals(T), etc.) already are via the method filter above.
+        // inheritance hierarchy), a protected hook of the record pattern that C# code never
+        // reads and that has no source line to attach a <summary> to
         foreach (var prop in type.Properties.Where(p => !IsCompilerGenerated(p)))
         {
             yield return prop;
@@ -1065,13 +1073,22 @@ internal sealed class DotNetEmitter : IApiEmitter
     private static bool IsImplicitRootType(TypeReference type) =>
         type.FullName is "System.Object" or "System.ValueType" or "System.Enum" or "System.MulticastDelegate";
 
-    /// <summary>Returns <see langword="true"/> for members the C# compiler synthesizes on a record.</summary>
+    /// <summary>
+    ///     Returns <see langword="true"/> for a base record's member that the inherited-members table leaves
+    ///     out: an equality or printing member of the record pattern.
+    /// </summary>
+    /// <remarks>
+    ///     A derived record redeclares the record pattern's equality and printing members itself, so listing
+    ///     the base's as inherited would only repeat them. A base record's <c>Deconstruct</c> (synthesized,
+    ///     see <see cref="IsListedRecordSynthesizedMember"/>, or user-declared) stays callable on the derived
+    ///     record with the base's positional parameters and is listed like any other inherited method.
+    /// </remarks>
     /// <param name="declaringType">The type that declares the member.</param>
     /// <param name="member">The member to test.</param>
-    /// <returns><see langword="true"/> for record-synthesized equality, printing and deconstruction members.</returns>
+    /// <returns><see langword="true"/> for record equality and printing members.</returns>
     private static bool IsRecordSynthesizedMember(TypeDefinition declaringType, IMemberDefinition member) =>
         IsRecordType(declaringType) &&
-        member.Name is "PrintMembers" or "EqualityContract" or "Equals" or "GetHashCode" or "ToString" or "Deconstruct" or "<Clone>$";
+        member.Name is "PrintMembers" or "EqualityContract" or "Equals" or "GetHashCode" or "ToString" or "<Clone>$";
 
     /// <summary>Records the signature key of every member declared on <paramref name="type"/>, whatever its visibility.</summary>
     /// <param name="type">The type whose members to record.</param>
@@ -1280,9 +1297,13 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <summary>Returns the display name for a member as it should appear in documentation tables.</summary>
     /// <remarks>
     ///     An explicit interface implementation is named as declared in C#, with the interface before
-    ///     the member name (<c>IGenericSource&lt;int&gt;.Current</c>); an indexer keeps the name
-    ///     <c>Item</c> (its signature shows <c>this[...]</c>). A C# 14 extension member is prefixed with its
-    ///     receiver (<c>extension(ExtensionReceiver).Doubled</c>; see <see cref="BuildExtensionReceiverDisplay"/>).
+    ///     the member name (<c>IGenericSource&lt;int&gt;.Current</c>); an indexer keeps its metadata name
+    ///     (<c>Item</c>, or the name <c>IndexerNameAttribute</c> gives it) followed by its parameter types in
+    ///     brackets (<c>Item[int]</c>, <c>Item[string, int]</c>, <c>IIndexerSource.Item[int]</c>; see
+    ///     <see cref="BuildIndexerParameterSuffix"/>), so the overloads of an indexer are told apart in
+    ///     headings, rows, cref labels, and coverage reports as method overloads are. A C# 14 extension member
+    ///     is prefixed with its receiver (<c>extension(ExtensionReceiver).Doubled</c>; see
+    ///     <see cref="BuildExtensionReceiverDisplay"/>).
     /// </remarks>
     /// <param name="member">The member whose display name to compute.</param>
     /// <returns>The display name string (constructor uses the declaring type's simple name).</returns>
@@ -1291,9 +1312,36 @@ internal sealed class DotNetEmitter : IApiEmitter
         return member switch
         {
             MethodDefinition m => BuildMethodDisplayName(m),
-            PropertyDefinition or EventDefinition => GetExtensionDisplayPrefix(member) + GetDeclaredMemberName(member),
+            PropertyDefinition p => GetExtensionDisplayPrefix(p) + GetDeclaredMemberName(p) + BuildIndexerParameterSuffix(p),
+            EventDefinition => GetExtensionDisplayPrefix(member) + GetDeclaredMemberName(member),
             _ => member.Name,
         };
+    }
+
+    /// <summary>
+    ///     Returns an indexer's parameter types in brackets exactly as the indexer's display name shows them
+    ///     (<c>[int]</c>, <c>[string, int]</c>), or an empty string for a property without parameters.
+    /// </summary>
+    /// <remarks>
+    ///     Each parameter goes through <see cref="FormatParameter"/> without its name or default value, with
+    ///     the nullable context of the accessor the signature uses, so the bracket list spells every type
+    ///     as the signature's <c>this[...]</c> does, as <see cref="BuildParameterTypeList"/> does for a
+    ///     method heading. Pure and thread-safe; the result contains raw angle brackets.
+    /// </remarks>
+    /// <param name="property">The property to inspect.</param>
+    /// <returns>The bracketed parameter type list, or <see cref="string.Empty"/>.</returns>
+    private static string BuildIndexerParameterSuffix(PropertyDefinition property)
+    {
+        if (!property.HasParameters)
+        {
+            return string.Empty;
+        }
+
+        var accessor = MostPermissiveAccessor(property.GetMethod, property.SetMethod);
+        var contextNamespace = GetDocumentingType(property).Namespace;
+        var types = property.Parameters.Select(p =>
+            FormatParameter(p, accessor, contextNamespace, includeName: false, includeDefault: false));
+        return $"[{string.Join(", ", types)}]";
     }
 
     /// <summary>
@@ -1847,6 +1895,118 @@ internal sealed class DotNetEmitter : IApiEmitter
             string.Equals(prop.Name, p.Name, StringComparison.OrdinalIgnoreCase)));
     }
 
+    /// <summary>The record members the C# compiler synthesizes that the documentation lists.</summary>
+    private enum ListedRecordMember
+    {
+        /// <summary>Not a listed synthesized record member.</summary>
+        None,
+
+        /// <summary>The <c>Deconstruct</c> method of a positional record.</summary>
+        Deconstruct,
+
+        /// <summary>The strongly typed <c>Equals(T)</c> of the record itself.</summary>
+        EqualsSelf,
+
+        /// <summary>The equality operator <c>==</c>.</summary>
+        Equality,
+
+        /// <summary>The inequality operator <c>!=</c>.</summary>
+        Inequality,
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="member"/> is public API the C# compiler
+    ///     synthesizes for a record and C# code calls directly: <c>Deconstruct</c> of a positional record,
+    ///     <c>Equals(T)</c> where <c>T</c> is the record itself, and the <c>==</c> and <c>!=</c> operators.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Every member the compiler synthesizes for a record carries <c>CompilerGeneratedAttribute</c>,
+    ///         which otherwise hides a member from the documentation. These four are listed because callers
+    ///         use them by name (<c>var (x, y) = point;</c>, <c>a == b</c>, <c>a.Equals(b)</c>). The other
+    ///         synthesized members stay hidden by rule: <c>&lt;Clone&gt;$</c> (an unspeakable name C# code
+    ///         cannot call), the copy constructor (used only by <c>with</c> expressions), <c>EqualityContract</c>
+    ///         and <c>PrintMembers</c> (protected hooks of the record pattern that C# code never calls), the
+    ///         <c>ToString</c>, <c>GetHashCode</c>, and <c>Equals(object)</c> overrides (the same contract as
+    ///         the <see cref="object"/> members they override), and a derived record's <c>Equals(Base)</c>
+    ///         override (sealed, and the same contract as the base record's <c>Equals</c>).
+    ///     </para>
+    ///     <para>
+    ///         A user-declared member is not compiler-generated and is listed like any other member, so this
+    ///         predicate never needs to recognize one. The members stay <c>CompilerGeneratedAttribute</c>
+    ///         members for <c>--enforce-docs</c>, which never reports them, because C# offers no place to
+    ///         document them; <see cref="GetMemberSummary"/> describes them with a standard sentence. Reads
+    ///         only metadata; thread-safe.
+    ///     </para>
+    /// </remarks>
+    /// <param name="member">The member to test.</param>
+    /// <returns><see langword="true"/> for a listed synthesized record member.</returns>
+    internal static bool IsListedRecordSynthesizedMember(IMemberDefinition member) =>
+        member is MethodDefinition method && GetListedRecordMember(method) != ListedRecordMember.None;
+
+    /// <summary>
+    ///     Classifies <paramref name="method"/> as one of the synthesized record members the documentation
+    ///     lists (see <see cref="IsListedRecordSynthesizedMember"/>).
+    /// </summary>
+    /// <param name="method">The method to classify.</param>
+    /// <returns>The listed member kind, or <see cref="ListedRecordMember.None"/>.</returns>
+    private static ListedRecordMember GetListedRecordMember(MethodDefinition method)
+    {
+        // Only compiler-generated members of a record qualify; a user-declared member is listed anyway
+        if (!IsCompilerGenerated(method) || !IsRecordType(method.DeclaringType))
+        {
+            return ListedRecordMember.None;
+        }
+
+        return method.Name switch
+        {
+            "Deconstruct" when !method.IsStatic => ListedRecordMember.Deconstruct,
+            "Equals" when !method.IsStatic && IsSelfTypedParameter(method) => ListedRecordMember.EqualsSelf,
+            "op_Equality" when method.IsStatic => ListedRecordMember.Equality,
+            "op_Inequality" when method.IsStatic => ListedRecordMember.Inequality,
+            _ => ListedRecordMember.None,
+        };
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="method"/> has exactly one parameter whose type
+    ///     is the declaring type itself, telling a record's <c>Equals(T)</c> from its <c>Equals(object)</c>
+    ///     and from a derived record's <c>Equals(Base)</c> override.
+    /// </summary>
+    /// <param name="method">The method to test.</param>
+    /// <returns><see langword="true"/> for a single parameter of the declaring type.</returns>
+    private static bool IsSelfTypedParameter(MethodDefinition method) =>
+        method.Parameters.Count == 1 &&
+        method.Parameters[0].ParameterType.GetElementType().FullName == method.DeclaringType.FullName;
+
+    /// <summary>
+    ///     Builds the standard one-sentence description of a listed synthesized record member (see
+    ///     <see cref="IsListedRecordSynthesizedMember"/>), or returns <see langword="null"/> for every other
+    ///     method.
+    /// </summary>
+    /// <remarks>
+    ///     C# offers no place to attach a <c>&lt;summary&gt;</c> to a member the compiler synthesizes, so
+    ///     without a standard sentence it would always show the no-description placeholder. The keyword
+    ///     follows the declared kind: <c>record</c> or <c>record struct</c>. The type name comes from
+    ///     <see cref="BuildTypeDisplayName"/> inside a code span, so its angle brackets need no escaping.
+    /// </remarks>
+    /// <param name="method">The method to describe.</param>
+    /// <returns>The description, or <see langword="null"/>.</returns>
+    private static string? BuildRecordMemberSummary(MethodDefinition method)
+    {
+        var type = method.DeclaringType;
+        var keyword = type.IsValueType ? "record struct" : "record";
+        var name = $"`{BuildTypeDisplayName(type)}`";
+        return GetListedRecordMember(method) switch
+        {
+            ListedRecordMember.Deconstruct => $"Deconstructs the {name} {keyword} into its positional parameters.",
+            ListedRecordMember.EqualsSelf => $"Returns whether this {name} {keyword} and `other` have equal values.",
+            ListedRecordMember.Equality => $"Returns whether two {name} {keyword}s have equal values.",
+            ListedRecordMember.Inequality => $"Returns whether two {name} {keyword}s have different values.",
+            _ => null,
+        };
+    }
+
     /// <summary>
     ///     Returns the summary to show for <paramref name="member"/>, replacing the type summary
     ///     that the C# compiler copies onto a record's primary constructor with a constructor-specific
@@ -1865,7 +2025,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     <see langword="false"/>, and an implicit constructor keeps the placeholder because its IL
     ///     cannot be told apart from an empty hand-written constructor. A hand-written undocumented
     ///     constructor keeps the placeholder (see <see cref="IsImplicitDefaultConstructor"/> for the
-    ///     one <c>#line hidden</c> exception). Pure apart from reading the documentation index.
+    ///     one <c>#line hidden</c> exception). A listed synthesized record member (see
+    ///     <see cref="IsListedRecordSynthesizedMember"/>) without documentation is described the same way
+    ///     (see <see cref="BuildRecordMemberSummary"/>). Pure apart from reading the documentation index.
     /// </remarks>
     /// <param name="member">The member whose summary to produce.</param>
     /// <param name="xmlDocs">The XML documentation index.</param>
@@ -1892,14 +2054,17 @@ internal sealed class DotNetEmitter : IApiEmitter
             ? xmlDocs.GetEffectiveSummaryMarkdown(memberId, linkContext)
             : xmlDocs.GetEffectiveSummary(memberId, linkContext);
 
-        // A compiler-generated parameterless constructor has no source to document; describe it
-        // rather than show the placeholder (documented summaries always win)
-        if (string.IsNullOrEmpty(summary) && member is MethodDefinition ctor && IsImplicitDefaultConstructor(ctor))
+        // A compiler-generated parameterless constructor or a listed synthesized record member has
+        // no source to document; describe it rather than show the placeholder (documented summaries
+        // always win)
+        if (!string.IsNullOrEmpty(summary) || member is not MethodDefinition undocumented)
         {
-            return BuildImplicitConstructorSummary(ctor.DeclaringType);
+            return summary;
         }
 
-        return summary;
+        return IsImplicitDefaultConstructor(undocumented)
+            ? BuildImplicitConstructorSummary(undocumented.DeclaringType)
+            : BuildRecordMemberSummary(undocumented) ?? summary;
     }
 
     /// <summary>
@@ -1956,7 +2121,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///         The type parameters keep their variance (<c>interface IVariant&lt;in TIn, out TOut&gt;</c>;
     ///         see <see cref="BuildTypeDeclarationName"/>), an enum shows its underlying type when it is not
     ///         <c>int</c> (<c>enum Color : byte</c>), and a <c>[Flags]</c> enum is preceded by a
-    ///         <c>[Flags]</c> line, as in source.
+    ///         <c>[Flags]</c> line, as in source. An obsolete type, delegates included, is preceded by its
+    ///         <c>[Obsolete(...)]</c> line before any other (see <see cref="BuildObsoleteAttributeLine"/>).
     ///     </para>
     /// </remarks>
     /// <param name="type">The type definition to represent.</param>
@@ -1969,12 +2135,15 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// </returns>
     internal static string BuildTypeSignature(TypeDefinition type, string contextNamespace, ApiVisibility visibility = ApiVisibility.All)
     {
+        // An obsolete type (documented only with --include-obsolete) says so on its own line first
+        var obsolete = BuildObsoleteAttributeLine(type);
+
         // Delegates are compiled to sealed classes deriving from MulticastDelegate.
         // Detect them before the generic class/struct/enum/interface switch so that
         // the output shows the original source-level delegate syntax.
         if (IsDelegate(type))
         {
-            return BuildDelegateSignature(type, contextNamespace);
+            return obsolete + BuildDelegateSignature(type, contextNamespace);
         }
 
         var isRecord = IsRecordType(type);
@@ -1998,7 +2167,7 @@ internal sealed class DotNetEmitter : IApiEmitter
 
         var constraints = BuildGenericConstraints(GetOwnGenericParameters(type), contextNamespace);
         var flags = type.IsEnum && HasAttribute(type, FlagsAttributeName) ? "[Flags]\n" : string.Empty;
-        return $"{flags}public {classModifier}{keyword} {name}{constraints}";
+        return $"{obsolete}{flags}public {classModifier}{keyword} {name}{constraints}";
     }
 
     /// <summary>
@@ -2260,6 +2429,11 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>Dispatches to the appropriate signature builder based on the runtime member type.</summary>
+    /// <remarks>
+    ///     An obsolete member (documented only with <c>--include-obsolete</c>) is preceded by its
+    ///     <c>[Obsolete(...)]</c> line before any other line (see <see cref="BuildObsoleteAttributeLine"/>).
+    ///     Every line of a C# 14 extension member's declaration is indented inside its block.
+    /// </remarks>
     /// <param name="member">The member to represent.</param>
     /// <param name="contextNamespace">Used to simplify type names in the signature.</param>
     /// <param name="visibility">Visibility tier used to hide accessors that are not visible (for example a private setter).</param>
@@ -2270,7 +2444,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// </returns>
     internal static string BuildMemberSignature(IMemberDefinition member, string contextNamespace, ApiVisibility visibility = ApiVisibility.All)
     {
-        var signature = member switch
+        var declaration = member switch
         {
             MethodDefinition m => BuildMethodSignature(m, contextNamespace),
             PropertyDefinition p => BuildPropertySignature(p, contextNamespace, visibility),
@@ -2278,11 +2452,16 @@ internal sealed class DotNetEmitter : IApiEmitter
             EventDefinition e => BuildEventSignature(e, contextNamespace),
             _ => member.Name,
         };
+        var signature = BuildObsoleteAttributeLine(member) + declaration;
 
         // An extension member is only meaningful inside its block, which supplies the receiver
-        return TryGetExtensionBlock(member, out var block)
-            ? $"{BuildExtensionDeclaration(block, contextNamespace, includeConstraints: true)}\n{{\n    {signature}\n}}"
-            : signature;
+        if (!TryGetExtensionBlock(member, out var block))
+        {
+            return signature;
+        }
+
+        var body = string.Join("\n", signature.Split('\n').Select(line => "    " + line));
+        return $"{BuildExtensionDeclaration(block, contextNamespace, includeConstraints: true)}\n{{\n{body}\n}}";
     }
 
     /// <summary>Returns the <c>params</c> keyword (with trailing space) for a parameter array parameter.</summary>
@@ -4878,19 +5057,68 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// </remarks>
     /// <param name="provider">The metadata element to inspect.</param>
     /// <returns><c>true</c> when the element is marked obsolete.</returns>
-    internal static bool IsObsolete(ICustomAttributeProvider provider)
+    internal static bool IsObsolete(ICustomAttributeProvider provider) =>
+        FindSourceObsoleteAttribute(provider) != null;
+
+    /// <summary>
+    ///     Returns the <c>ObsoleteAttribute</c> the source applies to <paramref name="provider"/>, or
+    ///     <see langword="null"/> when it has none or only a compiler protection marker.
+    /// </summary>
+    /// <remarks>
+    ///     The single place that tells a source <c>[Obsolete]</c> from the compiler's markers (see
+    ///     <see cref="IsObsolete"/>), so the obsolete filter and the <c>[Obsolete]</c> line of a signature
+    ///     (see <see cref="BuildObsoleteAttributeLine"/>) always agree. Reads only metadata; thread-safe.
+    /// </remarks>
+    /// <param name="provider">The metadata element to inspect.</param>
+    /// <returns>The source attribute, or <see langword="null"/>.</returns>
+    private static CustomAttribute? FindSourceObsoleteAttribute(ICustomAttributeProvider provider)
     {
         var obsoleteAttributes = provider.CustomAttributes
             .Where(a => a.AttributeType.FullName == ObsoleteAttributeFullName)
-            .Take(2)
             .ToList();
-        return obsoleteAttributes.Count switch
+        var source = obsoleteAttributes
+            .FirstOrDefault(a => !IsRequiredMembersConstructorMarker(provider, a) && !IsRefStructMarker(provider, a));
+
+        // The compiler adds at most one marker, so an element with several ObsoleteAttributes is obsolete
+        // even when each has the marker form
+        return source ?? (obsoleteAttributes.Count > 1 ? obsoleteAttributes[0] : null);
+    }
+
+    /// <summary>
+    ///     Builds the <c>[Obsolete]</c> line that precedes the declaration of an obsolete type or member in
+    ///     its signature, as in source, or returns an empty string when the element is not obsolete.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         An obsolete element is only documented with <c>--include-obsolete</c>, and its page must then
+    ///         say that it is obsolete: the line repeats the source attribute with its arguments
+    ///         (<c>[Obsolete]</c>, <c>[Obsolete("Use Next.")]</c>, <c>[Obsolete("Gone.", true)]</c>, plus the
+    ///         named <c>DiagnosticId</c> and <c>UrlFormat</c> arguments), each value written as a C# literal
+    ///         (see <see cref="FormatConstantValue"/>), so a message with quotes, backslashes, or line breaks
+    ///         is escaped as in a C# string literal.
+    ///     </para>
+    ///     <para>
+    ///         The compiler's protection markers on <c>required</c>-members constructors and <c>ref struct</c>
+    ///         types are never shown (see <see cref="FindSourceObsoleteAttribute"/>): they are the normal way
+    ///         to use the API. Reads only metadata; thread-safe.
+    ///     </para>
+    /// </remarks>
+    /// <param name="provider">The type or member being declared.</param>
+    /// <returns>The attribute followed by a line feed, or <see cref="string.Empty"/>.</returns>
+    internal static string BuildObsoleteAttributeLine(ICustomAttributeProvider provider)
+    {
+        var obsolete = FindSourceObsoleteAttribute(provider);
+        if (obsolete == null)
         {
-            0 => false,
-            1 => !IsRequiredMembersConstructorMarker(provider, obsoleteAttributes[0]) &&
-                 !IsRefStructMarker(provider, obsoleteAttributes[0]),
-            _ => true,
-        };
+            return string.Empty;
+        }
+
+        // Positional arguments first, then the named properties, as C# requires
+        var arguments = obsolete.ConstructorArguments
+            .Select(a => FormatConstantValue(a.Value, a.Type))
+            .Concat(obsolete.Properties.Select(p => $"{p.Name} = {FormatConstantValue(p.Argument.Value, p.Argument.Type)}"))
+            .ToList();
+        return arguments.Count == 0 ? "[Obsolete]\n" : $"[Obsolete({string.Join(", ", arguments)})]\n";
     }
 
     /// <summary>
@@ -4917,7 +5145,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     which netstandard2.0 does not, so the feature marker is accepted but not required.
     /// </remarks>
     /// <param name="provider">The element that carries <paramref name="obsolete"/>.</param>
-    /// <param name="obsolete">The element's only <c>ObsoleteAttribute</c>.</param>
+    /// <param name="obsolete">An <c>ObsoleteAttribute</c> of the element.</param>
     /// <returns><see langword="true"/> when the attribute is the compiler marker.</returns>
     private static bool IsRefStructMarker(ICustomAttributeProvider provider, CustomAttribute obsolete) =>
         provider is TypeDefinition type &&
@@ -4935,7 +5163,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     constructor — the message alone would also match a hand-written attribute on any member.
     /// </remarks>
     /// <param name="provider">The element that carries <paramref name="obsolete"/>.</param>
-    /// <param name="obsolete">The element's only <c>ObsoleteAttribute</c>.</param>
+    /// <param name="obsolete">An <c>ObsoleteAttribute</c> of the element.</param>
     /// <returns><see langword="true"/> when the attribute is the compiler marker.</returns>
     private static bool IsRequiredMembersConstructorMarker(ICustomAttributeProvider provider, CustomAttribute obsolete) =>
         provider is MethodDefinition { IsConstructor: true, IsStatic: false } &&

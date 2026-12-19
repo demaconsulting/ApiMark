@@ -1,5 +1,6 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
+// cspell:ignore itemint
 
 using ApiMark.Core;
 using Mono.Cecil;
@@ -793,6 +794,48 @@ internal sealed class DotNetEmitterGradualDisclosure
     }
 
     /// <summary>
+    ///     Computes the anchor of every member section on a combined member page (see
+    ///     <see cref="WriteCombinedMemberPage"/>): the id GitHub gives the member's H2 heading, numbered in
+    ///     page order after the page's H1.
+    /// </summary>
+    /// <remarks>
+    ///     Follows <see cref="BuildOverloadAnchors"/>: a heading's slug drops all punctuation, so sections
+    ///     whose headings differ only in punctuation (<c>Item[int] (Property)</c> and
+    ///     <c>Item[int[]] (Property)</c>) share one slug, which the page's <see cref="HeadingAnchorTable"/>
+    ///     numbers as GitHub does (<c>itemint-property</c>, <c>itemint-property-1</c>). The page writes no
+    ///     explicit anchor: it writes the H1 and then one H2 per member in exactly this order, with exactly
+    ///     these texts, and no other heading before the trailing External Types section, so these are the
+    ///     ids the renderer assigns. The type page rows (<see cref="ProcessCollisionMember"/>) and the
+    ///     cref-link index (<see cref="BuildMemberPageIndex"/>) both use this map, so every section of a
+    ///     shared page, every indexer overload included, has its own anchor that rows and links agree on.
+    /// </remarks>
+    /// <param name="lowerKey">The page's file name key, which is also its H1 heading.</param>
+    /// <param name="group">The members of the page in page order; at least one element.</param>
+    /// <returns>The anchor of each member, without the leading <c>#</c>.</returns>
+    internal static IReadOnlyDictionary<IMemberDefinition, string> BuildCombinedPageAnchors(string lowerKey, IReadOnlyList<IMemberDefinition> group)
+    {
+        // The H1 (the page key) comes first and keeps its plain slug, so it is counted first
+        var table = new HeadingAnchorTable();
+        table.RegisterHeading(EscapeMarkdownHeading(lowerKey));
+
+        // Each member's H2 follows in page order
+        return group.ToDictionary(member => member, member => table.RegisterHeading(GetCombinedSectionHeading(member)));
+    }
+
+    /// <summary>
+    ///     Returns the Markdown text of a member's H2 heading on a combined member page: its display name and
+    ///     its kind (<c>extension(string?).Size (Property)</c>, <c>Item[string, int] (Property)</c>), escaped for a heading.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by <see cref="WriteCombinedMemberPage"/> (the page) and <see cref="BuildCombinedPageAnchors"/>
+    ///     (its anchors), so the anchors can never be computed from a heading text the page does not write.
+    /// </remarks>
+    /// <param name="member">The member of the combined page.</param>
+    /// <returns>The escaped heading text.</returns>
+    private static string GetCombinedSectionHeading(IMemberDefinition member) =>
+        EscapeMarkdownHeading($"{GetMemberDisplayName(member)} ({GetMemberKindLabel(member)})");
+
+    /// <summary>
     ///     Groups <paramref name="members"/> by case-insensitive sanitized file name and
     ///     processes each member exactly once, writing individual, overload, or combined
     ///     pages as appropriate and accumulating table rows into <paramref name="buckets"/>.
@@ -1247,10 +1290,14 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     the shared lowercase key.
     /// </summary>
     /// <remarks>
-    ///     This handles the case where a field <c>name</c> and a property <c>Name</c> would
-    ///     map to the same file name on case-insensitive file systems. All colliding members
+    ///     This handles the members that share one registry-approved file name without forming a method
+    ///     overload group: the overloads of an indexer, which share the metadata name <c>Item</c>, and
+    ///     same-named members of different C# 14 extension blocks. All of them
     ///     are documented together under H2 sub-headings that show both the exact display name
-    ///     and the member kind (e.g., <c>name (Field)</c>).
+    ///     and the member kind (e.g., <c>Item[int] (Property)</c>; see
+    ///     <see cref="GetCombinedSectionHeading"/>). The H1 and the H2 headings are written in the order and
+    ///     with the texts <see cref="BuildCombinedPageAnchors"/> numbers, so the ids a renderer gives the H2
+    ///     headings are the anchors the type page rows and cross-reference links use.
     /// </remarks>
     /// <param name="ctx">The type-page context containing factory, namespace, type, and resolver.</param>
     /// <param name="lowerKey">
@@ -1280,9 +1327,7 @@ internal sealed class DotNetEmitterGradualDisclosure
 
         foreach (var member in members)
         {
-            var displayName = GetMemberDisplayName(member);
-            var kindLabel = GetMemberKindLabel(member);
-            writer.WriteHeading(2, EscapeMarkdownHeading($"{displayName} ({kindLabel})"));
+            writer.WriteHeading(2, GetCombinedSectionHeading(member));
 
             var memberId = BuildMemberId(member);
             if (member is MethodDefinition method)
@@ -1397,15 +1442,10 @@ internal sealed class DotNetEmitterGradualDisclosure
         {
             var pageFileName = DecideGroupPageFileName(group, lowerKey, type);
             var pageKey = $"{typeFolder}/{pageFileName}";
-            var overloadAnchors = group.Count > 1 && IsPureMethodOverloadGroup(group, type)
-                ? BuildOverloadAnchors(GetOrderedOverloads(group))
-                : null;
-            foreach (var groupMember in group)
+            foreach (var (groupMember, anchor) in BuildGroupAnchors(group, lowerKey, type))
             {
-                // An overload page holds one H2 section per overload, so link to that section
-                index[BuildMemberId(groupMember)] = overloadAnchors != null
-                    ? $"{pageKey}#{overloadAnchors[(MethodDefinition)groupMember]}"
-                    : pageKey;
+                // A shared page holds one H2 section per member, so link to that section
+                index[BuildMemberId(groupMember)] = anchor == null ? pageKey : $"{pageKey}#{anchor}";
             }
         }
 
@@ -1509,6 +1549,38 @@ internal sealed class DotNetEmitterGradualDisclosure
         }
 
         return lowerKey;
+    }
+
+    /// <summary>
+    ///     Returns, for every member of a page group, the anchor of its section on the group's shared page, or
+    ///     <see langword="null"/> when the member has a page of its own.
+    /// </summary>
+    /// <remarks>
+    ///     Used by <see cref="BuildMemberPageIndex"/> (the cref-link index) with the same anchor maps the page
+    ///     writer uses for the same page: <see cref="BuildOverloadAnchors"/> for a pure method overload group,
+    ///     <see cref="BuildCombinedPageAnchors"/> for any other shared page (see
+    ///     <see cref="ProcessCollisionMember"/>), so a link can never name a section the page does not have.
+    /// </remarks>
+    /// <param name="group">All members sharing <paramref name="lowerKey"/>, in page order.</param>
+    /// <param name="lowerKey">The shared lowercase sanitized file name key for the group.</param>
+    /// <param name="type">The declaring type, required by <see cref="GetSanitizedMemberFileName"/>.</param>
+    /// <returns>Each member with its section anchor, or <see langword="null"/> for a single-member page.</returns>
+    private static IEnumerable<(IMemberDefinition Member, string? Anchor)> BuildGroupAnchors(
+        List<IMemberDefinition> group,
+        string lowerKey,
+        TypeDefinition type)
+    {
+        if (group.Count == 1)
+        {
+            return [(group[0], null)];
+        }
+
+        if (IsPureMethodOverloadGroup(group, type))
+        {
+            return BuildOverloadAnchors(GetOrderedOverloads(group)).Select(pair => ((IMemberDefinition)pair.Key, (string?)pair.Value));
+        }
+
+        return BuildCombinedPageAnchors(lowerKey, group).Select(pair => (pair.Key, (string?)pair.Value));
     }
 
     /// <summary>
@@ -1751,9 +1823,11 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     appropriate per-kind accumulator.
     /// </summary>
     /// <remarks>
-    ///     A collision occurs when members whose names differ only in case map to the same
-    ///     file name. All such members share a single page named after the lowercase key;
-    ///     each still contributes its own row to the sub-table on the containing type page.
+    ///     A collision occurs when members share one registry-approved file name without forming a method
+    ///     overload group, such as the indexers of a type, which all have the name <c>Item</c>. All such
+    ///     members share a single page named after the key; each still contributes its own row to the
+    ///     sub-table on the containing type page, linking to its own section of that page (see
+    ///     <see cref="BuildCombinedPageAnchors"/>).
     /// </remarks>
     /// <param name="ctx">The type-page context containing factory, namespace, type, and resolver.</param>
     /// <param name="member">The member to process.</param>
@@ -1769,7 +1843,8 @@ internal sealed class DotNetEmitterGradualDisclosure
         HashSet<string> writtenLowerKeys,
         MemberRowBuckets buckets)
     {
-        var memberLink = $"{GetTypeFileName(ctx.Type)}/{lowerKey}.md";
+        var anchor = BuildCombinedPageAnchors(lowerKey, group)[member];
+        var memberLink = $"{GetTypeFileName(ctx.Type)}/{lowerKey}.md#{anchor}";
 
         if (writtenLowerKeys.Add(lowerKey))
         {

@@ -94,6 +94,10 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-RenderRequiredMembers
           - ApiMarkDotNet-DotNetEmitter-NameExplicitInterfaceMembers
           - ApiMarkDotNet-DotNetEmitter-RenderIndexerSignatures
+          - ApiMarkDotNet-DotNetEmitter-NameIndexersWithParameterTypes
+          - ApiMarkDotNet-DotNetEmitter-ListRecordSynthesizedMembers
+          - ApiMarkDotNet-DotNetEmitter-RecordSynthesizedMemberSummaries
+          - ApiMarkDotNet-DotNetEmitter-MarkObsoleteDeclarations
           - ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
           - ApiMarkDotNet-DotNetEmitter-RenderFunctionPointerSignatures
           - ApiMarkDotNet-DotNetEmitter-RenderInterfaceAndBaseTypeNullability
@@ -137,6 +141,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-CheckedOperatorCrefAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOperatorAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOverloadAnchors
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueCombinedPageAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexerParameterTable
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LegalFileNames
@@ -225,6 +230,7 @@ sections:
           - ApiMarkDotNet-XmlDocReader-RenderSummaryListsAsMultiLineMarkdown
           - ApiMarkDotNet-XmlDocReader-RenderSummaryListsAsInlineMarkersWhenSingleLine
           - ApiMarkDotNet-XmlDocReader-IncludeTypeNameForPropertyFieldEventCrefs
+          - ApiMarkDotNet-XmlDocReader-IndexerCrefParameterTypes
           - ApiMarkDotNet-XmlDocReader-RenderBrAndCodeInRemarksAndSummary
           - ApiMarkDotNet-XmlDocReader-CollapseExcessBlankLineRuns
           - ApiMarkDotNet-XmlDocReader-WrapMemberCrefDisplayInCodeSpan
@@ -295,6 +301,7 @@ sections:
           - ApiMarkDotNet-DocumentationCoverageChecker-RecurseNestedTypes
           - ApiMarkDotNet-DocumentationCoverageChecker-ApplyExcludePatternsAndObsoleteFilter
           - ApiMarkDotNet-DocumentationCoverageChecker-ExcludeRecordEqualityContract
+          - ApiMarkDotNet-DocumentationCoverageChecker-ExemptRecordSynthesizedMembers
           - ApiMarkDotNet-DocumentationCoverageChecker-ExcludeEventBackingField
           - ApiMarkDotNet-DocumentationCoverageChecker-ExemptDelegateMembers
           - ApiMarkDotNet-DocumentationCoverageChecker-AcceptRemarksForGeneratedCodeMembers

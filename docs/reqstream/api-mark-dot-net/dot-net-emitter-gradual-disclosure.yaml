@@ -379,6 +379,18 @@ sections:
               - DotNetEmitterGradualDisclosure_BuildOverloadAnchors_CollidingHeadings_NumberedLikeGitHub
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
               - DotNetEmitterGradualDisclosure_Emit_OverloadCref_LinksToOverloadHeadingAnchor
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueCombinedPageAnchors
+            title: DotNetEmitterGradualDisclosure shall give every member section of a page that several members share (indexer overloads, and same-named members of different kinds or of different extension blocks) its own heading and anchor, numbered as GitHub numbers repeated heading ids, and shall link each member's overview row and every cref to the member to that anchor.
+            justification: |
+              Indexer overloads and same-named extension members share one page; a row or link to the
+              page alone lands at its top, and headings that differ only in punctuation (Item[int]
+              and Item[int[]]) share a slug, so the reader would read another member's documentation.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_IndexerOverloads_DistinctHeadingsAndAnchors
+              - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_IndexerOverloads_LinkToSectionAnchors
+              - DotNetEmitterGradualDisclosure_Emit_SharedPageCrefs_LinkToOwnSections
+              - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations
+              - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexerParameterTable
             title: DotNetEmitterGradualDisclosure shall document an indexer's index parameters on its member page in a Parameters table with their descriptions, written on the indexer or inherited, as for a method.
             justification: |

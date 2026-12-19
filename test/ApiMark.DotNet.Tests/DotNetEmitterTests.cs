@@ -3158,7 +3158,7 @@ public class DotNetEmitterTests
     /// <param name="expectedRow">The expected overview row label.</param>
     [Theory]
     [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl", "<System.Int32>.GetItem", "IGenericSource<int>.GetItem()", "IGenericSource<int>.GetItem()")]
-    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl", "<System.Int32>.Item", "IGenericSource<int>.Item", "IGenericSource<int>.Item")]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl", "<System.Int32>.Item", "IGenericSource<int>.Item[int]", "IGenericSource<int>.Item[int]")]
     [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl", ".Map", "IShapeSource<int>.Map<V>(V, List<V>)", "IShapeSource<int>.Map<V>(V value, List<V> values)")]
     [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector", ".op_CheckedMultiply", "IMultiplyOperators<GenericMathVector, GenericMathVector, GenericMathVector>.operator checked *(GenericMathVector, GenericMathVector)", "IMultiplyOperators<GenericMathVector, GenericMathVector, GenericMathVector>.operator checked *(GenericMathVector left, GenericMathVector right)")]
     [InlineData("ApiMark.DotNet.Fixtures.ConvertibleShape", ".op_Implicit", "implicit IConvertibleShape<ConvertibleShape>.operator ConvertibleShape(int)", "implicit IConvertibleShape<ConvertibleShape>.operator ConvertibleShape(int value)")]
@@ -3177,7 +3177,10 @@ public class DotNetEmitterTests
         Assert.Equal(expectedRow, row);
     }
 
-    /// <summary>Validates that an implicitly implemented indexer renders as <c>this[...]</c> with its parameters.</summary>
+    /// <summary>
+    ///     Validates that an implicitly implemented indexer renders as <c>this[...]</c> with its parameters,
+    ///     and that its display name lists its parameter types (<c>Item[int]</c>).
+    /// </summary>
     [Fact]
     public void DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters()
     {
@@ -3190,7 +3193,7 @@ public class DotNetEmitterTests
 
         // Assert
         Assert.Equal("public int this[int index] { get; set; }", signature);
-        Assert.Equal("Item", DotNetEmitter.GetMemberDisplayName(indexer));
+        Assert.Equal("Item[int]", DotNetEmitter.GetMemberDisplayName(indexer));
     }
 
     /// <summary>
@@ -3451,7 +3454,7 @@ public class DotNetEmitterTests
     [Theory]
     [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable", ".Equals", "IEquatable<NullableEquatable?>.Equals(NullableEquatable?)")]
     [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable", ".CompareTo", "IComparable<NullableEquatable>.CompareTo(NullableEquatable?)")]
-    [InlineData("ApiMark.DotNet.Fixtures.NullableListHost", ".Item", "IReadOnlyList<string?>.Item")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableListHost", ".Item", "IReadOnlyList<string?>.Item[int]")]
     [InlineData("ApiMark.DotNet.Fixtures.NullableListHost", "<System.String>.GetEnumerator", "IEnumerable<string?>.GetEnumerator()")]
     [InlineData("ApiMark.DotNet.Fixtures.ObliviousEquatable", ".Equals", "IEquatable<ObliviousEquatable>.Equals(ObliviousEquatable)")]
     public void DotNetEmitter_GetMemberDisplayName_ExplicitNullableInterfaceArguments_ShowAnnotations(string typeFullName, string nameSuffix, string expected)

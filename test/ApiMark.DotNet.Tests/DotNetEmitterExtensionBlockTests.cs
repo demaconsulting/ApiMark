@@ -1,6 +1,6 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
-// cspell:ignore describeextensionreceiver extensionextensionreceiverdescribe extensionreceiver extensionref inttwice extensionstringtwice
+// cspell:ignore describeextensionreceiver extensionextensionreceiverdescribe extensionreceiver extensionref inttwice extensionstringtwice extensionstringsize intsize
 
 using System.Xml.Linq;
 using ApiMark.Core;
@@ -765,7 +765,7 @@ public class DotNetEmitterExtensionBlockTests
             | Member | Type | Description |
             | --- | --- | --- |
             | [Increment()](ExtensionBlockShapes/Increment.md) | void | Increments the variable. |
-            | [Size](ExtensionBlockShapes/Size.md) | int | Gets the variable's value, as a size named like the text's size. |
+            | [Size](ExtensionBlockShapes/Size.md#extensionref-intsize-property) | int | Gets the variable's value, as a size named like the text's size. |
             | [Twice()](ExtensionBlockShapes/Twice.md#extensionref-inttwice) | int | Doubles the variable's value. |
 
             ### extension(string? text)
@@ -783,7 +783,7 @@ public class DotNetEmitterExtensionBlockTests
             | Member | Type | Description |
             | --- | --- | --- |
             | [IsBlank](ExtensionBlockShapes/IsBlank.md) | bool | Gets whether the text is `null` or empty. |
-            | [Size](ExtensionBlockShapes/Size.md) | int | Gets the length of the text, or zero when it is `null`. |
+            | [Size](ExtensionBlockShapes/Size.md#extensionstringsize-property) | int | Gets the length of the text, or zero when it is `null`. |
             | [Twice()](ExtensionBlockShapes/Twice.md#extensionstringtwice) | string | Repeats the text twice. |
 
             ### extension\<T\>(IEnumerable\<T\> source)
@@ -1286,8 +1286,8 @@ public class DotNetEmitterExtensionBlockTests
             [`ExtensionBlockShapes.extension(ExtensionReceiver).Doubled`](ExtensionBlockShapes/Doubled.md), and the implementation methods
             [`ExtensionBlockShapes.Add(ExtensionReceiver, int)`](ExtensionBlockShapes/Add.md) and
             [`ExtensionBlockShapes.get_Doubled(ExtensionReceiver)`](ExtensionBlockShapes/Doubled.md); and the same-named properties
-            [`ExtensionBlockShapes.extension(string?).Size`](ExtensionBlockShapes/Size.md) and
-            [`ExtensionBlockShapes.extension(ref int).Size`](ExtensionBlockShapes/Size.md).
+            [`ExtensionBlockShapes.extension(string?).Size`](ExtensionBlockShapes/Size.md#extensionstringsize-property) and
+            [`ExtensionBlockShapes.extension(ref int).Size`](ExtensionBlockShapes/Size.md#extensionref-intsize-property).
             """,
             summary);
     }
@@ -1317,8 +1317,13 @@ public class DotNetEmitterExtensionBlockTests
         Assert.Equal("Ns/ExtensionBlockShapes/operators#operator-plus-assign-int", index[DotNetEmitter.BuildMemberId(Member(assembly, "op_AdditionAssignment"))]);
         var sizes = Blocks(assembly).SelectMany(b => b.Members).Where(m => m.Name == "Size").ToList();
         Assert.Equal(2, sizes.Count);
-        Assert.All(sizes, size => Assert.Equal("Ns/ExtensionBlockShapes/Size", index[DotNetEmitter.BuildMemberId(size)]));
-        Assert.All(sizes.SelectMany(blocks.GetImplementations), m => Assert.Equal("Ns/ExtensionBlockShapes/Size", index[DotNetEmitter.BuildMemberId(m)]));
+
+        // The same-named properties of two blocks share one page, each linked to its own section
+        var expectedSizes = new[] { "Ns/ExtensionBlockShapes/Size#extensionref-intsize-property", "Ns/ExtensionBlockShapes/Size#extensionstringsize-property" };
+        Assert.Equal(expectedSizes, sizes.Select(size => index[DotNetEmitter.BuildMemberId(size)]).Order(StringComparer.Ordinal));
+        Assert.All(
+            sizes,
+            size => Assert.All(blocks.GetImplementations(size), m => Assert.Equal(index[DotNetEmitter.BuildMemberId(size)], index[DotNetEmitter.BuildMemberId(m)])));
         Assert.Equal(24 + 25 + 2, index.Count);
     }
 

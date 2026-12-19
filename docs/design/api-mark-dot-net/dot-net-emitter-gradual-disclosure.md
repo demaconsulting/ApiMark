@@ -1,6 +1,6 @@
 ## DotNetEmitterGradualDisclosure
 
-<!-- cspell:ignore processint anchorclash -->
+<!-- cspell:ignore processint anchorclash itemint -->
 
 ![DotNetEmitterGradualDisclosure Structure](ApiMarkDotNetView.svg)
 
@@ -134,14 +134,27 @@ pure method overload group (all methods sharing the same exact case-sensitive sa
 
 **WriteCombinedMemberPage** (private static): Writes a single combined Markdown
 page for a residual group of non-overload members that still share one
-registry-approved name. Case twins do not reach this path: the registry gives them distinct
-names (for example `Name.md` and `name-2.md`) and each gets a dedicated page.
+registry-approved name: the overloads of an indexer (which all have the metadata name `Item`), and
+same-named members of different extension blocks. Case twins do not reach this path: the registry gives them
+distinct names (for example `Name.md` and `name-2.md`) and each gets a dedicated page.
 
 - *Algorithm*: Creates `{namespaceFolderPath}/{GetTypeFileName(type)}/{lowerKey}.md` via the
   factory; writes an H1 heading using `lowerKey`; for each member writes an H2
-  heading of the form `{displayName} ({kindLabel})`; delegates to
+  heading `GetCombinedSectionHeading` (`{displayName} ({kindLabel})`, for example `Item[int] (Property)`); delegates to
   `WriteMethodDocumentation` for `MethodDefinition` members and to
-  `WriteNonMethodMemberContent` for all other member kinds.
+  `WriteNonMethodMemberContent` for all other member kinds. No other heading precedes the External Types
+  section, so the ids a renderer gives the H2 headings are exactly those `BuildCombinedPageAnchors` computes.
+
+**GetCombinedSectionHeading** (private static): Returns the escaped H2 text of a member's section on a
+combined page, `{GetMemberDisplayName} ({GetMemberKindLabel})`. Shared by `WriteCombinedMemberPage` and
+`BuildCombinedPageAnchors`, so the anchors are always computed from the headings the page writes.
+
+**BuildCombinedPageAnchors** (internal static): Maps each member of a combined page, in page order, to the id
+GitHub gives its H2 heading, registered in the page's `HeadingAnchorTable` after the page's H1 (`lowerKey`), as
+`BuildOverloadAnchors` does for an overload page. Headings that differ only in punctuation (`Item[int] (Property)`
+and `Item[int[]] (Property)`) share a slug and are numbered in page order (`itemint-property`,
+`itemint-property-1`). `ProcessCollisionMember` (the type page rows) and `BuildMemberPageIndex` (the cref-link
+index) both use this map, so every section of a shared page has its own anchor that rows and links agree on.
 
 **IsPureMethodOverloadGroup** (private static): Returns true when all members
 in a collision group are `MethodDefinition` instances sharing the same exact
@@ -288,8 +301,8 @@ encounter and adds the member's row to the appropriate per-kind accumulator.
   `HashSet<string> writtenLowerKeys`, per-kind row accumulators, and `externalTypes`.
 - *Returns*: `void`
 - *Algorithm*: Calls `WriteCombinedMemberPage` when `writtenLowerKeys.Add(lowerKey)`
-  succeeds (first visit); regardless, adds one row for this member linking to the
-  shared `{lowerKey}.md` page.
+  succeeds (first visit); regardless, adds one row for this member linking to its own
+  section of the shared page, `{lowerKey}.md#{anchor}`, with the anchor from `BuildCombinedPageAnchors`.
 
 **WriteNonMethodMemberContent** (private static): Writes the signature, summary,
 returns, exceptions, remarks, and example documentation sections for a single
@@ -346,6 +359,10 @@ each emitted member's XML-doc ID to its page key.
     shared collision key). Used directly by `BuildMemberPageIndex`; its
     per-branch logic mirrors what `ProcessOverloadGroup`/
     `ProcessCollisionMember` independently compute for the pages they write.
+  - `BuildGroupAnchors` — gives each member of a group the anchor of its section on the shared page:
+    `BuildOverloadAnchors` for a pure overload group, `BuildCombinedPageAnchors` for any other shared page, and
+    none for a single-member page. These are the maps the page writer itself uses for the rows and headings of the
+    same page, so a cref link names a section the page has.
 
   This leaves the table-row accumulation and Markdown-writing responsibilities
   of `ProcessTypeMembers` and its helpers free to stay separate from indexing,
@@ -463,10 +480,10 @@ a page that is written. File names come from the class's entries in the name reg
   `ProcessSingleMember` and `ProcessCollisionMember` route an extension member's row (Member, Type, Description) to its
   block. Extension properties with the same name in different blocks form a collision group, so
   `WriteCombinedMemberPage` writes them on one shared page with one `## extension(R).Name (Property)` section each, and
-  each block's row links to that page. `ProcessOverloadGroup` keeps its single representative row for a group without
-  extension members; a group with one (an extension method named like a classic method or like a method of another
-  block) still gets one shared overload page, but `AddOverloadRows` adds one row per overload, linked to its section
-  (`BuildOverloadAnchors`), in the Methods table or under its block.
+  each block's row links to its own section of that page (`BuildCombinedPageAnchors`). `ProcessOverloadGroup` keeps its
+  single representative row for a group without extension members; a group with one (an extension method named like a
+  classic method or like a method of another block) still gets one shared overload page, but `AddOverloadRows` adds one
+  row per overload, linked to its section (`BuildOverloadAnchors`), in the Methods table or under its block.
 - *Type page*: after the type's own member tables, `WriteTypeOperatorsSection` writes the operators page
   for all operators but the `## Operators` summary section only when the type declares an operator of its
   own (a static class cannot), and `WriteExtensionMembersSection` writes `## Extension Members` with one
@@ -586,7 +603,9 @@ N/A — this is an internal class with no external interfaces exposed beyond its
   page, because a heading slug would drop the operator symbol and make `operator +(V, V)` and `operator *(V, V)` share
   `operator-v-v`. `TypeLinkResolver.LinkifyResolvedMember` splits the fragment off, relativizes the page part, and
   re-appends it. Overload and operator crefs therefore link to the exact section, and a checked operator or checked
-  conversion never shares an anchor with its unchecked counterpart.
+  conversion never shares an anchor with its unchecked counterpart. A member of a combined page (an indexer
+  overload, `Item[int] (Property)`) gets the id `BuildCombinedPageAnchors` computes for its section heading,
+  numbered the same way, and its overview row links to the same anchor.
 - Example blocks and the Type Parameters table belong to the overload that documents them, so they
   appear only under that overload's heading.
 - Generic type pages carry a `## Type Parameters` table (from `<typeparam>`, placeholder when

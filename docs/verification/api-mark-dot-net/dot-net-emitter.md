@@ -816,7 +816,59 @@ resolved is an operator by its name. Tested by
 `DotNetEmitter_IsOperator_UnresolvedExplicitOperatorName_ReturnsTrue`.
 
 **Indexer signatures**: Expected `public int this[int index] { get; set; }` for an implicit indexer, whose display name
-stays `Item`. Tested by `DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters`.
+is `Item[int]`. Tested by `DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters`.
+
+**Indexer display names list parameter types**: Arrange `IndexerOverloads` (indexers over `int`, `int[]`, and
+`string, int`) and `SingleIndexer` (over `string?`) of the `MemberListingShapes` fixture. Act by calling
+`GetMemberDisplayName`. Expected: `Item[int]`, `Item[int[]]`, `Item[string, int]`, and `Item[string?]`; the explicit
+indexers read `IGenericSource<int>.Item[int]` and `IReadOnlyList<string?>.Item[int]`. Tested by
+`DotNetEmitter_GetMemberDisplayName_Indexers_ListParameterTypes`,
+`DotNetEmitter_GetMemberDisplayName_ExplicitInterfaceMembers_UseCSharpNames`, and
+`DotNetEmitter_GetMemberDisplayName_ExplicitNullableInterfaceArguments_ShowAnnotations`.
+
+**Record synthesized members are listed by rule**: Arrange the positional records of the `MemberListingShapes` fixture
+(`ListedPoint`, the derived `ListedPoint3`, the generic `ListedPair<T>`, the `readonly record struct ListedValue`, and
+the `record struct ListedMutable`). Act by calling `GetCandidateMembers`. Expected: exactly the primary constructor,
+the properties, `Deconstruct`, the `Equals` that takes the record itself (`Equals(ListedPair<T>?)` for the generic
+record), `operator ==`, and `operator !=`; never `<Clone>$`, the copy constructor, `EqualityContract`, `PrintMembers`,
+`ToString`, `GetHashCode`, `Equals(object)`, or `ListedPoint3`'s `Equals(ListedPoint)` override. Tested by
+`DotNetEmitter_GetCandidateMembers_Records_ListPublicSynthesizedMembersOnly`.
+
+**User-declared record members are listed**: Arrange `HandWrittenRecord`, which declares a two-parameter
+`Deconstruct`, `PrintMembers`, and `EqualityContract`. Expected: both `Deconstruct` overloads, `PrintMembers`, and
+`EqualityContract` are listed, the synthesized `ToString` and `GetHashCode` are not. Tested by
+`DotNetEmitter_GetCandidateMembers_UserDeclaredRecordMembers_Listed`.
+
+**Record synthesized members get standard summaries**: Arrange the listed synthesized members of `ListedPoint`,
+`ListedPair<T>`, `ListedValue`, and `ListedMutable`, which have no documentation. Act by calling `GetMemberSummary`
+for a table cell and for a page. Expected, for both: "Deconstructs the `ListedPoint` record into its positional
+parameters.", "Returns whether this `ListedPoint` record and `other` have equal values.", "Returns whether two
+`ListedPoint` records have equal values." and "... different values.", `ListedPair<T>` for the generic record, and
+`record struct`/`record structs` for the record structs. Tested by
+`DotNetEmitter_GetMemberSummary_RecordSynthesizedMembers_StandardSummaries`.
+
+**Record pages list the synthesized members**: Arrange the gradual-disclosure output at `All`. Expected: the
+`ListedPoint` page has `Deconstruct(out int X, out int Y)` and `Equals(ListedPoint? other)` rows with the standard
+summaries and an Operators row; the operators page declares `operator ==` and `operator !=` with their summaries; the
+only member pages are the constructor, `X`, `Y`, `Deconstruct`, `Equals`, and `operators`; `ListedPoint3`'s `Equals`
+page has only the `Equals(ListedPoint3?)` heading, and its Inherited Members list `ListedPoint`'s `Deconstruct`. Tested
+by `DotNetEmitterGradualDisclosure_Emit_Record_ListsSynthesizedMembers` and
+`DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsBaseDeconstruct`.
+
+**Obsolete declarations show their attribute**: Arrange the gradual-disclosure output at `All` with obsolete APIs
+included. Expected exact first signature lines: `[Obsolete("gone", true)]` before `public class GoneType`,
+`[Obsolete("Use Action.")]` before the delegate, `[Obsolete("Use Current.")]` before the enum member,
+`[Obsolete("field")]`, `[Obsolete("old")]`, and `[Obsolete]` before the field, method, and property,
+`[Obsolete("Use \"Next\" \\ later.\nSee the guide.")]` (escaped) before the event, the `DiagnosticId` and `UrlFormat`
+named arguments after the message, no line on a current member, and, in an extension block, the attribute indented
+with the member (`    [Obsolete("Use Twice.")]`). Without obsolete APIs no signature shows the attribute. Tested by
+`DotNetEmitterGradualDisclosure_Emit_IncludeObsolete_SignaturesShowObsoleteAttribute` and
+`DotNetEmitterGradualDisclosure_Emit_ExcludeObsolete_NoObsoleteMarkers`.
+
+**Compiler obsolete markers are not shown**: Arrange `RequiredHolder`'s constructor and the `ListedSpanHolder` ref
+struct, which carry the compiler's markers in metadata. Act by calling `BuildMemberSignature` and
+`BuildTypeSignature`. Expected: `public RequiredHolder()` and `public ref struct ListedSpanHolder`. Tested by
+`DotNetEmitter_BuildSignatures_CompilerObsoleteMarkers_NotRendered`.
 
 **Operator anchor tokens**: Expected one readable token per C# operator name (for example `plus`, `negate`,
 `unary-plus`, `checked-plus`, `plus-assign`, `increment-assign`) and all tokens distinct. Tested by
@@ -850,7 +902,7 @@ and `DotNetEmitter_ToXmlDocTypeName_FunctionPointerDecorations_WritesEmptyType`.
 (`IReadOnlyList<string?>`), and the oblivious `ObliviousEquatable`. Expected: the declaration
 `public sealed class NullableEquatable : NullableBase<string?>, IEquatable<NullableEquatable?>,
 IComparable<NullableEquatable>`; explicit member names `IEquatable<NullableEquatable?>.Equals(NullableEquatable?)`,
-`IComparable<NullableEquatable>.CompareTo(NullableEquatable?)`, `IReadOnlyList<string?>.Item`, and
+`IComparable<NullableEquatable>.CompareTo(NullableEquatable?)`, `IReadOnlyList<string?>.Item[int]`, and
 `IEnumerable<string?>.GetEnumerator()`; the signatures `bool IEquatable<NullableEquatable?>.Equals(NullableEquatable?
 other)` and `string? IReadOnlyList<string?>.this[int index] { get; }`; overview rows, page headings, and a cref label
 that show the same annotations while page names stay `IEquatable{NullableEquatable}.Equals.md`; the member IDs are the

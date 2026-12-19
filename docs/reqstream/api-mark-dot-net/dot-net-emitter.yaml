@@ -579,6 +579,52 @@ sections:
             tests:
               - DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters
               - DotNetEmitter_BuildMemberSignature_ExplicitInterfaceMembers_RenderCSharpSyntax
+          - id: ApiMarkDotNet-DotNetEmitter-NameIndexersWithParameterTypes
+            title: DotNetEmitter shall name an indexer in headings, overview rows, cross-reference labels, and documentation coverage reports by its metadata name followed by its parameter types in brackets (Item[int], Item[string, int], IIndexerSource.Item[int]), as declared with nullable annotations.
+            justification: |
+              A type can declare several indexers, which all share the metadata name Item; without
+              their parameter types their headings and rows read the same and a reader cannot tell
+              which one a section documents, while method overloads are already named with theirs.
+            tests:
+              - DotNetEmitter_GetMemberDisplayName_Indexers_ListParameterTypes
+              - DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters
+              - DotNetEmitter_GetMemberDisplayName_ExplicitInterfaceMembers_UseCSharpNames
+              - DotNetEmitter_GetMemberDisplayName_ExplicitNullableInterfaceArguments_ShowAnnotations
+              - DotNetEmitterGradualDisclosure_Emit_IndexerOverloads_DistinctHeadingsAndAnchors
+              - DotNetEmitterSingleFile_Emit_IndexerOverloads_DistinctHeadings
+          - id: ApiMarkDotNet-DotNetEmitter-ListRecordSynthesizedMembers
+            title: DotNetEmitter shall list the Deconstruct method, the Equals method that takes the record itself, and the == and != operators that the C# compiler synthesizes for a record or record struct, and shall leave out the other synthesized members (the clone method, the copy constructor, EqualityContract, PrintMembers, the ToString, GetHashCode, and Equals(object) overrides, and a derived record's Equals override for its base record), while listing user-declared members of any of these names as usual.
+            justification: |
+              Callers deconstruct a positional record and compare records with Equals, == and !=, so
+              this public API must be documented although the compiler marks it as generated. The
+              other synthesized members are either not callable from C# (the clone method, the copy
+              constructor used only by with expressions), protected hooks of the record pattern C#
+              code never calls, or overrides with the contract of the members they override.
+            tests:
+              - DotNetEmitter_GetCandidateMembers_Records_ListPublicSynthesizedMembersOnly
+              - DotNetEmitter_GetCandidateMembers_UserDeclaredRecordMembers_Listed
+              - DotNetEmitterGradualDisclosure_Emit_Record_ListsSynthesizedMembers
+              - DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsBaseDeconstruct
+          - id: ApiMarkDotNet-DotNetEmitter-RecordSynthesizedMemberSummaries
+            title: DotNetEmitter shall describe each listed synthesized record member that has no documentation with a standard sentence naming the record and its kind (Deconstructs the `Point` record into its positional parameters; Returns whether this `Point` record and `other` have equal values; Returns whether two `Point` records have equal values or different values), record struct for a record struct.
+            justification: |
+              C# offers no place to document a member the compiler synthesizes, so without a standard
+              sentence every listed record member would show the no-description placeholder and
+              suggest the documentation is incomplete.
+            tests:
+              - DotNetEmitter_GetMemberSummary_RecordSynthesizedMembers_StandardSummaries
+              - DotNetEmitterGradualDisclosure_Emit_Record_ListsSynthesizedMembers
+          - id: ApiMarkDotNet-DotNetEmitter-MarkObsoleteDeclarations
+            title: DotNetEmitter shall begin the signature of every documented obsolete type, delegate, and member with its source [Obsolete] attribute and arguments ([Obsolete], [Obsolete("message")], [Obsolete("message", true)], DiagnosticId and UrlFormat), each value written as an escaped C# literal, indented inside a C# 14 extension block, and shall never show the compiler's required-members or ref struct protection markers.
+            justification: |
+              Obsolete types and members are only documented with --include-obsolete; a reader of
+              those pages must still see that the element is obsolete, what to use instead, and
+              whether using it is an error. The compiler's protection markers are not deprecations.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_IncludeObsolete_SignaturesShowObsoleteAttribute
+              - DotNetEmitter_BuildSignatures_CompilerObsoleteMarkers_NotRendered
+              - DotNetEmitterGradualDisclosure_Emit_ExcludeObsolete_NoObsoleteMarkers
+              - DotNetEmitterSingleFile_Emit_IncludeObsolete_SignaturesShowObsoleteAttribute
           - id: ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
             title: DotNetEmitter shall give every C# operator a distinct readable anchor word (plus, multiply, checked-plus, plus-assign, negate, unary-plus, increment-assign), so the anchors of operators that differ only in their symbol differ.
             justification: |

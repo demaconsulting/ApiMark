@@ -147,6 +147,16 @@ sections:
               - XmlDocReader_GetSummary_WithInlineReferences_PreservesReferencedNames
               - XmlDocReader_GetSummary_ResolvedExplicitPropertyCref_RendersDisplayName
               - DotNetGenerator_Generate_InlineReferences_PreserveSymbolNamesInMarkdown
+          - id: ApiMarkDotNet-XmlDocReader-IndexerCrefParameterTypes
+            title: XmlDocReader shall label a `<see cref>` to an indexer with the declaring type, the indexer's name, and its parameter types in brackets (`Type.Item[int]`), from metadata when the indexer belongs to the documented assembly and from the identifier otherwise, so the label matches the indexer's heading.
+            justification: |
+              A type's indexers share the name Item; a label without parameter types cannot tell the
+              reader which overload a reference names, and would differ from the heading it links to.
+            tests:
+              - XmlDocReader_GetSummary_IndexerCref_ListsParameterTypes
+              - XmlDocReader_GetSummary_UnresolvedExplicitInterfaceCref_RendersCSharpInterfaceName
+              - XmlDocReader_GetSummary_ResolvedExplicitPropertyCref_RendersDisplayName
+              - DotNetEmitterGradualDisclosure_Emit_SharedPageCrefs_LinkToOwnSections
           - id: ApiMarkDotNet-XmlDocReader-RenderBrAndCodeInRemarksAndSummary
             title: XmlDocReader shall render `<br/>` as a paragraph break and `<code>` as an inline code span or fenced Markdown code block — never silently dropping either — within `<remarks>` and `<summary>` content.
             justification: |

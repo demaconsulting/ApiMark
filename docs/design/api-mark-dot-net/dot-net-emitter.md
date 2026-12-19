@@ -104,7 +104,7 @@ C# declaration signature for a type definition.
   `public interface Name<T>`, or `public class Name : BaseClass, IInterface`.
 - *Algorithm*:
   1. A delegate type (`IsDelegate`) is dispatched to `BuildDelegateSignature` and returns
-     immediately.
+     immediately, after the `[Obsolete]` line of an obsolete delegate (step 6).
   2. `IsRecordType` is evaluated once. The keyword is `interface`, `enum`, `record struct` or
      `struct` (value types), or `record` or `class`.
   3. *Modifier selection*: for value types other than enums, the modifier prefix is `readonly`
@@ -131,7 +131,9 @@ C# declaration signature for a type definition.
      leaves out every interface that `IsTypeVisibleAtTier` rejects — an internal, private, or private
      protected interface, or one built from such a type, below `All` — as Microsoft Learn does. The
      base class needs no filter: C# requires it to be at least as accessible as the type (CS0060).
-  6. The result is `public {modifiers}{keyword} {name}[ : {bases}]`.
+  6. The result is `public {modifiers}{keyword} {name}[ : {bases}]`, preceded by the `[Flags]` line of a
+     flags enum and, before every other line, by the `[Obsolete(...)]` line of an obsolete type
+     (`BuildObsoleteAttributeLine`, see *Obsolete classification*).
 
 **Shared Helper Methods** (internal static): DotNetEmitter exposes shared helper
 methods consumed by DotNetEmitterGradualDisclosure and DotNetEmitterSingleFile.
@@ -193,16 +195,19 @@ These helpers are grouped by concern:
   GetCandidateMembers(type).Where(ShouldIncludeMember)`) and directly by
   `DotNetEmitterGradualDisclosure.BuildMemberPageIndex`, which needs the same
   structural superset to build its cref-linking member-page index.
-  `GetVisibleMembers` likewise excludes compiler-generated properties — most
+  `GetCandidateMembers` excludes compiler-generated methods and properties — most
   notably a record's synthesized `EqualityContract` property (used by the
   generated `Equals` to distinguish types in an inheritance hierarchy), which
-  has no source line to attach a `<summary>` to — via the same
-  `IsCompilerGenerated` check already applied to methods.
+  has no source line to attach a `<summary>` to — via `IsCompilerGenerated`, with one exception:
+  the public API the compiler synthesizes for a record that C# code calls by name
+  (`IsListedRecordSynthesizedMember`, see *Record synthesized members* below) is kept, so the page
+  writer, the cref-link index, the name registry (`DotNetNames`), the single-file output, and the
+  inherited-members table all list the same record members.
 - *Type/member classification* — `IsOperator`, `IsSpecialNameNonConstructor`,
   `IsCompilerGeneratedField`, `IsDelegate`, `IsExtensionMethod`,
   `IsCompilerGenerated(ICustomAttributeProvider)`, `IsCompilerGenerated(TypeDefinition)`, `IsToolGeneratedEntryPoint`,
   `IsGeneratedCode(ICustomAttributeProvider)`, `IsImplicitDefaultConstructor`,
-  `IsObsolete`, `IsNamespaceDocCarrier`: categorize types
+  `IsObsolete`, `IsListedRecordSynthesizedMember`, `IsNamespaceDocCarrier`: categorize types
   and members to drive conditional rendering paths. `IsSpecialNameNonConstructor` is true for
   every special-name method that is neither an instance constructor nor an operator, which
   includes the static constructor (`.cctor`) besides property and event accessors, so a static
@@ -353,7 +358,17 @@ These helpers are grouped by concern:
   message-and-error check `IsCompilerObsoleteForm`. A ref struct the source marks `[Obsolete]` gets
   no compiler marker, so it stays obsolete. `DotNetGenerator`, `GetVisibleNestedTypes`, `GetVisibleMembers`,
   `CollectInheritedMembers`, and `DocumentationCoverageChecker` all use this predicate, so the
-  documented output and the coverage check agree.
+  documented output and the coverage check agree. The private `FindSourceObsoleteAttribute` is the one
+  place that tells a source attribute from a marker: it returns the first `ObsoleteAttribute` that is
+  neither marker (or the first of several, which the compiler never writes), and `IsObsolete` is whether
+  it finds one. `BuildObsoleteAttributeLine` turns the same attribute into the line that begins the
+  signature of a documented obsolete element (only documented with `--include-obsolete`), as in source:
+  `[Obsolete]`, `[Obsolete("old")]`, `[Obsolete("gone", true)]`, with the named `DiagnosticId` and
+  `UrlFormat` arguments after the positional ones, each value written by `FormatConstantValue` (so a
+  message is an escaped C# string literal); a compiler marker never yields a line.
+  `BuildTypeSignature` (delegates included) and `BuildMemberSignature` put it before every other line
+  (`[Flags]`, `[SetsRequiredMembers]`), and `BuildMemberSignature` indents every line of a C# 14
+  extension member's declaration inside its block.
 - *ID and file-name builders* — `GetMemberDisplayName`, `BuildTypeId`, `BuildMemberId`,
   `BuildPropertyId`, `BuildMethodId`, `GetSanitizedMemberFileName`, `BuildMethodDisplayName`,
   `BuildMethodFileName`, `GetMethodGroupDisplayName`, `GetMethodGroupName`: produce
@@ -400,7 +415,7 @@ These helpers are grouped by concern:
   override reference and the metadata name carry none: `IEquatable<Foo?>.Equals(Foo?)`. Without a
   matching entry the name has no annotations.
   `GetMemberDisplayName`, `GetMethodGroupName`, and `GetOperatorCSharpName` name an explicit
-  member as declared in C#: `IGenericSource<int>.GetItem`, `IIndexerSource.Item`,
+  member as declared in C#:   `IGenericSource<int>.GetItem`, `IIndexerSource.Item[int]`,
   `IAdditionOperators<V, V, V>.operator checked +`, and, for a conversion, the interface between
   the direction keyword and `operator` (`implicit IConv<C>.operator C`, split by the private
   `SplitConversionOperatorKeywords`). `GetAccessibilityPrefix` returns nothing for an explicit
@@ -412,9 +427,15 @@ These helpers are grouped by concern:
   a special-name method, so an explicit implementation of an ordinary interface method that is only
   named like an operator (`int IFoo.op_Addition(int, int)`) stays a method; when the interface's
   assembly cannot be loaded, the name decides. An indexer (a property with parameters) keeps the name
-  `Item` in headings, rows, and file names, while its signature declares `this[int index]` (private
+  `Item` in file names, while its signature declares `this[int index]` (private
   helper `BuildPropertyDeclaredName`, with the parameters formatted by `FormatParameter` against the
-  governing accessor). `GetDocumentedParameters` returns the parameters a member's Parameters table
+  governing accessor). `GetMemberDisplayName` names it `Item` followed by its parameter types in
+  brackets (`Item[int]`, `Item[string, int]`, `IIndexerSource.Item[int]`; private helper
+  `BuildIndexerParameterSuffix`, `FormatParameter` without names or defaults against the same governing
+  accessor, like `BuildParameterTypeList` for a method heading), so the headings, overview rows, single-file
+  sections, cref labels, and coverage reports of a type's indexers tell them apart as method overloads are
+  told apart; an indexer renamed with `IndexerNameAttribute` keeps its metadata name (`Chars[int]`).
+  `GetDocumentedParameters` returns the parameters a member's Parameters table
   lists with the member that owns their nullable context: a method's parameters, or an indexer's
   index parameters with the same governing accessor, so both emitters document index parameters
   like method parameters.
@@ -796,7 +817,9 @@ type reference to an XML documentation ID string suitable for member-key lookup 
 `CollectInheritedMembers` walks a type's base chain (or base interfaces for an interface) with
 `TryResolve` and returns one group per declaring type, each with the `Owner` that names that type (see
 Inherited Members below). It skips constructors, operators, `Finalize`,
-record-synthesized members, members invisible at the active tier, obsolete members when not requested, and
+a base record's equality and printing members (`Equals`, `GetHashCode`, `ToString`, `PrintMembers`,
+`EqualityContract`, which a derived record redeclares; its `Deconstruct` stays listed, because it is
+callable on the derived record), members invisible at the active tier, obsolete members when not requested, and
 members overridden or hidden by a more-derived type (matched by name and parameter types). Implicit roots
 (`Object`, `ValueType`, `Enum`, `MulticastDelegate`) are not listed. A base that cannot be resolved produces
 an unresolved group, rendered as a note that names `--reference-paths`. The rows are written by both
@@ -815,6 +838,26 @@ sentence. Every overview row, member page, and single-file section takes constru
 constructor, the summary stays empty and the emitters show the no-description placeholder.
 `GetEffectiveSummary`/`GetEffectiveSummaryMarkdown` of `XmlDocReader` supply the text
 "Inherits documentation from base member." for a member with an unresolved bare `<inheritdoc/>`.
+
+#### Record synthesized members
+
+The C# compiler marks every member it synthesizes for a record with `CompilerGeneratedAttribute`, which
+otherwise hides a member. `IsListedRecordSynthesizedMember` (private `GetListedRecordMember`) keeps four of them
+because callers use them by name: the instance `Deconstruct` of a positional record, the `Equals` whose single
+parameter is the record itself (private `IsSelfTypedParameter`, which compares the parameter's element type with
+the declaring type, so a generic record's `Equals(ListedPair<T>)` qualifies), and the static `op_Equality` and
+`op_Inequality`. Only compiler-generated members of a type `IsRecordType` accepts qualify. Hidden by rule:
+`<Clone>$` (an unspeakable name), the copy constructor (used only by `with` expressions), `EqualityContract` and
+`PrintMembers` (protected hooks of the record pattern C# code never calls), the `ToString`, `GetHashCode`, and
+`Equals(object)` overrides (the contract of the `System.Object` members), and a derived record's `Equals(Base)`
+override (its parameter is the base record). A user-declared member of any of these names is not
+compiler-generated and is listed as usual. The listed members keep their attribute, so
+`DocumentationCoverageChecker` never reports them. When such a member has no documentation (C# offers no place
+for it), `GetMemberSummary` describes it with the private `BuildRecordMemberSummary`: "Deconstructs the `{Type}`
+record into its positional parameters.", "Returns whether this `{Type}` record and `other` have equal values.",
+"Returns whether two `{Type}` records have equal values." and "… have different values." (`record struct` and
+`record structs` for a record struct; `BuildTypeDisplayName` in a code span). The record's operators go to the
+operators page like any other operator.
 
 #### C# 14 extension blocks
 
