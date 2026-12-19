@@ -522,6 +522,194 @@ public class DotNetEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.FormatConstantValue"/> escapes the line and
+    ///     paragraph separators and a lone surrogate, which C# cannot write literally, while a valid
+    ///     surrogate pair stays as it is.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_FormatConstantValue_LineSeparatorAndLoneSurrogate_Escaped()
+    {
+        // Arrange: U+2028, U+2029, a lone high and a lone low surrogate, and a valid pair
+        const string value = "a\u2028b\u2029c\uD800d\uDC00e\U0001F600";
+
+        // Act
+        var formatted = DotNetEmitter.FormatConstantValue(value);
+        var loneChar = DotNetEmitter.FormatConstantValue('\uD800');
+        var separatorChar = DotNetEmitter.FormatConstantValue('\u2028');
+
+        // Assert
+        Assert.Equal("\"a\\u2028b\\u2029c\\ud800d\\udc00e\U0001F600\"", formatted);
+        Assert.Equal("'\\ud800'", loneChar);
+        Assert.Equal("'\\u2028'", separatorChar);
+    }
+
+    /// <summary>
+    ///     Validates that a numeric constant of <c>float</c>, <c>decimal</c>, <c>long</c>, <c>uint</c>, or
+    ///     <c>ulong</c> gets its C# type suffix (also through <c>Nullable&lt;T&gt;</c> and by-reference
+    ///     types), while <c>int</c>, <c>double</c>, and a value without a declared type get none.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_FormatConstantValue_TypedLiterals_AppendSuffix()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var types = assembly.MainModule.TypeSystem;
+        var decimalType = new TypeReference("System", "Decimal", assembly.MainModule, types.CoreLibrary) { IsValueType = true };
+        var nullableOpen = new TypeReference("System", "Nullable`1", assembly.MainModule, types.CoreLibrary) { IsValueType = true };
+        var nullableLong = new GenericInstanceType(nullableOpen);
+        nullableLong.GenericArguments.Add(types.Int64);
+
+        // Act / Assert
+        Assert.Equal("1.5f", DotNetEmitter.FormatConstantValue(1.5f, types.Single));
+        Assert.Equal("1.25m", DotNetEmitter.FormatConstantValue(1.25m, decimalType));
+        Assert.Equal("5L", DotNetEmitter.FormatConstantValue(5L, types.Int64));
+        Assert.Equal("7u", DotNetEmitter.FormatConstantValue(7u, types.UInt32));
+        Assert.Equal("9UL", DotNetEmitter.FormatConstantValue(9UL, types.UInt64));
+        Assert.Equal("3L", DotNetEmitter.FormatConstantValue(3L, nullableLong));
+        Assert.Equal("5L", DotNetEmitter.FormatConstantValue(5L, new ByReferenceType(types.Int64)));
+        Assert.Equal("4", DotNetEmitter.FormatConstantValue(4, types.Int32));
+        Assert.Equal("2.5", DotNetEmitter.FormatConstantValue(2.5, types.Double));
+        Assert.Equal("5", DotNetEmitter.FormatConstantValue(5L));
+        Assert.Equal("float.NaN", DotNetEmitter.FormatConstantValue(float.NaN, types.Single));
+    }
+
+    /// <summary>Validates that an enum member's value, whose declared type is the enum, gets no literal suffix.</summary>
+    [Fact]
+    public void DotNetEmitter_FormatConstantValue_EnumTypedValue_NoSuffix()
+    {
+        // Arrange: FlagOptions has the underlying type long
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var field = assembly.MainModule.Types.Single(t => t.Name == "FlagOptions").Fields.Single(f => f.Name == "Second");
+
+        // Act
+        var formatted = DotNetEmitter.FormatConstantValue(field.Constant, field.FieldType);
+
+        // Assert
+        Assert.IsType<long>(field.Constant);
+        Assert.Equal("2", formatted);
+    }
+
+    /// <summary>
+    ///     Validates the metadata shape of a <c>const decimal</c> field the signature relies on: a
+    ///     <c>static readonly</c> field with a <c>DecimalConstantAttribute</c>, which a plain
+    ///     <c>static readonly decimal</c> field lacks, and that it renders as a constant.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildFieldSignature_ConstDecimal_RendersConstWithSuffix()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == "LiteralShapes");
+        var rate = type.Fields.Single(f => f.Name == "Rate");
+        var notConstant = type.Fields.Single(f => f.Name == "NotConstant");
+
+        // Act
+        var rateSignature = DotNetEmitter.BuildFieldSignature(rate, type.Namespace);
+        var notConstantSignature = DotNetEmitter.BuildFieldSignature(notConstant, type.Namespace);
+
+        // Assert: the metadata shape, then the rendering
+        Assert.True(rate is { IsStatic: true, IsInitOnly: true, IsLiteral: false, HasConstant: false });
+        Assert.Contains(rate.CustomAttributes, a => a.AttributeType.FullName == "System.Runtime.CompilerServices.DecimalConstantAttribute");
+        Assert.DoesNotContain(notConstant.CustomAttributes, a => a.AttributeType.FullName == "System.Runtime.CompilerServices.DecimalConstantAttribute");
+        Assert.Equal("1.25m", DotNetEmitter.TryGetDecimalConstant(rate));
+        Assert.Null(DotNetEmitter.TryGetDecimalConstant(notConstant));
+        Assert.Equal("public const decimal Rate = 1.25m", rateSignature);
+        Assert.Equal("public static readonly decimal NotConstant", notConstantSignature);
+    }
+
+    /// <summary>
+    ///     Validates that a covariant-return override, which metadata marks as a new slot, is
+    ///     recognized as an override: it gets <c>override</c> and never <c>new</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_GetInheritanceModifiers_CovariantOverride_ReturnsOverride()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var dog = assembly.MainModule.Types.Single(t => t.Name == "CovariantDog");
+        var clone = dog.Methods.Single(m => m.Name == "Clone");
+        var offspring = dog.Methods.Single(m => m.Name == "Offspring");
+        var baseClone = assembly.MainModule.Types.Single(t => t.Name == "CovariantAnimal").Methods.Single(m => m.Name == "Clone");
+
+        // Act / Assert: the metadata shape, then the modifiers
+        Assert.True(clone.IsNewSlot);
+        Assert.True(DotNetEmitter.IsOverride(clone));
+        Assert.False(DotNetEmitter.IsOverride(baseClone));
+        Assert.Equal(" override", DotNetEmitter.GetInheritanceModifiers(clone));
+        Assert.Equal(" sealed override", DotNetEmitter.GetInheritanceModifiers(offspring));
+        Assert.Equal(" virtual", DotNetEmitter.GetInheritanceModifiers(baseClone));
+    }
+
+    /// <summary>Validates that a covariant-return override never needs the <c>new</c> modifier.</summary>
+    [Fact]
+    public void DotNetEmitter_HidesBaseMember_CovariantOverride_ReturnsFalse()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var dog = assembly.MainModule.Types.Single(t => t.Name == "CovariantDog");
+        var clone = dog.Methods.Single(m => m.Name == "Clone");
+
+        // Act
+        var hides = DotNetEmitter.HidesBaseMember(dog, clone, clone.Name, []);
+
+        // Assert
+        Assert.False(hides);
+    }
+
+    /// <summary>
+    ///     Validates that an override in a sealed type is <c>sealed override</c> only when metadata marks it
+    ///     final (a source <c>sealed override</c>), never for a plain override.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_GetInheritanceModifiers_OverrideInSealedType_SealedOnlyWhenFinal()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == "SealedOverrides");
+        var getter = type.Properties.Single(p => p.Name == "Text").GetMethod;
+        var describe = type.Methods.Single(m => m.Name == "Describe");
+
+        // Act / Assert
+        Assert.True(getter.IsFinal);
+        Assert.False(describe.IsFinal);
+        Assert.Equal(" sealed override", DotNetEmitter.GetInheritanceModifiers(getter));
+        Assert.Equal(" override", DotNetEmitter.GetInheritanceModifiers(describe));
+    }
+
+    /// <summary>
+    ///     Validates the metadata shapes of fixed size buffers, volatile fields, finalizers, and
+    ///     readonly struct members that their signatures rely on.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_MetadataShapes_FixedVolatileFinalizerReadOnly_Recognized()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        TypeDefinition Type(string name) => assembly.MainModule.Types.Single(t => t.Name == name);
+        var data = Type("FixedBuffers").Fields.Single(f => f.Name == "Data");
+        var flag = Type("VolatileFields").Fields.Single(f => f.Name == "Flag");
+        var finalizer = Type("FinalizerWidget").Methods.Single(m => m.Name == "Finalize");
+        var mutable = Type("MutableStruct");
+        var immutable = Type("ImmutableStruct");
+
+        // Act
+        var isFixed = DotNetEmitter.TryGetFixedBuffer(data, out var elementType, out var length);
+
+        // Assert
+        Assert.True(isFixed);
+        Assert.Equal("System.Byte", elementType.FullName);
+        Assert.Equal(16, length);
+        Assert.False(DotNetEmitter.TryGetFixedBuffer(flag, out _, out _));
+        Assert.True(DotNetEmitter.IsVolatile(flag));
+        Assert.False(DotNetEmitter.IsVolatile(data));
+        Assert.True(DotNetEmitter.IsFinalizer(finalizer));
+        Assert.False(DotNetEmitter.IsFinalizer(Type("SealingBase").Methods.Single(m => m.Name == "Describe")));
+        Assert.True(DotNetEmitter.IsReadOnlyMember(mutable.Methods.Single(m => m.Name == "Get")));
+        Assert.False(DotNetEmitter.IsReadOnlyMember(mutable.Methods.Single(m => m.Name == "Set")));
+        Assert.False(DotNetEmitter.IsReadOnlyMember(immutable.Methods.Single(m => m.Name == "Get")));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="DotNetEmitter.FormatConstantValue"/> falls back to a
     ///     <c>\uXXXX</c> escape for a Unicode C1 control character (<c>U+0080</c>-<c>U+009F</c>),
     ///     not just the ASCII C0/DEL controls, so no raw control byte is ever embedded in
@@ -1538,9 +1726,9 @@ public class DotNetEmitterTests
     [InlineData("Mode", "public DefaultValueMode Mode(DefaultValueMode mode = DefaultValueMode.Slow)")]
     [InlineData("Optional", "public int Optional(int value = default)")]
     [InlineData("Explicit", "public int Explicit(int value = 7)")]
-    [InlineData("Rate", "public decimal Rate(decimal rate = 1.5)")]
+    [InlineData("Rate", "public decimal Rate(decimal rate = 1.5m)")]
     [InlineData("Count", "public int? Count(int? count = null)")]
-    [InlineData("Separate", "public char Separate(char separator = ',', long limit = 42)")]
+    [InlineData("Separate", "public char Separate(char separator = ',', long limit = 42L)")]
     public void DotNetEmitter_BuildMethodSignature_DefaultValues_RendersDefaults(string methodName, string expected)
     {
         // Arrange
@@ -1582,7 +1770,7 @@ public class DotNetEmitterTests
     [InlineData("NullableMode", "public DefaultValueMode? NullableMode(DefaultValueMode? mode = DefaultValueMode.Slow)")]
     [InlineData("Special", "public double Special(double a = double.NaN, double b = double.PositiveInfinity, double c = double.NegativeInfinity)")]
     [InlineData("SpecialFloat", "public float SpecialFloat(float a = float.NaN, float b = float.PositiveInfinity, float c = float.NegativeInfinity)")]
-    [InlineData("Negative", "public decimal Negative(decimal rate = -0.25)")]
+    [InlineData("Negative", "public decimal Negative(decimal rate = -0.25m)")]
     public void DotNetEmitter_BuildMethodSignature_ExtendedDefaultValues_RendersDefaults(string methodName, string expected)
     {
         // Arrange
@@ -1704,8 +1892,8 @@ public class DotNetEmitterTests
             module, module.TypeSystem.Object, attributeNamespace, attributeName, types, [(byte)40, (byte)0, 0u, 0u, 1u]);
 
         // Act / Assert
-        Assert.Equal("-1.25", DotNetEmitter.FormatParameterDefault(negative));
-        Assert.Equal("4294967295", DotNetEmitter.FormatParameterDefault(signedBits));
+        Assert.Equal("-1.25m", DotNetEmitter.FormatParameterDefault(negative));
+        Assert.Equal("4294967295m", DotNetEmitter.FormatParameterDefault(signedBits));
         Assert.Equal("default", DotNetEmitter.FormatParameterDefault(invalidScale));
     }
 

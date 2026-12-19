@@ -267,8 +267,37 @@ Additional details rendered in signatures:
   (`M:Ns.T.Invoke(,,)`), so overloads that differ only in their function pointer types share one ID and therefore one
   documentation entry. A `cref` cannot name a function pointer type itself, and a cref written as a raw ID to a method
   outside the documented assembly shows `delegate*` for each of them (`Native.Invoke(delegate*, int)`).
-- `virtual`, `override`, `sealed override` and `abstract` modifiers on methods, properties and
-  events; interface members and interface implementations carry no modifier.
+- `virtual`, `override`, `sealed override`, `abstract` and `abstract override` modifiers on methods, properties and
+  events. A covariant-return override reads `public override Dog Clone()`, and an override declared `sealed override`
+  keeps `sealed` also in a sealed class. Instance interface members and interface implementations carry no modifier;
+  C# 11 static abstract and static virtual interface members read `public static abstract TSelf Create()` and
+  `public static virtual int Count { get; }`, operators included
+  (`public static abstract TSelf operator +(TSelf left, TSelf right)`).
+- Generic interfaces and delegates keep the variance of their type parameters
+  (`public interface IVariant<in TIn, out TOut>`, `public delegate TOut Factory<out TOut>()`); headings and links name
+  them without it (`IVariant<TIn, TOut>`).
+- An enum shows its underlying type unless it is `int` (`public enum Color : byte`), and a flags enum is preceded by a
+  `[Flags]` line.
+- `readonly` members of a struct that is not itself `readonly`: `public readonly int Get()`,
+  `public int Value { readonly get; set; }`, `public readonly int Length { get; }`, and
+  `public readonly event EventHandler? Changed`. The accessors of an auto-implemented property are implicitly
+  `readonly`, and compiled metadata cannot tell an explicit `readonly get;` on one apart, so it is not shown.
+- `volatile` fields (`public static volatile bool Ready`), and `fixed` size buffers as declared
+  (`public fixed byte Data[16]`, with `fixed byte` in the Type cell).
+- Constants and default values are valid C# literals of their type: `1.5f`, `1.25m`, `5L`, `7u`, and `9UL` for
+  `float`, `decimal`, `long`, `uint`, and `ulong` values (enum values keep their member name or plain number), and a
+  `const decimal` field reads `public const decimal Rate = 1.25m`. Line and paragraph separators (`\u2028`, `\u2029`)
+  and control characters in string and char literals are escaped.
+- `dynamic` wherever the declaration uses it (`public dynamic Echo(dynamic d, List<dynamic> l)`,
+  `ref dynamic`, `(int Id, dynamic Value)`, `class Bag : List<dynamic>`), and `nint`/`nuint` for native integers. An
+  assembly that targets .NET 7 or later shows every `IntPtr`/`UIntPtr` as `nint`/`nuint`, because there `nint` is just
+  the C# keyword for `System.IntPtr` and compiled metadata cannot tell the two spellings apart; an assembly for an
+  earlier target shows `nint` only where it was declared. A cref to a member outside the documented assembly shows
+  `object` and `IntPtr`, because the cref text cannot carry `dynamic` or `nint`.
+- Arrays of arrays list their ranks as C# does, outermost array first: `int[][,]` is an array of two-dimensional
+  arrays, also in cref labels.
+- A finalizer reads `~Widget()` in its signature, heading, and overview row; its page keeps the name
+  `Finalize.md`.
 - Property accessors that are not visible at the selected `--visibility` tier are omitted
   (a `private set` or `internal set` does not appear at the default tiers).
 - Types from referenced assemblies always appear by their short name (`ExternalBaseClass`, never

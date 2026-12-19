@@ -2458,12 +2458,13 @@ public sealed partial class XmlDocReader
 
         var refPrefix = byRef ? "ref " : string.Empty;
 
-        // Array ranks: "[]" and "[0:,0:]" become "[]" and "[,]"
+        // Array ranks: "[]" and "[0:,0:]" become "[]" and "[,]"; the identifier lists the rank
+        // groups element-first ("[0:,0:][]" is an array of two-dimensional arrays), C# outermost first
         var bracket = IndexOfTopLevelBracket(type);
         var suffix = string.Empty;
         if (bracket >= 0)
         {
-            suffix = ArrayRankPrefixRegex().Replace(type[bracket..], string.Empty);
+            suffix = ReverseRankGroups(ArrayRankPrefixRegex().Replace(type[bracket..], string.Empty));
             type = type[..bracket];
         }
 
@@ -2530,6 +2531,36 @@ public sealed partial class XmlDocReader
         }
 
         return refPrefix + name + pointer + suffix;
+    }
+
+    /// <summary>
+    ///     Reverses the order of the rank specifiers of an array suffix, turning the identifier's
+    ///     element-first order (<c>[,][]</c>) into C#'s outermost-first order (<c>[][,]</c>).
+    /// </summary>
+    /// <remarks>
+    ///     A suffix that is not a plain sequence of rank specifiers (<c>[]</c>, <c>[,]</c>, …) is
+    ///     returned unchanged. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="suffix">The array suffix with the lower bounds already removed.</param>
+    /// <returns>The suffix in C# order.</returns>
+    private static string ReverseRankGroups(string suffix)
+    {
+        var groups = new List<string>();
+        var start = 0;
+        while (start < suffix.Length)
+        {
+            var close = suffix.IndexOf(']', start);
+            if (suffix[start] != '[' || close < 0 || suffix[(start + 1)..close].Any(c => c != ','))
+            {
+                return suffix;
+            }
+
+            groups.Add(suffix[start..(close + 1)]);
+            start = close + 1;
+        }
+
+        groups.Reverse();
+        return string.Concat(groups);
     }
 
     /// <summary>

@@ -36,12 +36,41 @@ non-aliased) types always reduce to their simple name via the fallthrough arm of
 plain type rendering. This field is the intended place to add new prefixes as
 the tool evolves.
 
-**NullabilityCursor** (`internal sealed class`, same source file): walks the
-nullable-reference flags the C# compiler encodes for a member's type. The compiler
-emits one flag per position of the type tree in pre-order — the outer type first,
-then the array element or the generic arguments left to right. A by-reference
-wrapper is not a position and consumes no flag. Flag values are `0` (oblivious),
-`1` (not annotated) and `2` (annotated, rendered with `?`).
+**NumericIntPtrSupport** (`private static readonly ConditionalWeakTable<ModuleDefinition, StrongBox<bool>>`):
+caches, per documented module, whether the module targets a runtime with numeric `IntPtr` (see
+`SupportsNumericIntPtr`). Keyed weakly, so an entry lives exactly as long as the parsed module.
+
+**TypePosition** (`internal readonly record struct`, same source file): the transform flags one
+type position consumed — `NullableFlag`, `IsDynamic`, and `IsNativeInteger` — returned by
+`EnterPosition` and passed to `GetKeyword`.
+
+**NullabilityCursor** (`internal sealed class`, same source file): walks the transform
+flags the C# compiler encodes for a member's type over the positions of the type tree in
+pre-order — the outer type first, then the array element or the generic arguments left to
+right. It carries four independent streams, each with its own index: the nullable-reference
+flags (`NullableAttribute`), the tuple element names (`TupleElementNamesAttribute`), the
+`dynamic` flags (`DynamicAttribute`), and the native integer flags (`NativeIntegerAttribute`).
+Nullable flag values are `0` (oblivious), `1` (not annotated) and `2` (annotated, rendered
+with `?`). Each stream advances at different nodes of the type tree (verified against the
+compiler's own decoders), so reading one with another's rule would shift every later flag:
+
+- **Custom modifier (`IModifierType`) or `ByReferenceType` wrapper** — nullable: none; dynamic: 1
+  (always false); native integer: none.
+- **`PointerType`** — nullable: none; dynamic: 1, then the pointed-at type; native integer: walk the
+  pointed-at type.
+- **`ArrayType`** — nullable: 1, then the element; dynamic: 1, then the element; native integer: walk
+  the element.
+- **Non-generic value type (`int`, enum, struct), `void`** — nullable: none; dynamic: 1; native
+  integer: 1 only for `System.IntPtr`/`System.UIntPtr`.
+- **`Nullable<T>`** — nullable: none, then `T`; dynamic: 1, then `T`; native integer: walk `T`.
+- **`GenericInstanceType` (tuples and `TRest` included)** — nullable: 1, then the flattened
+  arguments; dynamic: 1 for the named type only (none for its containing types), then the flattened
+  arguments; native integer: walk the arguments.
+- **Reference type, `GenericParameter`** — nullable: 1; dynamic: 1 (`true` on `System.Object` is
+  `dynamic`); native integer: none.
+- **`FunctionPointerType`** — nullable: 1 (always 0), then the return type and each parameter;
+  dynamic: 1, then for the return type and each parameter one per peeled wrapper and the type;
+  native integer: walk the return type and the parameters.
 
 - `ForOutermostFlag(bool annotated)` — creates a cursor whose first position is
   `2` when annotated and `0` otherwise; all later positions are `0`. Used by the
@@ -55,6 +84,11 @@ wrapper is not a position and consumes no flag. Flag values are `0` (oblivious),
   is present it is consumed in order; once the array is exhausted, and whenever
   there is no array, `Next()` returns the context default supplied at construction
   (not `0` and not the last array value).
+- `NextDynamic()` / `SkipDynamic(int count)` — return the next `dynamic` flag (a parameterless
+  `DynamicAttribute` means `[true]`, only the outermost position) or skip the flags of wrappers.
+  A position past the end of the flags, or without the attribute, is not `dynamic`.
+- `NextNativeInteger()` — returns the next native integer flag; a parameterless
+  `NativeIntegerAttribute` marks every `IntPtr`/`UIntPtr` position.
 
 The cursor is not thread-safe; one cursor is created per type position by the
 caller (`DotNetEmitter.CreateNullability`, which resolves the inherited context from
@@ -85,21 +119,47 @@ array elements are rendered on the correct position. A `null` cursor means no
 annotations. Both overloads delegate to the private `SimplifyCore`, which
 recurses through the type tree.
 
+**TypeNameSimplifier.EnterPosition / EnterWrapper** (internal static): the single place where
+the transform flags of a position are consumed, by the rules of the table above.
+`EnterPosition(typeRef, cursor)` consumes the flags of every position other than a wrapper and
+returns a `TypePosition`; `EnterWrapper(cursor)` consumes the one `dynamic` flag of a
+by-reference, custom-modifier, or pointer wrapper. Both `SimplifyCore` and
+`TypeLinkResolver.Linkify` call them, so the display name and the link text can never read the
+flags differently.
+
+**TypeNameSimplifier.GetKeyword** (internal static): returns the C# keyword of a position, or
+`null`: `dynamic` for `System.Object` with a set dynamic flag; `nint`/`nuint` for
+`System.IntPtr`/`System.UIntPtr` when the position's native integer flag is set or the module
+targets .NET 7 or later (`SupportsNumericIntPtr`); otherwise the primitive alias. A set dynamic
+flag on any other type is invalid metadata and is ignored, as the compiler does.
+
+**TypeNameSimplifier.SupportsNumericIntPtr** (internal static): from .NET 7, `nint` is merely the
+keyword of `System.IntPtr` (as `int` is of `System.Int32`) and the compiler emits no
+`NativeIntegerAttribute`, so the module decides: its assembly's `TargetFrameworkAttribute`
+`.NETCoreApp,Version=v7.0` or later is numeric (`IsNetCoreAppVersionAtLeast7`), `.NETStandard` and
+`.NETFramework` are not, and without the attribute a referenced `System.Runtime` or
+`System.Private.CoreLib` of version 7 or later decides. No assembly is resolved, so the tool's own
+runtime never affects the answer.
+
+**TypeNameSimplifier.BuildArray** (internal static): renders an array in C# rank order (Rule 2).
+Shared with `TypeLinkResolver`, which passes a linkifying element renderer.
+
 **TypeNameSimplifier.IsAnnotated** (internal static): decides whether a position
 with a given flag renders `?`. True only when the flag is `2` and the type is not a
 value type and not a generic parameter with the `struct` (not-nullable value type)
 constraint, and not a function pointer. A flag of `2` inherited from `NullableContext` therefore never leaks
 onto value types or struct-constrained parameters.
 
-Simplification rules, numbered 0 through 10 (eleven rules), applied in this order:
+Simplification rules, numbered 0 through 12 (thirteen rules), applied in this order:
 
 0. **By-reference unwrapping** — a Mono.Cecil `ByReferenceType` (used for `ref`,
    `out` and `in` parameters) is unwrapped to its element type, which is then
-   simplified. The wrapper consumes no nullable flag. Rendering the `ref`/`out`/`in`
+   simplified. The wrapper consumes no nullable flag and one (always false) `dynamic` flag.
+   Rendering the `ref`/`out`/`in`
    keyword is the caller's responsibility (`DotNetEmitter.GetRefKindKeyword`). A custom
    modifier wrapper (`IModifierType`: `modreq`/`modopt`, e.g. the `modreq(InAttribute)`
    around an `in` parameter of a virtual member or `modreq(IsVolatile)` on a `volatile`
-   field) is unwrapped the same way and also consumes no flag, so modifier text never appears.
+   field) is unwrapped the same way and consumes the same flags, so modifier text never appears.
 1. **C# primitive aliases** — CLR primitive types are replaced by their C# keyword
    equivalents: `System.Int32` → `int`, `System.String` → `string`,
    `System.Boolean` → `bool`, `System.Void` → `void`, and so on for all standard
@@ -112,7 +172,13 @@ Simplification rules, numbered 0 through 10 (eleven rules), applied in this orde
    simplified recursively. Multi-dimensional arrays use rank-aware bracket notation:
    a one-dimensional array produces `T[]`, a two-dimensional array produces `T[,]`, a
    three-dimensional array produces `T[,,]`, and so on — computed as
-   `"[" + new string(',', rank - 1) + "]"`.
+   `"[" + new string(',', rank - 1) + "]"`. An array of arrays lists its rank specifiers in C#
+   order, outermost array first: metadata nests `int[][,]` (an array of two-dimensional arrays) as
+   a rank-1 array whose element is a rank-2 array, so `BuildArray` follows the compiler's own
+   display — it descends through element arrays that are not nullable-annotated, consuming each
+   level's flags in pre-order, renders the first non-array element (or the first annotated inner
+   array, recursively with its own `?`), and then appends the collected rank specifiers outermost
+   first and the outer `?` (`string?[]?[]` is an array of nullable arrays of nullable strings).
 3. **Nullable value types** — `System.Nullable<T>` is rendered as `T?` rather than
    `Nullable<T>`; the inner type is simplified recursively.
 4. **Well-known namespace stripping** — the `WellKnownNamespaces` set lists
@@ -136,8 +202,8 @@ Simplification rules, numbered 0 through 10 (eleven rules), applied in this orde
    a reference type gets a `?` suffix, e.g. `string?`, `List<T?>?` or
    `Func<Wire, WireStyle?>?`. For arrays the array position and the element
    position are independent (`string[]?` versus `string?[]`). `Nullable<T>`
-   (Rule 3) renders `T?` regardless of the flag; it consumes two flags — one for the
-   `Nullable<T>` position itself and one for its type argument `T` — so any following
+   (Rule 3) renders `T?` regardless of the flag; it consumes no nullable flag itself (see the
+   table above), only `T` consumes its own, so any following
    positions stay aligned with the compiler's pre-order encoding. An empty (global) context
    namespace strips no namespace prefix and does not throw.
 8. **Nested generic types** — a constructed type nested in a generic type renders as the C#
@@ -153,11 +219,18 @@ Simplification rules, numbered 0 through 10 (eleven rules), applied in this orde
    the outermost segment only.
 9. **Pointer types** — an unsafe pointer renders as its pointed-at type followed by `*`
    (`int*`, `int*[]`). The compiler encodes no nullable flag for the pointer itself, so the
-   pointer arm, like the by-reference arm, consumes none; the pointed-at type consumes its own.
+   pointer arm, like the by-reference arm, consumes none (but one `dynamic` flag); the pointed-at
+   type consumes its own.
 10. **Function pointer types** — a Mono.Cecil `FunctionPointerType` renders in C# syntax,
     `delegate*{convention}<{parameters}, {return}>`, through `BuildFunctionPointer` (see
     *Function pointers* below). Arrays, pointers, and by-reference parameters of a function
     pointer compose through Rules 0, 2, and 9 (`delegate*<int, void>[]`, `delegate*<int, void>*`).
+11. **`dynamic`** — a `System.Object` position whose `DynamicAttribute` flag is set renders as
+    `dynamic` (`dynamic`, `List<dynamic>`, `dynamic[]`, `ref dynamic`, `(int Id, dynamic Value)`,
+    `Outer<dynamic>.Inner<int>`), through `GetKeyword`.
+12. **Native integers** — a `System.IntPtr`/`System.UIntPtr` position renders as `nint`/`nuint` when
+    its `NativeIntegerAttribute` flag is set, or always in a module that targets .NET 7 or later
+    (see `SupportsNumericIntPtr`), through `GetKeyword`.
 
 **TypeNameSimplifier.StripArity** (internal static): Removes the generic arity
 suffix from a type name.
@@ -200,8 +273,8 @@ take one flag. `BuildTuple` takes the element renderer and an optional element-n
 
 #### Function pointers
 
-`BuildFunctionPointer(functionPointer, renderType, escapeMarkdown)` (internal static) renders a
-function pointer whose own flag the caller has already consumed. It is shared with
+`BuildFunctionPointer(functionPointer, cursor, renderType, escapeMarkdown)` (internal static) renders a
+function pointer whose own flags the caller has already consumed. It is shared with
 `TypeLinkResolver`, which passes a linkifying `renderType` and an escaping function; with an
 escaping function the punctuation is written as `delegate\*`, `\<` and `\>`.
 
@@ -215,6 +288,8 @@ escaping function the punctuation is written as `delegate\*`, `\<` and `\>`.
   reads the custom modifiers around a by-reference type: `modreq(OutAttribute)` is `out`,
   `modreq(InAttribute)` is `in` on a parameter and `ref readonly` on the return,
   `modopt(RequiresLocationAttribute)` is `ref readonly`, and any other by-reference type is `ref`.
+  It also counts the wrappers it peels (every modifier and the by-reference type), and
+  `BuildFunctionPointer` skips one `dynamic` flag for each before rendering the slot's type.
 - **Calling convention** — `FormatCallingConvention` maps the stored convention:
 
   | Stored convention | Rendered |
@@ -228,6 +303,16 @@ escaping function the punctuation is written as `delegate\*`, `\<` and `\>`.
   The `CallConv*` modifiers are on the return type; they are listed outermost first, with the `CallConv` prefix
   removed. `VarArg` and other values only come from IL or C++/CLI. `delegate* managed<…>` and `delegate*<…>` are
   identical in metadata, so the `managed` keyword is never shown.
+
+#### Limitations
+
+- Custom modifiers inside generic type arguments take no `dynamic` flag in the compiler's
+  encoding; C# never writes them there, so every modifier wrapper is counted the same way.
+- A set `dynamic` flag on a type other than `System.Object` is invalid metadata and renders the
+  type by its own name.
+- XML documentation IDs and cref identifiers erase `dynamic` (`System.Object`) and `nint`
+  (`System.IntPtr`) and list array ranks element-first; this unit never builds them, so page
+  names and the cref index keep matching the compiler's XML documentation.
 
 ### Error Handling
 

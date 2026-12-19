@@ -346,7 +346,7 @@ sections:
               - XmlDocReader_GetSummary_ResolvedNestedGenericCref_UsesDeclaredTypeParameterNames
               - XmlDocReader_GetSummary_ReaderWithCrefTargets_NoContext_RendersResolvedLabelWithoutLink
           - id: ApiMarkDotNet-XmlDocReader-UnresolvedCrefParameterFallback
-            title: XmlDocReader shall render a by-reference parameter of a method cref that cannot be resolved to the documented assembly as ref T and a System.Nullable{T} parameter as T?, and shall name an operator by its C# operator name, including the checked keyword of a checked operator, taking a conversion operator's target type from the identifier's return suffix.
+            title: XmlDocReader shall render a by-reference parameter of a method cref that cannot be resolved to the documented assembly as ref T and a System.Nullable{T} parameter as T?, shall write the rank specifiers of an array parameter outermost first as C# does, and shall name an operator by its C# operator name, including the checked keyword of a checked operator, taking a conversion operator's target type from the identifier's return suffix.
             justification: |
               A cref to an external or framework method has no metadata to read, but the
               identifier still says that a parameter is passed by reference; dropping that
@@ -357,12 +357,15 @@ sections:
               that tells two conversions from the same source type apart, so it names the
               operator as the operator's heading does (implicit operator double). A checked
               operator identifier (op_CheckedAddition) is named with the checked keyword
-              (operator checked +), so it reads differently from its unchecked counterpart.
+              (operator checked +), so it reads differently from its unchecked counterpart. The
+              identifier lists the ranks of an array of arrays element-first; written in that order
+              they would name a different type.
             tests:
               - XmlDocReader_GetSummary_UnresolvedByRefCref_RendersRefKeyword
               - XmlDocReader_GetSummary_UnresolvedNullableCref_RendersQuestionMark
               - XmlDocReader_GetSummary_UnresolvedOperatorCref_RendersCSharpOperatorName
               - XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName
+              - XmlDocReader_FormatCref_UnresolvedJaggedArrayParameter_UsesCSharpRankOrder
           - id: ApiMarkDotNet-XmlDocReader-UnresolvedExplicitInterfaceCrefLabels
             title: XmlDocReader shall label a cref to an explicit interface implementation that cannot be resolved to the documented assembly with the interface in C# syntax before the member name (Impl.IG<int, string>.Run(int)), or after the direction keyword of a conversion (Shape.implicit IConv<Shape>.operator Shape(int)), instead of the identifier's escaped form.
             justification: |

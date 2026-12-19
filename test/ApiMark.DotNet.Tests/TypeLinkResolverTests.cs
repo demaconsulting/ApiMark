@@ -1104,4 +1104,66 @@ public class TypeLinkResolverTests : IDisposable
         Assert.Equal("delegate\\*\\<Widget, void\\>", result);
         Assert.Equal(new ExternalTypeInfo("Widget", "Acme.Widgets"), Assert.Single(externalTypes));
     }
+
+    /// <summary>
+    ///     Validates that arrays of arrays, <c>dynamic</c>, and native integers render in a table cell
+    ///     exactly as in the plain-text signature (C# rank order, <c>dynamic</c>, <c>nint</c>), apart from
+    ///     the Markdown escaping and links, because both read the transform flags through the same helper.
+    /// </summary>
+    /// <param name="typeName">The fixture type in the <c>Fidelity</c> namespace.</param>
+    /// <param name="methodName">The method whose return type and parameters are rendered.</param>
+    [Theory]
+    [InlineData("ArrayShapes", "Jagged")]
+    [InlineData("ArrayShapes", "NullableJagged")]
+    [InlineData("DynamicShapes", "Echo")]
+    [InlineData("DynamicShapes", "ReadOnly")]
+    [InlineData("DynamicShapes", "Mixed")]
+    [InlineData("DynamicShapes", "Long")]
+    [InlineData("NativeIntegerShapes", "Native")]
+    public void TypeLinkResolver_Linkify_JaggedDynamicAndNativeIntegerTypes_MatchSimplifiedText(string typeName, string methodName)
+    {
+        // Arrange: links off, so the cell differs from the plain text only by escaping
+        const string ns = "ApiMark.DotNet.Fixtures.Fidelity";
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: false, documentedModule: _assembly.MainModule);
+        var method = _assembly.MainModule.Types.Single(t => t.Namespace == ns && t.Name == typeName).Methods.Single(m => m.Name == methodName);
+        var positions = method.Parameters
+            .Select(p => (Type: p.ParameterType, Attributes: (IEnumerable<CustomAttribute>)p.CustomAttributes))
+            .Prepend((Type: method.ReturnType, Attributes: method.MethodReturnType.CustomAttributes))
+            .ToList();
+
+        foreach (var (type, attributes) in positions)
+        {
+            // Act
+            var cell = resolver.Linkify(type, string.Empty, ns, new HashSet<ExternalTypeInfo>(), DotNetEmitter.CreateNullability(attributes, method));
+            var text = TypeNameSimplifier.Simplify(type, ns, DotNetEmitter.CreateNullability(attributes, method));
+
+            // Assert
+            Assert.Equal(DotNetEmitter.EscapeMarkdownHeading(text), cell);
+        }
+    }
+
+    /// <summary>Validates the exact cells of a jagged array, a dynamic list, and a native integer.</summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_JaggedDynamicAndNativeIntegerTypes_RenderCSharpForms()
+    {
+        // Arrange
+        const string ns = "ApiMark.DotNet.Fixtures.Fidelity";
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], documentedModule: _assembly.MainModule);
+        MethodDefinition Method(string typeName, string name) =>
+            _assembly.MainModule.Types.Single(t => t.Namespace == ns && t.Name == typeName).Methods.Single(m => m.Name == name);
+        var jaggedMethod = Method("ArrayShapes", "Jagged");
+        var jagged = jaggedMethod.Parameters[0];
+        var echo = Method("DynamicShapes", "Echo");
+        var native = Method("NativeIntegerShapes", "Native");
+
+        // Act
+        var jaggedText = resolver.Linkify(jagged.ParameterType, string.Empty, ns, new HashSet<ExternalTypeInfo>(), DotNetEmitter.CreateNullability(jagged.CustomAttributes, jaggedMethod));
+        var listText = resolver.Linkify(echo.Parameters[1].ParameterType, string.Empty, ns, new HashSet<ExternalTypeInfo>(), DotNetEmitter.CreateNullability(echo.Parameters[1].CustomAttributes, echo));
+        var nativeText = resolver.Linkify(native.Parameters[0].ParameterType, string.Empty, ns, new HashSet<ExternalTypeInfo>(), DotNetEmitter.CreateNullability(native.Parameters[0].CustomAttributes, native));
+
+        // Assert
+        Assert.Equal("int[][,]", jaggedText);
+        Assert.Equal("List\\<dynamic\\>", listText);
+        Assert.Equal("nuint", nativeText);
+    }
 }

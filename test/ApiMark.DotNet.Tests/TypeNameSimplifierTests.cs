@@ -892,4 +892,337 @@ public class TypeNameSimplifierTests
 
         return instance;
     }
+
+    // =========================================================================
+    // Array rank order, dynamic, and native integers (Rules 2, 11, and 12)
+    // =========================================================================
+
+    /// <summary>The <c>System.Object</c> reference of the synthesized module.</summary>
+    private static TypeReference SynthObject => SynthModule.TypeSystem.Object;
+
+    /// <summary>Creates a synthesized <c>DynamicAttribute</c> or <c>NativeIntegerAttribute</c>.</summary>
+    /// <param name="attributeName">The simple attribute type name.</param>
+    /// <param name="flags">The per-position flags, or <see langword="null"/> for the parameterless form.</param>
+    /// <returns>The custom attribute.</returns>
+    private static CustomAttribute MakeBooleanFlagsAttribute(string attributeName, bool[]? flags)
+    {
+        var types = SynthModule.TypeSystem;
+        var attrType = new TypeReference("System.Runtime.CompilerServices", attributeName, SynthModule, types.CoreLibrary);
+        var ctor = new MethodReference(".ctor", types.Void, attrType);
+        var attribute = new CustomAttribute(ctor);
+        if (flags != null)
+        {
+            var elements = flags.Select(f => new CustomAttributeArgument(types.Boolean, f)).ToArray();
+            attribute.ConstructorArguments.Add(new CustomAttributeArgument(new ArrayType(types.Boolean), elements));
+        }
+
+        return attribute;
+    }
+
+    /// <summary>Creates a cursor with only <c>DynamicAttribute</c> flags.</summary>
+    /// <param name="flags">The per-position flags, or <see langword="null"/> for the parameterless form.</param>
+    /// <returns>The cursor.</returns>
+    private static NullabilityCursor DynamicCursor(params bool[]? flags) =>
+        NullabilityCursor.ForAttributes([MakeBooleanFlagsAttribute("DynamicAttribute", flags)], 0);
+
+    /// <summary>Creates <c>System.Nullable&lt;T&gt;</c> of <paramref name="element"/>.</summary>
+    /// <param name="element">The value type.</param>
+    /// <returns>The nullable value type.</returns>
+    private static GenericInstanceType MakeNullable(TypeReference element) =>
+        MakeGeneric(
+            new TypeReference("System", "Nullable`1", SynthModule, SynthModule.TypeSystem.CoreLibrary) { IsValueType = true },
+            element);
+
+    /// <summary>Creates a reference to <c>System.IntPtr</c> or <c>System.UIntPtr</c> owned by <paramref name="module"/>.</summary>
+    /// <param name="module">The referencing module.</param>
+    /// <param name="name">The type name, <c>IntPtr</c> or <c>UIntPtr</c>.</param>
+    /// <returns>The value type reference.</returns>
+    private static TypeReference MakeNativeIntegerType(ModuleDefinition module, string name) =>
+        new("System", name, module, module.TypeSystem.CoreLibrary) { IsValueType = true };
+
+    /// <summary>Creates a module whose assembly carries a <c>TargetFrameworkAttribute</c>.</summary>
+    /// <param name="targetFramework">The target framework moniker.</param>
+    /// <returns>The module.</returns>
+    private static ModuleDefinition MakeModuleTargeting(string targetFramework)
+    {
+        var assembly = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("Targeting", new Version(1, 0)), "Targeting", ModuleKind.Dll);
+        var module = assembly.MainModule;
+        var attrType = new TypeReference("System.Runtime.Versioning", "TargetFrameworkAttribute", module, module.TypeSystem.CoreLibrary);
+        var ctor = new MethodReference(".ctor", module.TypeSystem.Void, attrType);
+        ctor.Parameters.Add(new ParameterDefinition(module.TypeSystem.String));
+        var attribute = new CustomAttribute(ctor);
+        attribute.ConstructorArguments.Add(new CustomAttributeArgument(module.TypeSystem.String, targetFramework));
+        assembly.CustomAttributes.Add(attribute);
+        return module;
+    }
+
+    /// <summary>
+    ///     Validates that arrays of arrays list their rank specifiers in C# order, outermost array
+    ///     first, although metadata nests them element-first.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_JaggedArrays_RenderCSharpRankOrder()
+    {
+        // Arrange: int[][,] is a rank-1 array of rank-2 arrays; int[,][] the reverse
+        var types = SynthModule.TypeSystem;
+        var arrayOfMatrices = new ArrayType(new ArrayType(types.Int32, 2), 1);
+        var matrixOfArrays = new ArrayType(new ArrayType(types.Int32, 1), 2);
+        var threeLevels = new ArrayType(new ArrayType(new ArrayType(types.Int32, 3), 1), 2);
+
+        // Act / Assert
+        Assert.Equal("int[][,]", TypeNameSimplifier.Simplify(arrayOfMatrices, "Ns"));
+        Assert.Equal("int[,][]", TypeNameSimplifier.Simplify(matrixOfArrays, "Ns"));
+        Assert.Equal("int[,][][,,]", TypeNameSimplifier.Simplify(threeLevels, "Ns"));
+    }
+
+    /// <summary>
+    ///     Validates that the nullable flags of an array of arrays are read in pre-order (outer array,
+    ///     inner array, element) and that an annotated inner array is written with its own <c>?</c>
+    ///     before the outer rank specifiers, as C# writes it.
+    /// </summary>
+    /// <param name="outer">The flag of the outer array.</param>
+    /// <param name="inner">The flag of the inner array.</param>
+    /// <param name="element">The flag of the element.</param>
+    /// <param name="expected">The exact expected type text.</param>
+    [Theory]
+    [InlineData(1, 1, 2, "string?[][]")]
+    [InlineData(1, 2, 2, "string?[]?[]")]
+    [InlineData(2, 1, 1, "string[][]?")]
+    [InlineData(2, 2, 1, "string[]?[]?")]
+    public void TypeNameSimplifier_Simplify_JaggedArrayNullability_AnnotatesInCSharpOrder(byte outer, byte inner, byte element, string expected)
+    {
+        // Arrange
+        var jagged = new ArrayType(new ArrayType(SynthModule.TypeSystem.String));
+        var cursor = NullabilityCursor.ForAttributes([MakeFlagArrayAttribute(outer, inner, element)], 0);
+
+        // Act
+        var result = TypeNameSimplifier.Simplify(jagged, "Ns", cursor);
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
+
+    /// <summary>
+    ///     Validates that <c>System.Object</c> renders as <c>dynamic</c> where its <c>DynamicAttribute</c>
+    ///     flag is set: the parameterless form marks only the outermost position, the array form is
+    ///     read per position, and a set flag on any other type is ignored.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_DynamicFlags_RenderDynamic()
+    {
+        // Arrange
+        var listOfObject = MakeGeneric(new TypeReference("System.Collections.Generic", "List`1", SynthModule, SynthModule.TypeSystem.CoreLibrary), SynthObject);
+
+        // Act / Assert
+        Assert.Equal("dynamic", TypeNameSimplifier.Simplify(SynthObject, "Ns", DynamicCursor(null)));
+        Assert.Equal("object", TypeNameSimplifier.Simplify(SynthObject, "Ns", DynamicCursor(false)));
+        Assert.Equal("List<dynamic>", TypeNameSimplifier.Simplify(listOfObject, "Ns", DynamicCursor(false, true)));
+        Assert.Equal("List<object>", TypeNameSimplifier.Simplify(listOfObject, "Ns", DynamicCursor(null)));
+        Assert.Equal("dynamic[]", TypeNameSimplifier.Simplify(new ArrayType(SynthObject), "Ns", DynamicCursor(false, true)));
+        Assert.Equal("string", TypeNameSimplifier.Simplify(SynthModule.TypeSystem.String, "Ns", DynamicCursor(null)));
+    }
+
+    /// <summary>
+    ///     Validates that every by-reference and custom-modifier wrapper consumes one <c>dynamic</c>
+    ///     flag (and no nullable flag), so the flags of the wrapped type stay aligned.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_DynamicFlagsAfterWrappers_StayAligned()
+    {
+        // Arrange: ref object, and modreq(InAttribute) ref object (an in parameter of a virtual method)
+        var types = SynthModule.TypeSystem;
+        var byRef = new ByReferenceType(SynthObject);
+        var inAttribute = new TypeReference("System.Runtime.InteropServices", "InAttribute", SynthModule, types.CoreLibrary);
+        var modified = new RequiredModifierType(inAttribute, new ByReferenceType(SynthObject));
+
+        // Act / Assert
+        Assert.Equal("dynamic", TypeNameSimplifier.Simplify(byRef, "Ns", DynamicCursor(false, true)));
+        Assert.Equal("object", TypeNameSimplifier.Simplify(byRef, "Ns", DynamicCursor(true, false)));
+        Assert.Equal("dynamic", TypeNameSimplifier.Simplify(modified, "Ns", DynamicCursor(false, false, true)));
+    }
+
+    /// <summary>
+    ///     Validates the <c>dynamic</c> flag positions the C# compiler encodes that the nullable flags
+    ///     skip: value types, <c>Nullable&lt;T&gt;</c> itself, the rest position of a long tuple, and a
+    ///     constructed nested type, which takes one flag for its own name only.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_DynamicFlagsOnValueTypesTuplesAndNestedTypes_StayAligned()
+    {
+        // Arrange
+        var types = SynthModule.TypeSystem;
+        var pair = MakeTuple(MakeNullable(types.Int32), SynthObject);
+        var rest = MakeTuple(types.Int32, types.Int32, types.Int32, types.Int32, types.Int32, types.Int32, types.Int32, MakeTuple(SynthObject));
+        var outer = new TypeReference("Ns", "Outer`1", SynthModule, SynthModule);
+        var inner = new TypeReference(string.Empty, "Inner`1", SynthModule, SynthModule) { DeclaringType = outer };
+        var nested = MakeGeneric(inner, SynthObject, types.Int32);
+
+        // Act: tuple, Nullable, int, object; tuple, 7 ints, rest tuple, object; Inner, object, int
+        var pairText = TypeNameSimplifier.Simplify(pair, "Ns", DynamicCursor(false, false, false, true));
+        var restText = TypeNameSimplifier.Simplify(rest, "Ns", DynamicCursor(false, false, false, false, false, false, false, false, false, true));
+        var nestedText = TypeNameSimplifier.Simplify(nested, "Ns", DynamicCursor(false, true, false));
+
+        // Assert
+        Assert.Equal("(int?, dynamic)", pairText);
+        Assert.Equal("(int, int, int, int, int, int, int, dynamic)", restText);
+        Assert.Equal("Outer<dynamic>.Inner<int>", nestedText);
+    }
+
+    /// <summary>
+    ///     Validates that a function pointer consumes one <c>dynamic</c> flag for itself, then for the
+    ///     return type and each parameter one per peeled by-reference or modifier wrapper and the
+    ///     flags of the type, and that a pointer consumes one before its pointed-at type.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_DynamicFlagsInFunctionPointers_StayAligned()
+    {
+        // Arrange: delegate*<ref object, int*, object, object>
+        var types = SynthModule.TypeSystem;
+        var functionPointer = new FunctionPointerType { ReturnType = SynthObject };
+        functionPointer.Parameters.Add(new ParameterDefinition(new ByReferenceType(SynthObject)));
+        functionPointer.Parameters.Add(new ParameterDefinition(new PointerType(types.Int32)));
+        functionPointer.Parameters.Add(new ParameterDefinition(SynthObject));
+
+        // Act: pointer, return object, ref wrapper, object, pointer wrapper, int, object
+        var lastDynamic = TypeNameSimplifier.Simplify(functionPointer, "Ns", DynamicCursor(false, false, false, false, false, false, true));
+        var byRefDynamic = TypeNameSimplifier.Simplify(functionPointer, "Ns", DynamicCursor(false, false, false, true, false, false, false));
+
+        // Assert
+        Assert.Equal("delegate*<ref object, int*, dynamic, object>", lastDynamic);
+        Assert.Equal("delegate*<ref dynamic, int*, object, object>", byRefDynamic);
+    }
+
+    /// <summary>
+    ///     Validates the native integer rules: a module without numeric <c>IntPtr</c> shows
+    ///     <c>IntPtr</c> unless the <c>NativeIntegerAttribute</c> marks the position (the parameterless
+    ///     form marks every one; the array form counts only <c>IntPtr</c>/<c>UIntPtr</c> positions).
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_NativeIntegerFlags_RenderNintAndNuint()
+    {
+        // Arrange: the synthesized module references the .NET Framework core library, which has no numeric IntPtr
+        var intPtr = MakeNativeIntegerType(SynthModule, "IntPtr");
+        var uintPtr = MakeNativeIntegerType(SynthModule, "UIntPtr");
+        var triple = MakeTuple(intPtr, uintPtr, SynthModule.TypeSystem.Int32, intPtr);
+        NullabilityCursor Native(params bool[]? flags) =>
+            NullabilityCursor.ForAttributes([MakeBooleanFlagsAttribute("NativeIntegerAttribute", flags)], 0);
+
+        // Act / Assert
+        Assert.Equal("IntPtr", TypeNameSimplifier.Simplify(intPtr, "Ns"));
+        Assert.Equal("nint", TypeNameSimplifier.Simplify(intPtr, "Ns", Native(null)));
+        Assert.Equal("nuint", TypeNameSimplifier.Simplify(uintPtr, "Ns", Native(null)));
+        Assert.Equal("(nint, UIntPtr, int, nint)", TypeNameSimplifier.Simplify(triple, "Ns", Native(true, false, true)));
+    }
+
+    /// <summary>
+    ///     Validates that a module targeting .NET 7 or later, where <c>nint</c> is the keyword of
+    ///     <c>System.IntPtr</c> and the compiler emits no attribute, shows every <c>IntPtr</c> as
+    ///     <c>nint</c>, while .NET Standard and .NET Framework modules keep <c>IntPtr</c>.
+    /// </summary>
+    /// <param name="targetFramework">The target framework moniker of the module.</param>
+    /// <param name="expected">The exact expected type text of <c>(IntPtr, UIntPtr)</c>.</param>
+    [Theory]
+    [InlineData(".NETCoreApp,Version=v7.0", "(nint, nuint)")]
+    [InlineData(".NETCoreApp,Version=v10.0", "(nint, nuint)")]
+    [InlineData(".NETCoreApp,Version=v6.0", "(IntPtr, UIntPtr)")]
+    [InlineData(".NETStandard,Version=v2.0", "(IntPtr, UIntPtr)")]
+    [InlineData(".NETFramework,Version=v4.8", "(IntPtr, UIntPtr)")]
+    public void TypeNameSimplifier_Simplify_NumericIntPtrModule_RendersNativeIntegerKeywords(string targetFramework, string expected)
+    {
+        // Arrange
+        var module = MakeModuleTargeting(targetFramework);
+        var pair = MakeGeneric(
+            new TypeReference("System", "ValueTuple`2", module, module.TypeSystem.CoreLibrary) { IsValueType = true },
+            MakeNativeIntegerType(module, "IntPtr"),
+            MakeNativeIntegerType(module, "UIntPtr"));
+
+        // Act
+        var result = TypeNameSimplifier.Simplify(pair, "Ns");
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
+
+    /// <summary>
+    ///     Validates that the nullable, <c>dynamic</c>, and native integer flags of one type are read
+    ///     independently, each stream advancing only at its own positions.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_CombinedTransformFlags_IndexedIndependently()
+    {
+        // Arrange: List<(string?, dynamic, nint, int?)>?[]
+        var types = SynthModule.TypeSystem;
+        var tuple = MakeTuple(types.String, SynthObject, MakeNativeIntegerType(SynthModule, "IntPtr"), MakeNullable(types.Int32));
+        var array = new ArrayType(MakeGeneric(new TypeReference("System.Collections.Generic", "List`1", SynthModule, types.CoreLibrary), tuple));
+        var cursor = NullabilityCursor.ForAttributes(
+            [
+                // array, List, tuple, string, object (value types and Nullable take none)
+                MakeFlagArrayAttribute(1, 2, 0, 2, 1),
+
+                // array, List, tuple, string, object, IntPtr, Nullable, int
+                MakeBooleanFlagsAttribute("DynamicAttribute", [false, false, false, false, true, false, false, false]),
+
+                // IntPtr only
+                MakeBooleanFlagsAttribute("NativeIntegerAttribute", [true]),
+            ],
+            0);
+
+        // Act
+        var result = TypeNameSimplifier.Simplify(array, "Ns", cursor);
+
+        // Assert
+        Assert.Equal("List<(string?, dynamic, nint, int?)>?[]", result);
+    }
+
+    /// <summary>Validates the target framework monikers that name .NET 7 or later.</summary>
+    /// <param name="targetFramework">The moniker.</param>
+    /// <param name="expected">Whether it names .NET 7 or later.</param>
+    [Theory]
+    [InlineData(".NETCoreApp,Version=v7.0", true)]
+    [InlineData(".NETCoreApp,Version=v11.0", true)]
+    [InlineData(".NETCoreApp,Version=v5.0", false)]
+    [InlineData(".NETCoreApp", false)]
+    [InlineData(".NETCoreApp,Version=vX", false)]
+    [InlineData(".NETStandard,Version=v2.1", false)]
+    public void TypeNameSimplifier_IsNetCoreAppVersionAtLeast7_Monikers_Classified(string targetFramework, bool expected)
+    {
+        // Act / Assert
+        Assert.Equal(expected, TypeNameSimplifier.IsNetCoreAppVersionAtLeast7(targetFramework));
+    }
+
+    /// <summary>
+    ///     Validates the compiled fixture: <c>dynamic</c>, arrays of arrays, and native integers in
+    ///     every position render as declared, with nullable annotations and tuple names kept.
+    /// </summary>
+    /// <param name="typeName">The fixture type.</param>
+    /// <param name="methodName">The method whose first parameter or return type is rendered.</param>
+    /// <param name="useReturn">Whether to render the return type instead of the first parameter.</param>
+    /// <param name="expected">The exact expected type text.</param>
+    [Theory]
+    [InlineData("DynamicShapes", "Echo", true, "dynamic")]
+    [InlineData("DynamicShapes", "ReadOnly", false, "dynamic")]
+    [InlineData("DynamicShapes", "Nested", true, "DynamicOuter<dynamic>.Inner<int>?")]
+    [InlineData("DynamicShapes", "Mixed", true, "Dictionary<string, (int? Count, dynamic? Value, string? Name)>?[]")]
+    [InlineData("DynamicShapes", "Mixed", false, "List<(long Size, dynamic Value)?>?")]
+    [InlineData("DynamicShapes", "Long", false, "(int, int, int, int, int, int, int, dynamic, string?)")]
+    [InlineData("ArrayShapes", "Jagged", false, "int[][,]")]
+    [InlineData("ArrayShapes", "Grid", false, "int[,][]")]
+    [InlineData("ArrayShapes", "NullableJagged", false, "string?[]?[]")]
+    [InlineData("NativeIntegerShapes", "Native", false, "nuint")]
+    [InlineData("NativeIntegerShapes", "Native", true, "nint")]
+    public void TypeNameSimplifier_Simplify_FidelityFixture_RendersDeclaredTypes(string typeName, string methodName, bool useReturn, string expected)
+    {
+        // Arrange
+        const string ns = "ApiMark.DotNet.Fixtures.Fidelity";
+        var method = FixtureAssembly.MainModule.Types.Single(t => t.Namespace == ns && t.Name == typeName).Methods.Single(m => m.Name == methodName);
+        var parameter = method.Parameters.FirstOrDefault();
+
+        // Act
+        var result = useReturn
+            ? TypeNameSimplifier.Simplify(method.ReturnType, ns, DotNetEmitter.CreateNullability(method.MethodReturnType.CustomAttributes, method))
+            : TypeNameSimplifier.Simplify(parameter!.ParameterType, ns, DotNetEmitter.CreateNullability(parameter.CustomAttributes, method));
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
 }

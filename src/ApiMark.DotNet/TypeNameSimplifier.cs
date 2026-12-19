@@ -1,8 +1,19 @@
 // cspell:ignore Conv
 
+using System.Runtime.CompilerServices;
+using System.Text;
 using Mono.Cecil;
 
 namespace ApiMark.DotNet;
+
+/// <summary>
+///     The transform flags one type position consumed from a <see cref="NullabilityCursor"/>: its
+///     nullable flag, whether it is <c>dynamic</c>, and whether it is a native integer.
+/// </summary>
+/// <param name="NullableFlag">The nullable flag (0 oblivious, 1 not annotated, 2 annotated).</param>
+/// <param name="IsDynamic">Whether the position's <c>DynamicAttribute</c> flag is set.</param>
+/// <param name="IsNativeInteger">Whether the position's <c>NativeIntegerAttribute</c> flag is set.</param>
+internal readonly record struct TypePosition(byte NullableFlag, bool IsDynamic, bool IsNativeInteger);
 
 /// <summary>Stateless helper that converts Mono.Cecil <see cref="TypeReference"/> instances to readable C# type names.</summary>
 public static class TypeNameSimplifier
@@ -42,6 +53,21 @@ public static class TypeNameSimplifier
     /// </summary>
     private const string CallingConventionPrefix = "CallConv";
 
+    /// <summary>The full name of <c>System.Object</c>, which a set dynamic flag shows as <c>dynamic</c>.</summary>
+    private const string ObjectFullName = "System.Object";
+
+    /// <summary>The full name of <c>System.IntPtr</c>, which C# writes <c>nint</c> where it is a native integer.</summary>
+    private const string IntPtrFullName = "System.IntPtr";
+
+    /// <summary>The full name of <c>System.UIntPtr</c>, which C# writes <c>nuint</c> where it is a native integer.</summary>
+    private const string UIntPtrFullName = "System.UIntPtr";
+
+    /// <summary>
+    ///     Per-module answer of <see cref="SupportsNumericIntPtr"/>, computed once per documented module
+    ///     and released with it.
+    /// </summary>
+    private static readonly ConditionalWeakTable<ModuleDefinition, StrongBox<bool>> NumericIntPtrSupport = new();
+
     /// <summary>
     ///     Converts <paramref name="typeRef"/> to a human-readable C# type name, stripping well-known
     ///     namespaces and the <paramref name="contextNamespace"/> prefix where applicable.
@@ -49,16 +75,21 @@ public static class TypeNameSimplifier
     /// <remarks>
     ///     Exists to make generated Markdown signatures readable to C# developers — raw Mono.Cecil type
     ///     names include CLR full names and generic arity suffixes that are unfamiliar in documentation.
-    ///     Eleven simplification rules (numbered 0 through 10) are applied: (0) byref parameter type
+    ///     Thirteen simplification rules (numbered 0 through 12) are applied: (0) byref parameter type
     ///     unwrapping (the <c>ref</c>/<c>out</c>/<c>in</c> keyword itself is the caller's responsibility —
     ///     see <see cref="DotNetEmitter.GetRefKindKeyword"/>), (1) C# primitive aliases, (2) array bracket
-    ///     notation, (3) Nullable&lt;T&gt; → T?, (4) well-known namespace stripping, (5) context namespace
+    ///     notation with the rank specifiers in C# order, outermost array first (<c>int[][,]</c> is an
+    ///     array of two-dimensional arrays; see <see cref="BuildArray"/>), (3) Nullable&lt;T&gt; → T?,
+    ///     (4) well-known namespace stripping, (5) context namespace
     ///     prefix stripping, (6) recursive generic argument simplification, (7) a per-position nullable
     ///     reference <c>?</c> suffix driven by a <see cref="NullabilityCursor"/>, (8) each type's own
     ///     arguments on a constructed type nested in a generic type (<c>Outer&lt;int&gt;.Inner&lt;string&gt;</c>),
-    ///     (9) <c>*</c> after the pointed-at type of a pointer, and (10) a function pointer type in
+    ///     (9) <c>*</c> after the pointed-at type of a pointer, (10) a function pointer type in
     ///     C# syntax (<c>delegate* unmanaged[Cdecl]&lt;int, void&gt;</c>; see
-    ///     <see cref="BuildFunctionPointer"/>). This overload builds a
+    ///     <see cref="BuildFunctionPointer"/>), (11) <c>dynamic</c> for a <c>System.Object</c> position
+    ///     whose <c>DynamicAttribute</c> flag is set, and (12) <c>nint</c>/<c>nuint</c> for a
+    ///     <c>System.IntPtr</c>/<c>System.UIntPtr</c> position that is a native integer (see
+    ///     <see cref="GetKeyword"/>). This overload builds a
     ///     cursor that annotates only the outermost position. Stateless and thread-safe; no shared mutable
     ///     state is modified during the call.
     /// </remarks>
@@ -146,6 +177,214 @@ public static class TypeNameSimplifier
         };
 
     /// <summary>
+    ///     Consumes the transform flags of one type position (any position other than a by-reference,
+    ///     custom-modifier, or pointer wrapper; see <see cref="EnterWrapper"/>) from
+    ///     <paramref name="cursor"/>, each flag stream by its own compiler rule.
+    /// </summary>
+    /// <remarks>
+    ///     The C# compiler encodes three independent flag streams over the same pre-order walk of a
+    ///     type, and each advances at different nodes, so reading one with another's rule would shift
+    ///     every later flag:
+    ///     <list type="bullet">
+    ///       <item><description>
+    ///         <c>NullableAttribute</c>: one flag per position that <see cref="ConsumesNullableFlag"/> accepts
+    ///         (not for non-generic value types, <c>void</c>, or <c>Nullable&lt;T&gt;</c> itself).
+    ///       </description></item>
+    ///       <item><description>
+    ///         <c>DynamicAttribute</c>: one flag for every position, value types and <c>Nullable&lt;T&gt;</c>
+    ///         included (a constructed type takes one for its own name, none for its containing types),
+    ///         and one for every wrapper (see <see cref="EnterWrapper"/>).
+    ///       </description></item>
+    ///       <item><description>
+    ///         <c>NativeIntegerAttribute</c>: one flag for each <c>System.IntPtr</c> or <c>System.UIntPtr</c>
+    ///         position only.
+    ///       </description></item>
+    ///     </list>
+    ///     Shared by <see cref="SimplifyCore"/> and <see cref="TypeLinkResolver"/> so the display name and
+    ///     the link text can never read the flags differently. Thread-safe for distinct cursors.
+    /// </remarks>
+    /// <param name="typeRef">The type at this position (not a wrapper).</param>
+    /// <param name="cursor">The cursor of the member carrying the type, or <see langword="null"/> for none.</param>
+    /// <returns>The flags of the position; all clear when <paramref name="cursor"/> is <see langword="null"/>.</returns>
+    internal static TypePosition EnterPosition(TypeReference typeRef, NullabilityCursor? cursor)
+    {
+        if (cursor == null)
+        {
+            return default;
+        }
+
+        // Read the streams in a fixed order; each one advances only where its own rule says so
+        var nullableFlag = ConsumesNullableFlag(typeRef) ? cursor.Next() : (byte)0;
+        var isDynamic = cursor.NextDynamic();
+        var isNativeInteger = IsNativeIntegerCandidate(typeRef) && cursor.NextNativeInteger();
+        return new TypePosition(nullableFlag, isDynamic, isNativeInteger);
+    }
+
+    /// <summary>
+    ///     Consumes the transform flags of a by-reference, custom-modifier, or pointer wrapper: one
+    ///     <c>DynamicAttribute</c> flag (always clear) and nothing from the other streams.
+    /// </summary>
+    /// <param name="cursor">The cursor of the member carrying the type, or <see langword="null"/>.</param>
+    internal static void EnterWrapper(NullabilityCursor? cursor) => cursor?.SkipDynamic(1);
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="typeRef"/> is <c>System.IntPtr</c> or
+    ///     <c>System.UIntPtr</c>, the only positions that take a <c>NativeIntegerAttribute</c> flag.
+    /// </summary>
+    /// <param name="typeRef">The type at a position.</param>
+    /// <returns><see langword="true"/> for a native integer candidate.</returns>
+    private static bool IsNativeIntegerCandidate(TypeReference typeRef) =>
+        typeRef is not TypeSpecification &&
+        typeRef.FullName is IntPtrFullName or UIntPtrFullName;
+
+    /// <summary>
+    ///     Returns the C# keyword that names the type at a position, or <see langword="null"/> when the
+    ///     type has none.
+    /// </summary>
+    /// <remarks>
+    ///     <c>System.Object</c> with a set dynamic flag is <c>dynamic</c>. <c>System.IntPtr</c> and
+    ///     <c>System.UIntPtr</c> are <c>nint</c> and <c>nuint</c> when the position's native integer
+    ///     flag is set, or always when the module targets a runtime with numeric <c>IntPtr</c> (see
+    ///     <see cref="SupportsNumericIntPtr"/>), where <c>nint</c> is merely the keyword of
+    ///     <c>System.IntPtr</c>, as <c>int</c> is of <c>System.Int32</c>. Every other C# primitive is its
+    ///     alias (<c>int</c>, <c>string</c>). A set dynamic flag on any other type is invalid metadata
+    ///     and is ignored, as the compiler does. Reads only metadata; thread-safe.
+    /// </remarks>
+    /// <param name="typeRef">The type at the position (not a wrapper).</param>
+    /// <param name="position">The flags the position consumed (see <see cref="EnterPosition"/>).</param>
+    /// <returns>The keyword, or <see langword="null"/>.</returns>
+    internal static string? GetKeyword(TypeReference typeRef, TypePosition position)
+    {
+        if (typeRef is TypeSpecification or GenericParameter)
+        {
+            return null;
+        }
+
+        var fullName = typeRef.FullName;
+        if (fullName == ObjectFullName && position.IsDynamic)
+        {
+            return "dynamic";
+        }
+
+        if (fullName is IntPtrFullName or UIntPtrFullName)
+        {
+            if (!position.IsNativeInteger && !SupportsNumericIntPtr(typeRef.Module))
+            {
+                return null;
+            }
+
+            return fullName == IntPtrFullName ? "nint" : "nuint";
+        }
+
+        return Primitives.TryGetValue(fullName, out var alias) ? alias : null;
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="module"/> targets a runtime whose
+    ///     <c>System.IntPtr</c> is numeric (.NET 7 or later), so C# writes every <c>System.IntPtr</c> as
+    ///     <c>nint</c> and the compiler emits no <c>NativeIntegerAttribute</c>.
+    /// </summary>
+    /// <remarks>
+    ///     Decided from the assembly's <c>TargetFrameworkAttribute</c>: <c>.NETCoreApp</c> version 7 or
+    ///     later is numeric; any other framework (<c>.NETStandard</c>, <c>.NETFramework</c>) is not.
+    ///     Without the attribute, the version of the referenced <c>System.Runtime</c> or
+    ///     <c>System.Private.CoreLib</c> decides. No assembly is resolved. The answer is cached per
+    ///     module. Thread-safe.
+    /// </remarks>
+    /// <param name="module">The module that references the type, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when <c>nint</c> is the keyword of <c>System.IntPtr</c> in the module.</returns>
+    internal static bool SupportsNumericIntPtr(ModuleDefinition? module) =>
+        module != null && NumericIntPtrSupport.GetValue(module, m => new StrongBox<bool>(DetectNumericIntPtr(m))).Value;
+
+    /// <summary>Computes <see cref="SupportsNumericIntPtr"/> for one module.</summary>
+    /// <param name="module">The module to inspect.</param>
+    /// <returns><see langword="true"/> when the module targets .NET 7 or later.</returns>
+    private static bool DetectNumericIntPtr(ModuleDefinition module)
+    {
+        var targetFramework = module.Assembly?.CustomAttributes
+            .FirstOrDefault(a => a.AttributeType.FullName == "System.Runtime.Versioning.TargetFrameworkAttribute")?
+            .ConstructorArguments.Select(a => a.Value).OfType<string>().FirstOrDefault();
+        if (targetFramework != null)
+        {
+            return IsNetCoreAppVersionAtLeast7(targetFramework);
+        }
+
+        return module.AssemblyReferences.Any(r =>
+            r.Name is "System.Runtime" or "System.Private.CoreLib" && r.Version is { Major: >= 7 });
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when a target framework moniker such as
+    ///     <c>.NETCoreApp,Version=v10.0</c> names .NET 7 or later.
+    /// </summary>
+    /// <param name="targetFramework">The <c>TargetFrameworkAttribute</c> value.</param>
+    /// <returns><see langword="true"/> for <c>.NETCoreApp</c> version 7 or later.</returns>
+    internal static bool IsNetCoreAppVersionAtLeast7(string targetFramework)
+    {
+        const string versionMarker = "Version=v";
+        var parts = targetFramework.Split(',');
+        if (parts[0].Trim() != ".NETCoreApp")
+        {
+            return false;
+        }
+
+        var versionPart = parts.Skip(1).Select(p => p.Trim()).FirstOrDefault(p => p.StartsWith(versionMarker, StringComparison.Ordinal));
+        return versionPart != null &&
+               Version.TryParse(versionPart[versionMarker.Length..], out var version) &&
+               version.Major >= 7;
+    }
+
+    /// <summary>
+    ///     Renders an array type with its rank specifiers in C# order, outermost array first, for
+    ///     example <c>int[][,]</c> for an array of two-dimensional arrays.
+    /// </summary>
+    /// <remarks>
+    ///     Metadata nests an array of arrays element-first (<c>int[][,]</c> is a rank-1 array whose
+    ///     element is a rank-2 array), while C# writes the outermost rank first. Following the C#
+    ///     compiler's own display, the walk descends through element arrays that are not
+    ///     nullable-annotated, consuming each level's transform flags in pre-order (see
+    ///     <see cref="EnterPosition"/>), renders the first non-array element (or the first annotated
+    ///     inner array, recursively with its own <c>?</c>), then appends the collected rank specifiers
+    ///     outermost first and finally <paramref name="annotationSuffix"/>: <c>string?[]?[]</c> is an
+    ///     array of nullable arrays of nullable strings. The array itself must already have consumed
+    ///     its own flags. Shared by the display name (this class) and the link text
+    ///     (<see cref="TypeLinkResolver"/>), which differ only in how the element type is rendered.
+    /// </remarks>
+    /// <param name="array">The outermost array type.</param>
+    /// <param name="cursor">The cursor of the member carrying the type, or <see langword="null"/>.</param>
+    /// <param name="renderElement">Renders the element type (consuming its flags from the same cursor).</param>
+    /// <param name="annotationSuffix">The <c>?</c> of the outermost array, or empty.</param>
+    /// <returns>The array text.</returns>
+    internal static string BuildArray(
+        ArrayType array,
+        NullabilityCursor? cursor,
+        Func<TypeReference, string> renderElement,
+        string annotationSuffix)
+    {
+        var ranks = new StringBuilder(FormatRank(array.Rank));
+        var element = array.ElementType;
+        while (element is ArrayType inner)
+        {
+            // An annotated inner array is written on its own, with its own '?', before the outer ranks
+            var position = EnterPosition(inner, cursor);
+            if (IsAnnotated(inner, position.NullableFlag))
+            {
+                return BuildArray(inner, cursor, renderElement, "?") + ranks + annotationSuffix;
+            }
+
+            ranks.Append(FormatRank(inner.Rank));
+            element = inner.ElementType;
+        }
+
+        return renderElement(element) + ranks + annotationSuffix;
+    }
+
+    /// <summary>Formats one rank specifier: <c>[]</c> for rank 1, <c>[,]</c> for rank 2, and so on.</summary>
+    /// <param name="rank">The array rank.</param>
+    /// <returns>The rank specifier.</returns>
+    private static string FormatRank(int rank) => "[" + new string(',', Math.Max(0, rank - 1)) + "]";
+
+    /// <summary>
     ///     Renders a C# tuple type as <c>(A, B)</c> or <c>(A a, B b)</c> when element names are
     ///     available, flattening the nested <c>TRest</c> encoding used for tuples of eight or more elements.
     /// </summary>
@@ -206,8 +445,8 @@ public static class TypeNameSimplifier
         {
             if (i == 7 && arguments.Count == 8 && IsTupleType(arguments[7]))
             {
-                // The TRest position consumes its own flag, then contributes its elements inline
-                nullability?.Next();
+                // The TRest position consumes its own transform flags, then contributes its elements inline
+                EnterPosition(arguments[7], nullability);
                 AppendTupleElements((GenericInstanceType)arguments[7], nullability, renderElement, names, ref index, elements);
                 continue;
             }
@@ -227,11 +466,13 @@ public static class TypeNameSimplifier
     /// <remarks>
     ///     Shared by the display name (this class) and the link text (<see cref="TypeLinkResolver"/>),
     ///     which differ only in how each part type is rendered and whether the punctuation is
-    ///     Markdown-escaped. The function pointer itself must already have consumed its own nullable
-    ///     flag. The compiler encodes the flags of the return type before those of the parameters,
+    ///     Markdown-escaped. The function pointer itself must already have consumed its own transform
+    ///     flags. The compiler encodes the flags of the return type before those of the parameters,
     ///     so the return type is rendered first and the parameters next, in order, through
     ///     <paramref name="renderType"/>; the text is then assembled with the return type last, as
-    ///     C# writes it. Reference kinds are read from the custom modifiers metadata uses for them,
+    ///     C# writes it. Before each slot is rendered, one dynamic flag is skipped for every custom
+    ///     modifier and by-reference wrapper peeled from it (see <see cref="EnterWrapper"/>).
+    ///     Reference kinds are read from the custom modifiers metadata uses for them,
     ///     since a function pointer's parameters have no parameter rows (see
     ///     <see cref="PeelFunctionPointerSlot"/>), and the calling convention from
     ///     <see cref="FormatCallingConvention"/>. The <c>managed</c> keyword is never shown: metadata
@@ -239,9 +480,10 @@ public static class TypeNameSimplifier
     ///     from the flags <paramref name="renderType"/> consumes; thread-safe for distinct cursors.
     /// </remarks>
     /// <param name="functionPointer">The function pointer type to render.</param>
+    /// <param name="cursor">The cursor of the member carrying the type, or <see langword="null"/>.</param>
     /// <param name="renderType">
     ///     Renders one return or parameter type, after its reference-kind and calling-convention
-    ///     modifiers have been removed (consuming its nullable flags from the caller's cursor).
+    ///     modifiers have been removed (consuming its transform flags from <paramref name="cursor"/>).
     /// </param>
     /// <param name="escapeMarkdown">
     ///     <see langword="null"/> for plain text; for Markdown, the escaping function applied to the
@@ -251,18 +493,24 @@ public static class TypeNameSimplifier
     /// <returns>The function pointer text.</returns>
     internal static string BuildFunctionPointer(
         FunctionPointerType functionPointer,
+        NullabilityCursor? cursor,
         Func<TypeReference, string> renderType,
         Func<string, string>? escapeMarkdown = null)
     {
         // The return type first: its flags precede the parameters' in the compiler encoding
         var returnSlot = PeelFunctionPointerSlot(functionPointer.ReturnType, isReturn: true);
+        cursor?.SkipDynamic(returnSlot.WrapperCount);
         var returnText = returnSlot.Prefix + renderType(returnSlot.Type);
 
         // Then every parameter, in order
-        var parts = functionPointer.Parameters
-            .Select(p => PeelFunctionPointerSlot(p.ParameterType, isReturn: false))
-            .Select(slot => slot.Prefix + renderType(slot.Type))
-            .ToList();
+        var parts = new List<string>(functionPointer.Parameters.Count + 1);
+        foreach (var parameter in functionPointer.Parameters)
+        {
+            var slot = PeelFunctionPointerSlot(parameter.ParameterType, isReturn: false);
+            cursor?.SkipDynamic(slot.WrapperCount);
+            parts.Add(slot.Prefix + renderType(slot.Type));
+        }
+
         parts.Add(returnText);
 
         // Assemble delegate*{convention}<parameters..., return>
@@ -290,14 +538,16 @@ public static class TypeNameSimplifier
     /// <param name="isReturn">Whether <paramref name="type"/> is the return type (<c>in</c> then means <c>ref readonly</c>).</param>
     /// <returns>
     ///     The prefix (<c>"ref "</c>, <c>"out "</c>, <c>"in "</c>, <c>"ref readonly "</c>, or empty), the
-    ///     calling convention names in source order without the <c>CallConv</c> prefix, and the type
-    ///     to render (the by-reference element type for a by-reference slot).
+    ///     calling convention names in source order without the <c>CallConv</c> prefix, the type
+    ///     to render (the by-reference element type for a by-reference slot), and the number of
+    ///     custom modifier and by-reference wrappers peeled (each takes one dynamic flag).
     /// </returns>
-    private static (string Prefix, IReadOnlyList<string> CallingConventions, TypeReference Type) PeelFunctionPointerSlot(TypeReference type, bool isReturn)
+    private static (string Prefix, IReadOnlyList<string> CallingConventions, TypeReference Type, int WrapperCount) PeelFunctionPointerSlot(TypeReference type, bool isReturn)
     {
         // Read the modifiers outermost first until the by-reference or plain type is reached
         var conventions = new List<string>();
         var modifiers = new HashSet<string>(StringComparer.Ordinal);
+        var wrapperCount = 0;
         while (type is IModifierType modified)
         {
             var modifier = modified.ModifierType;
@@ -310,13 +560,14 @@ public static class TypeNameSimplifier
                 modifiers.Add(modifier.FullName);
             }
 
+            wrapperCount++;
             type = modified.ElementType;
         }
 
         // A by-value slot has no prefix; a by-reference one is named by the modifiers it carried
         return type is ByReferenceType byReference
-            ? (GetFunctionPointerRefPrefix(modifiers, isReturn), conventions, byReference.ElementType)
-            : (string.Empty, conventions, type);
+            ? (GetFunctionPointerRefPrefix(modifiers, isReturn), conventions, byReference.ElementType, wrapperCount + 1)
+            : (string.Empty, conventions, type, wrapperCount);
     }
 
     /// <summary>
@@ -398,20 +649,18 @@ public static class TypeNameSimplifier
         return names.Count == 0 ? " unmanaged" : $" unmanaged[{string.Join(", ", names)}]";
     }
 
-    /// <summary>Applies Rules 0–10 to produce a simplified type name.</summary>
+    /// <summary>Applies Rules 0–12 to produce a simplified type name.</summary>
     /// <remarks>
     ///     Shared implementation behind both public/internal <c>Simplify</c> overloads. It recurses
-    ///     through the type tree; every position other than a by-reference, custom-modifier, or pointer
-    ///     wrapper consumes exactly one flag from <paramref name="nullability"/> in pre-order (Rule 7), so the
-    ///     <c>?</c> suffix is applied per position rather than as a post-processing step.
-    ///     The switch-expression arms are ordered by structural specificity: composite types (array,
-    ///     nullable generic, generic instance) are tested before primitive aliases and plain types to
-    ///     ensure that, for example, <c>int?</c> (Nullable&lt;int&gt;) is handled by Rule 3 rather than
-    ///     the primitive-alias arm.
+    ///     through the type tree; a by-reference, custom-modifier, or pointer wrapper consumes only a
+    ///     dynamic flag (see <see cref="EnterWrapper"/>), and every other position consumes its
+    ///     transform flags in pre-order through <see cref="EnterPosition"/> (Rules 7, 11, and 12), so
+    ///     the <c>?</c> suffix, <c>dynamic</c>, and <c>nint</c> are applied per position rather than as
+    ///     a post-processing step.
     /// </remarks>
     /// <param name="typeRef">The Mono.Cecil type reference to simplify.</param>
     /// <param name="contextNamespace">The namespace of the enclosing type, used for prefix stripping.</param>
-    /// <param name="nullability">The nullable flag cursor, or <see langword="null"/> for no annotations.</param>
+    /// <param name="nullability">The transform flag cursor, or <see langword="null"/> for no annotations.</param>
     /// <returns>A simplified C# type name including any nullable-reference <c>?</c> suffixes.</returns>
     private static string SimplifyCore(TypeReference typeRef, string contextNamespace, NullabilityCursor? nullability)
     {
@@ -420,15 +669,17 @@ public static class TypeNameSimplifier
         // this rule only unwraps to the underlying element type for display purposes. Custom
         // modifiers (modreq/modopt, e.g. the modreq(InAttribute) wrapped around an `in`
         // parameter of a virtual member, or modreq(IsVolatile) on a volatile field) carry no
-        // meaning for a reader and are unwrapped the same way. Neither wrapper consumes a
-        // nullable flag.
+        // meaning for a reader and are unwrapped the same way. Each wrapper consumes one
+        // (always clear) dynamic flag and no nullable flag.
         if (typeRef is ByReferenceType byRef)
         {
+            EnterWrapper(nullability);
             return SimplifyCore(byRef.ElementType, contextNamespace, nullability);
         }
 
         if (typeRef is IModifierType modified)
         {
+            EnterWrapper(nullability);
             return SimplifyCore(modified.ElementType, contextNamespace, nullability);
         }
 
@@ -436,19 +687,35 @@ public static class TypeNameSimplifier
         // no nullable flag for the pointer itself (only for the pointed-at type, when it takes one)
         if (typeRef is PointerType pointer)
         {
+            EnterWrapper(nullability);
             return SimplifyCore(pointer.ElementType, contextNamespace, nullability) + "*";
         }
 
-        // Every other type position consumes exactly one nullable flag, in pre-order, except
-        // non-generic value types and Nullable<T>, which the compiler does not encode.
-        var flag = ConsumesNullableFlag(typeRef) ? (nullability?.Next() ?? (byte)0) : (byte)0;
-        var suffix = IsAnnotated(typeRef, flag) ? "?" : string.Empty;
+        // Every other type position consumes its transform flags, in pre-order
+        var position = EnterPosition(typeRef, nullability);
+        var suffix = IsAnnotated(typeRef, position.NullableFlag) ? "?" : string.Empty;
+        return SimplifyPosition(typeRef, contextNamespace, nullability, position, suffix);
+    }
 
-        return typeRef switch
+    /// <summary>Renders a type position whose own transform flags have already been consumed.</summary>
+    /// <remarks>
+    ///     The switch-expression arms are ordered by structural specificity: composite types (array,
+    ///     nullable generic, generic instance) are tested before keywords and plain types to
+    ///     ensure that, for example, <c>int?</c> (Nullable&lt;int&gt;) is handled by Rule 3 rather than
+    ///     the keyword arm.
+    /// </remarks>
+    /// <param name="typeRef">The type at the position (not a wrapper).</param>
+    /// <param name="contextNamespace">The namespace of the enclosing type, used for prefix stripping.</param>
+    /// <param name="nullability">The transform flag cursor, positioned after the position's own flags.</param>
+    /// <param name="position">The flags the position consumed.</param>
+    /// <param name="suffix">The nullable-reference <c>?</c> of the position, or empty.</param>
+    /// <returns>The simplified C# type name of the position.</returns>
+    private static string SimplifyPosition(TypeReference typeRef, string contextNamespace, NullabilityCursor? nullability, TypePosition position, string suffix) =>
+        typeRef switch
         {
-            // Rule 2: array types recurse on the element type; rank-aware suffix (e.g., [] for 1-D, [,] for 2-D)
+            // Rule 2: array types render the element type, then the rank specifiers outermost first
             ArrayType arr
-                => SimplifyCore(arr.ElementType, contextNamespace, nullability) + "[" + new string(',', arr.Rank - 1) + "]" + suffix,
+                => BuildArray(arr, nullability, e => SimplifyCore(e, contextNamespace, nullability), suffix),
 
             // Rule 3a: C# tuples render as (A a, B b) rather than ValueTuple<A, B>
             GenericInstanceType tuple when IsTupleType(tuple)
@@ -457,7 +724,7 @@ public static class TypeNameSimplifier
             // Rule 10: function pointers render in C# syntax, delegate*<int, void>; the return type
             // and the parameters consume their own flags (never annotated itself, so no suffix)
             FunctionPointerType functionPointer
-                => BuildFunctionPointer(functionPointer, t => SimplifyCore(t, contextNamespace, nullability)),
+                => BuildFunctionPointer(functionPointer, nullability, t => SimplifyCore(t, contextNamespace, nullability)),
 
             // Rule 3: Nullable<T> is represented as T?
             GenericInstanceType { GenericArguments.Count: 1 } git
@@ -468,9 +735,9 @@ public static class TypeNameSimplifier
             GenericInstanceType git
                 => BuildGenericName(git, contextNamespace, nullability) + suffix,
 
-            // Rule 1: C# primitive aliases (only non-composite types reach this arm)
-            _ when Primitives.TryGetValue(typeRef.FullName, out var alias)
-                => alias + suffix,
+            // Rules 1, 11 & 12: C# keywords (primitive aliases, dynamic, nint, nuint)
+            _ when GetKeyword(typeRef, position) is { } keyword
+                => keyword + suffix,
 
             // Rule 5: plain named type — strip context namespace prefix when present
             { Namespace: var ns } when ns == contextNamespace
@@ -482,7 +749,6 @@ public static class TypeNameSimplifier
             // Rule 7 (remaining positions): plain type name plus the per-position nullable suffix
             _ => StripArity(typeRef.Name) + suffix,
         };
-    }
 
     /// <summary>Builds the simplified type name for a generic type instance.</summary>
     /// <remarks>
@@ -684,16 +950,22 @@ public static class TypeNameSimplifier
 }
 
 /// <summary>
-///     Walks the nullable-reference flags the C# compiler encodes for a member's type, one flag per
-///     position of the type tree in pre-order (outer type first, then array element or generic
-///     arguments left to right).
+///     Walks the transform flags the C# compiler encodes for a member's type, over the positions of
+///     the type tree in pre-order (outer type first, then array element or generic arguments left
+///     to right): the nullable-reference flags, the tuple element names, the <c>dynamic</c> flags,
+///     and the native integer flags.
 /// </summary>
 /// <remarks>
 ///     Part of the TypeNameSimplifier unit: it lives in this file so that it stays within the
-///     unit's review set. The flags come from the member's <c>NullableAttribute</c> (single-byte form applies to every
+///     unit's review set. The nullable flags come from the member's <c>NullableAttribute</c> (single-byte form applies to every
 ///     position; the byte-array form is indexed by position). When the member carries no attribute,
 ///     every position inherits the inherited <c>NullableContext</c> byte. Flag values: 0 = oblivious,
-///     1 = not annotated, 2 = annotated (<c>?</c>). Not thread-safe; create one cursor per type.
+///     1 = not annotated, 2 = annotated (<c>?</c>). The <c>dynamic</c> flags come from the member's
+///     <c>DynamicAttribute</c> (no arguments means only the outermost position is <c>dynamic</c>) and the
+///     native integer flags from its <c>NativeIntegerAttribute</c> (no arguments means every
+///     <c>System.IntPtr</c>/<c>System.UIntPtr</c> position is native). Each stream has its own index and
+///     advances by its own rule (see <see cref="TypeNameSimplifier.EnterPosition"/>). Not thread-safe;
+///     create one cursor per type.
 /// </remarks>
 internal sealed class NullabilityCursor
 {
@@ -702,6 +974,12 @@ internal sealed class NullabilityCursor
 
     /// <summary>The fully-qualified name of the compiler-emitted tuple element names attribute.</summary>
     internal const string TupleElementNamesAttributeName = "System.Runtime.CompilerServices.TupleElementNamesAttribute";
+
+    /// <summary>The fully-qualified name of the compiler-emitted <c>dynamic</c> attribute.</summary>
+    internal const string DynamicAttributeName = "System.Runtime.CompilerServices.DynamicAttribute";
+
+    /// <summary>The fully-qualified name of the compiler-emitted native integer attribute.</summary>
+    internal const string NativeIntegerAttributeName = "System.Runtime.CompilerServices.NativeIntegerAttribute";
 
     /// <summary>Per-position flags, or <see langword="null"/> when every position uses <see cref="_default"/>.</summary>
     private readonly byte[]? _flags;
@@ -712,21 +990,48 @@ internal sealed class NullabilityCursor
     /// <summary>Flattened tuple element names in compiler order, or <see langword="null"/> when none.</summary>
     private readonly string?[]? _tupleNames;
 
+    /// <summary>Per-position <c>dynamic</c> flags, or <see langword="null"/> when no position is <c>dynamic</c>.</summary>
+    private readonly bool[]? _dynamicFlags;
+
+    /// <summary>Per-candidate native integer flags, or <see langword="null"/> when none is given.</summary>
+    private readonly bool[]? _nativeIntegerFlags;
+
+    /// <summary>Whether every native integer candidate is native (parameterless <c>NativeIntegerAttribute</c>).</summary>
+    private readonly bool _allNativeIntegers;
+
     /// <summary>Index of the next per-position flag.</summary>
     private int _index;
 
     /// <summary>Index of the next tuple element name.</summary>
     private int _nameIndex;
 
+    /// <summary>Index of the next <c>dynamic</c> flag.</summary>
+    private int _dynamicIndex;
+
+    /// <summary>Index of the next native integer flag.</summary>
+    private int _nativeIntegerIndex;
+
     /// <summary>Initializes a new instance of <see cref="NullabilityCursor"/>.</summary>
     /// <param name="flags">Per-position flags, or <see langword="null"/>.</param>
     /// <param name="defaultFlag">The flag used when <paramref name="flags"/> is null or exhausted.</param>
     /// <param name="tupleNames">Flattened tuple element names, or <see langword="null"/>.</param>
-    private NullabilityCursor(byte[]? flags, byte defaultFlag, string?[]? tupleNames = null)
+    /// <param name="dynamicFlags">Per-position <c>dynamic</c> flags, or <see langword="null"/>.</param>
+    /// <param name="nativeIntegerFlags">Per-candidate native integer flags, or <see langword="null"/>.</param>
+    /// <param name="allNativeIntegers">Whether every native integer candidate is native.</param>
+    private NullabilityCursor(
+        byte[]? flags,
+        byte defaultFlag,
+        string?[]? tupleNames = null,
+        bool[]? dynamicFlags = null,
+        bool[]? nativeIntegerFlags = null,
+        bool allNativeIntegers = false)
     {
         _flags = flags;
         _default = defaultFlag;
         _tupleNames = tupleNames;
+        _dynamicFlags = dynamicFlags;
+        _nativeIntegerFlags = nativeIntegerFlags;
+        _allNativeIntegers = allNativeIntegers;
     }
 
     /// <summary>Creates a cursor that annotates only the outermost position, matching the legacy boolean behavior.</summary>
@@ -743,25 +1048,53 @@ internal sealed class NullabilityCursor
     {
         var attributeList = attributes as IList<CustomAttribute> ?? attributes.ToList();
         var tupleNames = ReadTupleNames(attributeList);
-        var attribute = attributeList.FirstOrDefault(a => a.AttributeType.FullName == NullableAttributeName);
+        var (flags, defaultFlag) = ReadNullableFlags(attributeList, context);
+
+        // A parameterless DynamicAttribute marks only the outermost position
+        var dynamicFlags = ReadBooleanFlags(attributeList, DynamicAttributeName, out var dynamicParameterless);
+        if (dynamicParameterless)
+        {
+            dynamicFlags = [true];
+        }
+
+        // A parameterless NativeIntegerAttribute marks every IntPtr/UIntPtr position
+        var nativeIntegerFlags = ReadBooleanFlags(attributeList, NativeIntegerAttributeName, out var allNativeIntegers);
+        return new NullabilityCursor(flags, defaultFlag, tupleNames, dynamicFlags, nativeIntegerFlags, allNativeIntegers);
+    }
+
+    /// <summary>Reads the nullable flags of a <c>NullableAttribute</c>, if present.</summary>
+    /// <param name="attributes">The attributes to search.</param>
+    /// <param name="context">The inherited <c>NullableContext</c> byte, used when no per-position flag applies.</param>
+    /// <returns>The per-position flags (or <see langword="null"/>) and the default flag.</returns>
+    private static (byte[]? Flags, byte Default) ReadNullableFlags(IList<CustomAttribute> attributes, byte context)
+    {
+        var attribute = attributes.FirstOrDefault(a => a.AttributeType.FullName == NullableAttributeName);
         if (attribute == null || attribute.ConstructorArguments.Count == 0)
         {
-            return new NullabilityCursor(null, context, tupleNames);
+            return (null, context);
         }
 
-        var argument = attribute.ConstructorArguments[0].Value;
-        if (argument is byte single)
+        return attribute.ConstructorArguments[0].Value switch
         {
-            return new NullabilityCursor(null, single, tupleNames);
-        }
+            byte single => (null, single),
+            CustomAttributeArgument[] array => (array.Select(a => a.Value is byte b ? b : (byte)0).ToArray(), context),
+            _ => (null, context),
+        };
+    }
 
-        if (argument is CustomAttributeArgument[] array)
-        {
-            var flags = array.Select(a => a.Value is byte b ? b : (byte)0).ToArray();
-            return new NullabilityCursor(flags, context, tupleNames);
-        }
-
-        return new NullabilityCursor(null, context, tupleNames);
+    /// <summary>Reads the Boolean transform flags of a <c>DynamicAttribute</c> or <c>NativeIntegerAttribute</c>.</summary>
+    /// <param name="attributes">The attributes to search.</param>
+    /// <param name="attributeName">The full name of the attribute.</param>
+    /// <param name="isParameterless">Set when the attribute is present without arguments.</param>
+    /// <returns>The per-position flags, or <see langword="null"/> when absent or parameterless.</returns>
+    private static bool[]? ReadBooleanFlags(IList<CustomAttribute> attributes, string attributeName, out bool isParameterless)
+    {
+        var attribute = attributes.FirstOrDefault(a => a.AttributeType.FullName == attributeName);
+        isParameterless = attribute is { ConstructorArguments.Count: 0 };
+        return attribute is { ConstructorArguments.Count: > 0 } &&
+               attribute.ConstructorArguments[0].Value is CustomAttributeArgument[] array
+            ? array.Select(a => a.Value is true).ToArray()
+            : null;
     }
 
     /// <summary>Reads the flattened tuple element names from a <c>TupleElementNamesAttribute</c>, if present.</summary>
@@ -815,5 +1148,38 @@ internal sealed class NullabilityCursor
         }
 
         return _default;
+    }
+
+    /// <summary>Returns the <c>dynamic</c> flag of the next position and advances the cursor.</summary>
+    /// <remarks>
+    ///     A position past the end of the flags, or of a member without a <c>DynamicAttribute</c>, is
+    ///     not <c>dynamic</c>.
+    /// </remarks>
+    /// <returns><see langword="true"/> when the position is <c>dynamic</c>.</returns>
+    internal bool NextDynamic()
+    {
+        var index = _dynamicIndex++;
+        return _dynamicFlags != null && index < _dynamicFlags.Length && _dynamicFlags[index];
+    }
+
+    /// <summary>Skips <paramref name="count"/> <c>dynamic</c> flags (those of wrappers, which are never <c>dynamic</c>).</summary>
+    /// <param name="count">The number of flags to skip.</param>
+    internal void SkipDynamic(int count) => _dynamicIndex += count;
+
+    /// <summary>Returns the native integer flag of the next <c>System.IntPtr</c>/<c>System.UIntPtr</c> position and advances the cursor.</summary>
+    /// <remarks>
+    ///     Every candidate is native for a parameterless <c>NativeIntegerAttribute</c>; a position past
+    ///     the end of the flags, or of a member without the attribute, is not.
+    /// </remarks>
+    /// <returns><see langword="true"/> when the position is <c>nint</c> or <c>nuint</c>.</returns>
+    internal bool NextNativeInteger()
+    {
+        if (_allNativeIntegers)
+        {
+            return true;
+        }
+
+        var index = _nativeIntegerIndex++;
+        return _nativeIntegerFlags != null && index < _nativeIntegerFlags.Length && _nativeIntegerFlags[index];
     }
 }

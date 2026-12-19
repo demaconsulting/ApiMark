@@ -447,11 +447,39 @@ These helpers are grouped by concern:
   `static V IAdditionOperators<V, V, V>.operator checked +(V left, V right)`, and
   `static implicit IConv<C>.operator C(int value)`. Every indexer signature declares
   `this[...]` with its named parameters (`public int this[int index] { get; }`).
-  `BuildFieldSignature` appends `" = " + FormatConstantValue(field.Constant)` to the
+  `BuildFieldSignature` appends `" = " + FormatConstantValue(field.Constant, field.FieldType)` to the
   signature when `field.HasConstant` is `true`; this also covers enum member fields,
   because Mono.Cecil stores enum member constants using the enum's underlying
   primitive type, so the same formatter renders both plain `const` fields and enum
-  members correctly. `BuildPropertySignature` and `BuildFieldSignature` write the `required`
+  members correctly (an enum member's declared type is the enum, so it gets no literal suffix).
+  A C# `const decimal` is stored as a `static readonly` field with a `DecimalConstantAttribute`
+  (metadata cannot hold a decimal constant); `TryGetDecimalConstant` recognizes that shape (a plain
+  `static readonly decimal` has no such attribute) and the field renders
+  `public const decimal Rate = 1.25m`. A `fixed` size buffer (`TryGetFixedBuffer`, which reads the element
+  type and length from `FixedBufferAttribute`) renders as declared, `public fixed byte Data[16]`, never
+  with its generated `<Data>e__FixedBuffer` type; `GetMemberTypeRef` returns the element type and
+  `GetMemberTypeRefKeyword` returns `fixed `, so its row reads `fixed byte`. A `volatile` field
+  (`IsVolatile`: a `modreq(IsVolatile)` on the field type) renders `volatile` after `static`
+  (`GetFieldModifiers`: `public static volatile bool Ready`).
+  `BuildTypeSignature` and `BuildDelegateSignature` name the type through `BuildTypeDeclarationName`,
+  which writes the variance of each type parameter (`public interface IVariant<in TIn, out TOut>`,
+  `public delegate TOut Factory<out TOut>()`); headings, cref labels, and file names keep
+  `BuildTypeDisplayName` without variance. An enum lists its underlying type, read from its instance
+  `value__` field (`GetEnumUnderlyingType`), unless it is the default `int` (`public enum Color : byte`),
+  and a `[Flags]` enum is preceded by a `[Flags]` line, as in source.
+  A member of a struct that is not itself `readonly` carrying `IsReadOnlyAttribute` (`IsReadOnlyMember`)
+  is declared `readonly` in C# 8: a method renders `public readonly int Get()` (after the inheritance
+  modifiers: `public override readonly string ToString()`); a property whose every shown accessor is
+  explicitly readonly renders `public readonly int Length { get; }`, otherwise each such accessor reads
+  `readonly get;`; an event with both accessors readonly renders `public readonly event ...`. The accessors
+  of an auto-implemented property are implicitly readonly and also carry `[CompilerGenerated]`
+  (`IsExplicitReadOnlyAccessor` excludes them), so an explicit `readonly get;` on an auto accessor cannot be
+  told apart and is not shown. A finalizer (`IsFinalizer`: a protected, parameterless, non-generic
+  `void Finalize()` override, which C# can only declare as a finalizer, CS0249) renders `~Widget()`;
+  `GetMethodGroupName` names it `~Widget` (so its heading, row, and resolved cref label read `~Widget()`)
+  and `GetAccessibilityPrefix` gives it no accessibility marker, while its file name (`Finalize`) and
+  documentation ID (`M:...Widget.Finalize`) stay those of the metadata member.
+  `BuildPropertySignature` and `BuildFieldSignature` write the `required`
   modifier, after any `new`, `static`, and inheritance modifiers, for a member carrying
   `RequiredMemberAttribute` (`public required string Path { get; init; }`,
   `public required int Retries`), and `BuildMethodSignature` writes a constructor carrying
@@ -469,17 +497,24 @@ These helpers are grouped by concern:
   lowercase `true`/`false`; `double`/`float` NaN and the two infinities render as
   `double.NaN`, `double.PositiveInfinity`, `double.NegativeInfinity` (and the `float.`
   equivalents) because the invariant-culture text is not valid C#; and every other numeric primitive renders via
-  `Convert.ToString` with `CultureInfo.InvariantCulture` and no numeric type
-  suffixes (no `L`/`f`/`m`), to keep the signature readable as plain C#-like
-  literal text. `EscapeControlCharacter` is the single shared escaping
+  `Convert.ToString` with `CultureInfo.InvariantCulture` followed by the C# type suffix of the
+  optional declared type (`GetLiteralSuffix`, after unwrapping by-reference, custom modifiers, and
+  `Nullable<T>`): `f` for `float`, `m` for `decimal`, `L` for `long`, `u` for `uint`, and `UL` for `ulong`,
+  so the literal is valid C# of that type (`1.5f`, `5L`); `int`, `double`, an enum, and a value without a
+  declared type get none. `EscapeStringLiteral` keeps a valid surrogate pair as it is.
+  `EscapeControlCharacter` is the single shared escaping
   table used by both the string and char paths: it renders the named short
   escapes (`\0`, `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`) for their
   corresponding control characters, falls back to a `\uXXXX` escape for any
   other character classified as a control character by `char.IsControl`
   (covering the full Unicode control range — ASCII C0 controls, `DEL`
-  (`0x7f`), and the C1 controls `U+0080`-`U+009F`) so that no raw control
+  (`0x7f`), and the C1 controls `U+0080`-`U+009F`), the line and paragraph separators
+  `U+2028` and `U+2029` (line terminators C# does not allow in a literal and that would break a
+  Markdown line), and a lone surrogate, so that no raw control
   byte is ever embedded in generated documentation text, and otherwise
-  returns the character unchanged.
+  returns the character unchanged. Mono.Cecil already decodes a lone surrogate in a metadata
+  string constant to `U+FFFD`, so the surrogate escape applies to values that reach the formatter
+  in another way.
 - *Markdown escaping* — `EscapeMarkdownHeading` applies the shared `MarkdownText.EscapeInline` rule (see
   *MarkdownText*) to raw text the emitters write into a heading, breadcrumb, link label, table cell, or prose:
   `\`, `` ` ``, `*`, `<`, `>`, and `~` always, a run of `_` unless it is between two letters or digits, `&` only
@@ -576,14 +611,16 @@ optional parameter as C#-like text, or `null` when there is none.
   1. A metadata constant (`HasConstant`) is rendered by `FormatParameterConstant`.
   2. Otherwise, a parameter that is not optional has no default (`null`).
   3. Otherwise the parameter's attributes are scanned in order: `[DecimalConstant]` (five
-     arguments; converted by bit pattern, rendered with the invariant culture), `[DateTimeConstant]`
+     arguments; converted by bit pattern, rendered with the invariant culture and the `m` suffix,
+     `1.25m`), `[DateTimeConstant]`
      (rendered as `new DateTime(ticks)`), then `[DefaultParameterValue]` (the argument, unwrapped
      from a boxed `CustomAttributeArgument` when needed, rendered by `FormatParameterConstant`).
   4. An optional parameter with none of these renders `default`.
 - *Constant rendering* (`FormatParameterConstant`): a `null` constant renders `default` for a
   non-nullable value type and `null` for a reference type or `Nullable<T>`; an enum (or
   `Nullable<enum>`) renders `EnumType.Member` when a literal with the same underlying value
-  exists and `(EnumType)n` otherwise; everything else uses `FormatConstantValue`. Enum
+  exists and `(EnumType)n` otherwise; everything else uses `FormatConstantValue` with the declared
+  parameter type, so a `long`, `float`, or `long?` default carries its literal suffix. Enum
   resolution uses `TryResolve` (see Error Handling).
 
 **DotNetEmitter.WithDefault** (internal static): Appends `= value` to a rendered parameter
@@ -727,16 +764,26 @@ type reference to an XML documentation ID string suitable for member-key lookup 
   use it so they cannot drift apart. Headings use the type-only form; rows and signatures use
   names and defaults. A function pointer type in any position (field, property, parameter, return,
   conversion target) is rendered by `TypeNameSimplifier` in C# syntax (`delegate* unmanaged[Cdecl]<int, int>`).
-- `GetInheritanceModifiers` derives `virtual`, `override`, `sealed override`, and `abstract` from
-  the IL flags; interface members, static members, constructors, and final newslot virtuals
-  (interface implementations) get none.
-- `HidesBaseMember` mirrors compiler warning CS0108: a non-override method (same name and parameter
-  types), property, or event with the same name as an accessible member in the resolved base-class chain
-  is rendered with `new`. Unresolvable base types are skipped. Static events render `static` from
-  their add/remove accessor. `BuildFieldSignature` also calls the `FieldDefinition` overload of
-  `HidesBaseMember`, so fields and constants that hide an accessible base member render `new` (for example
-  `public new static int Prot`); compiler-generated backing fields, enum value fields, and special-name
-  fields never do. The remaining limits are the irreducible ones listed under "Irreducible limits" below.
+- `GetInheritanceModifiers` derives `virtual`, `override`, `sealed override`, `abstract`, and
+  `abstract override` from the IL flags; instance interface members, ordinary static members,
+  constructors, and final newslot virtuals (interface implementations) get none. `IsOverride` recognizes
+  an override: a virtual method that reuses its base slot (not `newslot`), or a C# 9 covariant-return
+  override, which needs a new slot and so carries `PreserveBaseOverridesAttribute` and an explicit
+  `.override` of the base-class method (an `.override` of an interface method is an interface
+  implementation). A covariant override therefore reads `public override Dog Clone()`, never
+  `public new virtual Dog Clone()`. An override marked `final` is `sealed override`, also in a sealed
+  type: the compiler sets `final` only for a source `sealed override`. A C# 11 static abstract or static
+  virtual interface member gets ` abstract` or ` virtual` after `static`
+  (`public static abstract TSelf Create()`), also on operators (`BuildOperatorSignature`:
+  `public static abstract TSelf operator +(TSelf left, TSelf right)`,
+  `public static abstract implicit operator TSelf(int value)`).
+- `HidesBaseMember` mirrors compiler warning CS0108 (an override, by `IsOverride`, never hides): a non-override method
+  (same name and parameter types), property, or event with the same name as an accessible member in the resolved
+  base-class chain is rendered with `new`. Unresolvable base types are skipped. Static events render `static` from their
+  add/remove accessor. `BuildFieldSignature` also calls the `FieldDefinition` overload of `HidesBaseMember`, so fields
+  and constants that hide an accessible base member render `new` (for example `public new static int Prot`);
+  compiler-generated backing fields, enum value fields, and special-name fields never do. The remaining limits are the
+  irreducible ones listed under "Irreducible limits" below.
 - `GetAccessibilityPrefix` yields a marker such as `protected` for non-public members in
   overview rows. It deliberately omits `virtual`/`override`; those appear in the signature.
 - `BuildMemberSignature` and `BuildPropertyAccessors` take an `ApiVisibility` (default `All`) and

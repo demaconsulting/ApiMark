@@ -774,10 +774,10 @@ public class DotNetEmitterSingleFileTests
     [InlineData("mode = DefaultValueMode.Slow")]
     [InlineData("value = default")]
     [InlineData("value = 7")]
-    [InlineData("rate = 1.5")]
+    [InlineData("rate = 1.5m")]
     [InlineData("count = null")]
     [InlineData("separator = ','")]
-    [InlineData("limit = 42")]
+    [InlineData("limit = 42L")]
     public void DotNetEmitterSingleFile_Emit_DefaultValueVariants_RenderDefaults(string expected)
     {
         // Arrange / Act

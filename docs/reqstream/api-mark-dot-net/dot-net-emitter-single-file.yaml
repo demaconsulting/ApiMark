@@ -227,6 +227,7 @@ sections:
               - DotNetEmitterSingleFile_Emit_NullableParamsAndAccessorShapes_RendersExactText
               - DotNetEmitterSingleFile_Emit_RequiredMembersType_ListsConstructorAndRequiredModifier
               - DotNetEmitterSingleFile_Emit_ExplicitInterfaceOperators_UseCSharpHeadings
+              - DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-GenericTypeText
             title: DotNetEmitterSingleFile shall escape angle brackets in headings and render type parameter tables and constraints for generic types and methods.
             justification: |

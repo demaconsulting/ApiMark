@@ -17,6 +17,41 @@ sections:
               Array types appear frequently in .NET APIs and must use the idiomatic T[]
               form rather than the CLR array type representation.
             tests: [TypeNameSimplifier_Simplify_ArrayType_ReturnsBracketNotation]
+          - id: ApiMarkDotNet-TypeNameSimplifier-JaggedArrayRankOrder
+            title: TypeNameSimplifier shall write the rank specifiers of an array of arrays in C# order, outermost array first, with each nullable annotation after the array it annotates.
+            justification: |
+              Metadata nests an array of arrays element-first, so writing the ranks in that order
+              names a different type (int[,][] is a two-dimensional array of arrays, int[][,] an
+              array of two-dimensional arrays).
+            tests:
+              - TypeNameSimplifier_Simplify_JaggedArrays_RenderCSharpRankOrder
+              - TypeNameSimplifier_Simplify_JaggedArrayNullability_AnnotatesInCSharpOrder
+              - TypeNameSimplifier_Simplify_FidelityFixture_RendersDeclaredTypes
+          - id: ApiMarkDotNet-TypeNameSimplifier-RenderDynamicType
+            title: TypeNameSimplifier shall render dynamic for every System.Object position that the member's DynamicAttribute marks, reading its flags independently of the nullable flags.
+            justification: |
+              dynamic changes how calls are bound, so it is part of the signature; the compiler
+              encodes it only as DynamicAttribute flags over the positions of the type, which
+              advance at different positions than the nullable flags.
+            tests:
+              - TypeNameSimplifier_Simplify_DynamicFlags_RenderDynamic
+              - TypeNameSimplifier_Simplify_DynamicFlagsAfterWrappers_StayAligned
+              - TypeNameSimplifier_Simplify_DynamicFlagsOnValueTypesTuplesAndNestedTypes_StayAligned
+              - TypeNameSimplifier_Simplify_DynamicFlagsInFunctionPointers_StayAligned
+              - TypeNameSimplifier_Simplify_CombinedTransformFlags_IndexedIndependently
+              - TypeNameSimplifier_Simplify_FidelityFixture_RendersDeclaredTypes
+          - id: ApiMarkDotNet-TypeNameSimplifier-RenderNativeIntegerKeywords
+            title: TypeNameSimplifier shall render nint and nuint for System.IntPtr and System.UIntPtr positions that the member's NativeIntegerAttribute marks, and for every such position in a module that targets .NET 7 or later.
+            justification: |
+              Before .NET 7 the compiler marks native integers with NativeIntegerAttribute; from
+              .NET 7 nint is the keyword of System.IntPtr and no attribute is written, so the
+              target framework decides.
+            tests:
+              - TypeNameSimplifier_Simplify_NativeIntegerFlags_RenderNintAndNuint
+              - TypeNameSimplifier_Simplify_NumericIntPtrModule_RendersNativeIntegerKeywords
+              - TypeNameSimplifier_IsNetCoreAppVersionAtLeast7_Monikers_Classified
+              - TypeNameSimplifier_Simplify_CombinedTransformFlags_IndexedIndependently
+              - TypeNameSimplifier_Simplify_FidelityFixture_RendersDeclaredTypes
           - id: ApiMarkDotNet-TypeNameSimplifier-RenderNullableValueTypesWithQuestionMark
             title: TypeNameSimplifier shall render nullable value types in T? form.
             justification: |

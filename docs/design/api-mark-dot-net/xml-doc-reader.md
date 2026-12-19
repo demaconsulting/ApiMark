@@ -502,6 +502,9 @@ tuple.
   and method type-parameter indices such as ``` ``0 ```). A by-reference parameter (trailing `@`) renders as `ref T`
   (`ref int[]`, `ref byte*`): the identifier cannot tell `out`, `in`, `ref readonly`, and `ref` apart, and `ref` is the
   general by-reference spelling. `System.Nullable{X}` renders as `X?` at any nesting depth (`List<double?>`, `long?[]`).
+  The identifier lists the rank specifiers of an array of arrays element-first (`System.Int32[0:,0:][]`), so
+  `ReverseRankGroups` writes them in C# order, outermost array first (`int[][,]`); a suffix that is not a plain
+  sequence of rank specifiers is kept as it is.
   An empty parameter type is how the compiler writes a function pointer (`M:T.Invoke(,System.Int32)`); its signature is
   not in the identifier, so it is labeled `delegate*` (`FunctionPointerCrefLabel`),
   giving `T.Invoke(delegate*, int)`. A resolved cref to such a method is labeled from metadata like any other method, so

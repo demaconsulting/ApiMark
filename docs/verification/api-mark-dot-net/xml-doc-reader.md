@@ -922,6 +922,12 @@ operator's heading; and ``Lib.operator checked +(Lib, Lib)``, ``Lib.explicit ope
 `XmlDocReader_GetSummary_ResolvedCheckedOperatorCref_RendersHeadingName` and
 `XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName`.
 
+**Unresolved array-of-arrays parameters use C# rank order**: Arrange crefs, through a reader without cref
+targets, to `Lib.Take(System.Int32[0:,0:][],System.String[0:,0:][][0:,0:,0:])` and
+`Lib.Plain(System.Int32[0:,0:],System.Int32[][])`. Act with `GetSummary`. Expected:
+``Lib.Take(int[][,], string[,,][][,])`` and ``Lib.Plain(int[,], int[][])``. Tested by
+`XmlDocReader_FormatCref_UnresolvedJaggedArrayParameter_UsesCSharpRankOrder`.
+
 **Unresolved explicit interface cref labels**: Arrange crefs, through a reader without cref targets, to explicit
 implementations in another assembly: a method of `Ext#IG{System#Int32,System#String}`, a generic method, a method of a
 nested generic interface, a property, an indexer, a generic-math checked addition, and an implicit conversion. Act with

@@ -4493,6 +4493,23 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that the array parameters of a cref that cannot be resolved list their rank
+    ///     specifiers in C# order, outermost array first, although the identifier lists them
+    ///     element-first.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_FormatCref_UnresolvedJaggedArrayParameter_UsesCSharpRankOrder()
+    {
+        // Arrange / Act
+        var jagged = RenderCrefSummary("M:Ext.Lib.Take(System.Int32[0:,0:][],System.String[0:,0:][][0:,0:,0:])", null);
+        var plain = RenderCrefSummary("M:Ext.Lib.Plain(System.Int32[0:,0:],System.Int32[][])", null);
+
+        // Assert
+        Assert.Equal("See `Lib.Take(int[][,], string[,,][][,])`.", jagged);
+        Assert.Equal("See `Lib.Plain(int[,], int[][])`.", plain);
+    }
+
+    /// <summary>
     ///     Validates that a <c>System.Nullable{X}</c> parameter of a cref that cannot be resolved is
     ///     shown as <c>X?</c> at any nesting depth, including array elements and by-reference
     ///     parameters.

@@ -436,6 +436,27 @@ ASCII C0/DEL controls, is rendered as a `\uXXXX` escape rather than as a raw con
 This scenario is tested by
 `DotNetEmitter_FormatConstantValue_C1ControlCharacter_FallsBackToUnicodeEscape`.
 
+**FormatConstantValue escapes line separators and lone surrogates**: Arrange a string with `U+2028`,
+`U+2029`, a lone high and a lone low surrogate, and a valid surrogate pair, and the chars `U+D800` and
+`U+2028`. Act by calling `FormatConstantValue`. Expected: `\u2028`, `\u2029`, `\ud800`, and `\udc00`
+escapes, the surrogate pair kept as it is, and `'\ud800'` and `'\u2028'`. Tested by
+`DotNetEmitter_FormatConstantValue_LineSeparatorAndLoneSurrogate_Escaped`.
+
+**FormatConstantValue writes typed literals**: Arrange `float`, `decimal`, `long`, `uint`, `ulong`,
+`long?`, by-reference `long`, `int`, and `double` declared types and a value without one. Act by calling
+`FormatConstantValue`. Expected: `1.5f`, `1.25m`, `5L`, `7u`, `9UL`, `3L`, `5L`, `4`, `2.5`, `5`, and
+`float.NaN`. Tested by `DotNetEmitter_FormatConstantValue_TypedLiterals_AppendSuffix`.
+
+**Enum member values carry no suffix**: Arrange the `Second` member of the `long`-based `FlagOptions`
+enum. Act by calling `FormatConstantValue` with the member's declared type. Expected: `2`. Tested by
+`DotNetEmitter_FormatConstantValue_EnumTypedValue_NoSuffix`.
+
+**const decimal fields render as constants**: Arrange `LiteralShapes.Rate` (`const decimal`) and
+`LiteralShapes.NotConstant` (`static readonly decimal`). Act by calling `BuildFieldSignature` and
+`TryGetDecimalConstant`. Expected: the metadata shape (`static readonly` with a `DecimalConstantAttribute`
+only on `Rate`), `public const decimal Rate = 1.25m`, and `public static readonly decimal NotConstant`.
+Tested by `DotNetEmitter_BuildFieldSignature_ConstDecimal_RendersConstWithSuffix`.
+
 **BuildFieldSignature appends an enum member's underlying numeric value**: Verifies that an
 enum member field with an explicit numeric value has its signature line append that value
 via the same `FormatConstantValue` path used for plain `const` fields, since Mono.Cecil
@@ -464,7 +485,7 @@ calling `FormatParameterDefault`. Expected: `42` and `"x"`. Tested by
 
 **DecimalConstant is converted safely**: Arrange synthetic `[DecimalConstant]` parameters with
 unsigned arguments and a sign, signed (negative `int`) arguments, and an out-of-range scale. Act by
-calling `FormatParameterDefault`. Expected: `-1.25`, `4294967295`, and `default` with no exception.
+calling `FormatParameterDefault`. Expected: `-1.25m`, `4294967295m`, and `default` with no exception.
 Tested by
 `DotNetEmitter_FormatParameterDefault_DecimalConstantAttribute_HandlesSignedAndOutOfRangeArguments`.
 
@@ -571,6 +592,47 @@ MatrixPort? newTarget)` and `public int Sum(params int[] values)`, with no `void
 **Inheritance modifiers**: Arrange `InheritanceShapes`. Expected: `virtual`, `override`,
 `sealed override`, and `abstract` where applicable, and none on interface members and interface
 implementations. Tested by `DotNetEmitter_BuildMemberSignature_InheritanceShapes_RendersModifiers`.
+
+**Covariant-return overrides**: Arrange `CovariantDog.Clone`, `CovariantDog.Offspring`, and
+`CovariantAnimal.Clone`. Act by calling `IsOverride`, `GetInheritanceModifiers`, and `HidesBaseMember`.
+Expected: the covariant override is a new slot yet an override, ` override` and ` sealed override` for the
+overrides and ` virtual` for the base, and no `new`. Tested by
+`DotNetEmitter_GetInheritanceModifiers_CovariantOverride_ReturnsOverride` and
+`DotNetEmitter_HidesBaseMember_CovariantOverride_ReturnsFalse`.
+
+**Overrides in a sealed type**: Arrange `SealedOverrides`, whose `Text` getter is a source `sealed override`
+and whose `Describe` is a plain override. Expected: the getter is final and reads ` sealed override`,
+`Describe` is not final and reads ` override`. Tested by
+`DotNetEmitter_GetInheritanceModifiers_OverrideInSealedType_SealedOnlyWhenFinal`.
+
+**Fixed buffers, volatile fields, finalizers, and readonly members are recognized**: Arrange
+`FixedBuffers.Data`, `VolatileFields.Flag`, `FinalizerWidget.Finalize`, and the `Get`/`Set` methods of
+`MutableStruct` and `ImmutableStruct`. Expected: `byte` and `16` from `TryGetFixedBuffer`, `IsVolatile`
+only for the volatile field, `IsFinalizer` only for the finalizer, and `IsReadOnlyMember` only for the
+`readonly` method of the non-readonly struct. Tested by
+`DotNetEmitter_MetadataShapes_FixedVolatileFinalizerReadOnly_Recognized`.
+
+**Declaration fidelity signatures**: Arrange the `DeclarationFidelityShapes` fixture emitted at the All
+tier. Act by reading every page's signature. Expected: exact declarations for covariant, `abstract
+override`, and `sealed override` members (also in a sealed type), `fixed byte Data[16]`, arrays of arrays in
+C# rank order, `in`/`out` variance, `[Flags]` and the enum underlying type, `readonly` methods, accessors,
+properties, and events, `volatile` fields, suffixed constants and defaults, `const decimal`, escaped line
+separators, `dynamic` and `nint`/`nuint` in every position, `~Widget()` finalizers, and `static abstract`/`static
+virtual` interface members including operators. Tested by
+`DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations` and
+`DotNetEmitterGradualDisclosure_Emit_StaticAbstractOperators_ShowAbstract`.
+
+**Declaration fidelity rows and headings**: Expected: a fixed buffer row's type `fixed byte`, a finalizer
+row `\~FinalizerWidget()` without accessibility and page heading `\~FinalizerWidget()`, and the rows of
+jagged-array, `dynamic`, and native integer members as in their signatures. Tested by
+`DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_RowsMatchSignatures` and
+`DotNetEmitterGradualDisclosure_Emit_Finalizer_HeadingUsesTildeName`.
+
+**Documentation IDs and pages stay stable**: Arrange the jagged-array, `dynamic`, native integer, and
+finalizer members whose display changed. Expected: `BuildMemberId` equals the compiler's XML documentation ID
+(present in the XML file), the page keeps the metadata name, and a `cref` to the member on the
+`FidelityLinks` page links to that page. Tested by
+`DotNetEmitterGradualDisclosure_Emit_ChangedDisplayNames_KeepDocumentationIdsAndPages`.
 
 **Hiding and static events**: Arrange `ShapeHiding` and `StaticEventHolder`. Expected: `new` on members
 that hide an accessible base member (`public new void Plain()`, `public new virtual void Resize(...)`),
