@@ -38,6 +38,10 @@ public partial class DotNetEmitterOverloadIndexTests
     [GeneratedRegex(@"\[`([^`]+)`\]\(([^)#\s]+\.md)#([^)\s]+)\)")]
     private static partial Regex CodeSpanAnchorLinkPattern();
 
+    /// <summary>Matches the member-kind suffix of a combined member page's section heading (<c> (Property)</c>).</summary>
+    [GeneratedRegex(@" \((?:Field|Property|Event|Method|Constructor)\)$")]
+    private static partial Regex CombinedSectionKindPattern();
+
     /// <summary>Matches a paragraph that is exactly one explicit HTML anchor.</summary>
     [GeneratedRegex("^<a id=\"([^\"]+)\"></a>$")]
     private static partial Regex ExplicitAnchorPattern();
@@ -565,7 +569,7 @@ public partial class DotNetEmitterOverloadIndexTests
             foreach (var match in texts.SelectMany(t => labeledLinkPattern.Matches(t.Replace('\n', ' ')).Cast<Match>()))
             {
                 var section = PageIds(factory, key, folder, match.Groups[2].Value).Single(i => i.Id == match.Groups[3].Value);
-                var heading = section.Heading.Replace("\\", string.Empty, StringComparison.Ordinal);
+                var heading = CombinedSectionKindPattern().Replace(section.Heading.Replace("\\", string.Empty, StringComparison.Ordinal), string.Empty);
                 heading = heading.EndsWith("()", StringComparison.Ordinal) ? heading[..^2] : heading;
                 Assert.True(
                     match.Groups[1].Value.EndsWith("." + heading, StringComparison.Ordinal),

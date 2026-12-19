@@ -2,15 +2,16 @@
 
 ### Verification Approach
 
-`TypeNameSimplifier` applies eleven simplification rules (numbered 0 through 10: by-reference
-unwrapping, primitive aliases, arrays, `Nullable<T>`, well-known namespaces, context namespace,
+`TypeNameSimplifier` applies thirteen simplification rules (numbered 0 through 12: by-reference
+unwrapping, primitive aliases, arrays in C# rank order, `Nullable<T>`, well-known namespaces, context namespace,
 generic arguments, per-position nullable reference suffix, nested generic type chains, pointer
-types, and function pointer types) to convert Mono.Cecil type
+types, function pointer types, `dynamic`, and native integers) to convert Mono.Cecil type
 references into compact, C#-friendly display text. Each rule is unit-testable because a given
 `TypeReference` (plus namespace context and nullable flags) produces a deterministic string. Tests
 obtain type references from two sources: members of the compiled fixture assembly read with
 Mono.Cecil, and type shapes synthesized directly with Mono.Cecil (by-reference, multi-dimensional
-arrays, generic parameters, synthesized `NullableAttribute`/`NullableContextAttribute`). Nullable
+arrays, generic parameters, synthesized `NullableAttribute`/`NullableContextAttribute`/`DynamicAttribute`/
+`NativeIntegerAttribute`, and synthesized modules with a `TargetFrameworkAttribute`). Nullable
 rendering of the fixture members is cross-checked against the .NET reflection oracle
 `System.Reflection.NullabilityInfoContext`. No dependencies are injected; no mocking is required.
 
@@ -25,7 +26,7 @@ process dependencies are required.
 ### Acceptance Criteria
 
 - All `TypeNameSimplifier` unit tests pass with zero failures.
-- Each of the eleven simplification rules (0 through 10) produces the expected simplified name
+- Each of the thirteen simplification rules (0 through 12) produces the expected simplified name
   when exercised individually.
 - All 16 C# primitive aliases (`bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`,
   `long`, `ulong`, `float`, `double`, `decimal`, `char`, `string`, `object`, `void`) are
@@ -42,6 +43,9 @@ process dependencies are required.
   struct-constrained generic parameters with an inherited flag of 2, `NullableContext`
   inheritance (type, method, explicit override), and exhausted flag arrays are each verified by a
   dedicated test.
+- The nullable, `dynamic`, and native integer flags are read independently, each at its own
+  positions (wrappers, value types, `Nullable<T>`, tuple rest positions, nested generic types,
+  function pointer slots), and arrays of arrays render in C# rank order.
 
 ### Test Scenarios
 
@@ -67,6 +71,48 @@ simplification of each type argument. This scenario is tested by
 **Array types use the C# bracket notation**: Verifies that CLR array types are simplified to
 the `T[]` form rather than the verbose CLR array representation, with the element type itself
 simplified. This scenario is tested by `TypeNameSimplifier_Simplify_ArrayType_ReturnsBracketNotation`.
+
+**Arrays of arrays use C# rank order**: Verifies that an array of arrays lists its rank specifiers
+outermost first (`int[][,]`, `int[,][]`, `int[,][][,,]`) although metadata nests them element-first.
+This scenario is tested by `TypeNameSimplifier_Simplify_JaggedArrays_RenderCSharpRankOrder`.
+
+**Arrays of arrays place each nullable annotation on its own array**: Verifies, for every combination
+of nullable flags of the outer array, the inner array, and the element, that the flags are read in
+pre-order and an annotated inner array is written with its own `?` before the outer ranks
+(`string?[]?[]`). This scenario is tested by
+`TypeNameSimplifier_Simplify_JaggedArrayNullability_AnnotatesInCSharpOrder`.
+
+**dynamic is rendered from the DynamicAttribute**: Verifies that `System.Object` renders as `dynamic`
+where its flag is set — the parameterless attribute marks only the outermost position, the array form
+is read per position (`List<dynamic>`, `dynamic[]`), and a set flag on another type is ignored. This
+scenario is tested by `TypeNameSimplifier_Simplify_DynamicFlags_RenderDynamic`.
+
+**Dynamic flags stay aligned across wrappers and value types**: Verifies that every by-reference and
+custom-modifier wrapper consumes one dynamic flag (`ref dynamic`, `in dynamic` of a virtual member);
+that value types, `Nullable<T>`, the rest position of a long tuple, and a constructed nested type (one
+flag for its own name) each consume theirs; and that a function pointer consumes one per peeled slot
+wrapper and a pointer one before its pointed-at type. These scenarios are tested by
+`TypeNameSimplifier_Simplify_DynamicFlagsAfterWrappers_StayAligned`,
+`TypeNameSimplifier_Simplify_DynamicFlagsOnValueTypesTuplesAndNestedTypes_StayAligned`, and
+`TypeNameSimplifier_Simplify_DynamicFlagsInFunctionPointers_StayAligned`.
+
+**Native integers render as nint and nuint**: Verifies that `IntPtr`/`UIntPtr` render as `nint`/`nuint`
+where the `NativeIntegerAttribute` marks them (parameterless form: every position; array form: only the
+native integer positions count), that a module targeting .NET 7 or later renders every `IntPtr` as `nint`,
+and that .NET Standard, .NET Framework, and .NET 6 modules keep `IntPtr`. These scenarios are tested by
+`TypeNameSimplifier_Simplify_NativeIntegerFlags_RenderNintAndNuint`,
+`TypeNameSimplifier_Simplify_NumericIntPtrModule_RendersNativeIntegerKeywords`, and
+`TypeNameSimplifier_IsNetCoreAppVersionAtLeast7_Monikers_Classified`.
+
+**The transform flag streams are indexed independently**: Verifies on one type that combines a nullable
+generic, a tuple, `dynamic`, a native integer, and `Nullable<int>` (`List<(string?, dynamic, nint, int?)>?[]`)
+that each stream advances only at its own positions. This scenario is tested by
+`TypeNameSimplifier_Simplify_CombinedTransformFlags_IndexedIndependently`.
+
+**Compiled declarations render as written**: Verifies on the compiled fixture that `dynamic` (by value,
+`in` on a virtual member, nested generic argument, inside nullable tuples and a long tuple), arrays of
+arrays, and native integers render as declared. This scenario is tested by
+`TypeNameSimplifier_Simplify_FidelityFixture_RendersDeclaredTypes`.
 
 **Common well-known namespace types use their short names**: Verifies that types from
 `System.Collections.Generic` (such as `List<T>`, `Dictionary<K,V>`, `IEnumerable<T>`) and

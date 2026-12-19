@@ -45,7 +45,7 @@ sections:
               - TypeLinkResolver_Linkify_ExternalNonSystemType_ReturnsPlainNameAndTracksExternalType
               - DotNetGenerator_Generate_ExternalNonSystemParameterType_EmitsExternalTypesSection
           - id: ApiMarkDotNet-TypeLinkResolver-RenderArrayTypesWithSuffix
-            title: TypeLinkResolver shall render array types by appending the array rank suffix to the element type name.
+            title: TypeLinkResolver shall render array types by appending the array rank suffixes to the element type name, outermost array first as C# writes them.
             justification: |
               C# array types such as string[] and int[,] are common in API signatures. Rendering
               them with the correct suffix ensures the generated Markdown matches the C# syntax
@@ -54,6 +54,15 @@ sections:
             tests:
               - TypeLinkResolver_Linkify_ArrayType_AppendsArraySuffix
               - TypeLinkResolver_Linkify_MultiDimensionalArrayType_AppendsRankSuffix
+              - TypeLinkResolver_Linkify_JaggedDynamicAndNativeIntegerTypes_RenderCSharpForms
+          - id: ApiMarkDotNet-TypeLinkResolver-RenderDynamicAndNativeIntegerTypes
+            title: TypeLinkResolver shall render dynamic, nint, nuint, and arrays of arrays in table cells exactly as TypeNameSimplifier renders them in signatures, apart from Markdown escaping and links.
+            justification: |
+              A table cell that disagrees with the signature block misleads the reader; reading the
+              transform flags through the same helper keeps the two identical.
+            tests:
+              - TypeLinkResolver_Linkify_JaggedDynamicAndNativeIntegerTypes_MatchSimplifiedText
+              - TypeLinkResolver_Linkify_JaggedDynamicAndNativeIntegerTypes_RenderCSharpForms
           - id: ApiMarkDotNet-TypeLinkResolver-RenderGenericTypesWithTypeArguments
             title: TypeLinkResolver shall render generic container types by appending the resolved type argument list in angle-bracket notation.
             justification: |

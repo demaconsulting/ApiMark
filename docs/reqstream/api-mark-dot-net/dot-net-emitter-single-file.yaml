@@ -220,13 +220,16 @@ sections:
             tests:
               - DotNetEmitterSingleFile_Emit_LangExample_TagsCodeBlocksWithLanguage
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-RenderFullSignatureText
-            title: DotNetEmitterSingleFile shall render bullets, headings, and signatures with parameter names, nullability, params, modifiers, and visibility-filtered accessors.
+            title: DotNetEmitterSingleFile shall render bullets, headings, and signatures with parameter names, nullability, params, modifiers, visibility-filtered accessors, the [Obsolete] line of included obsolete elements, and the parameter types of indexer headings.
             justification: |
               The single-file output must carry the same signature information as gradual disclosure.
             tests:
               - DotNetEmitterSingleFile_Emit_NullableParamsAndAccessorShapes_RendersExactText
               - DotNetEmitterSingleFile_Emit_RequiredMembersType_ListsConstructorAndRequiredModifier
               - DotNetEmitterSingleFile_Emit_ExplicitInterfaceOperators_UseCSharpHeadings
+              - DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+              - DotNetEmitterSingleFile_Emit_IncludeObsolete_SignaturesShowObsoleteAttribute
+              - DotNetEmitterSingleFile_Emit_IndexerOverloads_DistinctHeadings
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-GenericTypeText
             title: DotNetEmitterSingleFile shall escape angle brackets in headings and render type parameter tables and constraints for generic types and methods.
             justification: |

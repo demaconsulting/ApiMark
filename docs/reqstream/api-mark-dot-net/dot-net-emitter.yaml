@@ -139,18 +139,37 @@ sections:
               - DotNetEmitter_FormatConstantValue_StringWithControlCharacters_EscapesAllOfThem
               - DotNetEmitter_FormatConstantValue_UnnamedControlCharacter_FallsBackToUnicodeEscape
               - DotNetEmitter_FormatConstantValue_C1ControlCharacter_FallsBackToUnicodeEscape
+              - DotNetEmitter_FormatConstantValue_LineSeparatorAndLoneSurrogate_Escaped
+              - DotNetEmitter_BuildFieldSignature_ConstDecimal_RendersConstWithSuffix
+          - id: ApiMarkDotNet-DotNetEmitter-RenderLiteralTypeSuffixes
+            title: DotNetEmitter shall write constant and default values as valid C# literals of their declared type, with the f, m, L, u, and UL suffixes of float, decimal, long, uint, and ulong values, a const decimal field as a constant, and the line and paragraph separators and lone surrogates of string and char literals escaped.
+            justification: |
+              A value such as decimal m = 1.25 or float f = 1.5 is not valid C#, a const decimal is
+              stored as a static readonly field with a DecimalConstantAttribute, and a raw line
+              separator cannot appear in a C# literal and would break the Markdown line. Enum member
+              values keep their plain number, since their declared type is the enum.
+            tests:
+              - DotNetEmitter_FormatConstantValue_TypedLiterals_AppendSuffix
+              - DotNetEmitter_FormatConstantValue_EnumTypedValue_NoSuffix
+              - DotNetEmitter_FormatConstantValue_LineSeparatorAndLoneSurrogate_Escaped
+              - DotNetEmitter_BuildFieldSignature_ConstDecimal_RendersConstWithSuffix
+              - DotNetEmitter_FormatParameterDefault_DecimalConstantAttribute_HandlesSignedAndOutOfRangeArguments
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+              - DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations
           - id: ApiMarkDotNet-DotNetEmitter-RenderDefaultParameterValues
             title: DotNetEmitter shall render the default value of optional parameters in method and operator signatures.
             justification: |
               Default values are part of the callable contract. Constants, enum members (or a numeric
               cast when no member matches), decimal and date-time constants, and
-              DefaultParameterValue attributes must all be rendered so readers know what a call omits.
+              DefaultParameterValue attributes must all be rendered so readers know what a call omits;
+              numeric values carry their C# type suffix (see RenderLiteralTypeSuffixes).
             tests:
               - DotNetEmitter_BuildMethodSignature_DefaultValues_RendersDefaults
               - DotNetEmitter_BuildMethodSignature_ExtendedDefaultValues_RendersDefaults
               - DotNetEmitter_FormatParameterDefault_DefaultParameterValueAttribute_RendersValue
               - DotNetEmitter_FormatParameterDefault_DecimalConstantAttribute_HandlesSignedAndOutOfRangeArguments
               - DotNetEmitter_BuildOperatorSignature_ParameterWithDefault_RendersDefault
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations
           - id: ApiMarkDotNet-DotNetEmitter-OmitDefaultValuesFromDisplayNames
             title: DotNetEmitter shall not include parameter default values in method display names or file names.
             justification: |
@@ -241,13 +260,89 @@ sections:
               - DotNetEmitter_BuildMemberSignature_NullableMatrixAndParams_RendersExactSignature
               - DotNetEmitter_BuildDelegateSignature_ParamsDelegate_RendersParamsKeyword
           - id: ApiMarkDotNet-DotNetEmitter-RenderInheritanceModifiers
-            title: DotNetEmitter shall render new, virtual, override, sealed override, abstract, and static modifiers on method, property, and event signatures, and none on interface members, static members, or interface implementations.
+            title: DotNetEmitter shall render new, virtual, override, sealed override, abstract, abstract override, and static modifiers on method, property, and event signatures, and none on instance interface members, other static members, or interface implementations.
             justification: |
-              Readers must know whether a member can be or has been overridden.
+              Readers must know whether a member can be or has been overridden. A covariant-return
+              override is a new slot in metadata but an override in C#, so it must read override and
+              never new virtual; the compiler marks an override final only for a source sealed
+              override, so sealed override is shown whenever it is final, also in a sealed type.
             tests:
               - DotNetEmitter_BuildMemberSignature_InheritanceShapes_RendersModifiers
               - DotNetEmitter_BuildMemberSignature_HidingAndStaticEvent_RendersNewAndStatic
               - DotNetEmitter_BuildMethodSignature_HidingVirtualAndOverload_RendersNewOnlyOnHider
+              - DotNetEmitter_GetInheritanceModifiers_CovariantOverride_ReturnsOverride
+              - DotNetEmitter_HidesBaseMember_CovariantOverride_ReturnsFalse
+              - DotNetEmitter_GetInheritanceModifiers_OverrideInSealedType_SealedOnlyWhenFinal
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+          - id: ApiMarkDotNet-DotNetEmitter-RenderStaticInterfaceMemberModifiers
+            title: DotNetEmitter shall render static abstract and static virtual on the signatures of C# 11 static abstract and static virtual interface members, including operators.
+            justification: |
+              A static abstract member must be implemented by every implementing type and a static
+              virtual one may be; without the modifier the signature reads as an ordinary static
+              member the interface implements itself.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+              - DotNetEmitterGradualDisclosure_Emit_StaticAbstractOperators_ShowAbstract
+              - DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+          - id: ApiMarkDotNet-DotNetEmitter-RenderFixedSizeBuffers
+            title: DotNetEmitter shall render a fixed size buffer field as declared in C# (public fixed byte Data[16]), with its element type in overview rows.
+            justification: |
+              The compiler gives a fixed size buffer a generated struct type whose name is not valid
+              C#; the declared element type and length, kept in FixedBufferAttribute, are what a
+              caller uses.
+            tests:
+              - DotNetEmitter_MetadataShapes_FixedVolatileFinalizerReadOnly_Recognized
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_RowsMatchSignatures
+              - DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+          - id: ApiMarkDotNet-DotNetEmitter-RenderTypeParameterVariance
+            title: DotNetEmitter shall render the in and out variance of the type parameters in interface and delegate declaration signatures.
+            justification: |
+              Variance decides which conversions between constructed types are allowed, so it is
+              part of the contract of a generic interface or delegate.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+              - DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+          - id: ApiMarkDotNet-DotNetEmitter-RenderEnumUnderlyingTypeAndFlags
+            title: DotNetEmitter shall render an enum's underlying type when it is not int, and a [Flags] line before the signature of a flags enum.
+            justification: |
+              The underlying type decides the range of values and the size of the enum, and
+              [Flags] tells the reader that values combine as bit flags.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+              - DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+          - id: ApiMarkDotNet-DotNetEmitter-RenderReadOnlyMembers
+            title: DotNetEmitter shall render the readonly modifier of methods, properties, accessors, and events declared readonly in a struct that is not itself readonly.
+            justification: |
+              A readonly member promises not to change the struct, which lets callers use it on
+              read-only references without a defensive copy. The accessors of an auto-implemented
+              property are implicitly readonly and are not marked.
+            tests:
+              - DotNetEmitter_MetadataShapes_FixedVolatileFinalizerReadOnly_Recognized
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+              - DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+          - id: ApiMarkDotNet-DotNetEmitter-RenderVolatileFields
+            title: DotNetEmitter shall render the volatile modifier of a volatile field.
+            justification: |
+              volatile changes the memory-ordering guarantees of every access to the field, which
+              callers that share it between threads rely on.
+            tests:
+              - DotNetEmitter_MetadataShapes_FixedVolatileFinalizerReadOnly_Recognized
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+              - DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+          - id: ApiMarkDotNet-DotNetEmitter-RenderFinalizers
+            title: DotNetEmitter shall render a finalizer as ~Type() in its signature, heading, and overview row, while its page file name and documentation ID stay those of Finalize.
+            justification: |
+              C# declares a finalizer as ~Type() and forbids overriding Finalize directly, so
+              protected override void Finalize() is not a declaration a reader can write; the
+              metadata name keeps the page and its cross-references stable.
+            tests:
+              - DotNetEmitter_MetadataShapes_FixedVolatileFinalizerReadOnly_Recognized
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations
+              - DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_RowsMatchSignatures
+              - DotNetEmitterGradualDisclosure_Emit_Finalizer_HeadingUsesTildeName
+              - DotNetEmitterGradualDisclosure_Emit_ChangedDisplayNames_KeepDocumentationIdsAndPages
+              - DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations
           - id: ApiMarkDotNet-DotNetEmitter-HideInvisibleAccessors
             title: DotNetEmitter shall omit property accessors that are not visible at the selected visibility tier, and shall show every accessor of a documented explicit interface implementation.
             justification: |
@@ -484,6 +579,72 @@ sections:
             tests:
               - DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters
               - DotNetEmitter_BuildMemberSignature_ExplicitInterfaceMembers_RenderCSharpSyntax
+          - id: ApiMarkDotNet-DotNetEmitter-NameIndexersWithParameterTypes
+            title: DotNetEmitter shall name an indexer in headings, overview rows, cross-reference labels, and documentation coverage reports by its metadata name followed by its parameter types in brackets (Item[int], Item[string, int], IIndexerSource.Item[int]), as declared with nullable annotations.
+            justification: |
+              A type can declare several indexers, which all share the metadata name Item; without
+              their parameter types their headings and rows read the same and a reader cannot tell
+              which one a section documents, while method overloads are already named with theirs.
+            tests:
+              - DotNetEmitter_GetMemberDisplayName_Indexers_ListParameterTypes
+              - DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters
+              - DotNetEmitter_GetMemberDisplayName_ExplicitInterfaceMembers_UseCSharpNames
+              - DotNetEmitter_GetMemberDisplayName_ExplicitNullableInterfaceArguments_ShowAnnotations
+              - DotNetEmitterGradualDisclosure_Emit_IndexerOverloads_DistinctHeadingsAndAnchors
+              - DotNetEmitterSingleFile_Emit_IndexerOverloads_DistinctHeadings
+          - id: ApiMarkDotNet-DotNetEmitter-ListRecordSynthesizedMembers
+            title: DotNetEmitter shall list the Deconstruct method, the Equals method that takes the record itself, and the == and != operators that the C# compiler synthesizes for a record or record struct, and shall leave out the other synthesized members (the clone method, the copy constructor, EqualityContract, PrintMembers, the ToString, GetHashCode, and Equals(object) overrides, and a derived record's Equals override for its base record), shall leave out of a derived record's Inherited Members every member the compiler synthesizes for the base record except its Deconstruct, and shall list user-declared members of any of these names as usual, both among the record's own members and in a derived record's Inherited Members unless the derived record overrides them.
+            justification: |
+              Callers deconstruct a positional record and compare records with Equals, == and !=, so
+              this public API must be documented although the compiler marks it as generated. The
+              other synthesized members are either not callable from C# (the clone method, the copy
+              constructor used only by with expressions), protected hooks of the record pattern C#
+              code never calls, or overrides with the contract of the members they override. A
+              user-declared overload such as Equals(string) or ToString(string) is ordinary API that a
+              derived record inherits, so review of PR #169 found that hiding a base record's members
+              by name alone dropped it from the derived record's Inherited Members.
+            tests:
+              - DotNetEmitter_GetCandidateMembers_Records_ListPublicSynthesizedMembersOnly
+              - DotNetEmitter_GetCandidateMembers_UserDeclaredRecordMembers_Listed
+              - DotNetEmitter_GetCandidateMembers_RecordWithUserDeclaredOverloads_ListsOverloads
+              - DotNetEmitterGradualDisclosure_Emit_Record_ListsSynthesizedMembers
+              - DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsBaseDeconstruct
+              - DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsUserDeclaredOverloads
+              - DotNetEmitterGradualDisclosure_Emit_DerivedFromGenericRecord_HidesSynthesizedEquals
+              - DotNetEmitterSingleFile_Emit_DerivedRecord_InheritsUserDeclaredOverloads
+          - id: ApiMarkDotNet-DotNetEmitter-RecordSynthesizedMemberSummaries
+            title: DotNetEmitter shall describe each listed synthesized record member that has no documentation with a standard sentence naming the record and its kind (Deconstructs the `Point` record into its positional parameters; Returns whether this `Point` record and `other` have equal values; Returns whether two `Point` records have equal values or different values), record struct for a record struct.
+            justification: |
+              C# offers no place to document a member the compiler synthesizes, so without a standard
+              sentence every listed record member would show the no-description placeholder and
+              suggest the documentation is incomplete.
+            tests:
+              - DotNetEmitter_GetMemberSummary_RecordSynthesizedMembers_StandardSummaries
+              - DotNetEmitterGradualDisclosure_Emit_Record_ListsSynthesizedMembers
+          - id: ApiMarkDotNet-DotNetEmitter-RecordSynthesizedParameterDescriptions
+            title: DotNetEmitter shall describe each parameter of a listed synthesized record member with a standard sentence in every Parameters table (When this method returns, contains the value of the `X` property, or field when a field backs the positional parameter, for a Deconstruct out parameter; The `Point` record to compare with this record for Equals; The first or second `Point` record to compare for the == and != operators), record struct for a record struct, and shall show a parameter's own documentation instead when it has one.
+            justification: |
+              C# offers no place to document the parameters of a member the compiler synthesizes, so
+              without a standard sentence every parameter of a listed record member would show the
+              no-description placeholder and suggest the documentation is incomplete. The record's
+              primary-constructor parameter text describes a constructor input, not an output, so it
+              is not reused.
+            tests:
+              - DotNetEmitter_GetParameterDescription_RecordSynthesizedParameters_StandardDescriptions
+              - DotNetEmitter_GetParameterDescription_DocumentedParameter_UsesDocumentation
+              - DotNetEmitterGradualDisclosure_Emit_RecordDeconstruct_DescribesOutParameters
+              - DotNetEmitterSingleFile_Emit_RecordDeconstruct_DescribesOutParameters
+          - id: ApiMarkDotNet-DotNetEmitter-MarkObsoleteDeclarations
+            title: DotNetEmitter shall begin the signature of every documented obsolete type, delegate, and member with its source [Obsolete] attribute and arguments ([Obsolete], [Obsolete("message")], [Obsolete("message", true)], DiagnosticId and UrlFormat), each value written as an escaped C# literal, indented inside a C# 14 extension block, and shall never show the compiler's required-members or ref struct protection markers.
+            justification: |
+              Obsolete types and members are only documented with --include-obsolete; a reader of
+              those pages must still see that the element is obsolete, what to use instead, and
+              whether using it is an error. The compiler's protection markers are not deprecations.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_IncludeObsolete_SignaturesShowObsoleteAttribute
+              - DotNetEmitter_BuildSignatures_CompilerObsoleteMarkers_NotRendered
+              - DotNetEmitterGradualDisclosure_Emit_ExcludeObsolete_NoObsoleteMarkers
+              - DotNetEmitterSingleFile_Emit_IncludeObsolete_SignaturesShowObsoleteAttribute
           - id: ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
             title: DotNetEmitter shall give every C# operator a distinct readable anchor word (plus, multiply, checked-plus, plus-assign, negate, unary-plus, increment-assign), so the anchors of operators that differ only in their symbol differ.
             justification: |

@@ -320,10 +320,10 @@ contribute to the minimum-indentation calculation. This scenario is tested by
 `XmlDocReader_GetExampleParts_CodeWithBlankLinesInMiddle_PreservesBlankLines`.
 
 **GetExampleParts strips common indent from no-code-children fallback path**:
-Verifies that when the `<example>` element has no `<code>` children and the entire
-value is treated as a single code block, the same `DedentCode` logic is applied so
-indented content is returned flush-left. This scenario is tested by
-`XmlDocReader_GetExampleParts_NoCodeElement_IndentedContent_StripsCommonIndent`.
+Verifies that when the `<example>` element has no `<code>` children, the entire
+indented value is returned as a single prose part with its whitespace normalized, so
+no fence and no stray indentation remain. This scenario is tested by
+`XmlDocReader_GetExampleParts_NoCodeElement_IndentedContent_StripsCommonIndentAsProse`.
 
 **GetSummary follows a cref inheritdoc reference**: Verifies that
 `<inheritdoc cref="M:Target" />` causes the lookup to read the summary from the
@@ -856,9 +856,14 @@ literal IDs the compiler writes to the fixture's XML documentation (not IDs rebu
 `XmlDocReader_GetSummary_ResolvedNestedGenericCref_UsesDeclaredTypeParameterNames`.
 
 **Indexer cref labels**: Reference the fixture indexer `CrefLinkingClass.Item(System.Int32)` through a fixture
-`CrefLinkContext` and an external by-reference indexer `Ext.Lib.Item(System.Int32@)` without one. Expected:
-``CrefLinkingClass.Item`` and ``Lib.Item``, with no parameter list and no `ref`. Tested by
-`XmlDocReader_GetSummary_IndexerCref_RendersNameWithoutParameters`.
+`CrefLinkContext` and an external indexer `Ext.Lib.Item(System.String,System.Int32[])` without one. Expected:
+``CrefLinkingClass.Item[int]`` (from metadata) and ``Lib.Item[string, int[]]`` (from the identifier), with the
+parameter types in brackets like the indexer's heading; an unresolved explicit indexer
+`Ext.Impl.Ext#IFoo#Item(System.Int32)` is ``Impl.IFoo.Item[int]`` and a resolved one
+``ExplicitIndexerClass.IIndexerSource.Item[int]``. Tested by
+`XmlDocReader_GetSummary_IndexerCref_ListsParameterTypes`,
+`XmlDocReader_GetSummary_UnresolvedExplicitInterfaceCref_RendersCSharpInterfaceName`, and
+`XmlDocReader_GetSummary_ResolvedExplicitPropertyCref_RendersDisplayName`.
 
 **Resolved label without a link context**: Construct a reader with the fixture assembly's `CrefTargetResolver` and
 call the public `GetSummary(string)` on a summary referencing `TryExport` and the `ExportedFile` type. Expected: the
@@ -922,11 +927,17 @@ operator's heading; and ``Lib.operator checked +(Lib, Lib)``, ``Lib.explicit ope
 `XmlDocReader_GetSummary_ResolvedCheckedOperatorCref_RendersHeadingName` and
 `XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName`.
 
+**Unresolved array-of-arrays parameters use C# rank order**: Arrange crefs, through a reader without cref
+targets, to `Lib.Take(System.Int32[0:,0:][],System.String[0:,0:][][0:,0:,0:])` and
+`Lib.Plain(System.Int32[0:,0:],System.Int32[][])`. Act with `GetSummary`. Expected:
+``Lib.Take(int[][,], string[,,][][,])`` and ``Lib.Plain(int[,], int[][])``. Tested by
+`XmlDocReader_FormatCref_UnresolvedJaggedArrayParameter_UsesCSharpRankOrder`.
+
 **Unresolved explicit interface cref labels**: Arrange crefs, through a reader without cref targets, to explicit
 implementations in another assembly: a method of `Ext#IG{System#Int32,System#String}`, a generic method, a method of a
 nested generic interface, a property, an indexer, a generic-math checked addition, and an implicit conversion. Act with
 `GetSummary`. Expected: ``Impl.IG<int, string>.Run(int)``, ``Impl.IShape<int>.Map<T>(T)``,
-``Impl.Outer<string>.Inner<int>.INested<long>.Combine(string, int)``, ``Impl.IFoo.Value``, ``Impl.IFoo.Item``,
+``Impl.Outer<string>.Inner<int>.INested<long>.Combine(string, int)``, ``Impl.IFoo.Value``, ``Impl.IFoo.Item[int]``,
 ``Vector.IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)``, and
 ``Shape.implicit IConv<Shape>.operator Shape(int)`` — no `#` or braces. Tested by
 `XmlDocReader_GetSummary_UnresolvedExplicitInterfaceCref_RendersCSharpInterfaceName`.
@@ -941,7 +952,7 @@ hint, and no hint. Expected: info strings `xml`, `python`, `csharp`, `csharp`. T
 
 **Cref to an explicitly implemented property or event**: Verifies that a cref, written as the compiler writes it, to
 an explicit interface indexer and event of the documented assembly is labeled
-`` `ExplicitIndexerClass.IIndexerSource.Item` `` and
+`` `ExplicitIndexerClass.IIndexerSource.Item[int]` `` and
 `` `ExplicitNestedImpl.NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed` `` instead of the escaped
 identifier. Tested by `XmlDocReader_GetSummary_ResolvedExplicitPropertyCref_RendersDisplayName`.
 

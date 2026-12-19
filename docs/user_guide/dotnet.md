@@ -118,18 +118,22 @@ Cross-reference links to an operator use its
 anchor. The C# 14 compound-assignment and instance increment and decrement operators
 (`operator +=`, `operator checked ++`) are shown as instance members, without `static`, in their signatures.
 
-Explicit interface implementations are named and declared as in C#, with the
-interface before the member name and without `private`: `IGenericSource<int>.GetItem()` with the signature
-`int IGenericSource<int>.GetItem()`, and `IIndexerSource.Item` with `int IIndexerSource.this[int index] { get; set; }`.
-The interface keeps the nullable annotations of its type arguments as the type declares them in headings, rows,
-signatures, and cref labels (`IEquatable<Foo?>.Equals(Foo?)`); page names do not show them
-(`IEquatable{Foo}.Equals.md`), because the compiler's member names and IDs do not either.
-Explicitly implemented interface operators, such as generic-math operators, are listed on the operators page
-(`IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)`, signature
-`static Vector IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector left, Vector right)`). Indexers
-keep the name `Item` in headings and tables; their signatures declare `this[int index]`, and their pages list the index
-parameters with their `<param>` descriptions in a Parameters table, as method pages do. An explicit implementation of
-an ordinary interface method that is only named like an operator (`int IFoo.op_Addition(int, int)`) stays a method.
+Explicit interface implementations are named and declared as in C#, with the interface before the member name and
+without `private`: `IGenericSource<int>.GetItem()` with the signature `int IGenericSource<int>.GetItem()`, and
+`IIndexerSource.Item[int]` with `int IIndexerSource.this[int index] { get; set; }`. The interface keeps the nullable
+annotations of its type arguments as the type declares them in headings, rows, signatures, and cref labels
+(`IEquatable<Foo?>.Equals(Foo?)`); page names do not show them (`IEquatable{Foo}.Equals.md`), because the compiler's
+member names and IDs do not either. Explicitly implemented interface operators, such as generic-math operators, are
+listed on the operators page (`IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)`, signature
+`static Vector IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector left, Vector right)`). Indexers are
+named `Item` followed by their parameter types in brackets in headings, tables, cross-reference labels, and
+`--enforce-docs` reports (`Item[int]`, `Item[string, int]`; an indexer renamed with `[IndexerName]` keeps that name), so
+the indexers of one type can be told apart; their signatures declare `this[int index]`, and their pages list the index
+parameters with their `<param>` descriptions in a Parameters table, as method pages do. The indexers of one type share
+one page (`Item.md`) with one section each (`## Item[int] (Property)`), and each table row and cross-reference link goes
+to its own section. Every other page that several members share (same-named members of different extension blocks) works
+the same way. An explicit implementation of an ordinary interface method that is only named like an operator
+(`int IFoo.op_Addition(int, int)`) stays a method.
 
 An explicit implementation is private in compiled metadata, but callers reach it through the interface, so it is
 documented at a `--visibility` tier exactly when the interface member it implements is visible at that tier. That
@@ -169,6 +173,24 @@ base type's assembly cannot be resolved, a note says so; supply the assembly wit
 The primary constructor of a positional `record` or `record struct` is described as "Initializes a new
 instance of the `Type` record." instead of repeating the type summary the compiler copies onto it;
 explicitly documented constructors keep their own text.
+
+A record also lists the members the compiler adds to it that you call in C#: the `Deconstruct` method of a positional
+record, the `Equals` method that takes the record itself, and the `==` and `!=` operators (on the operators page).
+C# has no place for their doc comments, so they are described with standard sentences: "Deconstructs the `Point`
+record into its positional parameters.", "Returns whether this `Point` record and `other` have equal values.", and
+"Returns whether two `Point` records have equal values." (or "different values"), with `record struct` for a record
+struct. Their parameters get standard descriptions too: each `out` parameter of `Deconstruct` reads "When this method
+returns, contains the value of the `X` property." (`field` when a field you declare backs the positional parameter),
+the parameter of `Equals` reads "The `Point` record to compare with this record.", and the operands of `==` and `!=`
+read "The first `Point` record to compare." and "The second `Point` record to compare.". The `<param>` text of the
+record itself describes the constructor's inputs, so it is not reused for `Deconstruct`. `--enforce-docs` never
+reports these members. The other members the compiler adds are not listed: the clone method and
+the copy constructor (used only by `with` expressions), `EqualityContract` and `PrintMembers` (protected parts of the
+record pattern that C# code does not call), the `ToString`, `GetHashCode`, and `Equals(object)` overrides (they keep
+the meaning of the `Object` members they override), and a derived record's `Equals` override for its base record. A
+member with any of these names that you declare yourself is listed as usual, also under a derived record's Inherited
+Members unless the derived record overrides it (for example an `Equals(string)` or `ToString(string)` overload, or a
+`sealed override ToString()`). A derived record lists its base record's `Deconstruct` under Inherited Members too.
 
 The parameterless constructor that the compiler adds to a class or record that declares no constructor cannot carry a
 doc comment, so it is described as "Initializes a new instance of the `Type` class with default values." (`record` for a
@@ -267,8 +289,37 @@ Additional details rendered in signatures:
   (`M:Ns.T.Invoke(,,)`), so overloads that differ only in their function pointer types share one ID and therefore one
   documentation entry. A `cref` cannot name a function pointer type itself, and a cref written as a raw ID to a method
   outside the documented assembly shows `delegate*` for each of them (`Native.Invoke(delegate*, int)`).
-- `virtual`, `override`, `sealed override` and `abstract` modifiers on methods, properties and
-  events; interface members and interface implementations carry no modifier.
+- `virtual`, `override`, `sealed override`, `abstract` and `abstract override` modifiers on methods, properties and
+  events. A covariant-return override reads `public override Dog Clone()`, and an override declared `sealed override`
+  keeps `sealed` also in a sealed class. Instance interface members and interface implementations carry no modifier;
+  C# 11 static abstract and static virtual interface members read `public static abstract TSelf Create()` and
+  `public static virtual int Count { get; }`, operators included
+  (`public static abstract TSelf operator +(TSelf left, TSelf right)`).
+- Generic interfaces and delegates keep the variance of their type parameters
+  (`public interface IVariant<in TIn, out TOut>`, `public delegate TOut Factory<out TOut>()`); headings and links name
+  them without it (`IVariant<TIn, TOut>`).
+- An enum shows its underlying type unless it is `int` (`public enum Color : byte`), and a flags enum is preceded by a
+  `[Flags]` line.
+- `readonly` members of a struct that is not itself `readonly`: `public readonly int Get()`,
+  `public int Value { readonly get; set; }`, `public readonly int Length { get; }`, and
+  `public readonly event EventHandler? Changed`. The accessors of an auto-implemented property are implicitly
+  `readonly`, and compiled metadata cannot tell an explicit `readonly get;` on one apart, so it is not shown.
+- `volatile` fields (`public static volatile bool Ready`), and `fixed` size buffers as declared
+  (`public fixed byte Data[16]`, with `fixed byte` in the Type cell).
+- Constants and default values are valid C# literals of their type: `1.5f`, `1.25m`, `5L`, `7u`, and `9UL` for
+  `float`, `decimal`, `long`, `uint`, and `ulong` values (enum values keep their member name or plain number), and a
+  `const decimal` field reads `public const decimal Rate = 1.25m`. Line and paragraph separators (`\u2028`, `\u2029`)
+  and control characters in string and char literals are escaped.
+- `dynamic` wherever the declaration uses it (`public dynamic Echo(dynamic d, List<dynamic> l)`,
+  `ref dynamic`, `(int Id, dynamic Value)`, `class Bag : List<dynamic>`), and `nint`/`nuint` for native integers. An
+  assembly that targets .NET 7 or later shows every `IntPtr`/`UIntPtr` as `nint`/`nuint`, because there `nint` is just
+  the C# keyword for `System.IntPtr` and compiled metadata cannot tell the two spellings apart; an assembly for an
+  earlier target shows `nint` only where it was declared. A cref to a member outside the documented assembly shows
+  `object` and `IntPtr`, because the cref text cannot carry `dynamic` or `nint`.
+- Arrays of arrays list their ranks as C# does, outermost array first: `int[][,]` is an array of two-dimensional
+  arrays, also in cref labels.
+- A finalizer reads `~Widget()` in its signature, heading, and overview row; its page keeps the name
+  `Finalize.md`.
 - Property accessors that are not visible at the selected `--visibility` tier are omitted
   (a `private set` or `internal set` does not appear at the default tiers).
 - Types from referenced assemblies always appear by their short name (`ExternalBaseClass`, never
@@ -314,7 +365,8 @@ C# syntax (`Impl.IFoo<int>.Run(int)`, `Shape.implicit IConv<Shape>.operator Shap
 enclosing types (outermost first) and then the method: a single type parameter is shown as `T` and several as
 `T1`..`Tn`, so each name means one parameter throughout the label (`Box<T1>.Map<T2>(T1, T2)`, and
 `Inner<T2>.implicit operator T2(Outer<T1>.Inner<T2>)` for a conversion of the nested `Outer<T>.Inner<U>` to `U`).
-Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A type nested in a
+Property, field, and event crefs show `Type.Name` without parameters, like their headings; indexer crefs show the
+parameter types in brackets, like their headings (`Widget.Item[int]`). A type nested in a
 generic type is written with each type's own type arguments, as in C#: a parameter of type `Outer<int>.Inner<string>`
 shows exactly that (not `Inner<int, string>`), and its link leads to the `Inner` page. A generic type nested only in
 non-generic types keeps its short name (`Inner<string>`). A text-only `<example>` is shown as prose. Namespace pages
@@ -377,7 +429,12 @@ in it.
 ### Obsolete Members
 
 Types (including nested types) and members annotated with `[Obsolete]` are excluded from the output by default. Pass
-`--include-obsolete` to include them.
+`--include-obsolete` to include them. The signature of each included obsolete type, delegate, enum member, or member
+then starts with its `[Obsolete]` attribute as written in source, so the page says that it is obsolete, what to use
+instead, and whether using it is an error: `[Obsolete]`, `[Obsolete("Use Next.")]`, `[Obsolete("Gone.", true)]`, or
+`[Obsolete("Use Next.", DiagnosticId = "AM0001", UrlFormat = "https://example.com/{0}")]`, with the message escaped
+as a C# string literal. Inside a C# 14 extension block the attribute is indented with the member. Other attributes are
+not shown.
 
 The compiler also marks every constructor of a type with `required` members `[Obsolete]` (with the fixed message
 "Constructors of types with required members are not supported in this version of your compiler.") so that older
@@ -387,7 +444,7 @@ stays hidden by default, unless your attribute repeats the compiler's exact mess
 In the same way, the compiler marks every `ref struct` `[Obsolete]` (with the fixed message "Types with embedded
 references are not supported in this version of your compiler."). Ref structs are documented and checked by
 `--enforce-docs` normally; a ref struct you mark `[Obsolete]` yourself stays hidden by default, unless your attribute
-repeats the compiler's exact message with `error: true`.
+repeats the compiler's exact message with `error: true`. These compiler markers never appear in a signature.
 
 ### Excluding Namespaces and Types
 

@@ -436,6 +436,27 @@ ASCII C0/DEL controls, is rendered as a `\uXXXX` escape rather than as a raw con
 This scenario is tested by
 `DotNetEmitter_FormatConstantValue_C1ControlCharacter_FallsBackToUnicodeEscape`.
 
+**FormatConstantValue escapes line separators and lone surrogates**: Arrange a string with `U+2028`,
+`U+2029`, a lone high and a lone low surrogate, and a valid surrogate pair, and the chars `U+D800` and
+`U+2028`. Act by calling `FormatConstantValue`. Expected: `\u2028`, `\u2029`, `\ud800`, and `\udc00`
+escapes, the surrogate pair kept as it is, and `'\ud800'` and `'\u2028'`. Tested by
+`DotNetEmitter_FormatConstantValue_LineSeparatorAndLoneSurrogate_Escaped`.
+
+**FormatConstantValue writes typed literals**: Arrange `float`, `decimal`, `long`, `uint`, `ulong`,
+`long?`, by-reference `long`, `int`, and `double` declared types and a value without one. Act by calling
+`FormatConstantValue`. Expected: `1.5f`, `1.25m`, `5L`, `7u`, `9UL`, `3L`, `5L`, `4`, `2.5`, `5`, and
+`float.NaN`. Tested by `DotNetEmitter_FormatConstantValue_TypedLiterals_AppendSuffix`.
+
+**Enum member values carry no suffix**: Arrange the `Second` member of the `long`-based `FlagOptions`
+enum. Act by calling `FormatConstantValue` with the member's declared type. Expected: `2`. Tested by
+`DotNetEmitter_FormatConstantValue_EnumTypedValue_NoSuffix`.
+
+**const decimal fields render as constants**: Arrange `LiteralShapes.Rate` (`const decimal`) and
+`LiteralShapes.NotConstant` (`static readonly decimal`). Act by calling `BuildFieldSignature` and
+`TryGetDecimalConstant`. Expected: the metadata shape (`static readonly` with a `DecimalConstantAttribute`
+only on `Rate`), `public const decimal Rate = 1.25m`, and `public static readonly decimal NotConstant`.
+Tested by `DotNetEmitter_BuildFieldSignature_ConstDecimal_RendersConstWithSuffix`.
+
 **BuildFieldSignature appends an enum member's underlying numeric value**: Verifies that an
 enum member field with an explicit numeric value has its signature line append that value
 via the same `FormatConstantValue` path used for plain `const` fields, since Mono.Cecil
@@ -464,7 +485,7 @@ calling `FormatParameterDefault`. Expected: `42` and `"x"`. Tested by
 
 **DecimalConstant is converted safely**: Arrange synthetic `[DecimalConstant]` parameters with
 unsigned arguments and a sign, signed (negative `int`) arguments, and an out-of-range scale. Act by
-calling `FormatParameterDefault`. Expected: `-1.25`, `4294967295`, and `default` with no exception.
+calling `FormatParameterDefault`. Expected: `-1.25m`, `4294967295m`, and `default` with no exception.
 Tested by
 `DotNetEmitter_FormatParameterDefault_DecimalConstantAttribute_HandlesSignedAndOutOfRangeArguments`.
 
@@ -571,6 +592,47 @@ MatrixPort? newTarget)` and `public int Sum(params int[] values)`, with no `void
 **Inheritance modifiers**: Arrange `InheritanceShapes`. Expected: `virtual`, `override`,
 `sealed override`, and `abstract` where applicable, and none on interface members and interface
 implementations. Tested by `DotNetEmitter_BuildMemberSignature_InheritanceShapes_RendersModifiers`.
+
+**Covariant-return overrides**: Arrange `CovariantDog.Clone`, `CovariantDog.Offspring`, and
+`CovariantAnimal.Clone`. Act by calling `IsOverride`, `GetInheritanceModifiers`, and `HidesBaseMember`.
+Expected: the covariant override is a new slot yet an override, ` override` and ` sealed override` for the
+overrides and ` virtual` for the base, and no `new`. Tested by
+`DotNetEmitter_GetInheritanceModifiers_CovariantOverride_ReturnsOverride` and
+`DotNetEmitter_HidesBaseMember_CovariantOverride_ReturnsFalse`.
+
+**Overrides in a sealed type**: Arrange `SealedOverrides`, whose `Text` getter is a source `sealed override`
+and whose `Describe` is a plain override. Expected: the getter is final and reads ` sealed override`,
+`Describe` is not final and reads ` override`. Tested by
+`DotNetEmitter_GetInheritanceModifiers_OverrideInSealedType_SealedOnlyWhenFinal`.
+
+**Fixed buffers, volatile fields, finalizers, and readonly members are recognized**: Arrange
+`FixedBuffers.Data`, `VolatileFields.Flag`, `FinalizerWidget.Finalize`, and the `Get`/`Set` methods of
+`MutableStruct` and `ImmutableStruct`. Expected: `byte` and `16` from `TryGetFixedBuffer`, `IsVolatile`
+only for the volatile field, `IsFinalizer` only for the finalizer, and `IsReadOnlyMember` only for the
+`readonly` method of the non-readonly struct. Tested by
+`DotNetEmitter_MetadataShapes_FixedVolatileFinalizerReadOnly_Recognized`.
+
+**Declaration fidelity signatures**: Arrange the `DeclarationFidelityShapes` fixture emitted at the All
+tier. Act by reading every page's signature. Expected: exact declarations for covariant, `abstract
+override`, and `sealed override` members (also in a sealed type), `fixed byte Data[16]`, arrays of arrays in
+C# rank order, `in`/`out` variance, `[Flags]` and the enum underlying type, `readonly` methods, accessors,
+properties, and events, `volatile` fields, suffixed constants and defaults, `const decimal`, escaped line
+separators, `dynamic` and `nint`/`nuint` in every position, `~Widget()` finalizers, and `static abstract`/`static
+virtual` interface members including operators. Tested by
+`DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_SignaturesMatchDeclarations` and
+`DotNetEmitterGradualDisclosure_Emit_StaticAbstractOperators_ShowAbstract`.
+
+**Declaration fidelity rows and headings**: Expected: a fixed buffer row's type `fixed byte`, a finalizer
+row `\~FinalizerWidget()` without accessibility and page heading `\~FinalizerWidget()`, and the rows of
+jagged-array, `dynamic`, and native integer members as in their signatures. Tested by
+`DotNetEmitterGradualDisclosure_Emit_DeclarationFidelity_RowsMatchSignatures` and
+`DotNetEmitterGradualDisclosure_Emit_Finalizer_HeadingUsesTildeName`.
+
+**Documentation IDs and pages stay stable**: Arrange the jagged-array, `dynamic`, native integer, and
+finalizer members whose display changed. Expected: `BuildMemberId` equals the compiler's XML documentation ID
+(present in the XML file), the page keeps the metadata name, and a `cref` to the member on the
+`FidelityLinks` page links to that page. Tested by
+`DotNetEmitterGradualDisclosure_Emit_ChangedDisplayNames_KeepDocumentationIdsAndPages`.
 
 **Hiding and static events**: Arrange `ShapeHiding` and `StaticEventHolder`. Expected: `new` on members
 that hide an accessible base member (`public new void Plain()`, `public new virtual void Resize(...)`),
@@ -754,7 +816,103 @@ resolved is an operator by its name. Tested by
 `DotNetEmitter_IsOperator_UnresolvedExplicitOperatorName_ReturnsTrue`.
 
 **Indexer signatures**: Expected `public int this[int index] { get; set; }` for an implicit indexer, whose display name
-stays `Item`. Tested by `DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters`.
+is `Item[int]`. Tested by `DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters`.
+
+**Indexer display names list parameter types**: Arrange `IndexerOverloads` (indexers over `int`, `int[]`, and
+`string, int`) and `SingleIndexer` (over `string?`) of the `MemberListingShapes` fixture. Act by calling
+`GetMemberDisplayName`. Expected: `Item[int]`, `Item[int[]]`, `Item[string, int]`, and `Item[string?]`; the explicit
+indexers read `IGenericSource<int>.Item[int]` and `IReadOnlyList<string?>.Item[int]`. Tested by
+`DotNetEmitter_GetMemberDisplayName_Indexers_ListParameterTypes`,
+`DotNetEmitter_GetMemberDisplayName_ExplicitInterfaceMembers_UseCSharpNames`, and
+`DotNetEmitter_GetMemberDisplayName_ExplicitNullableInterfaceArguments_ShowAnnotations`.
+
+**Record synthesized members are listed by rule**: Arrange the positional records of the `MemberListingShapes` fixture
+(`ListedPoint`, the derived `ListedPoint3`, the generic `ListedPair<T>`, the `readonly record struct ListedValue`, and
+the `record struct ListedMutable`). Act by calling `GetCandidateMembers`. Expected: exactly the primary constructor,
+the properties, `Deconstruct`, the `Equals` that takes the record itself (`Equals(ListedPair<T>?)` for the generic
+record), `operator ==`, and `operator !=`; never `<Clone>$`, the copy constructor, `EqualityContract`, `PrintMembers`,
+`ToString`, `GetHashCode`, `Equals(object)`, or `ListedPoint3`'s `Equals(ListedPoint)` override. Tested by
+`DotNetEmitter_GetCandidateMembers_Records_ListPublicSynthesizedMembersOnly`.
+
+**User-declared record members are listed**: Arrange `HandWrittenRecord`, which declares a two-parameter
+`Deconstruct`, `PrintMembers`, and `EqualityContract`. Expected: both `Deconstruct` overloads, `PrintMembers`, and
+`EqualityContract` are listed, the synthesized `ToString` and `GetHashCode` are not. Tested by
+`DotNetEmitter_GetCandidateMembers_UserDeclaredRecordMembers_Listed`.
+
+**User-declared record overloads are listed**: Arrange `OverloadingBaseRecord`, which declares `Equals(string?)`,
+`PrintMembers(StringBuilder, int)`, `Deconstruct(out int, out string)`, `ToString(string)`, and `GetHashCode(int)`
+overloads. Act by calling `GetCandidateMembers`. Expected: exactly the primary constructor, `Value`, the synthesized
+`Deconstruct(out int)`, `Equals(OverloadingBaseRecord?)`, `operator ==`, and `operator !=`, plus the five overloads;
+never the synthesized `ToString()`, `PrintMembers(StringBuilder)`, `GetHashCode()`, or `Equals(object)`. Tested by
+`DotNetEmitter_GetCandidateMembers_RecordWithUserDeclaredOverloads_ListsOverloads`.
+
+**Derived records inherit user-declared overloads**: Arrange the gradual-disclosure and single-file output at `All`.
+Expected: the `OverloadingBaseRecord` page links its overloads (`Equals` and `Deconstruct` as two-overload rows); the
+Inherited Members of `OverloadingDerivedRecord` list `Deconstruct`, `Equals`, `GetHashCode`, `PrintMembers`, and
+`ToString` as methods and `Value` as a property, never `EqualityContract`, in both formats;
+`SealedToStringDerivedRecord` inherits the base's `sealed override ToString()`, which it does not synthesize; and
+`ListedIntPair`, derived from the constructed generic `ListedPair<int>`, inherits `Deconstruct`, `First`, and `Second`
+but no `Equals`, `ToString`, `GetHashCode`, `PrintMembers`, or `EqualityContract`, although its `Equals` override's
+signature does not match the base's `Equals(ListedPair<T>)`. Tested by
+`DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsUserDeclaredOverloads`,
+`DotNetEmitterGradualDisclosure_Emit_DerivedFromGenericRecord_HidesSynthesizedEquals`, and
+`DotNetEmitterSingleFile_Emit_DerivedRecord_InheritsUserDeclaredOverloads`.
+
+**Record synthesized members get standard summaries**: Arrange the listed synthesized members of `ListedPoint`,
+`ListedPair<T>`, `ListedValue`, and `ListedMutable`, which have no documentation. Act by calling `GetMemberSummary`
+for a table cell and for a page. Expected, for both: "Deconstructs the `ListedPoint` record into its positional
+parameters.", "Returns whether this `ListedPoint` record and `other` have equal values.", "Returns whether two
+`ListedPoint` records have equal values." and "... different values.", `ListedPair<T>` for the generic record, and
+`record struct`/`record structs` for the record structs. Tested by
+`DotNetEmitter_GetMemberSummary_RecordSynthesizedMembers_StandardSummaries`.
+
+**Record pages list the synthesized members**: Arrange the gradual-disclosure output at `All`. Expected: the
+`ListedPoint` page has `Deconstruct(out int X, out int Y)` and `Equals(ListedPoint? other)` rows with the standard
+summaries and an Operators row; the operators page declares `operator ==` and `operator !=` with their summaries; the
+only member pages are the constructor, `X`, `Y`, `Deconstruct`, `Equals`, and `operators`; `ListedPoint3`'s `Equals`
+page has only the `Equals(ListedPoint3?)` heading, and its Inherited Members list `ListedPoint`'s `Deconstruct`. Tested
+by `DotNetEmitterGradualDisclosure_Emit_Record_ListsSynthesizedMembers` and
+`DotNetEmitterGradualDisclosure_Emit_DerivedRecord_InheritsBaseDeconstruct`.
+
+**Record synthesized member parameters get standard descriptions**: Arrange the listed synthesized members of
+`ListedPoint`, `ListedPoint3`, `ListedPair<T>`, `ListedValue`, `ListedMutable`, and `FieldBackedRecord` (whose
+positional parameter is backed by a user-declared field), whose parameters have no documentation. Act by calling
+`GetParameterDescription` with the members' (empty) `<param>` entries. Expected: each `Deconstruct` `out` parameter
+reads "When this method returns, contains the value of the `X` property." (also for `ListedPoint3`'s inherited `X`)
+and "... of the `Value` field." for `FieldBackedRecord`; `Equals(T)`'s parameter reads "The `ListedPoint` record to
+compare with this record." (`ListedPair<T>` for the generic record, `record struct` for a record struct); and `left`
+and `right` of `==` and `!=` read "The first `ListedPoint` record to compare." and "The second ...". Tested by
+`DotNetEmitter_GetParameterDescription_RecordSynthesizedParameters_StandardDescriptions`.
+
+**Documented parameters keep their documentation**: Arrange `HandWrittenRecord`'s user-declared
+`Deconstruct(out int value, out int doubled)`. Act by calling `GetParameterDescription` with its `<param>` entries,
+then with none. Expected: "Receives the value." with the entries, and the no-description placeholder without them,
+since an ordinary member gets no standard sentence. Tested by
+`DotNetEmitter_GetParameterDescription_DocumentedParameter_UsesDocumentation` and
+`DotNetEmitter_GetParameterDescription_UndocumentedOrdinaryParameter_Placeholder`.
+
+**Parameters tables describe synthesized record member parameters**: Arrange the gradual-disclosure and single-file
+output at `All`. Expected: the `ListedPoint/Deconstruct` page's Parameters table describes `X` and `Y` with the
+standard sentences; the `HandWrittenRecord/Deconstruct` overload page describes the synthesized overload's `Value`
+with the standard sentence and the user-declared overload's `value` with its `<param>` text; no table cell of a
+`ListedPoint` member page shows the placeholder; and the single-file output carries the `X` property, `Value` field,
+and first-`left` sentences. Tested by `DotNetEmitterGradualDisclosure_Emit_RecordDeconstruct_DescribesOutParameters`
+and `DotNetEmitterSingleFile_Emit_RecordDeconstruct_DescribesOutParameters`.
+
+**Obsolete declarations show their attribute**: Arrange the gradual-disclosure output at `All` with obsolete APIs
+included. Expected exact first signature lines: `[Obsolete("gone", true)]` before `public class GoneType`,
+`[Obsolete("Use Action.")]` before the delegate, `[Obsolete("Use Current.")]` before the enum member,
+`[Obsolete("field")]`, `[Obsolete("old")]`, and `[Obsolete]` before the field, method, and property,
+`[Obsolete("Use \"Next\" \\ later.\nSee the guide.")]` (escaped) before the event, the `DiagnosticId` and `UrlFormat`
+named arguments after the message, no line on a current member, and, in an extension block, the attribute indented
+with the member (`    [Obsolete("Use Twice.")]`). Without obsolete APIs no signature shows the attribute. Tested by
+`DotNetEmitterGradualDisclosure_Emit_IncludeObsolete_SignaturesShowObsoleteAttribute` and
+`DotNetEmitterGradualDisclosure_Emit_ExcludeObsolete_NoObsoleteMarkers`.
+
+**Compiler obsolete markers are not shown**: Arrange `RequiredHolder`'s constructor and the `ListedSpanHolder` ref
+struct, which carry the compiler's markers in metadata. Act by calling `BuildMemberSignature` and
+`BuildTypeSignature`. Expected: `public RequiredHolder()` and `public ref struct ListedSpanHolder`. Tested by
+`DotNetEmitter_BuildSignatures_CompilerObsoleteMarkers_NotRendered`.
 
 **Operator anchor tokens**: Expected one readable token per C# operator name (for example `plus`, `negate`,
 `unary-plus`, `checked-plus`, `plus-assign`, `increment-assign`) and all tokens distinct. Tested by
@@ -788,7 +946,7 @@ and `DotNetEmitter_ToXmlDocTypeName_FunctionPointerDecorations_WritesEmptyType`.
 (`IReadOnlyList<string?>`), and the oblivious `ObliviousEquatable`. Expected: the declaration
 `public sealed class NullableEquatable : NullableBase<string?>, IEquatable<NullableEquatable?>,
 IComparable<NullableEquatable>`; explicit member names `IEquatable<NullableEquatable?>.Equals(NullableEquatable?)`,
-`IComparable<NullableEquatable>.CompareTo(NullableEquatable?)`, `IReadOnlyList<string?>.Item`, and
+`IComparable<NullableEquatable>.CompareTo(NullableEquatable?)`, `IReadOnlyList<string?>.Item[int]`, and
 `IEnumerable<string?>.GetEnumerator()`; the signatures `bool IEquatable<NullableEquatable?>.Equals(NullableEquatable?
 other)` and `string? IReadOnlyList<string?>.this[int index] { get; }`; overview rows, page headings, and a cref label
 that show the same annotations while page names stay `IEquatable{NullableEquatable}.Equals.md`; the member IDs are the

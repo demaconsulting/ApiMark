@@ -141,7 +141,9 @@ link generation when `generateLinks` is `false`.
 **Signature detail** (parameter tables and signatures): single-file output shows the same detail as gradual disclosure.
 Each parameter type is rendered with `CreateNullability(p.CustomAttributes, owner)` (the method, or the governing
 accessor of an indexer) so per-type nullable annotations are kept, and each parameter name cell is built with
-`DotNetEmitter.WithDefault` so optional parameters show their C#-source default value. Property accessors render `init`
+`DotNetEmitter.WithDefault` so optional parameters show their C#-source default value. Each description cell comes from
+`DotNetEmitter.GetParameterDescription`, the same helper gradual disclosure uses, so a synthesized record member's
+parameters get the same standard sentences in both formats. Property accessors render `init`
 for init-only setters, generic methods list their type parameters and constraints, and type signatures show the correct
 record/struct kind keywords. These helpers are shared with `DotNetEmitter`.
 

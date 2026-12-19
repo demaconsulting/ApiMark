@@ -129,6 +129,14 @@ element type name (i.e., a rank-2 `int` array renders as `int[,]`), confirming t
 array rank is reflected in the generated Markdown. This scenario is tested by
 `TypeLinkResolver_Linkify_MultiDimensionalArrayType_AppendsRankSuffix`.
 
+**Arrays of arrays, dynamic, and native integers match the signature text**: Verifies, for the return
+type and every parameter of fixture members with arrays of arrays (`int[][,]`, `string?[]?[]`), `dynamic`
+(by value, `in` on a virtual member, in nullable tuples, in a long tuple), and native integers, that the
+table cell equals the escaped `TypeNameSimplifier` text, and that the exact cells read `int[][,]`,
+`List\<dynamic\>`, and `nuint`. These scenarios are tested by
+`TypeLinkResolver_Linkify_JaggedDynamicAndNativeIntegerTypes_MatchSimplifiedText` and
+`TypeLinkResolver_Linkify_JaggedDynamicAndNativeIntegerTypes_RenderCSharpForms`.
+
 **Nullable array type appends array suffix then ? suffix**: Verifies that an array
 type reference linkified with `isNullableAnnotated: true` produces a result ending
 with `[]?` — the array rank suffix followed by the nullable marker (i.e., a

@@ -116,7 +116,12 @@ field exclusion for enums, and `DotNetEmitter.IsImplicitDefaultConstructor`
 (to exclude the compiler-synthesized implicit parameterless constructor,
 which has no source location an author could attach a `<summary>` to) — the
 same shape as `DotNetEmitter.GetVisibleMembers` but parameterized on the
-enforcement tier instead of an emitter instance's fixed emission tier. For a static class with
+enforcement tier instead of an emitter instance's fixed emission tier. Unlike the emitter, it keeps
+excluding every compiler-generated method, so the `Deconstruct`, `Equals(T)`, `==`, and `!=` members the
+compiler synthesizes for a record, which the documentation lists
+(`DotNetEmitter.IsListedRecordSynthesizedMember`) with standard summaries, are never reported: C# offers no
+place to document them. An undocumented indexer is reported under its display name with its parameter
+types (`Ns.T.Item[int]`). For a static class with
 C# 14 extension blocks it leaves out the compiler-generated implementation methods
 (`DotNetExtensionBlocks.IsImplementation`), which only carry an `<inheritdoc>` to their member, and
 yields the visible extension members (`DotNetEmitter.GetExtensionCandidateMembers`) instead, so an

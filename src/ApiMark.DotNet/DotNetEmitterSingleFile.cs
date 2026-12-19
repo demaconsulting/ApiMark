@@ -536,7 +536,7 @@ internal sealed class DotNetEmitterSingleFile
             var paramHeaders = new[] { "Parameter", "Type", DotNetEmitter.DescriptionColumnHeader };
             var paramRows = parameters.Select(p =>
             {
-                var desc = paramDocs.FirstOrDefault(pd => pd.Name == p.Name).Description ?? NoDescriptionPlaceholder;
+                var desc = GetParameterDescription(member, p, paramDocs);
                 var typeName = GetRefKindKeyword(p) + GetParamsKeyword(p) + context.Resolver.Linkify(p.ParameterType, context.NamespaceFolderPath, context.NamespaceName,
                     // Shared throw-away accumulator — generateLinks is false so it is never populated or read
                     context.SharedExternalTypes, CreateNullability(p.CustomAttributes, nullableOwner));

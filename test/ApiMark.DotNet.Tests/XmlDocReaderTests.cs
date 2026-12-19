@@ -1922,13 +1922,13 @@ public class XmlDocReaderTests
 
     /// <summary>
     ///     Validates that the no-<c>&lt;code&gt;</c>-children fallback path in
-    ///     <see cref="XmlDocReader.GetExampleParts"/> also applies dedent logic when the entire
-    ///     <c>&lt;example&gt;</c> element value is treated as a single code block.
+    ///     <see cref="XmlDocReader.GetExampleParts"/> returns the entire <c>&lt;example&gt;</c>
+    ///     element value as a single prose part with its indentation and whitespace collapsed.
     /// </summary>
     [Fact]
     public void XmlDocReader_GetExampleParts_NoCodeElement_IndentedContent_StripsCommonIndentAsProse()
     {
-        // Arrange: <example> carries no <code> child — the whole text is treated as code;
+        // Arrange: <example> carries no <code> child — the whole text is treated as prose;
         // the content lines carry 8 spaces of leading indentation from XML formatting
         var path = WriteXmlDoc("""
             <member name="M:Foo.Bar.Sample">
@@ -4455,12 +4455,12 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
-    ///     Validates that a cref to an indexer is labeled <c>Type.Item</c> without its parameter
-    ///     list, matching the indexer's heading, whether or not it resolves; a by-reference indexer
-    ///     parameter therefore never shows the <c>ref</c> fallback.
+    ///     Validates that a cref to an indexer is labeled <c>Type.Item[...]</c> with its parameter types in
+    ///     brackets, matching the indexer's heading, whether or not it resolves: a resolved indexer is
+    ///     labeled from metadata, an unresolved one from its identifier.
     /// </summary>
     [Fact]
-    public void XmlDocReader_GetSummary_IndexerCref_RendersNameWithoutParameters()
+    public void XmlDocReader_GetSummary_IndexerCref_ListsParameterTypes()
     {
         // Arrange
         var (assembly, context) = BuildFixtureLinkContext();
@@ -4468,11 +4468,11 @@ public class XmlDocReaderTests
         {
             // Act
             var resolved = RenderCrefSummary("P:ApiMark.DotNet.Fixtures.CrefLinkingClass.Item(System.Int32)", context);
-            var unresolved = RenderCrefSummary("P:Ext.Lib.Item(System.Int32@)", null);
+            var unresolved = RenderCrefSummary("P:Ext.Lib.Item(System.String,System.Int32[])", null);
 
             // Assert
-            Assert.Equal("See `CrefLinkingClass.Item`.", resolved);
-            Assert.Equal("See `Lib.Item`.", unresolved);
+            Assert.Equal("See `CrefLinkingClass.Item[int]`.", resolved);
+            Assert.Equal("See `Lib.Item[string, int[]]`.", unresolved);
         }
     }
 
@@ -4490,6 +4490,23 @@ public class XmlDocReaderTests
         // Assert
         Assert.Equal("See `Lib.TryParse(string, ref int)`.", tryParse);
         Assert.Equal("See `Lib.Fill(ref int[], ref byte*)`.", fill);
+    }
+
+    /// <summary>
+    ///     Validates that the array parameters of a cref that cannot be resolved list their rank
+    ///     specifiers in C# order, outermost array first, although the identifier lists them
+    ///     element-first.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_FormatCref_UnresolvedJaggedArrayParameter_UsesCSharpRankOrder()
+    {
+        // Arrange / Act
+        var jagged = RenderCrefSummary("M:Ext.Lib.Take(System.Int32[0:,0:][],System.String[0:,0:][][0:,0:,0:])", null);
+        var plain = RenderCrefSummary("M:Ext.Lib.Plain(System.Int32[0:,0:],System.Int32[][])", null);
+
+        // Assert
+        Assert.Equal("See `Lib.Take(int[][,], string[,,][][,])`.", jagged);
+        Assert.Equal("See `Lib.Plain(int[,], int[][])`.", plain);
     }
 
     /// <summary>
@@ -4579,7 +4596,7 @@ public class XmlDocReaderTests
         Assert.Equal("See `Impl.IShape<int>.Map<T>(T)`.", generic);
         Assert.Equal("See `Impl.Outer<string>.Inner<int>.INested<long>.Combine(string, int)`.", nested);
         Assert.Equal("See `Impl.IFoo.Value`.", property);
-        Assert.Equal("See `Impl.IFoo.Item`.", indexer);
+        Assert.Equal("See `Impl.IFoo.Item[int]`.", indexer);
         Assert.Equal("See `Vector.IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)`.", addition);
         Assert.Equal("See `Shape.implicit IConv<Shape>.operator Shape(int)`.", conversion);
     }
@@ -4997,7 +5014,7 @@ public class XmlDocReaderTests
             var changed = RenderCrefSummary("E:ApiMark.DotNet.Fixtures.ExplicitNestedImpl.ApiMark#DotNet#Fixtures#NestedInterfaceHost{System#String}#Inner{System#Int32}#INested{System#Int64}#Changed", context);
 
             // Assert
-            Assert.Equal("See `ExplicitIndexerClass.IIndexerSource.Item`.", indexer);
+            Assert.Equal("See `ExplicitIndexerClass.IIndexerSource.Item[int]`.", indexer);
             Assert.Equal("See `ExplicitNestedImpl.NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed`.", changed);
         }
     }

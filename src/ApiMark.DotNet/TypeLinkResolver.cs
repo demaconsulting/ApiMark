@@ -375,14 +375,17 @@ internal sealed class TypeLinkResolver
         // the display text and the computed link target use the real (un-suffixed) type name.
         // Custom modifiers (modreq/modopt, e.g. the modreq(InAttribute) wrapped around an `in`
         // parameter of a virtual member) are unwrapped the same way so their raw IL text never
-        // reaches the output. Neither wrapper consumes a nullable flag.
+        // reaches the output. Each wrapper consumes one (always clear) dynamic flag and no
+        // nullable flag (see TypeNameSimplifier.EnterWrapper).
         if (typeRef is ByReferenceType byRefType)
         {
+            TypeNameSimplifier.EnterWrapper(nullability);
             return Linkify(byRefType.ElementType, currentFolder, contextNamespace, externalTypes, nullability);
         }
 
         if (typeRef is IModifierType modifiedType)
         {
+            TypeNameSimplifier.EnterWrapper(nullability);
             return Linkify(modifiedType.ElementType, currentFolder, contextNamespace, externalTypes, nullability);
         }
 
@@ -390,13 +393,14 @@ internal sealed class TypeLinkResolver
         // could start emphasis); the pointer itself consumes no nullable flag (see TypeNameSimplifier)
         if (typeRef is PointerType pointerType)
         {
+            TypeNameSimplifier.EnterWrapper(nullability);
             return Linkify(pointerType.ElementType, currentFolder, contextNamespace, externalTypes, nullability) + "\\*";
         }
 
-        // Every other type position (except non-generic value types and Nullable<T>, which the
-        // compiler does not encode) consumes exactly one nullable flag, in pre-order
-        var flag = TypeNameSimplifier.ConsumesNullableFlag(typeRef) ? (nullability?.Next() ?? (byte)0) : (byte)0;
-        var annotated = TypeNameSimplifier.IsAnnotated(typeRef, flag);
+        // Every other type position consumes its transform flags (nullable, dynamic, native
+        // integer) in pre-order, through the same helper the plain-text names use
+        var position = TypeNameSimplifier.EnterPosition(typeRef, nullability);
+        var annotated = TypeNameSimplifier.IsAnnotated(typeRef, position.NullableFlag);
 
         // Generic type parameters (e.g. T, TKey) are not real types — render as plain text,
         // appending "?" when the annotation indicates the parameter itself is nullable
@@ -411,6 +415,7 @@ internal sealed class TypeLinkResolver
         {
             return TypeNameSimplifier.BuildFunctionPointer(
                 functionPointer,
+                nullability,
                 t => Linkify(t, currentFolder, contextNamespace, externalTypes, nullability),
                 Escape);
         }
@@ -433,10 +438,14 @@ internal sealed class TypeLinkResolver
             return Linkify(inner, currentFolder, contextNamespace, externalTypes, nullability) + "?";
         }
 
-        // Handle array types by resolving the element type and appending the rank-aware suffix
+        // Arrays render the element type, then the rank specifiers outermost first (int[][,])
         if (typeRef is ArrayType arrayType)
         {
-            return LinkifyArrayType(arrayType, currentFolder, contextNamespace, externalTypes, nullability, annotated);
+            return TypeNameSimplifier.BuildArray(
+                arrayType,
+                nullability,
+                e => Linkify(e, currentFolder, contextNamespace, externalTypes, nullability),
+                annotated ? "?" : string.Empty);
         }
 
         // Handle generic instance types: linkify the container when intra-assembly, else track external
@@ -445,11 +454,14 @@ internal sealed class TypeLinkResolver
             return LinkifyGenericType(genericType, currentFolder, contextNamespace, externalTypes, nullability, annotated);
         }
 
-        // Primitives and Nullable<> open type render as plain C# aliases, never as external types
-        if (PrimitiveFullNames.Contains(typeRef.FullName) ||
+        // C# keywords (primitive aliases, dynamic, nint, nuint) and the other primitives and the open
+        // Nullable<> type render as plain text, never as external types
+        var keyword = TypeNameSimplifier.GetKeyword(typeRef, position);
+        if (keyword != null ||
+            PrimitiveFullNames.Contains(typeRef.FullName) ||
             typeRef.FullName == "System.Nullable`1")
         {
-            return LinkifyPrimitiveType(typeRef, contextNamespace, annotated);
+            return LinkifyPrimitiveType(keyword ?? TypeNameSimplifier.StripArity(typeRef.Name), annotated);
         }
 
         // Intra-assembly types get a relative Markdown link to their documentation page, when they have one
@@ -676,35 +688,13 @@ internal sealed class TypeLinkResolver
     private static string LinkifyGenericParameter(GenericParameter genericParam, bool isNullableAnnotated) =>
         Escape(genericParam.Name) + (isNullableAnnotated ? "?" : string.Empty);
 
-    /// <summary>Resolves an array type by linkifying its element type and appending the rank-aware suffix.</summary>
-    /// <param name="arrayType">The array type reference.</param>
-    /// <param name="currentFolder">Folder path of the containing Markdown file.</param>
-    /// <param name="contextNamespace">Namespace context for name simplification.</param>
-    /// <param name="externalTypes">Accumulator for external type references.</param>
-    /// <param name="nullability">The nullable flag cursor, positioned at the array's element type.</param>
-    /// <param name="isNullableAnnotated">Whether the array itself is annotated nullable.</param>
-    /// <returns>A Markdown cell string for the array type.</returns>
-    private string LinkifyArrayType(
-        ArrayType arrayType,
-        string currentFolder,
-        string contextNamespace,
-        ISet<ExternalTypeInfo> externalTypes,
-        NullabilityCursor? nullability,
-        bool isNullableAnnotated)
-    {
-        var elementText = Linkify(arrayType.ElementType, currentFolder, contextNamespace, externalTypes, nullability);
-        var suffix = "[" + new string(',', arrayType.Rank - 1) + "]";
-        return isNullableAnnotated ? elementText + suffix + "?" : elementText + suffix;
-    }
-
-    /// <summary>Renders a primitive type (or the open <c>Nullable&lt;&gt;</c> type) as its simplified C# alias.</summary>
-    /// <param name="typeRef">The primitive type reference.</param>
-    /// <param name="contextNamespace">Namespace context for name simplification.</param>
+    /// <summary>Renders a C# keyword or other primitive type name as escaped plain text.</summary>
+    /// <param name="name">The keyword (<c>int</c>, <c>dynamic</c>, <c>nint</c>) or the type's own name (<c>IntPtr</c>, <c>Nullable</c>).</param>
     /// <param name="isNullableAnnotated">Whether the nullable-reference annotation is present.</param>
-    /// <returns>The escaped simplified alias, with a trailing <c>?</c> when nullable-annotated.</returns>
-    private static string LinkifyPrimitiveType(TypeReference typeRef, string contextNamespace, bool isNullableAnnotated)
+    /// <returns>The escaped name, with a trailing <c>?</c> when nullable-annotated.</returns>
+    private static string LinkifyPrimitiveType(string name, bool isNullableAnnotated)
     {
-        var alias = Escape(TypeNameSimplifier.Simplify(typeRef, contextNamespace));
+        var alias = Escape(name);
         return isNullableAnnotated ? alias + "?" : alias;
     }
 

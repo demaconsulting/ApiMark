@@ -797,7 +797,7 @@ public class DotNetEmitterGradualDisclosureTests
     [InlineData("Mode", "mode = DefaultValueMode.Slow")]
     [InlineData("Optional", "value = default")]
     [InlineData("Explicit", "value = 7")]
-    [InlineData("Rate", "rate = 1.5")]
+    [InlineData("Rate", "rate = 1.5m")]
     [InlineData("Count", "count = null")]
     public void DotNetEmitterGradualDisclosure_Emit_DefaultValueVariants_RenderDefaults(string method, string expected)
     {
@@ -819,7 +819,7 @@ public class DotNetEmitterGradualDisclosureTests
         // Assert
         var table = factory.Writers["ApiMark.DotNet.Fixtures/DefaultValueClass/Separate"].Operations.OfType<TableOperation>().Single();
         Assert.Equal("separator = ','", table.Rows[0][0]);
-        Assert.Equal("limit = 42", table.Rows[1][0]);
+        Assert.Equal("limit = 42L", table.Rows[1][0]);
     }
 
     /// <summary>Validates breadcrumbs on a method-overload page.</summary>
@@ -1128,9 +1128,9 @@ public class DotNetEmitterGradualDisclosureTests
     [InlineData(
         "NullableListHost",
         "IReadOnlyList",
-        "[IReadOnlyList\\<string?\\>.Item](NullableListHost/IReadOnlyList{string}.Item.md)",
+        "[IReadOnlyList\\<string?\\>.Item[int]](NullableListHost/IReadOnlyList{string}.Item.md)",
         "NullableListHost/IReadOnlyList{string}.Item",
-        "IReadOnlyList\\<string?\\>.Item")]
+        "IReadOnlyList\\<string?\\>.Item[int]")]
     [InlineData(
         "ObliviousEquatable",
         "IEquatable",

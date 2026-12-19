@@ -492,9 +492,10 @@ tuple.
   different labels (`OperatorsStruct.implicit operator double(OperatorsStruct)` and
   `OperatorsStruct.implicit operator Wrapped(OperatorsStruct)`). The label is raw, for the code span it is shown in.
   Constructor crefs (instance and static) do not use the resolved path. A `P:` or `E:` cref that resolves to a property
-  or event explicitly implementing an interface member is labeled from metadata the same way,
-  `{Type}.{DotNetEmitter.GetMemberDisplayName}` (`ExplicitIndexerClass.IIndexerSource.Item`), because its identifier
-  spells the interface in the escaped form (`ApiMark#DotNet#Fixtures#IIndexerSource#Item`); other property, field, and
+  or event explicitly implementing an interface member, or to an indexer, is labeled from metadata the same way,
+  `{Type}.{DotNetEmitter.GetMemberDisplayName}` (`ExplicitIndexerClass.IIndexerSource.Item[int]`), because an explicit
+  member's identifier spells the interface in the escaped form (`ApiMark#DotNet#Fixtures#IIndexerSource#Item`) and an
+  indexer's heading spells its parameter types with nullability; other property, field, and
   event crefs keep the identifier-based label.
 - *Unresolved fallback*: For any other method cref (external or framework members, or a reader without a resolver),
   helpers `GetMethodArity`, `GetTypeArity`, `FormatGenericArguments`, `FormatCrefParameters`, `SplitTopLevel`, and
@@ -502,6 +503,9 @@ tuple.
   and method type-parameter indices such as ``` ``0 ```). A by-reference parameter (trailing `@`) renders as `ref T`
   (`ref int[]`, `ref byte*`): the identifier cannot tell `out`, `in`, `ref readonly`, and `ref` apart, and `ref` is the
   general by-reference spelling. `System.Nullable{X}` renders as `X?` at any nesting depth (`List<double?>`, `long?[]`).
+  The identifier lists the rank specifiers of an array of arrays element-first (`System.Int32[0:,0:][]`), so
+  `ReverseRankGroups` writes them in C# order, outermost array first (`int[][,]`); a suffix that is not a plain
+  sequence of rank specifiers is kept as it is.
   An empty parameter type is how the compiler writes a function pointer (`M:T.Invoke(,System.Int32)`); its signature is
   not in the identifier, so it is labeled `delegate*` (`FunctionPointerCrefLabel`),
   giving `T.Invoke(delegate*, int)`. A resolved cref to such a method is labeled from metadata like any other method, so
@@ -565,10 +569,12 @@ tuple.
   (`Outer<T1>.Inner<T2>`, `Outer<int>.Inner<string>`, `Outer<T>.Plain`); a type whose
   only argument list is on its last segment keeps the single-type path, including the
   `System.Nullable{X}` → `X?` rule.
-- *Properties, indexers, fields, and events*: always labeled `Type.Name` with no
-  parameter list, resolved or not, matching their headings; an indexer cref
-  (`P:Type.Item(System.Int32@)`) is therefore `Type.Item` and never shows the
-  `ref` fallback.
+- *Properties, fields, and events*: always labeled `Type.Name` with no
+  parameter list, resolved or not, matching their headings. An indexer is labeled with its
+  parameter types in brackets, like its heading (`DotNetEmitter.GetMemberDisplayName`): an indexer
+  of the documented assembly from metadata (`CrefLinkingClass.Item[int]`, nullable annotations
+  included), any other from its identifier through `FormatCrefParameters`
+  (`P:Ext.Lib.Item(System.String,System.Int32[])` is `Lib.Item[string, int[]]`).
 - *Scope note*: This fix intentionally stops at rendering the declaring type
   name as plain text. It does NOT attempt to turn the reference into a link to
   the member's own page — `XmlDocReader` has no access to `TypeLinkResolver` or

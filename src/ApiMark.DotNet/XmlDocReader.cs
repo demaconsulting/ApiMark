@@ -1913,13 +1913,15 @@ public sealed partial class XmlDocReader
         // Constructors (instance and static) keep their identifier-based label. A property or
         // event that explicitly implements an interface member is labeled from metadata too, since
         // its identifier spells the interface in the escaped form (Ns#IFoo{System#Int32}#Item), and
-        // so is a C# 14 extension property, whose identifier names the compiler's grouping type
+        // so is a C# 14 extension property, whose identifier names the compiler's grouping type, and
+        // an indexer, whose heading spells its parameter types with nullability (Item[string?])
         var resolvedMember = kind is 'M' or 'P' or 'E' && targets != null && targets.TryResolveMember(cref, out var member)
             ? member switch
             {
                 MethodDefinition { IsConstructor: false } method => method,
                 PropertyDefinition or EventDefinition when DotNetEmitter.GetExplicitInterface(member) != null => member,
                 PropertyDefinition when DotNetEmitter.TryGetExtensionBlock(member, out _) => member,
+                PropertyDefinition { HasParameters: true } => member,
                 _ => null,
             }
             : null;
@@ -1958,11 +1960,13 @@ public sealed partial class XmlDocReader
     ///     outermost first, and then the method's own — the order the identifier's <c>`N</c> and
     ///     <c>``N</c> positions count them — so a single parameter is <c>T</c> and several are
     ///     <c>T1..Tn</c>, and the declaring type shows only its own slice
-    ///     (<c>Inner&lt;T2&gt;.implicit operator T2(Outer&lt;T1&gt;.Inner&lt;T2&gt;)</c>). Property
-    ///     (including indexer), field, and event
-    ///     references never list parameters, matching their headings. A resolved property or event
+    ///     (<c>Inner&lt;T2&gt;.implicit operator T2(Outer&lt;T1&gt;.Inner&lt;T2&gt;)</c>). Property, field, and
+    ///     event references never list parameters, matching their headings, except an indexer, which lists
+    ///     its parameter types in brackets like its heading: a resolved indexer is labeled from metadata
+    ///     (<c>CrefLinkingClass.Item[int]</c>; see <see cref="DotNetEmitter.GetMemberDisplayName"/>), an
+    ///     unresolved one from its identifier (<c>Lib.Item[int]</c>). A resolved property or event
     ///     that explicitly implements an interface member is labeled from metadata like its heading
-    ///     (<c>ExplicitIndexerClass.IIndexerSource.Item</c>). A resolved C# 14 extension member (method or
+    ///     (<c>ExplicitIndexerClass.IIndexerSource.Item[int]</c>). A resolved C# 14 extension member (method or
     ///     property) is labeled after the static class that declares its block and with its receiver
     ///     (<c>ExtensionBlockShapes.extension(ExtensionReceiver).Doubled</c>; see
     ///     <see cref="DotNetEmitter.GetDocumentingType"/>); an unresolved one, of another assembly, drops the
@@ -1982,7 +1986,8 @@ public sealed partial class XmlDocReader
     ///     when the identifier has no return suffix.
     /// </param>
     /// <param name="resolvedMember">
-    ///     The method, or explicitly implementing property or event, of the documented assembly that
+    ///     The method, explicitly implementing property or event, C# 14 extension property, or indexer of the
+    ///     documented assembly that
     ///     the cref names, or <see langword="null"/> when the cref names a constructor, any other member,
     ///     or could not be resolved.
     /// </param>
@@ -2078,6 +2083,12 @@ public sealed partial class XmlDocReader
         if (kind == 'M' && parameters.Length > 0)
         {
             return ($"{memberDisplay}({FormatCrefParameters(parameters, typeArity, methodArity)})", true);
+        }
+
+        // An indexer lists its parameter types in brackets, as its heading does (Item[int])
+        if (kind == 'P' && parameters.Length > 0)
+        {
+            return ($"{memberDisplay}[{FormatCrefParameters(parameters, typeArity, methodArity)}]", true);
         }
 
         return (memberDisplay, true);
@@ -2458,12 +2469,13 @@ public sealed partial class XmlDocReader
 
         var refPrefix = byRef ? "ref " : string.Empty;
 
-        // Array ranks: "[]" and "[0:,0:]" become "[]" and "[,]"
+        // Array ranks: "[]" and "[0:,0:]" become "[]" and "[,]"; the identifier lists the rank
+        // groups element-first ("[0:,0:][]" is an array of two-dimensional arrays), C# outermost first
         var bracket = IndexOfTopLevelBracket(type);
         var suffix = string.Empty;
         if (bracket >= 0)
         {
-            suffix = ArrayRankPrefixRegex().Replace(type[bracket..], string.Empty);
+            suffix = ReverseRankGroups(ArrayRankPrefixRegex().Replace(type[bracket..], string.Empty));
             type = type[..bracket];
         }
 
@@ -2530,6 +2542,36 @@ public sealed partial class XmlDocReader
         }
 
         return refPrefix + name + pointer + suffix;
+    }
+
+    /// <summary>
+    ///     Reverses the order of the rank specifiers of an array suffix, turning the identifier's
+    ///     element-first order (<c>[,][]</c>) into C#'s outermost-first order (<c>[][,]</c>).
+    /// </summary>
+    /// <remarks>
+    ///     A suffix that is not a plain sequence of rank specifiers (<c>[]</c>, <c>[,]</c>, …) is
+    ///     returned unchanged. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="suffix">The array suffix with the lower bounds already removed.</param>
+    /// <returns>The suffix in C# order.</returns>
+    private static string ReverseRankGroups(string suffix)
+    {
+        var groups = new List<string>();
+        var start = 0;
+        while (start < suffix.Length)
+        {
+            var close = suffix.IndexOf(']', start);
+            if (suffix[start] != '[' || close < 0 || suffix[(start + 1)..close].Any(c => c != ','))
+            {
+                return suffix;
+            }
+
+            groups.Add(suffix[start..(close + 1)]);
+            start = close + 1;
+        }
+
+        groups.Reverse();
+        return string.Concat(groups);
     }
 
     /// <summary>

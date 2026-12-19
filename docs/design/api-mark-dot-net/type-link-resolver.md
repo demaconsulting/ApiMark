@@ -131,13 +131,17 @@ and generic arguments. This is the overload the emitters call.
 - *Algorithm*:
   1. Null `typeRef` → return `string.Empty`.
   2. `ByReferenceType` (`ref`/`out`/`in`) → recurse on the element type. The
-     keyword is the caller's responsibility; the wrapper consumes **no** flag. A
+     keyword is the caller's responsibility; the wrapper consumes **no** nullable flag and one
+     `dynamic` flag (`TypeNameSimplifier.EnterWrapper`). A
      custom modifier wrapper (`IModifierType`: `modreq`/`modopt`, e.g. the
      `modreq(InAttribute)` around an `in` parameter of a virtual member) is unwrapped
-     the same way, consumes no flag, and is never recorded as an external type. A
+     the same way, consumes the same flags, and is never recorded as an external type. A
      `PointerType` is linkified as its pointed-at type followed by an escaped `\*` and also consumes
-     no flag of its own.
-  3. Every other position consumes exactly one flag from the cursor, in pre-order
+     no nullable flag of its own.
+  3. Every other position consumes its transform flags from the cursor through
+     `TypeNameSimplifier.EnterPosition` — the same helper the plain-text names use, so the nullable,
+     `dynamic`, and native integer flags are read exactly as in the signature block (see the flag table
+     of *TypeNameSimplifier*), in pre-order
      (outer type first, then array element or generic arguments left to right).
      When the cursor is null or its flags are exhausted, the cursor's default
      (the inherited `NullableContext`, or oblivious) applies.
@@ -153,8 +157,10 @@ and generic arguments. This is the overload the emitters call.
      first), and the function pointer itself is never tracked as an external type.
   5. `Nullable<T>` generic instance → the wrapper's flag is consumed in step 3;
      recurse on the inner type (which consumes its own, ignored, flag) and append `?`.
-  6. `ArrayType` → recurse on the element type, append the rank suffix (`[]`, `[,]`),
-     plus `?` if the array position is annotated.
+  6. `ArrayType` → `TypeNameSimplifier.BuildArray` with `Linkify` as the element renderer: the
+     element type, then the rank suffixes in C# order, outermost array first (`int[][,]` for an array
+     of two-dimensional arrays), each annotated inner array with its own `?`, then `?` if the array
+     position is annotated.
   7. `GenericInstanceType` → `LinkifyGenericType`: links the container when
      intra-assembly and it has a page (named without a link when it has none); otherwise tries
      `TryLinkExternalType` and falls back to tracking
@@ -165,8 +171,10 @@ and generic arguments. This is the overload the emitters call.
      innermost type is linked with its own
      (`GenericOuter\<int\>.[GenericInner](GenericOuter{1}/GenericInner{1}.md)\<string\>`).
      All arguments are linkified first in flattened order so the nullable flags stay aligned.
-  8. Primitive or `System.Nullable<>` open type → `TypeNameSimplifier.Simplify`,
-     append `?` if annotated.
+  8. A position with a C# keyword (`TypeNameSimplifier.GetKeyword`: a primitive alias, `dynamic` for a
+     `System.Object` position with a set dynamic flag, `nint`/`nuint` for a native integer position), any
+     other primitive (`IntPtr` when not native), or the `System.Nullable<>` open type → the escaped keyword
+     or name as plain text, append `?` if annotated; never tracked as external.
   9. Intra-assembly (scope is the documented `ModuleDefinition`) → relative Markdown link when
      `_generateLinks` is `true` and the type has a page (`HasPage`); otherwise the escaped plain type name,
      never tracked as external. A type without a page (obsolete while obsolete APIs are not included,
@@ -269,7 +277,8 @@ correctly handling nested types of arbitrary nesting depth.
 #### Tuples
 
 `Linkify` renders tuple types through `TypeNameSimplifier.BuildTuple`, linking each element and escaping each
-element name, and uses `ConsumesNullableFlag` so flag positions stay aligned with the signature block.
+element name, and reads each position's flags through `TypeNameSimplifier.EnterPosition` (the rest position of a
+long tuple included) so flag positions stay aligned with the signature block.
 
 #### Markdown escaping
 

@@ -28,6 +28,18 @@ coupling to the documented assembly.
   types, and generic parameter constraints to produce accurate C# signatures.
 - **Accessibility modifiers** — inspect `IsPublic`, `IsFamily`, `IsAssembly`, and
   related flags to apply the `Visibility` filter from DotNetGeneratorOptions.
+- **Declaration flags and modifiers** — read `IsVirtual`, `IsNewSlot`, `IsFinal`, `IsAbstract`, and the
+  explicit `Overrides` of methods (covariant-return overrides, `sealed override`, finalizers), the
+  `IsCovariant`/`IsContravariant` variance of generic parameters, and the custom modifiers
+  (`RequiredModifierType`/`OptionalModifierType`, for example `modreq(IsVolatile)` of a `volatile` field).
+- **Compiler attributes** — read the attributes through which the C# compiler records what metadata
+  cannot: `NullableAttribute`, `TupleElementNamesAttribute`, `DynamicAttribute`, and
+  `NativeIntegerAttribute` (per-position type transforms), `FixedBufferAttribute`, `DecimalConstantAttribute`,
+  `IsReadOnlyAttribute`, `PreserveBaseOverridesAttribute`, and `FlagsAttribute`, plus the assembly's
+  `TargetFrameworkAttribute`, and `ObsoleteAttribute` with its constructor arguments and named
+  `DiagnosticId`/`UrlFormat` arguments (`CustomAttribute.Properties`), decoded without loading the
+  attribute's assembly. Mono.Cecil decodes a metadata string constant with lone surrogates
+  replaced by `U+FFFD`.
 
 ### Integration Pattern
 

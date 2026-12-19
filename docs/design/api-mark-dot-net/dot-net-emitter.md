@@ -43,7 +43,8 @@ sub-emitters (the first three below plus `GlobalNamespaceFolder` and
   Markdown tables.
 - *NoDescriptionPlaceholder*: `"*No description provided.*"` — placeholder
   emitted when no XML doc summary is available, and also used as the fallback
-  cell value in parameter tables when a `<param>` tag carries no description text.
+  cell value in parameter tables when a parameter has neither `<param>` text nor a
+  standard record-member sentence (see *Record synthesized members*).
 - *ConstructorMethodName*: `".ctor"` — the .NET metadata method name used for
   all instance constructors.
 - *StaticConstructorMethodName*: `".cctor"` — the .NET metadata method name of a
@@ -104,7 +105,7 @@ C# declaration signature for a type definition.
   `public interface Name<T>`, or `public class Name : BaseClass, IInterface`.
 - *Algorithm*:
   1. A delegate type (`IsDelegate`) is dispatched to `BuildDelegateSignature` and returns
-     immediately.
+     immediately, after the `[Obsolete]` line of an obsolete delegate (step 6).
   2. `IsRecordType` is evaluated once. The keyword is `interface`, `enum`, `record struct` or
      `struct` (value types), or `record` or `class`.
   3. *Modifier selection*: for value types other than enums, the modifier prefix is `readonly`
@@ -131,7 +132,9 @@ C# declaration signature for a type definition.
      leaves out every interface that `IsTypeVisibleAtTier` rejects — an internal, private, or private
      protected interface, or one built from such a type, below `All` — as Microsoft Learn does. The
      base class needs no filter: C# requires it to be at least as accessible as the type (CS0060).
-  6. The result is `public {modifiers}{keyword} {name}[ : {bases}]`.
+  6. The result is `public {modifiers}{keyword} {name}[ : {bases}]`, preceded by the `[Flags]` line of a
+     flags enum and, before every other line, by the `[Obsolete(...)]` line of an obsolete type
+     (`BuildObsoleteAttributeLine`, see *Obsolete classification*).
 
 **Shared Helper Methods** (internal static): DotNetEmitter exposes shared helper
 methods consumed by DotNetEmitterGradualDisclosure and DotNetEmitterSingleFile.
@@ -193,16 +196,19 @@ These helpers are grouped by concern:
   GetCandidateMembers(type).Where(ShouldIncludeMember)`) and directly by
   `DotNetEmitterGradualDisclosure.BuildMemberPageIndex`, which needs the same
   structural superset to build its cref-linking member-page index.
-  `GetVisibleMembers` likewise excludes compiler-generated properties — most
+  `GetCandidateMembers` excludes compiler-generated methods and properties — most
   notably a record's synthesized `EqualityContract` property (used by the
   generated `Equals` to distinguish types in an inheritance hierarchy), which
-  has no source line to attach a `<summary>` to — via the same
-  `IsCompilerGenerated` check already applied to methods.
+  has no source line to attach a `<summary>` to — via `IsCompilerGenerated`, with one exception:
+  the public API the compiler synthesizes for a record that C# code calls by name
+  (`IsListedRecordSynthesizedMember`, see *Record synthesized members* below) is kept, so the page
+  writer, the cref-link index, the name registry (`DotNetNames`), the single-file output, and the
+  inherited-members table all list the same record members.
 - *Type/member classification* — `IsOperator`, `IsSpecialNameNonConstructor`,
   `IsCompilerGeneratedField`, `IsDelegate`, `IsExtensionMethod`,
   `IsCompilerGenerated(ICustomAttributeProvider)`, `IsCompilerGenerated(TypeDefinition)`, `IsToolGeneratedEntryPoint`,
   `IsGeneratedCode(ICustomAttributeProvider)`, `IsImplicitDefaultConstructor`,
-  `IsObsolete`, `IsNamespaceDocCarrier`: categorize types
+  `IsObsolete`, `IsListedRecordSynthesizedMember`, `IsNamespaceDocCarrier`: categorize types
   and members to drive conditional rendering paths. `IsSpecialNameNonConstructor` is true for
   every special-name method that is neither an instance constructor nor an operator, which
   includes the static constructor (`.cctor`) besides property and event accessors, so a static
@@ -353,7 +359,17 @@ These helpers are grouped by concern:
   message-and-error check `IsCompilerObsoleteForm`. A ref struct the source marks `[Obsolete]` gets
   no compiler marker, so it stays obsolete. `DotNetGenerator`, `GetVisibleNestedTypes`, `GetVisibleMembers`,
   `CollectInheritedMembers`, and `DocumentationCoverageChecker` all use this predicate, so the
-  documented output and the coverage check agree.
+  documented output and the coverage check agree. The private `FindSourceObsoleteAttribute` is the one
+  place that tells a source attribute from a marker: it returns the first `ObsoleteAttribute` that is
+  neither marker (or the first of several, which the compiler never writes), and `IsObsolete` is whether
+  it finds one. `BuildObsoleteAttributeLine` turns the same attribute into the line that begins the
+  signature of a documented obsolete element (only documented with `--include-obsolete`), as in source:
+  `[Obsolete]`, `[Obsolete("old")]`, `[Obsolete("gone", true)]`, with the named `DiagnosticId` and
+  `UrlFormat` arguments after the positional ones, each value written by `FormatConstantValue` (so a
+  message is an escaped C# string literal); a compiler marker never yields a line.
+  `BuildTypeSignature` (delegates included) and `BuildMemberSignature` put it before every other line
+  (`[Flags]`, `[SetsRequiredMembers]`), and `BuildMemberSignature` indents every line of a C# 14
+  extension member's declaration inside its block.
 - *ID and file-name builders* — `GetMemberDisplayName`, `BuildTypeId`, `BuildMemberId`,
   `BuildPropertyId`, `BuildMethodId`, `GetSanitizedMemberFileName`, `BuildMethodDisplayName`,
   `BuildMethodFileName`, `GetMethodGroupDisplayName`, `GetMethodGroupName`: produce
@@ -400,7 +416,7 @@ These helpers are grouped by concern:
   override reference and the metadata name carry none: `IEquatable<Foo?>.Equals(Foo?)`. Without a
   matching entry the name has no annotations.
   `GetMemberDisplayName`, `GetMethodGroupName`, and `GetOperatorCSharpName` name an explicit
-  member as declared in C#: `IGenericSource<int>.GetItem`, `IIndexerSource.Item`,
+  member as declared in C#:   `IGenericSource<int>.GetItem`, `IIndexerSource.Item[int]`,
   `IAdditionOperators<V, V, V>.operator checked +`, and, for a conversion, the interface between
   the direction keyword and `operator` (`implicit IConv<C>.operator C`, split by the private
   `SplitConversionOperatorKeywords`). `GetAccessibilityPrefix` returns nothing for an explicit
@@ -412,9 +428,15 @@ These helpers are grouped by concern:
   a special-name method, so an explicit implementation of an ordinary interface method that is only
   named like an operator (`int IFoo.op_Addition(int, int)`) stays a method; when the interface's
   assembly cannot be loaded, the name decides. An indexer (a property with parameters) keeps the name
-  `Item` in headings, rows, and file names, while its signature declares `this[int index]` (private
+  `Item` in file names, while its signature declares `this[int index]` (private
   helper `BuildPropertyDeclaredName`, with the parameters formatted by `FormatParameter` against the
-  governing accessor). `GetDocumentedParameters` returns the parameters a member's Parameters table
+  governing accessor). `GetMemberDisplayName` names it `Item` followed by its parameter types in
+  brackets (`Item[int]`, `Item[string, int]`, `IIndexerSource.Item[int]`; private helper
+  `BuildIndexerParameterSuffix`, `FormatParameter` without names or defaults against the same governing
+  accessor, like `BuildParameterTypeList` for a method heading), so the headings, overview rows, single-file
+  sections, cref labels, and coverage reports of a type's indexers tell them apart as method overloads are
+  told apart; an indexer renamed with `IndexerNameAttribute` keeps its metadata name (`Chars[int]`).
+  `GetDocumentedParameters` returns the parameters a member's Parameters table
   lists with the member that owns their nullable context: a method's parameters, or an indexer's
   index parameters with the same governing accessor, so both emitters document index parameters
   like method parameters.
@@ -447,11 +469,39 @@ These helpers are grouped by concern:
   `static V IAdditionOperators<V, V, V>.operator checked +(V left, V right)`, and
   `static implicit IConv<C>.operator C(int value)`. Every indexer signature declares
   `this[...]` with its named parameters (`public int this[int index] { get; }`).
-  `BuildFieldSignature` appends `" = " + FormatConstantValue(field.Constant)` to the
+  `BuildFieldSignature` appends `" = " + FormatConstantValue(field.Constant, field.FieldType)` to the
   signature when `field.HasConstant` is `true`; this also covers enum member fields,
   because Mono.Cecil stores enum member constants using the enum's underlying
   primitive type, so the same formatter renders both plain `const` fields and enum
-  members correctly. `BuildPropertySignature` and `BuildFieldSignature` write the `required`
+  members correctly (an enum member's declared type is the enum, so it gets no literal suffix).
+  A C# `const decimal` is stored as a `static readonly` field with a `DecimalConstantAttribute`
+  (metadata cannot hold a decimal constant); `TryGetDecimalConstant` recognizes that shape (a plain
+  `static readonly decimal` has no such attribute) and the field renders
+  `public const decimal Rate = 1.25m`. A `fixed` size buffer (`TryGetFixedBuffer`, which reads the element
+  type and length from `FixedBufferAttribute`) renders as declared, `public fixed byte Data[16]`, never
+  with its generated `<Data>e__FixedBuffer` type; `GetMemberTypeRef` returns the element type and
+  `GetMemberTypeRefKeyword` returns `fixed `, so its row reads `fixed byte`. A `volatile` field
+  (`IsVolatile`: a `modreq(IsVolatile)` on the field type) renders `volatile` after `static`
+  (`GetFieldModifiers`: `public static volatile bool Ready`).
+  `BuildTypeSignature` and `BuildDelegateSignature` name the type through `BuildTypeDeclarationName`,
+  which writes the variance of each type parameter (`public interface IVariant<in TIn, out TOut>`,
+  `public delegate TOut Factory<out TOut>()`); headings, cref labels, and file names keep
+  `BuildTypeDisplayName` without variance. An enum lists its underlying type, read from its instance
+  `value__` field (`GetEnumUnderlyingType`), unless it is the default `int` (`public enum Color : byte`),
+  and a `[Flags]` enum is preceded by a `[Flags]` line, as in source.
+  A member of a struct that is not itself `readonly` carrying `IsReadOnlyAttribute` (`IsReadOnlyMember`)
+  is declared `readonly` in C# 8: a method renders `public readonly int Get()` (after the inheritance
+  modifiers: `public override readonly string ToString()`); a property whose every shown accessor is
+  explicitly readonly renders `public readonly int Length { get; }`, otherwise each such accessor reads
+  `readonly get;`; an event with both accessors readonly renders `public readonly event ...`. The accessors
+  of an auto-implemented property are implicitly readonly and also carry `[CompilerGenerated]`
+  (`IsExplicitReadOnlyAccessor` excludes them), so an explicit `readonly get;` on an auto accessor cannot be
+  told apart and is not shown. A finalizer (`IsFinalizer`: a protected, parameterless, non-generic
+  `void Finalize()` override, which C# can only declare as a finalizer, CS0249) renders `~Widget()`;
+  `GetMethodGroupName` names it `~Widget` (so its heading, row, and resolved cref label read `~Widget()`)
+  and `GetAccessibilityPrefix` gives it no accessibility marker, while its file name (`Finalize`) and
+  documentation ID (`M:...Widget.Finalize`) stay those of the metadata member.
+  `BuildPropertySignature` and `BuildFieldSignature` write the `required`
   modifier, after any `new`, `static`, and inheritance modifiers, for a member carrying
   `RequiredMemberAttribute` (`public required string Path { get; init; }`,
   `public required int Retries`), and `BuildMethodSignature` writes a constructor carrying
@@ -469,17 +519,24 @@ These helpers are grouped by concern:
   lowercase `true`/`false`; `double`/`float` NaN and the two infinities render as
   `double.NaN`, `double.PositiveInfinity`, `double.NegativeInfinity` (and the `float.`
   equivalents) because the invariant-culture text is not valid C#; and every other numeric primitive renders via
-  `Convert.ToString` with `CultureInfo.InvariantCulture` and no numeric type
-  suffixes (no `L`/`f`/`m`), to keep the signature readable as plain C#-like
-  literal text. `EscapeControlCharacter` is the single shared escaping
+  `Convert.ToString` with `CultureInfo.InvariantCulture` followed by the C# type suffix of the
+  optional declared type (`GetLiteralSuffix`, after unwrapping by-reference, custom modifiers, and
+  `Nullable<T>`): `f` for `float`, `m` for `decimal`, `L` for `long`, `u` for `uint`, and `UL` for `ulong`,
+  so the literal is valid C# of that type (`1.5f`, `5L`); `int`, `double`, an enum, and a value without a
+  declared type get none. `EscapeStringLiteral` keeps a valid surrogate pair as it is.
+  `EscapeControlCharacter` is the single shared escaping
   table used by both the string and char paths: it renders the named short
   escapes (`\0`, `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`) for their
   corresponding control characters, falls back to a `\uXXXX` escape for any
   other character classified as a control character by `char.IsControl`
   (covering the full Unicode control range — ASCII C0 controls, `DEL`
-  (`0x7f`), and the C1 controls `U+0080`-`U+009F`) so that no raw control
+  (`0x7f`), and the C1 controls `U+0080`-`U+009F`), the line and paragraph separators
+  `U+2028` and `U+2029` (line terminators C# does not allow in a literal and that would break a
+  Markdown line), and a lone surrogate, so that no raw control
   byte is ever embedded in generated documentation text, and otherwise
-  returns the character unchanged.
+  returns the character unchanged. Mono.Cecil already decodes a lone surrogate in a metadata
+  string constant to `U+FFFD`, so the surrogate escape applies to values that reach the formatter
+  in another way.
 - *Markdown escaping* — `EscapeMarkdownHeading` applies the shared `MarkdownText.EscapeInline` rule (see
   *MarkdownText*) to raw text the emitters write into a heading, breadcrumb, link label, table cell, or prose:
   `\`, `` ` ``, `*`, `<`, `>`, and `~` always, a run of `_` unless it is between two letters or digits, `&` only
@@ -576,14 +633,16 @@ optional parameter as C#-like text, or `null` when there is none.
   1. A metadata constant (`HasConstant`) is rendered by `FormatParameterConstant`.
   2. Otherwise, a parameter that is not optional has no default (`null`).
   3. Otherwise the parameter's attributes are scanned in order: `[DecimalConstant]` (five
-     arguments; converted by bit pattern, rendered with the invariant culture), `[DateTimeConstant]`
+     arguments; converted by bit pattern, rendered with the invariant culture and the `m` suffix,
+     `1.25m`), `[DateTimeConstant]`
      (rendered as `new DateTime(ticks)`), then `[DefaultParameterValue]` (the argument, unwrapped
      from a boxed `CustomAttributeArgument` when needed, rendered by `FormatParameterConstant`).
   4. An optional parameter with none of these renders `default`.
 - *Constant rendering* (`FormatParameterConstant`): a `null` constant renders `default` for a
   non-nullable value type and `null` for a reference type or `Nullable<T>`; an enum (or
   `Nullable<enum>`) renders `EnumType.Member` when a literal with the same underlying value
-  exists and `(EnumType)n` otherwise; everything else uses `FormatConstantValue`. Enum
+  exists and `(EnumType)n` otherwise; everything else uses `FormatConstantValue` with the declared
+  parameter type, so a `long`, `float`, or `long?` default carries its literal suffix. Enum
   resolution uses `TryResolve` (see Error Handling).
 
 **DotNetEmitter.WithDefault** (internal static): Appends `= value` to a rendered parameter
@@ -727,16 +786,26 @@ type reference to an XML documentation ID string suitable for member-key lookup 
   use it so they cannot drift apart. Headings use the type-only form; rows and signatures use
   names and defaults. A function pointer type in any position (field, property, parameter, return,
   conversion target) is rendered by `TypeNameSimplifier` in C# syntax (`delegate* unmanaged[Cdecl]<int, int>`).
-- `GetInheritanceModifiers` derives `virtual`, `override`, `sealed override`, and `abstract` from
-  the IL flags; interface members, static members, constructors, and final newslot virtuals
-  (interface implementations) get none.
-- `HidesBaseMember` mirrors compiler warning CS0108: a non-override method (same name and parameter
-  types), property, or event with the same name as an accessible member in the resolved base-class chain
-  is rendered with `new`. Unresolvable base types are skipped. Static events render `static` from
-  their add/remove accessor. `BuildFieldSignature` also calls the `FieldDefinition` overload of
-  `HidesBaseMember`, so fields and constants that hide an accessible base member render `new` (for example
-  `public new static int Prot`); compiler-generated backing fields, enum value fields, and special-name
-  fields never do. The remaining limits are the irreducible ones listed under "Irreducible limits" below.
+- `GetInheritanceModifiers` derives `virtual`, `override`, `sealed override`, `abstract`, and
+  `abstract override` from the IL flags; instance interface members, ordinary static members,
+  constructors, and final newslot virtuals (interface implementations) get none. `IsOverride` recognizes
+  an override: a virtual method that reuses its base slot (not `newslot`), or a C# 9 covariant-return
+  override, which needs a new slot and so carries `PreserveBaseOverridesAttribute` and an explicit
+  `.override` of the base-class method (an `.override` of an interface method is an interface
+  implementation). A covariant override therefore reads `public override Dog Clone()`, never
+  `public new virtual Dog Clone()`. An override marked `final` is `sealed override`, also in a sealed
+  type: the compiler sets `final` only for a source `sealed override`. A C# 11 static abstract or static
+  virtual interface member gets ` abstract` or ` virtual` after `static`
+  (`public static abstract TSelf Create()`), also on operators (`BuildOperatorSignature`:
+  `public static abstract TSelf operator +(TSelf left, TSelf right)`,
+  `public static abstract implicit operator TSelf(int value)`).
+- `HidesBaseMember` mirrors compiler warning CS0108 (an override, by `IsOverride`, never hides): a non-override method
+  (same name and parameter types), property, or event with the same name as an accessible member in the resolved
+  base-class chain is rendered with `new`. Unresolvable base types are skipped. Static events render `static` from their
+  add/remove accessor. `BuildFieldSignature` also calls the `FieldDefinition` overload of `HidesBaseMember`, so fields
+  and constants that hide an accessible base member render `new` (for example `public new static int Prot`);
+  compiler-generated backing fields, enum value fields, and special-name fields never do. The remaining limits are the
+  irreducible ones listed under "Irreducible limits" below.
 - `GetAccessibilityPrefix` yields a marker such as `protected` for non-public members in
   overview rows. It deliberately omits `virtual`/`override`; those appear in the signature.
 - `BuildMemberSignature` and `BuildPropertyAccessors` take an `ApiVisibility` (default `All`) and
@@ -749,8 +818,18 @@ type reference to an XML documentation ID string suitable for member-key lookup 
 `CollectInheritedMembers` walks a type's base chain (or base interfaces for an interface) with
 `TryResolve` and returns one group per declaring type, each with the `Owner` that names that type (see
 Inherited Members below). It skips constructors, operators, `Finalize`,
-record-synthesized members, members invisible at the active tier, obsolete members when not requested, and
-members overridden or hidden by a more-derived type (matched by name and parameter types). Implicit roots
+the members the compiler synthesized for a base record other than its `Deconstruct` (private
+`IsHiddenInheritedRecordMember`, which tests `CompilerGeneratedAttribute` rather than the member name; its
+`Deconstruct` stays listed, because it is callable on the derived record), members invisible at the active tier,
+obsolete members when not requested, and
+members overridden or hidden by a more-derived type (matched by name and parameter types). In practice the
+record rule hides the base's listed `Equals(Base)`: the derived record's sealed override is missed by the
+signature match when the base is a constructed generic record (`Equals(ListedPair<int>)` against
+`Equals(ListedPair<T>)`). The synthesized overrides a derived record redeclares (`ToString`, `GetHashCode`,
+`PrintMembers`, `EqualityContract`, `Equals(Base)`) fall to the signature match, and a user-declared member of a
+base record, such as an `Equals(string)`, `PrintMembers(StringBuilder, int)`, or `ToString(string)` overload or a
+`sealed override ToString()` that stops the derived record from synthesizing its own, is listed like any other
+inherited member. Implicit roots
 (`Object`, `ValueType`, `Enum`, `MulticastDelegate`) are not listed. A base that cannot be resolved produces
 an unresolved group, rendered as a note that names `--reference-paths`. The rows are written by both
 emitters as an "Inherited Members" section; they never enter `MemberPageIndex`, `CrefLinkIndices`, or
@@ -768,6 +847,45 @@ sentence. Every overview row, member page, and single-file section takes constru
 constructor, the summary stays empty and the emitters show the no-description placeholder.
 `GetEffectiveSummary`/`GetEffectiveSummaryMarkdown` of `XmlDocReader` supply the text
 "Inherits documentation from base member." for a member with an unresolved bare `<inheritdoc/>`.
+
+#### Record synthesized members
+
+The C# compiler marks every member it synthesizes for a record with `CompilerGeneratedAttribute`, which
+otherwise hides a member. `IsListedRecordSynthesizedMember` (private `GetListedRecordMember`) keeps four of them
+because callers use them by name: the instance `Deconstruct` of a positional record, the `Equals` whose single
+parameter is the record itself (private `IsSelfTypedParameter`, which compares the parameter's element type with
+the declaring type, so a generic record's `Equals(ListedPair<T>)` qualifies), and the static `op_Equality` and
+`op_Inequality`. Only compiler-generated members of a type `IsRecordType` accepts qualify. Hidden by rule:
+`<Clone>$` (an unspeakable name), the copy constructor (used only by `with` expressions), `EqualityContract` and
+`PrintMembers` (protected hooks of the record pattern C# code never calls), the `ToString`, `GetHashCode`, and
+`Equals(object)` overrides (the contract of the `System.Object` members), and a derived record's `Equals(Base)`
+override (its parameter is the base record). A user-declared member of any of these names is not
+compiler-generated and is listed as usual. In a derived record's Inherited Members the same rule applies (see
+*Inherited members* above). The listed members keep their attribute, so
+`DocumentationCoverageChecker` never reports them. When such a member has no documentation (C# offers no place
+for it), `GetMemberSummary` describes it with the private `BuildRecordMemberSummary`: "Deconstructs the `{Type}`
+record into its positional parameters.", "Returns whether this `{Type}` record and `other` have equal values.",
+"Returns whether two `{Type}` records have equal values." and "… have different values." (`record struct` and
+`record structs` for a record struct; `BuildTypeDisplayName` in a code span). The record's operators go to the
+operators page like any other operator.
+
+Their parameters have no documentation either, so both Parameters table renderings (see
+*DotNetEmitterGradualDisclosure* and *DotNetEmitterSingleFile*) take every parameter description from the internal
+`GetParameterDescription(member, parameter, paramDocs)`, in this order: the member's own `<param>` text (only a
+user-declared member can carry one, so a user-declared `Deconstruct` overload keeps its documentation), else the
+standard sentence of the private `BuildRecordParameterDescription`, else the no-description placeholder. The
+sentences are "When this method returns, contains the value of the `{Name}` property." for each `out` parameter of
+the synthesized `Deconstruct` (the compiler names it after the positional parameter, which is also the name of
+the backing member); "The `{Type}` record to compare with this record." for `Equals(T)`; and "The first `{Type}`
+record to compare." and "The second …" for the `left` and `right` parameters of `==` and `!=` (by position;
+`record struct` for a record struct). The private `IsFieldBacked` walks the inheritance chain from the record
+(base types through `TryResolve`) to the nearest type declaring a property or field of the parameter's name and
+writes `field` instead of `property` when that member is a field (C# accepts a user-declared field as the backing
+member); a property's compiler-generated backing field has an unspeakable name and never matches, and an
+unresolvable base type ends the walk with the `property` wording. The record's primary-constructor `<param>` text
+is deliberately not reused: it describes a constructor input rather than an output, and the standard sentence
+keeps the output independent of whether the record documents its parameters. `DocumentationCoverageChecker`
+never inspects `<param>` entries, so these descriptions can never affect `--enforce-docs`.
 
 #### C# 14 extension blocks
 

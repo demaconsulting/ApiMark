@@ -73,6 +73,14 @@ sections:
               - Check_NonSealedPublicRecordAtPublicAndProtected_DoesNotReportEqualityContract
               - Check_DerivedRecordAtAllVisibility_DoesNotReportEqualityContract
               - Check_HandWrittenEqualityContractProperty_IsStillReported
+          - id: ApiMarkDotNet-DocumentationCoverageChecker-ExemptRecordSynthesizedMembers
+            title: DocumentationCoverageChecker shall never report the Deconstruct, Equals, ==, and != members the C# compiler synthesizes for a record or record struct as undocumented, at any enforcement tier, although the documentation lists them.
+            justification: |
+              C# offers no place to document a member the compiler synthesizes, so reporting the
+              listed record members would make --enforce-docs impossible to satisfy for any assembly
+              with positional records; the documentation describes them with standard sentences.
+            tests:
+              - DocumentationCoverageChecker_Check_RecordSynthesizedMembers_NotReported
           - id: ApiMarkDotNet-DocumentationCoverageChecker-ExcludeEventBackingField
             title: DocumentationCoverageChecker shall never report a field-like event's compiler-generated backing field as undocumented, while still checking the event itself.
             justification: |

@@ -68,6 +68,14 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-ReservedApiNamespace
           - ApiMarkDotNet-DotNetEmitter-RenderParamsKeyword
           - ApiMarkDotNet-DotNetEmitter-RenderInheritanceModifiers
+          - ApiMarkDotNet-DotNetEmitter-RenderStaticInterfaceMemberModifiers
+          - ApiMarkDotNet-DotNetEmitter-RenderFixedSizeBuffers
+          - ApiMarkDotNet-DotNetEmitter-RenderTypeParameterVariance
+          - ApiMarkDotNet-DotNetEmitter-RenderEnumUnderlyingTypeAndFlags
+          - ApiMarkDotNet-DotNetEmitter-RenderReadOnlyMembers
+          - ApiMarkDotNet-DotNetEmitter-RenderVolatileFields
+          - ApiMarkDotNet-DotNetEmitter-RenderFinalizers
+          - ApiMarkDotNet-DotNetEmitter-RenderLiteralTypeSuffixes
           - ApiMarkDotNet-DotNetEmitter-HideInvisibleAccessors
           - ApiMarkDotNet-DotNetEmitter-ConsistentNullableTypeText
           - ApiMarkDotNet-DotNetEmitter-InheritedMembers
@@ -86,6 +94,11 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-RenderRequiredMembers
           - ApiMarkDotNet-DotNetEmitter-NameExplicitInterfaceMembers
           - ApiMarkDotNet-DotNetEmitter-RenderIndexerSignatures
+          - ApiMarkDotNet-DotNetEmitter-NameIndexersWithParameterTypes
+          - ApiMarkDotNet-DotNetEmitter-ListRecordSynthesizedMembers
+          - ApiMarkDotNet-DotNetEmitter-RecordSynthesizedMemberSummaries
+          - ApiMarkDotNet-DotNetEmitter-RecordSynthesizedParameterDescriptions
+          - ApiMarkDotNet-DotNetEmitter-MarkObsoleteDeclarations
           - ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
           - ApiMarkDotNet-DotNetEmitter-RenderFunctionPointerSignatures
           - ApiMarkDotNet-DotNetEmitter-RenderInterfaceAndBaseTypeNullability
@@ -129,6 +142,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-CheckedOperatorCrefAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOperatorAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOverloadAnchors
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueCombinedPageAnchors
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexerParameterTable
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LegalFileNames
@@ -175,6 +189,7 @@ sections:
           - ApiMarkDotNet-TypeLinkResolver-ResolvePrimitiveAndSystemTypesToPlainText
           - ApiMarkDotNet-TypeLinkResolver-TrackNonSystemExternalTypesForExternalTypesSection
           - ApiMarkDotNet-TypeLinkResolver-RenderArrayTypesWithSuffix
+          - ApiMarkDotNet-TypeLinkResolver-RenderDynamicAndNativeIntegerTypes
           - ApiMarkDotNet-TypeLinkResolver-RenderGenericTypesWithTypeArguments
           - ApiMarkDotNet-TypeLinkResolver-UnwrapNullableValueTypes
           - ApiMarkDotNet-TypeLinkResolver-ResolveNestedTypesToCorrectPageKey
@@ -216,6 +231,7 @@ sections:
           - ApiMarkDotNet-XmlDocReader-RenderSummaryListsAsMultiLineMarkdown
           - ApiMarkDotNet-XmlDocReader-RenderSummaryListsAsInlineMarkersWhenSingleLine
           - ApiMarkDotNet-XmlDocReader-IncludeTypeNameForPropertyFieldEventCrefs
+          - ApiMarkDotNet-XmlDocReader-IndexerCrefParameterTypes
           - ApiMarkDotNet-XmlDocReader-RenderBrAndCodeInRemarksAndSummary
           - ApiMarkDotNet-XmlDocReader-CollapseExcessBlankLineRuns
           - ApiMarkDotNet-XmlDocReader-WrapMemberCrefDisplayInCodeSpan
@@ -249,6 +265,9 @@ sections:
         children:
           - ApiMarkDotNet-TypeNameSimplifier-SimplifyPrimitiveAliases
           - ApiMarkDotNet-TypeNameSimplifier-SimplifyArrayTypes
+          - ApiMarkDotNet-TypeNameSimplifier-JaggedArrayRankOrder
+          - ApiMarkDotNet-TypeNameSimplifier-RenderDynamicType
+          - ApiMarkDotNet-TypeNameSimplifier-RenderNativeIntegerKeywords
           - ApiMarkDotNet-TypeNameSimplifier-RenderNullableValueTypesWithQuestionMark
           - ApiMarkDotNet-TypeNameSimplifier-SimplifyWellKnownNamespaces
           - ApiMarkDotNet-TypeNameSimplifier-SimplifyContextNamespaceTypes
@@ -283,6 +302,7 @@ sections:
           - ApiMarkDotNet-DocumentationCoverageChecker-RecurseNestedTypes
           - ApiMarkDotNet-DocumentationCoverageChecker-ApplyExcludePatternsAndObsoleteFilter
           - ApiMarkDotNet-DocumentationCoverageChecker-ExcludeRecordEqualityContract
+          - ApiMarkDotNet-DocumentationCoverageChecker-ExemptRecordSynthesizedMembers
           - ApiMarkDotNet-DocumentationCoverageChecker-ExcludeEventBackingField
           - ApiMarkDotNet-DocumentationCoverageChecker-ExemptDelegateMembers
           - ApiMarkDotNet-DocumentationCoverageChecker-AcceptRemarksForGeneratedCodeMembers

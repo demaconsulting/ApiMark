@@ -310,6 +310,22 @@ operators, conversions, and indexers in C# syntax in its headings and signatures
 ordinary interface method that is merely named `op_Addition` keeps that name), and writes no anchors. Tested by
 `DotNetEmitterSingleFile_Emit_ExplicitInterfaceOperators_UseCSharpHeadings`.
 
+**Declaration fidelity in single-file output**: Verifies at the All tier that the single file shows the
+same declarations as the gradual pages for covariant and sealed overrides, fixed buffers, arrays of arrays,
+variance, `[Flags]` enums, `readonly` accessors, `volatile` fields, `const decimal`, `dynamic`, native
+integers, finalizers, and static abstract interface members. Tested by
+`DotNetEmitterSingleFile_Emit_DeclarationFidelity_SignaturesMatchDeclarations`.
+
+**Obsolete declarations in single-file output**: Verifies at the All tier with obsolete APIs included that the single
+file shows the `[Obsolete]` line of obsolete types and members (`[Obsolete("gone", true)]` before
+`public class GoneType`, `[Obsolete("old")]` before `public void OldStuff()`, the attribute indented inside an
+extension block) and none on a constructor that only carries the compiler's required-members marker. Tested by
+`DotNetEmitterSingleFile_Emit_IncludeObsolete_SignaturesShowObsoleteAttribute`.
+
+**Indexer overload headings in single-file output**: Verifies that each indexer gets its own heading with its
+parameter types (`Item[int]`, `Item[int[]]`, `Item[string, int]`, `Item[string?]`). Tested by
+`DotNetEmitterSingleFile_Emit_IndexerOverloads_DistinctHeadings`.
+
 **Indexer parameters in single-file output**: Verifies that the section of the `CrefLinkingClass` indexer
 (`public int this[int index] { get; }`) is followed by a Parameters table with the single row `index`, `int`,
 `The index to read.`. Tested by `DotNetEmitterSingleFile_Emit_Indexer_ListsIndexParameterDescriptions`.
