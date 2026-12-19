@@ -4797,6 +4797,92 @@ public class XmlDocReaderTests
         }
     }
 
+    /// <summary>
+    ///     Validates that crefs to C# 14 extension members are labeled after the static class and the
+    ///     member's receiver when written in extension syntax (the member's ID), and from the implementation
+    ///     method's metadata when written in static-call syntax.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ExtensionMemberCrefs_LabelsByStaticClassAndReceiver()
+    {
+        // Arrange — the fixture's real documentation of ExtensionCrefConsumer
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var reader = new XmlDocReader(FixturePaths.GetFixtureXmlDoc(), null, null, new CrefTargetResolver(assembly));
+
+        // Act
+        var summary = reader.GetSummary("T:ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionCrefConsumer");
+
+        // Assert
+        Assert.Equal(
+            "Refers to the extension members of `ExtensionBlockShapes`: the method " +
+            "`ExtensionBlockShapes.extension(ExtensionReceiver).Add(int)`, the property " +
+            "`ExtensionBlockShapes.extension(ExtensionReceiver).Doubled`, and the implementation methods " +
+            "`ExtensionBlockShapes.Add(ExtensionReceiver, int)` and `ExtensionBlockShapes.get_Doubled(ExtensionReceiver)`; " +
+            "and the same-named properties `ExtensionBlockShapes.extension(string?).Size` and " +
+            "`ExtensionBlockShapes.extension(ref int).Size`.",
+            summary);
+    }
+
+    /// <summary>
+    ///     Validates that a cref to an extension member of another assembly, whose ID names the compiler's
+    ///     grouping type, is labeled after the static class without the grouping segment.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedExtensionMemberCref_DropsGroupingSegment()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see cref="M:Other.Lib.Ext.&lt;G&gt;$4AA5DD2C77F2F1A85B731351B13F83E7.Count(System.Int32)"/> and <see cref="P:Other.Lib.Ext.&lt;G&gt;$E09FCB5EB13C1AE2FC524F6744DE5322`1.Items"/>.</summary>
+            </member>
+            """);
+        try
+        {
+            var reader = new XmlDocReader(path);
+
+            // Act
+            var summary = reader.GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("See `Ext.Count(int)` and `Ext.Items`.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a cref to a generic method of a generic extension block of another assembly lists
+    ///     the block's type parameters before the method's own, as the compiler's implementation method
+    ///     declares them, so every placeholder in the label is declared; a non-generic method of a generic
+    ///     block gets the block's placeholder, and an operator gets no type-argument list.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedGenericExtensionMemberCref_DeclaresBlockTypeParameters()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see cref="M:Other.Lib.Exts.&lt;G&gt;$E09FCB5EB13C1AE2FC524F6744DE5322`2.GetOr``1(`0,``0)"/>, <see cref="M:Other.Lib.Exts.&lt;G&gt;$E09FCB5EB13C1AE2FC524F6744DE5322`1.Count(`0)"/>, and <see cref="M:Other.Lib.Exts.&lt;G&gt;$E09FCB5EB13C1AE2FC524F6744DE5322`1.op_Addition(`0,`0)"/>.</summary>
+            </member>
+            """);
+        try
+        {
+            var reader = new XmlDocReader(path);
+
+            // Act
+            var summary = reader.GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("See `Exts.GetOr<T1, T2, T3>(T1, T3)`, `Exts.Count<T>(T)`, and `Exts.operator +(T, T)`.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     #endregion
 
     #region Inline parameter, type-parameter, and keyword references

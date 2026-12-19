@@ -333,3 +333,13 @@ internal, protected, or protected-member implementations, and type declarations 
 bullets of `SortedMembers` list the constructor, then `Beta()` before `alpha()`, the ordinal order, where a
 culture-aware comparison puts `alpha()` first. Tested by
 `DotNetEmitterSingleFile_Emit_MixedCaseMemberNamesUnderSwedishCulture_UseOrdinalOrder`.
+
+**Extension blocks follow the static class's own members**: Arrange the `ExtensionBlockShapes` fixture. Expected:
+the class's section lists the classic methods first and then, at the member heading level, each block heading
+followed by its members' headings, with no implementation method; the exact section of the generic block holds its
+signature, summary, Type Parameters and Receiver tables, the member bullet list (with `static Nothing`), and one
+section per member with the scoped signature, the block's type parameter before the method's own, and the
+Receiver table of instance members. Same-named members of different blocks keep distinct headings, because each
+names its receiver (`extension(ref int).Size` and `extension(string?).Size`). Tested by
+`DotNetEmitterSingleFile_Emit_GenericExtensionBlock_WritesBlockAndMemberSections` and
+`DotNetEmitterSingleFile_Emit_ExtensionBlocks_HeadingsFollowTypeMembers`.

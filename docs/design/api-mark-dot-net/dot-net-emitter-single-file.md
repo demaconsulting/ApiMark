@@ -166,6 +166,21 @@ Overload sections place the `<example>` block and the Type Parameters table only
 that documents them, and `paramref`, `typeparamref`, and `langword` references render as code spans
 (through `XmlDocReader`). Single-file mode generates no links, so it has no anchors.
 
+#### C# 14 extension blocks
+
+After a type's own member sections (written through the shared `WriteMemberBulletList` and
+`WriteSingleFileMemberSection`) and before its Inherited Members, `WriteSingleFileTypeSections` calls
+`WriteSingleFileExtensionBlock` for each visible extension block (`GetVisibleExtensionBlocks`; see *C# 14
+extension blocks* in the DotNetEmitter design). The block heading is written at `depth + 3`, the member level,
+with the block's declaration without constraints (`extension<T>(IEnumerable<T> source)`); then the full
+declaration as signature, the block's summary, remarks, and examples (no placeholder when missing), a Type
+Parameters table, a Receiver table for a named receiver (plain text through `LinkifyPlain`), the bullet list
+of the block's members in ordinal name order, and one `depth + 3` section per member. A member section
+writes the scoped signature (`BuildMemberSignature`), the block's type parameters before a method's own
+(`BuildMemberTypeParameterRows`), and the Receiver table of an instance member. No heading level is added,
+so the `--depth`, `--no-title`, and `--compact-members` limits hold; with compact members the block heading
+becomes an anchored bold entry like the members. A type without extension blocks is written as before.
+
 ### Error Handling
 
 The `api.md` writer (or the `CompactHeadingMarkdownWriter` that wraps it) is completed

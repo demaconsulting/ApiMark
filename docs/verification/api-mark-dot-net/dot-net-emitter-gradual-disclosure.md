@@ -509,3 +509,47 @@ unscoped `TakeRef` shows `ref int`. The implicitly scoped `params` spans show on
 `(params ReadOnlySpan\<int\> values)` and `(params Span\<int\> values)`, and their Type cells
 `params ReadOnlySpan\<int\>` and `params Span\<int\>`. Tested by
 `DotNetEmitterGradualDisclosure_Emit_ScopedParameters_KeepScopedKeyword`.
+
+**Extension blocks are listed on the static class's page**: Arrange the `ExtensionBlockShapes` fixture at the
+`Public` tier. Expected: the exact type page holds the classic methods in the Methods table (the one named like a
+block member linked to its overload section) and an Extension Members section with one sub-section per block in
+declaration-text order, each with its heading and signature, summary, Type Parameters table for a generic block,
+Receiver table for a named receiver, and a member table that marks static members `static`, links a mixed overload
+group member to its section, and lists the operators with links to their anchors on the operators page; there is
+no Operators section and no implementation method. The internal member is listed only at the `All` tier. Tested by
+`DotNetEmitterGradualDisclosure_Emit_ExtensionBlocks_TypePageListsBlocksUnderExtensionMembers` and
+`DotNetEmitterGradualDisclosure_Emit_InternalExtensionMember_ListedOnlyAtAllTier`.
+
+**Extension member pages**: Expected exact pages: an instance property with the receiver-prefixed heading, the
+scoped signature, and the Receiver table; a generic method of a generic block with the block's type parameter
+before the method's own, the Receiver table, and the Parameters table; a static method and a static property
+without a Receiver table (the static property of a generic block with the block's type parameter); the operators
+page with the explicit anchors the type page links to; the shared page of an extension method and a classic
+method of the same name with one section each, the classic one unchanged; the shared page of the same-named
+properties of the `ref int` and `string?` blocks with one section per block, each labeled with its receiver and
+kind (`extension(ref int).Size (Property)`) and scoped to its block; the shared page of the same-named methods of
+those blocks with one section per block, each block's row linking to its own section's anchor; and a classic
+method's page unchanged. At `All`, the class folder holds exactly 22 pages and none for an accessor, implementation
+method, or grouping type; the extension members' page names are registered under the static class (the same-named
+members of different blocks under one name) and the implementation names are not. Tested by
+`DotNetEmitterGradualDisclosure_Emit_ExtensionProperty_MemberPageShowsScopedSignatureAndReceiver`,
+`DotNetEmitterGradualDisclosure_Emit_GenericBlockMethod_MemberPageShowsBlockAndMethodTypeParameters`,
+`DotNetEmitterGradualDisclosure_Emit_StaticExtensionMembers_NoReceiverTable`,
+`DotNetEmitterGradualDisclosure_Emit_ExtensionOperators_DocumentedOnOperatorsPageWithAnchors`,
+`DotNetEmitterGradualDisclosure_Emit_MixedOverloadGroup_SharedPageWithOneSectionPerOverload`,
+`DotNetEmitterGradualDisclosure_Emit_SameNamedExtensionProperties_SharedPageWithOneSectionPerBlock`,
+`DotNetEmitterGradualDisclosure_Emit_SameNamedExtensionMethods_SharedPageWithAnchorPerBlock`,
+`DotNetEmitterGradualDisclosure_Emit_ClassicExtensionMethod_PageUnchanged`,
+`DotNetEmitterGradualDisclosure_Emit_ExtensionBlocks_NoPagesForCompilerArtifacts`, and
+`DotNetNames_ExtensionMembers_RegisteredUnderStaticClass_ImplementationsNot`.
+
+**Extension member crefs link to the member**: Arrange `ExtensionCrefConsumer`, whose summary refers to an
+extension method and property in extension syntax, to their implementation methods in static-call syntax, and to
+the same-named properties of two blocks with different receivers. Expected: all link to the member pages, labeled
+`ExtensionBlockShapes.extension(ExtensionReceiver).Add(int)`,
+`ExtensionBlockShapes.extension(ExtensionReceiver).Doubled`, `ExtensionBlockShapes.Add(ExtensionReceiver, int)`,
+`ExtensionBlockShapes.get_Doubled(ExtensionReceiver)`, `ExtensionBlockShapes.extension(string?).Size`, and
+`ExtensionBlockShapes.extension(ref int).Size` (both on the shared `Size` page); the member page index maps the
+members and every implementation method to the same page or section (51 entries for the class). Tested by
+`DotNetEmitterGradualDisclosure_Emit_ExtensionMemberCrefs_LinkToMemberPages` and
+`DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations`.

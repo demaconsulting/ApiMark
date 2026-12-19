@@ -116,7 +116,13 @@ field exclusion for enums, and `DotNetEmitter.IsImplicitDefaultConstructor`
 (to exclude the compiler-synthesized implicit parameterless constructor,
 which has no source location an author could attach a `<summary>` to) — the
 same shape as `DotNetEmitter.GetVisibleMembers` but parameterized on the
-enforcement tier instead of an emitter instance's fixed emission tier.
+enforcement tier instead of an emitter instance's fixed emission tier. For a static class with
+C# 14 extension blocks it leaves out the compiler-generated implementation methods
+(`DotNetExtensionBlocks.IsImplementation`), which only carry an `<inheritdoc>` to their member, and
+yields the visible extension members (`DotNetEmitter.GetExtensionCandidateMembers`) instead, so an
+undocumented one is reported under the name `GetMemberDisplayName` gives it, which is the compiler's
+CS1591 name (`Ns.E.extension(Receiver).Member()`). The blocks themselves are never checked, because
+C# does not require their documentation.
 
 **HasDocumentation** (private): Returns whether `provider` (an
 `ICustomAttributeProvider` paired with its XML doc member `id`) counts as

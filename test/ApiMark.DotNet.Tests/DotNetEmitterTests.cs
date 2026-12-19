@@ -3006,6 +3006,32 @@ public class DotNetEmitterTests
     }
 
     /// <summary>
+    ///     Validates that the heading, anchor text, and signature of a conversion operator whose target is a
+    ///     nullable reference type (or holds one) all keep the annotation, so they never disagree.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMethodDisplayName_NullableReferenceConversion_KeepsAnnotation()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var shapes = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.NullableConversionShapes");
+        var toString = shapes.Methods.Single(m => m.Name == "op_Implicit");
+        var toList = shapes.Methods.Single(m => m.Name == "op_Explicit");
+
+        // Act
+        var toStringHeading = DotNetEmitter.BuildMethodDisplayName(toString);
+        var toListHeading = DotNetEmitter.BuildMethodDisplayName(toList);
+        var toStringAnchor = DotNetEmitter.BuildOperatorAnchorText(toString);
+        var toStringSignature = DotNetEmitter.BuildMethodSignature(toString, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("implicit operator string?(NullableConversionShapes?)", toStringHeading);
+        Assert.Equal("explicit operator List<string?>(NullableConversionShapes)", toListHeading);
+        Assert.Equal("implicit operator string? NullableConversionShapes?", toStringAnchor);
+        Assert.Equal("public static implicit operator string?(NullableConversionShapes? shape)", toStringSignature);
+    }
+
+    /// <summary>
     ///     Validates that explicit implementations of interface operators and conversions, and implicit
     ///     implementations of static abstract operators, are operators, while explicit implementations of
     ///     ordinary methods and of names C# cannot declare as operators are not.

@@ -8,7 +8,11 @@
 real fixture assembly and then calling `Emit` with an
 `InMemoryMarkdownWriterFactory`. Tests verify format dispatch (gradual-disclosure
 vs. single-file), null-factory rejection, and namespace path computation. No
-internal production components are mocked beyond the in-memory factory.
+internal production components are mocked beyond the in-memory factory. The C# 14
+extension-block support (`DotNetExtensionBlocks` and the extension helpers) is tested in
+`DotNetEmitterExtensionBlockTests` against the `ExtensionBlockShapes` fixture, which is compiled
+with C# 14 for the .NET targets only; its documentation-ID tests compare with the compiler's own
+XML documentation file, and its exact-output tests also cover both sub-emitters.
 
 ### Test Environment
 
@@ -835,3 +839,61 @@ first type at `Public` and `PublicAndProtected` and the second at `Public`. Expe
 resolver was asked once, so a missing assembly costs one probe per parsed module instead of one per check (a
 design property of `TryResolveReference`, kept as a regression test without a requirement). Tested by
 `DotNetEmitter_IsTypeVisibleAtTier_UnresolvableAssemblyCheckedTwice_ResolverAskedOnce`.
+
+**C# 14 extension blocks are recognized from the compiler's metadata**: Arrange the `ExtensionBlockShapes`
+fixture (eight extension blocks: a named receiver with properties, methods, static members, an operator, a
+compound operator, and an internal member; two generic blocks sharing one grouping type with the type-parameter
+names `T` and `TItem`; a constrained generic block; a nullable, an unnamed, a second named, and a `ref` receiver,
+the nullable and `ref` blocks each with a property and a method named like the other block's;
+plus two classic extension methods, one named like a block member). Expected: one block per marker type in
+declaration-text order; blocks extending the same type with different receiver names share a grouping type but
+not a block; the unnamed receiver has an empty name; the 25 implementation methods are recognized and the classic
+methods are not; a get/set property is linked to both accessor implementations; for every documented member and
+accessor the computed implementation ID is an entry of the compiler's XML documentation file whose `inheritdoc`
+names that member; after the analysis every member and block ID is still the compiler's; a second analysis returns
+the same instance; a non-static class has no analysis; the grouping and marker types are compiler-generated and
+their ID segments are recognized; the implementation methods are not candidate members; and the classic methods keep
+their names, rows, and signatures. Tested by
+`DotNetExtensionBlocks_GetBlocks_StaticClassWithBlocks_ReturnsOneBlockPerMarker`,
+`DotNetExtensionBlocks_GetBlocks_SameReceiverDifferentNames_ReturnsSeparateBlocks`,
+`DotNetExtensionBlocks_GetBlocks_UnnamedReceiver_HasEmptyReceiverName`,
+`DotNetExtensionBlocks_IsImplementation_BlockMembersAndClassicMethods_OnlyBlockImplementationsTrue`,
+`DotNetExtensionBlocks_GetImplementations_GetSetProperty_ReturnsGetterAndSetter`,
+`DotNetExtensionBlocks_BuildImplementationId_EveryDocumentedMember_MatchesCompilerXmlDoc`,
+`DotNetExtensionBlocks_For_AfterRebinding_DocumentationIdsMatchCompiler`,
+`DotNetExtensionBlocks_For_CalledTwice_ReturnsSameAnalysis`,
+`DotNetExtensionBlocks_ForContainer_NonStaticClass_ReturnsNull`,
+`DotNetExtensionBlocks_IsExtensionArtifactSegment_GroupingMarkerAndTypeNames_OnlyArtifactsTrue`,
+`DotNetEmitter_GetCandidateMembers_StaticClassWithBlocks_ExcludesImplementationMethods`,
+`DotNetEmitter_IsCompilerGenerated_GroupingAndMarkerTypes_True`, and
+`DotNetEmitter_ClassicExtensionMethod_NamesAndSignatureUnchanged`.
+
+**Extension member signatures are scoped to their block**: Arrange the same fixture. Expected: a property reads
+`extension(ExtensionReceiver receiver)\n{\n    public int Stored { get; set; }\n}` and a static property
+`public static ExtensionReceiver Empty { get; }` inside the same block; the operators read
+`public static ExtensionReceiver operator +(ExtensionReceiver left, ExtensionReceiver right)` and
+`public void operator +=(int amount)`; generic members use the block's own names (`Func<T, TResult>`,
+`where TOther : T`, `TItem?`); a constrained block shows `where T : class`; a `ref` receiver reads
+`extension(ref int number)` and a nullable one `extension(string? text)`; and a member named like an `object`
+member is never marked `new`. Tested by `DotNetExtensionBlocks_For_GenericBlocks_RebindsToBlockTypeParameterNames`,
+`DotNetEmitter_BuildMemberSignature_ExtensionProperty_WrapsInExtensionScope`,
+`DotNetEmitter_BuildMemberSignature_ExtensionOperators_WrapsOperatorDeclarations`,
+`DotNetEmitter_BuildMemberSignature_ConstrainedGenericBlock_ShowsWhereClause`,
+`DotNetEmitter_BuildMemberSignature_RefAndNullableReceivers_KeepKeywordAndAnnotation`, and
+`DotNetEmitter_HidesBaseMember_GroupingTypeMemberNamedLikeObjectMember_ReturnsFalse`.
+
+**Extension members are named by their receiver**: Expected display names
+`extension(ExtensionReceiver).Doubled`, `extension<T>(IEnumerable<T>).Project<TResult>(Func<T, TResult>)`,
+`extension(ref int).Increment()`, `extension(string?).IsBlank`,
+`extension(ExtensionReceiver).operator +(ExtensionReceiver, ExtensionReceiver)`, and rows
+`static Create(int value)`, `static Empty`, `Add(int amount)`, `Doubled`,
+`operator +(ExtensionReceiver left, ExtensionReceiver right)`, and `internal Hidden()`. Tested by
+`DotNetEmitter_GetMemberDisplayName_ExtensionMembers_PrefixesReceiver` and
+`DotNetEmitter_GetMemberRowName_ExtensionMembers_MarksStaticMembersOnly`.
+
+**Nullable reference conversion targets keep their annotation**: Arrange `NullableConversionShapes`, whose
+conversions return `string?` and `List<string?>`. Expected: the headings read
+`implicit operator string?(NullableConversionShapes?)` and `explicit operator List<string?>(NullableConversionShapes)`,
+the anchor text `implicit operator string? NullableConversionShapes?`, matching the signature
+`public static implicit operator string?(NullableConversionShapes? shape)`. Tested by
+`DotNetEmitter_BuildMethodDisplayName_NullableReferenceConversion_KeepsAnnotation`.

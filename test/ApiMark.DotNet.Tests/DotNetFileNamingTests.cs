@@ -211,6 +211,37 @@ public partial class DotNetFileNamingTests
         Assert.Contains("IGenericSource{List{Dictionary{string-int}}}.Current", keys);
     }
 
+    /// <summary>
+    ///     C# 14 extension members get page names under their static class, by member name; the
+    ///     compiler-generated implementation methods and accessors get none.
+    /// </summary>
+    [Fact]
+    public void DotNetNames_ExtensionMembers_RegisteredUnderStaticClass_ImplementationsNot()
+    {
+        // Arrange
+        using var module = ModuleDefinition.ReadModule(FixturePaths.GetFixtureDll());
+        var type = module.GetType("ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionBlockShapes");
+        var names = DotNetNames.For(module);
+
+        // Act
+        var keys = DotNetEmitter.GetExtensionCandidateMembers(type)
+            .Where(m => m is not MethodDefinition method || !DotNetEmitter.IsOperator(method))
+            .Select(m => names.TryGetMemberName(m, type))
+            .ToList();
+
+        // Assert — the 22 non-operator extension members are named (the two Size properties and the two
+        // Twice methods each share one name); Describe shares the classic method's page
+        Assert.Equal(22, keys.Count);
+        Assert.Contains("Doubled", keys);
+        Assert.Contains("Project", keys);
+        Assert.Equal(1, keys.Count(k => k == "Describe"));
+        Assert.Equal(2, keys.Count(k => k == "Size"));
+        Assert.Equal(2, keys.Count(k => k == "Twice"));
+        Assert.False(names.Registry.Contains($"M:{type.FullName}|get_Doubled"));
+        Assert.False(names.Registry.Contains($"M:{type.FullName}|set_Stored"));
+        Assert.True(names.Registry.Contains($"M:{type.FullName}|Doubled"));
+    }
+
     /// <summary>Generic types use the brace arity in their page names.</summary>
     [Fact]
     public void DotNetGenerator_Emit_GenericType_UsesBraceArity()

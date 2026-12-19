@@ -148,3 +148,12 @@ sections:
             tests:
               - DocumentationCoverageChecker_Check_ExplicitImplementationsAtPublicTier_CheckedWhenInterfaceVisible
               - DocumentationCoverageChecker_Check_UndocumentedExplicitImplementationAtPublicAndProtected_Reported
+          - id: ApiMarkDotNet-DocumentationCoverageChecker-CheckExtensionMembers
+            title: DocumentationCoverageChecker shall check every member of a C# 14 extension block visible at the enforcement tier and report an undocumented one as Type.extension(Receiver).Member, and shall check neither the blocks nor the compiler-generated implementation methods.
+            justification: |
+              The compiler requires documentation on extension members (CS1591) but not on blocks,
+              and the implementation methods only carry an inheritdoc to their member; the check must
+              demand exactly what the generated reference shows, under the name the compiler uses.
+            tests:
+              - DocumentationCoverageChecker_Check_ExtensionBlockMembers_ReportsUndocumentedMemberByCompilerName
+              - DocumentationCoverageChecker_Check_ExtensionBlockMembersAtAllTier_ChecksInternalMembersAndProperties

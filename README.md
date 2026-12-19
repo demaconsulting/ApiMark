@@ -40,8 +40,8 @@ and give the resulting Markdown to an AI agent or ship it with your package.
   folder, runs that share a folder with different `--manifest-key` values keep each other's pages, and
   `--keep-stale-pages` turns the removal off
 - 💡 **Example Code Blocks** - `<example><code>` (C#) and `@code`/`@endcode` (Doxygen) blocks rendered in output
-- 🔷 **C#/.NET Support** - Mono.Cecil + XML documentation comments, inherited-member listings, cross-assembly
-  `<inheritdoc/>` and `<see cref>` links
+- 🔷 **C#/.NET Support** - Mono.Cecil + XML documentation comments, inherited-member listings, C# 14 extension
+  members grouped by receiver, cross-assembly `<inheritdoc/>` and `<see cref>` links
 - 📝 **Documentation Coverage Enforcement** - opt-in `--enforce-docs` warns or fails the build on undocumented API
   surface (.NET, C++, VHDL)
 - ➕ **C++ Support** - `clang -ast-dump=json` + Doxygen-style comments, including test classes and methods

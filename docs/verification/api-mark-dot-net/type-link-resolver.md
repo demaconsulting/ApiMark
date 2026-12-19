@@ -378,3 +378,8 @@ External Types entry `\_Hidden`, so no name can open emphasis; a tuple element n
 them; the external part is tracked as `Widget` alone. Tested by
 `TypeLinkResolver_Linkify_FunctionPointerType_LinksPartsAndEscapes` and
 `TypeLinkResolver_Linkify_FunctionPointerWithExternalPart_TracksPartOnly`.
+
+**External extension member crefs link to the static class's page**: Arrange a resolver mapping the root namespace
+`Other.Lib` to `../OtherLib/api`. Expected: crefs to an extension method, to a property of a generic grouping type,
+and to a block's marker type all link to `../OtherLib/api/Other.Lib/Ext.md`, never to a grouping-type path. Tested by
+`TypeLinkResolver_TryLinkifyExternalCref_ExtensionMember_LinksToStaticClassPage`.

@@ -64,6 +64,30 @@ public class TypeLinkResolverTests : IDisposable
         Assert.Equal("[ExternalChainTop](../OtherLib/api/ApiMark.DotNet.Fixtures.External/ExternalChainTop.md)", result);
     }
 
+    /// <summary>
+    ///     Validates that a cref to a C# 14 extension member (or block) of a mapped assembly, whose ID names
+    ///     the compiler's grouping and marker types, links to the static class's page of the other run.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_TryLinkifyExternalCref_ExtensionMember_LinksToStaticClassPage()
+    {
+        // Arrange
+        var target = new TypeLinkResolver.ExternalLinkTarget("../OtherLib/api", ["Other.Lib"]);
+        var resolver = new TypeLinkResolver(
+            ["ApiMark.DotNet.Fixtures"],
+            externalLinks: new Dictionary<string, TypeLinkResolver.ExternalLinkTarget> { ["Other.Lib"] = target });
+
+        // Act
+        var member = resolver.TryLinkifyExternalCref("M:Other.Lib.Ext.<G>$4AA5DD2C77F2F1A85B731351B13F83E7.Count(System.Int32)", "`Ext.Count(int)`", "");
+        var genericProperty = resolver.TryLinkifyExternalCref("P:Other.Lib.Ext.<G>$E09FCB5EB13C1AE2FC524F6744DE5322`1.Items", "`Ext.Items`", "");
+        var block = resolver.TryLinkifyExternalCref("T:Other.Lib.Ext.<G>$4AA5DD2C77F2F1A85B731351B13F83E7.<M>$D9D264914B58FFCB6B209E377B0B4869", "`Ext`", "");
+
+        // Assert
+        Assert.Equal("[`Ext.Count(int)`](../OtherLib/api/Other.Lib/Ext.md)", member);
+        Assert.Equal("[`Ext.Items`](../OtherLib/api/Other.Lib/Ext.md)", genericProperty);
+        Assert.Equal("[`Ext`](../OtherLib/api/Other.Lib/Ext.md)", block);
+    }
+
     /// <summary>Validates that a type of the documented module still links locally when the module is known.</summary>
     [Fact]
     public void TypeLinkResolver_Linkify_DocumentedModuleType_StillLinksLocally()

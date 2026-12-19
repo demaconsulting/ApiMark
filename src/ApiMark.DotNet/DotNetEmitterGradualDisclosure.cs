@@ -29,8 +29,28 @@ internal sealed class MemberRowBuckets
     /// <summary>Gets the accumulated event table rows.</summary>
     internal List<string[]> EventRows { get; } = [];
 
+    /// <summary>
+    ///     Gets the accumulated member table rows of each C# 14 extension block, keyed by the block's marker
+    ///     type; listed in the type page's Extension Members section under the block.
+    /// </summary>
+    internal Dictionary<TypeDefinition, List<string[]>> ExtensionRows { get; } = [];
+
     /// <summary>Gets the accumulated external type references found in type-column cells on the page.</summary>
     internal SortedSet<ExternalTypeInfo> ExternalTypes { get; } = [];
+
+    /// <summary>Adds a member table row to the rows of an extension block.</summary>
+    /// <param name="block">The block that declares the member.</param>
+    /// <param name="row">The row cells: member link, type, description.</param>
+    internal void AddExtensionRow(ExtensionBlock block, string[] row)
+    {
+        if (!ExtensionRows.TryGetValue(block.MarkerType, out var rows))
+        {
+            rows = [];
+            ExtensionRows[block.MarkerType] = rows;
+        }
+
+        rows.Add(row);
+    }
 }
 
 /// <summary>
@@ -552,10 +572,14 @@ internal sealed class DotNetEmitterGradualDisclosure
 
                 // Emit Operators section when the type has operator overloads — all operators share
                 // a single page to prevent file-name collisions between op_Addition, op_Subtraction, etc.
+                // The operators of C# 14 extension blocks share the page but are listed under their block
                 if (operatorMethods.Count > 0)
                 {
                     WriteTypeOperatorsSection(typeWriter, ctx, operatorMethods);
                 }
+
+                // Emit one section per C# 14 extension block, after the type's own members
+                WriteExtensionMembersSection(typeWriter, ctx, buckets, operatorMethods);
 
                 // Emit the External Types section when any non-standard external types were referenced
                 WriteExternalTypesSection(typeWriter, buckets.ExternalTypes);
@@ -631,6 +655,11 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     first then by ordinal name, separating operator overload methods (which share a
     ///     single <c>operators.md</c> page) from the remaining members.
     /// </summary>
+    /// <remarks>
+    ///     The visible members of the type's C# 14 extension blocks are collected with the type's own members,
+    ///     so one set of page-allocation decisions (single, overload, and collision pages, and the operators
+    ///     page) covers the whole folder; their table rows are then routed to the block sections.
+    /// </remarks>
     /// <param name="type">The type whose members to collect.</param>
     /// <returns>The non-operator members and the operator methods, each deterministically ordered.</returns>
     private (List<IMemberDefinition> Members, List<MethodDefinition> OperatorMethods) CollectTypePageMembers(TypeDefinition type)
@@ -638,6 +667,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         // Collect visible members: constructors first, then by name, compared by ordinal value so the
         // order never depends on the machine's culture
         var allMembers = _emitter.GetVisibleMembers(type)
+            .Concat(GetExtensionCandidateMembers(type).Where(_emitter.ShouldIncludeMember))
             .OrderBy(m => m.Name == DotNetEmitter.ConstructorMethodName ? 0 : 1)
             .ThenBy(m => m.Name, StringComparer.Ordinal)
             .ToList();
@@ -799,7 +829,7 @@ internal sealed class DotNetEmitterGradualDisclosure
                     continue;
                 }
 
-                ProcessOverloadGroup(ctx, group, buckets.ConstructorRows, buckets.MethodRows, buckets.ExternalTypes);
+                ProcessOverloadGroup(ctx, group, buckets);
             }
             else
             {
@@ -856,16 +886,117 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     Writes the shared operators page for <paramref name="operatorMethods"/> and the
     ///     Operators summary section linking to it from the type page.
     /// </summary>
+    /// <remarks>
+    ///     The operators of C# 14 extension blocks are documented on the same page but listed under their
+    ///     block (see <see cref="WriteExtensionMembersSection"/>), so the Operators section is written only
+    ///     when the type declares operators of its own; a static class, which cannot, keeps its page as before.
+    /// </remarks>
     /// <param name="typeWriter">The Markdown writer for the type page.</param>
     /// <param name="ctx">The type-page context.</param>
     /// <param name="operatorMethods">The type's operator overload methods; must be non-empty.</param>
     private static void WriteTypeOperatorsSection(IMarkdownWriter typeWriter, TypePageWriteContext ctx, List<MethodDefinition> operatorMethods)
     {
         WriteTypeOperatorsPage(ctx, operatorMethods);
+        if (operatorMethods.All(op => TryGetExtensionBlock(op, out _)))
+        {
+            return;
+        }
+
         typeWriter.WriteHeading(2, "Operators");
         typeWriter.WriteTable(
             new[] { MemberColumnHeader, DotNetEmitter.DescriptionColumnHeader },
             new[] { new[] { $"[Operators]({GetTypeFileName(ctx.Type)}/operators.md)", "Operator overloads" } });
+    }
+
+    /// <summary>
+    ///     Writes the "Extension Members" section of a static class: one sub-section per visible C# 14
+    ///     extension block with its declaration, documentation, type parameters, receiver, and member table.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Each block is headed by its declaration without constraints
+    ///         (<c>### extension(ExtensionReceiver receiver)</c>), followed by its full C# declaration, the
+    ///         block's summary, remarks, and examples (written under the compiler's documentation ID of the
+    ///         block; no placeholder is written when they are missing, because C# does not require block
+    ///         documentation), a Type Parameters table for a generic block, and a Receiver table for a named
+    ///         receiver. The member table lists the rows <see cref="ProcessTypeMembers"/> routed to the block
+    ///         (their pages were allocated together with the type's own members), then the block's operators,
+    ///         which link to their anchors on the type's operators page (see <see cref="BuildOperatorAnchors"/>).
+    ///     </para>
+    ///     <para>
+    ///         Nothing is written for a type without visible extension blocks, so every other page is
+    ///         unchanged. External types referenced by the receiver and type cells are added to the page's
+    ///         accumulator.
+    ///     </para>
+    /// </remarks>
+    /// <param name="typeWriter">The Markdown writer for the type page.</param>
+    /// <param name="ctx">The type-page context.</param>
+    /// <param name="buckets">The row accumulators; the extension rows were filled by <see cref="ProcessTypeMembers"/>.</param>
+    /// <param name="operatorMethods">All visible operators of the type, in operators-page order.</param>
+    private void WriteExtensionMembersSection(
+        IMarkdownWriter typeWriter,
+        TypePageWriteContext ctx,
+        MemberRowBuckets buckets,
+        List<MethodDefinition> operatorMethods)
+    {
+        var blocks = _emitter.GetVisibleExtensionBlocks(ctx.Type);
+        if (blocks.Count == 0)
+        {
+            return;
+        }
+
+        typeWriter.WriteHeading(2, "Extension Members");
+        var operatorAnchors = BuildOperatorAnchors(operatorMethods);
+        foreach (var block in blocks)
+        {
+            // Declaration heading and signature, then the block's own documentation (optional in C#)
+            typeWriter.WriteHeading(3, EscapeMarkdownHeading(BuildExtensionDeclaration(block, ctx.NamespaceName, includeConstraints: false)));
+            typeWriter.WriteSignature(CSharpLanguageId, BuildExtensionDeclaration(block, ctx.NamespaceName, includeConstraints: true));
+            var blockId = BuildTypeId(block.MarkerType);
+            var summary = ctx.XmlDocs.GetEffectiveSummaryMarkdown(blockId, ctx.LinkContext);
+            if (!string.IsNullOrEmpty(summary))
+            {
+                typeWriter.WriteParagraph(summary);
+            }
+
+            var remarks = ctx.XmlDocs.GetRemarks(blockId, ctx.LinkContext);
+            if (!string.IsNullOrEmpty(remarks))
+            {
+                typeWriter.WriteParagraph(remarks);
+            }
+
+            WriteExampleParts(typeWriter, ctx.XmlDocs.GetExampleBlocks(blockId, ctx.LinkContext));
+
+            // The block's type parameters and receiver, documented by the block's <typeparam> and <param>
+            if (block.MarkerType.HasGenericParameters)
+            {
+                typeWriter.WriteTable(
+                    TypeParameterTableHeaders,
+                    BuildTypeParameterRows(block.MarkerType.GenericParameters, ctx.XmlDocs.GetTypeParameters(blockId, ctx.LinkContext)));
+            }
+
+            if (block.HasNamedReceiver)
+            {
+                typeWriter.WriteTable(
+                    ReceiverTableHeaders,
+                    [BuildReceiverRow(block, ctx.XmlDocs, ctx.LinkContext, (type, nullability) =>
+                        ctx.Resolver.Linkify(type, ctx.NamespaceFolderPath, ctx.NamespaceName, buckets.ExternalTypes, nullability))]);
+            }
+
+            // The member rows routed to this block, then its operators (documented on the operators page)
+            var rows = buckets.ExtensionRows.TryGetValue(block.MarkerType, out var routed) ? routed.ToList() : [];
+            foreach (var op in operatorMethods.Where(op => block.Members.Contains(op)))
+            {
+                var returnType = GetMemberTypeRefKeyword(op) + ctx.Resolver.Linkify(op.ReturnType, ctx.NamespaceFolderPath, ctx.NamespaceName, buckets.ExternalTypes, CreateMemberTypeNullability(op));
+                var opSummary = GetMemberSummary(op, ctx.XmlDocs, ctx.LinkContext, multiLine: false) ?? DotNetEmitter.NoDescriptionPlaceholder;
+                rows.Add([$"[{EscapeMarkdownHeading(GetMemberRowName(op))}]({GetTypeFileName(ctx.Type)}/{OperatorsPageName}.md#{operatorAnchors[op]})", returnType, opSummary]);
+            }
+
+            if (rows.Count > 0)
+            {
+                typeWriter.WriteTable(new[] { MemberColumnHeader, "Type", DotNetEmitter.DescriptionColumnHeader }, rows);
+            }
+        }
     }
 
     /// <summary>
@@ -1195,6 +1326,13 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     function's correctness is independently verified by an end-to-end integration test
     ///     (see <c>DotNetEmitterGradualDisclosureTests</c>) asserting that every page key this
     ///     function returns matches an actually-written Markdown file for the test fixtures.
+    ///     <para>
+    ///         The members of the type's C# 14 extension blocks are indexed with the type's own members,
+    ///         exactly as <see cref="CollectTypePageMembers"/> collects them, and the documentation ID of
+    ///         each of their compiler-generated implementation methods is mapped to the same page (and
+    ///         anchor), because a <c>cref</c> written in static-call syntax (<c>E.M(R, int)</c>) compiles to
+    ///         that ID.
+    ///     </para>
     /// </remarks>
     /// <param name="type">The type whose member pages to index.</param>
     /// <param name="namespaceFolderPath">
@@ -1233,8 +1371,10 @@ internal sealed class DotNetEmitterGradualDisclosure
         var typeFolder = $"{namespaceFolderPath}/{GetTypeFileName(type)}";
 
         // Mirror CollectTypePageMembers: constructors first, then by ordinal name; operators
-        // segregated onto their own shared "operators" page.
+        // segregated onto their own shared "operators" page; C# 14 extension members allocated
+        // together with the type's own members.
         var allMembers = DotNetEmitter.GetCandidateMembers(type)
+            .Concat(GetExtensionCandidateMembers(type))
             .Where(isMemberEmitted)
             .OrderBy(m => m.Name == DotNetEmitter.ConstructorMethodName ? 0 : 1)
             .ThenBy(m => m.Name, StringComparer.Ordinal)
@@ -1266,6 +1406,21 @@ internal sealed class DotNetEmitterGradualDisclosure
                 index[BuildMemberId(groupMember)] = overloadAnchors != null
                     ? $"{pageKey}#{overloadAnchors[(MethodDefinition)groupMember]}"
                     : pageKey;
+            }
+        }
+
+        // A cref written in static-call syntax (E.M(R, int), E.get_P(R)) names the compiler-generated
+        // implementation of an extension member, which has no page of its own: link it to the member's
+        // page (or section) too
+        if (DotNetExtensionBlocks.ForContainer(type) is { } extensionBlocks)
+        {
+            foreach (var member in allMembers.Where(m => TryGetExtensionBlock(m, out _)))
+            {
+                var target = index[BuildMemberId(member)];
+                foreach (var implementation in extensionBlocks.GetImplementations(member))
+                {
+                    index.TryAdd(BuildMemberId(implementation), target);
+                }
             }
         }
 
@@ -1434,6 +1589,14 @@ internal sealed class DotNetEmitterGradualDisclosure
         var sanitizedName = GetSanitizedMemberFileName(member, ctx.Type);
         var memberPageLink = $"{GetTypeFileName(ctx.Type)}/{sanitizedName}.md";
 
+        // A C# 14 extension member is listed under its block, whatever its kind
+        if (TryGetExtensionBlock(member, out var block))
+        {
+            WriteMemberPage(ctx, member, memberId);
+            buckets.AddExtensionRow(block, [$"[{memberDisplayName}]({memberPageLink})", memberTypeName, memberSummary]);
+            return;
+        }
+
         if (member is MethodDefinition singleMethod)
         {
             WriteMemberPage(ctx, singleMethod, memberId);
@@ -1473,23 +1636,34 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     Called on the first encounter of each overload group key. Subsequent members
     ///     in the same group are skipped by the caller via a <c>writtenLowerKeys</c> guard.
     ///     The representative overload is the method with the fewest generic and value
-    ///     parameters (deterministic selection).
+    ///     parameters (deterministic selection). A group that holds a C# 14 extension member (an extension
+    ///     method named like a classic method or another block's method) still gets one shared page, but each
+    ///     overload gets its own row linking to its section, in the Methods table or under its block (see
+    ///     <see cref="AddOverloadRows"/>).
     /// </remarks>
     /// <param name="ctx">The type-page context containing factory, namespace, type, and resolver.</param>
     /// <param name="group">All members sharing the same lowercase key (all must be MethodDefinition).</param>
-    /// <param name="constructorRows">Accumulator for constructor table rows.</param>
-    /// <param name="methodRows">Accumulator for method table rows.</param>
-    /// <param name="externalTypes">External type reference accumulator for the current type page.</param>
+    /// <param name="buckets">Row accumulators and external-type tracker for the current type page.</param>
     private static void ProcessOverloadGroup(
         TypePageWriteContext ctx,
         IReadOnlyList<IMemberDefinition> group,
-        List<string[]> constructorRows,
-        List<string[]> methodRows,
-        SortedSet<ExternalTypeInfo> externalTypes)
+        MemberRowBuckets buckets)
     {
+        var constructorRows = buckets.ConstructorRows;
+        var methodRows = buckets.MethodRows;
+        var externalTypes = buckets.ExternalTypes;
+
         // Shared with BuildMemberPageIndex (the cref-link index) and DecideGroupPageFileName so
         // the representative selection — and therefore the page file name — can never diverge.
         var orderedOverloads = GetOrderedOverloads(group);
+
+        // An overload group with extension members lists every overload under its own heading
+        if (orderedOverloads.Any(o => TryGetExtensionBlock(o, out _)))
+        {
+            WriteMethodOverloadPage(ctx, orderedOverloads);
+            AddOverloadRows(ctx, orderedOverloads, buckets);
+            return;
+        }
 
         var representative = orderedOverloads[0];
 
@@ -1537,6 +1711,41 @@ internal sealed class DotNetEmitterGradualDisclosure
     }
 
     /// <summary>
+    ///     Adds one row per overload of a shared overload page that holds C# 14 extension members: each row
+    ///     links to the overload's own section and goes to the Methods table, or, for an extension member, to
+    ///     its block's table.
+    /// </summary>
+    /// <remarks>
+    ///     A single representative row would list members of different blocks (or a classic method and an
+    ///     extension member) under one table, so every overload is listed where it belongs instead. The anchors
+    ///     are <see cref="BuildOverloadAnchors"/>, the map the cref-link index uses for the same page.
+    /// </remarks>
+    /// <param name="ctx">The type-page context.</param>
+    /// <param name="orderedOverloads">The overloads in page order (see <see cref="GetOrderedOverloads"/>).</param>
+    /// <param name="buckets">Row accumulators and external-type tracker for the current type page.</param>
+    private static void AddOverloadRows(TypePageWriteContext ctx, List<MethodDefinition> orderedOverloads, MemberRowBuckets buckets)
+    {
+        var anchors = BuildOverloadAnchors(orderedOverloads);
+        var pageLink = $"{GetTypeFileName(ctx.Type)}/{GetSanitizedMemberFileName(orderedOverloads[0], ctx.Type)}.md";
+        foreach (var overload in orderedOverloads)
+        {
+            var summary = GetMemberSummary(overload, ctx.XmlDocs, ctx.LinkContext, multiLine: false) ?? DotNetEmitter.NoDescriptionPlaceholder;
+            var typeName = GetMemberTypeRef(overload) is { } typeRef
+                ? GetMemberTypeRefKeyword(overload) + ctx.Resolver.Linkify(typeRef, ctx.NamespaceFolderPath, ctx.NamespaceName, buckets.ExternalTypes, CreateMemberTypeNullability(overload))
+                : string.Empty;
+            string[] row = [$"[{EscapeMarkdownHeading(GetMemberRowName(overload))}]({pageLink}#{anchors[overload]})", typeName, summary];
+            if (TryGetExtensionBlock(overload, out var block))
+            {
+                buckets.AddExtensionRow(block, row);
+            }
+            else
+            {
+                buckets.MethodRows.Add(row);
+            }
+        }
+    }
+
+    /// <summary>
     ///     Processes one member from a case-insensitive collision group, writing the shared
     ///     combined page on first encounter and adding the member's individual row to the
     ///     appropriate per-kind accumulator.
@@ -1575,6 +1784,13 @@ internal sealed class DotNetEmitterGradualDisclosure
             ? GetMemberTypeRefKeyword(member) + ctx.Resolver.Linkify(memberTypeRef, ctx.NamespaceFolderPath, ctx.NamespaceName, buckets.ExternalTypes, CreateMemberTypeNullability(member))
             : string.Empty;
         var memberDisplayName = EscapeMarkdownHeading(GetMemberRowName(member));
+
+        // A C# 14 extension member is listed under its block, whatever its kind
+        if (TryGetExtensionBlock(member, out var block))
+        {
+            buckets.AddExtensionRow(block, [$"[{memberDisplayName}]({memberLink})", memberTypeName, memberSummary]);
+            return;
+        }
 
         switch (member)
         {
@@ -1637,6 +1853,16 @@ internal sealed class DotNetEmitterGradualDisclosure
             writer.WriteParagraph(DotNetEmitter.NoDescriptionPlaceholder);
         }
 
+        // An extension property of a generic block shows the block's type parameters, and an instance
+        // extension property its receiver
+        var typeParameterRows = BuildMemberTypeParameterRows(member, ctx.XmlDocs, ctx.LinkContext);
+        if (typeParameterRows.Count > 0)
+        {
+            writer.WriteTable(TypeParameterTableHeaders, typeParameterRows);
+        }
+
+        WriteReceiverTable(writer, member, ctx);
+
         // An indexer documents its index parameters like a method
         WriteParameterTable(writer, member, memberId, ctx);
 
@@ -1682,7 +1908,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         string memberId,
         MethodDocContext ctx)
     {
-        var signature = BuildMethodSignature(method, ctx.NamespaceName);
+        var signature = BuildMemberSignature(method, ctx.NamespaceName);
         memberWriter.WriteSignature(CSharpLanguageId, signature);
 
         // Fetch remarks first so the placeholder decision below can account for it
@@ -1698,13 +1924,14 @@ internal sealed class DotNetEmitterGradualDisclosure
             memberWriter.WriteParagraph(DotNetEmitter.NoDescriptionPlaceholder);
         }
 
-        if (method.HasGenericParameters)
+        // The type parameters of an extension member's block come before the method's own
+        var typeParameterRows = BuildMemberTypeParameterRows(method, ctx.XmlDocs, ctx.LinkContext);
+        if (typeParameterRows.Count > 0)
         {
-            memberWriter.WriteTable(
-                TypeParameterTableHeaders,
-                BuildTypeParameterRows(method.GenericParameters, ctx.XmlDocs.GetTypeParameters(memberId, ctx.LinkContext)));
+            memberWriter.WriteTable(TypeParameterTableHeaders, typeParameterRows);
         }
 
+        WriteReceiverTable(memberWriter, method, ctx);
         WriteParameterTable(memberWriter, method, memberId, ctx);
 
         var returns = ctx.XmlDocs.GetReturns(memberId, ctx.LinkContext);
@@ -1727,6 +1954,31 @@ internal sealed class DotNetEmitterGradualDisclosure
         }
 
         WriteExampleParts(memberWriter, ctx.XmlDocs.GetExampleBlocks(memberId, ctx.LinkContext));
+    }
+
+    /// <summary>
+    ///     Writes the Receiver table of an instance C# 14 extension member: the receiver's name, its linked
+    ///     type, and the block's <c>&lt;param&gt;</c> description.
+    /// </summary>
+    /// <remarks>
+    ///     Writes nothing for a static extension member and for every other member (see
+    ///     <see cref="DotNetEmitter.GetExtensionReceiverBlock"/>), so all other pages are unchanged. External
+    ///     types found in the type cell are added to the context's accumulator.
+    /// </remarks>
+    /// <param name="writer">The Markdown writer for the current page.</param>
+    /// <param name="member">The member being documented.</param>
+    /// <param name="ctx">Bundled documentation context shared across all members on the current page.</param>
+    private static void WriteReceiverTable(IMarkdownWriter writer, IMemberDefinition member, MethodDocContext ctx)
+    {
+        if (GetExtensionReceiverBlock(member) is not { } block)
+        {
+            return;
+        }
+
+        writer.WriteTable(
+            ReceiverTableHeaders,
+            [BuildReceiverRow(block, ctx.XmlDocs, ctx.LinkContext, (type, nullability) =>
+                ctx.Resolver.Linkify(type, ctx.CurrentFolder, ctx.NamespaceName, ctx.ExternalTypes, nullability))]);
     }
 
     /// <summary>

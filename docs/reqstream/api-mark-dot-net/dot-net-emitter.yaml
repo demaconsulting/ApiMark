@@ -265,6 +265,7 @@ sections:
             tests:
               - DotNetEmitterGradualDisclosure_Emit_MatrixTypes_RowParametersEqualSignatureParameters
               - DotNetEmitterGradualDisclosure_Emit_AllFixtures_NeverRenderNullableVoid
+              - DotNetEmitter_BuildMethodDisplayName_NullableReferenceConversion_KeepsAnnotation
           - id: ApiMarkDotNet-DotNetEmitter-InheritedMembers
             title: DotNetEmitter shall list the members a type inherits from its base types in an Inherited Members section grouped by declaring type, excluding overridden, hidden, constructor, operator, and Object members, without creating member pages.
             justification: |
@@ -538,3 +539,48 @@ sections:
             tests:
               - DotNetEmitter_BuildTypeSignature_InterfacesNotVisibleAtTier_Omitted
               - DotNetEmitterSingleFile_Emit_PublicTier_ListsExplicitImplementations
+          - id: ApiMarkDotNet-DotNetEmitter-DocumentExtensionBlockMembers
+            title: DotNetEmitter shall document the members of C# 14 extension blocks (properties, methods, static members, and operators) as members of the static class that declares the blocks, with the documentation written on each member, and shall never document the compiler-generated grouping types, marker types, or implementation methods of an extension block.
+            justification: |
+              The compiler turns every extension member into a body-less member of a hidden grouping
+              type plus a static implementation method on the static class, which carries no
+              documentation of its own. Readers must see the members as they declared them, once, with
+              their documentation, and never the compiler's names (get_Count, op_Addition, <G>$...).
+              Classic this-parameter extension methods are not affected.
+            tests:
+              - DotNetExtensionBlocks_GetBlocks_StaticClassWithBlocks_ReturnsOneBlockPerMarker
+              - DotNetExtensionBlocks_GetBlocks_SameReceiverDifferentNames_ReturnsSeparateBlocks
+              - DotNetExtensionBlocks_GetBlocks_UnnamedReceiver_HasEmptyReceiverName
+              - DotNetExtensionBlocks_IsImplementation_BlockMembersAndClassicMethods_OnlyBlockImplementationsTrue
+              - DotNetExtensionBlocks_GetImplementations_GetSetProperty_ReturnsGetterAndSetter
+              - DotNetExtensionBlocks_BuildImplementationId_EveryDocumentedMember_MatchesCompilerXmlDoc
+              - DotNetExtensionBlocks_For_AfterRebinding_DocumentationIdsMatchCompiler
+              - DotNetExtensionBlocks_For_CalledTwice_ReturnsSameAnalysis
+              - DotNetExtensionBlocks_ForContainer_NonStaticClass_ReturnsNull
+              - DotNetExtensionBlocks_IsExtensionArtifactSegment_GroupingMarkerAndTypeNames_OnlyArtifactsTrue
+              - DotNetEmitter_GetCandidateMembers_StaticClassWithBlocks_ExcludesImplementationMethods
+              - DotNetEmitter_IsCompilerGenerated_GroupingAndMarkerTypes_True
+              - DotNetEmitter_ClassicExtensionMethod_NamesAndSignatureUnchanged
+          - id: ApiMarkDotNet-DotNetEmitter-RenderExtensionMemberSignatures
+            title: DotNetEmitter shall write the signature of an extension member inside the declaration of its extension block, as declared in C# (extension<T>(List<T> list) with its where clause, then the member), with the block's own type-parameter names and constraints and the receiver's ref kind, nullable annotations, and name.
+            justification: |
+              An extension member is only meaningful with its receiver, and two blocks of one static
+              class may name their type parameters differently while the compiler stores one shared,
+              renamed parameter list; signatures must show what the author wrote.
+            tests:
+              - DotNetExtensionBlocks_For_GenericBlocks_RebindsToBlockTypeParameterNames
+              - DotNetEmitter_BuildMemberSignature_ExtensionProperty_WrapsInExtensionScope
+              - DotNetEmitter_BuildMemberSignature_ExtensionOperators_WrapsOperatorDeclarations
+              - DotNetEmitter_BuildMemberSignature_ConstrainedGenericBlock_ShowsWhereClause
+              - DotNetEmitter_BuildMemberSignature_RefAndNullableReceivers_KeepKeywordAndAnnotation
+              - DotNetEmitter_HidesBaseMember_GroupingTypeMemberNamedLikeObjectMember_ReturnsFalse
+          - id: ApiMarkDotNet-DotNetEmitter-NameExtensionMembersByReceiver
+            title: DotNetEmitter shall name an extension member with its receiver in headings, cref labels, and coverage reports (extension(ExtensionReceiver).Doubled, extension<T>(IEnumerable<T>).Project<TResult>(Func<T, TResult>)), and shall list it in overview rows without the receiver and marked static when it is a static member other than an operator.
+            justification: |
+              Several blocks of one static class can declare members with the same name for different
+              receivers; the receiver tells them apart, as the compiler's own messages do. In a block's
+              member list the receiver is already known, but static members are called on the receiver
+              type rather than on a value and must be recognizable.
+            tests:
+              - DotNetEmitter_GetMemberDisplayName_ExtensionMembers_PrefixesReceiver
+              - DotNetEmitter_GetMemberRowName_ExtensionMembers_MarksStaticMembersOnly

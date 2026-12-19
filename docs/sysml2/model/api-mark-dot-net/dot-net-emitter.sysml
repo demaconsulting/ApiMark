@@ -5,8 +5,8 @@ package ApiMarkDotNet_DotNetEmitter {
         doc /* DotNetEmitter implements IApiEmitter and dispatches between the gradual-disclosure and single-file emitters. */
 
         metadata info : SoftwareInfo {
-            sourceFiles = ("src/ApiMark.DotNet/DotNetEmitter.cs");
-            testFiles = ("test/ApiMark.DotNet.Tests/DotNetEmitterTests.cs");
+            sourceFiles = ("src/ApiMark.DotNet/DotNetEmitter.cs", "src/ApiMark.DotNet/DotNetExtensionBlocks.cs");
+            testFiles = ("test/ApiMark.DotNet.Tests/DotNetEmitterTests.cs", "test/ApiMark.DotNet.Tests/DotNetEmitterExtensionBlockTests.cs");
             designFiles = ("docs/design/api-mark-dot-net/dot-net-emitter.md");
             verificationFiles = ("docs/verification/api-mark-dot-net/dot-net-emitter.md");
             requirementFiles = ("docs/reqstream/api-mark-dot-net/dot-net-emitter.yaml");

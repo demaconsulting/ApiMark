@@ -348,7 +348,9 @@ reviews:
       - docs/design/api-mark-dot-net/dot-net-emitter.md
       - docs/verification/api-mark-dot-net/dot-net-emitter.md
       - src/ApiMark.DotNet/DotNetEmitter.cs
+      - src/ApiMark.DotNet/DotNetExtensionBlocks.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterTests.cs
+      - test/ApiMark.DotNet.Tests/DotNetEmitterExtensionBlockTests.cs
       - test/ApiMark.DotNet.Tests/EntryPointModuleBuilder.cs
       - test/ApiMark.DotNet.Fixtures/**/*.cs
       - test/ApiMark.DotNet.Fixtures.External/**/*.cs
@@ -378,6 +380,7 @@ reviews:
       - test/ApiMark.DotNet.Fixtures/LegalNames/LegalNameShapes.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterOverloadIndexTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritanceDocsTests.cs
+      - test/ApiMark.DotNet.Tests/DotNetEmitterExtensionBlockTests.cs
       - '!test/**/obj/**'
       - '!test/**/bin/**'
   - id: ApiMark-DotNet-DotNetEmitterSingleFile
@@ -395,6 +398,7 @@ reviews:
       - test/ApiMark.DotNet.Tests/CultureScope.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterOverloadIndexTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritanceDocsTests.cs
+      - test/ApiMark.DotNet.Tests/DotNetEmitterExtensionBlockTests.cs
       - '!test/**/obj/**'
       - '!test/**/bin/**'
   - id: ApiMark-DotNet-XmlDocReader

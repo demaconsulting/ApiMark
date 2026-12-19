@@ -266,3 +266,11 @@ sections:
             tests:
               - DotNetEmitterSingleFile_Emit_UnderscoreAndPointerNames_EscapedInBulletsAndHeadings
               - DotNetEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-DocumentExtensionBlocks
+            title: DotNetEmitterSingleFile shall write each C# 14 extension block of a static class after the class's own members, at the member heading level, with the block's declaration, documentation, Type Parameters and Receiver tables, a bullet list of its members, and one section per member with its signature inside the block.
+            justification: |
+              Single-file output must carry the same information as the gradual pages without adding
+              a heading level, so the configured heading depth and compact-members limits still hold.
+            tests:
+              - DotNetEmitterSingleFile_Emit_GenericExtensionBlock_WritesBlockAndMemberSections
+              - DotNetEmitterSingleFile_Emit_ExtensionBlocks_HeadingsFollowTypeMembers

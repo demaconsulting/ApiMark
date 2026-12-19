@@ -308,32 +308,33 @@ internal sealed class DotNetEmitterSingleFile
             .ThenBy(m => m.Name, StringComparer.Ordinal)
             .ToList();
 
+        var memberContext = new SingleFileMemberContext(
+            writer,
+            depth,
+            _model.XmlDocs,
+            resolver,
+            namespaceName,
+            namespaceFolderPath,
+            sharedExternalTypes,
+            _model.Options.Visibility);
+
         if (allMembers.Count > 0)
         {
             // Compact bullet list (no anchor links — names can collide across types in single file)
-            var bulletLines = allMembers.Select(member =>
-            {
-                var memberSummary = GetMemberSummary(member, _model.XmlDocs, null, multiLine: false) ?? DotNetEmitter.NoDescriptionPlaceholder;
-                var memberDisplayName = EscapeMarkdownHeading(GetMemberRowName(member));
-                return $"- **{memberDisplayName}**: {memberSummary}";
-            });
-            writer.WriteParagraph(string.Join("\n", bulletLines));
+            WriteMemberBulletList(writer, allMembers);
 
             // H{depth+3} section for each member
-            var memberContext = new SingleFileMemberContext(
-                writer,
-                depth,
-                _model.XmlDocs,
-                resolver,
-                namespaceName,
-                namespaceFolderPath,
-                sharedExternalTypes,
-                _model.Options.Visibility);
             foreach (var member in allMembers)
             {
                 var memberId = BuildMemberId(member);
                 WriteSingleFileMemberSection(memberContext, member, memberId);
             }
+        }
+
+        // C# 14 extension blocks follow the type's own members, each with its members
+        foreach (var block in _emitter.GetVisibleExtensionBlocks(type))
+        {
+            WriteSingleFileExtensionBlock(memberContext, block);
         }
 
         // List inherited members (display-only; no member sections are written for them)
@@ -342,6 +343,91 @@ internal sealed class DotNetEmitterSingleFile
         // Recursively emit visible nested types
         WriteSingleFileNestedTypes(writer, depth, namespaceName, namespaceFolderPath, type, resolver, sharedExternalTypes);
     }
+
+    /// <summary>
+    ///     Writes the compact bullet list of a type's (or an extension block's) members:
+    ///     <c>- **Label**: summary</c> per member, without links, because member names can repeat across
+    ///     the types of a single file.
+    /// </summary>
+    /// <param name="writer">The shared single-file Markdown writer.</param>
+    /// <param name="members">The members to list, in order; must not be empty.</param>
+    private void WriteMemberBulletList(IMarkdownWriter writer, IEnumerable<IMemberDefinition> members)
+    {
+        var bulletLines = members.Select(member =>
+        {
+            var memberSummary = GetMemberSummary(member, _model.XmlDocs, null, multiLine: false) ?? DotNetEmitter.NoDescriptionPlaceholder;
+            var memberDisplayName = EscapeMarkdownHeading(GetMemberRowName(member));
+            return $"- **{memberDisplayName}**: {memberSummary}";
+        });
+        writer.WriteParagraph(string.Join("\n", bulletLines));
+    }
+
+    /// <summary>
+    ///     Emits one C# 14 extension block of a static class: an H{depth+3} heading with the block's
+    ///     declaration, its C# signature, documentation, Type Parameters and Receiver tables, a bullet list of
+    ///     its members, and an H{depth+3} section per member.
+    /// </summary>
+    /// <remarks>
+    ///     The block heading shares the member level with the member sections, so no heading is deeper than
+    ///     in any other type and the <c>--depth</c>, <c>--no-title</c>, and <c>--compact-members</c> limits
+    ///     hold unchanged (with compact members the block heading is a bold entry like the members). The
+    ///     member sections are written by <see cref="WriteSingleFileMemberSection"/>, so they carry the
+    ///     scoped signature, the block's type parameters, and the receiver like the gradual pages do. The
+    ///     block's own documentation has no placeholder when missing, because C# does not require it.
+    /// </remarks>
+    /// <param name="context">Shared single-file rendering context of the declaring static class.</param>
+    /// <param name="block">The visible block, with its visible members ordered as listed.</param>
+    private void WriteSingleFileExtensionBlock(SingleFileMemberContext context, ExtensionBlock block)
+    {
+        var writer = context.Writer;
+        writer.WriteHeading(context.Depth + 3, EscapeMarkdownHeading(BuildExtensionDeclaration(block, context.NamespaceName, includeConstraints: false)));
+        writer.WriteSignature(CSharpLanguageId, BuildExtensionDeclaration(block, context.NamespaceName, includeConstraints: true));
+
+        // The block's own documentation, written under the marker type's documentation ID
+        var blockId = BuildTypeId(block.MarkerType);
+        var summary = _model.XmlDocs.GetEffectiveSummaryMarkdown(blockId);
+        if (!string.IsNullOrEmpty(summary))
+        {
+            writer.WriteParagraph(summary);
+        }
+
+        var remarks = _model.XmlDocs.GetRemarks(blockId);
+        if (!string.IsNullOrEmpty(remarks))
+        {
+            writer.WriteParagraph(remarks);
+        }
+
+        WriteExampleParts(writer, _model.XmlDocs.GetExampleBlocks(blockId));
+
+        if (block.MarkerType.HasGenericParameters)
+        {
+            writer.WriteTable(
+                TypeParameterTableHeaders,
+                BuildTypeParameterRows(block.MarkerType.GenericParameters, _model.XmlDocs.GetTypeParameters(blockId)));
+        }
+
+        if (block.HasNamedReceiver)
+        {
+            writer.WriteTable(ReceiverTableHeaders, [BuildReceiverRow(block, _model.XmlDocs, null, LinkifyPlain(context))]);
+        }
+
+        // The members in page order: by ordinal name, as the type's own members are listed
+        var members = block.Members.OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
+        WriteMemberBulletList(writer, members);
+        foreach (var member in members)
+        {
+            WriteSingleFileMemberSection(context, member, BuildMemberId(member));
+        }
+    }
+
+    /// <summary>
+    ///     Returns a type renderer for <see cref="DotNetEmitter.BuildReceiverRow"/> that writes plain text
+    ///     through the context's no-link resolver, as every type cell of a single file is written.
+    /// </summary>
+    /// <param name="context">The single-file member context.</param>
+    /// <returns>The renderer.</returns>
+    private static Func<TypeReference, NullabilityCursor, string> LinkifyPlain(SingleFileMemberContext context) =>
+        (type, nullability) => context.Resolver.Linkify(type, context.NamespaceFolderPath, context.NamespaceName, context.SharedExternalTypes, nullability);
 
     /// <summary>
     ///     Emits an "Inherited Members" section for <paramref name="type"/>, with one table per
@@ -429,12 +515,17 @@ internal sealed class DotNetEmitterSingleFile
             context.Writer.WriteParagraph(remarks);
         }
 
-        // Document the type parameters of a generic method
-        if (member is MethodDefinition { HasGenericParameters: true } genericMethod)
+        // Document the type parameters of a generic method, after those of an extension member's block
+        var typeParameterRows = BuildMemberTypeParameterRows(member, context.XmlDocs, null);
+        if (typeParameterRows.Count > 0)
         {
-            context.Writer.WriteTable(
-                TypeParameterTableHeaders,
-                BuildTypeParameterRows(genericMethod.GenericParameters, context.XmlDocs.GetTypeParameters(memberId)));
+            context.Writer.WriteTable(TypeParameterTableHeaders, typeParameterRows);
+        }
+
+        // Document the receiver of an instance extension member
+        if (GetExtensionReceiverBlock(member) is { } receiverBlock)
+        {
+            context.Writer.WriteTable(ReceiverTableHeaders, [BuildReceiverRow(receiverBlock, context.XmlDocs, null, LinkifyPlain(context))]);
         }
 
         // Emit the parameter table for methods and indexers with parameters

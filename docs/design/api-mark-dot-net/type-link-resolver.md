@@ -288,7 +288,10 @@ the cref (a member cref uses its declaring type), picks the `ExternalLinkTarget`
 entry is the longest namespace prefix, and builds the same link as a type reference to that target. A member
 cref links to its type page. It returns `null` when links are disabled, nothing is mapped, or no namespace
 matches, and `XmlDocReader` then keeps the plain code span. Nested types are linked as if declared at
-namespace level.
+namespace level. A C# 14 extension member (or block) is declared in metadata on a compiler-generated
+grouping (and marker) type nested in its static class; the trailing segments that
+`DotNetExtensionBlocks.IsExtensionArtifactSegment` recognizes are dropped before the path is built, so the
+link goes to the static class's page (`Other.Lib/Ext.md`), where the other run documents the member.
 
 ### Error Handling
 
