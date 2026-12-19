@@ -1,5 +1,7 @@
 # CLI Reference
 
+<!-- cspell:ignore settargetdouble -->
+
 ## Synopsis
 
 ```text
@@ -212,8 +214,9 @@ the generated Markdown are exactly as expected.
   language.
 - `ApiMark_DotNetGeneration` - `dotnet --format single-file` documents a sample assembly's types, members,
   signatures, and descriptions in one `api.md`.
-- `ApiMark_GradualDisclosureOutput` - `dotnet` writes the expected index, namespace, type, and member pages, and
-  every link between them, including heading anchors, resolves.
+- `ApiMark_GradualDisclosureOutput` - `dotnet` writes the expected index, namespace, type, and member pages, no page
+  repeats an anchor id, and every link between them resolves, including heading anchors, which are computed as GitHub
+  computes them (a repeated heading slug is numbered, as in `SetTarget.md#settargetdouble-1`).
 - `ApiMark_CppGeneration` - `cpp` documents a sample header's struct and field.
 - `ApiMark_VhdlGeneration` - `vhdl` documents a sample entity's description, generics, and ports.
 - `ApiMark_DotNetEnforceDocs` - `--enforce-docs` reports exactly a missing .NET doc comment and fails the run only

@@ -91,6 +91,15 @@ that the no-link mode suppresses markup for single-file output contexts. This
 scenario is tested by
 `TypeLinkResolver_Linkify_GenerateLinksFalse_IntraAssemblyType_ReturnsPlainText`.
 
+**Intra-assembly type without a page produces plain text**: Arrange a resolver whose bound page test reports no
+page for `ObsoleteClass` and for the generic `ObsoleteGenericClass<T>`. Expected: `ObsoleteClass` (nullable) is
+`ObsoleteClass?`, unlinked and not tracked as external; `SampleClass` keeps its link; and
+`ObsoleteGenericClass<SampleClass>` is `ObsoleteGenericClass\<[SampleClass](SampleClass.md)\>`, its argument still
+linked. A null page test and a second binding are rejected. This scenario is tested by
+`TypeLinkResolver_Linkify_IntraAssemblyTypeWithoutPage_RendersNameUnlinked`,
+`TypeLinkResolver_Linkify_GenericContainerWithoutPage_RendersContainerUnlinked`, and
+`TypeLinkResolver_SetDocumentedTypeFilter_NullOrSecondCall_Throws`.
+
 **Nullable generic parameter appends ? suffix**: Verifies that a generic type
 parameter linkified with `isNullableAnnotated: true` produces a `?` suffix. This
 scenario is tested by
@@ -348,3 +357,24 @@ mapped, both link into the external documentation; and every relative link on ev
 Tested by `DotNetEmitterGradualDisclosure_Emit_ExternalBaseChain_Unmapped_RendersPlainTextHeadings`,
 `DotNetEmitterGradualDisclosure_Emit_ExternalBaseChain_Mapped_LinksEveryHeadingIntoExternalDocs`, and
 `DotNetEmitterGradualDisclosure_Emit_WithReferences_AllRelativeLinksResolveToEmittedPages`.
+
+**Nested generic link text and pointers**: Arrange the fixture parameter `NestedInterfaceHost<string>.Inner<int>`,
+a pointer to `SampleClass`, and an array of `List<int>*`. Expected: with links,
+`NestedInterfaceHost\<string\>.[Inner](NestedInterfaceHost{1}/Inner{1}.md)\<int\>`; without links the same
+text unlinked; `[SampleClass](SampleClass.md)\*`; and `List\<int\>\*[]`, with each pointer asterisk escaped. Tested by
+`TypeLinkResolver_Linkify_NestedGenericInstance_LinksInnermostTypeWithOwnArguments` and
+`TypeLinkResolver_Linkify_PointerType_LinksElementAndAppendsAsterisk`.
+
+**Underscore names are escaped**: Arrange the generic parameter `_TValue` of the fixture method
+`UnderscoreNames.Echo` and an external type reference named `_Hidden`. Expected: `\_TValue`, `\_Hidden`, and an
+External Types entry `\_Hidden`, so no name can open emphasis; a tuple element name `_id` in a Returns cell reads
+`(int \_id, string name)`. Tested by `TypeLinkResolver_Linkify_UnderscoreNamedTypes_EscapesNames` and
+`DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped`.
+
+**Function pointer types**: Arrange the `Cdecl`, `Annotated`, and `PointerToCallback` fields of
+`FunctionPointerShapes` and a synthetic `delegate*<Widget, void>` over an external type. Expected:
+`delegate\* unmanaged[Cdecl]\<[FunctionPointerHandle](FunctionPointerHandle.md), int\>`,
+`delegate\*\<List\<string?\>, string?[]?\>`, and `delegate\*\<int, void\>\*`, with no external type tracked for
+them; the external part is tracked as `Widget` alone. Tested by
+`TypeLinkResolver_Linkify_FunctionPointerType_LinksPartsAndEscapes` and
+`TypeLinkResolver_Linkify_FunctionPointerWithExternalPart_TracksPartOnly`.

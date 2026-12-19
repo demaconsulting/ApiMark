@@ -699,4 +699,197 @@ public class TypeNameSimplifierTests
         // Act / Assert
         Assert.Equal("(int, int, int, int, int, int, int, string, bool)", TypeNameSimplifier.Simplify(big, ""));
     }
+
+    /// <summary>
+    ///     Validates that a constructed type nested in generic types renders as the C# chain with each
+    ///     type's own arguments (<c>Outer&lt;int&gt;.Inner&lt;string&gt;</c>), for two and three levels,
+    ///     a non-generic type nested in a generic one, and a fixture signature.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_NestedGenericInstance_PlacesArgumentsOnOwningTypes()
+    {
+        // Arrange: Ns.Outer<T>.Mid<U>.Leaf<V> and Ns.Outer<T>.Plain as metadata lists them (flattened)
+        var outer = new TypeReference("Ns", "Outer`1", SynthModule, SynthModule);
+        var mid = new TypeReference(string.Empty, "Mid`1", SynthModule, SynthModule) { DeclaringType = outer };
+        var leaf = new TypeReference(string.Empty, "Leaf`1", SynthModule, SynthModule) { DeclaringType = mid };
+        var plain = new TypeReference(string.Empty, "Plain", SynthModule, SynthModule) { DeclaringType = outer };
+        var types = SynthModule.TypeSystem;
+        var closedMid = MakeGeneric(mid, types.Int32, types.String);
+        var closedLeaf = MakeGeneric(leaf, types.Int32, types.String, types.Int64);
+        var closedPlain = MakeGeneric(plain, types.Int32);
+        var use = GetType("ExplicitNestedImpl").Methods.Single(m => m.Name == "Use");
+
+        // Act
+        var midText = TypeNameSimplifier.Simplify(closedMid, "Ns");
+        var leafText = TypeNameSimplifier.Simplify(closedLeaf, "Other");
+        var plainText = TypeNameSimplifier.Simplify(closedPlain, "Ns");
+        var fixtureText = TypeNameSimplifier.Simplify(use.Parameters[0].ParameterType, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("Outer<int>.Mid<string>", midText);
+        Assert.Equal("Outer<int>.Mid<string>.Leaf<long>", leafText);
+        Assert.Equal("Outer<int>.Plain", plainText);
+        Assert.Equal("NestedInterfaceHost<string>.Inner<int>", fixtureText);
+    }
+
+    /// <summary>
+    ///     Validates that the nullable flags of a constructed nested generic type are applied in the
+    ///     compiler's order, so the <c>?</c> lands on the enclosing type's argument.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_NestedGenericInstance_KeepsNullableFlagOrder()
+    {
+        // Arrange: NestedInterfaceHost<string?>.Inner<string> Pick(...)
+        var pick = GetType("ExplicitNestedImpl").Methods.Single(m => m.Name == "Pick");
+        var nullability = DotNetEmitter.CreateNullability(pick.MethodReturnType.CustomAttributes, pick);
+
+        // Act
+        var text = TypeNameSimplifier.Simplify(pick.ReturnType, "ApiMark.DotNet.Fixtures", nullability);
+
+        // Assert
+        Assert.Equal("NestedInterfaceHost<string?>.Inner<string>", text);
+    }
+
+    /// <summary>
+    ///     Validates that a generic type nested only in a non-generic type keeps its short form
+    ///     (<c>Inner&lt;string&gt;</c>), and that metadata without arity markers keeps the flattened form.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_GenericNestedInNonGenericType_KeepsShortName()
+    {
+        // Arrange
+        var host = new TypeReference("Ns", "Host", SynthModule, SynthModule);
+        var inner = new TypeReference(string.Empty, "Inner`1", SynthModule, SynthModule) { DeclaringType = host };
+        var odd = new TypeReference(string.Empty, "Odd", SynthModule, SynthModule) { DeclaringType = host };
+        var closedInner = MakeGeneric(inner, SynthModule.TypeSystem.String);
+        var closedOdd = MakeGeneric(odd, SynthModule.TypeSystem.String);
+
+        // Act
+        var innerText = TypeNameSimplifier.Simplify(closedInner, "Ns");
+        var oddText = TypeNameSimplifier.Simplify(closedOdd, "Ns");
+
+        // Assert
+        Assert.Equal("Inner<string>", innerText);
+        Assert.Equal("Odd<string>", oddText);
+    }
+
+    /// <summary>Validates that pointer types render as the pointed-at type followed by <c>*</c>.</summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_PointerTypes_RenderAsterisk()
+    {
+        // Arrange
+        var types = SynthModule.TypeSystem;
+        var intPointer = new PointerType(types.Int32);
+        var pointerArray = new ArrayType(new PointerType(types.Int32));
+        var listPointer = new PointerType(MakeGeneric(new TypeReference("System.Collections.Generic", "List`1", SynthModule, types.CoreLibrary), types.Int32));
+
+        // Act / Assert
+        Assert.Equal("int*", TypeNameSimplifier.Simplify(intPointer, "Ns"));
+        Assert.Equal("int*[]", TypeNameSimplifier.Simplify(pointerArray, "Ns"));
+        Assert.Equal("List<int>*", TypeNameSimplifier.Simplify(listPointer, "Ns"));
+    }
+
+    // =========================================================================
+    // Function pointer types (Rule 10)
+    // =========================================================================
+
+    /// <summary>
+    ///     Validates that every function pointer shape of the fixture renders in C# syntax: calling
+    ///     conventions, reference kinds of parameters and returns, nested function pointers, arrays
+    ///     and pointers of them, and nullable annotations inside them.
+    /// </summary>
+    /// <param name="fieldName">The fixture field of <c>FunctionPointerShapes</c>.</param>
+    /// <param name="expected">The exact expected type text.</param>
+    [Theory]
+    [InlineData("Callback", "delegate*<int, void>")]
+    [InlineData("Full", "delegate*<string?, ref int, out int, in int, string>")]
+    [InlineData("RefReturn", "delegate*<ref int>")]
+    [InlineData("RefReadonlyReturn", "delegate*<ref readonly int>")]
+    [InlineData("RefReadonlyParameter", "delegate*<ref readonly int, void>")]
+    [InlineData("Cdecl", "delegate* unmanaged[Cdecl]<FunctionPointerHandle, int>")]
+    [InlineData("Stdcall", "delegate* unmanaged[Stdcall]<void>")]
+    [InlineData("Bare", "delegate* unmanaged<void>")]
+    [InlineData("Multi", "delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int>")]
+    [InlineData("Callbacks", "delegate*<int, void>[]")]
+    [InlineData("Nested", "delegate*<delegate*<int, void>, void>")]
+    [InlineData("PointerToCallback", "delegate*<int, void>*")]
+    [InlineData("Annotated", "delegate*<List<string?>, string?[]?>")]
+    public void TypeNameSimplifier_Simplify_FunctionPointerTypes_RenderCSharpSyntax(string fieldName, string expected)
+    {
+        // Arrange: the field and the nullable flags the compiler wrote for it
+        var field = GetType("FunctionPointerShapes").Fields.Single(f => f.Name == fieldName);
+        var nullability = DotNetEmitter.CreateNullability(field.CustomAttributes, field);
+
+        // Act
+        var result = TypeNameSimplifier.Simplify(field.FieldType, "ApiMark.DotNet.Fixtures", nullability);
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
+
+    /// <summary>
+    ///     Validates that a function pointer's nullable flags are read in the compiler's order (the
+    ///     pointer, then the return type, then each parameter), so a <c>void</c> return takes no flag
+    ///     and the annotations of the later parameters stay on the right positions.
+    /// </summary>
+    [Fact]
+    public void TypeNameSimplifier_Simplify_FunctionPointerNullability_ConsumesReturnFirst()
+    {
+        // Arrange: Invoke(..., delegate*<ref int, out string?, in int, void> h) and the converter property
+        var type = GetType("FunctionPointerShapes");
+        var invoke = type.Methods.Single(m => m.Name == "Invoke");
+        var h = invoke.Parameters.Single(p => p.Name == "h");
+        var converter = type.Properties.Single(p => p.Name == "Converter");
+
+        // Act
+        var parameterText = TypeNameSimplifier.Simplify(h.ParameterType, "ApiMark.DotNet.Fixtures", DotNetEmitter.CreateNullability(h.CustomAttributes, invoke));
+        var propertyText = TypeNameSimplifier.Simplify(converter.PropertyType, "ApiMark.DotNet.Fixtures", DotNetEmitter.CreateNullability(converter.CustomAttributes, converter));
+
+        // Assert: the out parameter keeps its annotation, the return type of the property too
+        Assert.Equal("delegate*<ref int, out string?, in int, void>", parameterText);
+        Assert.Equal("delegate*<int, string?>", propertyText);
+    }
+
+    /// <summary>
+    ///     Validates the calling conventions C# can only write in brackets, and the best-effort name
+    ///     of a calling convention C# cannot write at all (from IL or C++/CLI).
+    /// </summary>
+    /// <param name="convention">The function pointer's calling convention.</param>
+    /// <param name="expected">The exact expected type text.</param>
+    [Theory]
+    [InlineData(MethodCallingConvention.Default, "delegate*<int, void>")]
+    [InlineData(MethodCallingConvention.ThisCall, "delegate* unmanaged[Thiscall]<int, void>")]
+    [InlineData(MethodCallingConvention.FastCall, "delegate* unmanaged[Fastcall]<int, void>")]
+    [InlineData(MethodCallingConvention.VarArg, "delegate* unmanaged[VarArg]<int, void>")]
+    public void TypeNameSimplifier_Simplify_FunctionPointerCallingConventions_RenderUnmanagedList(MethodCallingConvention convention, string expected)
+    {
+        // Arrange: a synthesized delegate*<int, void> with the calling convention under test
+        var functionPointer = new FunctionPointerType
+        {
+            ReturnType = SynthModule.TypeSystem.Void,
+            CallingConvention = convention,
+        };
+        functionPointer.Parameters.Add(new ParameterDefinition(SynthModule.TypeSystem.Int32));
+
+        // Act
+        var result = TypeNameSimplifier.Simplify(functionPointer, "Ns");
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
+
+    /// <summary>Creates a generic instance of <paramref name="open"/> with the given arguments.</summary>
+    /// <param name="open">The open generic type.</param>
+    /// <param name="arguments">The type arguments, flattened as metadata lists them.</param>
+    /// <returns>The generic instance.</returns>
+    private static GenericInstanceType MakeGeneric(TypeReference open, params TypeReference[] arguments)
+    {
+        var instance = new GenericInstanceType(open);
+        foreach (var argument in arguments)
+        {
+            instance.GenericArguments.Add(argument);
+        }
+
+        return instance;
+    }
 }

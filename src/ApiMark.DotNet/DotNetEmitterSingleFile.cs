@@ -148,7 +148,7 @@ internal sealed class DotNetEmitterSingleFile
 
         foreach (var namespaceName in _model.AllNamespaces)
         {
-            writer.WriteHeading(depth + 1, GetNamespaceDisplayName(namespaceName));
+            writer.WriteHeading(depth + 1, EscapeMarkdownHeading(GetNamespaceDisplayName(namespaceName)));
 
             // Emit the namespace documentation when one was supplied via the NamespaceDoc
             // convention — summary, then remarks, then structured example parts, mirroring
@@ -259,7 +259,7 @@ internal sealed class DotNetEmitterSingleFile
         }
 
         // Emit the C# declaration signature as a fenced code block
-        var typeSignature = BuildTypeSignature(type, namespaceName);
+        var typeSignature = BuildTypeSignature(type, namespaceName, _model.Options.Visibility);
         writer.WriteSignature(CSharpLanguageId, typeSignature);
 
         var typeMemberId = BuildTypeId(type);
@@ -301,10 +301,11 @@ internal sealed class DotNetEmitterSingleFile
             return;
         }
 
-        // Collect visible members: constructors first, then alphabetically
+        // Collect visible members: constructors first, then by name, compared by ordinal value so the
+        // order never depends on the machine's culture
         var allMembers = _emitter.GetVisibleMembers(type)
             .OrderBy(m => m.Name == DotNetEmitter.ConstructorMethodName ? 0 : 1)
-            .ThenBy(m => m.Name)
+            .ThenBy(m => m.Name, StringComparer.Ordinal)
             .ToList();
 
         if (allMembers.Count > 0)
@@ -372,7 +373,7 @@ internal sealed class DotNetEmitterSingleFile
         writer.WriteHeading(depth + 3, "Inherited Members");
         foreach (var group in groups)
         {
-            var baseName = resolver.Linkify(group.DeclaringType, namespaceFolderPath, namespaceName, sharedExternalTypes);
+            var baseName = resolver.Linkify(group.DeclaringType, namespaceFolderPath, namespaceName, sharedExternalTypes, CreateInheritedDeclaringTypeNullability(group));
             if (group.IsUnresolved)
             {
                 writer.WriteParagraph(
@@ -390,7 +391,7 @@ internal sealed class DotNetEmitterSingleFile
 
     /// <summary>
     ///     Emits an H{depth+3} section for a single member, including the C# signature,
-    ///     summary, parameter table (for methods), returns, exceptions, and example blocks.
+    ///     summary, parameter table (for methods and indexers), returns, exceptions, and example blocks.
     /// </summary>
     /// <param name="context">Shared single-file rendering context constant across all members.</param>
     /// <param name="member">The member definition to document.</param>
@@ -436,18 +437,19 @@ internal sealed class DotNetEmitterSingleFile
                 BuildTypeParameterRows(genericMethod.GenericParameters, context.XmlDocs.GetTypeParameters(memberId)));
         }
 
-        // Emit parameter table for methods with parameters
-        if (member is MethodDefinition method && method.HasParameters)
+        // Emit the parameter table for methods and indexers with parameters
+        var (parameters, nullableOwner) = GetDocumentedParameters(member);
+        if (parameters.Count > 0)
         {
             var paramDocs = context.XmlDocs.GetParams(memberId);
             var paramHeaders = new[] { "Parameter", "Type", DotNetEmitter.DescriptionColumnHeader };
-            var paramRows = method.Parameters.Select(p =>
+            var paramRows = parameters.Select(p =>
             {
                 var desc = paramDocs.FirstOrDefault(pd => pd.Name == p.Name).Description ?? NoDescriptionPlaceholder;
                 var typeName = GetRefKindKeyword(p) + GetParamsKeyword(p) + context.Resolver.Linkify(p.ParameterType, context.NamespaceFolderPath, context.NamespaceName,
                     // Shared throw-away accumulator — generateLinks is false so it is never populated or read
-                    context.SharedExternalTypes, CreateNullability(p.CustomAttributes, method));
-                return new[] { WithDefault(p.Name, p), typeName, desc };
+                    context.SharedExternalTypes, CreateNullability(p.CustomAttributes, nullableOwner));
+                return new[] { EscapeMarkdownHeading(WithDefault(p.Name, p)), typeName, desc };
             });
             context.Writer.WriteTable(paramHeaders, paramRows);
         }

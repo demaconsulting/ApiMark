@@ -65,9 +65,9 @@ namespaces it found.
 - --xml-doc PATH: Its XML documentation file. Required.
 - --output DIR: The folder for the pages. Required.
 - --visibility VALUE: Public, PublicAndProtected (default), or All.
-- --include-obsolete: Also document `[Obsolete]` members.
-- --exclude PATTERN: Leave out a namespace or full type name; `*` is a
-  wildcard.
+- --include-obsolete: Also document `[Obsolete]` types and members.
+- --exclude PATTERN: Leave out a namespace or full type name (Outer.Inner
+  for a nested type, with the types in it); `*` is a wildcard.
 - --reference-paths DLL: A referenced assembly, for `<inheritdoc/>`.
 - --external-link ASSEMBLY=PATH: Link the types of ASSEMBLY to its pages.
 - --library-description TEXT: The text at the top of api.md.

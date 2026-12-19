@@ -175,6 +175,22 @@ sections:
         tests:
           - CompactHeadingMarkdownWriter_WriteHeading_BelowMaxLevel_WritesAnchoredBoldEntry
           - CompactHeadingMarkdownWriter_WriteHeading_RepeatedText_NumbersAnchorsLikeGitHub
+      - id: ApiMarkCore-MarkdownText-ProvideMarkdownTextHelpers
+        title: ApiMark Core shall provide Markdown text helpers that turn raw API text into inline Markdown that renders exactly as written and compute the GitHub ids of a page's headings, so every language emitter escapes names and numbers anchors the same way.
+        tags: [system]
+        justification: |
+          Every language emitter writes API names into headings, link labels, table cells, and
+          prose, and a name that renders differently from its declaration misleads the reader and
+          breaks the anchors computed for it. One shared, tested rule keeps the escaping
+          consistent across languages and output formats.
+        children:
+          - ApiMarkCore-MarkdownText-EscapeInlineText
+          - ApiMarkCore-MarkdownText-BuildHeadingAnchors
+          - ApiMarkCore-MarkdownText-NumberRepeatedAnchors
+        tests:
+          - MarkdownText_EscapeInline_EmphasisAndCodeDelimiters_AreEscaped
+          - MarkdownText_EscapeInline_BoundaryUnderscoreRuns_AreEscaped
+          - HeadingAnchorTable_Register_RepeatedBase_AppendsCounter
       - id: ApiMarkCore-ProvideEmitterContract
         title: ApiMark Core shall provide a well-defined emitter contract.
         tags: [system]

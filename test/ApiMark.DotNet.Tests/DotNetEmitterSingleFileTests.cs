@@ -708,6 +708,21 @@ public class DotNetEmitterSingleFileTests
         Assert.DoesNotContain("public string InitOnlyProperty { get; }", signatures);
     }
 
+    /// <summary>Validates that single-file output lists an indexer's index parameters with their descriptions.</summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_Indexer_ListsIndexParameterDescriptions()
+    {
+        // Arrange / Act
+        var operations = EmitFixture().Operations.ToList();
+
+        // Assert: the table follows the CrefLinkingClass indexer's signature
+        var signatureIndex = operations.FindIndex(o => o is SignatureOperation s && s.Code == "public int this[int index] { get; }");
+        Assert.True(signatureIndex >= 0, "Indexer signature not found");
+        var table = operations.Skip(signatureIndex).OfType<TableOperation>().First();
+        Assert.Equal("Parameter", table.Headers[0]);
+        Assert.Equal(new[] { "index", "int", "The index to read." }, Assert.Single(table.Rows));
+    }
+
     /// <summary>Emits the fixture assembly in single-file format.</summary>
     /// <returns>The in-memory writer holding the single <c>api.md</c> output.</returns>
     private static InMemoryMarkdownWriter EmitFixture()
@@ -727,6 +742,28 @@ public class DotNetEmitterSingleFileTests
 
         // Assert
         Assert.DoesNotContain(writer.Operations.OfType<ParagraphOperation>(), p => p.Text.Contains(" › ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that single-file output escapes names that contain Markdown syntax characters in
+    ///     the namespace and member headings, the member bullets, and the parameter cells.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_UnderscoreAndPointerNames_EscapedInBulletsAndHeadings()
+    {
+        // Arrange / Act
+        var writer = EmitFixture();
+
+        // Assert
+        var headings = writer.Operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+        Assert.Contains(@"ApiMark.DotNet.Fixtures.Markdown\_", headings);
+        Assert.Contains(@"operator \*(MarkdownPair\<int\>\*, PointerOperand)", headings);
+        Assert.Contains(@"\_\_Reset\_\_()", headings);
+        var paragraphs = writer.Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains(paragraphs, p => p.Contains(@"- **\_rawValue**: The raw value.", StringComparison.Ordinal));
+        var firstCells = writer.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(@"\_count", firstCells);
+        Assert.Contains(@"\_TValue", firstCells);
     }
 
     /// <summary>Validates the default-value variants not covered by the basic default test.</summary>
@@ -919,8 +956,8 @@ public class DotNetEmitterSingleFileTests
         new DotNetEmitterSingleFile(defaultEmitter, defaultEmitter.Model).Emit(defaultFactory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
 
         // Assert: types remain H3, nothing is deeper, and each default H4 heading became one anchored
-        // entry whose text is the heading text with its emphasis delimiters escaped (the .NET heading
-        // texts contain no * or _ that is already escaped, so a plain replacement gives the expected text)
+        // entry whose text is the heading text with its unescaped emphasis delimiters escaped (an
+        // existing escape such as \* or \_ in the Markdown heading text is kept as it is)
         var operations = factory.GetWriter("", "api").Operations;
         var headings = operations.OfType<HeadingOperation>().ToList();
         Assert.Contains(new HeadingOperation(3, "SampleClass"), headings);
@@ -930,7 +967,7 @@ public class DotNetEmitterSingleFileTests
         Assert.NotEmpty(memberHeadings);
         Assert.Equal(memberHeadings.Count, entries.Count);
         static string EscapeDelimiters(string text) =>
-            text.Replace("*", "\\*", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+            System.Text.RegularExpressions.Regex.Replace(text, @"\\.|[*_]", m => m.Length == 2 ? m.Value : "\\" + m.Value);
         Assert.All(entries.Zip(memberHeadings), pair => Assert.EndsWith($"</a>**{EscapeDelimiters(pair.Second.Text)}**", pair.First.Text, StringComparison.Ordinal));
         Assert.Contains(entries, e => e.Text.EndsWith(@"**operator \*(AllOperatorsStruct, AllOperatorsStruct)**", StringComparison.Ordinal));
         Assert.Equal(entries.Count, entries.Select(e => e.Text[..e.Text.IndexOf("</a>", StringComparison.Ordinal)]).Distinct(StringComparer.Ordinal).Count());
@@ -980,6 +1017,7 @@ public class DotNetEmitterSingleFileTests
         Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Level == 4);
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
     }
+
     /// <summary>
     ///     Validates that the single-file emitter completes its <c>api.md</c> page, with and without
     ///     compact members, so that the page is published.
@@ -999,5 +1037,91 @@ public class DotNetEmitterSingleFileTests
 
         // Assert
         Assert.True(Assert.Single(factory.Writers).Value.IsCompleted);
+    }
+
+    /// <summary>
+    ///     Validates that the single-file output documents the constructor of a type with
+    ///     <c>required</c> members (despite the compiler's <c>[Obsolete]</c> marker) and renders the
+    ///     <c>required</c> modifier in the member signatures.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_RequiredMembersType_ListsConstructorAndRequiredModifier()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "RequiredExportOptions()");
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        Assert.Contains("public RequiredExportOptions()", signatures);
+        Assert.Contains("public required string Path { get; init; }", signatures);
+        Assert.Contains("[SetsRequiredMembers]\npublic RequiredConstructorsClass(string name)", signatures);
+    }
+
+    /// <summary>
+    ///     Validates that single-file output at the All tier names explicitly implemented interface
+    ///     operators and members in C# syntax in its headings and signatures, and writes no operator anchors.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_ExplicitInterfaceOperators_UseCSharpHeadings()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = BuildOptions();
+        options.Visibility = ApiVisibility.All;
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+        Assert.Contains("IAdditionOperators\\<GenericMathVector, GenericMathVector, GenericMathVector\\>.operator checked +(GenericMathVector, GenericMathVector)", headings);
+        Assert.Contains("implicit IConvertibleShape\\<ConvertibleShape\\>.operator ConvertibleShape(int)", headings);
+        Assert.Contains("IIndexerSource.Item", headings);
+        // Only an ordinary interface method that is merely named like an operator keeps its op_ name
+        Assert.Contains("IOperatorNamedMethods.op_Addition(int, int)", headings);
+        Assert.DoesNotContain(headings, h => h.Contains(".op_", StringComparison.Ordinal) && !h.StartsWith("IOperatorNamedMethods.", StringComparison.Ordinal));
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        Assert.Contains("int IIndexerSource.this[int index] { get; set; }", signatures);
+        Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.Contains("<a id=", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that at the Public tier the single file documents an explicit implementation whose
+    ///     interface member is public (heading, signature with both accessors of an explicit property),
+    ///     leaves out those of internal and non-public interfaces, and lists only public interfaces in
+    ///     the type declaration.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_PublicTier_ListsExplicitImplementations()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        var headings = operations.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        Assert.Contains("IGenericContract\\<string\\>.Run(string)", headings);
+        Assert.Contains("IPublicHook.Hook()", headings);
+        Assert.Contains("IMixedAccessContract.Run()", headings);
+        Assert.DoesNotContain(headings, h => h.StartsWith("IInternalContract.", StringComparison.Ordinal));
+        Assert.DoesNotContain(headings, h => h.StartsWith("IProtectedHook.", StringComparison.Ordinal));
+        Assert.DoesNotContain(headings, h => h.StartsWith("IMixedAccessContract.Hook", StringComparison.Ordinal));
+        Assert.Contains("void IGenericContract<string>.Run(string payload)", signatures);
+        Assert.Contains("int IPublicHook.Level { get; set; }", signatures);
+        Assert.Contains("public class ContractImplementer : IGenericContract<string>", signatures);
+        Assert.Contains("public class Implementer : IPublicHook", signatures);
     }
 }

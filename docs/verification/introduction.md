@@ -27,6 +27,9 @@ Local items:
 - **CompactHeadingMarkdownWriter**: unit verification that the decorator passes shallow
   headings through, writes deeper headings as anchored bold entries with GitHub-numbered ids,
   and forwards every other write.
+- **MarkdownText**: unit verification that raw API text is escaped so it renders literally,
+  with only the characters that would form Markdown syntax escaped, and that heading ids are built
+  and numbered per page as GitHub builds and numbers them.
 - **IContext**: unit verification of the output-channel contract interface.
 - **PathHelpers**: unit verification of the on-disk case normalization utility.
 - **OutputManifest**: unit verification of the page list: recording written pages, deleting
@@ -67,7 +70,7 @@ Local items:
   intra-doc Markdown links.
 - **XmlDocReader**: unit verification that XML documentation files produced by the C# compiler are
   parsed and indexed correctly for use during emission.
-- **TypeNameSimplifier**: unit verification of the seven-rule CLR type-name simplification logic.
+- **TypeNameSimplifier**: unit verification of the eleven-rule CLR type-name simplification logic.
 - **DocumentationCoverageChecker**: unit verification of the documentation-coverage scan that
   identifies undocumented types and members at a caller-supplied enforcement visibility tier.
 - **ApiMarkVhdl**: system-level verification of the VHDL documentation generation pipeline.
@@ -161,6 +164,7 @@ Local items have parallel artifacts in:
   `docs/reqstream/api-mark-core/path-helpers.yaml`,
   `docs/reqstream/api-mark-core/symbol-name-registry.yaml`,
   `docs/reqstream/api-mark-core/compact-heading-markdown-writer.yaml`,
+  `docs/reqstream/api-mark-core/markdown-text.yaml`,
   `docs/reqstream/api-mark-core/glob-file-collector.yaml`,
   `docs/reqstream/api-mark-cpp.yaml`,
   `docs/reqstream/api-mark-cpp/cpp-generator.yaml`,
@@ -207,6 +211,7 @@ Local items have parallel artifacts in:
   `docs/design/api-mark-core/path-helpers.md`,
   `docs/design/api-mark-core/symbol-name-registry.md`,
   `docs/design/api-mark-core/compact-heading-markdown-writer.md`,
+  `docs/design/api-mark-core/markdown-text.md`,
   `docs/design/api-mark-core/glob-file-collector.md`,
   `docs/design/api-mark-cpp.md`, `docs/design/api-mark-cpp/cpp-generator.md`,
   `docs/design/api-mark-cpp/cpp-ast-model.md`,
@@ -249,6 +254,7 @@ Local items have parallel artifacts in:
   `docs/verification/api-mark-core/path-helpers.md`,
   `docs/verification/api-mark-core/symbol-name-registry.md`,
   `docs/verification/api-mark-core/compact-heading-markdown-writer.md`,
+  `docs/verification/api-mark-core/markdown-text.md`,
   `docs/verification/api-mark-core/glob-file-collector.md`,
   `docs/verification/api-mark-cpp.md`,
   `docs/verification/api-mark-cpp/cpp-generator.md`,

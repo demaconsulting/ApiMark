@@ -1,5 +1,7 @@
 ## DotNetEmitterGradualDisclosure
 
+<!-- cspell:ignore processint anchorclash -->
+
 ![DotNetEmitterGradualDisclosure Structure](ApiMarkDotNetView.svg)
 
 <!-- All sections below are MANDATORY. If a section does not apply, write
@@ -62,7 +64,7 @@ single namespace.
   remarks paragraph (when present) and the structured example blocks (each code block fenced with its own
   language, prose blocks as paragraphs), mirroring the type-level rendering;
   writes a table of
-  immediate child namespaces with links when any exist; writes a table of all
+  immediate child namespaces (in ordinal order) with links when any exist; writes a table of all
   visible types in the namespace (columns: Type, Description), with each type
   name linked to its type page; calls `WriteTypePage` for each type.
 
@@ -85,7 +87,9 @@ single namespace.
   `ctx.XmlDocs.GetExampleBlocks(typeMemberId, linkContext)`; groups all
   visible members by kind (Constructors, Properties, Fields, Events, Methods,
   Operators, Nested Types) and writes one table row per member (or one representative row
-  per method overload group) with a link to the member's dedicated page; calls per-kind
+  per method overload group), constructors first and then in ordinal order of the member names
+  (`CollectTypePageMembers`, mirrored by `BuildMemberPageIndex`, so the order does not depend on the
+  machine's culture), with a link to the member's dedicated page; calls per-kind
   page writers for each member or member group.
   The Nested Types section is written unconditionally via `WriteNestedTypesSection`,
   even when the containing type has no own members/operators, since a type can be a
@@ -105,8 +109,9 @@ for a single method (or one overload) onto the caller-supplied writer.
   block; fetches the XML summary via `GetSummaryMarkdown` and the remarks text before deciding what to write: a present
   summary is written as a paragraph; otherwise the "No description provided." placeholder is written only when remarks
   are also absent (see "Placeholder Suppression" below); if the method has parameters, writes a parameter table with
-  Parameter, Type, and Description columns — type cells are resolved via `resolver.Linkify` and external types are
-  accumulated into `context.ExternalTypes`; if a returns value is documented, writes a `**Returns:**` paragraph; writes
+  Parameter, Type, and Description columns through `WriteParameterTable` — type cells are resolved via
+  `resolver.Linkify` and external types are accumulated into `context.ExternalTypes`; if a returns value is documented,
+  writes a `**Returns:**` paragraph; writes
   exception and remarks sections when present; writes structured example blocks from `xmlDocs.GetExampleBlocks`, each
   code block fenced with its own `lang`.
 
@@ -123,7 +128,9 @@ pure method overload group (all methods sharing the same exact case-sensitive sa
   factory; writes an H1 heading using `GetMethodGroupName(overloads[0])`; for each overload
   writes an H2 heading using `BuildMethodDisplayName(overload)` and delegates to
   `WriteMethodDocumentation`; accumulates external type references across all overloads and
-  emits them via `WriteExternalTypesSection`.
+  emits them via `WriteExternalTypesSection`. No other heading precedes the External Types
+  section, so the ids a renderer gives these headings are exactly those `BuildOverloadAnchors`
+  computes for cross-reference links; the page writes no explicit anchor.
 
 **WriteCombinedMemberPage** (private static): Writes a single combined Markdown
 page for a residual group of non-overload members that still share one
@@ -158,11 +165,64 @@ a type that defines operator overloads.
   `IReadOnlyList<MethodDefinition> operatorMethods` — the operator methods to document.
 - *Returns*: `void`
 - *Algorithm*: Creates `{namespaceFolderPath}/{GetTypeFileName(type)}/operators.md`
-  via the factory; writes an H1 heading; for each operator method writes an H2
-  heading using `BuildMethodDisplayName`, which produces a C# method-signature form
-  including the operator keyword and full parameter list, and delegates to
-  `WriteMethodDocumentation`; accumulates external type references and emits them
-  via `WriteExternalTypesSection`.
+  via the factory; writes an H1 heading; computes the operators' anchors with
+  `BuildOperatorAnchors`; for each operator method writes its anchor as a paragraph
+  `<a id="{anchor}"></a>` and then an H2 heading using `BuildMethodDisplayName`, which
+  produces a C# method-signature form including the operator keyword and full parameter
+  list, and delegates to `WriteMethodDocumentation`; accumulates external type references
+  and emits them via `WriteExternalTypesSection`. Explicit implementations of interface
+  operators (generic math) are operators too (see `DotNetEmitter.IsOperator`), so they are
+  documented here under C# headings such as
+  `IAdditionOperators<V, V, V>.operator checked +(V, V)` and get no member pages.
+
+**OrderOperators** (private static): Orders a type's operators by metadata name, then
+parameter count, then parameter types, then return type. Shared by `CollectTypePageMembers` and
+`BuildMemberPageIndex`, so both number repeated operator anchors the same way.
+
+**BuildOperatorAnchors** (internal static): Maps each operator, in page order, to its anchor: the
+slug of the escaped `DotNetEmitter.BuildOperatorAnchorText`, which names the operator with its token
+(`operator-plus-vector-vector`, `operator-multiply-vector-vector`, `operator-checked-plus-s-s`,
+`operator-plus-assign-acc`, `operator-increment-assign`, `implicit-operator-double-money`; an explicit
+implementation's anchor starts with its interface name and arguments in lower case). The anchor is
+written before the heading, not derived from it, because a heading's own slug drops the operator
+symbol; the heading text itself is unchanged. All ids of the page come from one `HeadingAnchorTable`
+(see *MarkdownText*), filled in two passes, because a renderer numbers only headings, never an explicit
+`<a id>`:
+
+1. Every heading of the page, in page order: the H1 (`OperatorsPageHeading`), each operator's H2
+   (`BuildMethodDisplayName`, escaped), and the External Types heading (`ExternalTypesHeading`), whose
+   id is reserved whether or not the section is written. Each heading gets exactly the id the renderer
+   gives it.
+2. Every explicit anchor, in page order. An anchor keeps its base id when it is free; otherwise it is
+   numbered `-1`, `-2`, … past every heading id and every earlier anchor.
+
+So an explicit anchor can never repeat a heading id: the anchor of `operator -(AnchorClash)` (base
+`operator-negate-anchorclash`) is `operator-negate-anchorclash-1`, because the heading
+`operator +(Negate, AnchorClash)` has the id `operator-negate-anchorclash`; and two operators whose
+anchor text coincides (parameter types that differ only in punctuation, such as `int` and `int[]`) get
+`-1`, `-2`. An anchor never equals its own heading's slug, because the operator token and, for a
+conversion, the space before the type always differ. Only anchors that collided change; every other
+anchor is unchanged.
+
+**BuildOverloadAnchors** (internal static): Maps each overload of a shared overload page, in page
+order (`GetOrderedOverloads`), to the id GitHub gives its H2 heading: `BuildHeadingAnchor` of the
+escaped `BuildMethodDisplayName`, registered in the page's `HeadingAnchorTable` after the page's H1
+(`GetMethodGroupName`). A heading slug drops all punctuation, so `Process(int)`, `Process(int[])`, and
+`Process(int?)` share `processint`, and `Process()` shares the H1's `process`; the renderer keeps the
+first and numbers each repeat (`processint-1`, `processint-2`, `process-1`). An overload whose slug
+repeats no earlier heading keeps the plain slug, so its anchor is unchanged. Single-file output numbers
+the same way: `CompactHeadingMarkdownWriter` applies the GitHub rule document-wide, and single-file
+output writes no links to its own headings.
+
+Both allocators use the shared `MarkdownText.BuildHeadingAnchor` slug and `HeadingAnchorTable`
+numbering, the rule `CompactHeadingMarkdownWriter` also uses, so anchors are numbered alike in every
+output format; the emitter has no slug or numbering function of its own.
+
+**WriteParameterTable** (private static): Writes the Parameters table (Parameter, Type, Description) of a
+method or an indexer from `DotNetEmitter.GetDocumentedParameters`: each parameter's declaration with any
+default, its linked type with its `ref`/`out`/`in` and `params` keywords, and its `<param>` description
+(or the placeholder). Writes nothing for a member without parameters. Shared by `WriteMethodDocumentation`
+and `WriteNonMethodMemberContent`, so an indexer documents its index parameters exactly as a method does.
 
 **WriteNestedTypePage** (via recursive `WriteTypePage`): Writes a dedicated Markdown page for each visible nested type
 under its containing type's folder.
@@ -173,7 +233,9 @@ under its containing type's folder.
 - *Path pattern*:
   `factory.CreateMarkdown("{namespaceFolderPath}/{GetTypeFileName(containingType)}", GetTypeFileName(nestedType))` — the
   nested type's page is placed under its containing type's folder segment.
-- *Algorithm*: Called from `WriteTypePage` for each element of `GetVisibleNestedTypes(ctx.Type)`. Each nested type's
+- *Algorithm*: Called from `WriteTypePage` for each element of `GetVisibleNestedTypes(ctx.Type)`, which applies the
+  visibility, obsolete, and exclude-pattern filters (so an obsolete or excluded nested type gets neither a Nested
+  Types row nor a page, and nor do the types nested in it). Each nested type's
   page is written by recursively calling `WriteTypePage` with the updated context; the nested type's own members are
   iterated and documented on that page following the same process as any other type page.
 
@@ -239,7 +301,8 @@ non-method member (property, field, or event) to the supplied Markdown writer.
 - *Returns*: `void`
 - *Algorithm*: Emits the C# member signature via `writer.WriteSignature("csharp", ...)`, which produces a fenced C# code
   block; fetches the XML summary via `GetSummaryMarkdown` and the remarks text before deciding what to write (same
-  placeholder-suppression rule as `WriteMethodDocumentation` — see "Placeholder Suppression" below); emits returns,
+  placeholder-suppression rule as `WriteMethodDocumentation` — see "Placeholder Suppression" below); for an indexer
+  writes the Parameters table of its index parameters through `WriteParameterTable`; emits returns,
   exceptions, remarks, and example sections when present, following the same pattern as `WriteMethodDocumentation` for
   non-method member kinds.
 
@@ -304,8 +367,8 @@ emitter's own visibility delegates.
 - *Returns*: `CrefLinkContext` — with `Targets` bound to
   `_model.CrefTargets`, `Resolver` bound to the model's `TypeLinkResolver`,
   `MemberPageIndex` bound to `_model.MemberPageIndex`, `IsTypeEmitted`/
-  `IsMemberEmitted` bound to this emitter's own
-  `IsTypeVisible`/`ShouldIncludeMember`-equivalent visibility methods (so
+  `IsMemberEmitted` bound to membership in `_model.EmittedTypeIds` and
+  `_model.MemberPageIndex` (both built from this emitter's own visibility rules, so
   visibility logic is never duplicated), and `CurrentFolder` set to the
   supplied folder.
 - *Usage pattern*: Built once per type-processing pass at the folder level
@@ -439,6 +502,8 @@ this class.
   `CrefLinkContext`) — used to decide whether a cref targets a symbol
   declared in the documented assembly.
 - **XmlDocReader** — used to retrieve documentation text for each member.
+- **MarkdownText** and **HeadingAnchorTable** (ApiMarkCore) — the shared heading slug and the
+  per-page id numbering used by `BuildOverloadAnchors` and `BuildOperatorAnchors`.
 - **IMarkdownWriterFactory** — received from `DotNetEmitter.Emit`.
 
 ### Callers
@@ -452,23 +517,36 @@ N/A — this is an internal class with no external interfaces exposed beyond its
 
 ### Generic Names, Escaping and Navigation
 
-- `DotNetEmitter.EscapeMarkdownHeading` escapes `<`/`>` in every heading, breadcrumb and link label
-  built from raw text; `Linkify` output is already escaped and is never escaped again.
+- `DotNetEmitter.EscapeMarkdownHeading`, which applies the shared `MarkdownText.EscapeInline` rule (see
+  *MarkdownText*), escapes every name built from raw text in a heading, breadcrumb, link label, or table cell:
+  type and member names, namespace names (index rows, the "Start here" link, the namespace H1, the
+  child-namespace rows, and both breadcrumbs), the inherited-member names, the shared lowercase key of a
+  combined page, the parameter name cell with its default value (escaped as a whole cell, so a string default
+  such as `"[a](b)"` cannot form a link), and the External Types namespace cell. `Linkify` output is already
+  escaped and is never escaped again. Escaping adds only backslashes, so every computed anchor is unchanged.
+- The "Inherited from" heading of a base type without a page (`LinkifyInheritedDeclaringType`) writes the raw
+  simplified name in a code span (`` `InternalBase<int>` ``), not escaped text, because a backslash is literal
+  inside a code span. Both the code span and the link keep the nullable annotations of the type arguments as their
+  owner declares them (`DotNetEmitter.CreateInheritedDeclaringTypeNullability`), as does the single-file paragraph.
 - Overload group rows list the distinct linkified return types in overload order (`void` included).
+- A Type or Returns cell of a member that returns by reference, or of a `ref` field, starts with
+  `DotNetEmitter.GetMemberTypeRefKeyword` (`ref int`, `ref readonly int`, and `ref int, ref readonly int` for an
+  overload group whose overloads differ), in
+  `ProcessSingleMember`, `ProcessOverloadGroup`, and `ProcessCollisionMember` alike, because the link resolver
+  unwraps the by-reference type to its element type.
 - Overload group rows use the shared summary only when every overload has the same non-empty summary;
   otherwise (including when any overload has no summary) the
   neutral text `Overloaded; see the member page.` replaces the first overload's summary.
-- `BuildMemberPageIndex` appends `#anchor` to the page key of every member on a shared overload page
-  (and on the operators page); the anchor is `BuildHeadingAnchor` of the escaped overload heading
-  (GitHub slug: lowercase, keep letters, digits, `-` and `_`, spaces become `-`, drop the rest).
-  `TypeLinkResolver.LinkifyResolvedMember` splits the fragment off, relativizes the page part, and
-  re-appends it. Overload crefs therefore link to the exact overload heading.
-- *Known limitation*: the slug drops operator symbols, so operators on one operators page that differ
-  only in their symbol share an anchor (`operator +(V, V)` and `operator *(V, V)` both give
-  `operator-v-v`; `operator +=(int)` and `operator *=(int)` both give `operator-int`). The index does not
-  number repeated slugs, so a cref to the later operator links to the first one's section. The `checked`
-  keyword and a conversion's target type survive the slug, so a checked operator or checked conversion
-  never shares an anchor with its unchecked counterpart.
+- `BuildMemberPageIndex` appends `#anchor` to the page key of every member on a shared overload page; the anchor is the
+  id `BuildOverloadAnchors` computes for the overload's heading: `MarkdownText.BuildHeadingAnchor` of the escaped
+  overload heading (GitHub slug: lowercase, keep letters, digits, `-` and `_`, spaces become `-`, drop the rest),
+  numbered `-1`, `-2` in page order when it repeats the slug of the page heading or of an earlier overload heading
+  (`Process(int)` and `Process(int[])`). An operator gets the explicit anchor `BuildOperatorAnchors` assigns it on the
+  operators page (`operators#operator-plus-vector-vector`), unique among every heading id and explicit anchor of the
+  page, because a heading slug would drop the operator symbol and make `operator +(V, V)` and `operator *(V, V)` share
+  `operator-v-v`. `TypeLinkResolver.LinkifyResolvedMember` splits the fragment off, relativizes the page part, and
+  re-appends it. Overload and operator crefs therefore link to the exact section, and a checked operator or checked
+  conversion never shares an anchor with its unchecked counterpart.
 - Example blocks and the Type Parameters table belong to the overload that documents them, so they
   appear only under that overload's heading.
 - Generic type pages carry a `## Type Parameters` table (from `<typeparam>`, placeholder when
@@ -478,9 +556,12 @@ N/A — this is an internal class with no external interfaces exposed beyond its
   `Foo`, `Foo<T>` and `Foo<T1, T2>` map to `Foo.md`, `Foo{1}.md` and `Foo{2}.md`, and a type named `Foo1`
   keeps `Foo1.md`. All names are approved once by the symbol-name registry (`DotNetNames`); the emitters
   and the link resolver only read them, so page keys and links cannot diverge.
-  Readable names appear in headings and link text.
+  Readable names appear in headings and link text. A constructed type nested in a generic type reads
+  `GenericOuter<int>.GenericInner<string>` in signatures, headings, rows, and link text, but page and file
+  names deliberately keep the existing NR-13 form, in which the nested argument is flattened
+  (`IGenericSource{GenericInner{int-string}}.GetItem`), so existing file names and links stay stable.
 - Namespace pages begin with `[API Reference](api.md) › ancestors › This`; only ancestors that have
   pages are linked and the current namespace is plain text.
 - `api.md` starts with a `**Start here:**` link to the namespace with the most types (first
-  alphabetically on ties) and a Key Types column of up to three types, documented first.
+  in ordinal order on ties) and a Key Types column of up to three types, documented first.
 - A text-only `<example>` is rendered as prose; only `<code>` produces a fenced block.

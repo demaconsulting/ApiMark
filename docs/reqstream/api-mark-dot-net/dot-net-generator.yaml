@@ -39,6 +39,7 @@ sections:
               - DotNetGenerator_Generate_MethodWithExample_EmitsCodeBlockOnMemberPage
               - DotNetGenerator_TypePage_VirtualInParameter_RendersInKeywordAndXmlSummary
               - DotNetGenerator_MemberPage_VirtualInParameter_ShowsParameterDescription
+              - DotNetGenerator_Generate_FunctionPointerMembers_ShowDocumentationAndCSharpTypes
           - id: ApiMarkDotNet-DotNetGenerator-FilterByVisibility
             title: DotNetGenerator shall support ApiVisibility filtering for Public, PublicAndProtected, and All.
             justification: |
@@ -47,14 +48,22 @@ sections:
             tests:
               - DotNetGenerator_Visibility_PublicPublicAndProtectedAll_FilterExpectedApis
               - DotNetGenerator_Generate_AllVisibility_IncludesPrivateMembers
+              - DotNetGenerator_Generate_DefaultTier_DocumentsExplicitImplementationsOfVisibleInterfaces
           - id: ApiMarkDotNet-DotNetGenerator-IncludeObsoleteApisWhenRequested
-            title: DotNetGenerator shall control obsolete API inclusion via the IncludeObsolete flag, including them when enabled and omitting them when disabled.
+            title: DotNetGenerator shall control obsolete API inclusion via the IncludeObsolete flag, including them when enabled and omitting them when disabled, for nested types as for top-level types.
             justification: |
               Teams sometimes need complete historical reference output and sometimes need
               only the actively supported API surface, so obsolete items must be controllable.
-            tests: [DotNetGenerator_IncludeObsolete_Toggle_ControlsObsoleteOutput]
+            tests:
+              - DotNetGenerator_IncludeObsolete_Toggle_ControlsObsoleteOutput
+              - DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors
+              - DotNetGenerator_Generate_RefStructTypes_DocumentedByDefault
+              - DotNetGenerator_Generate_ObsoleteNestedTypes_FollowObsoleteFilter
+              - DotNetGenerator_Generate_ObsoleteNestedType_NotLinked
+              - DotNetGenerator_Generate_SingleFile_NestedTypesFollowObsoleteAndExcludeFilters
+              - DotNetGenerator_CheckDocumentationCoverage_NestedTypes_MatchGeneratedPages
           - id: ApiMarkDotNet-DotNetGenerator-FilterByExcludePattern
-            title: DotNetGenerator shall exclude types and namespaces matching a configured wildcard exclude pattern from all generated output, including indexes.
+            title: DotNetGenerator shall exclude types and namespaces matching a configured wildcard exclude pattern from all generated output, including indexes, and shall exclude a matching nested type together with the types nested in it.
             justification: |
               Teams documenting assemblies that bundle generated code (such as ANTLR parser
               output) need a way to omit entire namespaces or specific types from generated
@@ -65,6 +74,10 @@ sections:
               - DotNetGenerator_Generate_ExactExcludePattern_RemovesOnlyMatchingType
               - DotNetGenerator_Generate_WildcardExcludePattern_RemovesEntireNamespaceFromIndex
               - DotNetGenerator_Generate_NonMatchingExcludePattern_LeavesOutputUnaffected
+              - DotNetGenerator_Generate_MemberTypeWithoutPage_NotLinked
+              - DotNetGenerator_Generate_ExcludedNestedType_RemovedFromOutput
+              - DotNetGenerator_Generate_SingleFile_NestedTypesFollowObsoleteAndExcludeFilters
+              - DotNetGenerator_CheckDocumentationCoverage_NestedTypes_MatchGeneratedPages
           - id: ApiMarkDotNet-DotNetGenerator-RecognizeNamespaceDocCarrierClass
             title: DotNetGenerator shall recognize internal static NamespaceDoc classes as namespace documentation carriers.
             justification: |
@@ -144,8 +157,19 @@ sections:
               - DotNetGenerator_BuildMethodIdFromReference_ExplicitGenericInterfaceOverride_MatchesInterfaceMethodId
               - DotNetGenerator_BuildMethodIdFromReference_CheckedExplicitConversion_MatchesMemberId
               - DotNetGenerator_BuildMethodIdFromReference_NestedGenericConversion_MatchesCompilerXmlDocId
+              - DotNetGenerator_BuildMethodIdFromReference_StaticConstructor_MatchesCompilerXmlDocId
               - DotNetGenerator_MapAccessorReferenceToPropertyId_ExplicitIndexerGetterOverride_IncludesIndexParameter
               - DotNetGenerator_MapAccessorReferenceToPropertyId_ExplicitIndexerSetterOverride_ExcludesValueParameter
+          - id: ApiMarkDotNet-DotNetGenerator-InheritDocForExplicitAndIndexerImplementations
+            title: DotNetGenerator shall resolve a bare inheritdoc on an explicit implementation of a closed generic interface member and on an implicit implementation of an interface indexer to the implemented interface member's documentation.
+            justification: |
+              Explicit implementations of generic interfaces (IGenericSource<int>.GetItem) and indexer
+              implementations commonly carry only inheritdoc; when the inheritance target does not
+              match the interface member's own ID the member shows no description.
+            tests:
+              - DotNetGenerator_BuildMethodIdFromReference_ClosedGenericInterfaceOverride_MatchesInterfaceMemberId
+              - DotNetGenerator_Generate_ExplicitInterfaceMembers_ShowDocumentation
+              - DotNetGenerator_Generate_ImplicitIndexerImplementation_InheritsDocumentation
           - id: ApiMarkDotNet-DotNetGenerator-ResolveInheritdocAcrossReferencedAssemblies
             title: DotNetGenerator shall resolve `<inheritdoc />` elements that target base types, interfaces, or members defined in externally referenced assemblies when ReferencePaths is configured, and shall leave such references unresolved without error when ReferencePaths is not configured.
             justification: |
@@ -277,6 +301,16 @@ sections:
               output and external link targets include them instead of nesting or dropping them.
             tests:
               - DotNetGenerator_ComputeRootNamespaces_GlobalNamespaceAmongNamespaces_TreatedAsSiblingRoot
+          - id: ApiMarkDotNet-DotNetGenerator-SortNamesInOrdinalOrder
+            title: DotNetGenerator shall order the namespaces, the root namespaces, and the types of each namespace by an ordinal comparison of their names, so the order does not depend on the culture of the machine that generates the documentation.
+            justification: |
+              Generated documentation is committed and compared between builds; a culture-aware
+              comparison orders names such as alpha and Beta, or a name starting with an underscore,
+              differently on machines with different cultures, which changes the output without any
+              change to the API.
+            tests:
+              - DotNetGenerator_ComputeRootNamespaces_MixedCaseUnderSwedishCulture_UsesOrdinalOrder
+              - DotNetGenerator_Parse_MixedCaseNamesUnderSwedishCulture_ListsNamespacesAndTypesInOrdinalOrder
           - id: ApiMarkDotNet-DotNetGenerator-ExcludeGeneratedTypes
             title: DotNetGenerator shall omit compiler-generated types and tool-generated program entry-point types from all generated output at every visibility tier, without requiring an exclude pattern.
             justification: |

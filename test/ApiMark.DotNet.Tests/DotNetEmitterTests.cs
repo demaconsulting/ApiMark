@@ -836,6 +836,35 @@ public class DotNetEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="DotNetEmitter.BuildMemberId"/> names a static constructor
+    ///     <c>#cctor</c>, as the compiler writes it, so the constructor's authored summary is found
+    ///     under the ID. A regression guard for the explicit <c>.cctor</c> mapping in
+    ///     <see cref="DotNetEmitter.GetXmlDocConstructorName"/>.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMemberId_StaticConstructor_MatchesCompilerXmlDocId()
+    {
+        // Arrange: the member IDs the compiler wrote to the fixture's XML documentation file
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var compilerIds = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc())
+            .Descendants("member")
+            .Select(m => (string?)m.Attribute("name"))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var staticConstructor = assembly.MainModule.Types.Single(t => t.Name == "StaticFixtureClass").Methods
+            .Single(m => m.Name == DotNetEmitter.StaticConstructorMethodName);
+
+        // Act
+        var id = DotNetEmitter.BuildMemberId(staticConstructor);
+
+        // Assert: the compiler's ID, under which the authored summary is found
+        Assert.Equal("M:ApiMark.DotNet.Fixtures.StaticFixtureClass.#cctor", id);
+        Assert.Contains(id, compilerIds);
+        Assert.Equal("Initializes the fixture label.", xmlDocs.GetSummary(id));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="DotNetEmitter.BuildMethodSignature"/> renders the <c>new</c> modifier on
     ///     non-virtual <c>in</c> and <c>ref readonly</c> methods that hide virtual base methods, even though
     ///     only the base parameters carry the <c>modreq(InAttribute)</c> custom modifier.
@@ -2137,6 +2166,87 @@ public class DotNetEmitterTests
         Assert.Equal(["", "A"], roots);
     }
 
+    /// <summary>
+    ///     Validates that the signature of a property that returns by reference keeps its <c>ref</c> or
+    ///     <c>ref readonly</c> keyword, like the signature of a ref-returning method.
+    /// </summary>
+    /// <param name="memberName">The fixture member name.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("Value", "public ref int Value { get; }")]
+    [InlineData("ReadOnlyValue", "public ref readonly int ReadOnlyValue { get; }")]
+    [InlineData("GetReadOnlyRef", "public ref readonly int GetReadOnlyRef()")]
+    public void DotNetEmitter_BuildMemberSignature_RefReturningMembers_KeepRefKeyword(string memberName, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindFixtureMember(assembly, "RefReturnShapes", memberName);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(member, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that the signature of a <c>ref</c> field keeps its <c>ref</c> or <c>ref readonly</c>
+    ///     keyword after the <c>readonly</c> modifier of a field that cannot be reassigned.
+    /// </summary>
+    /// <param name="fieldName">The fixture field name.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("Value", "public ref int Value")]
+    [InlineData("ReadOnlyValue", "public ref readonly int ReadOnlyValue")]
+    [InlineData("FixedValue", "public readonly ref int FixedValue")]
+    [InlineData("FixedReadOnlyValue", "public readonly ref readonly int FixedReadOnlyValue")]
+    public void DotNetEmitter_BuildMemberSignature_RefFields_KeepRefKeyword(string fieldName, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var field = FindFixtureMember(assembly, "RefFieldShapes", fieldName);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(field, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that a parameter declared <c>scoped</c> keeps the keyword before its reference kind in the
+    ///     signature and the overload heading, while its documentation ID, which does not encode <c>scoped</c>, is
+    ///     unchanged. A <c>params</c> span, which the compiler marks implicitly scoped, shows only <c>params</c>,
+    ///     because <c>scoped params</c> is not valid C#.
+    /// </summary>
+    /// <param name="methodName">The fixture method name.</param>
+    /// <param name="expectedSignature">The exact expected signature.</param>
+    /// <param name="expectedHeading">The exact expected overload heading.</param>
+    /// <param name="expectedId">The exact expected documentation ID.</param>
+    [Theory]
+    [InlineData("TakeScopedRef", "public static void TakeScopedRef(scoped ref int value)", "TakeScopedRef(scoped ref int)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeScopedRef(System.Int32@)")]
+    [InlineData("TakeScopedSpan", "public static void TakeScopedSpan(scoped Span<int> values)", "TakeScopedSpan(scoped Span<int>)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeScopedSpan(System.Span{System.Int32})")]
+    [InlineData("TakeScopedIn", "public static int TakeScopedIn(scoped in int value)", "TakeScopedIn(scoped in int)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeScopedIn(System.Int32@)")]
+    [InlineData("TakeRef", "public static void TakeRef(ref int value)", "TakeRef(ref int)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeRef(System.Int32@)")]
+    [InlineData("TakeParamsSpan", "public static int TakeParamsSpan(params ReadOnlySpan<int> values)", "TakeParamsSpan(params ReadOnlySpan<int>)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeParamsSpan(System.ReadOnlySpan{System.Int32})")]
+    [InlineData("TakeParamsMutableSpan", "public static void TakeParamsMutableSpan(params Span<int> values)", "TakeParamsMutableSpan(params Span<int>)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeParamsMutableSpan(System.Span{System.Int32})")]
+    public void DotNetEmitter_BuildMethodSignature_ScopedParameters_RenderScopedKeyword(string methodName, string expectedSignature, string expectedHeading, string expectedId)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = (MethodDefinition)FindFixtureMember(assembly, "ScopedParameterShapes", methodName);
+
+        // Act
+        var signature = DotNetEmitter.BuildMethodSignature(method, "ApiMark.DotNet.Fixtures");
+        var heading = DotNetEmitter.BuildMethodDisplayName(method);
+        var id = DotNetEmitter.BuildMemberId(method);
+
+        // Assert
+        Assert.Equal(expectedSignature, signature);
+        Assert.Equal(expectedHeading, heading);
+        Assert.Equal(expectedId, id);
+    }
+
     /// <summary>Finds a member of a fixture type by name across all member kinds.</summary>
     /// <param name="assembly">The loaded fixture assembly.</param>
     /// <param name="typeName">The CLR type name.</param>
@@ -2328,6 +2438,1078 @@ public class DotNetEmitterTests
 
         // Act
         var signature = DotNetEmitter.BuildMemberSignature(member, "ApiMark.DotNet.Fixtures", visibility);
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that the constructors the compiler protects with its <c>required</c>-members
+    ///     <c>[Obsolete]</c> marker — an implicit constructor, an explicit one, a derived class's
+    ///     constructor, and a positional record's primary constructor — are not reported obsolete.
+    /// </summary>
+    /// <param name="typeName">The fixture type name.</param>
+    /// <param name="parameterCount">The parameter count of the constructor under test.</param>
+    [Theory]
+    [InlineData("RequiredExportOptions", 0)]
+    [InlineData("RequiredConstructorsClass", 0)]
+    [InlineData("RequiredDerivedClass", 0)]
+    [InlineData("RequiredRecord", 1)]
+    public void DotNetEmitter_IsObsolete_RequiredMembersConstructorMarker_ReturnsFalse(string typeName, int parameterCount)
+    {
+        // Arrange: the constructor carries the compiler's ObsoleteAttribute (pins the compiler behavior)
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var constructor = GetInstanceConstructor(assembly, typeName, parameterCount);
+        Assert.Contains(constructor.CustomAttributes, a => a.AttributeType.FullName == "System.ObsoleteAttribute");
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(constructor);
+
+        // Assert
+        Assert.False(isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that a constructor the source marks <c>[Obsolete]</c> in a type with <c>required</c>
+    ///     members stays obsolete even though the compiler also adds its <c>RequiredMembers</c> feature marker.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsObsolete_UserObsoleteOnRequiredMembersConstructor_ReturnsTrue()
+    {
+        // Arrange: the user-obsolete constructor still carries the compiler feature marker
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var constructor = assembly.MainModule.Types.Single(t => t.Name == "RequiredConstructorsClass")
+            .Methods.Single(m => m.IsConstructor && !m.IsStatic && m.Parameters.Count == 1 && m.Parameters[0].ParameterType.FullName == "System.Int32");
+        Assert.Contains(constructor.CustomAttributes, a => a.AttributeType.FullName == "System.Runtime.CompilerServices.CompilerFeatureRequiredAttribute");
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(constructor);
+
+        // Assert
+        Assert.True(isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that only the exact compiler pair — an instance constructor with the compiler's
+    ///     message, <c>error: true</c>, and <c>[CompilerFeatureRequired("RequiredMembers")]</c> — is
+    ///     not obsolete; any deviation (no or another feature marker, another message, a warning, a
+    ///     method, or a second <c>[Obsolete]</c>) keeps the member obsolete.
+    /// </summary>
+    /// <param name="isConstructor">Whether the synthetic member is an instance constructor.</param>
+    /// <param name="feature">The <c>CompilerFeatureRequired</c> feature name, or <see langword="null"/> for none.</param>
+    /// <param name="message">The <c>[Obsolete]</c> message.</param>
+    /// <param name="isError">The <c>[Obsolete]</c> error flag.</param>
+    /// <param name="obsoleteCount">How many <c>[Obsolete]</c> attributes the member carries.</param>
+    /// <param name="expected">The expected <see cref="DotNetEmitter.IsObsolete"/> result.</param>
+    [Theory]
+    [InlineData(true, "RequiredMembers", RequiredMembersMessage, true, 1, false)]
+    [InlineData(true, null, RequiredMembersMessage, true, 1, true)]
+    [InlineData(true, "RefStructs", RequiredMembersMessage, true, 1, true)]
+    [InlineData(true, "RequiredMembers", "Use something else.", true, 1, true)]
+    [InlineData(true, "RequiredMembers", RequiredMembersMessage, false, 1, true)]
+    [InlineData(false, "RequiredMembers", RequiredMembersMessage, true, 1, true)]
+    [InlineData(true, "RequiredMembers", RequiredMembersMessage, true, 2, true)]
+    public void DotNetEmitter_IsObsolete_SyntheticMarkerVariants_OnlyCompilerPairIsNotObsolete(
+        bool isConstructor,
+        string? feature,
+        string message,
+        bool isError,
+        int obsoleteCount,
+        bool expected)
+    {
+        // Arrange: a synthetic member with the requested attribute combination
+        using var module = ModuleDefinition.CreateModule("Synthetic", ModuleKind.Dll);
+        var method = new MethodDefinition(
+            isConstructor ? ".ctor" : "Create",
+            MethodAttributes.Public | MethodAttributes.HideBySig | (isConstructor ? MethodAttributes.SpecialName | MethodAttributes.RTSpecialName : 0),
+            module.TypeSystem.Void);
+        for (var i = 0; i < obsoleteCount; i++)
+        {
+            method.CustomAttributes.Add(CreateAttribute(module, "System", "ObsoleteAttribute", (module.TypeSystem.String, message), (module.TypeSystem.Boolean, isError)));
+        }
+
+        if (feature != null)
+        {
+            method.CustomAttributes.Add(CreateAttribute(module, "System.Runtime.CompilerServices", "CompilerFeatureRequiredAttribute", (module.TypeSystem.String, feature)));
+        }
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(method);
+
+        // Assert
+        Assert.Equal(expected, isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that the ref structs the compiler protects with its <c>[Obsolete]</c> marker are not
+    ///     reported obsolete.
+    /// </summary>
+    /// <param name="typeName">The fixture type name.</param>
+    [Theory]
+    [InlineData("RefStructSample")]
+    [InlineData("ReadOnlyRefStructSample")]
+    [InlineData("RefFieldShapes")]
+    public void DotNetEmitter_IsObsolete_RefStructMarker_ReturnsFalse(string typeName)
+    {
+        // Arrange: the type carries the compiler's ObsoleteAttribute (pins the compiler behavior)
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == typeName);
+        Assert.Contains(type.CustomAttributes, a => a.AttributeType.FullName == "System.ObsoleteAttribute");
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(type);
+
+        // Assert
+        Assert.False(isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that a ref struct the source marks <c>[Obsolete]</c> stays obsolete: the compiler then
+    ///     omits its own marker and keeps the developer's attribute.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsObsolete_UserObsoleteRefStruct_ReturnsTrue()
+    {
+        // Arrange: the type carries only the developer's ObsoleteAttribute (pins the compiler behavior)
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == "ObsoleteRefStructSample");
+        var obsolete = Assert.Single(type.CustomAttributes, a => a.AttributeType.FullName == "System.ObsoleteAttribute");
+        Assert.Equal("Use RefStructSample instead.", obsolete.ConstructorArguments[0].Value);
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(type);
+
+        // Assert
+        Assert.True(isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that only a ref struct type with the compiler's ref struct message and <c>error: true</c>
+    ///     is not obsolete, with or without <c>[CompilerFeatureRequired("RefStructs")]</c> (compilers emit it
+    ///     only where the attribute exists); any deviation (an ordinary struct, another message, a warning,
+    ///     or a second <c>[Obsolete]</c>) keeps the type obsolete.
+    /// </summary>
+    /// <param name="isByRefLike">Whether the synthetic type carries <c>IsByRefLikeAttribute</c>.</param>
+    /// <param name="feature">The <c>CompilerFeatureRequired</c> feature name, or <see langword="null"/> for none.</param>
+    /// <param name="message">The <c>[Obsolete]</c> message.</param>
+    /// <param name="isError">The <c>[Obsolete]</c> error flag.</param>
+    /// <param name="obsoleteCount">How many <c>[Obsolete]</c> attributes the type carries.</param>
+    /// <param name="expected">The expected <see cref="DotNetEmitter.IsObsolete"/> result.</param>
+    [Theory]
+    [InlineData(true, "RefStructs", RefStructMessage, true, 1, false)]
+    [InlineData(true, null, RefStructMessage, true, 1, false)]
+    [InlineData(false, "RefStructs", RefStructMessage, true, 1, true)]
+    [InlineData(true, "RefStructs", RequiredMembersMessage, true, 1, true)]
+    [InlineData(true, "RefStructs", "Use something else.", true, 1, true)]
+    [InlineData(true, "RefStructs", RefStructMessage, false, 1, true)]
+    [InlineData(true, "RefStructs", RefStructMessage, true, 2, true)]
+    public void DotNetEmitter_IsObsolete_SyntheticRefStructMarkerVariants_OnlyRefStructMarkerIsNotObsolete(
+        bool isByRefLike,
+        string? feature,
+        string message,
+        bool isError,
+        int obsoleteCount,
+        bool expected)
+    {
+        // Arrange: a synthetic struct with the requested attribute combination
+        using var module = ModuleDefinition.CreateModule("Synthetic", ModuleKind.Dll);
+        var type = new TypeDefinition(
+            "Synthetic",
+            "Span",
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout,
+            module.ImportReference(typeof(ValueType)));
+        if (isByRefLike)
+        {
+            type.CustomAttributes.Add(CreateAttribute(module, "System.Runtime.CompilerServices", "IsByRefLikeAttribute"));
+        }
+
+        for (var i = 0; i < obsoleteCount; i++)
+        {
+            type.CustomAttributes.Add(CreateAttribute(module, "System", "ObsoleteAttribute", (module.TypeSystem.String, message), (module.TypeSystem.Boolean, isError)));
+        }
+
+        if (feature != null)
+        {
+            type.CustomAttributes.Add(CreateAttribute(module, "System.Runtime.CompilerServices", "CompilerFeatureRequiredAttribute", (module.TypeSystem.String, feature)));
+        }
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(type);
+
+        // Assert
+        Assert.Equal(expected, isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that <c>required</c> properties and fields render the <c>required</c> modifier and
+    ///     that a <c>[SetsRequiredMembers]</c> constructor shows the attribute, as in C# source.
+    /// </summary>
+    /// <param name="typeName">The fixture type name.</param>
+    /// <param name="memberName">The member name.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("RequiredExportOptions", "Path", "public required string Path { get; init; }")]
+    [InlineData("RequiredExportOptions", "Retries", "public required int Retries")]
+    [InlineData("RequiredConstructorsClass", "Name", "public required string Name { get; set; }")]
+    [InlineData("RequiredRecord", "Id", "public int Id { get; init; }")]
+    public void DotNetEmitter_BuildMemberSignature_RequiredMembers_RendersRequiredModifier(
+        string typeName,
+        string memberName,
+        string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindFixtureMember(assembly, typeName, memberName);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(member, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that a <c>[SetsRequiredMembers]</c> constructor's signature shows the attribute on
+    ///     its own line while an ordinary constructor of the same type does not.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMethodSignature_SetsRequiredMembersConstructor_RendersAttribute()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == "RequiredConstructorsClass");
+        var setsRequired = type.Methods.Single(m => m.IsConstructor && m.Parameters.Count == 1 && m.Parameters[0].ParameterType.FullName == "System.String");
+        var plain = type.Methods.Single(m => m.IsConstructor && !m.IsStatic && !m.HasParameters);
+
+        // Act
+        var setsRequiredSignature = DotNetEmitter.BuildMethodSignature(setsRequired, "ApiMark.DotNet.Fixtures");
+        var plainSignature = DotNetEmitter.BuildMethodSignature(plain, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("[SetsRequiredMembers]\npublic RequiredConstructorsClass(string name)", setsRequiredSignature);
+        Assert.Equal("public RequiredConstructorsClass()", plainSignature);
+    }
+
+    /// <summary>The fixed message of the compiler's <c>required</c>-members constructor <c>[Obsolete]</c>.</summary>
+    private const string RequiredMembersMessage =
+        "Constructors of types with required members are not supported in this version of your compiler.";
+
+    /// <summary>The fixed message of the compiler's <c>ref struct</c> <c>[Obsolete]</c>.</summary>
+    private const string RefStructMessage =
+        "Types with embedded references are not supported in this version of your compiler.";
+
+    /// <summary>Returns the instance constructor of a top-level fixture type with the given parameter count.</summary>
+    /// <param name="assembly">The fixture assembly.</param>
+    /// <param name="typeName">The metadata name of the type.</param>
+    /// <param name="parameterCount">The number of constructor parameters.</param>
+    /// <returns>The first matching public instance constructor.</returns>
+    private static MethodDefinition GetInstanceConstructor(AssemblyDefinition assembly, string typeName, int parameterCount) =>
+        assembly.MainModule.Types
+            .Single(t => t.Name == typeName)
+            .Methods.First(m => m.IsConstructor && !m.IsStatic && m.IsPublic && m.Parameters.Count == parameterCount);
+
+    /// <summary>Creates a custom attribute of a synthetic attribute type with positional string/bool arguments.</summary>
+    /// <param name="module">The module that owns the references.</param>
+    /// <param name="ns">The attribute type namespace.</param>
+    /// <param name="name">The attribute type name.</param>
+    /// <param name="arguments">The positional constructor arguments with their types.</param>
+    /// <returns>The custom attribute.</returns>
+    private static CustomAttribute CreateAttribute(ModuleDefinition module, string ns, string name, params (TypeReference Type, object Value)[] arguments)
+    {
+        var attributeType = new TypeReference(ns, name, module, module.TypeSystem.CoreLibrary);
+        var constructor = new MethodReference(".ctor", module.TypeSystem.Void, attributeType) { HasThis = true };
+        foreach (var (type, _) in arguments)
+        {
+            constructor.Parameters.Add(new ParameterDefinition(type));
+        }
+
+        var attribute = new CustomAttribute(constructor);
+        foreach (var (type, value) in arguments)
+        {
+            attribute.ConstructorArguments.Add(new CustomAttributeArgument(type, value));
+        }
+
+        return attribute;
+    }
+
+    /// <summary>
+    ///     Validates that every explicit interface implementation — methods, properties, indexers, events,
+    ///     operators, and a conversion, of closed, nested generic, and own-type-parameter interfaces, with
+    ///     by-reference, array, pointer, and generic-method parameters and interface arguments such as <c>int?</c>,
+    ///     <c>nint</c>, jagged arrays, and tuples — gets the member ID the compiler writes to the XML
+    ///     documentation file.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericOverrideClass")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitIndexerClass")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitNestedImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitGenericHost`1")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitPointerImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitPointerHost`1")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitValueImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector")]
+    [InlineData("ApiMark.DotNet.Fixtures.ConvertibleShape")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableListHost")]
+    [InlineData("ApiMark.DotNet.Fixtures.ObliviousEquatable")]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer")]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer")]
+    public void DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds(string typeFullName)
+    {
+        // Arrange: the compiler's IDs from the fixture XML documentation file
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var compilerIds = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc())
+            .Descendants("member")
+            .Select(m => (string?)m.Attribute("name"))
+            .ToHashSet(StringComparer.Ordinal);
+        var explicitMembers = DotNetEmitter.GetCandidateMembers(assembly.MainModule.GetType(typeFullName))
+            .Where(m => m.Name.Contains('.', StringComparison.Ordinal) && m.Name != DotNetEmitter.ConstructorMethodName)
+            .ToList();
+        Assert.NotEmpty(explicitMembers);
+
+        // Act
+        var ids = explicitMembers.Select(DotNetEmitter.BuildMemberId).ToList();
+
+        // Assert
+        Assert.All(ids, id => Assert.Contains(id, compilerIds));
+    }
+
+    /// <summary>
+    ///     Validates that a member's metadata name is escaped for its ID as the compiler does: an
+    ///     <c>alias::</c> qualifier is dropped and <c>.</c>, <c>&lt;</c>, <c>&gt;</c> become <c>#</c>,
+    ///     <c>{</c>, <c>}</c>, while ordinary names are unchanged.
+    /// </summary>
+    /// <param name="metadataName">The member's metadata name.</param>
+    /// <param name="expected">The escaped name.</param>
+    [Theory]
+    [InlineData("Bar", "Bar")]
+    [InlineData("op_Addition", "op_Addition")]
+    [InlineData("Ns.IFoo.Bar", "Ns#IFoo#Bar")]
+    [InlineData("global::Ns.IFoo.Bar", "Ns#IFoo#Bar")]
+    [InlineData("Alias::Ns.IG<System.Int32,System.String>.M", "Ns#IG{System#Int32,System#String}#M")]
+    [InlineData("Ns.IX<System.Int32[,][]>.M", "Ns#IX{System#Int32[,][]}#M")]
+    public void DotNetEmitter_EscapeMetadataMemberName_ExplicitAndOrdinaryNames_MatchesCompilerEscaping(string metadataName, string expected)
+    {
+        // Act
+        var escaped = DotNetEmitter.EscapeMetadataMemberName(metadataName);
+
+        // Assert
+        Assert.Equal(expected, escaped);
+    }
+
+    /// <summary>
+    ///     Validates that a pointer type is written to an ID as its pointed-at type followed by <c>*</c>,
+    ///     with a pointer to a type or method type parameter in positional notation (<c>`0*</c>, <c>``0*</c>).
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_ToXmlDocTypeName_PointerTypes_UsePositionalNotation()
+    {
+        // Arrange: a generic type with a generic method, and pointers to each parameter and to int
+        using var module = ModuleDefinition.CreateModule("PointerProbe", ModuleKind.Dll);
+        var type = new TypeDefinition("Ns", "Box`1", TypeAttributes.Public);
+        type.GenericParameters.Add(new GenericParameter("T", type));
+        var method = new MethodDefinition("Go", MethodAttributes.Public, module.TypeSystem.Void);
+        method.GenericParameters.Add(new GenericParameter("U", method));
+        type.Methods.Add(method);
+
+        // Act
+        var typeParameterPointer = DotNetEmitter.ToXmlDocTypeName(new PointerType(type.GenericParameters[0]));
+        var methodParameterPointer = DotNetEmitter.ToXmlDocTypeName(new PointerType(method.GenericParameters[0]));
+        var intPointerArray = DotNetEmitter.ToXmlDocTypeName(new ArrayType(new PointerType(module.TypeSystem.Int32)));
+
+        // Assert
+        Assert.Equal("`0*", typeParameterPointer);
+        Assert.Equal("``0*", methodParameterPointer);
+        Assert.Equal("System.Int32*[]", intPointerArray);
+    }
+
+    /// <summary>
+    ///     Validates that every C# operator name maps to its own readable anchor token, so no two
+    ///     operators (unary and binary, static and C# 14 instance, checked and unchecked) share one.
+    /// </summary>
+    /// <param name="ilName">The IL operator name.</param>
+    /// <param name="expected">The expected token.</param>
+    [Theory]
+    [InlineData("op_Addition", "plus")]
+    [InlineData("op_Subtraction", "minus")]
+    [InlineData("op_Multiply", "multiply")]
+    [InlineData("op_Division", "divide")]
+    [InlineData("op_Modulus", "modulus")]
+    [InlineData("op_BitwiseAnd", "bitwise-and")]
+    [InlineData("op_BitwiseOr", "bitwise-or")]
+    [InlineData("op_ExclusiveOr", "xor")]
+    [InlineData("op_LeftShift", "left-shift")]
+    [InlineData("op_RightShift", "right-shift")]
+    [InlineData("op_UnsignedRightShift", "unsigned-right-shift")]
+    [InlineData("op_Equality", "equals")]
+    [InlineData("op_Inequality", "not-equals")]
+    [InlineData("op_LessThan", "less-than")]
+    [InlineData("op_GreaterThan", "greater-than")]
+    [InlineData("op_LessThanOrEqual", "less-than-or-equal")]
+    [InlineData("op_GreaterThanOrEqual", "greater-than-or-equal")]
+    [InlineData("op_UnaryNegation", "negate")]
+    [InlineData("op_UnaryPlus", "unary-plus")]
+    [InlineData("op_Increment", "increment")]
+    [InlineData("op_Decrement", "decrement")]
+    [InlineData("op_OnesComplement", "complement")]
+    [InlineData("op_LogicalNot", "not")]
+    [InlineData("op_True", "true")]
+    [InlineData("op_False", "false")]
+    [InlineData("op_CheckedAddition", "checked-plus")]
+    [InlineData("op_CheckedSubtraction", "checked-minus")]
+    [InlineData("op_CheckedMultiply", "checked-multiply")]
+    [InlineData("op_CheckedDivision", "checked-divide")]
+    [InlineData("op_CheckedUnaryNegation", "checked-negate")]
+    [InlineData("op_CheckedIncrement", "checked-increment")]
+    [InlineData("op_CheckedDecrement", "checked-decrement")]
+    [InlineData("op_AdditionAssignment", "plus-assign")]
+    [InlineData("op_SubtractionAssignment", "minus-assign")]
+    [InlineData("op_MultiplicationAssignment", "multiply-assign")]
+    [InlineData("op_DivisionAssignment", "divide-assign")]
+    [InlineData("op_ModulusAssignment", "modulus-assign")]
+    [InlineData("op_BitwiseAndAssignment", "bitwise-and-assign")]
+    [InlineData("op_BitwiseOrAssignment", "bitwise-or-assign")]
+    [InlineData("op_ExclusiveOrAssignment", "xor-assign")]
+    [InlineData("op_LeftShiftAssignment", "left-shift-assign")]
+    [InlineData("op_RightShiftAssignment", "right-shift-assign")]
+    [InlineData("op_UnsignedRightShiftAssignment", "unsigned-right-shift-assign")]
+    [InlineData("op_IncrementAssignment", "increment-assign")]
+    [InlineData("op_DecrementAssignment", "decrement-assign")]
+    [InlineData("op_CheckedAdditionAssignment", "checked-plus-assign")]
+    [InlineData("op_CheckedSubtractionAssignment", "checked-minus-assign")]
+    [InlineData("op_CheckedMultiplicationAssignment", "checked-multiply-assign")]
+    [InlineData("op_CheckedDivisionAssignment", "checked-divide-assign")]
+    [InlineData("op_CheckedIncrementAssignment", "checked-increment-assign")]
+    [InlineData("op_CheckedDecrementAssignment", "checked-decrement-assign")]
+    [InlineData("op_Concatenate", "concatenate")]
+    public void DotNetEmitter_GetOperatorAnchorToken_OperatorName_ReturnsReadableToken(string ilName, string expected)
+    {
+        // Act
+        var token = DotNetEmitter.GetOperatorAnchorToken(ilName);
+
+        // Assert
+        Assert.Equal(expected, token);
+    }
+
+    /// <summary>Validates that the anchor tokens of all C# operator names are distinct.</summary>
+    [Fact]
+    public void DotNetEmitter_GetOperatorAnchorToken_EveryCSharpOperatorName_IsUnique()
+    {
+        // Arrange: every operator name C# can declare, except conversions (named by their target type)
+        string[] names =
+        [
+            "op_Addition", "op_Subtraction", "op_Multiply", "op_Division", "op_Modulus", "op_BitwiseAnd",
+            "op_BitwiseOr", "op_ExclusiveOr", "op_LeftShift", "op_RightShift", "op_Equality", "op_Inequality",
+            "op_LessThan", "op_GreaterThan", "op_LessThanOrEqual", "op_GreaterThanOrEqual", "op_UnaryNegation",
+            "op_UnaryPlus", "op_Increment", "op_Decrement", "op_OnesComplement", "op_LogicalNot", "op_True",
+            "op_False", "op_UnsignedRightShift", "op_CheckedAddition", "op_CheckedSubtraction", "op_CheckedMultiply",
+            "op_CheckedDivision", "op_CheckedUnaryNegation", "op_CheckedIncrement", "op_CheckedDecrement",
+            "op_AdditionAssignment", "op_SubtractionAssignment", "op_MultiplicationAssignment", "op_DivisionAssignment",
+            "op_ModulusAssignment", "op_BitwiseAndAssignment", "op_BitwiseOrAssignment", "op_ExclusiveOrAssignment",
+            "op_LeftShiftAssignment", "op_RightShiftAssignment", "op_UnsignedRightShiftAssignment",
+            "op_IncrementAssignment", "op_DecrementAssignment", "op_CheckedAdditionAssignment",
+            "op_CheckedSubtractionAssignment", "op_CheckedMultiplicationAssignment", "op_CheckedDivisionAssignment",
+            "op_CheckedIncrementAssignment", "op_CheckedDecrementAssignment",
+        ];
+        Assert.All(names, n => Assert.NotEqual(n, DotNetEmitter.GetOperatorSymbol(n)));
+
+        // Act
+        var tokens = names.Select(DotNetEmitter.GetOperatorAnchorToken).ToList();
+
+        // Assert
+        Assert.Equal(tokens.Count, tokens.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    /// <summary>
+    ///     Validates that explicit interface implementations of every member kind render as C# declares
+    ///     them: no accessibility or modifiers (other than <c>static</c>), the interface in C# syntax
+    ///     before the name, <c>operator</c> syntax for operators and conversions, and <c>this[...]</c>
+    ///     for an indexer.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl", ".Fill", "void IShapeSource<int>.Fill(ref int target, out int result, in int source, int[] items, int[,] grid)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl", ".Map", "V IShapeSource<int>.Map<V>(V value, List<V> values)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitGenericHost`1", ".Map", "V IShapeSource<T>.Map<V>(V value, List<V> values)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitPointerImpl", ".Read", "void IPointerSource<int>.Read(int* pointer, int*[] pointers, ref int* cursor)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitPointerHost`1", ".Read", "void IPointerSource<T>.Read(T* pointer, T*[] pointers, ref T* cursor)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitNestedImpl", ".Combine", "long NestedInterfaceHost<string>.Inner<int>.INested<long>.Combine(string first, int second)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitNestedImpl", ".Value", "long NestedInterfaceHost<string>.Inner<int>.INested<long>.Value { get; }")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitNestedImpl", ".Changed", "event EventHandler NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitIndexerClass", ".Item", "int IIndexerSource.this[int index] { get; set; }")]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl", "<System.Int32>.Current", "int IGenericSource<int>.Current { get; set; }")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector", ".op_CheckedAddition", "static GenericMathVector IAdditionOperators<GenericMathVector, GenericMathVector, GenericMathVector>.operator checked +(GenericMathVector left, GenericMathVector right)")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector", ".op_UnaryNegation", "static GenericMathVector IUnaryNegationOperators<GenericMathVector, GenericMathVector>.operator -(GenericMathVector value)")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector", ".op_Equality", "static bool IEqualityOperators<GenericMathVector, GenericMathVector, bool>.operator ==(GenericMathVector left, GenericMathVector right)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ConvertibleShape", ".op_Implicit", "static implicit IConvertibleShape<ConvertibleShape>.operator ConvertibleShape(int value)")]
+    public void DotNetEmitter_BuildMemberSignature_ExplicitInterfaceMembers_RenderCSharpSyntax(string typeFullName, string nameSuffix, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindExplicitMember(assembly, typeFullName, nameSuffix);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(member, member.DeclaringType.Namespace);
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that explicit interface implementations are named in C# syntax, without the
+    ///     <c>private</c> of their metadata, in headings and overview rows.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <param name="expectedHeading">The expected display name (heading).</param>
+    /// <param name="expectedRow">The expected overview row label.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl", "<System.Int32>.GetItem", "IGenericSource<int>.GetItem()", "IGenericSource<int>.GetItem()")]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl", "<System.Int32>.Item", "IGenericSource<int>.Item", "IGenericSource<int>.Item")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl", ".Map", "IShapeSource<int>.Map<V>(V, List<V>)", "IShapeSource<int>.Map<V>(V value, List<V> values)")]
+    [InlineData("ApiMark.DotNet.Fixtures.GenericMathVector", ".op_CheckedMultiply", "IMultiplyOperators<GenericMathVector, GenericMathVector, GenericMathVector>.operator checked *(GenericMathVector, GenericMathVector)", "IMultiplyOperators<GenericMathVector, GenericMathVector, GenericMathVector>.operator checked *(GenericMathVector left, GenericMathVector right)")]
+    [InlineData("ApiMark.DotNet.Fixtures.ConvertibleShape", ".op_Implicit", "implicit IConvertibleShape<ConvertibleShape>.operator ConvertibleShape(int)", "implicit IConvertibleShape<ConvertibleShape>.operator ConvertibleShape(int value)")]
+    public void DotNetEmitter_GetMemberDisplayName_ExplicitInterfaceMembers_UseCSharpNames(string typeFullName, string nameSuffix, string expectedHeading, string expectedRow)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindExplicitMember(assembly, typeFullName, nameSuffix);
+
+        // Act
+        var heading = DotNetEmitter.GetMemberDisplayName(member);
+        var row = DotNetEmitter.GetMemberRowName(member);
+
+        // Assert
+        Assert.Equal(expectedHeading, heading);
+        Assert.Equal(expectedRow, row);
+    }
+
+    /// <summary>Validates that an implicitly implemented indexer renders as <c>this[...]</c> with its parameters.</summary>
+    [Fact]
+    public void DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var indexer = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.ImplicitIndexerClass").Properties.Single();
+
+        // Act
+        var signature = DotNetEmitter.BuildPropertySignature(indexer, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal("public int this[int index] { get; set; }", signature);
+        Assert.Equal("Item", DotNetEmitter.GetMemberDisplayName(indexer));
+    }
+
+    /// <summary>
+    ///     Validates that explicit implementations of interface operators and conversions, and implicit
+    ///     implementations of static abstract operators, are operators, while explicit implementations of
+    ///     ordinary methods and of names C# cannot declare as operators are not.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsOperator_ExplicitAndImplicitInterfaceOperators_ReturnsTrue()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var vector = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.GenericMathVector");
+        var explicitAddition = vector.Methods.Single(m => m.Name.EndsWith(".op_CheckedAddition", StringComparison.Ordinal));
+        var implicitAddition = vector.Methods.Single(m => m.Name == "op_Addition");
+        var explicitConversion = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.ConvertibleShape").Methods.Single(m => m.Name.EndsWith(".op_Implicit", StringComparison.Ordinal));
+        var explicitMethod = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.ExplicitShapeImpl").Methods.Single(m => m.Name.EndsWith(".Fill", StringComparison.Ordinal));
+        var visualBasicOnly = new MethodDefinition("Ns.IConcat.op_Concatenate", MethodAttributes.Private | MethodAttributes.Static, assembly.MainModule.TypeSystem.Void);
+        visualBasicOnly.Overrides.Add(new MethodReference("op_Concatenate", assembly.MainModule.TypeSystem.Void, new TypeReference("Ns", "IConcat", assembly.MainModule, assembly.MainModule)));
+
+        // Act / Assert
+        Assert.True(DotNetEmitter.IsOperator(explicitAddition));
+        Assert.True(DotNetEmitter.IsOperator(implicitAddition));
+        Assert.True(DotNetEmitter.IsOperator(explicitConversion));
+        Assert.False(DotNetEmitter.IsOperator(explicitMethod));
+        Assert.False(DotNetEmitter.IsOperator(visualBasicOnly));
+        Assert.Null(DotNetEmitter.GetExplicitInterface(implicitAddition));
+    }
+
+    /// <summary>
+    ///     Validates that an explicit implementation of an ordinary interface method that is named like
+    ///     an operator (<c>int op_Addition(int, int)</c>) is a method, not an operator, because the
+    ///     interface member it implements is not a special-name method.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsOperator_ExplicitOrdinaryMethodNamedLikeOperator_ReturnsFalse()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.ExplicitOperatorNamedMethodImpl").Methods
+            .Single(m => m.Name.EndsWith(".op_Addition", StringComparison.Ordinal));
+
+        // Act
+        var isOperator = DotNetEmitter.IsOperator(method);
+
+        // Assert: a method, which is still an explicit implementation
+        Assert.False(isOperator);
+        Assert.NotNull(DotNetEmitter.GetExplicitInterface(method));
+    }
+
+    /// <summary>
+    ///     Validates that an explicit implementation named like a C# operator whose interface member
+    ///     cannot be resolved falls back to its name and is an operator.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsOperator_UnresolvedExplicitOperatorName_ReturnsTrue()
+    {
+        // Arrange: an explicit implementation of an operator of an interface that does not exist
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var module = assembly.MainModule;
+        var method = new MethodDefinition("Ns.IAdd.op_Addition", MethodAttributes.Private | MethodAttributes.Static, module.TypeSystem.Int32);
+        method.Overrides.Add(new MethodReference("op_Addition", module.TypeSystem.Int32, new TypeReference("Ns", "IAdd", module, module)));
+
+        // Act
+        var isOperator = DotNetEmitter.IsOperator(method);
+
+        // Assert
+        Assert.True(isOperator);
+    }
+
+    /// <summary>
+    ///     Validates that the asterisks of a pointer operator heading, and its angle brackets, are
+    ///     escaped so the heading renders literally instead of as emphasis.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_EscapeMarkdownHeading_PointerOperatorName_EscapesAsterisks()
+    {
+        // Arrange / Act
+        var escaped = DotNetEmitter.EscapeMarkdownHeading("operator *(MarkdownPair<int>*, PointerOperand)");
+
+        // Assert
+        Assert.Equal(@"operator \*(MarkdownPair\<int\>\*, PointerOperand)", escaped);
+    }
+
+    /// <summary>
+    ///     Validates that escaping adds only backslashes, so the anchor of an escaped heading is the
+    ///     anchor of its raw text and no existing link target changes.
+    /// </summary>
+    /// <param name="raw">The raw heading text.</param>
+    [Theory]
+    [InlineData("__init__()")]
+    [InlineData("operator *(V, V)")]
+    [InlineData("List<int>")]
+    [InlineData("Load(int _count)")]
+    public void DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor(string raw)
+    {
+        // Arrange / Act
+        var escaped = DotNetEmitter.EscapeMarkdownHeading(raw);
+
+        // Assert: the text changed, but its anchor did not
+        Assert.NotEqual(raw, escaped);
+        Assert.Equal(
+            MarkdownText.BuildHeadingAnchor(raw),
+            MarkdownText.BuildHeadingAnchor(escaped));
+    }
+
+    /// <summary>Finds the member of a fixture type whose metadata name ends with <paramref name="nameSuffix"/>.</summary>
+    /// <param name="assembly">The fixture assembly.</param>
+    /// <param name="typeFullName">The metadata full name of the type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <returns>The single matching member.</returns>
+    private static IMemberDefinition FindExplicitMember(AssemblyDefinition assembly, string typeFullName, string nameSuffix) =>
+        DotNetEmitter.GetCandidateMembers(assembly.MainModule.GetType(typeFullName))
+            .Single(m => m.Name.EndsWith(nameSuffix, StringComparison.Ordinal));
+
+    // =========================================================================
+    // Function pointer types
+    // =========================================================================
+
+    /// <summary>
+    ///     Validates that every member of the function pointer fixture gets the member ID the compiler
+    ///     writes, which has nothing at all for a function pointer type, so its documentation is found.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildMemberId_FunctionPointerMembers_MatchCompilerXmlDocIds()
+    {
+        // Arrange: the compiler's IDs from the fixture XML documentation file
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var compilerIds = System.Xml.Linq.XDocument.Load(FixturePaths.GetFixtureXmlDoc())
+            .Descendants("member")
+            .Select(m => (string?)m.Attribute("name"))
+            .ToHashSet(StringComparer.Ordinal);
+        var members = DotNetEmitter.GetCandidateMembers(assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.FunctionPointerShapes"))
+            .Where(m => m.Name != DotNetEmitter.ConstructorMethodName)
+            .ToList();
+
+        // Act
+        var ids = members.Select(DotNetEmitter.BuildMemberId).ToList();
+
+        // Assert: every ID is the compiler's, including these exact shapes
+        Assert.All(ids, id => Assert.Contains(id, compilerIds));
+        Assert.Contains("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.Invoke(,,)", ids);
+        Assert.Contains("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.Map``1()", ids);
+        Assert.Contains("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.Store([],@,*,System.Int32)", ids);
+        Assert.Contains("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.op_Addition(ApiMark.DotNet.Fixtures.FunctionPointerShapes,)", ids);
+        Assert.Contains("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.op_Explicit(ApiMark.DotNet.Fixtures.FunctionPointerShapes)~", ids);
+    }
+
+    /// <summary>
+    ///     Validates that a function pointer type is written as nothing in a documentation ID, with the
+    ///     array, by-reference, and pointer decorations around it kept.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_ToXmlDocTypeName_FunctionPointerDecorations_WritesEmptyType()
+    {
+        // Arrange
+        var module = ModuleDefinition.CreateModule("FunctionPointerIds", ModuleKind.Dll);
+        var functionPointer = new FunctionPointerType { ReturnType = module.TypeSystem.Void };
+        functionPointer.Parameters.Add(new ParameterDefinition(module.TypeSystem.Int32));
+
+        // Act / Assert
+        Assert.Equal(string.Empty, DotNetEmitter.ToXmlDocTypeName(functionPointer));
+        Assert.Equal("[]", DotNetEmitter.ToXmlDocTypeName(new ArrayType(functionPointer)));
+        Assert.Equal("@", DotNetEmitter.ToXmlDocTypeName(new ByReferenceType(functionPointer)));
+        Assert.Equal("*", DotNetEmitter.ToXmlDocTypeName(new PointerType(functionPointer)));
+        Assert.Equal("[0:,0:]", DotNetEmitter.ToXmlDocTypeName(new ArrayType(functionPointer, 2)));
+    }
+
+    /// <summary>
+    ///     Validates the C# signatures of fields, a property, methods (with a by-reference return and
+    ///     parameters that are arrays, references, and pointers of function pointers), and operators
+    ///     that use function pointer types.
+    /// </summary>
+    /// <param name="memberName">The member name in <c>FunctionPointerShapes</c>.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("Callback", "public delegate*<int, void> Callback")]
+    [InlineData("Converter", "public delegate*<int, string?> Converter { get; set; }")]
+    [InlineData("Invoke", "public void Invoke(delegate*<int, void> f, delegate* unmanaged[Cdecl]<int, int> g, delegate*<ref int, out string?, in int, void> h)")]
+    [InlineData("Map", "public void Map<T>(delegate*<T, T[], List<T>, void> f)")]
+    [InlineData("Store", "public void Store(delegate*<int, void>[] a, ref delegate*<int, void> r, delegate*<int, void>* p, int x)")]
+    [InlineData("Get", "public delegate*<int, void> Get()")]
+    [InlineData("GetCallbackRef", "public ref delegate*<int, void> GetCallbackRef()")]
+    [InlineData("op_Addition", "public static FunctionPointerShapes operator +(FunctionPointerShapes left, delegate*<int, void> right)")]
+    [InlineData("op_Explicit", "public static explicit operator delegate*<int, void>(FunctionPointerShapes value)")]
+    public void DotNetEmitter_BuildMemberSignature_FunctionPointerMembers_RenderCSharp(string memberName, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindFixtureMember(assembly, "FunctionPointerShapes", memberName);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(member, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that an overload heading names a function pointer parameter and a conversion
+    ///     target in C# syntax instead of the metadata name <c>method</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_GetMemberDisplayName_FunctionPointerParameters_RenderCSharp()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var invoke = FindFixtureMember(assembly, "FunctionPointerShapes", "Invoke");
+        var conversion = FindFixtureMember(assembly, "FunctionPointerShapes", "op_Explicit");
+
+        // Act
+        var invokeName = DotNetEmitter.GetMemberDisplayName(invoke);
+        var conversionName = DotNetEmitter.GetMemberDisplayName(conversion);
+
+        // Assert
+        Assert.Equal("Invoke(delegate*<int, void>, delegate* unmanaged[Cdecl]<int, int>, delegate*<ref int, out string?, in int, void>)", invokeName);
+        Assert.Equal("explicit operator delegate*<int, void>(FunctionPointerShapes)", conversionName);
+    }
+
+    // =========================================================================
+    // Nullable annotations on base and interface type arguments
+    // =========================================================================
+
+    /// <summary>
+    ///     Validates that the display name of an explicit implementation shows the nullable annotations
+    ///     of the interface's type arguments as the type declares them, and invents none in an
+    ///     oblivious context.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <param name="expected">The exact expected display name.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable", ".Equals", "IEquatable<NullableEquatable?>.Equals(NullableEquatable?)")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable", ".CompareTo", "IComparable<NullableEquatable>.CompareTo(NullableEquatable?)")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableListHost", ".Item", "IReadOnlyList<string?>.Item")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableListHost", "<System.String>.GetEnumerator", "IEnumerable<string?>.GetEnumerator()")]
+    [InlineData("ApiMark.DotNet.Fixtures.ObliviousEquatable", ".Equals", "IEquatable<ObliviousEquatable>.Equals(ObliviousEquatable)")]
+    public void DotNetEmitter_GetMemberDisplayName_ExplicitNullableInterfaceArguments_ShowAnnotations(string typeFullName, string nameSuffix, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindExplicitMember(assembly, typeFullName, nameSuffix);
+
+        // Act
+        var name = DotNetEmitter.GetMemberDisplayName(member);
+
+        // Assert
+        Assert.Equal(expected, name);
+    }
+
+    /// <summary>
+    ///     Validates that the signature of an explicit implementation declares the interface with the
+    ///     nullable annotations of its type arguments.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <param name="expected">The exact expected signature.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableEquatable", ".Equals", "bool IEquatable<NullableEquatable?>.Equals(NullableEquatable? other)")]
+    [InlineData("ApiMark.DotNet.Fixtures.NullableListHost", ".Item", "string? IReadOnlyList<string?>.this[int index] { get; }")]
+    [InlineData("ApiMark.DotNet.Fixtures.ObliviousEquatable", ".Equals", "bool IEquatable<ObliviousEquatable>.Equals(ObliviousEquatable other)")]
+    public void DotNetEmitter_BuildMemberSignature_ExplicitNullableInterface_ShowsAnnotation(string typeFullName, string nameSuffix, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindExplicitMember(assembly, typeFullName, nameSuffix);
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(member, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that a type declaration shows the nullable annotations of the base class's and each
+    ///     interface's type arguments as declared, and none in an oblivious context.
+    /// </summary>
+    /// <param name="typeName">The fixture type name.</param>
+    /// <param name="expected">The exact expected declaration.</param>
+    [Theory]
+    [InlineData("NullableEquatable", "public sealed class NullableEquatable : NullableBase<string?>, IEquatable<NullableEquatable?>, IComparable<NullableEquatable>")]
+    [InlineData("ObliviousEquatable", "public sealed class ObliviousEquatable : NullableBase<string>, IEquatable<ObliviousEquatable>")]
+    public void DotNetEmitter_BuildTypeSignature_NullableInterfaceAndBaseArguments_ShowAnnotations(string typeName, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == typeName);
+
+        // Act
+        var signature = DotNetEmitter.BuildTypeSignature(type, "ApiMark.DotNet.Fixtures");
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    // =========================================================================
+    // Visibility of explicit interface implementations
+    // =========================================================================
+
+    /// <summary>
+    ///     Validates that an explicit interface implementation is visible at a tier exactly when the
+    ///     interface member it implements is: the interface's accessibility (public, protected, protected
+    ///     internal, private protected, private, internal), each type it is nested in, its type arguments
+    ///     (a public generic interface over an internal type), and the C# 8 accessibility of the
+    ///     interface member itself (protected, internal), while ordinary members keep their own rule.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    /// <param name="nameSuffix">The end of the member's metadata name.</param>
+    /// <param name="tier">The visibility tier.</param>
+    /// <param name="expected">Whether the member is visible at <paramref name="tier"/>.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPublicHook.Hook", ApiVisibility.Public, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPublicHook.Level", ApiVisibility.Public, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IProtectedHook.Hook", ApiVisibility.Public, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IProtectedHook.Hook", ApiVisibility.PublicAndProtected, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IProtectedInternalHook.Hook", ApiVisibility.Public, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IProtectedInternalHook.Hook", ApiVisibility.PublicAndProtected, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPrivateProtectedHook.Hook", ApiVisibility.PublicAndProtected, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPrivateProtectedHook.Hook", ApiVisibility.All, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPrivateHook.Hook", ApiVisibility.PublicAndProtected, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPrivateHook.Hook", ApiVisibility.All, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.DerivedImplementer/Worker", "IProtectedHook.Hook", ApiVisibility.Public, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.DerivedImplementer/Worker", "IProtectedHook.Hook", ApiVisibility.PublicAndProtected, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", "IInternalContract.Run", ApiVisibility.PublicAndProtected, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", "IInternalContract.Run", ApiVisibility.All, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", "IGenericContract<ApiMark.DotNet.Fixtures.InternalPayload>.Run", ApiVisibility.PublicAndProtected, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", "IGenericContract<System.String>.Run", ApiVisibility.Public, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer", "IMixedAccessContract.Run", ApiVisibility.Public, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer", "IMixedAccessContract.Hook", ApiVisibility.Public, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer", "IMixedAccessContract.Hook", ApiVisibility.PublicAndProtected, true)]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer", "IMixedAccessContract.Track", ApiVisibility.PublicAndProtected, false)]
+    [InlineData("ApiMark.DotNet.Fixtures.MixedAccessImplementer", "IMixedAccessContract.Track", ApiVisibility.All, true)]
+    public void DotNetEmitter_IsMemberVisibleAtTier_ExplicitImplementations_FollowInterfaceVisibility(
+        string typeFullName,
+        string nameSuffix,
+        ApiVisibility tier,
+        bool expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var member = FindExplicitMember(assembly, typeFullName, nameSuffix);
+
+        // Act
+        var visible = DotNetEmitter.IsMemberVisibleAtTier(member, tier);
+
+        // Assert
+        Assert.Equal(expected, visible);
+    }
+
+    /// <summary>
+    ///     Validates that ordinary members keep their own accessibility rule under the shared tier check:
+    ///     a public method is visible at every tier, a protected one from PublicAndProtected on.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsMemberVisibleAtTier_OrdinaryMembers_UseOwnAccessibility()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var plain = FindFixtureMember(assembly, "ShapeBase", "Plain");
+        var protectedMethod = FindFixtureMember(assembly, "ShapeBase", "OnResized");
+
+        // Act / Assert
+        Assert.True(DotNetEmitter.IsMemberVisibleAtTier(plain, ApiVisibility.Public));
+        Assert.False(DotNetEmitter.IsMemberVisibleAtTier(protectedMethod, ApiVisibility.Public));
+        Assert.True(DotNetEmitter.IsMemberVisibleAtTier(protectedMethod, ApiVisibility.PublicAndProtected));
+    }
+
+    /// <summary>
+    ///     Validates the type rule behind the tier check: a generic parameter is visible, an array
+    ///     follows its element, and a type whose assembly cannot be loaded is taken to be visible.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsTypeVisibleAtTier_SpecialAndUnresolvableTypes_FollowElementOrDefaultVisible()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var module = assembly.MainModule;
+        var internalPayload = module.GetType("ApiMark.DotNet.Fixtures.InternalPayload");
+        var genericParameter = module.GetType("ApiMark.DotNet.Fixtures.IGenericContract`1").GenericParameters[0];
+        var missing = new TypeReference("Missing.Lib", "Gone", module, new AssemblyNameReference("Missing.Lib", new Version(1, 0)));
+
+        // Act / Assert
+        Assert.True(DotNetEmitter.IsTypeVisibleAtTier(genericParameter, ApiVisibility.Public));
+        Assert.False(DotNetEmitter.IsTypeVisibleAtTier(new ArrayType(internalPayload), ApiVisibility.Public));
+        Assert.True(DotNetEmitter.IsTypeVisibleAtTier(new ArrayType(internalPayload), ApiVisibility.All));
+        Assert.True(DotNetEmitter.IsTypeVisibleAtTier(missing, ApiVisibility.Public));
+    }
+
+    /// <summary>
+    ///     Validates that a type whose assembly cannot be loaded is looked up only once: later checks of
+    ///     the same type, and of another type of that assembly, are answered without asking the assembly
+    ///     resolver again, and still treat the type as visible.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsTypeVisibleAtTier_UnresolvableAssemblyCheckedTwice_ResolverAskedOnce()
+    {
+        // Arrange: read the fixture with a resolver that knows no assembly
+        using var resolver = new MissingAssemblyResolver();
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll(), new ReaderParameters { AssemblyResolver = resolver });
+        var module = assembly.MainModule;
+        var scope = new AssemblyNameReference("Missing.Lib", new Version(1, 0));
+        var gone = new TypeReference("Missing.Lib", "Gone", module, scope);
+        var other = new TypeReference("Missing.Lib", "Other", module, scope);
+
+        // Act
+        var first = DotNetEmitter.IsTypeVisibleAtTier(gone, ApiVisibility.Public);
+        var second = DotNetEmitter.IsTypeVisibleAtTier(gone, ApiVisibility.PublicAndProtected);
+        var third = DotNetEmitter.IsTypeVisibleAtTier(other, ApiVisibility.Public);
+
+        // Assert
+        Assert.True(first && second && third);
+        Assert.Equal(1, resolver.Requests);
+    }
+
+    /// <summary>An assembly resolver that knows no assembly and counts how often it is asked.</summary>
+    private sealed class MissingAssemblyResolver : IAssemblyResolver
+    {
+        /// <summary>Gets the number of resolution requests received.</summary>
+        public int Requests { get; private set; }
+
+        /// <summary>Counts the request and fails it, as a resolver does for an assembly it cannot find.</summary>
+        /// <param name="name">The requested assembly.</param>
+        /// <returns>Never returns.</returns>
+        /// <exception cref="AssemblyResolutionException">Always.</exception>
+        public AssemblyDefinition Resolve(AssemblyNameReference name)
+        {
+            Requests++;
+            throw new AssemblyResolutionException(name);
+        }
+
+        /// <summary>Counts the request and fails it, as a resolver does for an assembly it cannot find.</summary>
+        /// <param name="name">The requested assembly.</param>
+        /// <param name="parameters">The reader parameters (unused).</param>
+        /// <returns>Never returns.</returns>
+        /// <exception cref="AssemblyResolutionException">Always.</exception>
+        public AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters) => Resolve(name);
+
+        /// <summary>Releases nothing: the resolver holds no assemblies.</summary>
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an explicit property shows both of its accessors, private in metadata, at a tier
+    ///     where its interface is visible.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_BuildPropertySignature_ExplicitPropertyAtPublicTier_ShowsAccessors()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var level = FindExplicitMember(assembly, "ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", "IPublicHook.Level");
+
+        // Act
+        var signature = DotNetEmitter.BuildMemberSignature(level, "ApiMark.DotNet.Fixtures", ApiVisibility.Public);
+
+        // Assert
+        Assert.Equal("int IPublicHook.Level { get; set; }", signature);
+    }
+
+    /// <summary>
+    ///     Validates that a type declaration lists only the interfaces visible at the documentation tier:
+    ///     no internal, private, or private protected interface and none built from an internal type
+    ///     below All, protected and protected internal interfaces from PublicAndProtected on.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the fixture type.</param>
+    /// <param name="tier">The visibility tier.</param>
+    /// <param name="expected">The exact expected declaration.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", ApiVisibility.Public, "public class ContractImplementer : IGenericContract<string>")]
+    [InlineData("ApiMark.DotNet.Fixtures.ContractImplementer", ApiVisibility.All, "public class ContractImplementer : IInternalContract, IGenericContract<InternalPayload>, IGenericContract<string>")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", ApiVisibility.Public, "public class Implementer : IPublicHook")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", ApiVisibility.PublicAndProtected, "public class Implementer : IPublicHook, IProtectedHook, IProtectedInternalHook")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost/Implementer", ApiVisibility.All, "public class Implementer : IPublicHook, IProtectedHook, IProtectedInternalHook, IPrivateProtectedHook, IPrivateHook")]
+    public void DotNetEmitter_BuildTypeSignature_InterfacesNotVisibleAtTier_Omitted(string typeFullName, ApiVisibility tier, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType(typeFullName);
+
+        // Act
+        var signature = DotNetEmitter.BuildTypeSignature(type, "ApiMark.DotNet.Fixtures", tier);
+
+        // Assert
+        Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that a type declaration lists the interfaces of the type's own interface table, the
+    ///     interfaces it declares followed by their base interfaces, and no interface that it implements
+    ///     only through its base class.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the fixture type.</param>
+    /// <param name="expected">The exact expected declaration.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.InterfaceTableBase", "public class InterfaceTableBase : IInterfaceTableContract, IInterfaceTableBaseContract")]
+    [InlineData("ApiMark.DotNet.Fixtures.InterfaceTableDerived", "public class InterfaceTableDerived : InterfaceTableBase")]
+    public void DotNetEmitter_BuildTypeSignature_InterfaceTable_ListsDeclaredAndBaseInterfacesOnly(string typeFullName, string expected)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType(typeFullName);
+
+        // Act
+        var signature = DotNetEmitter.BuildTypeSignature(type, "ApiMark.DotNet.Fixtures", ApiVisibility.Public);
 
         // Assert
         Assert.Equal(expected, signature);

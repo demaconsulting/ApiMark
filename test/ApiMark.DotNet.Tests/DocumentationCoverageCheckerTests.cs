@@ -1094,6 +1094,50 @@ public class DocumentationCoverageCheckerTests
         Assert.Equal(0, result.UndocumentedCount);
     }
 
+    /// <summary>
+    ///     Validates that the obsolete and exclude-pattern filters apply to nested types at every level: an obsolete
+    ///     nested class and a nested ref struct the source marks obsolete are skipped by default, a nested ref struct
+    ///     that only the compiler marks obsolete is checked, and an excluded nested type is skipped with the type
+    ///     nested in it.
+    /// </summary>
+    /// <param name="includeObsolete">Whether obsolete APIs are checked.</param>
+    /// <param name="excludeInner">Whether the nested type <c>Inner</c> is excluded by a pattern.</param>
+    /// <param name="expectedTypes">The nested types expected to be reported, relative to <c>NestedFilterOuter</c>.</param>
+    [Theory]
+    [InlineData(false, false, new[] { "Inner", "Inner.Deeper", "NestedRef" })]
+    [InlineData(true, false, new[] { "Inner", "Inner.Deeper", "NestedRef", "OldNested", "OldNestedRef" })]
+    [InlineData(false, true, new[] { "NestedRef" })]
+    public void Check_NestedObsoleteAndExcludedTypes_FollowFilters(bool includeObsolete, bool excludeInner, string[] expectedTypes)
+    {
+        // Arrange — the XML documents nothing, so every checked type is reported
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc(string.Empty);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.NestedFilterOuter");
+            if (excludeInner)
+            {
+                excludePatterns.Add("ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner");
+            }
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete, excludePatterns);
+
+            // Assert — exactly the expected nested types are checked
+            const string prefix = "ApiMark.DotNet.Fixtures.NestedFilterOuter.";
+            var reported = result.UndocumentedItems
+                .Where(i => i.Kind == "Type" && i.DisplayName.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(i => i.DisplayName[prefix.Length..])
+                .Order(StringComparer.Ordinal);
+            Assert.Equal(expectedTypes, reported);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
     /// <summary>Validates that obsolete types are scanned (and can be reported as violations) when opted in.</summary>
     [Fact]
     public void Check_IncludeObsoleteTrue_ScansObsoleteTypeAndReportsMissingSummary()
@@ -1119,6 +1163,47 @@ public class DocumentationCoverageCheckerTests
             var violation = Assert.Single(result.UndocumentedItems);
             Assert.Equal("Method", violation.Kind);
             Assert.Equal("ApiMark.DotNet.Fixtures.ObsoleteClass.OldMethod()", violation.DisplayName);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that undocumented ref structs — which the compiler marks with its own <c>[Obsolete]</c>
+    ///     — are checked and reported, while a ref struct the source marks <c>[Obsolete]</c> is still
+    ///     skipped.
+    /// </summary>
+    [Fact]
+    public void Check_UndocumentedRefStructs_ReportsViolations()
+    {
+        // Arrange — the XML documents none of the ref structs
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc(string.Empty);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(
+                assembly,
+                "ApiMark.DotNet.Fixtures.RefStructSample",
+                "ApiMark.DotNet.Fixtures.ReadOnlyRefStructSample",
+                "ApiMark.DotNet.Fixtures.ObsoleteRefStructSample");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — both compiler-marked ref structs and their Length members are reported; the
+            // source-obsolete ObsoleteRefStructSample is not checked
+            var reported = result.UndocumentedItems.Select(i => i.DisplayName).Order(StringComparer.Ordinal).ToList();
+            Assert.Equal(
+                [
+                    "ApiMark.DotNet.Fixtures.ReadOnlyRefStructSample",
+                    "ApiMark.DotNet.Fixtures.ReadOnlyRefStructSample.Length",
+                    "ApiMark.DotNet.Fixtures.RefStructSample",
+                    "ApiMark.DotNet.Fixtures.RefStructSample.Length",
+                ],
+                reported);
         }
         finally
         {
@@ -1196,5 +1281,127 @@ public class DocumentationCoverageCheckerTests
         // checked and documented; the implicit constructors are not checked
         Assert.Equal(16, result.CheckedCount);
         Assert.Empty(result.UndocumentedItems);
+    }
+
+    /// <summary>
+    ///     Validates that an explicit constructor of a type with <c>required</c> members — which the
+    ///     compiler marks with its own <c>[Obsolete]</c> — is checked and reported when undocumented,
+    ///     while the constructor the source marks <c>[Obsolete]</c> is still skipped.
+    /// </summary>
+    [Fact]
+    public void Check_UndocumentedRequiredMembersConstructor_ReportsViolation()
+    {
+        // Arrange — the XML documents the type and its members but none of its constructors
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.RequiredConstructorsClass">
+              <summary>A class.</summary>
+            </member>
+            <member name="P:ApiMark.DotNet.Fixtures.RequiredConstructorsClass.Name">
+              <summary>Gets or sets the name.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.RequiredConstructorsClass");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — the parameterless and [SetsRequiredMembers] constructors are reported; the
+            // source-obsolete RequiredConstructorsClass(int) is not checked
+            var constructors = result.UndocumentedItems.Select(i => i.DisplayName).Order(StringComparer.Ordinal).ToList();
+            Assert.Equal(
+                [
+                    "ApiMark.DotNet.Fixtures.RequiredConstructorsClass.RequiredConstructorsClass()",
+                    "ApiMark.DotNet.Fixtures.RequiredConstructorsClass.RequiredConstructorsClass(string)",
+                ],
+                constructors);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that documented explicit interface implementations — of nested generic, closed
+    ///     generic, and own-type-parameter interfaces, including explicit operators and a conversion —
+    ///     are found by the compiler's member IDs and not reported, even at the All tier.
+    /// </summary>
+    [Fact]
+    public void Check_DocumentedExplicitInterfaceMembers_ReportsNoViolation()
+    {
+        // Arrange — scope the scan to the explicit-implementation fixtures and their real XML documentation
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(
+            assembly,
+            "ApiMark.DotNet.Fixtures.ExplicitNestedImpl",
+            "ApiMark.DotNet.Fixtures.ExplicitShapeImpl",
+            "ApiMark.DotNet.Fixtures.ExplicitGenericHost`1",
+            "ApiMark.DotNet.Fixtures.ExplicitValueImpl",
+            "ApiMark.DotNet.Fixtures.GenericMathVector",
+            "ApiMark.DotNet.Fixtures.ConvertibleShape");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.All, includeObsolete: false, excludePatterns);
+
+        // Assert
+        Assert.True(result.CheckedCount > 20, $"Expected the explicit members to be checked, got {result.CheckedCount}");
+        Assert.Empty(result.UndocumentedItems);
+    }
+
+    /// <summary>
+    ///     Validates that at the Public tier an explicit interface implementation is checked exactly
+    ///     when the interface member it implements is public (here: of a public nested interface, of a
+    ///     public generic interface over a public type argument, and the public member of an interface
+    ///     with non-public members), and that a <c>&lt;summary&gt;</c> or an <c>&lt;inheritdoc/&gt;</c>
+    ///     satisfies the check.
+    /// </summary>
+    [Fact]
+    public void DocumentationCoverageChecker_Check_ExplicitImplementationsAtPublicTier_CheckedWhenInterfaceVisible()
+    {
+        // Arrange — scope the scan to the explicit-visibility fixtures and their real XML documentation
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(
+            assembly,
+            "ApiMark.DotNet.Fixtures.ExplicitVisibilityHost",
+            "ApiMark.DotNet.Fixtures.ContractImplementer",
+            "ApiMark.DotNet.Fixtures.MixedAccessImplementer");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+        // Assert — ExplicitVisibilityHost (1), IPublicHook with Hook and Level (3), Implementer with
+        // IPublicHook.Hook and IPublicHook.Level (3), ContractImplementer with the inheritdoc
+        // IGenericContract<string>.Run (2), and MixedAccessImplementer with IMixedAccessContract.Run (2);
+        // implicit constructors are never checked, and the undocumented IProtectedHook.Hook is not public
+        Assert.Equal(11, result.CheckedCount);
+        Assert.Empty(result.UndocumentedItems);
+    }
+
+    /// <summary>
+    ///     Validates that at the PublicAndProtected tier an undocumented explicit implementation of a
+    ///     protected nested interface is checked and reported under its C# name.
+    /// </summary>
+    [Fact]
+    public void DocumentationCoverageChecker_Check_UndocumentedExplicitImplementationAtPublicAndProtected_Reported()
+    {
+        // Arrange
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ExplicitVisibilityHost");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.PublicAndProtected, includeObsolete: false, excludePatterns);
+
+        // Assert — the protected and protected internal interfaces and their implementations are
+        // checked; only the implementation without documentation is reported
+        var item = Assert.Single(result.UndocumentedItems);
+        Assert.Equal("Method", item.Kind);
+        Assert.Equal("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost.Implementer.IProtectedHook.Hook()", item.DisplayName);
     }
 }

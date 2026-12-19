@@ -1,3 +1,5 @@
+<!-- cspell:ignore Conv -->
+
 ## TypeNameSimplifier
 
 ![TypeNameSimplifier Structure](ApiMarkDotNetView.svg)
@@ -86,10 +88,10 @@ recurses through the type tree.
 **TypeNameSimplifier.IsAnnotated** (internal static): decides whether a position
 with a given flag renders `?`. True only when the flag is `2` and the type is not a
 value type and not a generic parameter with the `struct` (not-nullable value type)
-constraint. A flag of `2` inherited from `NullableContext` therefore never leaks
+constraint, and not a function pointer. A flag of `2` inherited from `NullableContext` therefore never leaks
 onto value types or struct-constrained parameters.
 
-Simplification rules, numbered 0 through 7 (eight rules), applied in this order:
+Simplification rules, numbered 0 through 10 (eleven rules), applied in this order:
 
 0. **By-reference unwrapping** — a Mono.Cecil `ByReferenceType` (used for `ref`,
    `out` and `in` parameters) is unwrapped to its element type, which is then
@@ -138,6 +140,24 @@ Simplification rules, numbered 0 through 7 (eight rules), applied in this order:
    `Nullable<T>` position itself and one for its type argument `T` — so any following
    positions stay aligned with the compiler's pre-order encoding. An empty (global) context
    namespace strips no namespace prefix and does not throw.
+8. **Nested generic types** — a constructed type nested in a generic type renders as the C#
+   chain with each type's own arguments after its own name: `Outer<int>.Inner<string>`,
+   `Outer<T>.Plain`, `Host<T1>.Mid<T2>.Leaf<T3>`. Metadata lists every argument on the
+   innermost type, so `SplitNestedGenericArguments` hands the flattened arguments out to the
+   declaring-type chain, outermost first, each segment taking the `` `N `` arity of its own
+   metadata name; it returns `null` when the arities do not add up. `TryGetEnclosingGenericSegments`
+   applies the chain form only when an enclosing segment owns an argument, so a generic type
+   nested only in non-generic types keeps its short form (`Inner<string>`). `BuildGenericName`
+   renders all arguments first in flattened order, so the nullable flags are consumed in the
+   compiler's order, and then distributes them (`FormatSegment`); namespace stripping applies to
+   the outermost segment only.
+9. **Pointer types** — an unsafe pointer renders as its pointed-at type followed by `*`
+   (`int*`, `int*[]`). The compiler encodes no nullable flag for the pointer itself, so the
+   pointer arm, like the by-reference arm, consumes none; the pointed-at type consumes its own.
+10. **Function pointer types** — a Mono.Cecil `FunctionPointerType` renders in C# syntax,
+    `delegate*{convention}<{parameters}, {return}>`, through `BuildFunctionPointer` (see
+    *Function pointers* below). Arrays, pointers, and by-reference parameters of a function
+    pointer compose through Rules 0, 2, and 9 (`delegate*<int, void>[]`, `delegate*<int, void>*`).
 
 **TypeNameSimplifier.StripArity** (internal static): Removes the generic arity
 suffix from a type name.
@@ -174,7 +194,40 @@ come from `TupleElementNamesAttribute` (outer names first), and the `TRest` tail
 eight or more elements is flattened inline. Nullable flags are consumed in the compiler's
 pre-order, but the compiler emits no flag for non-generic value types or for `Nullable<T>`
 itself, so `ConsumesNullableFlag` skips those positions; generic value types such as tuples
-take one flag.
+take one flag. `BuildTuple` takes the element renderer and an optional element-name renderer, so
+`TypeLinkResolver` can link each element and Markdown-escape each name (`(int \_id, string name)`) while
+`Simplify` writes names unchanged for code blocks.
+
+#### Function pointers
+
+`BuildFunctionPointer(functionPointer, renderType, escapeMarkdown)` (internal static) renders a
+function pointer whose own flag the caller has already consumed. It is shared with
+`TypeLinkResolver`, which passes a linkifying `renderType` and an escaping function; with an
+escaping function the punctuation is written as `delegate\*`, `\<` and `\>`.
+
+- **Nullable flags** — the compiler writes one flag for the function pointer (always `0`, so it is
+  never annotated), then the flags of the return type, then those of each parameter in order.
+  `BuildFunctionPointer` therefore renders the return type first and the parameters next, and
+  only then assembles the text with the return type last, as C# writes it. `void` takes no flag
+  (`ConsumesNullableFlag` treats it like a value type, which Mono.Cecil does not mark it as), so a
+  `void` return never shifts the flags of the parameters.
+- **Reference kinds** — a function pointer has no parameter rows, so `PeelFunctionPointerSlot`
+  reads the custom modifiers around a by-reference type: `modreq(OutAttribute)` is `out`,
+  `modreq(InAttribute)` is `in` on a parameter and `ref readonly` on the return,
+  `modopt(RequiresLocationAttribute)` is `ref readonly`, and any other by-reference type is `ref`.
+- **Calling convention** — `FormatCallingConvention` maps the stored convention:
+
+  | Stored convention | Rendered |
+  | --- | --- |
+  | `Default` | nothing (`delegate*<…>`) |
+  | `C`, `StdCall`, `ThisCall`, `FastCall` | `unmanaged[Cdecl]`, `[Stdcall]`, `[Thiscall]`, `[Fastcall]` |
+  | `Unmanaged`, no modifiers | `unmanaged` |
+  | `Unmanaged`, `CallConv*` modifiers | `unmanaged[Cdecl, SuppressGCTransition]` |
+  | Any other value (`VarArg`) | `unmanaged[VarArg]` (best effort) |
+
+  The `CallConv*` modifiers are on the return type; they are listed outermost first, with the `CallConv` prefix
+  removed. `VarArg` and other values only come from IL or C++/CLI. `delegate* managed<…>` and `delegate*<…>` are
+  identical in metadata, so the `managed` keyword is never shown.
 
 ### Error Handling
 

@@ -91,6 +91,10 @@ above `visibility` that lack a non-empty XML doc `<summary>`.
   the same filter chain `DotNetGenerator.Parse` applies for emission, but
   re-evaluated at the (possibly different) enforcement tier. Each qualifying
   type is checked via `CheckType`.
+  The obsolete filter is `DotNetEmitter.IsObsolete`, so the constructors the compiler marks
+  obsolete only because their type has `required` members, and the ref structs it marks obsolete
+  only because they are ref structs, are checked like any other constructor or type, while a
+  source `[Obsolete]` still skips the member or type.
 
 **CheckType** (private): Checks a single type (incrementing `checkedCount`
 and recording a `Type` violation when its own summary is missing), then
@@ -120,13 +124,22 @@ documented for enforcement purposes — see the "Documented" bar section
 above for the summary-or-remarks-fallback rule it implements. Called from
 both the type-level and member-level checks in `CheckType`.
 
-**IsTypeVisible / IsNestedTypeVisible / IsMemberVisible** (private): Re-derive
-a local three-way visibility switch (`Public`, `PublicAndProtected`, `All`)
-for top-level types, nested types, and members respectively. These are
-intentionally re-derived rather than reused from `DotNetEmitter`, because
-`DotNetEmitter`'s visibility-checking methods are instance-bound to a single,
+**IsTypeVisible / IsNestedTypeVisible** (private): Re-derive a local three-way
+visibility switch (`Public`, `PublicAndProtected`, `All`) for top-level and nested
+types. These are intentionally re-derived rather than reused from `DotNetEmitter`,
+because `DotNetEmitter`'s type-visibility methods are instance-bound to a single,
 fixed emission tier, while the enforcement tier is an independent,
 caller-supplied parameter that may differ from it.
+
+**IsMemberVisible** (private): Delegates to the static
+`DotNetEmitter.IsMemberVisibleAtTier(member, tier)`, the single member rule the
+emitters also use, so a member is checked exactly when it would be documented at the
+same tier. In particular an explicit interface implementation, which is private in
+metadata, is checked when the interface member it implements is visible at the tier
+(its own accessibility, the interface's, each enclosing type's, and the interface's
+type arguments; see *DotNetEmitter Design*); a `<summary>` or an `<inheritdoc/>`
+(explicit or with `cref`) satisfies it, as for any other member. Nothing is inherited
+implicitly: like an override, an explicit implementation without either is reported.
 
 **ToKind** (private): Maps a Mono.Cecil member definition
 (`MethodDefinition`, `PropertyDefinition`, `FieldDefinition`,
@@ -161,8 +174,7 @@ ever invoked.
   default constructor detection (`IsImplicitDefaultConstructor`),
   generated-code detection (`IsGeneratedCode`, for the `<remarks>` fallback),
   member-id construction (`BuildTypeId`/`BuildMemberId`), member display-name
-  formatting, and the public/public-or-protected member visibility
-  predicates.
+  formatting, and the shared member visibility rule (`IsMemberVisibleAtTier`).
 - **DotNetGenerator** (static helpers) — reused for exclude-pattern
   compilation (`CompileExcludePatterns`) and matching (`IsExcluded`).
 - **XmlDocReader** — used to look up each candidate type/member's `<summary>`

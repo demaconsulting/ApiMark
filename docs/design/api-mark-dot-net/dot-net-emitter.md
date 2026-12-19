@@ -41,6 +41,8 @@ sub-emitters (the first three below plus `GlobalNamespaceFolder` and
   cell value in parameter tables when a `<param>` tag carries no description text.
 - *ConstructorMethodName*: `".ctor"` — the .NET metadata method name used for
   all instance constructors.
+- *StaticConstructorMethodName*: `".cctor"` — the .NET metadata method name of a
+  type's static constructor.
 
 ### Key Methods
 
@@ -91,7 +93,8 @@ root) and never reports the empty namespace as a child.
 **DotNetEmitter.BuildTypeSignature** (internal static): Builds a human-readable
 C# declaration signature for a type definition.
 
-- *Parameters*: `TypeDefinition type`, `string contextNamespace`.
+- *Parameters*: `TypeDefinition type`, `string contextNamespace`, `ApiVisibility visibility` (optional,
+  default `All`; decides which interfaces are listed).
 - *Returns*: `string` — e.g. `public class Name`, `public abstract class Name`,
   `public interface Name<T>`, or `public class Name : BaseClass, IInterface`.
 - *Algorithm*:
@@ -108,12 +111,21 @@ C# declaration signature for a type definition.
      receive the struct modifiers (`public readonly record struct`).
   4. The name is the arity-stripped type name plus `<T, ...>` for generic parameters.
   5. The base list holds the direct base type (omitting `System.Object`, `System.ValueType`,
-     `System.Enum`, and `System.MulticastDelegate`) followed by directly declared interfaces.
-     For a record, the interface `IEquatable<Self>` (checked by `IsSelfEquatable`) is skipped
-     because the compiler implies it and source never spells it out; hand-written classes and
-     other interfaces on a record are kept. Base types are simplified without nullability
-     metadata, because base-type and interface references carry no nullable annotations that
-     affect the rendered declaration.
+     `System.Enum`, and `System.MulticastDelegate`) followed by the interfaces of the type's own
+     interface table: the interfaces it declares and their base interfaces (metadata cannot tell
+     which ones source spelled out), but not the interfaces it implements only through its base
+     class, which the base class's own signature lists. For a record, the interface `IEquatable<Self>` (checked by
+     `IsSelfEquatable`) is skipped because the compiler implies it and source never spells it out;
+     hand-written classes and other interfaces on a record are kept. Each name keeps the nullable
+     annotations of its type arguments (`Base<string?>`, `IEquatable<Foo?>`): the compiler writes the
+     base class's flags (and tuple names) on the type definition itself, read by
+     `CreateBaseTypeNullability`, and each interface's flags on its implementation entry, read by
+     `CreateInterfaceNullability`; both fall back to the type's own `NullableContext`
+     (`ResolveNullableContext`), and the base or interface position itself is never annotated.
+     The optional `ApiVisibility visibility` parameter (default `All`; the emitters pass their tier)
+     leaves out every interface that `IsTypeVisibleAtTier` rejects — an internal, private, or private
+     protected interface, or one built from such a type, below `All` — as Microsoft Learn does. The
+     base class needs no filter: C# requires it to be at least as accessible as the type (CS0060).
   6. The result is `public {modifiers}{keyword} {name}[ : {bases}]`.
 
 **Shared Helper Methods** (internal static): DotNetEmitter exposes shared helper
@@ -122,16 +134,54 @@ These helpers are grouped by concern:
 
 - *Namespace path helpers* — `GetNamespaceFolderPath`, `GetImmediateChildNamespaces`,
   `SplitPath`: compute namespace folder paths and enumerate direct child namespaces.
-- *Visibility filters* — `IsTypeVisible`, `GetVisibleNestedTypes`, `IsMemberVisible`,
+- *Visibility filters* — `IsTypeDocumented`, `GetVisibleNestedTypes`, `IsMemberVisible`,
+  `IsMemberVisibleAtTier`, `IsTypeVisibleAtTier`,
   `IsMemberPublic`, `IsMemberPublicOrProtected`, `IsPropertyPublicOrProtected`,
   `GetCandidateMembers`, `GetVisibleMembers`, `ShouldIncludeMember`: determine
   which types and members are included based on the configured visibility level
-  and `IncludeObsolete` flag. `GetVisibleNestedTypes` always excludes
+  and `IncludeObsolete` flag. `IsMemberVisible` applies the static
+  `IsMemberVisibleAtTier(member, tier)` at the emission tier; `DocumentationCoverageChecker`
+  applies the same method at the enforcement tier, so both use one rule. `All` includes every
+  member; `Public` requires a public member and `PublicAndProtected` also accepts `protected`
+  and `protected internal`. An explicit interface implementation is private in metadata, so
+  instead it is visible when the interface member it implements is (private
+  `IsExplicitImplementationVisibleAtTier`): the interface type must pass `IsTypeVisibleAtTier`
+  and the implemented interface method, resolved from the override of the member (or of its
+  getter, setter, or add accessor), must itself be public (`Public`) or public, `protected`, or
+  `protected internal` (`PublicAndProtected`) — a C# 8 interface can declare non-public
+  members. `IsTypeVisibleAtTier` is recursive: a generic parameter is visible; a generic
+  instance needs its open type and every type argument; arrays, pointers, by-reference types,
+  and modifiers follow their element; a function pointer follows its return and parameter types;
+  any other type is resolved (local or from another assembly) and the type and each type it is
+  nested in must be public, or, at `PublicAndProtected`, nested `protected` or `protected internal`
+  (`IsDeclaringChainVisibleAtTier`). Fallbacks: a type or interface member whose assembly cannot be
+  loaded is treated as visible (only public types of another assembly can normally be implemented;
+  `--reference-paths` supplies the assembly); the missing assembly is looked up only once per parsed
+  module (see `TryResolveReference` under Error Handling). The table below shows the result for the fixture
+  cases:
+
+  | Implemented interface member | Public | PublicAndProtected | All |
+  | --- | --- | --- | --- |
+  | of a public (nested public) interface, or of `IList<string?>` | yes | yes | yes |
+  | of a nested `protected` or `protected internal` interface | no | yes | yes |
+  | of a `private`, `private protected`, or `internal` interface | no | no | yes |
+  | of `IEquatable<Hidden>` with an internal `Hidden` | no | no | yes |
+  | a `protected` member of a public interface | no | yes | yes |
+  | an `internal` member of a public interface | no | no | yes |
+
+  `GetVisibleNestedTypes` always excludes
   compiler-generated nested types (the cached-lambda class, closures/display
   classes, async/iterator state machines, etc.), even at `ApiVisibility.All`:
   they carry no source-level documentation, and several of their names contain
   characters (`<`, `>`, `|`) that are invalid in Windows file paths, which would
-  otherwise break output generation. `GetCandidateMembers` returns the
+  otherwise break output generation. Like the generator does for top-level types, it also leaves out an
+  obsolete nested type unless `IncludeObsolete` is set (`IsObsolete`, so a nested ref struct that only the
+  compiler marks obsolete stays) and a nested type matched by an exclude pattern
+  (`DotNetGenerator.IsExcluded` with `DotNetAstModel.ExcludePatterns`, compiled once by `Parse`); a type it
+  leaves out takes its own nested types with it. `DocumentationCoverageChecker` applies the same filters at
+  every nesting level, so the nested types that get pages are exactly the ones `--enforce-docs` checks. Every
+  nested page, Nested Types row (gradual and single-file), `IsTypeDocumented` answer, and emitted-type id (and so
+  every type and `cref` link) derives from this list. `GetCandidateMembers` returns the
   structurally eligible superset of a type's methods, properties, fields, and
   events — before any visibility/obsolete policy is applied — and is itself
   consumed both by `GetVisibleMembers` (`GetVisibleMembers(type) =>
@@ -148,7 +198,11 @@ These helpers are grouped by concern:
   `IsCompilerGenerated(ICustomAttributeProvider)`, `IsCompilerGenerated(TypeDefinition)`, `IsToolGeneratedEntryPoint`,
   `IsGeneratedCode(ICustomAttributeProvider)`, `IsImplicitDefaultConstructor`,
   `IsObsolete`, `IsNamespaceDocCarrier`: categorize types
-  and members to drive conditional rendering paths. `IsCompilerGeneratedField`
+  and members to drive conditional rendering paths. `IsSpecialNameNonConstructor` is true for
+  every special-name method that is neither an instance constructor nor an operator, which
+  includes the static constructor (`.cctor`) besides property and event accessors, so a static
+  constructor is never listed or coverage-checked: it is always private, cannot be called, and
+  the compiler never requires its documentation. `IsCompilerGeneratedField`
   treats a field as compiler-generated when its name contains angle brackets
   (auto-property and primary-constructor-property backing fields) *or* it
   carries `CompilerGeneratedAttribute` — the latter check is required for a
@@ -272,14 +326,37 @@ These helpers are grouped by concern:
   `extern`/P/Invoke-declared constructor) before even inspecting sequence points — such a
   constructor is never the compiler-synthesized one, regardless of how many (necessarily
   zero) sequence points it reports.
+- *Obsolete classification* — `IsObsolete` reports a type or member obsolete when it carries an
+  `ObsoleteAttribute`, with two exceptions. First, the C# compiler protects every instance constructor of
+  a type with `required` members (including the implicit constructor, a derived type's
+  constructors, and a positional record's primary constructor) from older compilers by adding
+  `[Obsolete("Constructors of types with required members are not supported in this version of
+  your compiler.", true)]` together with `[CompilerFeatureRequired("RequiredMembers")]`. An
+  instance constructor whose only `ObsoleteAttribute` has exactly that message and `error: true`,
+  and which also carries the `RequiredMembers` feature marker (private helpers
+  `IsRequiredMembersConstructorMarker` and `HasCompilerFeatureRequired`), is not obsolete. The
+  message alone is not enough, and a second `ObsoleteAttribute` keeps the member obsolete. When
+  the source declares its own `[Obsolete]` on such a constructor the compiler omits its marker
+  but still adds the feature marker, so the developer's attribute keeps the constructor obsolete.
+  A developer attribute with exactly the compiler's message and `error: true` cannot be told
+  apart from the marker and is treated like it. Second, the compiler marks every `ref struct`
+  with `[Obsolete("Types with embedded references are not supported in this version of your
+  compiler.", true)]` (plus `[CompilerFeatureRequired("RefStructs")]` where the target framework
+  defines that attribute, which netstandard2.0 does not). A type with `IsByRefLikeAttribute` whose
+  only `ObsoleteAttribute` has exactly that message and `error: true` (private helper
+  `IsRefStructMarker`) is not obsolete, with or without the feature marker; both markers share the
+  message-and-error check `IsCompilerObsoleteForm`. A ref struct the source marks `[Obsolete]` gets
+  no compiler marker, so it stays obsolete. `DotNetGenerator`, `GetVisibleNestedTypes`, `GetVisibleMembers`,
+  `CollectInheritedMembers`, and `DocumentationCoverageChecker` all use this predicate, so the
+  documented output and the coverage check agree.
 - *ID and file-name builders* — `GetMemberDisplayName`, `BuildTypeId`, `BuildMemberId`,
   `BuildPropertyId`, `BuildMethodId`, `GetSanitizedMemberFileName`, `BuildMethodDisplayName`,
   `BuildMethodFileName`, `GetMethodGroupDisplayName`, `GetMethodGroupName`: produce
   the XML-doc member IDs, display names, and sanitized file-name segments used by
   both emitters. `BuildParameterTypeList` produces the comma-separated parameter
   types of a method exactly as its overload heading shows them (`FormatParameter`
-  without names or defaults: `out`/`ref`/`in`/`ref readonly`, `params`, `int?`,
-  `string?`); `BuildMethodDisplayName` (the overload heading) wraps it in
+  without names or defaults: `scoped`, `out`/`ref`/`in`/`ref readonly`, `params`, `int?`,
+  `string?`; `scoped` never appears together with `params`); `BuildMethodDisplayName` (the overload heading) wraps it in
   parentheses after `GetMethodGroupName` (operator names such as
   `implicit operator double`) and the type parameters. `XmlDocReader` labels a
   `<see cref>` to a method of the documented assembly with the declaring type's
@@ -289,6 +366,61 @@ These helpers are grouped by concern:
   the `~TargetType` suffix the compiler writes for every conversion operator, including
   the checked explicit conversion `op_CheckedExplicit`, as decided by
   `IsConversionOperatorName`, so the documentation of a checked conversion is found.
+  `BuildMethodId` names an instance constructor `#ctor` and a static constructor `#cctor`, as the
+  compiler writes them (`M:Ns.T.#cctor`), through `GetXmlDocConstructorName`, the single mapping
+  that `DotNetGenerator.BuildMethodIdFromReference` shares. Every other method name, and the
+  property and event name parts, go through `EscapeMetadataMemberName`, which
+  reproduces the compiler's ID for an explicit interface implementation from its metadata name:
+  any `alias::` qualifier is dropped and `.`, `<`, and `>` become `#`, `{`, and `}`
+  (`Ns.IG<System.Int32,System.String>.M` gives `M:Ns.C.Ns#IG{System#Int32,System#String}#M`),
+  keeping everything else as the compiler wrote it (commas, `System#Int32?`, `nint`, `[,][]`
+  array ranks, and type-parameter names such as `IShapeSource{T}`). The ID is never rebuilt from
+  the implemented interface reference, which would read differently. Ordinary names contain none
+  of those characters and are unchanged. The `~TargetType` check uses the full metadata name, so an
+  explicit implementation of an interface conversion (`Ns.IConv<Ns.C>.op_Implicit`) gets no
+  suffix, exactly as the compiler writes it. `ToXmlDocTypeName(TypeReference)` writes a pointer
+  as its converted pointed-at type followed by `*` (`` `0* `` for a pointer to a type parameter),
+  and splits the arguments of a constructed nested generic type among its segments with
+  `TypeNameSimplifier.SplitNestedGenericArguments`, the split the display and link text also use.
+- *Explicit interface implementations and indexers* — `GetExplicitInterface` returns the
+  interface an explicit implementation implements (the declaring type of the first method
+  override of the member or its accessor), but only when the metadata name has a top-level dot:
+  an implicit implementation of a static abstract member (a public `op_Addition`) also carries an
+  override and keeps its plain name. It and `GetSimpleMemberName` reuse
+  `DotNetNames.ExplicitInterface` and `DotNetNames.LastTopLevelDot`, so the display and the page
+  names split a name the same way. `GetExplicitInterfaceDisplayName` simplifies the interface
+  relative to the declaring namespace (`IAdditionOperators<Vector, Vector, Vector>`), with the
+  nullable flags of the declaring type's own interface implementation entry for it
+  (`CreateInterfaceNullability`, matched by full name, which carries no annotations), because the
+  override reference and the metadata name carry none: `IEquatable<Foo?>.Equals(Foo?)`. Without a
+  matching entry the name has no annotations.
+  `GetMemberDisplayName`, `GetMethodGroupName`, and `GetOperatorCSharpName` name an explicit
+  member as declared in C#: `IGenericSource<int>.GetItem`, `IIndexerSource.Item`,
+  `IAdditionOperators<V, V, V>.operator checked +`, and, for a conversion, the interface between
+  the direction keyword and `operator` (`implicit IConv<C>.operator C`, split by the private
+  `SplitConversionOperatorKeywords`). `GetAccessibilityPrefix` returns nothing for an explicit
+  member, so overview rows lose the metadata's `private`. `IsOperator` also accepts an explicit
+  implementation whose simple name is a C# operator (`IsCSharpOperatorName`), so explicitly
+  implemented generic-math operators go to the operators page; Visual Basic-only names stay
+  methods. Because the explicit implementation itself never has the special-name flag, the private
+  `ImplementsInterfaceOperator` also resolves the implemented interface member and requires it to be
+  a special-name method, so an explicit implementation of an ordinary interface method that is only
+  named like an operator (`int IFoo.op_Addition(int, int)`) stays a method; when the interface's
+  assembly cannot be loaded, the name decides. An indexer (a property with parameters) keeps the name
+  `Item` in headings, rows, and file names, while its signature declares `this[int index]` (private
+  helper `BuildPropertyDeclaredName`, with the parameters formatted by `FormatParameter` against the
+  governing accessor). `GetDocumentedParameters` returns the parameters a member's Parameters table
+  lists with the member that owns their nullable context: a method's parameters, or an indexer's
+  index parameters with the same governing accessor, so both emitters document index parameters
+  like method parameters.
+- *Operator anchors* — `GetOperatorAnchorToken` maps every C# operator IL name to a distinct
+  readable word (`plus`, `minus`, `multiply`, `divide`, `modulus`, `negate`, `unary-plus`,
+  `checked-plus`, `plus-assign`, `increment`, `increment-assign`, and so on, one per name, so unary
+  and binary or static and instance forms never share one); any other name maps to its lower-case
+  name without `op_`. `BuildOperatorAnchorText` joins the explicit interface (if any), `operator`,
+  the token, and `BuildParameterTypeList` with spaces (`operator plus Vector, Vector`); a conversion
+  uses its heading words instead (`implicit operator double Money`). The gradual-disclosure emitter
+  slugs this text into each operator's anchor.
 - *Signature builders* — `BuildTypeSignature`, `BuildDelegateSignature`,
   `BuildMemberSignature`, `BuildMethodSignature`, `BuildPropertySignature`,
   `BuildPropertyAccessors`, `BuildFieldSignature`, `BuildEventSignature`,
@@ -303,11 +435,24 @@ These helpers are grouped by concern:
   methods, so `BuildOperatorSignature` writes no `static` for them and instead the method's
   inheritance modifiers from `GetInheritanceModifiers`
   (`public void operator checked +=(int value)`, `public virtual void operator +=(int value)`).
+  An explicit interface implementation is declared without accessibility, inheritance modifiers,
+  `new`, `required`, or constraints (C# forbids them), keeps `static`, and names its interface
+  before the member: `void IShapeSource<int>.Fill(ref int target, ...)`,
+  `int IIndexerSource.this[int index] { get; set; }`, `event EventHandler IFoo<int>.Changed`,
+  `static V IAdditionOperators<V, V, V>.operator checked +(V left, V right)`, and
+  `static implicit IConv<C>.operator C(int value)`. Every indexer signature declares
+  `this[...]` with its named parameters (`public int this[int index] { get; }`).
   `BuildFieldSignature` appends `" = " + FormatConstantValue(field.Constant)` to the
   signature when `field.HasConstant` is `true`; this also covers enum member fields,
   because Mono.Cecil stores enum member constants using the enum's underlying
   primitive type, so the same formatter renders both plain `const` fields and enum
-  members correctly.
+  members correctly. `BuildPropertySignature` and `BuildFieldSignature` write the `required`
+  modifier, after any `new`, `static`, and inheritance modifiers, for a member carrying
+  `RequiredMemberAttribute` (`public required string Path { get; init; }`,
+  `public required int Retries`), and `BuildMethodSignature` writes a constructor carrying
+  `SetsRequiredMembersAttribute` with the attribute on its own line before the declaration
+  (`[SetsRequiredMembers]` then `public Options(string path)`), as in C# source. Headings,
+  overview rows, and file names do not show either.
 - *Constant-value formatting* — `FormatConstantValue`, `EscapeStringLiteral`,
   `EscapeCharLiteral`, `EscapeControlCharacter`: `FormatConstantValue`
   pattern-matches the boxed constant by runtime type — `null` renders as
@@ -330,6 +475,13 @@ These helpers are grouped by concern:
   (`0x7f`), and the C1 controls `U+0080`-`U+009F`) so that no raw control
   byte is ever embedded in generated documentation text, and otherwise
   returns the character unchanged.
+- *Markdown escaping* — `EscapeMarkdownHeading` applies the shared `MarkdownText.EscapeInline` rule (see
+  *MarkdownText*) to raw text the emitters write into a heading, breadcrumb, link label, table cell, or prose:
+  `\`, `` ` ``, `*`, `<`, `>`, and `~` always, a run of `_` unless it is between two letters or digits, `&` only
+  where it would start a character reference, and `[` and `]` where they have no partner or would form a link, so
+  a display name stays intact as a link label. It adds only backslashes, so the heading
+  anchors computed from the escaped text are unchanged. `BuildTypeParameterRows` escapes the type-parameter
+  name cell (`\_TValue`). It is applied once, to raw text, never to Markdown or to text placed in a code span.
 - *Accessibility helpers* — `GetAccessibilityKeyword(MethodDefinition)`,
   `GetAccessibilityKeyword(FieldDefinition)`, `GetAccessibilityKeyword(EventDefinition)`:
   map Mono.Cecil access flags to C# keywords; property accessibility is determined
@@ -440,7 +592,9 @@ method's generic parameters.
   (an `IsUnmanagedAttribute` on the parameter or a constraint modreq), `struct` (not-nullable
   value type), `class` (reference type), or `notnull` (see below); then each type constraint
   simplified by `TypeNameSimplifier` (the implicit `System.ValueType` is skipped for `struct` and
-  `unmanaged`); then `new()` unless `struct` or `unmanaged` already implies it.
+  `unmanaged`); then `new()` unless `struct` or `unmanaged` already implies it; and last, as C# requires,
+  the C# 13 anti-constraint `allows ref struct` when the parameter carries the `AllowByRefLike` flag
+  (`0x0020` of `GenericParameterAttributes`, which Mono.Cecil does not name; private `AllowsByRefLike`).
   A parameter with no parts produces no clause.
 - *notnull*: encoded only through nullable metadata. A parameter is `notnull` when it has no
   `class`, `struct`, `unmanaged`, or non-`System.Object` type constraint and its effective
@@ -468,11 +622,26 @@ non-virtual derived `new M(in T)` is plain `T&`, yet C# treats the two signature
 value carries `IsReadOnlyAttribute` and `"ref "` otherwise. `GetRefKindKeyword(ParameterDefinition)`
 returns empty unless the parameter type, after `StripCustomModifiers`, is a `ByReferenceType`; it then
 returns `"out "` when `IsOut`, `"ref readonly "` when the parameter carries
-`RequiresLocationAttribute`, `"in "` when `IsIn`, otherwise `"ref "`. Because `FormatParameter`
+`RequiresLocationAttribute`, `"in "` when `IsIn`, otherwise `"ref "`. A parameter declared `scoped` (C# 11) carries
+`ScopedRefAttribute`, so `GetRefKindKeyword` puts `"scoped "` before the keyword, or returns it alone for a by-value
+parameter (`scoped Span<int>`). A `params` parameter (`GetParamsKeyword` non-empty) is the exception: the compiler
+marks a C# 13 `params` span implicitly scoped with the same `ScopedRefAttribute`, an explicit `params scoped` cannot be
+told apart from it, and `scoped params` is not valid C# (CS9350), so `GetRefKindKeyword` omits `"scoped "` and the
+parameter reads `params ReadOnlySpan<int>`. `BuildMethodId` ignores the attribute, so the documentation ID is
+unchanged, as in the compiler's XML file. Because `FormatParameter`
 (used by signatures, overview rows, and display names) and both sub-emitters' parameter tables use
 `GetRefKindKeyword` and render the type through `TypeNameSimplifier`/`TypeLinkResolver` (which also
 unwrap custom modifiers), the raw modifier text never reaches the output, and the display name that
 drives headings and anchors reads `BeginContent(in ScopeEvent)` rather than `BeginContent(ScopeEvent& modreq(...))`.
+`GetMemberTypeRefKeyword(IMemberDefinition)` applies `GetReturnRefKeyword` to the type that `GetMemberTypeRef`
+returns: a method's return value, or a property's getter return value (a `ref` property has only a getter). For a
+field it applies `GetFieldRefKeyword`: a C# 11 `ref` field of a `ref struct` has a `ByReferenceType` field type, and
+the compiler marks a `ref readonly` field with `IsReadOnlyAttribute` on the field itself. It is empty for
+constructors, events, and setter-only properties. `BuildPropertySignature`, `BuildFieldSignature` (after the other
+field modifiers, so `readonly ref readonly int X` reads as in C#, where the first `readonly` is the field's
+`IsInitOnly` flag), and the Type and Returns cells of the gradual-disclosure overview tables prefix it, because the type
+renderers unwrap the by-reference type, so `public ref readonly int Value { get; }` and a `ref int` cell never read as
+a plain `int`.
 
 **DotNetEmitter.IsExtensionMethod** (internal static): Returns `true` for a static method that
 carries `System.Runtime.CompilerServices.ExtensionAttribute`; signature builders use it to prefix
@@ -525,10 +694,17 @@ type reference to an XML documentation ID string suitable for member-key lookup 
   (recurses into the element type so a generic
   parameter used as an array element, e.g. `T[]`, is also resolved positionally;
   appends `[]` for a single-dimension array or `[0:,0:,...]`, one `0:` per
-  dimension, for a multi-dimensional array); falls back to the string overload for
+  dimension, for a multi-dimensional array); a `FunctionPointerType` is written as nothing at all,
+  exactly as the C# compiler writes it to the XML documentation file (`M:T.Invoke(,,)`,
+  `M:T.Store([],@,*,System.Int32)`, `M:T.op_Explicit(T)~`; the `=FUNC:` form belongs to Roslyn's IDE
+  `DocumentationCommentId` API and never appears in the file), while the array, by-reference, and pointer
+  decorations around it are kept; falls back to the string overload for
   any other type reference kind (and for the flattened generic-instance fallback). Preferred
   whenever the Cecil `TypeReference` is available (i.e. everywhere except the
-  dedicated unit test exercising the string overload directly).
+  dedicated unit test exercising the string overload directly). Because the compiler keeps no part of a
+  function pointer's signature, overloads that differ only in their function pointer types share one ID;
+  `XmlDocReader` keeps the first entry for an ID, so both read the same documentation, as they do in the
+  compiler's own file.
 - *Used by*: `BuildMethodId`, `BuildPropertyId`, and `DotNetGenerator.BuildMethodIdFromReference`
   when constructing XML-doc member IDs for method/property lookups in `XmlDocReader`; every
   member-ID consumer (`CrefTargetResolver`, `DocumentationCoverageChecker`, the member page index,
@@ -541,7 +717,8 @@ type reference to an XML documentation ID string suitable for member-key lookup 
 - `FormatParameter` is the single formatter for parameters (ref kind, `params`, nullability, name,
   default, extension `this`); signatures, delegate signatures, row names, and heading names all
   use it so they cannot drift apart. Headings use the type-only form; rows and signatures use
-  names and defaults.
+  names and defaults. A function pointer type in any position (field, property, parameter, return,
+  conversion target) is rendered by `TypeNameSimplifier` in C# syntax (`delegate* unmanaged[Cdecl]<int, int>`).
 - `GetInheritanceModifiers` derives `virtual`, `override`, `sealed override`, and `abstract` from
   the IL flags; interface members, static members, constructors, and final newslot virtuals
   (interface implementations) get none.
@@ -555,12 +732,15 @@ type reference to an XML documentation ID string suitable for member-key lookup 
 - `GetAccessibilityPrefix` yields a marker such as `protected` for non-public members in
   overview rows. It deliberately omits `virtual`/`override`; those appear in the signature.
 - `BuildMemberSignature` and `BuildPropertyAccessors` take an `ApiVisibility` (default `All`) and
-  omit accessors not visible at that tier (private/internal setters at the public tier).
+  omit accessors not visible at that tier (private/internal setters at the public tier). The accessors of an
+  explicit interface implementation, private in metadata, are always shown, because the implementation is only
+  documented at a tier where its interface member is visible (`int IFoo.Level { get; set; }` at `Public`).
 
 #### Inherited members, record constructors and inheritdoc placeholders
 
 `CollectInheritedMembers` walks a type's base chain (or base interfaces for an interface) with
-`TryResolve` and returns one group per declaring type. It skips constructors, operators, `Finalize`,
+`TryResolve` and returns one group per declaring type, each with the `Owner` that names that type (see
+Inherited Members below). It skips constructors, operators, `Finalize`,
 record-synthesized members, members invisible at the active tier, obsolete members when not requested, and
 members overridden or hidden by a more-derived type (matched by name and parameter types). Implicit roots
 (`Object`, `ValueType`, `Enum`, `MulticastDelegate`) are not listed. A base that cannot be resolved produces
@@ -595,7 +775,14 @@ Signature rendering is deliberately tolerant of incomplete metadata and never th
 - `TryResolve` wraps `TypeReference.Resolve()` and returns `null` when Mono.Cecil raises
   `AssemblyResolutionException` (for example an enum or `Nullable<T>` argument type that lives in
   an assembly not supplied via `ReferencePaths`). Default-value rendering then treats the type as
-  a non-enum and renders the raw underlying constant instead of `EnumType.Member`.
+  a non-enum and renders the raw underlying constant instead of `EnumType.Member`. `TryResolve` and
+  `TryResolveImplementedMethod` go through `TryResolveReference`, which records each assembly that
+  failed to load (`UnresolvableAssemblies`, a weak table keyed by the referencing module, holding a
+  thread-safe set of assembly full names) and answers a later reference into that assembly with
+  `null` at once. The visibility rule resolves the interface of every explicit implementation on
+  every call, so without the record a missing interface assembly cost a file-system probe and an
+  exception per member and per call. A type forwarded to a missing assembly is still looked up each
+  time, because only the missing target assembly is recorded, never the forwarding one.
 - A malformed `[DecimalConstant]` attribute (overflowing, wrongly typed, or out-of-range scale
   arguments) renders the default marker `default` rather than throwing.
 - A delegate with no `Invoke` method renders as `public delegate void Name()`.
@@ -657,14 +844,22 @@ See the ApiMarkCore system design for the full `IApiEmitter` contract.
 Inherited members are listed per base type, nearest first, at the configured tier: `Public` lists
 public members, `PublicAndProtected` adds protected and protected internal members, and `All` lists every
 non-private member (private members are never inherited). Overridden or hidden members are listed only at the
-most-derived declaring type. A base page is linked only when `IsTypeDocumented` is true (a visible top-level type,
-or a visible nested type of a documented type); otherwise the heading is a code span.
+most-derived declaring type. A base type of the documented assembly is linked only when `IsTypeDocumented` is true (a
+top-level type the generator listed in `ByNamespace`, or a visible nested type of a documented type); otherwise the
+heading is a code span. Reading the generator's page list, rather than re-deriving a visibility rule, keeps out every
+top-level type without a page: compiler-generated (left out like a nested one), obsolete while obsolete APIs are not
+included, or excluded by a pattern. A base type of another assembly is left to `TypeLinkResolver`, which links it
+only into the mapped documentation of its assembly. Each `InheritedMemberGroup` records its `Owner`, the type whose
+metadata names the base type (the class whose base class it is, updated at every step of the base-class walk, or the
+interface whose interface list holds it), and `CreateInheritedDeclaringTypeNullability` reads the type arguments'
+nullable flags from that owner with `CreateBaseTypeNullability` or `CreateInterfaceNullability`, so a heading shows
+`Base<string?>` as declared, also for a base of a base that only an intermediate class names.
 
 The `new` modifier is recovered from the compiler's hiding rule (CS0108) for fields, constants,
 properties, events, and methods: a method hides base methods with identical parameter types and any base
 non-method of the same name; other members hide any accessible base member of the same name.
 Generic constraints are rebuilt from metadata flags and attributes (`notnull`, `unmanaged`, `struct`, `class`,
-`class?`, type constraints with their nullable annotation, `new()`).
+`class?`, type constraints with their nullable annotation, `new()`, `allows ref struct`).
 
 **Irreducible limits** (metadata does not record the source construct; the emitter prefers a missing
 modifier over a wrong one):
@@ -675,6 +870,6 @@ modifier over a wrong one):
 - A method that differs from a base method only by generic arity or modifiers (`ref` vs `out`) is matched by
   parameter-type full names only.
 - `notnull` is inferred from a nullable annotation of 1 on an otherwise unconstrained parameter, so code
-  compiled in a nullable-oblivious context loses it; `allows ref struct`, `default` constraints on overrides,
-  and explicit-interface-implementation constraints are not rendered.
+  compiled in a nullable-oblivious context loses it; `default` constraints on overrides and
+  explicit-interface-implementation constraints are not rendered.
 - Default interface method nuances (sealed or re-abstracted members) are not distinguished.

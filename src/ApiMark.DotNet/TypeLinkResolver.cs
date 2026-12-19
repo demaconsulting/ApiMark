@@ -21,7 +21,9 @@ namespace ApiMark.DotNet;
 ///             <see cref="ModuleDefinition"/>, meaning the type is declared inside the
 ///             assembly being documented (any module scope when no documented module is
 ///             supplied). A relative Markdown link to the type's page is
-///             emitted.
+///             emitted, or the escaped name alone when the type has no page (see
+///             <see cref="SetDocumentedTypeFilter"/>), so no link points at a page that is
+///             never written.
 ///         </description>
 ///       </item>
 ///       <item>
@@ -48,8 +50,16 @@ namespace ApiMark.DotNet;
 ///         </description>
 ///       </item>
 ///     </list>
+///     A function pointer is written in C# syntax (<c>delegate\* unmanaged[Cdecl]\&lt;…\&gt;</c>), its
+///     return and parameter types each resolved by these rules, so a type of this assembly inside
+///     it is linked and an external one is tracked; the function pointer itself is never tracked.
+///     Every name the resolver writes is Markdown-escaped (see
+///     <see cref="DotNetEmitter.EscapeMarkdownHeading"/>), and the punctuation it adds is written
+///     escaped (<c>\&lt;</c>, <c>\&gt;</c>, and <c>\*</c> for pointers), so the text renders
+///     literally in a table cell or paragraph.
 ///     Stateless with respect to the type-link resolution itself; mutable state is
-///     carried only via the caller-supplied <see cref="ISet{T}"/> parameter.
+///     carried only via the caller-supplied <see cref="ISet{T}"/> parameter, apart from the
+///     page test bound once before resolution starts.
 ///     Thread-safe for concurrent resolution of different type references when each
 ///     caller supplies its own <see cref="ISet{T}"/> instance.
 /// </remarks>
@@ -106,6 +116,13 @@ internal sealed class TypeLinkResolver
     private readonly ModuleDefinition? _documentedModule;
 
     /// <summary>
+    ///     Late-bound test of whether a type of the documented assembly is written as a page, or
+    ///     <see langword="null"/> until <see cref="SetDocumentedTypeFilter"/> is called (every
+    ///     intra-assembly type is then taken to have a page).
+    /// </summary>
+    private Func<TypeDefinition, bool>? _isTypeDocumented;
+
+    /// <summary>
     ///     Initializes a new instance of <see cref="TypeLinkResolver"/> with the assembly root namespaces.
     /// </summary>
     /// <param name="rootNamespaces">
@@ -149,6 +166,70 @@ internal sealed class TypeLinkResolver
             }
         }
     }
+
+    /// <summary>
+    ///     Binds the test of whether a type of the documented assembly is written as a page, so a type
+    ///     reference to a type without one is written as plain text instead of a broken link.
+    /// </summary>
+    /// <remarks>
+    ///     The page list depends on the emitter's visibility, obsolete, and exclude filters, and the
+    ///     emitter is built from a model that already holds this resolver, so the test cannot be a
+    ///     constructor argument: <c>DotNetGenerator.Parse</c> binds it once, right after it builds the
+    ///     emitted-type index. Until then, and for resolvers that never get one (unit tests, plain-text
+    ///     resolvers), every type of the documented assembly is taken to have a page. Not thread-safe
+    ///     with concurrent resolution; call it before any type is resolved.
+    /// </remarks>
+    /// <param name="isTypeDocumented">
+    ///     Returns <see langword="true"/> when the given type of the documented assembly has a page.
+    ///     Must not be <see langword="null"/>.
+    /// </param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="isTypeDocumented"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the test was already bound.</exception>
+    internal void SetDocumentedTypeFilter(Func<TypeDefinition, bool> isTypeDocumented)
+    {
+        ArgumentNullException.ThrowIfNull(isTypeDocumented);
+
+        // Enforce the call-once contract so a second call cannot silently replace the page list
+        if (_isTypeDocumented != null)
+        {
+            throw new InvalidOperationException("SetDocumentedTypeFilter has already been called.");
+        }
+
+        _isTypeDocumented = isTypeDocumented;
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when the intra-assembly type <paramref name="typeRef"/> has a
+    ///     page to link to.
+    /// </summary>
+    /// <remarks>
+    ///     A type that cannot be resolved to its definition has no known page, so it is not linked.
+    /// </remarks>
+    /// <param name="typeRef">An intra-assembly type, open or constructed.</param>
+    /// <returns><see langword="true"/> when a link to the type's page resolves.</returns>
+    private bool HasPage(TypeReference typeRef)
+    {
+        if (_isTypeDocumented == null)
+        {
+            return true;
+        }
+
+        var definition = typeRef.GetElementType() as TypeDefinition ?? typeRef.Resolve();
+        return definition != null && _isTypeDocumented(definition);
+    }
+
+    /// <summary>
+    ///     Escapes a raw name fragment (a type, enclosing-type, generic-parameter, or tuple element
+    ///     name) for the Markdown text this resolver builds.
+    /// </summary>
+    /// <remarks>
+    ///     Every fragment is escaped on its own, before the resolver adds its own Markdown (links,
+    ///     <c>\&lt;</c>, <c>\&gt;</c>, <c>\*</c>), so the syntax it adds is never escaped twice. See
+    ///     <see cref="DotNetEmitter.EscapeMarkdownHeading"/> for the escaping rule. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="name">The raw name fragment.</param>
+    /// <returns>The fragment as inline Markdown that renders as <paramref name="name"/>.</returns>
+    private static string Escape(string name) => DotNetEmitter.EscapeMarkdownHeading(name);
 
     /// <summary>
     ///     Escapes characters in a link target that would terminate or corrupt a Markdown inline link.
@@ -305,6 +386,13 @@ internal sealed class TypeLinkResolver
             return Linkify(modifiedType.ElementType, currentFolder, contextNamespace, externalTypes, nullability);
         }
 
+        // Unsafe pointer types: linkify the pointed-at type and append an escaped '*' (a bare one
+        // could start emphasis); the pointer itself consumes no nullable flag (see TypeNameSimplifier)
+        if (typeRef is PointerType pointerType)
+        {
+            return Linkify(pointerType.ElementType, currentFolder, contextNamespace, externalTypes, nullability) + "\\*";
+        }
+
         // Every other type position (except non-generic value types and Nullable<T>, which the
         // compiler does not encode) consumes exactly one nullable flag, in pre-order
         var flag = TypeNameSimplifier.ConsumesNullableFlag(typeRef) ? (nullability?.Next() ?? (byte)0) : (byte)0;
@@ -317,13 +405,24 @@ internal sealed class TypeLinkResolver
             return LinkifyGenericParameter(genericParam, annotated);
         }
 
+        // Function pointers render in C# syntax with escaped punctuation; each part type is
+        // linkified in turn (consuming its own flags), and the pointer itself is never tracked
+        if (typeRef is FunctionPointerType functionPointer)
+        {
+            return TypeNameSimplifier.BuildFunctionPointer(
+                functionPointer,
+                t => Linkify(t, currentFolder, contextNamespace, externalTypes, nullability),
+                Escape);
+        }
+
         // C# tuples render as (A a, B b), with each element linkified in turn
         if (typeRef is GenericInstanceType tupleType && TypeNameSimplifier.IsTupleType(tupleType))
         {
             return TypeNameSimplifier.BuildTuple(
                 tupleType,
                 nullability,
-                e => Linkify(e, currentFolder, contextNamespace, externalTypes, nullability));
+                e => Linkify(e, currentFolder, contextNamespace, externalTypes, nullability),
+                Escape);
         }
 
         // Handle Nullable<T> → T?: Nullable itself is not encoded; the inner type consumes its own flag (if any)
@@ -353,7 +452,7 @@ internal sealed class TypeLinkResolver
             return LinkifyPrimitiveType(typeRef, contextNamespace, annotated);
         }
 
-        // Intra-assembly types get a relative Markdown link to their documentation page
+        // Intra-assembly types get a relative Markdown link to their documentation page, when they have one
         if (IsIntraAssembly(typeRef))
         {
             return LinkifyIntraAssemblyType(typeRef, currentFolder, annotated);
@@ -560,12 +659,12 @@ internal sealed class TypeLinkResolver
 
         return null;
     }
-    /// <summary>Renders a generic type parameter (e.g. <c>T</c>, <c>TKey</c>) as plain text.</summary>
+    /// <summary>Renders a generic type parameter (e.g. <c>T</c>, <c>TKey</c>) as plain, escaped text.</summary>
     /// <param name="genericParam">The generic parameter reference.</param>
     /// <param name="isNullableAnnotated">Whether the parameter itself is annotated nullable.</param>
-    /// <returns>The parameter name, with a trailing <c>?</c> when nullable-annotated.</returns>
+    /// <returns>The escaped parameter name, with a trailing <c>?</c> when nullable-annotated.</returns>
     private static string LinkifyGenericParameter(GenericParameter genericParam, bool isNullableAnnotated) =>
-        isNullableAnnotated ? genericParam.Name + "?" : genericParam.Name;
+        Escape(genericParam.Name) + (isNullableAnnotated ? "?" : string.Empty);
 
     /// <summary>Resolves an array type by linkifying its element type and appending the rank-aware suffix.</summary>
     /// <param name="arrayType">The array type reference.</param>
@@ -592,10 +691,10 @@ internal sealed class TypeLinkResolver
     /// <param name="typeRef">The primitive type reference.</param>
     /// <param name="contextNamespace">Namespace context for name simplification.</param>
     /// <param name="isNullableAnnotated">Whether the nullable-reference annotation is present.</param>
-    /// <returns>The simplified alias, with a trailing <c>?</c> when nullable-annotated.</returns>
+    /// <returns>The escaped simplified alias, with a trailing <c>?</c> when nullable-annotated.</returns>
     private static string LinkifyPrimitiveType(TypeReference typeRef, string contextNamespace, bool isNullableAnnotated)
     {
-        var alias = TypeNameSimplifier.Simplify(typeRef, contextNamespace);
+        var alias = Escape(TypeNameSimplifier.Simplify(typeRef, contextNamespace));
         return isNullableAnnotated ? alias + "?" : alias;
     }
 
@@ -607,7 +706,7 @@ internal sealed class TypeLinkResolver
     /// <returns>The simplified type name, with a trailing <c>?</c> when nullable-annotated.</returns>
     private string LinkifyExternalType(TypeReference typeRef, string currentFolder, ISet<ExternalTypeInfo> externalTypes, bool isNullableAnnotated)
     {
-        var name = TypeNameSimplifier.StripArity(typeRef.Name);
+        var name = Escape(TypeNameSimplifier.StripArity(typeRef.Name));
         var mapped = TryLinkExternalType(typeRef, currentFolder, name);
         if (mapped != null)
         {
@@ -622,6 +721,13 @@ internal sealed class TypeLinkResolver
     ///     Resolves a generic instance type to a Markdown cell value, linking the container
     ///     when it is intra-assembly and tracking it as external otherwise.
     /// </summary>
+    /// <remarks>
+    ///     A constructed type nested in a generic type is written as the C# chain
+    ///     <c>Outer\&lt;int\&gt;.[Inner](...)\&lt;string\&gt;</c>: the enclosing segments are plain text
+    ///     with their own (linkified) arguments and only the innermost type is linked, using the same
+    ///     argument split as <see cref="TypeNameSimplifier"/>. The arguments are linkified first in
+    ///     their flattened metadata order so the nullable flags are consumed as the compiler encodes them.
+    /// </remarks>
     /// <param name="genericType">The generic instance type to resolve.</param>
     /// <param name="currentFolder">Folder path of the containing Markdown file.</param>
     /// <param name="contextNamespace">Namespace context for name simplification.</param>
@@ -637,47 +743,61 @@ internal sealed class TypeLinkResolver
         NullabilityCursor? nullability,
         bool isNullableAnnotated)
     {
-        var containerName = TypeNameSimplifier.StripArity(genericType.Name);
+        var containerName = Escape(TypeNameSimplifier.StripArity(genericType.Name));
         var argTexts = genericType.GenericArguments
             .Select(arg => Linkify(arg, currentFolder, contextNamespace, externalTypes, nullability))
             .ToList();
-        var argsText = string.Join(", ", argTexts);
+
+        // Split the arguments between the enclosing segments (plain text) and the innermost type
+        var segments = TypeNameSimplifier.TryGetEnclosingGenericSegments(genericType);
+        var enclosingText = segments == null
+            ? string.Empty
+            : string.Concat(segments.Take(segments.Count - 1).Select(s =>
+                TypeNameSimplifier.FormatSegment(Escape(TypeNameSimplifier.StripArity(s.Segment.Name)), argTexts.GetRange(s.Start, s.Count), "\\<", ", ", "\\>") + "."));
+        var ownArgs = segments == null ? argTexts : argTexts.GetRange(segments[^1].Start, segments[^1].Count);
+        var argsText = ownArgs.Count == 0 ? string.Empty : $"\\<{string.Join(", ", ownArgs)}\\>";
         var suffix = isNullableAnnotated ? "?" : string.Empty;
 
         if (IsIntraAssembly(genericType))
         {
-            if (_generateLinks)
+            // A container without a page (obsolete, excluded, or not visible) is named, not linked
+            if (_generateLinks && HasPage(genericType))
             {
                 var pageKey = GetTypePageKey(genericType);
                 var relativePath = ComputeRelativePath(currentFolder, pageKey);
                 var containerLink = $"[{containerName}]({relativePath})";
-                return $"{containerLink}\\<{argsText}\\>{suffix}";
+                return $"{enclosingText}{containerLink}{argsText}{suffix}";
             }
 
-            return $"{containerName}\\<{argsText}\\>{suffix}";
+            return $"{enclosingText}{containerName}{argsText}{suffix}";
         }
 
         var mappedContainer = TryLinkExternalType(genericType.ElementType, currentFolder, containerName);
         if (mappedContainer != null)
         {
-            return $"{mappedContainer}\\<{argsText}\\>{suffix}";
+            return $"{enclosingText}{mappedContainer}{argsText}{suffix}";
         }
 
         TrackExternalType(genericType, externalTypes);
-        return $"{containerName}\\<{argsText}\\>{suffix}";
+        return $"{enclosingText}{containerName}{argsText}{suffix}";
     }
 
     /// <summary>
-    ///     Resolves a simple intra-assembly type reference to a Markdown link cell.
+    ///     Resolves a simple intra-assembly type reference to a Markdown link cell, or to its escaped
+    ///     name when links are off or the type has no page.
     /// </summary>
     /// <param name="typeRef">The intra-assembly type reference.</param>
     /// <param name="currentFolder">Folder path of the containing Markdown file.</param>
     /// <param name="isNullableAnnotated">Whether the nullable-reference annotation is present.</param>
-    /// <returns>A Markdown link of the form <c>[Name](relative/path.md)</c>.</returns>
+    /// <returns>
+    ///     A Markdown link of the form <c>[Name](relative/path.md)</c>, or the escaped name when no page
+    ///     is linked.
+    /// </returns>
     private string LinkifyIntraAssemblyType(TypeReference typeRef, string currentFolder, bool isNullableAnnotated)
     {
-        var simpleName = TypeNameSimplifier.StripArity(typeRef.Name);
-        if (!_generateLinks)
+        // A type without a page (obsolete, excluded, or not visible) is named, never linked
+        var simpleName = Escape(TypeNameSimplifier.StripArity(typeRef.Name));
+        if (!_generateLinks || !HasPage(typeRef))
         {
             return isNullableAnnotated ? simpleName + "?" : simpleName;
         }

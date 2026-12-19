@@ -26,6 +26,7 @@ flowchart TD
     FileMarkdownWriterFactory --> |implements| IMarkdownWriterFactory
     FileMarkdownWriter --> |implements| IMarkdownWriter
     CompactHeadingMarkdownWriter --> |decorates| IMarkdownWriter
+    CompactHeadingMarkdownWriter --> |numbers ids with| MarkdownText
     IMarkdownWriterFactory --> |creates| IMarkdownWriter
     FileMarkdownWriterFactory --> |writes through| FileScope
     FileMarkdownWriterFactory --> |validates with| FileNameRules
@@ -248,6 +249,27 @@ GitHub would give those headings, and forwards everything else to the wrapped wr
   can reject a level before opening the writer to wrap. See
   `docs/design/api-mark-core/compact-heading-markdown-writer.md`.
 - *Constraints*: Not thread-safe, like every `IMarkdownWriter`; one instance per file.
+
+**MarkdownText (public)**: Public static utility that turns raw API text into inline Markdown
+that renders exactly as written and computes the id GitHub gives a heading, with
+**HeadingAnchorTable**, which numbers the ids of one page as GitHub numbers repeated heading ids.
+
+- *Type*: In-process .NET public API.
+- *Role*: Shared utility — the .NET emitters escape every name and default value they place in
+  a heading, breadcrumb, link label, table cell, or prose with it, so every name is escaped by
+  one rule; `CompactHeadingMarkdownWriter` and the .NET gradual-disclosure emitter compute and
+  number their anchors with it, so ids agree in every output format.
+- *Contract*: `string EscapeInline(string text)` backslash-escapes `\`, `` ` ``, `*`, `<`, `>`,
+  and `~`; a run of `_` unless it is between two letters or digits; `&` only where it starts a
+  character reference; and `[` and `]` without a partner, or paired around a `]` that `(` follows, so
+  the text stays intact inside a link label. `string BuildHeadingAnchor(string heading)`
+  returns a heading's GitHub base id. `HeadingAnchorTable.RegisterHeading(string)` and
+  `Register(string)` return a page-unique id, numbered `-1`, `-2` past every id already taken. See
+  `docs/design/api-mark-core/markdown-text.md`.
+- *Constraints*: `MarkdownText` is pure and thread-safe; `EscapeInline` adds only backslashes, so a
+  heading id is unchanged, and must be applied once, to raw text, and never to text placed in a code
+  span. A `HeadingAnchorTable` belongs to one page and is not thread-safe; a page with explicit anchors
+  registers all of its headings before them.
 
 **GlobFileCollector (public utility)**: Stateless public static utility for discovering
 files on the filesystem using gitignore-style glob patterns.

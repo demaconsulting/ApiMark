@@ -25,6 +25,9 @@ public partial class DotNetGeneratorTests
     /// <summary>Expected headers for the Methods table — Member, Returns, and Description.</summary>
     private static readonly string[] MethodTableHeaders = ["Member", "Returns", "Description"];
 
+    /// <summary>The nested types declared (directly or deeper) in the <c>NestedFilterOuter</c> fixture, as page paths.</summary>
+    private static readonly string[] NestedFilterPages = ["Inner", "Inner/Deeper", "NestedRef", "OldNested", "OldNestedRef"];
+
     /// <summary>Flattens every piece of text a recorded Markdown operation would write, for content scans.</summary>
     /// <param name="operation">The recorded operation.</param>
     /// <returns>All text carried by the operation, newline-joined.</returns>
@@ -167,6 +170,69 @@ public partial class DotNetGeneratorTests
         Assert.True(
             factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/SampleClass"),
             "Expected type page for SampleClass");
+    }
+
+    /// <summary>
+    ///     Validates that members with function pointer types find their XML documentation (the
+    ///     compiler writes a function pointer as nothing in the member ID) and show the types in C#
+    ///     syntax rather than the metadata name <c>method</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_FunctionPointerMembers_ShowDocumentationAndCSharpTypes()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the type page and the overload page carry the summaries and the C# types
+        var typeText = string.Join('\n', factory.Writers["ApiMark.DotNet.Fixtures/FunctionPointerShapes"].Operations.Select(OperationText));
+        var invokeWriter = factory.Writers["ApiMark.DotNet.Fixtures/FunctionPointerShapes/Invoke"];
+        var invokeText = string.Join('\n', invokeWriter.Operations.Select(OperationText));
+        Assert.DoesNotContain("method ", typeText, StringComparison.Ordinal);
+        Assert.DoesNotContain(DotNetEmitter.NoDescriptionPlaceholder, typeText, StringComparison.Ordinal);
+        Assert.Contains("Invokes nothing; takes three function pointers.", invokeText, StringComparison.Ordinal);
+        Assert.Contains("Stores nothing; takes function pointers as an array, by reference, and as a pointer.", typeText, StringComparison.Ordinal);
+        Assert.Contains("Converts a value to its callback.", string.Join('\n', factory.Writers["ApiMark.DotNet.Fixtures/FunctionPointerShapes/operators"].Operations.Select(OperationText)), StringComparison.Ordinal);
+        Assert.Equal(
+            @"Invoke(delegate\*\<int, void\>, delegate\* unmanaged[Cdecl]\<int, int\>, delegate\*\<ref int, out string?, in int, void\>)",
+            invokeWriter.Operations.OfType<HeadingOperation>().First().Text);
+    }
+
+    /// <summary>
+    ///     Validates that at the default tier (PublicAndProtected) explicit implementations of public,
+    ///     protected, and protected internal interfaces get rows and pages and can be linked from a cref,
+    ///     while those of private, private protected, and internal interfaces get none.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_DefaultTier_DocumentsExplicitImplementationsOfVisibleInterfaces()
+    {
+        // Arrange: the default options leave the visibility at its default tier
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(new DotNetGeneratorOptions
+        {
+            AssemblyPath = FixturePaths.GetFixtureDll(),
+            XmlDocPath = FixturePaths.GetFixtureXmlDoc(),
+        });
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: pages exist exactly for the visible interfaces
+        const string implementer = "ApiMark.DotNet.Fixtures/ExplicitVisibilityHost/Implementer";
+        Assert.True(factory.Writers.ContainsKey($"{implementer}/IPublicHook.Hook"), "Expected the public hook page");
+        Assert.True(factory.Writers.ContainsKey($"{implementer}/IPublicHook.Level"), "Expected the public level page");
+        Assert.True(factory.Writers.ContainsKey($"{implementer}/IProtectedHook.Hook"), "Expected the protected hook page");
+        Assert.True(factory.Writers.ContainsKey($"{implementer}/IProtectedInternalHook.Hook"), "Expected the protected internal hook page");
+        Assert.False(factory.Writers.ContainsKey($"{implementer}/IPrivateProtectedHook.Hook"), "Unexpected private protected hook page");
+        Assert.False(factory.Writers.ContainsKey($"{implementer}/IPrivateHook.Hook"), "Unexpected private hook page");
+        Assert.False(factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/ContractImplementer/IInternalContract.Run"), "Unexpected internal contract page");
+
+        // The cref in the remarks of Implementer links to the explicit member's page
+        var typeText = string.Join('\n', factory.Writers[implementer].Operations.Select(OperationText));
+        Assert.Contains("](Implementer/IPublicHook.Hook.md)", typeText, StringComparison.Ordinal);
     }
 
     /// <summary>Validates that obsolete types are excluded when <see cref="DotNetGeneratorOptions.IncludeObsolete"/> is false.</summary>
@@ -2145,11 +2211,11 @@ public partial class DotNetGeneratorTests
 
         // Assert: every heading has its own anchor, so a checked operator and its unchecked
         // counterpart are linked separately
-        var anchors = h2Headings.Select(DotNetEmitterGradualDisclosure.BuildHeadingAnchor).ToList();
+        var anchors = h2Headings.Select(MarkdownText.BuildHeadingAnchor).ToList();
         Assert.Equal(anchors.Count, anchors.Distinct(StringComparer.Ordinal).Count());
         Assert.NotEqual(
-            DotNetEmitterGradualDisclosure.BuildHeadingAnchor("operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)"),
-            DotNetEmitterGradualDisclosure.BuildHeadingAnchor("operator +(CheckedOperatorsStruct, CheckedOperatorsStruct)"));
+            MarkdownText.BuildHeadingAnchor("operator checked +(CheckedOperatorsStruct, CheckedOperatorsStruct)"),
+            MarkdownText.BuildHeadingAnchor("operator +(CheckedOperatorsStruct, CheckedOperatorsStruct)"));
     }
 
     /// <summary>
@@ -3180,6 +3246,30 @@ public partial class DotNetGeneratorTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="DotNetGenerator.BuildMethodIdFromReference"/> names a static
+    ///     constructor <c>#cctor</c>, as the compiler does, rather than its metadata name
+    ///     <c>.cctor</c>, so the ID is the one <see cref="DotNetEmitter.BuildMemberId"/> builds and the
+    ///     constructor's authored summary is found under it.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_BuildMethodIdFromReference_StaticConstructor_MatchesCompilerXmlDocId()
+    {
+        // Arrange: the fixture's documented static constructor and its compiler-written XML docs
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var staticConstructor = assembly.MainModule.Types.Single(t => t.Name == "StaticFixtureClass").Methods
+            .Single(m => m.Name == DotNetEmitter.StaticConstructorMethodName);
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+
+        // Act
+        var referenceId = DotNetGenerator.BuildMethodIdFromReference(staticConstructor);
+
+        // Assert: the compiler's ID, shared with BuildMemberId, under which the summary is found
+        Assert.Equal("M:ApiMark.DotNet.Fixtures.StaticFixtureClass.#cctor", referenceId);
+        Assert.Equal(DotNetEmitter.BuildMemberId(staticConstructor), referenceId);
+        Assert.Equal("Initializes the fixture label.", xmlDocs.GetSummary(referenceId));
+    }
+
+    /// <summary>
     ///     Verifies that <see cref="DotNetGenerator.ComputeRootNamespaces"/> treats the global
     ///     namespace (empty string) as a sibling root that neither hides nor is hidden by others.
     /// </summary>
@@ -3191,6 +3281,39 @@ public partial class DotNetGeneratorTests
 
         // Assert
         Assert.Equal(["", "A", "C"], roots);
+    }
+
+    /// <summary>
+    ///     Verifies that <see cref="DotNetGenerator.ComputeRootNamespaces"/> sorts the roots by ordinal value
+    ///     under a culture whose comparison orders them differently (<c>Beta</c> before <c>alpha</c>).
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_ComputeRootNamespaces_MixedCaseUnderSwedishCulture_UsesOrdinalOrder()
+    {
+        // Act
+        var roots = CultureScope.Run("sv-SE", () => DotNetGenerator.ComputeRootNamespaces(["alpha", "Beta", "Beta.Inner", "_Gamma"]));
+
+        // Assert
+        Assert.Equal(["Beta", "_Gamma", "alpha"], roots);
+    }
+
+    /// <summary>
+    ///     Verifies that the parsed model lists namespaces and each namespace's types in ordinal order
+    ///     under a culture whose comparison orders the mixed-case fixture names differently.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Parse_MixedCaseNamesUnderSwedishCulture_ListsNamespacesAndTypesInOrdinalOrder()
+    {
+        // Act
+        var model = CultureScope.Run("sv-SE", () => ((DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext())).Model);
+
+        // Assert: the upper-case child namespace and type names come first, as ordinal order puts them
+        const string parent = "ApiMark.DotNet.Fixtures.OrdinalSort";
+        Assert.Equal(
+            [$"{parent}.Beta", $"{parent}.alpha"],
+            model.AllNamespaces.Where(n => n.StartsWith(parent + ".", StringComparison.Ordinal)));
+        Assert.Equal(["SortedMembers", "Zulu", "alphaShape"], model.ByNamespace[parent].Select(t => t.Name));
+        Assert.Equal(model.AllNamespaces.OrderBy(n => n, StringComparer.Ordinal), model.AllNamespaces);
     }
 
     /// <summary>
@@ -3320,5 +3443,434 @@ public partial class DotNetGeneratorTests
         {
             Directory.Delete(tempDir.FullName, recursive: true);
         }
+    }
+
+    /// <summary>
+    ///     Validates that the constructors of types with <c>required</c> members — which the compiler
+    ///     marks with its own <c>[Obsolete]</c> — are documented, while a constructor the source marks
+    ///     <c>[Obsolete]</c> stays hidden unless obsolete members are included.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var obsoleteFactory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+        new DotNetGenerator(BuildOptions(includeObsolete: true)).Parse(new InMemoryContext()).Emit(obsoleteFactory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: every type lists its compiler-marked constructor
+        Assert.Contains(ConstructorRows(factory, "RequiredExportOptions"), row => row.Contains("RequiredExportOptions()", StringComparison.Ordinal));
+        Assert.Contains(ConstructorRows(factory, "RequiredDerivedClass"), row => row.Contains("RequiredDerivedClass()", StringComparison.Ordinal));
+        Assert.Contains(ConstructorRows(factory, "RequiredRecord"), row => row.Contains("RequiredRecord(int Id)", StringComparison.Ordinal));
+        var rows = ConstructorRows(factory, "RequiredConstructorsClass");
+        Assert.Contains(rows, row => row.Contains("RequiredConstructorsClass (2 overloads)", StringComparison.Ordinal));
+
+        // Assert: the source-level [Obsolete] constructor is hidden by default and shown on request
+        Assert.Contains(ConstructorRows(obsoleteFactory, "RequiredConstructorsClass"), row => row.Contains("RequiredConstructorsClass (3 overloads)", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that ref structs — which the compiler marks with its own <c>[Obsolete]</c> — are
+    ///     documented by default, while a ref struct the source marks <c>[Obsolete]</c> stays hidden
+    ///     unless obsolete members are included.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_RefStructTypes_DocumentedByDefault()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var obsoleteFactory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+        new DotNetGenerator(BuildOptions(includeObsolete: true)).Parse(new InMemoryContext()).Emit(obsoleteFactory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the compiler-marked ref structs have pages and namespace rows by default
+        Assert.True(factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/RefStructSample"), "RefStructSample should be documented");
+        Assert.True(factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/ReadOnlyRefStructSample"), "ReadOnlyRefStructSample should be documented");
+        Assert.True(factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/RefFieldShapes"), "RefFieldShapes should be documented");
+        var namespaceRows = factory.Writers["ApiMark.DotNet.Fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(namespaceRows, cell => cell.StartsWith("[RefStructSample]", StringComparison.Ordinal));
+        Assert.Contains(namespaceRows, cell => cell.StartsWith("[ReadOnlyRefStructSample]", StringComparison.Ordinal));
+        Assert.Contains(namespaceRows, cell => cell.StartsWith("[RefFieldShapes]", StringComparison.Ordinal));
+
+        // Assert: the source-level [Obsolete] ref struct is hidden by default and shown on request
+        Assert.False(factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/ObsoleteRefStructSample"), "ObsoleteRefStructSample should be excluded by default");
+        Assert.True(obsoleteFactory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/ObsoleteRefStructSample"), "ObsoleteRefStructSample should be included on request");
+    }
+
+    /// <summary>
+    ///     Validates that a member table names a type of the documented assembly that gets no page (obsolete
+    ///     while obsolete APIs are not included, or matched by an exclude pattern) without a link, and links
+    ///     it once it has a page.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_MemberTypeWithoutPage_NotLinked()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var obsoleteFactory = new InMemoryMarkdownWriterFactory();
+        var excludeFactory = new InMemoryMarkdownWriterFactory();
+        var excludeOptions = BuildOptions(
+            includeObsolete: true,
+            excludePatterns: ["ApiMark.DotNet.Fixtures.ObsoleteClass", "ApiMark.DotNet.Fixtures.SampleClass"]);
+
+        // Act
+        new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+        new DotNetGenerator(BuildOptions(includeObsolete: true)).Parse(new InMemoryContext()).Emit(obsoleteFactory, new EmitConfig(), new InMemoryContext());
+        new DotNetGenerator(excludeOptions).Parse(new InMemoryContext()).Emit(excludeFactory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the obsolete types have no page by default, so they are named, not linked
+        Assert.Equal(
+            ["ObsoleteClass?", "ObsoleteGenericClass\\<[SampleClass](SampleClass.md)\\>", "[SampleClass](SampleClass.md)"],
+            ReturnsCells(factory, "ObsoleteTypeConsumer"));
+
+        // Assert: with obsolete APIs included, every type has a page and is linked
+        Assert.Equal(
+            ["[ObsoleteClass](ObsoleteClass.md)?", "[ObsoleteGenericClass](ObsoleteGenericClass{1}.md)\\<[SampleClass](SampleClass.md)\\>", "[SampleClass](SampleClass.md)"],
+            ReturnsCells(obsoleteFactory, "ObsoleteTypeConsumer"));
+
+        // Assert: excluded types have no page, so they are named, not linked
+        Assert.Equal(
+            ["ObsoleteClass?", "[ObsoleteGenericClass](ObsoleteGenericClass{1}.md)\\<SampleClass\\>", "SampleClass"],
+            ReturnsCells(excludeFactory, "ObsoleteTypeConsumer"));
+    }
+
+    /// <summary>Returns the Returns cells of the Methods table on a fixture type page, in row order.</summary>
+    /// <param name="factory">The factory that recorded the emitted pages.</param>
+    /// <param name="typeName">The fixture type name (page name).</param>
+    /// <returns>The Returns cell of every method row.</returns>
+    private static List<string> ReturnsCells(InMemoryMarkdownWriterFactory factory, string typeName) =>
+        factory.Writers[$"ApiMark.DotNet.Fixtures/{typeName}"].Operations
+            .OfType<TableOperation>()
+            .Single(t => t.Headers.SequenceEqual(MethodTableHeaders))
+            .Rows.Select(r => r[1])
+            .ToList();
+
+    /// <summary>
+    ///     Validates that nested types follow the obsolete filter: an obsolete nested class and a nested ref struct
+    ///     the source marks obsolete get no page and no Nested Types row unless obsolete APIs are included, while a
+    ///     nested ref struct, which only the compiler marks obsolete, is always documented.
+    /// </summary>
+    /// <param name="includeObsolete">Whether obsolete APIs are included.</param>
+    /// <param name="expectedPages">The nested pages expected under <c>NestedFilterOuter</c>.</param>
+    [Theory]
+    [InlineData(false, new[] { "Inner", "Inner/Deeper", "NestedRef" })]
+    [InlineData(true, new[] { "Inner", "Inner/Deeper", "NestedRef", "OldNested", "OldNestedRef" })]
+    public void DotNetGenerator_Generate_ObsoleteNestedTypes_FollowObsoleteFilter(bool includeObsolete, string[] expectedPages)
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(BuildOptions(includeObsolete: includeObsolete)).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: exactly the expected nested pages exist, and the Nested Types rows match the direct ones
+        Assert.Equal(expectedPages, NestedFilterPages.Where(p => factory.Writers.ContainsKey($"ApiMark.DotNet.Fixtures/NestedFilterOuter/{p}")));
+        Assert.Equal(expectedPages.Where(p => !p.Contains('/')), NestedTypeRowNames(factory, "NestedFilterOuter"));
+    }
+
+    /// <summary>
+    ///     Validates that an exclude pattern naming a nested type removes its page, its Nested Types row, and
+    ///     every type nested in it, while a pattern naming a type nested two levels deep removes only that type.
+    /// </summary>
+    /// <param name="pattern">The exclude pattern.</param>
+    /// <param name="expectedPages">The nested pages expected under <c>NestedFilterOuter</c>.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner", new[] { "NestedRef" })]
+    [InlineData("ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner.Deeper", new[] { "Inner", "NestedRef" })]
+    public void DotNetGenerator_Generate_ExcludedNestedType_RemovedFromOutput(string pattern, string[] expectedPages)
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(BuildOptions(excludePatterns: [pattern])).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the excluded type and everything nested in it is gone, from pages and from Nested Types rows
+        Assert.Equal(expectedPages, NestedFilterPages.Where(p => factory.Writers.ContainsKey($"ApiMark.DotNet.Fixtures/NestedFilterOuter/{p}")));
+        Assert.Equal(expectedPages.Where(p => !p.Contains('/')), NestedTypeRowNames(factory, "NestedFilterOuter"));
+        if (expectedPages.Contains("Inner"))
+        {
+            Assert.Empty(NestedTypeRowNames(factory, "NestedFilterOuter/Inner"));
+        }
+    }
+
+    /// <summary>
+    ///     Validates that single-file output applies the same nested-type filters: obsolete nested types are left out
+    ///     by default (the nested ref struct stays), and an excluded nested type is left out with its own nested types.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_SingleFile_NestedTypesFollowObsoleteAndExcludeFilters()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var excludeFactory = new InMemoryMarkdownWriterFactory();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile };
+
+        // Act
+        new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext()).Emit(factory, config, new InMemoryContext());
+        new DotNetGenerator(BuildOptions(excludePatterns: ["ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner"]))
+            .Parse(new InMemoryContext()).Emit(excludeFactory, config, new InMemoryContext());
+
+        // Assert: by default the obsolete nested types have no heading, and the rest do
+        Assert.Equal(["NestedFilterOuter", "Inner", "Deeper", "NestedRef"], NestedFilterSingleFileHeadings(factory));
+
+        // Assert: excluding Inner also removes the type nested in it
+        Assert.Equal(["NestedFilterOuter", "NestedRef"], NestedFilterSingleFileHeadings(excludeFactory));
+    }
+
+    /// <summary>
+    ///     Validates that a link to an obsolete nested type, which has no page by default, is never written: the
+    ///     Returns cell names the type unlinked and a <c>cref</c> to it stays a code span.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_ObsoleteNestedType_NotLinked()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: neither the Returns cell nor the description links to the missing page
+        var row = factory.Writers["ApiMark.DotNet.Fixtures/NestedFilterOuter"].Operations
+            .OfType<TableOperation>()
+            .Single(t => t.Headers.SequenceEqual(MethodTableHeaders))
+            .Rows.Single();
+        Assert.Equal("OldNested?", row[1]);
+        Assert.Contains("`OldNested`", row[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("OldNested.md", row[2], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the documentation coverage check and the generated output agree on nested types: every
+    ///     nested type the check covers has a page, and every nested type left out of the output (obsolete, or
+    ///     excluded with its own nested types) is skipped by the check.
+    /// </summary>
+    /// <param name="extraPattern">An additional exclude pattern, or an empty string for none.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner")]
+    public void DotNetGenerator_CheckDocumentationCoverage_NestedTypes_MatchGeneratedPages(string extraPattern)
+    {
+        // Arrange: an empty XML documentation file, so every checked type is reported, scoped to NestedFilterOuter
+        var docPath = Path.GetTempFileName();
+        File.WriteAllText(docPath, "<?xml version=\"1.0\"?><doc><assembly><name>X</name></assembly><members /></doc>");
+        try
+        {
+            List<string> patterns;
+            using (var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll()))
+            {
+                patterns = assembly.MainModule.Types
+                    .Where(t => !t.IsNested && t.FullName != "ApiMark.DotNet.Fixtures.NestedFilterOuter")
+                    .Select(t => t.FullName)
+                    .ToList();
+            }
+
+            if (extraPattern.Length > 0)
+            {
+                patterns.Add(extraPattern);
+            }
+
+            var options = BuildOptions(excludePatterns: patterns);
+            options.XmlDocPath = docPath;
+            var generator = new DotNetGenerator(options);
+            var factory = new InMemoryMarkdownWriterFactory();
+
+            // Act
+            var emitter = generator.Parse(new InMemoryContext());
+            var coverage = generator.CheckDocumentationCoverage("Public");
+            emitter.Emit(factory, new EmitConfig(), new InMemoryContext());
+
+            // Assert: the nested types the check reports are exactly the nested types with a page
+            var checkedNested = coverage.UndocumentedItems
+                .Where(i => i.Kind == "Type" && i.DisplayName.StartsWith("ApiMark.DotNet.Fixtures.NestedFilterOuter.", StringComparison.Ordinal))
+                .Select(i => i.DisplayName["ApiMark.DotNet.Fixtures.NestedFilterOuter.".Length..].Replace('.', '/'))
+                .Order(StringComparer.Ordinal);
+            var emittedNested = NestedFilterPages.Where(p => factory.Writers.ContainsKey($"ApiMark.DotNet.Fixtures/NestedFilterOuter/{p}"));
+            Assert.Equal(emittedNested, checkedNested);
+            Assert.DoesNotContain("OldNested", emittedNested);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>Returns the type names of the Nested Types table on a fixture type page, or none when it has no such table.</summary>
+    /// <param name="factory">The factory that recorded the emitted pages.</param>
+    /// <param name="typePath">The fixture type page path under the namespace folder.</param>
+    /// <returns>The link text of every Nested Types row, without the declaring type prefix.</returns>
+    private static List<string> NestedTypeRowNames(InMemoryMarkdownWriterFactory factory, string typePath)
+    {
+        var operations = factory.Writers[$"ApiMark.DotNet.Fixtures/{typePath}"].Operations.ToList();
+        var index = operations.FindIndex(op => op is HeadingOperation h && h.Text == "Nested Types");
+        return index < 0
+            ? []
+            : operations.Skip(index + 1).OfType<TableOperation>().First().Rows
+                .Select(r => Regex.Match(r[0], @"^\[(?:[^\]]*\.)?([^\].]+)\]").Groups[1].Value)
+                .ToList();
+    }
+
+    /// <summary>
+    ///     Returns the type headings of the <c>NestedFilterOuter</c> section of the single-file output: the level-3
+    ///     headings from the outer type up to the first level-3 heading that is not one of its nested types.
+    /// </summary>
+    /// <param name="factory">The factory that recorded the single-file output.</param>
+    /// <returns>The type heading texts, outer type first.</returns>
+    private static List<string> NestedFilterSingleFileHeadings(InMemoryMarkdownWriterFactory factory)
+    {
+        string[] nestedNames = ["Inner", "Deeper", "NestedRef", "OldNested", "OldNestedRef"];
+        var typeHeadings = factory.Writers["api"].Operations
+            .OfType<HeadingOperation>()
+            .Where(h => h.Level == 3)
+            .Select(h => h.Text)
+            .SkipWhile(text => text != "NestedFilterOuter")
+            .ToList();
+        return typeHeadings.Take(1).Concat(typeHeadings.Skip(1).TakeWhile(nestedNames.Contains)).ToList();
+    }
+
+    /// <summary>Returns the Member cells of the Constructors table on a fixture type page, or none when the page has no such table.</summary>
+    /// <param name="factory">The factory that recorded the emitted pages.</param>
+    /// <param name="typeName">The fixture type name (page name).</param>
+    /// <returns>The Member cell of every constructor row.</returns>
+    private static List<string> ConstructorRows(InMemoryMarkdownWriterFactory factory, string typeName)
+    {
+        var operations = factory.Writers[$"ApiMark.DotNet.Fixtures/{typeName}"].Operations.ToList();
+        var ctorIndex = operations.FindIndex(op => op is HeadingOperation h && h.Text == "Constructors");
+        return ctorIndex < 0
+            ? []
+            : operations.Skip(ctorIndex + 1).OfType<TableOperation>().First().Rows.Select(r => r[0]).ToList();
+    }
+
+    /// <summary>
+    ///     Validates that the inheritance target of every explicit implementation of a closed or own-parameter
+    ///     generic interface member — method, generic method, property, indexer, and event — equals the
+    ///     interface member's own ID, which names the open interface type.
+    /// </summary>
+    /// <param name="typeFullName">The metadata full name of the implementing fixture type.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.LegalNames.ExplicitGenericImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitNestedImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitShapeImpl")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitGenericHost`1")]
+    [InlineData("ApiMark.DotNet.Fixtures.ExplicitValueImpl")]
+    public void DotNetGenerator_BuildMethodIdFromReference_ClosedGenericInterfaceOverride_MatchesInterfaceMemberId(string typeFullName)
+    {
+        // Arrange: every explicit method, property accessor, and event accessor override
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType(typeFullName);
+        var methods = type.Methods.Where(m => !m.IsSpecialName && m.HasOverrides).SelectMany(m => m.Overrides).ToList();
+        var properties = type.Properties.Select(p => (p.GetMethod ?? p.SetMethod!).Overrides.Single()).ToList();
+        var events = type.Events.Select(e => e.AddMethod.Overrides.Single()).ToList();
+        Assert.NotEmpty(methods);
+
+        // Act
+        var methodPairs = methods.Select(o => (Actual: (string?)DotNetGenerator.BuildMethodIdFromReference(o), Expected: DotNetEmitter.BuildMemberId(o.Resolve()))).ToList();
+        var propertyPairs = properties.Select(o => (
+            Actual: DotNetGenerator.MapAccessorReferenceToPropertyId(o, "get_") ?? DotNetGenerator.MapAccessorReferenceToPropertyId(o, "set_"),
+            Expected: DotNetEmitter.BuildMemberId(o.Resolve().DeclaringType.Properties.Single(p => p.GetMethod == o.Resolve() || p.SetMethod == o.Resolve())))).ToList();
+        var eventPairs = events.Select(o => (
+            Actual: DotNetGenerator.MapAccessorReferenceToEventId(o, "add_"),
+            Expected: DotNetEmitter.BuildMemberId(o.Resolve().DeclaringType.Events.Single(e => e.AddMethod == o.Resolve())))).ToList();
+
+        // Assert: each target names the open interface type, like the interface member's own ID
+        Assert.All(methodPairs.Concat(propertyPairs).Concat(eventPairs), pair => Assert.Equal(pair.Expected, pair.Actual));
+        Assert.All(methodPairs, pair => Assert.DoesNotContain("<", pair.Actual!, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that explicit interface members are documented from their own XML documentation or,
+    ///     for a bare <c>&lt;inheritdoc/&gt;</c>, from the closed generic interface member they implement,
+    ///     instead of the no-description placeholder.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_ExplicitInterfaceMembers_ShowDocumentation()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions(ApiVisibility.All));
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: own documentation of an explicit member of a nested generic interface
+        Assert.Contains(PageText(factory, "ExplicitNestedImpl/", ".Combine"), t => t.Contains("Combines a name and a count into a total.", StringComparison.Ordinal));
+
+        // Assert: inherited documentation of explicit members of a closed generic interface
+        Assert.Contains(PageText(factory, "ExplicitGenericImpl/", "IGenericSource{int}.GetItem"), t => t.Contains("Gets an item.", StringComparison.Ordinal));
+        Assert.Contains(PageText(factory, "ExplicitGenericImpl/", "IGenericSource{int}.Current"), t => t.Contains("Gets or sets the current value.", StringComparison.Ordinal));
+        Assert.Contains(PageText(factory, "ExplicitGenericImpl/", "IGenericSource{int}.Changed"), t => t.Contains("Raised when the source changes.", StringComparison.Ordinal));
+        Assert.DoesNotContain(PageText(factory, "ExplicitGenericImpl/", "IGenericSource{int}.GetItem"), t => t.Contains(DotNetEmitter.NoDescriptionPlaceholder, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that an implicitly implemented interface indexer with a bare <c>&lt;inheritdoc/&gt;</c>
+    ///     inherits the interface indexer's documentation, whose ID carries the index parameter list.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_ImplicitIndexerImplementation_InheritsDocumentation()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Contains(
+            PageText(factory, "ImplicitIndexerClass/", "Item"),
+            t => t.Contains("An indexer whose explicit-interface-implementation override ID must carry the index parameter.", StringComparison.Ordinal));
+    }
+
+    /// <summary>Returns the paragraph texts of the single page whose key contains <paramref name="folder"/> and ends with <paramref name="suffix"/>.</summary>
+    /// <param name="factory">The factory that recorded the emitted pages.</param>
+    /// <param name="folder">A key fragment naming the type folder, for example <c>Widget/</c>.</param>
+    /// <param name="suffix">The end of the page key.</param>
+    /// <returns>The texts of every paragraph on the page.</returns>
+    private static List<string> PageText(InMemoryMarkdownWriterFactory factory, string folder, string suffix) =>
+        factory.Writers
+            .Single(w => w.Key.Contains(folder, StringComparison.Ordinal) && w.Key.EndsWith(suffix, StringComparison.Ordinal))
+            .Value.Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+
+    /// <summary>
+    ///     Validates that at the All tier explicitly implemented generic-math operators are documented on
+    ///     the operators page with C# headings, signatures, and their summaries, get no member pages of
+    ///     their own, and that explicit members appear in overview rows without <c>private</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_GenericMathExplicitOperators_RenderOnOperatorsPageInCSharp()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions(ApiVisibility.All));
+        const string vector = "GenericMathVector";
+        const string self = "GenericMathVector, GenericMathVector, GenericMathVector";
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the operators page names the explicit operators in C# syntax
+        var operators = factory.Writers[$"ApiMark.DotNet.Fixtures/{vector}/operators"].Operations;
+        var headings = operators.OfType<HeadingOperation>().Select(h => h.Text).ToList();
+        Assert.Contains($"IAdditionOperators\\<{self}\\>.operator checked +({vector}, {vector})", headings);
+        Assert.Contains($"IEqualityOperators\\<{vector}, {vector}, bool\\>.operator ==({vector}, {vector})", headings);
+        Assert.Contains($"operator +({vector}, {vector})", headings);
+        Assert.DoesNotContain(headings, h => h.Contains("op_", StringComparison.Ordinal));
+        var signatures = operators.OfType<SignatureOperation>().Select(o => o.Code).ToList();
+        Assert.Contains($"static {vector} IAdditionOperators<{self}>.operator checked +({vector} left, {vector} right)", signatures);
+        Assert.Contains(operators.OfType<ParagraphOperation>(), o => o.Text == "Adds two vectors with overflow checking.");
+
+        // Assert: no member page for an explicit operator, and rows carry no private keyword
+        Assert.DoesNotContain(factory.Writers.Keys, k => k.Contains($"{vector}/", StringComparison.Ordinal) && k.Contains(".op_", StringComparison.Ordinal));
+        var rows = factory.Writers["ApiMark.DotNet.Fixtures/LegalNames/ExplicitGenericImpl"].Operations.OfType<TableOperation>()
+            .SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(rows, r => r.StartsWith("[IGenericSource\\<int\\>.GetItem()]", StringComparison.Ordinal));
+        Assert.DoesNotContain(rows, r => r.Contains("private", StringComparison.Ordinal));
     }
 }

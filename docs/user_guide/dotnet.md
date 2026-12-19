@@ -1,5 +1,7 @@
 # .NET Documentation
 
+<!-- cspell:ignore processint -->
+
 ## Prerequisites
 
 The ApiMark CLI tool requires the .NET SDK 10.0 or later. See the *Installation* section
@@ -86,6 +88,12 @@ visible types is controlled by `--visibility`:
 - `PublicAndProtected` — public and protected members (default)
 - `All` — all types including internal
 
+A type's declaration lists its base class and the interfaces it declares, together with their base interfaces
+(`class Widget : IBar, IFoo` when `IBar` extends `IFoo`); an interface implemented only through the base class is
+listed on the base class's page. It lists only the interfaces visible at the tier: below `All`, an internal,
+private, or private protected interface, or one built from such a type (`IEquatable<Hidden>`), is left out, as it has
+no page and is not part of the documented API.
+
 > **Default visibility.** The default for C# is `PublicAndProtected`, so protected members appear in
 > output unless you pass `--visibility Public` (or set `ApiMarkVisibility` to `Public`). C++ and VHDL
 > default to `Public`. This setting is independent of `--enforce-docs`, which has its own tier and
@@ -98,10 +106,48 @@ Operator overloads are grouped together on a dedicated `operators.md` page withi
 type folder. Operators are named in C# syntax: `operator +`, `operator >>>`, `implicit operator double`,
 and C# 11 checked operators with the `checked` keyword (`operator checked +`,
 `explicit operator checked byte`), so a checked operator and its unchecked counterpart get separate
-headings and anchors. Anchors drop the operator symbol, so operators that differ only in their symbol
-(`operator +(V, V)` and `operator *(V, V)`) share an anchor and a link to the later one opens the first one's
-section. The C# 14 compound-assignment and instance increment and decrement operators
+headings and anchors. Each operator on the operators page has its own anchor, which names the operator with a word
+instead of its symbol: `operator +(Vector, Vector)` is `operators.md#operator-plus-vector-vector` and
+`operator *(Vector, Vector)` is `operators.md#operator-multiply-vector-vector` (other words include `minus`, `divide`,
+`negate`, `unary-plus`, `equals`, `checked-plus`, and `plus-assign`; a conversion uses its heading words, as in
+`implicit-operator-double-money`). Two operators whose anchors would still be equal (parameter types that differ only
+in punctuation, such as `int` and `int[]`), or an operator whose anchor would repeat the id of another heading on the
+page (the anchor `operator-negate-v` of `operator -(V)` against the heading `operator +(Negate, V)`), get `-1`, `-2`,
+and so on, as GitHub numbers repeated headings, so no id appears twice on the page.
+Cross-reference links to an operator use its
+anchor. The C# 14 compound-assignment and instance increment and decrement operators
 (`operator +=`, `operator checked ++`) are shown as instance members, without `static`, in their signatures.
+
+Explicit interface implementations are named and declared as in C#, with the
+interface before the member name and without `private`: `IGenericSource<int>.GetItem()` with the signature
+`int IGenericSource<int>.GetItem()`, and `IIndexerSource.Item` with `int IIndexerSource.this[int index] { get; set; }`.
+The interface keeps the nullable annotations of its type arguments as the type declares them in headings, rows,
+signatures, and cref labels (`IEquatable<Foo?>.Equals(Foo?)`); page names do not show them
+(`IEquatable{Foo}.Equals.md`), because the compiler's member names and IDs do not either.
+Explicitly implemented interface operators, such as generic-math operators, are listed on the operators page
+(`IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)`, signature
+`static Vector IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector left, Vector right)`). Indexers
+keep the name `Item` in headings and tables; their signatures declare `this[int index]`, and their pages list the index
+parameters with their `<param>` descriptions in a Parameters table, as method pages do. An explicit implementation of
+an ordinary interface method that is only named like an operator (`int IFoo.op_Addition(int, int)`) stays a method.
+
+An explicit implementation is private in compiled metadata, but callers reach it through the interface, so it is
+documented at a `--visibility` tier exactly when the interface member it implements is visible at that tier. That
+member's own accessibility counts (a C# 8 interface can declare `protected` or `internal` members), and so do the
+interface itself, each type it is nested in, and its type arguments:
+
+| Implemented interface member | `Public` | `PublicAndProtected` | `All` |
+| --- | --- | --- | --- |
+| A member of a public interface, such as `IEnumerable<string?>` | yes | yes | yes |
+| A member of a nested `protected` or `protected internal` interface | no | yes | yes |
+| A member of a `private`, `private protected`, or `internal` interface | no | no | yes |
+| A member of `IEquatable<Hidden>`, where `Hidden` is internal | no | no | yes |
+| A `protected` member of a public interface | no | yes | yes |
+| An `internal` member of a public interface | no | no | yes |
+
+An explicit property shows all of its accessors (`int IFoo.Level { get; set; }`). When the interface's assembly cannot
+be loaded (pass it with `--reference-paths`), the implementation is treated as visible, because another assembly's
+interface can normally only be implemented when it is public.
 `const` fields and enum members render their compile-time value in the
 signature (e.g. `public const string DefaultName = "default"`, `Active = 0`).
 
@@ -112,7 +158,11 @@ and members the type overrides or hides. Inherited members get no pages of their
 by `--enforce-docs`. The visibility tier applies to inherited members too: `Public` lists public members,
 `PublicAndProtected` also lists protected and protected internal members (for example a protected field of an
 external base class), and `All` lists every non-private member. A base type that has a page is linked in the
-"Inherited from" heading, including nested base types; an unmapped external base appears as plain text. If a
+"Inherited from" heading, including nested base types; a base type without a page (generated, obsolete while
+obsolete APIs are left out, or excluded with `--exclude`) is named in a code span, and an unmapped external base
+appears as plain text. The same rule applies to every type reference in a member table (a Type, Returns, or
+parameter cell): a type of the documented assembly is linked only when it has a page, and otherwise it is named
+without a link, so no link points at a page that is never written. If a
 base type's assembly cannot be resolved, a note says so; supply the assembly with
 `--reference-paths` to list its members.
 
@@ -138,7 +188,10 @@ setter, a called method or a lambda, do not count).
 ### Signature Details
 
 Signatures follow C# source syntax: parameter default values (`int count = 5`), per-type
-nullability (`Func<Wire, WireStyle?>?`, `Point?`), `record`, `record struct`, `readonly struct`,
+nullability (`Func<Wire, WireStyle?>?`, `Point?`, and the type arguments of base classes and interfaces, as in
+`class Foo : Base<string?>, IEquatable<Foo?>`, the explicit implementation `IEquatable<Foo?>.Equals(Foo?)`, and the
+inherited-members heading `Inherited from Base<string?>`),
+`record`, `record struct`, `readonly struct`,
 `ref struct` and `readonly ref struct` type kinds, `init` accessors, and generic method type
 parameters with `where` constraints (`Map<T>(...) where T : class, new()`). Display names used for
 file names and overload grouping include type parameters but never default values.
@@ -146,25 +199,43 @@ file names and overload grouping include type parameters but never default value
 Additional details rendered in signatures:
 
 - `params` arrays and collections (`Sum(params int[] values)`); `void` is never marked nullable.
+- The `scoped` modifier on parameters (`Parse(scoped ref int position)`, `Fill(scoped Span<int> buffer)`), in
+  signatures, overview rows, parameter tables, and headings. A `params` span (`Sum(params ReadOnlySpan<int> values)`)
+  is implicitly scoped and shows only `params`, because `scoped params` is not valid C#.
+- `required` properties and fields (`public required string Path { get; init; }`), and constructors that set them
+  with `[SetsRequiredMembers]` on the line before the declaration.
 - Tuples use tuple syntax with element names and per-element nullability
   (`(int Id, string? Name)?`).
+- Unsafe pointer types read as in C#, with the pointed-at type simplified like any other type (`int*`, `int*[]`,
+  `ref T* cursor`), never by their metadata name (`Int32*`).
+- Function pointer types read as in C#, never by their metadata name (`method`): `delegate*<int, void>`,
+  `delegate* unmanaged<void>`, `delegate* unmanaged[Cdecl]<Handle, int>`, and
+  `delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int>`, with `ref`, `out`, `in`, and `ref readonly` on their
+  parameters and returns (`delegate*<ref int, out string?, in int, void>`), per-type nullability, and nesting
+  (`delegate*<delegate*<int, void>, void>`, `delegate*<int, void>[]`). A type of the documented assembly inside one is
+  linked in table cells. A `delegate* managed<...>` is shown as `delegate*<...>`, because the two are identical in
+  compiled metadata. The compiler writes a function pointer type as nothing in a member's documentation ID
+  (`M:Ns.T.Invoke(,,)`), so overloads that differ only in their function pointer types share one ID and therefore one
+  documentation entry. A `cref` cannot name a function pointer type itself, and a cref written as a raw ID to a method
+  outside the documented assembly shows `delegate*` for each of them (`Native.Invoke(delegate*, int)`).
 - `virtual`, `override`, `sealed override` and `abstract` modifiers on methods, properties and
   events; interface members and interface implementations carry no modifier.
 - Property accessors that are not visible at the selected `--visibility` tier are omitted
   (a `private set` or `internal set` does not appear at the default tiers).
 - Types from referenced assemblies always appear by their short name (`ExternalBaseClass`, never
   `External.ExternalBaseClass`).
-- The `new` modifier is recovered for fields, constants, properties, events, and methods that hide an
-  accessible base member, and `where` clauses show `notnull`, `unmanaged`, `struct`, `class`, `class?`,
-  `new()`, and nullable type constraints. Compiled metadata does not record some source constructs, so
-  these limits remain: `new` on a member that hides nothing cannot be reproduced; `new` is omitted when the
-  base type's assembly is not resolved (use `--reference-paths`) and when the hidden member is `internal` in
-  another assembly; `notnull` is not recoverable from code compiled without nullable annotations; and
-  `allows ref struct` constraints are not shown. When in doubt the tool omits a modifier rather than
-  inventing one.
+- The `new` modifier is recovered for fields, constants, properties, events, and methods that hide an accessible base
+  member, and `where` clauses show `notnull`, `unmanaged`, `struct`, `class`, `class?`, `new()`, nullable type
+  constraints, and last the C# 13 anti-constraint `allows ref struct` (`where T : IDisposable, allows ref struct`).
+  Compiled metadata does not record some source constructs, so these limits remain: `new` on a member that hides nothing
+  cannot be reproduced; `new` is omitted when the base type's assembly is not resolved (use `--reference-paths`) and
+  when the hidden member is `internal` in another assembly; and `notnull` is not recoverable from code compiled without
+  nullable annotations. When in doubt the tool omits a modifier rather than inventing one.
 - Overview rows list parameter names, defaults, nullability and `params`, and prefix non-public
   members with their accessibility (for example `protected OnResized()`) so overloads are
-  distinguishable; page headings use the type-only form.
+  distinguishable; page headings use the type-only form. The Type and Returns cells of a member that
+  returns by reference, and of a `ref` field, start with `ref` or `ref readonly` (`ref readonly int`), as its
+  signature does (`public readonly ref readonly int Value` for a field).
 
 ### Generic types and navigation
 
@@ -176,20 +247,40 @@ Generic types use escaped headings (`PropertyEditorRegistry\<TEditor\>`), a Type
 distinct return type (including `void`); the row shows the summary only when every overload has the same summary; when
 they differ, or any overload has none, it shows `Overloaded; see the member page.` instead of one overload's summary.
 Cross-reference links to an overload include the signature in the link text (`UndoHistory.Transact(string, Action)`) and
-end with an anchor to that overload's heading on the shared page. `<paramref>`, `<typeparamref>`, and `<see langword>`
-render as code spans. A cref to a method of the documented assembly is labeled with its type and then exactly that
-method's heading: operator names, `out`, `ref`, `in`, `ref readonly`, `params`, `int?`, `string?`, and the real
-type-parameter names, for example `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` or
+end with an anchor to that overload's heading on the shared page. That anchor is the id GitHub gives the heading: when
+headings would share an id because their parameter types differ only in punctuation (`Process(int)`, `Process(int[])`,
+and `Process(int?)` all give `processint`) or because a parameterless overload's heading reads like the page heading
+(`Process()` and `Process`), later ones are numbered in page order (`processint-1`, `processint-2`, `process-1`), so
+every link reaches its own overload; other anchors are the plain heading id. `<paramref>`, `<typeparamref>`, and
+`<see langword>` render as code spans. A cref to a method of the documented assembly is labeled with its type and then
+exactly that method's heading: operator names, `scoped`, `out`, `ref`, `in`, `ref readonly`, `params`, `int?`,
+`string?`, and the real type-parameter names, for example
+`PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` or
 `Money.implicit operator double(Money)`. A parameterless method has no empty `()` (`Factory.Create<TResult>`). A cref
 that cannot be resolved (a framework or other external method) is labeled from the cref text alone: a by-reference
 parameter shows as `ref T` because the exact keyword is not in the cref, `Nullable<T>` shows as `T?`, an operator by its
-C# name (`implicit operator double`, `operator checked +`), and type parameters, whose real names are not in the cref,
-are numbered across the enclosing types (outermost first) and then the method: a single type parameter is shown as `T`
-and several as `T1`..`Tn`, so each name means one parameter throughout the label (`Box<T1>.Map<T2>(T1, T2)`, and
+C# name (`implicit operator double`, `operator checked +`), an explicit interface implementation with its interface in
+C# syntax (`Impl.IFoo<int>.Run(int)`, `Shape.implicit IConv<Shape>.operator Shape(int)`) rather than the escaped
+`IFoo{System#Int32}#Run` of the cref, and type parameters, whose real names are not in the cref, are numbered across the
+enclosing types (outermost first) and then the method: a single type parameter is shown as `T` and several as
+`T1`..`Tn`, so each name means one parameter throughout the label (`Box<T1>.Map<T2>(T1, T2)`, and
 `Inner<T2>.implicit operator T2(Outer<T1>.Inner<T2>)` for a conversion of the nested `Outer<T>.Inner<U>` to `U`).
-Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A
-text-only `<example>` is shown as prose. Namespace pages start with a breadcrumb back to `api.md`, and `api.md` has a
-Start here link and a Key Types column.
+Property, indexer, field, and event crefs show `Type.Name` without parameters, like their headings. A type nested in a
+generic type is written with each type's own type arguments, as in C#: a parameter of type `Outer<int>.Inner<string>`
+shows exactly that (not `Inner<int, string>`), and its link leads to the `Inner` page. A generic type nested only in
+non-generic types keeps its short name (`Inner<string>`). A text-only `<example>` is shown as prose. Namespace pages
+start with a breadcrumb back to `api.md`, and `api.md` has a Start here link and a Key Types column. Namespaces, types,
+and members (after the constructors) are listed in ordinal order of their names, so upper-case names come before
+lower-case ones (`Beta` before `alpha`) and the output is the same on every machine culture.
+
+Names are escaped wherever they appear as Markdown text (headings, breadcrumbs, link labels, and table cells), so
+they render exactly as declared: `*`, `` ` ``, `~`, `<`, `>`, and `\` always get a backslash
+(`operator \*(Pair\<int\>\*, V)`), and `_` gets one only at the edge of a word (`\_value`, `\_\_Reset\_\_()`, but
+`my_field` unchanged), so a name never turns into emphasis or an HTML tag. A parameter's default value is escaped too
+(`template = "\[a\](b) \&amp;"`): a bracket without a partner (`bracket = "\]"`) and both brackets of a pair that
+would form a link get a backslash, so a member's link label in an overview table stays one link. Escaping adds only
+backslashes, which GitHub drops from heading ids, so every anchor
+is the id GitHub gives the rendered heading. Code blocks and code spans show names unescaped.
 
 ### Legal File Names
 
@@ -201,7 +292,10 @@ complete numbered rules are in `docs/design/api-mark-core/file-naming-rules.md`.
 - Generic types use brace arity: `Foo<T>` is `Foo{1}.md` and `Foo<T1,T2>` is `Foo{2}.md`. Generic methods
   get no arity.
 - Explicit interface members keep their type arguments: `IFoo<int>.Get` is `IFoo{int}.Get.md`, and several
-  arguments are joined with `-` (`IPair{int-string}.Get.md`).
+  arguments are joined with `-` (`IPair{int-string}.Get.md`). A type argument nested in a generic type is
+  flattened in the file name (`IFoo<Outer<int>.Inner<string>>.Get` is `IFoo{Inner{int-string}}.Get.md`), so
+  existing file names and links stay the same; headings and signatures show the C# form. Explicitly implemented
+  operators get no page of their own; they are on the type's `operators.md` page.
 - Illegal or link-hostile characters (`: " | ? * \ /`, control characters, spaces, brackets) become `_`.
   Reserved Windows names (`CON`, `NUL`, `PRN`, `AUX`, `COM1`, `LPT1`, and so on) get a `_` suffix
   (`CON_.md`).
@@ -226,12 +320,25 @@ Single-file output has no breadcrumbs.
 ### Nested Types
 
 Nested types get their own page in the gradual-disclosure tree and also appear in a
-*Nested Types* section on the parent type page.
+*Nested Types* section on the parent type page. The obsolete and `--exclude` filters apply to nested types exactly as
+to top-level ones: an obsolete nested type (unless `--include-obsolete` is passed) or a nested type matched by an
+`--exclude` pattern gets no page, no *Nested Types* row, and no single-file section, and neither do the types nested
+in it.
 
 ### Obsolete Members
 
-Members annotated with `[Obsolete]` are excluded from the output by default. Pass
+Types (including nested types) and members annotated with `[Obsolete]` are excluded from the output by default. Pass
 `--include-obsolete` to include them.
+
+The compiler also marks every constructor of a type with `required` members `[Obsolete]` (with the fixed message
+"Constructors of types with required members are not supported in this version of your compiler.") so that older
+compilers cannot call it. Those constructors are documented normally. A constructor you mark `[Obsolete]` yourself
+stays hidden by default, unless your attribute repeats the compiler's exact message with `error: true`.
+
+In the same way, the compiler marks every `ref struct` `[Obsolete]` (with the fixed message "Types with embedded
+references are not supported in this version of your compiler."). Ref structs are documented and checked by
+`--enforce-docs` normally; a ref struct you mark `[Obsolete]` yourself stays hidden by default, unless your attribute
+repeats the compiler's exact message with `error: true`.
 
 ### Excluding Namespaces and Types
 
@@ -240,7 +347,8 @@ generated documentation, such as ANTLR-generated parser code. Each pattern may
 contain `*` as a wildcard matching any sequence of characters and is matched
 against both a type's full namespace-qualified name and its containing
 namespace. For example, `--exclude "Antlr4.*"` excludes every namespace and
-type under `Antlr4`. A namespace whose every type is excluded (whether by
+type under `Antlr4`. A nested type is named with `.` between the types, so `--exclude "MyLib.Outer.Inner"` excludes
+the nested type `Inner` of `Outer` and every type nested in it. A namespace whose every type is excluded (whether by
 `--exclude` or by the visibility/obsolete filters above) does not appear in
 any generated index or page.
 
@@ -393,6 +501,15 @@ from generated output: obsolete items are skipped unless `--include-obsolete`
 is also specified, and `--exclude` patterns apply identically. A type/member
 is considered "documented" when it has a non-empty `<summary>` element;
 completeness of `<param>`, `<returns>`, or `<exception>` tags is not checked.
+
+An explicit interface implementation is checked when it would be documented at
+the enforcement tier, that is, when the interface member it implements is
+visible at that tier (see *Members* above). A `<summary>` or an
+`<inheritdoc/>` satisfies the check; documentation is not inherited
+implicitly. The C# compiler does not warn about an undocumented explicit
+implementation (CS1591 skips it, because it is private in metadata), so add
+`/// <inheritdoc/>` to the explicit implementations of interfaces such as
+`IEnumerable<T>` that the check reports.
 
 A parameterless constructor that the compiler adds to a class or record
 without a constructor of its own is not checked, also when its field and

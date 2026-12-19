@@ -32,6 +32,28 @@ internal static partial class Validation
     private static partial Regex HeadingPattern();
 
     /// <summary>
+    ///     Regular expression that matches the optional closing sequence of an ATX heading: a run of
+    ///     <c>#</c> at the end of the heading text that is the whole text or follows a space or tab.
+    /// </summary>
+    [GeneratedRegex(@"(?:^|[ \t]+)#+[ \t]*$")]
+    private static partial Regex HeadingClosingSequencePattern();
+
+    /// <summary>Regular expression that matches an inline link and captures its label.</summary>
+    [GeneratedRegex(@"\[(?<label>[^\]]*)\]\([^)]*\)")]
+    private static partial Regex InlineLinkPattern();
+
+    /// <summary>Regular expression that matches a raw HTML tag that is not backslash-escaped.</summary>
+    [GeneratedRegex(@"(?<!\\)<[^<>]*>")]
+    private static partial Regex HtmlTagPattern();
+
+    /// <summary>
+    ///     Regular expression that matches an explicit anchor element (<c>&lt;a id="..."&gt;</c> or
+    ///     <c>&lt;a name="..."&gt;</c>) and captures its id.
+    /// </summary>
+    [GeneratedRegex(@"<a\s+(?:id|name)=""(?<id>[^""]*)""")]
+    private static partial Regex ExplicitAnchorPattern();
+
+    /// <summary>
     ///     Runs self-validation tests and optionally writes results to a file.
     /// </summary>
     /// <param name="context">The context containing command-line arguments and program state.</param>
@@ -330,15 +352,39 @@ internal static partial class Validation
     }
 
     /// <summary>
-    ///     Checks that every relative Markdown page link in every page under a directory resolves to an
-    ///     existing page and, when the link has a <c>#fragment</c>, to a heading anchor of that page.
+    ///     Checks that no page under a directory repeats an anchor id, and that every relative Markdown
+    ///     page link in every page resolves to an existing page under the directory and, when the link
+    ///     has a <c>#fragment</c>, to an anchor of that page (see <see cref="ReadPageAnchors"/>).
     /// </summary>
     /// <param name="directory">The output directory to check.</param>
-    /// <returns><see langword="null"/> when every link resolves; otherwise a message naming the first broken link.</returns>
-    private static string? CheckLinksResolve(string directory)
+    /// <returns>
+    ///     <see langword="null"/> when no page repeats an id and every link resolves; otherwise a
+    ///     message naming the first page that repeats an id or the first broken link.
+    /// </returns>
+    /// <remarks>
+    ///     A repeated id is reported even when no link targets it, because GitHub sends every link to
+    ///     such an id to the first element that carries it, so a link to the second one would land on
+    ///     the wrong section.
+    /// </remarks>
+    internal static string? CheckLinksResolve(string directory)
     {
+        // Read the ids of every page first, so a page that repeats an id fails even if it is not linked
+        var pages = Directory.GetFiles(directory, "*.md", SearchOption.AllDirectories).Select(Path.GetFullPath).ToList();
         var anchorsByPage = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var page in Directory.GetFiles(directory, "*.md", SearchOption.AllDirectories))
+        foreach (var page in pages)
+        {
+            var ids = ReadPageAnchors(File.ReadLines(page));
+            var repeated = ids.GroupBy(id => id, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1);
+            if (repeated != null)
+            {
+                return $"Page {Path.GetRelativePath(directory, page)} repeats anchor id '{repeated.Key}'";
+            }
+
+            anchorsByPage[page] = new HashSet<string>(ids, StringComparer.Ordinal);
+        }
+
+        // Then check that every link reaches an existing page and, with a fragment, an id of that page
+        foreach (var page in pages)
         {
             foreach (Match match in MarkdownLinkPattern().Matches(File.ReadAllText(page)))
             {
@@ -346,23 +392,12 @@ internal static partial class Validation
                 var anchor = match.Groups["anchor"].Success ? match.Groups["anchor"].Value : null;
                 var target = path == null ? page : Path.GetFullPath(Path.Join(Path.GetDirectoryName(page), path));
                 var link = match.Value[2..^1];
-                if (!File.Exists(target))
+                if (!anchorsByPage.TryGetValue(target, out var anchors))
                 {
                     return $"Broken link '{link}' in {Path.GetRelativePath(directory, page)}";
                 }
 
-                if (anchor == null)
-                {
-                    continue;
-                }
-
-                if (!anchorsByPage.TryGetValue(target, out var anchors))
-                {
-                    anchors = ReadHeadingAnchors(target);
-                    anchorsByPage[target] = anchors;
-                }
-
-                if (!anchors.Contains(anchor))
+                if (anchor != null && !anchors.Contains(anchor))
                 {
                     return $"Broken anchor in link '{link}' in {Path.GetRelativePath(directory, page)}";
                 }
@@ -373,30 +408,108 @@ internal static partial class Validation
     }
 
     /// <summary>
-    ///     Reads the heading anchors of a Markdown page, ignoring lines inside fenced code blocks.
+    ///     Reads the anchor ids of a Markdown page in page order, as GitHub assigns them: the id of
+    ///     every heading, numbered for repeated headings, and the id of every explicit
+    ///     <c>&lt;a id&gt;</c> or <c>&lt;a name&gt;</c> anchor. Lines inside fenced code blocks are ignored.
     /// </summary>
-    /// <param name="page">The page to read.</param>
-    /// <returns>The anchor slugs of every heading of the page.</returns>
-    private static HashSet<string> ReadHeadingAnchors(string page)
+    /// <param name="lines">The lines of the page.</param>
+    /// <returns>Every id of the page in page order; an id appears twice when the page repeats it.</returns>
+    /// <remarks>
+    ///     <para>
+    ///         A heading's id is the slug (<see cref="BuildHeadingAnchor"/>) of its rendered text (see
+    ///         <see cref="RenderHeadingText"/>). The first heading with a slug keeps it and every repeat
+    ///         gets <c>-1</c>, <c>-2</c>, and so on, skipping ids already taken by earlier headings, as
+    ///         GitHub numbers them (<see cref="NumberAnchor"/>): <c># A</c>, <c>## A</c>,
+    ///         <c>## A-1</c>, <c>## A</c> give <c>a</c>, <c>a-1</c>, <c>a-1-1</c>, <c>a-2</c>.
+    ///     </para>
+    ///     <para>
+    ///         GitHub numbers headings only, so an explicit anchor adds its literal id and takes no part
+    ///         in the numbering; an explicit id equal to a heading id or to another explicit id is
+    ///         therefore listed twice, which <see cref="CheckLinksResolve"/> reports. The ids are
+    ///         computed independently of the emitters, so a defect in their anchor generation is
+    ///         detected instead of reproduced.
+    ///     </para>
+    /// </remarks>
+    internal static IReadOnlyList<string> ReadPageAnchors(IEnumerable<string> lines)
     {
-        var anchors = new HashSet<string>(StringComparer.Ordinal);
+        var ids = new List<string>();
+        var headingCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var inFence = false;
-        foreach (var line in File.ReadLines(page))
+        foreach (var line in lines)
         {
+            // A fence line toggles the code block; nothing inside a code block is a heading or an anchor
             if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
             {
                 inFence = !inFence;
-                continue;
             }
-
-            var heading = inFence ? null : HeadingPattern().Match(line);
-            if (heading is { Success: true })
+            else if (!inFence)
             {
-                anchors.Add(BuildHeadingAnchor(heading.Groups["text"].Value));
+                ids.AddRange(ReadLineAnchors(line, headingCounts));
             }
         }
 
-        return anchors;
+        return ids;
+    }
+
+    /// <summary>
+    ///     Reads the anchor ids that one line outside a code block contributes: the numbered id of the
+    ///     line's heading, if it is one, followed by the ids of its explicit anchors.
+    /// </summary>
+    /// <param name="line">The line, outside any fenced code block.</param>
+    /// <param name="headingCounts">The page's heading numbering table (see <see cref="NumberAnchor"/>); updated.</param>
+    /// <returns>The ids of the line in order.</returns>
+    /// <remarks>Split out of <see cref="ReadPageAnchors"/> so each method has one concern.</remarks>
+    private static IEnumerable<string> ReadLineAnchors(string line, Dictionary<string, int> headingCounts)
+    {
+        var heading = HeadingPattern().Match(line);
+        string[] headingIds = heading.Success
+            ? [NumberAnchor(headingCounts, BuildHeadingAnchor(RenderHeadingText(heading.Groups["text"].Value)))]
+            : [];
+        return headingIds.Concat(ExplicitAnchorPattern().Matches(line).Select(match => match.Groups["id"].Value));
+    }
+
+    /// <summary>
+    ///     Approximates the rendered text of an ATX heading, from which GitHub builds the heading's id:
+    ///     the optional closing <c>#</c> sequence is removed, each inline link is replaced by its label,
+    ///     raw HTML tags are removed, and the spaces and tabs left at either end are stripped.
+    /// </summary>
+    /// <param name="headingText">The heading text after the opening <c>#</c> sequence.</param>
+    /// <returns>The text whose slug is the heading's id.</returns>
+    /// <remarks>
+    ///     Backslash escapes and code span backticks need no handling, because the slug drops the
+    ///     backslash and the backtick. Emphasis delimiters are not removed: the emitters escape every
+    ///     <c>*</c> and every <c>_</c> that could form emphasis, so their headings contain none.
+    /// </remarks>
+    private static string RenderHeadingText(string headingText)
+    {
+        var text = HeadingClosingSequencePattern().Replace(headingText, string.Empty);
+        text = InlineLinkPattern().Replace(text, "${label}");
+        return HtmlTagPattern().Replace(text, string.Empty).Trim(' ', '\t');
+    }
+
+    /// <summary>
+    ///     Returns the id GitHub gives a heading with slug <paramref name="slug"/> at this point of the
+    ///     page, and records it: the slug the first time, then <c>{slug}-1</c>, <c>{slug}-2</c>, and so
+    ///     on, skipping every id already taken by an earlier heading.
+    /// </summary>
+    /// <param name="headingCounts">
+    ///     The page's heading numbering table: every id taken, each slug mapped to the number of repeats
+    ///     numbered from it so far. Updated.
+    /// </param>
+    /// <param name="slug">The heading's slug.</param>
+    /// <returns>The heading's id.</returns>
+    /// <remarks>Implements the numbering of GitHub's heading slugger, independently of the emitters.</remarks>
+    private static string NumberAnchor(Dictionary<string, int> headingCounts, string slug)
+    {
+        var id = slug;
+        while (headingCounts.ContainsKey(id))
+        {
+            headingCounts[slug]++;
+            id = $"{slug}-{headingCounts[slug]}";
+        }
+
+        headingCounts[id] = 0;
+        return id;
     }
 
     /// <summary>

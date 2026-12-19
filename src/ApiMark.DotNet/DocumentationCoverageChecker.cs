@@ -11,16 +11,18 @@ namespace ApiMark.DotNet;
 /// </summary>
 /// <remarks>
 ///     Reuses the low-level static predicates already defined on <see cref="DotNetEmitter"/>
-///     (compiler-generated / obsolete / namespace-doc-carrier detection, member-id construction)
-///     and on <see cref="DotNetGenerator"/> (exclude-pattern compilation and matching) rather than
-///     duplicating that logic. Only the three-way visibility switch is re-derived locally because
+///     (compiler-generated / obsolete / namespace-doc-carrier detection, member-id construction, and
+///     the member visibility rule <see cref="DotNetEmitter.IsMemberVisibleAtTier"/>, which also decides
+///     when an explicit interface implementation is checked) and on <see cref="DotNetGenerator"/>
+///     (exclude-pattern compilation and matching) rather than duplicating that logic. Only the type
+///     visibility switch is re-derived locally because
 ///     the enforcement tier may differ from the emission <see cref="DotNetGeneratorOptions.Visibility"/>
 ///     tier and therefore cannot reuse <see cref="DotNetEmitter"/>'s emission-scoped instance methods,
 ///     which are bound to the model's single emission tier.
 ///     <para>
 ///     The bar for "documented" is deliberately shallow: a type or member is considered
 ///     documented when <see cref="XmlDocReader.GetSummary(string)"/> returns a non-null, non-whitespace
-///     string for its XML doc member identifier, or — for a member carrying
+///     string for its XML doc member identifier, or it carries an <c>&lt;inheritdoc/&gt;</c>, or — for a member carrying
 ///     <see cref="System.CodeDom.Compiler.GeneratedCodeAttribute"/> (detected via
 ///     <see cref="DotNetEmitter.IsGeneratedCode"/>) — when it has a non-empty
 ///     <c>&lt;remarks&gt;</c> instead (see <see cref="HasDocumentation"/>). The fallback exists
@@ -211,16 +213,17 @@ internal static class DocumentationCoverageChecker
     };
 
     /// <summary>Returns <see langword="true"/> when <paramref name="member"/> satisfies <paramref name="visibility"/>.</summary>
+    /// <remarks>
+    ///     Delegates to the emitters' own rule, <see cref="DotNetEmitter.IsMemberVisibleAtTier"/>, so a
+    ///     member is checked exactly when it would be documented at the same tier; in particular an
+    ///     explicit interface implementation is checked when the interface member it implements is
+    ///     visible at the tier.
+    /// </remarks>
     /// <param name="member">The member to test.</param>
     /// <param name="visibility">The enforcement visibility tier.</param>
     /// <returns><see langword="true"/> when the member should be checked.</returns>
-    private static bool IsMemberVisible(IMemberDefinition member, ApiVisibility visibility) => visibility switch
-    {
-        ApiVisibility.Public => DotNetEmitter.IsMemberPublic(member),
-        ApiVisibility.PublicAndProtected => DotNetEmitter.IsMemberPublicOrProtected(member),
-        ApiVisibility.All => true,
-        _ => DotNetEmitter.IsMemberPublic(member),
-    };
+    private static bool IsMemberVisible(IMemberDefinition member, ApiVisibility visibility) =>
+        DotNetEmitter.IsMemberVisibleAtTier(member, visibility);
 
     /// <summary>Maps a Mono.Cecil member definition to its display <c>Kind</c> label.</summary>
     /// <param name="member">The member to classify.</param>

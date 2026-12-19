@@ -2,10 +2,14 @@
   <PropertyGroup>
     <TargetFrameworks>netstandard2.0;net10.0;net11.0</TargetFrameworks>
     <LangVersion>12.0</LangVersion>
+    <!-- C# 13 for the .NET targets, so the allows ref struct anti-constraint (which needs .NET 9 or later) can be a
+         fixture; netstandard2.0 keeps C# 12 -->
+    <LangVersion Condition="'$(TargetFramework)' != 'netstandard2.0'">13.0</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>ApiMark.DotNet.Fixtures</AssemblyName>
     <RootNamespace>ApiMark.DotNet.Fixtures</RootNamespace>
     <IsPackable>false</IsPackable>

@@ -196,6 +196,22 @@ is scanned and its missing `<summary>` is reported like any other type. This
 scenario is tested by
 `Check_IncludeObsoleteTrue_ScansObsoleteTypeAndReportsMissingSummary`.
 
+**Required-members constructors are checked**: Verifies that the constructors of a type with `required`
+members, which the compiler marks with its own `[Obsolete]`, are checked and reported when undocumented, while
+the constructor the source marks `[Obsolete]` is still skipped when `includeObsolete` is `false`. This scenario
+is tested by `Check_UndocumentedRequiredMembersConstructor_ReportsViolation`.
+
+**Ref structs are checked**: Verifies that undocumented ref structs, which the compiler marks with its own
+`[Obsolete]`, are reported together with their members, while a ref struct the source marks `[Obsolete]` is still
+skipped when `includeObsolete` is `false`. This scenario is tested by `Check_UndocumentedRefStructs_ReportsViolations`.
+
+**Nested types follow the obsolete and exclude-pattern filters**: Arrange `NestedFilterOuter` with an empty XML
+documentation file. Expected: with `includeObsolete` `false` the reported nested types are `Inner`, `Inner.Deeper`,
+and `NestedRef` (a ref struct marked obsolete only by the compiler); with `true` the obsolete `OldNested` and
+`OldNestedRef` are added; with a pattern excluding `Inner`, only `NestedRef` remains, because `Inner.Deeper` is skipped
+with `Inner`. These are the nested types the generated output documents. This scenario is tested by
+`Check_NestedObsoleteAndExcludedTypes_FollowFilters`.
+
 **NamespaceDoc carrier is never checked**: Verifies that an
 `internal static class NamespaceDoc` carrier type is always excluded from
 the scan, regardless of its own documentation state — it is not a
@@ -268,3 +284,18 @@ Expected: `CheckedCount` is 2 and no violation is reported. Tested by
 **Unresolved inheritdoc counts as documented**: Arrange hand-written XML where
 `InnerNamespaceClass.Compute(int)` carries only a bare `<inheritdoc/>`. Act by calling `Check`.
 Expected: the method is not reported. Tested by `Check_UnresolvedInheritDoc_CountsAsDocumented`.
+
+**Documented explicit interface members report zero violations**: Arrange the explicit-implementation fixtures
+(`ExplicitNestedImpl`, `ExplicitShapeImpl`, `ExplicitGenericHost<T>`, `ExplicitValueImpl`, `GenericMathVector`,
+and `ConvertibleShape`) with the real XML documentation. Act by calling `Check` at `All`. Expected: more than
+twenty items are checked and none is reported, because the explicit members are found by the compiler's IDs.
+Tested by `Check_DocumentedExplicitInterfaceMembers_ReportsNoViolation`.
+
+**Explicit implementations are checked like their interface members**: Scope the scan to the explicit-visibility
+fixtures with their compiled XML documentation. Expected: at `Public`, 11 items are checked (the host, its public
+nested interface and its two members, the implementer and its two explicit members of the public interface, the
+`<inheritdoc/>`-documented `IGenericContract<string>.Run` with its type, and `IMixedAccessContract.Run` with its
+type) and none is reported; at `PublicAndProtected` the undocumented explicit implementation of the protected
+interface is reported as `Method: ApiMark.DotNet.Fixtures.ExplicitVisibilityHost.Implementer.IProtectedHook.Hook()`.
+Tested by `DocumentationCoverageChecker_Check_ExplicitImplementationsAtPublicTier_CheckedWhenInterfaceVisible` and
+`DocumentationCoverageChecker_Check_UndocumentedExplicitImplementationAtPublicAndProtected_Reported`.

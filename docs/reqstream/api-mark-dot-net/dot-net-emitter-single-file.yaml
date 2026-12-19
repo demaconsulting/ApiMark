@@ -122,12 +122,14 @@ sections:
             tests:
               - DotNetEmitterSingleFile_Emit_TypeWithMembers_EmitsBulletListBeforeMemberHeadings
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-EmitMembersConstructorsFirst
-            title: DotNetEmitterSingleFile shall emit constructor members before all other members, with remaining members ordered alphabetically.
+            title: DotNetEmitterSingleFile shall emit constructor members before all other members, with remaining members ordered by an ordinal comparison of their names, independent of the machine's culture.
             justification: |
               Constructors are the primary entry point for using a type; placing them first
-              matches the reader's natural expectation when learning an API.
+              matches the reader's natural expectation when learning an API. An ordinal order
+              keeps the output identical on every machine culture.
             tests:
               - DotNetEmitterSingleFile_Emit_TypeWithConstructorAndMethods_ConstructorAppearsFirst
+              - DotNetEmitterSingleFile_Emit_MixedCaseMemberNamesUnderSwedishCulture_UseOrdinalOrder
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-SkipMemberListForDelegates
             title: DotNetEmitterSingleFile shall omit the member listing section for delegate types.
             justification: |
@@ -221,6 +223,8 @@ sections:
               The single-file output must carry the same signature information as gradual disclosure.
             tests:
               - DotNetEmitterSingleFile_Emit_NullableParamsAndAccessorShapes_RendersExactText
+              - DotNetEmitterSingleFile_Emit_RequiredMembersType_ListsConstructorAndRequiredModifier
+              - DotNetEmitterSingleFile_Emit_ExplicitInterfaceOperators_UseCSharpHeadings
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-GenericTypeText
             title: DotNetEmitterSingleFile shall escape angle brackets in headings and render type parameter tables and constraints for generic types and methods.
             justification: |
@@ -244,3 +248,19 @@ sections:
               complete would therefore be missing from the output.
             tests:
               - DotNetEmitterSingleFile_Emit_FixtureAssembly_CompletesPage
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-IndexerParameterTable
+            title: DotNetEmitterSingleFile shall document an indexer's index parameters in a Parameters table with their descriptions, as for a method.
+            justification: |
+              Single-file output must match gradual disclosure; an indexer's index parameter
+              descriptions are part of its contract.
+            tests:
+              - DotNetEmitterSingleFile_Emit_Indexer_ListsIndexParameterDescriptions
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-EscapeMarkdownInNames
+            title: DotNetEmitterSingleFile shall write every type, member, parameter, type-parameter, and namespace name, and every parameter default value, that it places in a heading, member bullet, or table cell so that it renders literally.
+            justification: |
+              Single-file output must match gradual disclosure: a name such as _rawValue or
+              operator *(Pair<int>*, V) otherwise renders as emphasis and shows a different name
+              than the API declares.
+            tests:
+              - DotNetEmitterSingleFile_Emit_UnderscoreAndPointerNames_EscapedInBulletsAndHeadings
+              - DotNetEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries

@@ -299,3 +299,37 @@ headings and no paragraph contains an explicit anchor. Tested by
 **The api.md page is completed**: Emits the fixture assembly with and without compact members and
 verifies that the single `api.md` writer was completed, so that the page is published by the file-system
 writer. Tested by `DotNetEmitterSingleFile_Emit_FixtureAssembly_CompletesPage`.
+
+**Required-members type in single-file output**: Verifies that the single-file output documents the implicit
+constructor of a type with `required` members and renders `public required string Path { get; init; }` and the
+`[SetsRequiredMembers]` constructor signature. Tested by
+`DotNetEmitterSingleFile_Emit_RequiredMembersType_ListsConstructorAndRequiredModifier`.
+
+**Explicit interface members in single-file output**: Verifies that at the All tier the single file names explicit
+operators, conversions, and indexers in C# syntax in its headings and signatures, never by metadata name (only an
+ordinary interface method that is merely named `op_Addition` keeps that name), and writes no anchors. Tested by
+`DotNetEmitterSingleFile_Emit_ExplicitInterfaceOperators_UseCSharpHeadings`.
+
+**Indexer parameters in single-file output**: Verifies that the section of the `CrefLinkingClass` indexer
+(`public int this[int index] { get; }`) is followed by a Parameters table with the single row `index`, `int`,
+`The index to read.`. Tested by `DotNetEmitterSingleFile_Emit_Indexer_ListsIndexParameterDescriptions`.
+
+**Names with Markdown syntax characters in single-file output**: Verifies that single-file output writes the
+namespace heading `ApiMark.DotNet.Fixtures.Markdown\_`, the member headings
+`operator \*(MarkdownPair\<int\>\*, PointerOperand)` and `\_\_Reset\_\_()`, the bullet
+`- **\_rawValue**: The raw value.`, and the parameter and type-parameter cells `\_count` and `\_TValue`, and that
+with compact members each entry keeps the escapes of its heading text without escaping them twice. Tested by
+`DotNetEmitterSingleFile_Emit_UnderscoreAndPointerNames_EscapedInBulletsAndHeadings` and
+`DotNetEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries`.
+
+**Explicit implementations at the Public tier**: Emit the single file at `Public`. Expected: headings
+`IGenericContract\<string\>.Run(string)`, `IPublicHook.Hook()`, and `IMixedAccessContract.Run()`, signatures
+`void IGenericContract<string>.Run(string payload)` and `int IPublicHook.Level { get; set; }`, no heading for the
+internal, protected, or protected-member implementations, and type declarations that list only public interfaces
+(`public class ContractImplementer : IGenericContract<string>`, `public class Implementer : IPublicHook`). Tested by
+`DotNetEmitterSingleFile_Emit_PublicTier_ListsExplicitImplementations`.
+
+**Members sort in ordinal order on every culture**: Emit the single file under the `sv-SE` culture. Expected: the member
+bullets of `SortedMembers` list the constructor, then `Beta()` before `alpha()`, the ordinal order, where a
+culture-aware comparison puts `alpha()` first. Tested by
+`DotNetEmitterSingleFile_Emit_MixedCaseMemberNamesUnderSwedishCulture_UseOrdinalOrder`.

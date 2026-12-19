@@ -76,7 +76,8 @@ network dependency, or privileged configuration is needed.
 - An explicit interface implementation of an indexer resolves its index parameter type list
   via `MapAccessorReferenceToPropertyId`, excluding the setter's trailing `value` parameter.
 - `BuildMethodIdFromReference` produces the same `` ``N`` generic-arity suffix as
-  `DotNetEmitter.BuildMemberId` for an explicit interface implementation of a generic method.
+  `DotNetEmitter.BuildMemberId` for an explicit interface implementation of a generic method,
+  and names an instance constructor `#ctor` and a static constructor `#cctor`, as the compiler does.
 - When `Visibility` is not set, protected members are emitted and private members are not.
 - An example `<code lang="...">` block is emitted with the matching fence language.
 - A mapped external assembly's types link to its documentation (relative path or http(s) URL,
@@ -120,6 +121,54 @@ includes private members. This scenario is tested by
 **Obsolete toggle controls whether obsolete APIs appear in output**: Verifies that obsolete types
 and members are excluded when IncludeObsolete is false and included when it is true. This scenario
 is tested by `DotNetGenerator_IncludeObsolete_Toggle_ControlsObsoleteOutput`.
+
+**Constructors of types with required members are documented**: Verifies that the constructors the compiler
+marks obsolete because their type has `required` members (an implicit constructor, a derived class's
+constructor, a positional record's primary constructor, and explicit constructors) are listed, while a
+constructor the source marks `[Obsolete]` appears only when IncludeObsolete is true. This scenario is tested by
+`DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors`.
+
+**Ref structs are documented by default**: Verifies that `RefStructSample`, `ReadOnlyRefStructSample`, and
+`RefFieldShapes`, which the compiler marks obsolete because they are ref structs, have type pages and namespace
+rows when IncludeObsolete is false, while `ObsoleteRefStructSample`, which the source marks `[Obsolete]`, has a page
+only when IncludeObsolete is true. This scenario is tested by
+`DotNetGenerator_Generate_RefStructTypes_DocumentedByDefault`.
+
+**Member tables do not link types without a page**: Arrange `ObsoleteTypeConsumer`, whose methods return
+`ObsoleteClass?`, `ObsoleteGenericClass<SampleClass>`, and `SampleClass`. Act: generate by default, with
+IncludeObsolete, and with IncludeObsolete plus exclude patterns for `ObsoleteClass` and `SampleClass`. Expected:
+the Returns cells name each type without a page unlinked (`ObsoleteClass?`, `ObsoleteGenericClass\<…\>`,
+`SampleClass`) and link each type with a page, so no cell links to a page that is never written. This scenario is
+tested by `DotNetGenerator_Generate_MemberTypeWithoutPage_NotLinked`.
+
+**Obsolete nested types follow the obsolete filter**: Arrange `NestedFilterOuter`, which nests an obsolete class
+`OldNested`, a ref struct `NestedRef` (marked obsolete only by the compiler), a ref struct `OldNestedRef` that the
+source marks `[Obsolete]`, and `Inner` with its own nested `Deeper`. Act: generate with and without IncludeObsolete.
+Expected: by default the pages and Nested Types rows are `Inner`, `Inner/Deeper`, and `NestedRef` only; with
+IncludeObsolete, `OldNested` and `OldNestedRef` are added. This scenario is tested by
+`DotNetGenerator_Generate_ObsoleteNestedTypes_FollowObsoleteFilter`.
+
+**Excluded nested types are removed with their own nested types**: Arrange `NestedFilterOuter` with the exclude
+pattern `ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner`, and separately `...NestedFilterOuter.Inner.Deeper`.
+Expected: the first removes the pages and rows of `Inner` and `Inner/Deeper`; the second removes only `Deeper`, so
+`Inner` has no Nested Types section. This scenario is tested by
+`DotNetGenerator_Generate_ExcludedNestedType_RemovedFromOutput`.
+
+**Single-file output applies the nested-type filters**: Arrange `NestedFilterOuter`. Act: generate single-file output
+by default and with `Inner` excluded. Expected: the type headings of the section are `NestedFilterOuter`, `Inner`,
+`Deeper`, and `NestedRef` by default, and `NestedFilterOuter` and `NestedRef` with `Inner` excluded. This scenario is
+tested by `DotNetGenerator_Generate_SingleFile_NestedTypesFollowObsoleteAndExcludeFilters`.
+
+**Links to an obsolete nested type are not written**: Arrange `NestedFilterOuter.GetOld`, which returns `OldNested?`
+and names it in a `cref`. Expected: by default the Returns cell is `OldNested?` and the description shows the code
+span `` `OldNested` ``, with no link to the missing page. This scenario is tested by
+`DotNetGenerator_Generate_ObsoleteNestedType_NotLinked`.
+
+**The coverage check and the output agree on nested types**: Arrange an empty XML documentation file and exclude
+patterns for every top-level type but `NestedFilterOuter`, with and without `Inner` excluded. Act: run
+`CheckDocumentationCoverage("Public")` and generate. Expected: the nested types the check reports are exactly the
+nested types with a page. This scenario is tested by
+`DotNetGenerator_CheckDocumentationCoverage_NestedTypes_MatchGeneratedPages`.
 
 **Error handling rejects a missing XML documentation file**: Verifies that `Parse` throws
 `FileNotFoundException` when the configured XML documentation path does not exist on disk. This
@@ -415,6 +464,13 @@ source type carries each nested type's own arguments (``CrefNestedHost{`0}.Slot{
 ``~`1``, so an inheritance chain through such a conversion finds its documentation. This scenario is tested by
 `DotNetGenerator_BuildMethodIdFromReference_NestedGenericConversion_MatchesCompilerXmlDocId`.
 
+**Static constructor reference ID matches the compiler's ID**: Verifies that
+`DotNetGenerator.BuildMethodIdFromReference` gives the documented static constructor of the fixture
+`StaticFixtureClass` the ID the compiler writes, `M:ApiMark.DotNet.Fixtures.StaticFixtureClass.#cctor` (not the
+metadata name `.cctor`), that this ID equals the one `DotNetEmitter.BuildMemberId` builds, and that the authored
+summary is found under it. This scenario is tested by
+`DotNetGenerator_BuildMethodIdFromReference_StaticConstructor_MatchesCompilerXmlDocId`.
+
 **Default Visibility is PublicAndProtected**: Arrange options with no `Visibility`
 set. Act: `Parse` and `Emit`. Expected: the options report `PublicAndProtected` with
 enforcement disabled, the `ProtectedMembersClass.ProtectedMethod` page is written, and
@@ -482,6 +538,12 @@ no-description placeholder, and no page key or emitted text contains `modreq`. T
 tested by `DotNetGenerator_TypePage_VirtualInParameter_RendersInKeywordAndXmlSummary` and
 `DotNetGenerator_MemberPage_VirtualInParameter_ShowsParameterDescription`.
 
+**Function pointer members keep their documentation**: Generate gradual-disclosure output for the fixture
+assembly. Expected: the `FunctionPointerShapes` page and its `Invoke` and operators pages carry the members'
+summaries (no no-description placeholder), no text names a type `method`, and the `Invoke` heading reads
+`Invoke(delegate\*\<int, void\>, delegate\* unmanaged[Cdecl]\<int, int\>, delegate\*\<ref int, out string?, in int, void\>)`.
+This scenario is tested by `DotNetGenerator_Generate_FunctionPointerMembers_ShowDocumentationAndCSharpTypes`.
+
 **Generated types are omitted by default**: Generate output at `ApiVisibility.All` for the fixture
 assembly, and single-file output at `ApiVisibility.All` for an executable written to a temporary
 folder whose entry point is a global-namespace `AutoGeneratedProgram` (synthesized with Mono.Cecil,
@@ -491,3 +553,34 @@ single-file headings contain neither `AutoGeneratedProgram` nor the global names
 `Widget`. These scenarios are tested by
 `DotNetGenerator_Generate_CompilerGeneratedAttributeType_IsExcluded` and
 `DotNetGenerator_Generate_TestSdkEntryPoint_OmitsAutoGeneratedProgramAndGlobalNamespace`.
+
+**Inherited documentation of explicit and indexer implementations**: Verifies that the inheritance target of
+every explicit implementation of a closed, nested, or own-parameter generic interface method, property, indexer,
+and event names the open interface type and equals the interface member's own ID; that at the All tier the
+explicit members of `ExplicitGenericImpl` show the inherited interface summaries and `ExplicitNestedImpl.Combine`
+its own summary instead of the placeholder; and that the implicit indexer of `ImplicitIndexerClass` inherits the
+interface indexer's summary. These scenarios are tested by
+`DotNetGenerator_BuildMethodIdFromReference_ClosedGenericInterfaceOverride_MatchesInterfaceMemberId`,
+`DotNetGenerator_Generate_ExplicitInterfaceMembers_ShowDocumentation`, and
+`DotNetGenerator_Generate_ImplicitIndexerImplementation_InheritsDocumentation`.
+
+**Explicit generic-math operators on the operators page**: Verifies that at the All tier the explicitly implemented
+operators of `GenericMathVector` appear on its operators page under C# headings
+(`IAdditionOperators\<GenericMathVector, GenericMathVector, GenericMathVector\>.operator checked +(...)`) with C#
+signatures and their summaries, that no member page is written for them, and that the overview rows of
+`ExplicitGenericImpl` name its explicit members in C# syntax without `private`. This scenario is tested by
+`DotNetGenerator_Generate_GenericMathExplicitOperators_RenderOnOperatorsPageInCSharp`.
+
+**Explicit implementations at the default tier**: Generate gradual-disclosure output with default options. Expected:
+pages exist for the explicit implementations of the public, protected, and protected internal interfaces of
+`ExplicitVisibilityHost.Implementer` (including the explicit property), none for the private protected, private, and
+internal ones, and the cref in the implementer's remarks links to `Implementer/IPublicHook.Hook.md`. Tested by
+`DotNetGenerator_Generate_DefaultTier_DocumentsExplicitImplementationsOfVisibleInterfaces`.
+
+**Names sort in ordinal order on every culture**: Under the `sv-SE` culture, compute the root namespaces of `alpha`,
+`Beta`, `Beta.Inner`, and `_Gamma`, and parse the fixture assembly, whose `OrdinalSort` namespace holds the types
+`SortedMembers`, `Zulu`, and `alphaShape` and the child namespaces `Beta` and `alpha`. Expected: the roots
+`Beta`, `_Gamma`, `alpha`; the child namespaces `OrdinalSort.Beta` before `OrdinalSort.alpha`; the types
+`SortedMembers`, `Zulu`, `alphaShape`; and every namespace in ordinal order, where a culture-aware comparison puts
+`alpha` first. Tested by `DotNetGenerator_ComputeRootNamespaces_MixedCaseUnderSwedishCulture_UsesOrdinalOrder` and
+`DotNetGenerator_Parse_MixedCaseNamesUnderSwedishCulture_ListsNamespacesAndTypesInOrdinalOrder`.

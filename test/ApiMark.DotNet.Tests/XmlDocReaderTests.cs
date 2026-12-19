@@ -2809,6 +2809,35 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="XmlDocReader.GetSummary"/> renders a static constructor cref
+    ///     (<c>M:Type.#cctor</c>) like an instance constructor cref: as the bare type name with no
+    ///     inline code-span wrapping, not as the raw <c>Type.#cctor</c> member reference.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SeeCrefToStaticConstructor_RendersUnwrappedTypeName()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see cref="M:Foo.Widget.#cctor"/> for details.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+            var summary = reader.GetSummary("T:Foo.Bar");
+
+            // Assert: static constructor cref renders as the bare type name, with no surrounding backticks
+            Assert.Equal("See Widget for details.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
     ///     Validates that <see cref="XmlDocReader.GetSummary"/> renders a member cref whose
     ///     declaring type is generic using raw, unescaped angle brackets inside the code span
     ///     (e.g. <c>List&lt;T&gt;.Add()</c>), not the backslash-escaped prose form
@@ -3823,6 +3852,109 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that an unresolved cref (the compiler's <c>!:</c> prefix), which is written as
+    ///     prose rather than a code span, has its Markdown syntax characters escaped.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedBangCref_EscapesMarkdown()
+    {
+        // Arrange / Act
+        var summary = RenderCrefSummary("!:M(delegate*&lt;int, void&gt;, _flag)", context: null);
+
+        // Assert
+        Assert.Equal(@"See M(delegate\*\<int, void\>, \_flag).", summary);
+    }
+
+    /// <summary>
+    ///     Validates that a cref to a method with function pointer parameters reads in C# syntax: from
+    ///     the method's metadata when it resolves, and with a <c>delegate*</c> placeholder for each
+    ///     empty slot of the identifier when it does not, instead of empty slots or the IL name of a
+    ///     conversion to a function pointer.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_FunctionPointerMethodCrefs_RenderCSharpSyntax()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            // Act
+            var resolved = RenderCrefSummary("M:ApiMark.DotNet.Fixtures.FunctionPointerShapes.Store([],@,*,System.Int32)", context);
+            var unresolved = RenderCrefSummary("M:Other.Native.Invoke(,System.Int32)", context: null);
+            var conversion = RenderCrefSummary("M:Other.Native.op_Explicit(Other.Native)~", context: null);
+
+            // Assert
+            Assert.Equal("See `FunctionPointerShapes.Store(delegate*<int, void>[], ref delegate*<int, void>, delegate*<int, void>*, int)`.", resolved);
+            Assert.Equal("See `Native.Invoke(delegate*, int)`.", unresolved);
+            Assert.Equal("See `Native.explicit operator delegate*(Native)`.", conversion);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a cref to an explicit implementation of an interface with a nullable type
+    ///     argument is labeled with the annotation the type declares, like the member's heading.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ExplicitNullableInterfaceCref_ShowsAnnotation()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var equals = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.NullableEquatable").Methods
+                .Single(m => m.Name.EndsWith(".Equals", StringComparison.Ordinal));
+
+            // Act
+            var summary = RenderCrefSummary(DotNetEmitter.BuildMemberId(equals), context);
+
+            // Assert
+            Assert.Equal("See `NullableEquatable.IEquatable<NullableEquatable?>.Equals(NullableEquatable?)`.", summary);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a constructor cref, written as prose, escapes every Markdown syntax
+    ///     character of its type name, not only the angle brackets.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ConstructorCrefWithUnderscoreName_EscapesName()
+    {
+        // Arrange / Act
+        var summary = RenderCrefSummary("M:Foo._Builder`1.#ctor", context: null);
+
+        // Assert
+        Assert.Equal(@"See \_Builder\<T\>.", summary);
+    }
+
+    /// <summary>
+    ///     Validates that the type cell of an exception table escapes a type name that starts with an
+    ///     underscore and an unresolved cref, since the cell is prose.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetExceptionDetails_UnderscoreAndUnresolvedCrefs_EscapesTypes()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Run">
+              <exception cref="T:Foo._Fault`1">When it faults.</exception>
+              <exception cref="!:Native*Error">When native code fails.</exception>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var types = new XmlDocReader(path).GetExceptionDetails("M:Foo.Bar.Run").Select(e => e.Type).ToList();
+
+            // Assert
+            Assert.Equal([@"\_Fault\<T\>", @"Native\*Error"], types);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a malformed/unresolvable cref (the compiler's <c>!:</c> prefix) falls
     ///     back to the existing behavior unchanged, with a non-null link context present.
     /// </summary>
@@ -4093,7 +4225,7 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
-    ///     Validates that a cref to a method of the documented assembly shows the <c>out</c>,
+    ///     Validates that a cref to a method of the documented assembly shows the <c>scoped</c>, <c>out</c>,
     ///     <c>ref</c>, <c>in</c>, and <c>ref readonly</c> keywords of its parameters, including the
     ///     <c>in</c>/<c>ref readonly</c> parameters of virtual and interface methods, and reads exactly
     ///     like the method's own heading.
@@ -4114,6 +4246,7 @@ public class XmlDocReaderTests
             var peek = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Peek")), context);
             var observe = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "InParameterDevice", "Observe")), context);
             var handle = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "IInParameterHandler", "Handle")), context);
+            var scopedRef = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "ScopedParameterShapes", "TakeScopedRef")), context);
 
             // Assert: the keywords are shown, and the label is the declaring type plus the heading
             Assert.Equal("See `CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)`.", tryExportSummary);
@@ -4123,6 +4256,7 @@ public class XmlDocReaderTests
             Assert.Equal("See `CrefSignatureClass.Peek(ref readonly InParameterEvent)`.", peek);
             Assert.Equal("See `InParameterDevice.Observe(ref readonly InParameterEvent)`.", observe);
             Assert.Equal("See `IInParameterHandler.Handle(in InParameterEvent)`.", handle);
+            Assert.Equal("See `ScopedParameterShapes.TakeScopedRef(scoped ref int)`.", scopedRef);
         }
     }
 
@@ -4174,7 +4308,8 @@ public class XmlDocReaderTests
 
     /// <summary>
     ///     Validates that a cref to a method of the documented assembly shows a <c>params</c> array
-    ///     and a by-reference array parameter as its heading does.
+    ///     and a by-reference array parameter as its heading does, and a <c>params</c> span, which the
+    ///     compiler marks implicitly scoped, with only the <c>params</c> keyword.
     /// </summary>
     [Fact]
     public void XmlDocReader_GetSummary_ResolvedParamsMethodCref_RendersParamsKeyword()
@@ -4186,10 +4321,12 @@ public class XmlDocReaderTests
             // Act
             var sum = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Sum")), context);
             var fill = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Fill")), context);
+            var paramsSpan = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "ScopedParameterShapes", "TakeParamsSpan")), context);
 
             // Assert
             Assert.Equal("See `CrefSignatureClass.Sum(params int[])`.", sum);
             Assert.Equal("See `CrefSignatureClass.Fill(ref int[])`.", fill);
+            Assert.Equal("See `ScopedParameterShapes.TakeParamsSpan(params ReadOnlySpan<int>)`.", paramsSpan);
         }
     }
 
@@ -4419,6 +4556,35 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
+    ///     Validates that a cref to an explicit interface implementation that cannot be resolved (a
+    ///     member of another assembly) names the interface in C# syntax before the member, reversing
+    ///     the compiler's <c>#</c> and <c>{}</c> escape: a method of a closed generic interface, a
+    ///     generic method, a member of a nested generic interface, a property, an indexer, an explicit
+    ///     operator, and an explicit conversion, whose direction keyword comes before the interface.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_UnresolvedExplicitInterfaceCref_RendersCSharpInterfaceName()
+    {
+        // Arrange / Act
+        var method = RenderCrefSummary("M:Ext.Impl.Ext#IG{System#Int32,System#String}#Run(System.Int32)", null);
+        var generic = RenderCrefSummary("M:Ext.Impl.Ext#IShape{System#Int32}#Map``1(``0)", null);
+        var nested = RenderCrefSummary("M:Ext.Impl.Ext#Outer{System#String}#Inner{System#Int32}#INested{System#Int64}#Combine(System.String,System.Int32)", null);
+        var property = RenderCrefSummary("P:Ext.Impl.Ext#IFoo#Value", null);
+        var indexer = RenderCrefSummary("P:Ext.Impl.Ext#IFoo#Item(System.Int32)", null);
+        var addition = RenderCrefSummary("M:Ext.Vector.System#Numerics#IAdditionOperators{Ext#Vector,Ext#Vector,Ext#Vector}#op_CheckedAddition(Ext.Vector,Ext.Vector)", null);
+        var conversion = RenderCrefSummary("M:Ext.Shape.Ext#IConv{Ext#Shape}#op_Implicit(System.Int32)~Ext.Shape", null);
+
+        // Assert
+        Assert.Equal("See `Impl.IG<int, string>.Run(int)`.", method);
+        Assert.Equal("See `Impl.IShape<int>.Map<T>(T)`.", generic);
+        Assert.Equal("See `Impl.Outer<string>.Inner<int>.INested<long>.Combine(string, int)`.", nested);
+        Assert.Equal("See `Impl.IFoo.Value`.", property);
+        Assert.Equal("See `Impl.IFoo.Item`.", indexer);
+        Assert.Equal("See `Vector.IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)`.", addition);
+        Assert.Equal("See `Shape.implicit IConv<Shape>.operator Shape(int)`.", conversion);
+    }
+
+    /// <summary>
     ///     Validates that a conversion operator cref of a generic type nested in a generic type that
     ///     cannot be resolved names its target type by the identifier position's real owner: a
     ///     conversion to the nested type's own parameter (<c>`1</c>) reads <c>T2</c> and one to the
@@ -4591,6 +4757,7 @@ public class XmlDocReaderTests
 
             // Assert: the conversion reads like its own heading, with the declared names
             Assert.Equal($"See `Slot<TInner>.{DotNetEmitter.BuildMethodDisplayName(toInner)}`.", toInnerSummary);
+            Assert.Equal("See `Slot<TInner>.implicit operator TInner(CrefNestedHost<TOuter>.Slot<TInner>)`.", toInnerSummary);
             Assert.Contains("`Slot<TInner>.implicit operator TInner(", toInnerSummary, StringComparison.Ordinal);
             Assert.Contains("`Cell<TLeaf>.implicit operator TLeaf(", toLeafSummary, StringComparison.Ordinal);
             Assert.Equal("See `Slot<TInner>.Put(TOuter, TInner)`.", putSummary);
@@ -4726,4 +4893,26 @@ public class XmlDocReaderTests
     }
 
     #endregion
+
+    /// <summary>
+    ///     Validates that a cref to a property or event that explicitly implements an interface member is
+    ///     labeled like its heading, with the interface in C# syntax, rather than with the escaped
+    ///     identifier (<c>ApiMark#DotNet#Fixtures#IIndexerSource#Item</c>).
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_ResolvedExplicitPropertyCref_RendersDisplayName()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            // Act
+            var indexer = RenderCrefSummary("P:ApiMark.DotNet.Fixtures.ExplicitIndexerClass.ApiMark#DotNet#Fixtures#IIndexerSource#Item(System.Int32)", context);
+            var changed = RenderCrefSummary("E:ApiMark.DotNet.Fixtures.ExplicitNestedImpl.ApiMark#DotNet#Fixtures#NestedInterfaceHost{System#String}#Inner{System#Int32}#INested{System#Int64}#Changed", context);
+
+            // Assert
+            Assert.Equal("See `ExplicitIndexerClass.IIndexerSource.Item`.", indexer);
+            Assert.Equal("See `ExplicitNestedImpl.NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed`.", changed);
+        }
+    }
 }

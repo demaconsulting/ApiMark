@@ -1,4 +1,5 @@
 ---
+# cspell:ignore processint
 # DotNetEmitterGradualDisclosure unit requirements
 sections:
   - title: ApiMarkDotNet Requirements
@@ -306,6 +307,7 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_MultiParameterGenericType_ShowsPlaceholderAndConstraints
               - DotNetEmitterGradualDisclosure_Emit_GenericMethodPage_ShowsConstraintAndTypeParameters
               - DotNetEmitterGradualDisclosure_Emit_NestedTypeOfGenericHost_HasNoOwnTypeParameters
+              - DotNetEmitterGradualDisclosure_Emit_ExplicitGenericImpl_TypeSignatureShowsNestedGenericArguments
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-NamespaceNavigation
             title: DotNetEmitterGradualDisclosure shall render a breadcrumb on namespace pages, and a Start here link and Key Types column on api.md.
             justification: |
@@ -348,6 +350,42 @@ sections:
             tests:
               - DotNetEmitterGradualDisclosure_Emit_CheckedOperatorCref_LinksToCheckedOperatorAnchor
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOperatorAnchors
+            title: DotNetEmitterGradualDisclosure shall give every operator on an operators page its own anchor that names the operator (operator-plus-vector-vector, operator-multiply-vector-vector), unique among every heading id and explicit anchor of the page and numbered past any heading id it would repeat, and shall link a cref to an operator to that anchor.
+            justification: |
+              Operators with the same operand types differ only in their symbol, which heading anchors
+              drop; a link to one of them must land on its own section, and the anchor should tell
+              the reader which operator it is. GitHub numbers headings only, so an anchor equal to the
+              id of another operator's heading (operator -(V), whose anchor text reads operator negate V,
+              against the heading operator +(Negate, V)) would send the link to that other section.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_SameOperandOperatorCrefs_LinkToDistinctAnchors
+              - DotNetEmitterGradualDisclosure_Emit_OperatorsPages_AnchorsUniquePerPage
+              - DotNetEmitterGradualDisclosure_BuildOperatorAnchors_CompoundAssignmentPairs_AnchorsDiffer
+              - DotNetEmitterGradualDisclosure_BuildOperatorAnchors_RepeatedAnchor_AppendsCounter
+              - DotNetEmitterGradualDisclosure_BuildOperatorAnchors_AnchorEqualsAnotherHeadingSlug_NumberedPastHeading
+              - DotNetEmitterGradualDisclosure_Emit_OperatorCrefToClashingAnchor_LandsOnOwnSection
+              - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueOverloadAnchors
+            title: DotNetEmitterGradualDisclosure shall link a cref to an overload whose heading slug repeats an earlier heading of its overload page (the page heading, for a parameterless overload, or another overload's heading, as with Process(int) and Process(int[])) to the id GitHub gives that heading, numbered -1, -2, and so on in page order, and shall keep the plain heading slug for every overload whose slug repeats no earlier heading.
+            justification: |
+              A heading slug drops all punctuation, so Process(int), Process(int[]), and Process(int?)
+              all slug to processint, and Process() slugs to the page heading's process. GitHub keeps
+              the first occurrence and numbers each repeat; a link to the plain slug lands on the first
+              section, so the reader reads the documentation of a different overload. Anchors that do
+              not collide keep the form existing links use.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_CollidingOverloadHeadingCrefs_LinkToNumberedAnchors
+              - DotNetEmitterGradualDisclosure_BuildOverloadAnchors_CollidingHeadings_NumberedLikeGitHub
+              - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
+              - DotNetEmitterGradualDisclosure_Emit_OverloadCref_LinksToOverloadHeadingAnchor
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexerParameterTable
+            title: DotNetEmitterGradualDisclosure shall document an indexer's index parameters on its member page in a Parameters table with their descriptions, written on the indexer or inherited, as for a method.
+            justification: |
+              An indexer's index parameters are part of its contract, like a method's parameters; the
+              signature names them, but without the table their descriptions are lost.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_IndexerPage_ListsIndexParameterDescriptions
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-InlineCodeReferences
             title: DotNetEmitterGradualDisclosure shall render parameter, type-parameter, and language keyword references as inline code in every prose location of a member page.
             justification: |
@@ -373,3 +411,41 @@ sections:
               complete would therefore be missing from the output.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_FixtureAssembly_CompletesEveryPage
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-EscapeMarkdownInNames
+            title: DotNetEmitterGradualDisclosure shall write every type, member, parameter, type-parameter, and namespace name, and every parameter default value, that it places in a heading, breadcrumb, link label, or table cell so that it renders literally and leaves every link label it is written in intact, without changing any heading anchor, and shall write a base type name it places in a code span unescaped.
+            justification: |
+              Names such as operator *(Pair<int>*, V), __Reset__(), or a namespace ending in an
+              underscore otherwise render as emphasis or lose characters, so the page shows a
+              different name than the API declares. A string default value holding a lone bracket
+              or a link-shaped "[a](b)" would otherwise end or split the link label of its member
+              row, breaking the link. Anchors must stay the ids GitHub gives the
+              rendered headings, so existing links keep working. Inside a code span a backslash
+              is literal, so an escaped name would show stray backslashes.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedEmphasisOrCodeDelimitersInHeadingsOrLinkLabels
+              - DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedAngleBracketsInHeadingsOrLinkLabels
+              - DotNetEmitterGradualDisclosure_Emit_PointerOperand_OperatorHeadingEscaped
+              - DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped
+              - DotNetEmitterGradualDisclosure_Emit_BracketDefaults_MemberRowLinkLabelIntact
+              - DotNetEmitterGradualDisclosure_Emit_UndocumentedGenericBase_InheritedHeadingCodeSpanHasNoBackslash
+              - DotNetEmitterGradualDisclosure_Emit_UnderscoreNamespace_NameEscapedEverywhere
+              - DotNetEmitter_EscapeMarkdownHeading_PointerOperatorName_EscapesAsterisks
+              - DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-ShowRefReturnsInTypeCells
+            title: DotNetEmitterGradualDisclosure shall begin the Type or Returns cell of a property or method that returns by reference, or of a field that holds a reference, with ref or ref readonly, including each return type of an overload group and the rows of members that share a combined page.
+            justification: |
+              A by-reference return is part of the member's contract: a caller can write through a
+              ref return and must not through a ref readonly one. Without the keyword the overview
+              table shows a ref int member as returning a plain int, contradicting its signature. The
+              same holds for a ref field of a ref struct, which is an alias of another variable.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_RefReturningMembers_TypeCellKeepsRefKeyword
+              - DotNetEmitterGradualDisclosure_Emit_RefFields_TypeCellKeepsRefKeyword
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-SortNamesInOrdinalOrder
+            title: DotNetEmitterGradualDisclosure shall list child namespaces, and the members of each type page with constructors first, in an ordinal order of their names, independent of the machine's culture.
+            justification: |
+              Generated pages are committed and compared between builds; a culture-aware order of
+              names such as alpha and Beta changes from machine to machine without any change to
+              the API, producing spurious differences.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_MixedCaseNamesUnderSwedishCulture_UseOrdinalOrder

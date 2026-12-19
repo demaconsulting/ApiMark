@@ -15,3 +15,8 @@ public class CompilerGeneratedMarkedClass
     /// <summary>Gets a sample value.</summary>
     public int Value { get; } = 1;
 }
+
+/// <summary>A public class derived from a type marked as generated, which has no page of its own.</summary>
+public class CompilerGeneratedMarkedDerived : CompilerGeneratedMarkedClass
+{
+}

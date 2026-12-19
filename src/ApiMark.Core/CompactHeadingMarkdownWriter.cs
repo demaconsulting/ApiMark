@@ -22,11 +22,12 @@ namespace ApiMark.Core;
 ///         and tabs that the renderer strips from heading content are removed, the text is
 ///         lower-cased, every
 ///         character other than letters, digits, spaces, hyphens, and underscores is removed, spaces
-///         become hyphens, and a repeated id gets <c>-1</c>, <c>-2</c>, and so on. Every heading text,
-///         passed through or compacted, is counted in one document-wide table in writing order, exactly
-///         as the renderer counts the headings of the default output, so each anchor carries the id of
-///         its heading in the default output and no two anchors written by this decorator share an id.
-///         Text whose id is empty gets no anchor.
+///         become hyphens, and a repeated id gets <c>-1</c>, <c>-2</c>, and so on (the shared
+///         <see cref="MarkdownText.BuildHeadingAnchor"/> and <see cref="HeadingAnchorTable"/>). Every
+///         heading text, passed through or compacted, is counted in one document-wide table in writing
+///         order, exactly as the renderer counts the headings of the default output, so each anchor
+///         carries the id of its heading in the default output and no two anchors written by this
+///         decorator share an id. Text whose id is empty gets no anchor.
 ///     </para>
 ///     <para>
 ///         A renderer numbers only the headings it sees, so the ids of passed-through headings can
@@ -42,7 +43,10 @@ namespace ApiMark.Core;
 ///         heading content is, with every <c>*</c> and <c>_</c> that is not already
 ///         backslash-escaped escaped, so that the text renders literally between the <c>**</c>
 ///         delimiters, as it does in a heading (for example the C++ member <c>set(const char *)</c>).
-///         The anchor id is built from the unescaped text, so it is the id of the heading.
+///         The anchor id is built from the unescaped text, so it is the id of the heading. This
+///         escaping is not <see cref="MarkdownText.EscapeInline"/>: it applies to heading text that is
+///         already Markdown, keeps the escapes the emitters wrote, and adds only the ones the bold
+///         delimiters need.
 ///     </para>
 ///     <para>
 ///         The instance owns <c>inner</c>: completing the decorator completes it, and disposing the
@@ -65,11 +69,10 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
     private readonly int _maxHeadingLevel;
 
     /// <summary>
-    ///     Document-wide anchor table: each base id mapped to the number of times it has been seen
-    ///     less one, and each generated id (for example <c>get-1</c>) registered so a later heading
-    ///     whose own text produces that id is numbered past it.
+    ///     Document-wide anchor table, shared by every heading in writing order, so each id is the one
+    ///     GitHub gives the heading in the default output (see <see cref="HeadingAnchorTable"/>).
     /// </summary>
-    private readonly Dictionary<string, int> _occurrences = new(StringComparer.Ordinal);
+    private readonly HeadingAnchorTable _anchors = new();
 
     /// <summary>Whether this instance has been disposed.</summary>
     private bool _disposed;
@@ -150,7 +153,7 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
         }
 
         // Count every heading in writing order so the ids match those of the default output
-        var anchor = RegisterAnchor(BuildHeadingAnchor(text));
+        var anchor = _anchors.RegisterHeading(text);
 
         // Headings up to the maximum level are unchanged
         if (level <= _maxHeadingLevel)
@@ -162,7 +165,7 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
         // A renderer strips the spaces around heading content, and ** next to a space does not open
         // or close bold text, so the entry uses the stripped text; with nothing left, **** alone
         // would be a thematic break, so nothing is written
-        var content = TrimHeadingContent(text);
+        var content = MarkdownText.TrimHeadingContent(text);
         if (content.Length == 0)
         {
             return;
@@ -246,50 +249,6 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
     }
 
     /// <summary>
-    ///     Builds the GitHub-style base id of a heading: the leading and trailing spaces and tabs a
-    ///     renderer strips from heading content removed, then lower-case, every character other than
-    ///     letters, digits, spaces, hyphens, and underscores removed (including Markdown escapes such
-    ///     as the backslash of <c>\&lt;</c>), and spaces replaced by hyphens.
-    /// </summary>
-    /// <param name="heading">The heading text as written. Must not be null.</param>
-    /// <returns>The base id without the leading <c>#</c>; empty when no character is kept.</returns>
-    /// <remarks>
-    ///     The strip comes first because GitHub and pandoc build the id from the parsed heading
-    ///     content, which never starts or ends with a space; replacing those spaces would add a
-    ///     leading or trailing hyphen the rendered id does not have. Pure and thread-safe.
-    /// </remarks>
-    internal static string BuildHeadingAnchor(string heading)
-    {
-        var content = TrimHeadingContent(heading);
-        var builder = new StringBuilder(content.Length);
-        foreach (var c in content.ToLowerInvariant())
-        {
-            if (c == ' ')
-            {
-                builder.Append('-');
-            }
-            else if (char.IsLetterOrDigit(c) || c is '-' or '_')
-            {
-                builder.Append(c);
-            }
-        }
-
-        return builder.ToString();
-    }
-
-    /// <summary>
-    ///     Removes the leading and trailing spaces and tabs that a CommonMark renderer strips from
-    ///     the content of an ATX heading.
-    /// </summary>
-    /// <param name="heading">The heading text as written. Must not be null.</param>
-    /// <returns>The heading content as the renderer parses it; empty when the text is only spaces and tabs.</returns>
-    /// <remarks>
-    ///     Only spaces and tabs are removed, as CommonMark specifies; any other whitespace character
-    ///     is kept as content. Pure and thread-safe.
-    /// </remarks>
-    private static string TrimHeadingContent(string heading) => heading.Trim(' ', '\t');
-
-    /// <summary>
     ///     Backslash-escapes every <c>*</c> and <c>_</c> of <paramref name="text"/> that is not
     ///     already escaped, so the text renders literally inside <c>**</c> delimiters.
     /// </summary>
@@ -328,35 +287,5 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
         }
 
         return builder.ToString();
-    }
-
-    /// <summary>
-    ///     Returns the unique id for <paramref name="baseAnchor"/> and records it, numbering repeats
-    ///     the way GitHub does.
-    /// </summary>
-    /// <param name="baseAnchor">The base id from <see cref="BuildHeadingAnchor"/>.</param>
-    /// <returns>
-    ///     <paramref name="baseAnchor"/> the first time; then <c>{base}-1</c>, <c>{base}-2</c>, and so
-    ///     on, skipping any id already taken. An empty base id is not recorded and stays empty.
-    /// </returns>
-    private string RegisterAnchor(string baseAnchor)
-    {
-        // An empty id has no anchor to write, so it takes no part in the numbering
-        if (baseAnchor.Length == 0)
-        {
-            return baseAnchor;
-        }
-
-        // Number past every id already taken, including ids generated for earlier repeats
-        var anchor = baseAnchor;
-        while (_occurrences.ContainsKey(anchor))
-        {
-            var count = _occurrences[baseAnchor] + 1;
-            _occurrences[baseAnchor] = count;
-            anchor = $"{baseAnchor}-{count}";
-        }
-
-        _occurrences[anchor] = 0;
-        return anchor;
     }
 }

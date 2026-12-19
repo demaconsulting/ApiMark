@@ -39,14 +39,20 @@ sections:
               - DotNetEmitter_GetNamespaceFolderPath_ChildNamespace_ReturnsSlashSeparated
               - DotNetEmitter_GetNamespaceFolderPath_UnknownNamespace_ReturnsFullName
           - id: ApiMarkDotNet-DotNetEmitter-ShowDirectInheritanceInTypeSignature
-            title: DotNetEmitter shall include the direct base class and directly declared interfaces in the type signature, omitting well-known implicit bases such as System.Object, System.ValueType, System.Enum, and System.MulticastDelegate.
+            title: DotNetEmitter shall include in the type signature the direct base class and every interface in the type's own interface table (the interfaces it declares and their base interfaces) that is visible at the documentation tier, omitting interfaces implemented only through a base class and well-known implicit bases such as System.Object, System.ValueType, System.Enum, and System.MulticastDelegate.
             justification: |
-              The direct inheritance list tells AI agents the contract a type satisfies
-              without requiring them to navigate to the source file. Suppressing well-known
-              implicit bases avoids noise that adds no information.
+              The inheritance list tells AI agents the contract a type satisfies without
+              requiring them to navigate to the source file. The type's interface table also lists
+              the base interfaces of the interfaces it declares and cannot tell which ones the source
+              spelled out, so all of them are shown; the interfaces of a base class are shown in the
+              base class's own signature, one link away. An interface hidden at the documentation tier
+              is not part of the documented contract. Suppressing well-known implicit bases avoids
+              noise that adds no information.
             tests:
               - DotNetGenerator_Generate_SampleImplementation_TypeSignatureShowsInterface
               - DotNetGenerator_Generate_EnumTypeSignature_HasNoBaseClass
+              - DotNetEmitter_BuildTypeSignature_InterfacesNotVisibleAtTier_Omitted
+              - DotNetEmitter_BuildTypeSignature_InterfaceTable_ListsDeclaredAndBaseInterfacesOnly
           - id: ApiMarkDotNet-DotNetEmitter-EmitOperatorsPageWithSymbolHeadings
             title: DotNetEmitter shall use C# operator symbols as headings on the operators page.
             justification: |
@@ -243,12 +249,14 @@ sections:
               - DotNetEmitter_BuildMemberSignature_HidingAndStaticEvent_RendersNewAndStatic
               - DotNetEmitter_BuildMethodSignature_HidingVirtualAndOverload_RendersNewOnlyOnHider
           - id: ApiMarkDotNet-DotNetEmitter-HideInvisibleAccessors
-            title: DotNetEmitter shall omit property accessors that are not visible at the selected visibility tier.
+            title: DotNetEmitter shall omit property accessors that are not visible at the selected visibility tier, and shall show every accessor of a documented explicit interface implementation.
             justification: |
               A private or internal setter is not part of the documented surface at the public tier;
-              showing it leaks implementation detail and is incorrect.
+              showing it leaks implementation detail and is incorrect. The accessors of an explicit
+              implementation are private in metadata but callable through the interface.
             tests:
               - DotNetEmitter_BuildMemberSignature_AccessorShapes_HidesNonVisibleAccessors
+              - DotNetEmitter_BuildPropertySignature_ExplicitPropertyAtPublicTier_ShowsAccessors
           - id: ApiMarkDotNet-DotNetEmitter-ConsistentNullableTypeText
             title: DotNetEmitter shall render nullability, defaults, tuples, and params identically in overview rows, page headings, and signature blocks.
             justification: |
@@ -316,7 +324,7 @@ sections:
               - DotNetEmitter_IsImplicitDefaultConstructor_InitializerStoringThroughFieldAddress_ReturnsTrue
               - DotNetEmitter_IsImplicitDefaultConstructor_OnlyHiddenSequencePoints_ReturnsFalse
           - id: ApiMarkDotNet-DotNetEmitter-InheritedMembersHonorTier
-            title: DotNetEmitter shall list inherited members per declaring base type at the configured visibility tier (public; public and protected; every non-private member), skipping overridden or hidden members, resolve external bases through reference assemblies, and link each "Inherited from" heading only to a page that exists, including nested bases.
+            title: DotNetEmitter shall list inherited members per declaring base type at the configured visibility tier (public; public and protected; every non-private member), skipping overridden or hidden members, resolve external bases through reference assemblies, and link each "Inherited from" heading only to a page that exists, including nested bases, and never to a base type of the documented assembly that gets no page because it is compiler-generated, obsolete while obsolete APIs are not included, or excluded by a pattern.
             justification: |
               Inherited members must match what a consumer can actually use at the selected tier, and
               a heading must never link to a page that was not emitted.
@@ -329,6 +337,8 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_ExternalBase_Mapped_LinksIntoExternalDocs
               - DotNetEmitterGradualDisclosure_Emit_GenericAndNestedBases_RenderExpectedHeadings
               - DotNetEmitterGradualDisclosure_Emit_InheritedFromLinks_ResolveToEmittedPages
+              - DotNetEmitterGradualDisclosure_Emit_BaseWithoutPage_InheritedHeadingNotLinked
+              - DotNetEmitterGradualDisclosure_Emit_ExcludedBase_InheritedHeadingNotLinked
               - DotNetEmitterSingleFile_Emit_InheritedMembers_ProtectedTierListsProtectedMembers
           - id: ApiMarkDotNet-DotNetEmitter-ExternalInheritDocEndToEnd
             title: DotNetEmitter shall resolve bare inheritdoc against the real XML documentation of referenced assemblies across one and two hops in both output formats.
@@ -349,18 +359,22 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_NewModifier_BaseTypeMembersHaveNone
               - DotNetEmitter_BuildMethodSignature_HidingInAndRefReadonlyMethods_RendersNewModifier
           - id: ApiMarkDotNet-DotNetEmitter-RecoverableConstraints
-            title: DotNetEmitter shall render the notnull, unmanaged, struct, class, class?, new(), and nullable type constraints that metadata allows recovering, and no clause for unconstrained parameters.
+            title: DotNetEmitter shall render the notnull, unmanaged, struct, class, class?, new(), and nullable type constraints that metadata allows recovering, and the allows ref struct anti-constraint last, for method and type parameters, and no clause for unconstrained parameters.
             justification: |
               Generic signatures are incomplete without their constraints.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_GenericConstraints_RenderedForEveryRecoverableShape
+              - DotNetEmitterGradualDisclosure_Emit_AllowsRefStructTypeParameter_RenderedInTypeSignature
           - id: ApiMarkDotNet-DotNetEmitter-RenderReferenceKindKeywords
-            title: DotNetEmitter shall render the out, ref, in, and ref readonly keywords on by-reference parameters and the ref or ref readonly keyword on by-reference returns in signatures, overview rows, and page headings, without exposing compiler custom modifiers.
+            title: DotNetEmitter shall render the out, ref, in, and ref readonly keywords on by-reference parameters, the scoped modifier on parameters declared scoped but not on params parameters, and the ref or ref readonly keyword on by-reference returns of methods and properties and on ref fields in signatures, overview rows, parameter tables, and page headings, without exposing compiler custom modifiers or changing documentation IDs.
             justification: |
               The reference kind is part of a member's calling contract. The compiler encodes in and
               ref readonly parameters and returns of virtual, abstract, and interface members with a
               custom modifier, which must read as the C# keyword rather than raw IL text such as
-              modreq(System.Runtime.InteropServices.InAttribute).
+              modreq(System.Runtime.InteropServices.InAttribute). A scoped parameter is part of the
+              same ref-safety contract: the callee cannot let the reference or ref struct escape. A params
+              span is implicitly scoped and the compiler marks it scoped in metadata, where an explicit
+              params scoped looks the same, but scoped params is not valid C#, so it reads as plain params.
             tests:
               - DotNetEmitter_BuildMethodSignature_OutParameter_RendersOutKeywordAndPlainTypeName
               - DotNetEmitter_BuildMethodSignature_RefParameter_RendersRefKeywordAndPlainTypeName
@@ -369,20 +383,35 @@ sections:
               - DotNetEmitter_BuildMethodSignature_VirtualInParameter_RendersInKeywordWithoutModifier
               - DotNetEmitter_BuildMethodSignature_VirtualRefReadonlyParameter_RendersRefReadonlyKeyword
               - DotNetEmitter_BuildMethodSignature_VirtualRefReadonlyReturn_RendersRefReadonlyKeyword
+              - DotNetEmitter_BuildMemberSignature_RefReturningMembers_KeepRefKeyword
+              - DotNetEmitter_BuildMemberSignature_RefFields_KeepRefKeyword
               - DotNetEmitter_BuildMethodDisplayName_InterfaceInParameter_RendersInKeywordWithoutModifier
+              - DotNetEmitter_BuildMethodSignature_ScopedParameters_RenderScopedKeyword
+              - DotNetEmitterGradualDisclosure_Emit_ScopedParameters_KeepScopedKeyword
           - id: ApiMarkDotNet-DotNetEmitter-MatchCompilerXmlDocIds
-            title: DotNetEmitter shall identify a member with by-reference or custom-modified parameters, or with parameters or a conversion target of a constructed nested generic type, by the same member ID the C# compiler writes to the XML documentation file.
+            title: DotNetEmitter shall identify a static constructor, or a member with by-reference, custom-modified, pointer, or function pointer parameters, with parameters or a conversion target of a constructed nested generic type, or that explicitly implements an interface member (method, property, indexer, event, operator, or conversion of any generic or nested generic interface), by the same member ID the C# compiler writes to the XML documentation file.
             justification: |
               Documentation is looked up by member ID; an ID that differs from the compiler's (for
               example by including a custom modifier on an in parameter, or by listing all type
               arguments of Outer<T>.Inner<U> after Inner instead of each after its own type, as in
               Outer{`0}.Inner{`1}) silently loses the member's summary and parameter descriptions.
               Every conversion operator of a generic type nested in a generic type takes such a
-              parameter.
+              parameter. An explicit interface implementation's ID names the interface as the compiler
+              writes it (M:Ns.C.Ns#IFoo{System#Int32}#Bar); any other form leaves every explicit member
+              without its documentation and reported as undocumented. The compiler writes a function
+              pointer type as nothing (M:T.Invoke(,,)), so overloads that differ only in their function
+              pointer types share one ID and one entry, exactly as in the compiler's file. The compiler
+              names a static constructor `#cctor` (M:Ns.T.#cctor), not `.cctor`, its metadata name.
             tests:
+              - DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds
+              - DotNetEmitter_BuildMemberId_FunctionPointerMembers_MatchCompilerXmlDocIds
+              - DotNetEmitter_ToXmlDocTypeName_FunctionPointerDecorations_WritesEmptyType
+              - DotNetEmitter_EscapeMetadataMemberName_ExplicitAndOrdinaryNames_MatchesCompilerEscaping
+              - DotNetEmitter_ToXmlDocTypeName_PointerTypes_UsePositionalNotation
               - DotNetEmitter_BuildMethodId_VirtualInParameter_MatchesCompilerXmlDocId
               - DotNetEmitter_BuildMemberId_NestedGenericMembers_MatchCompilerXmlDocIds
               - DotNetEmitter_BuildMemberId_NestedGenericArrayAndByRefParameters_MatchCompilerXmlDocIds
+              - DotNetEmitter_BuildMemberId_StaticConstructor_MatchesCompilerXmlDocId
               - DotNetEmitter_ToXmlDocTypeName_ExternalNestedGenericInstance_AttachesArgumentsPerSegment
               - DotNetEmitter_ToXmlDocTypeName_GenericInstanceWithoutArityMarkers_KeepsFlattenedArguments
           - id: ApiMarkDotNet-DotNetEmitter-RecognizeGeneratedTypes
@@ -399,3 +428,113 @@ sections:
               - DotNetEmitter_IsCompilerGenerated_GeneratedCodeEntryPoint_ReturnsTrue
               - DotNetEmitter_IsCompilerGenerated_UserProgramEntryPoint_ReturnsFalse
               - DotNetEmitter_IsCompilerGenerated_AutoGeneratedProgramWithoutEntryPoint_ReturnsFalse
+          - id: ApiMarkDotNet-DotNetEmitter-RequiredMembersConstructorsNotObsolete
+            title: DotNetEmitter shall treat an instance constructor whose only obsolete marking is the compiler's required-members protection (the compiler's fixed ObsoleteAttribute message with error set, together with CompilerFeatureRequired("RequiredMembers")) as not obsolete, while any other ObsoleteAttribute keeps a member obsolete.
+            justification: |
+              The C# compiler marks every constructor of a type with required members obsolete so
+              that older compilers cannot call it. Those constructors are the normal way to create
+              the type; hiding them as obsolete removes them from the reference. A constructor the
+              developer marks obsolete must stay hidden by default.
+            tests:
+              - DotNetEmitter_IsObsolete_RequiredMembersConstructorMarker_ReturnsFalse
+              - DotNetEmitter_IsObsolete_UserObsoleteOnRequiredMembersConstructor_ReturnsTrue
+              - DotNetEmitter_IsObsolete_SyntheticMarkerVariants_OnlyCompilerPairIsNotObsolete
+              - DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors
+          - id: ApiMarkDotNet-DotNetEmitter-RefStructTypesNotObsolete
+            title: DotNetEmitter shall treat a ref struct type whose only obsolete marking is the compiler's ref struct protection (the compiler's fixed ObsoleteAttribute message with error set, with or without CompilerFeatureRequired("RefStructs")) as not obsolete, while any other ObsoleteAttribute keeps a type obsolete.
+            justification: |
+              The C# compiler marks every ref struct obsolete so that older compilers cannot use it.
+              Ref structs such as span-like buffers are ordinary public API; hiding them as obsolete
+              leaves them out of the reference and the documentation check, and leaves links from
+              the members that use them pointing to pages that are never written. A ref struct the
+              developer marks obsolete must stay hidden by default.
+            tests:
+              - DotNetEmitter_IsObsolete_RefStructMarker_ReturnsFalse
+              - DotNetEmitter_IsObsolete_UserObsoleteRefStruct_ReturnsTrue
+              - DotNetEmitter_IsObsolete_SyntheticRefStructMarkerVariants_OnlyRefStructMarkerIsNotObsolete
+              - DotNetGenerator_Generate_RefStructTypes_DocumentedByDefault
+          - id: ApiMarkDotNet-DotNetEmitter-RenderRequiredMembers
+            title: DotNetEmitter shall render the required modifier on required properties and fields and the [SetsRequiredMembers] attribute on constructors that set all required members, as in C# source.
+            justification: |
+              Required members must be set when the type is created; readers need to see which
+              members are required and which constructors set them to create the type correctly.
+            tests:
+              - DotNetEmitter_BuildMemberSignature_RequiredMembers_RendersRequiredModifier
+              - DotNetEmitter_BuildMethodSignature_SetsRequiredMembersConstructor_RendersAttribute
+          - id: ApiMarkDotNet-DotNetEmitter-NameExplicitInterfaceMembers
+            title: DotNetEmitter shall name and declare an explicit interface implementation of any member kind as in C# source, with the interface in C# syntax before the member name (IGenericSource<int>.GetItem, IAdditionOperators<V, V, V>.operator checked +, implicit IConv<C>.operator C), without accessibility or inheritance modifiers, and shall document explicitly implemented interface operators as operators, while an explicit implementation of an ordinary interface method that is only named like an operator stays a method.
+            justification: |
+              Metadata names explicit implementations with the interface's metadata name
+              (System.Numerics.IAdditionOperators<...>.op_CheckedAddition) and marks them private;
+              readers expect the declaration they would write, and an explicitly implemented
+              operator belongs with the type's other operators.
+            tests:
+              - DotNetEmitter_BuildMemberSignature_ExplicitInterfaceMembers_RenderCSharpSyntax
+              - DotNetEmitter_GetMemberDisplayName_ExplicitInterfaceMembers_UseCSharpNames
+              - DotNetEmitter_IsOperator_ExplicitAndImplicitInterfaceOperators_ReturnsTrue
+              - DotNetEmitter_IsOperator_ExplicitOrdinaryMethodNamedLikeOperator_ReturnsFalse
+              - DotNetEmitter_IsOperator_UnresolvedExplicitOperatorName_ReturnsTrue
+              - DotNetGenerator_Generate_GenericMathExplicitOperators_RenderOnOperatorsPageInCSharp
+          - id: ApiMarkDotNet-DotNetEmitter-RenderIndexerSignatures
+            title: DotNetEmitter shall declare an indexer in its signature as this[...] with its named parameters (public int this[int index] { get; }), including explicit interface indexers.
+            justification: |
+              Item is the metadata name of an indexer; a declaration that reads Item cannot be written
+              in C# and hides the index parameters.
+            tests:
+              - DotNetEmitter_BuildPropertySignature_Indexer_RendersThisWithParameters
+              - DotNetEmitter_BuildMemberSignature_ExplicitInterfaceMembers_RenderCSharpSyntax
+          - id: ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
+            title: DotNetEmitter shall give every C# operator a distinct readable anchor word (plus, multiply, checked-plus, plus-assign, negate, unary-plus, increment-assign), so the anchors of operators that differ only in their symbol differ.
+            justification: |
+              Heading anchors drop operator symbols, so operator +(V, V) and operator *(V, V) share a
+              heading anchor and a link to one lands on the other.
+            tests:
+              - DotNetEmitter_GetOperatorAnchorToken_OperatorName_ReturnsReadableToken
+              - DotNetEmitter_GetOperatorAnchorToken_EveryCSharpOperatorName_IsUnique
+          - id: ApiMarkDotNet-DotNetEmitter-RenderFunctionPointerSignatures
+            title: DotNetEmitter shall show function pointer types in C# syntax in the signatures and headings of fields, properties, methods, and operators, including function pointers taken by reference, in arrays, behind pointers, returned by reference, and as a conversion target.
+            justification: |
+              A signature that names a function pointer by its metadata name ("method") cannot be
+              called correctly, and a heading that does cannot be told apart from its overloads.
+            tests:
+              - DotNetEmitter_BuildMemberSignature_FunctionPointerMembers_RenderCSharp
+              - DotNetEmitter_GetMemberDisplayName_FunctionPointerParameters_RenderCSharp
+          - id: ApiMarkDotNet-DotNetEmitter-RenderInterfaceAndBaseTypeNullability
+            title: DotNetEmitter shall show the nullable annotations of the type arguments of a type's base class and implemented interfaces as declared (Base<string?> and IEquatable<Foo?>), in the type declaration, in each "Inherited from" heading (also for a base of a base, as the intermediate type declares it, and for a base interface), and in the name, heading, overview row, signature, and cref label of every explicit implementation of such an interface (IEquatable<Foo?>.Equals(Foo?)), and none in code compiled without nullable annotations.
+            justification: |
+              IEquatable<Foo?> and IEquatable<Foo> are different contracts for a nullable-aware caller.
+              The compiler keeps these annotations only on the type and on its interface implementation
+              entries, not in an explicit member's name or member ID, so a name built from those alone
+              silently drops them while the member's own parameters show theirs.
+            tests:
+              - DotNetEmitter_GetMemberDisplayName_ExplicitNullableInterfaceArguments_ShowAnnotations
+              - DotNetEmitter_BuildMemberSignature_ExplicitNullableInterface_ShowsAnnotation
+              - DotNetEmitter_BuildTypeSignature_NullableInterfaceAndBaseArguments_ShowAnnotations
+              - DotNetEmitter_BuildMemberId_ExplicitInterfaceMembers_MatchCompilerXmlDocIds
+              - DotNetEmitterGradualDisclosure_Emit_ExplicitNullableInterfaceMembers_RowsAndHeadingsShowAnnotations
+              - XmlDocReader_GetSummary_ExplicitNullableInterfaceCref_ShowsAnnotation
+              - DotNetEmitterGradualDisclosure_Emit_NullableBaseArguments_InheritedHeadingsShowAnnotations
+              - DotNetEmitterSingleFile_Emit_NullableBaseArguments_InheritedHeadingShowsAnnotation
+          - id: ApiMarkDotNet-DotNetEmitter-ExplicitImplementationsFollowInterfaceVisibility
+            title: DotNetEmitter shall document an explicit interface implementation at a visibility tier exactly when the interface member it implements is visible at that tier, judging the interface member's own accessibility, the interface, each type the interface is nested in, and the interface's type arguments, and shall treat an interface or interface member that cannot be resolved as visible.
+            justification: |
+              An explicit implementation is private in metadata, but callers reach it through the
+              interface, so it is part of the API exactly when that interface member is. Hiding all of
+              them below the All tier left out members such as IEnumerable<T>.GetEnumerator() that every
+              caller uses, while showing them for internal or non-public interface members would expose
+              implementation detail. An interface of an assembly that is not supplied can normally only
+              be implemented when it is public.
+            tests:
+              - DotNetEmitter_IsMemberVisibleAtTier_ExplicitImplementations_FollowInterfaceVisibility
+              - DotNetEmitter_IsMemberVisibleAtTier_OrdinaryMembers_UseOwnAccessibility
+              - DotNetEmitter_IsTypeVisibleAtTier_SpecialAndUnresolvableTypes_FollowElementOrDefaultVisible
+              - DotNetEmitterSingleFile_Emit_PublicTier_ListsExplicitImplementations
+              - DotNetGenerator_Generate_DefaultTier_DocumentsExplicitImplementationsOfVisibleInterfaces
+          - id: ApiMarkDotNet-DotNetEmitter-OmitInvisibleInterfacesFromTypeSignature
+            title: DotNetEmitter shall list in a type declaration only the interfaces visible at the documentation tier, leaving out internal, private, and private protected interfaces and interfaces built from such types below the All tier.
+            justification: |
+              An interface the reader cannot see has no page and is not part of the documented API;
+              listing it in the declaration leaks implementation detail.
+            tests:
+              - DotNetEmitter_BuildTypeSignature_InterfacesNotVisibleAtTier_Omitted
+              - DotNetEmitterSingleFile_Emit_PublicTier_ListsExplicitImplementations

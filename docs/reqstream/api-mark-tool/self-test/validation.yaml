@@ -85,15 +85,24 @@ sections:
                   - Validation_Run_WithResultsTrxFile_CreatesTrxFile
                   - ApiMark_DotNetGeneration
               - id: ApiMarkTool-SelfTest-Validation-RunGradualDisclosureOutputTest
-                title: Validation shall run apimark dotnet with the default gradual-disclosure output on the sample assembly, and verify the run exits with code 0, writes exactly the expected index, namespace, type, and member pages with the expected tables and cross-links, and that every link between the pages resolves to an existing page and, when it has a fragment, to a heading anchor of that page.
+                title: Validation shall run apimark dotnet with the default gradual-disclosure output on the sample assembly, and verify the run exits with code 0, writes exactly the expected index, namespace, type, and member pages with the expected tables and cross-links, that no page repeats an anchor id, and that every link between the pages resolves to an existing page and, when it has a fragment, to a heading anchor of that page, numbered for repeated headings as GitHub numbers them, or to an explicit anchor of that page.
                 justification: |
                   Gradual disclosure is the default output format and the one AI readers
                   navigate by following links, so self-validation must show that the page set
                   and the links between pages are produced correctly, not only the
-                  single-file form.
+                  single-file form. A link to the second of two headings with the same slug
+                  must carry the numbered id GitHub gives it, and an id that appears twice on
+                  a page sends every link to the first element, so the check must compute ids
+                  exactly as GitHub does.
                 tests:
                   - Validation_Run_WritesFunctionalGenerationTestResults
                   - Validation_Run_WithResultsTrxFile_CreatesTrxFile
+                  - Validation_Run_DotNetGradualDisclosureWithCollidingOverloads_Passes
+                  - Validation_ReadPageAnchors_RepeatedHeadings_NumbersLikeGitHub
+                  - Validation_ReadPageAnchors_HeadingWithLink_UsesLinkText
+                  - Validation_ReadPageAnchors_ExplicitAnchor_Included
+                  - Validation_ReadPageAnchors_FencedHeading_Ignored
+                  - Validation_CheckLinksResolve_NumberedAnchorAndRepeatedId_ResolvedAndReported
                   - ApiMark_GradualDisclosureOutput
               - id: ApiMarkTool-SelfTest-Validation-RunCppGenerationTest
                 title: Validation shall run apimark cpp with single-file output on a tiny embedded sample header, and verify the run exits with code 0 and that api.md contains the struct with its summary, include line, and documented field, when clang is available.

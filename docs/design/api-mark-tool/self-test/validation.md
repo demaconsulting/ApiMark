@@ -1,5 +1,7 @@
 ### Validation
 
+<!-- cspell:ignore settargetdouble -->
+
 ![Validation Structure](SelfTestView.svg)
 
 <!-- All sections below are MANDATORY. If a section does not apply, write
@@ -36,9 +38,10 @@ The tests are:
   its signature, summary, parameter, and return description.
 - `ApiMark_GradualDisclosureOutput` — `dotnet` with the default format on the
   sample assembly writes exactly the expected index, namespace, type, and
-  member pages, with the expected tables, breadcrumbs, and cross-links, and
-  every relative link between the pages resolves to an existing page and,
-  when it has a `#fragment`, to a heading anchor of that page.
+  member pages, with the expected tables, breadcrumbs, and cross-links, no
+  page repeats an anchor id, and every relative link between the pages
+  resolves to an existing page and, when it has a `#fragment`, to an anchor of
+  that page, including the numbered anchor of a repeated heading.
 - `ApiMark_CppGeneration` — `cpp --format single-file` on an embedded header
   documents the struct, its include line, and its documented field.
 - `ApiMark_VhdlGeneration` — `vhdl --format single-file` on an embedded entity
@@ -60,10 +63,14 @@ The .NET sample is the `ApiMarkSample` assembly, built in-process by
 together with a matching XML documentation file, so the .NET tests need no
 compiler, SDK, or fixture file and their expected output is exact. It contains
 two public sealed classes — `Reading` (constructor and `Celsius` property) and
-`Thermostat` (constructor, the overloads `SetTarget(double)` and
-`SetTarget(double, double)`, and `Read()` returning `Reading`, whose remarks
-reference the second overload) — giving eight documentable items, one
-cross-type reference, and one overload page linked by heading anchor.
+`Thermostat` (constructor, the overloads `SetTarget(double)`,
+`SetTarget(double, double)`, and `SetTarget(double[])`, and `Read()` returning
+`Reading`, whose remarks reference the second and third overloads) — giving
+nine documentable items, one cross-type reference, and one overload page
+linked by heading anchor. The headings `SetTarget(double)` and
+`SetTarget(double[])` share the slug `settargetdouble`, so the link to the
+third overload uses the numbered anchor `settargetdouble-1`, which only a link
+check that numbers repeated headings as GitHub does accepts.
 
 The C++ tests need an external clang executable, which is not part of the tool
 package. They are gated on clang availability (via
@@ -151,14 +158,33 @@ the first failure message.
   that a run writes into the root of the output folder
   (every name `OutputManifest.IsPageListFile` recognizes, such as
   `.apimark-manifest`) are left out, because the checks compare pages.
-- `CheckLinksResolve(directory)` — checks that every relative `.md` link in
-  every page under a directory points to an existing file and that every
-  `#fragment` (on a page link or a same-page link) matches a heading anchor of
-  the target page. Anchors are computed by `BuildHeadingAnchor` with the
-  emitters' GitHub-style slug rules (lowercase; only letters, digits, spaces,
-  hyphens, and underscores kept; spaces become hyphens), implemented
-  independently so that an emitter defect is detected rather than reproduced;
-  headings inside fenced code blocks are ignored.
+- `CheckLinksResolve(directory)` — internal, so the unit tests can run it on a
+  folder of their own. It first reads the ids of every page under the
+  directory with `ReadPageAnchors` and fails with
+  `Page {page} repeats anchor id '{id}'` when a page lists an id twice,
+  because GitHub sends every link to such an id to its first element. It then
+  checks that every relative `.md` link in every page points to one of those
+  pages and that every `#fragment` (on a page link or a same-page link) is an
+  id of the target page.
+- `ReadPageAnchors(lines)` — internal; returns the ids of a page in page order,
+  as GitHub assigns them, ignoring lines inside fenced code blocks:
+  1. Each ATX heading gets the slug (`BuildHeadingAnchor`: lowercase; only
+     letters, digits, spaces, hyphens, and underscores kept; spaces become
+     hyphens) of its rendered text (`RenderHeadingText`: the closing `#`
+     sequence removed, each inline link replaced by its label, raw HTML tags
+     removed, surrounding spaces stripped). Repeats are numbered by
+     `NumberAnchor` as GitHub's slugger numbers them: the first keeps the slug,
+     each repeat gets `-1`, `-2`, and so on, skipping ids already taken, so
+     `# A`, `## A`, `## A-1`, `## A` give `a`, `a-1`, `a-1-1`, `a-2`.
+  2. Each explicit `<a id="…">` or `<a name="…">` anchor adds its literal id
+     and takes no part in the numbering, because GitHub numbers headings only.
+     An explicit id equal to a heading id or another explicit id therefore
+     appears twice.
+
+  The ids are computed independently of the emitters, so an emitter defect is
+  detected rather than reproduced. Emphasis delimiters in headings are not
+  modeled, because the emitters escape every `*` and `_` that could form
+  emphasis.
 
 **WriteSampleAssembly(string directory, bool documentRead = true)** — Internal static, so that the
 help example-runner test of ApiMarkTool can stage the same sample as `MyLib.dll` and `MyLib.xml`.

@@ -46,6 +46,7 @@ words:
   - bodyless
   - casefold
   - casetwin
+  - cctor
   - cdecl
   - CODEDOC
   - Constexpr

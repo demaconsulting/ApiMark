@@ -23,7 +23,7 @@ because Markdown links do not render inside fences.
 
 TypeLinkResolver is stateless with respect to type-link resolution itself.
 Mutable state is carried only via the caller-supplied `ISet<ExternalTypeInfo>`
-parameter.
+parameter, apart from the page test bound once before resolution starts.
 
 - *_rootNamespaces* (`IReadOnlyList<string>`): Root namespaces of the assembly,
   used to derive relative documentation paths via
@@ -40,6 +40,9 @@ parameter.
   `null` when unknown. A base type resolved from another assembly carries that assembly's own
   `ModuleDefinition` as its scope, so a module scope alone does not prove a type belongs to the documented
   assembly; this identity is what distinguishes the two.
+- *_isTypeDocumented* (private `Func<TypeDefinition, bool>?`): The late-bound test of whether a type of the
+  documented assembly is written as a page, or `null` until `SetDocumentedTypeFilter` binds it (every
+  intra-assembly type then counts as having a page).
 - *PrimitiveFullNames* (private static `HashSet<string>`): Full CLR names of
   C# primitive types that are always rendered as their keyword alias and never
   tracked as external dependencies.
@@ -93,6 +96,16 @@ reference collected during table cell generation.
     is intra-assembly (the previous behavior).
 - *Postcondition*: The resolver is ready to call `Linkify`.
 
+**TypeLinkResolver.SetDocumentedTypeFilter** (internal): Binds the test of whether a type of the documented
+assembly is written as a page.
+
+- *Parameters*: `Func<TypeDefinition, bool> isTypeDocumented` — returns `true` when the type has a page.
+- *Why late-bound*: the page list depends on the emitter's visibility, obsolete, and exclude filters, and the
+  emitter is built from a model that already holds this resolver. `DotNetGenerator.Parse` therefore binds it once,
+  right after it builds the emitted-type index, as membership in that same set (`DotNetAstModel.EmittedTypeIds`).
+  Resolvers that never get a test (unit tests, the plain-text resolvers) link every intra-assembly type.
+- *Errors*: `ArgumentNullException` for a null test; `InvalidOperationException` on a second call.
+
 **TypeLinkResolver.Linkify**: Resolves a `TypeReference` to a Markdown string.
 
 - *Parameters*:
@@ -121,7 +134,9 @@ and generic arguments. This is the overload the emitters call.
      keyword is the caller's responsibility; the wrapper consumes **no** flag. A
      custom modifier wrapper (`IModifierType`: `modreq`/`modopt`, e.g. the
      `modreq(InAttribute)` around an `in` parameter of a virtual member) is unwrapped
-     the same way, consumes no flag, and is never recorded as an external type.
+     the same way, consumes no flag, and is never recorded as an external type. A
+     `PointerType` is linkified as its pointed-at type followed by an escaped `\*` and also consumes
+     no flag of its own.
   3. Every other position consumes exactly one flag from the cursor, in pre-order
      (outer type first, then array element or generic arguments left to right).
      When the cursor is null or its flags are exhausted, the cursor's default
@@ -130,19 +145,32 @@ and generic arguments. This is the overload the emitters call.
      a value type (and a generic parameter constrained to `struct`) is **never**
      annotated, so `int` never receives `?` even when flag 2 is supplied or the
      legacy `isNullableAnnotated: true` is passed.
-  4. `GenericParameter` → return the parameter name (plus `?` if annotated).
+  4. `GenericParameter` → return the parameter name (plus `?` if annotated). A
+     `FunctionPointerType` (its own flag, always `0`, consumed in step 3) →
+     `TypeNameSimplifier.BuildFunctionPointer` with `Linkify` as the part renderer and `Escape` as the
+     escaping function, giving `delegate\* unmanaged[Cdecl]\<[Handle](Handle.md), int\>`: the return
+     and parameter types are linked or tracked like any other type, in the compiler's flag order (return
+     first), and the function pointer itself is never tracked as an external type.
   5. `Nullable<T>` generic instance → the wrapper's flag is consumed in step 3;
      recurse on the inner type (which consumes its own, ignored, flag) and append `?`.
   6. `ArrayType` → recurse on the element type, append the rank suffix (`[]`, `[,]`),
      plus `?` if the array position is annotated.
   7. `GenericInstanceType` → `LinkifyGenericType`: links the container when
-     intra-assembly; otherwise tries `TryLinkExternalType` and falls back to tracking
+     intra-assembly and it has a page (named without a link when it has none); otherwise tries
+     `TryLinkExternalType` and falls back to tracking
      the container as external. Arguments are linkified recursively, then the
-     angle-bracketed list and any `?` are appended.
+     angle-bracketed list and any `?` are appended. A constructed type nested in a generic
+     type is written as the C# chain, using `TypeNameSimplifier.TryGetEnclosingGenericSegments`:
+     the enclosing segments are plain text with their own linkified arguments and only the
+     innermost type is linked with its own
+     (`GenericOuter\<int\>.[GenericInner](GenericOuter{1}/GenericInner{1}.md)\<string\>`).
+     All arguments are linkified first in flattened order so the nullable flags stay aligned.
   8. Primitive or `System.Nullable<>` open type → `TypeNameSimplifier.Simplify`,
      append `?` if annotated.
   9. Intra-assembly (scope is the documented `ModuleDefinition`) → relative Markdown link when
-     `_generateLinks` is `true`; plain-text type name when `false`.
+     `_generateLinks` is `true` and the type has a page (`HasPage`); otherwise the escaped plain type name,
+     never tracked as external. A type without a page (obsolete while obsolete APIs are not included,
+     excluded by a pattern, or not visible) would otherwise get a link to a page that is never written.
   10. Non-System external → `TryLinkExternalType`: when the type's assembly is mapped
      and links are enabled, return a link into that documentation and do not track
      the type; otherwise track it in `externalTypes` and return the plain name.
@@ -240,8 +268,17 @@ correctly handling nested types of arbitrary nesting depth.
 
 #### Tuples
 
-`Linkify` renders tuple types through `TypeNameSimplifier.BuildTuple`, linking each element, and uses
-`ConsumesNullableFlag` so flag positions stay aligned with the signature block.
+`Linkify` renders tuple types through `TypeNameSimplifier.BuildTuple`, linking each element and escaping each
+element name, and uses `ConsumesNullableFlag` so flag positions stay aligned with the signature block.
+
+#### Markdown escaping
+
+Every raw name fragment the resolver writes (an intra-assembly, external, or generic container type name, each
+enclosing segment name of a nested generic type, a generic parameter name, and a tuple element name) is escaped
+on its own with `Escape`, which applies `DotNetEmitter.EscapeMarkdownHeading` (the shared `MarkdownText` rule),
+before the resolver adds its own Markdown: link syntax, `\<` and `\>` around type arguments, and `\*` after a
+pointer type. The added punctuation is written already escaped, so nothing is escaped twice, and a name such
+as `_Hidden` or a pointer such as `T*` cannot open emphasis in a table cell.
 
 #### External cref links
 
@@ -256,7 +293,9 @@ namespace level.
 ### Error Handling
 
 `Linkify` returns `string.Empty` for a null `typeRef` rather than throwing.
-No other exceptions are thrown by TypeLinkResolver itself; exceptions from
+`SetDocumentedTypeFilter` throws `ArgumentNullException` for a null test and
+`InvalidOperationException` when called a second time. No other exceptions are thrown by
+TypeLinkResolver itself; exceptions from
 `TypeNameSimplifier.Simplify` propagate unchanged.
 
 A type from an assembly with no entry in the external-links map is not an error: it
@@ -288,7 +327,8 @@ a `DotNetAstModel` that carries the resolver, making it available to sub-emitter
 `model.Resolver`.
 
 - **DotNetGenerator** — constructs `DotNetAstModel`, which holds the
-  `TypeLinkResolver` instance created during `Parse`.
+  `TypeLinkResolver` instance created during `Parse`, and binds its page test with
+  `SetDocumentedTypeFilter` once the emitted-type index exists.
 - **DotNetEmitterGradualDisclosure** — calls `Linkify` for each type reference
   encountered in member table rows.
 - **DotNetEmitterSingleFile** — constructs a TypeLinkResolver with

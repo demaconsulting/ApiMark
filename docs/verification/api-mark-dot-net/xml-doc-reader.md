@@ -96,7 +96,8 @@ checked operator methods those tests reference.
 - `GetSummary` continues to render a `<see cref="M:...">` reference as `` `Type.Member` `` wrapped in an inline code
   span (regression guard; method crefs were unaffected by the P/F/E type-name fix, but are included in the new
   code-span-wrapping behavior).
-- A constructor (`#ctor`) cref renders its display text unwrapped (no inline code span). A type-only (`T:`) cref is
+- An instance (`#ctor`) or static (`#cctor`) constructor cref renders its display text unwrapped (no inline code
+  span). A type-only (`T:`) cref is
   wrapped in an inline code span the same as the `P`/`F`/`E`/`M` member crefs above (see "GetSummary wraps a plain
   type-only cref in a code span" in the Test Scenarios below).
 - `GetRemarks` renders a `<br/>` element as a paragraph break (a blank line) between the surrounding text.
@@ -119,8 +120,8 @@ checked operator methods those tests reference.
   direct `<example>` child) renders as an inline span, not a fenced block.
 - Every public `XmlDocReader` method called without a `linkContext` argument (or with `linkContext: null`) renders a
   resolvable cref code-span-only, never linked.
-- A cref to a method of the documented assembly is labeled with the declaring type, a dot, and the method's own
-  heading (operator and explicit interface names, real type-parameter names, and `out`/`ref`/`in`/`ref readonly`,
+- A cref to a method of the documented assembly is labeled with the declaring type, a dot, and the method's own heading
+  (operator and explicit interface names, real type-parameter names, and `scoped`/`out`/`ref`/`in`/`ref readonly`,
   `params`, `T?` and nullable reference parameter types; a parameterless method has no empty `()`), both with a link
   context and, for a reader built with the assembly's cref targets, without one (and then without a link). Two
   conversion operators from the same source type get different labels, and so do a checked operator and its unchecked
@@ -559,6 +560,12 @@ that `<see cref="M:Type.#ctor" />` — a method-kind cref whose member name is t
 the constructor-collapsing behavior documented on `FormatMemberReference`. This scenario is
 tested by `XmlDocReader_GetSummary_SeeCrefToConstructor_RendersUnwrappedTypeName`.
 
+**GetSummary renders a static constructor (`#cctor`) cref unwrapped as the bare type name**:
+Verifies that `<see cref="M:Type.#cctor" />` renders like an instance constructor cref, as the
+declaring type name alone with no inline code span, rather than as the raw `Type.#cctor` member
+reference. This scenario is tested by
+`XmlDocReader_GetSummary_SeeCrefToStaticConstructor_RendersUnwrappedTypeName`.
+
 **GetSummary tolerates an empty-member-target cref without throwing (mandatory
 regression guard)**: Verifies that `<see cref="M:"/>` — a member-kind cref
 prefix with no target name, yielding empty formatted display text that is
@@ -812,21 +819,24 @@ Tested by `XmlDocReader_GetSummary_SeeCrefToOverload_KeepsSignatureInCodeSpan`.
 
 **Resolved method cref labels**: Build a `CrefLinkContext` over the fixture assembly and reference, by their
 compiler-format IDs, `CrefSignatureClass.TryExport` (both overloads), `Run`, `Swap`, `Measure`, `Peek`, `Fill`, `Sum`,
-`Map<TSource>`, `Buffer<TItem>.TryTake`, `InParameterDevice.Observe`, `IInParameterHandler.Handle`, the
-parameterless `Create<TResult>` and `Buffer<TItem>.Clear`, the explicit implementation
-`GenericOverrideClass.IGenericOverrideSource.Wrap<T>`, and the `OperatorsStruct` addition operator and implicit
-conversions to `double` and to `Wrapped`. Act with `GetSummary`. Expected code spans such as
-``CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)`` (equal to the declaring type plus
-the method's heading), ``CrefSignatureClass.Run(ExportedFile, InParameterEvent?, int?, CancellationToken)``,
+`Map<TSource>`, `Buffer<TItem>.TryTake`, `InParameterDevice.Observe`, `IInParameterHandler.Handle`,
+`ScopedParameterShapes.TakeScopedRef` and `TakeParamsSpan`, the parameterless `Create<TResult>` and
+`Buffer<TItem>.Clear`, the explicit implementation `GenericOverrideClass.IGenericOverrideSource.Wrap<T>`, and the
+`OperatorsStruct` addition operator and implicit conversions to `double` and to `Wrapped`. Act with `GetSummary`.
+Expected code spans such as ``CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)`` (equal
+to the declaring type plus the method's heading),
+``CrefSignatureClass.Run(ExportedFile, InParameterEvent?, int?, CancellationToken)``,
 ``CrefSignatureClass.Swap(ref int)``, ``CrefSignatureClass.Measure(in InParameterEvent)``,
 ``CrefSignatureClass.Peek(ref readonly InParameterEvent)``,
 ``InParameterDevice.Observe(ref readonly InParameterEvent)``, ``IInParameterHandler.Handle(in InParameterEvent)``,
 ``CrefSignatureClass.Sum(params int[])``, ``CrefSignatureClass.Fill(ref int[])``,
+``ScopedParameterShapes.TakeScopedRef(scoped ref int)``,
+``ScopedParameterShapes.TakeParamsSpan(params ReadOnlySpan<int>)`` (no `scoped` on the implicitly scoped `params` span),
 ``CrefSignatureClass.Map<TSource>(TSource[], out TSource?)``, ``Buffer<TItem>.TryTake(out TItem?)``,
 ``CrefSignatureClass.Create<TResult>`` and ``Buffer<TItem>.Clear`` (no empty `()`), the explicit implementation's
-heading after ``GenericOverrideClass.`` (no `#`), ``OperatorsStruct.operator +(OperatorsStruct, OperatorsStruct)``,
-and ``OperatorsStruct.implicit operator double(OperatorsStruct)``, which differs from the `Wrapped` conversion's
-label; every operator label equals the declaring type plus the operator's heading. Tested by
+heading after ``GenericOverrideClass.`` (no `#`), ``OperatorsStruct.operator +(OperatorsStruct, OperatorsStruct)``, and
+``OperatorsStruct.implicit operator double(OperatorsStruct)``, which differs from the `Wrapped` conversion's label;
+every operator label equals the declaring type plus the operator's heading. Tested by
 `XmlDocReader_GetSummary_ResolvedMethodCref_RendersReferenceKindKeywords`,
 `XmlDocReader_GetSummary_ResolvedMethodCref_RendersNullableValueAndReferenceTypes`,
 `XmlDocReader_GetSummary_ResolvedGenericMethodCref_UsesDeclaredTypeParameterNames`,
@@ -912,6 +922,15 @@ operator's heading; and ``Lib.operator checked +(Lib, Lib)``, ``Lib.explicit ope
 `XmlDocReader_GetSummary_ResolvedCheckedOperatorCref_RendersHeadingName` and
 `XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName`.
 
+**Unresolved explicit interface cref labels**: Arrange crefs, through a reader without cref targets, to explicit
+implementations in another assembly: a method of `Ext#IG{System#Int32,System#String}`, a generic method, a method of a
+nested generic interface, a property, an indexer, a generic-math checked addition, and an implicit conversion. Act with
+`GetSummary`. Expected: ``Impl.IG<int, string>.Run(int)``, ``Impl.IShape<int>.Map<T>(T)``,
+``Impl.Outer<string>.Inner<int>.INested<long>.Combine(string, int)``, ``Impl.IFoo.Value``, ``Impl.IFoo.Item``,
+``Vector.IAdditionOperators<Vector, Vector, Vector>.operator checked +(Vector, Vector)``, and
+``Shape.implicit IConv<Shape>.operator Shape(int)`` — no `#` or braces. Tested by
+`XmlDocReader_GetSummary_UnresolvedExplicitInterfaceCref_RendersCSharpInterfaceName`.
+
 **Emphasis elements**: Arrange a summary using `b`, `strong`, `i`, `em`, nested same-family emphasis, and
 an empty `b`. Expected: Markdown `**`/`*` markers, no doubled markers, none for empty content. Tested by
 `XmlDocReader_GetSummary_EmphasisElements_RendersMarkdownEmphasis`.
@@ -919,3 +938,24 @@ an empty `b`. Expected: Markdown `**`/`*` markers, no doubled markers, none for 
 **Code block language**: Arrange remarks with `code` elements using `lang`, `language`, an invalid
 hint, and no hint. Expected: info strings `xml`, `python`, `csharp`, `csharp`. Tested by
 `XmlDocReader_GetRemarks_CodeBlockLanguage_HonorsHintAndDefaults`.
+
+**Cref to an explicitly implemented property or event**: Verifies that a cref, written as the compiler writes it, to
+an explicit interface indexer and event of the documented assembly is labeled
+`` `ExplicitIndexerClass.IIndexerSource.Item` `` and
+`` `ExplicitNestedImpl.NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed` `` instead of the escaped
+identifier. Tested by `XmlDocReader_GetSummary_ResolvedExplicitPropertyCref_RendersDisplayName`.
+
+**Prose cref labels render literally**: Verifies that crefs written as prose rather than as inline code escape
+their Markdown syntax characters: the unresolved cref `!:M(delegate*<int, void>, _flag)` reads
+`M(delegate\*\<int, void\>, \_flag)`, the constructor cref ``M:Foo._Builder`1.#ctor`` reads `\_Builder\<T\>`, and the
+exception table type cells of ``T:Foo._Fault`1`` and `!:Native*Error` read `\_Fault\<T\>` and `Native\*Error`.
+Tested by `XmlDocReader_GetSummary_UnresolvedBangCref_EscapesMarkdown`,
+`XmlDocReader_GetSummary_ConstructorCrefWithUnderscoreName_EscapesName`, and
+`XmlDocReader_GetExceptionDetails_UnderscoreAndUnresolvedCrefs_EscapesTypes`.
+
+**Function pointer cref labels**: Reference `FunctionPointerShapes.Store([],@,*,System.Int32)` through a fixture
+link context, and the external IDs `M:Other.Native.Invoke(,System.Int32)` and
+`M:Other.Native.op_Explicit(Other.Native)~` through a reader without cref targets. Expected:
+``FunctionPointerShapes.Store(delegate*<int, void>[], ref delegate*<int, void>, delegate*<int, void>*, int)``,
+``Native.Invoke(delegate*, int)``, and ``Native.explicit operator delegate*(Native)``. Tested by
+`XmlDocReader_GetSummary_FunctionPointerMethodCrefs_RenderCSharpSyntax`.

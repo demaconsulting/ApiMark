@@ -79,6 +79,66 @@ public class TypeLinkResolverTests : IDisposable
         Assert.StartsWith("[SampleClass](", result, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     Validates that a type of the documented assembly that the bound page test reports as having no
+    ///     page is written as its name, unlinked and not tracked as external, while a documented type
+    ///     keeps its link.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_IntraAssemblyTypeWithoutPage_RendersNameUnlinked()
+    {
+        // Arrange: only ObsoleteClass has no page
+        var obsolete = _assembly.MainModule.Types.First(t => t.Name == "ObsoleteClass");
+        var sample = _assembly.MainModule.Types.First(t => t.Name == "SampleClass");
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], documentedModule: _assembly.MainModule);
+        resolver.SetDocumentedTypeFilter(t => t.Name != "ObsoleteClass");
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+
+        // Act
+        var withoutPage = resolver.Linkify(obsolete, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes, isNullableAnnotated: true);
+        var withPage = resolver.Linkify(sample, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes);
+
+        // Assert
+        Assert.Equal("ObsoleteClass?", withoutPage);
+        Assert.Equal("[SampleClass](SampleClass.md)", withPage);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>
+    ///     Validates that a constructed generic type whose container has no page names the container
+    ///     unlinked, while its type arguments keep their own links.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_GenericContainerWithoutPage_RendersContainerUnlinked()
+    {
+        // Arrange: ObsoleteTypeConsumer.GetObsoleteGeneric returns ObsoleteGenericClass<SampleClass>
+        var consumer = _assembly.MainModule.Types.First(t => t.Name == "ObsoleteTypeConsumer");
+        var returnType = consumer.Methods.First(m => m.Name == "GetObsoleteGeneric").ReturnType;
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], documentedModule: _assembly.MainModule);
+        resolver.SetDocumentedTypeFilter(t => t.Name != "ObsoleteGenericClass`1");
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+
+        // Act
+        var result = resolver.Linkify(returnType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes);
+
+        // Assert
+        Assert.Equal("ObsoleteGenericClass\\<[SampleClass](SampleClass.md)\\>", result);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>Validates that the page test can be bound only once and must not be null.</summary>
+    [Fact]
+    public void TypeLinkResolver_SetDocumentedTypeFilter_NullOrSecondCall_Throws()
+    {
+        // Arrange
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"]);
+
+        // Act / Assert: a null test is rejected, the first test is accepted, and a second one is rejected
+        Assert.Throws<ArgumentNullException>(() => resolver.SetDocumentedTypeFilter(null!));
+        resolver.SetDocumentedTypeFilter(_ => true);
+        Assert.Throws<InvalidOperationException>(() => resolver.SetDocumentedTypeFilter(_ => false));
+    }
+
     /// <summary>Validates that a null type reference returns an empty string.</summary>
     [Fact]
     public void TypeLinkResolver_Linkify_NullTypeRef_ReturnsEmptyString()
@@ -901,5 +961,123 @@ public class TypeLinkResolverTests : IDisposable
 
         // Assert
         Assert.Equal("[GlobalNamespaceClass](global-namespace/GlobalNamespaceClass.md)", result);
+    }
+
+    /// <summary>
+    ///     Validates that a constructed type nested in a generic type is written as the C# chain, with the
+    ///     enclosing type as plain text with its own argument and the innermost type linked with its own.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_NestedGenericInstance_LinksInnermostTypeWithOwnArguments()
+    {
+        // Arrange: ExplicitNestedImpl.Use(NestedInterfaceHost<string>.Inner<int>)
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: true);
+        var use = _assembly.MainModule.Types.First(t => t.Name == "ExplicitNestedImpl").Methods.Single(m => m.Name == "Use");
+        var plainResolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: false);
+
+        // Act
+        var linked = resolver.Linkify(use.Parameters[0].ParameterType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
+        var plain = plainResolver.Linkify(use.Parameters[0].ParameterType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
+
+        // Assert
+        Assert.Equal("NestedInterfaceHost\\<string\\>.[Inner](NestedInterfaceHost{1}/Inner{1}.md)\\<int\\>", linked);
+        Assert.Equal("NestedInterfaceHost\\<string\\>.Inner\\<int\\>", plain);
+    }
+
+    /// <summary>
+    ///     Validates that a pointer type links its pointed-at type and appends an escaped <c>\*</c>,
+    ///     also inside an array, so the asterisk cannot start emphasis.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_PointerType_LinksElementAndAppendsAsterisk()
+    {
+        // Arrange
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: true);
+        var sample = _assembly.MainModule.Types.First(t => t.Name == "SampleClass");
+        var list = new GenericInstanceType(new TypeReference("System.Collections.Generic", "List`1", _assembly.MainModule, _assembly.MainModule.TypeSystem.CoreLibrary));
+        list.GenericArguments.Add(_assembly.MainModule.TypeSystem.Int32);
+
+        // Act
+        var samplePointer = resolver.Linkify(new PointerType(sample), "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
+        var listPointerArray = resolver.Linkify(new ArrayType(new PointerType(list)), "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
+
+        // Assert
+        Assert.Equal("[SampleClass](SampleClass.md)\\*", samplePointer);
+        Assert.Equal("List\\<int\\>\\*[]", listPointerArray);
+    }
+
+    /// <summary>
+    ///     Validates that type and generic-parameter names that start with an underscore are escaped,
+    ///     so they cannot open emphasis in a table cell, including as a link label.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_UnderscoreNamedTypes_EscapesNames()
+    {
+        // Arrange
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: true);
+        var module = _assembly.MainModule;
+        var echo = module.Types.First(t => t.Name == "UnderscoreNames").Methods.Single(m => m.Name == "Echo");
+        var external = new TypeReference("Other.Lib", "_Hidden", module, new AssemblyNameReference("Other.Lib", new Version(1, 0)));
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+
+        // Act
+        var genericParameter = resolver.Linkify(echo.ReturnType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", new HashSet<ExternalTypeInfo>());
+        var externalName = resolver.Linkify(external, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes);
+
+        // Assert: both names, and the External Types entry, are escaped
+        Assert.Equal("\\_TValue", genericParameter);
+        Assert.Equal("\\_Hidden", externalName);
+        Assert.Equal("\\_Hidden", Assert.Single(externalTypes).SimplifiedName);
+    }
+
+    /// <summary>
+    ///     Validates that a function pointer renders in C# syntax with escaped punctuation, its parts
+    ///     linkified in turn (a type of the assembly linked, nullable annotations kept), and that the
+    ///     function pointer itself is never tracked as an external type.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_FunctionPointerType_LinksPartsAndEscapes()
+    {
+        // Arrange
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"], generateLinks: true);
+        var type = _assembly.MainModule.Types.First(t => t.Name == "FunctionPointerShapes");
+        var cdecl = type.Fields.Single(f => f.Name == "Cdecl");
+        var annotated = type.Fields.Single(f => f.Name == "Annotated");
+        var pointer = type.Fields.Single(f => f.Name == "PointerToCallback");
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+
+        // Act
+        var cdeclText = resolver.Linkify(cdecl.FieldType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes, DotNetEmitter.CreateNullability(cdecl.CustomAttributes, cdecl));
+        var annotatedText = resolver.Linkify(annotated.FieldType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes, DotNetEmitter.CreateNullability(annotated.CustomAttributes, annotated));
+        var pointerText = resolver.Linkify(pointer.FieldType, "ApiMark.DotNet.Fixtures", "ApiMark.DotNet.Fixtures", externalTypes, DotNetEmitter.CreateNullability(pointer.CustomAttributes, pointer));
+
+        // Assert
+        Assert.Equal("delegate\\* unmanaged[Cdecl]\\<[FunctionPointerHandle](FunctionPointerHandle.md), int\\>", cdeclText);
+        Assert.Equal("delegate\\*\\<List\\<string?\\>, string?[]?\\>", annotatedText);
+        Assert.Equal("delegate\\*\\<int, void\\>\\*", pointerText);
+        Assert.Empty(externalTypes);
+    }
+
+    /// <summary>
+    ///     Validates that a type from another assembly inside a function pointer is tracked as an
+    ///     external type by its own name, like any other part of a signature.
+    /// </summary>
+    [Fact]
+    public void TypeLinkResolver_Linkify_FunctionPointerWithExternalPart_TracksPartOnly()
+    {
+        // Arrange: a synthesized delegate*<Widget, void> over an external Acme.Widgets type
+        var resolver = new TypeLinkResolver(["ApiMark.DotNet.Fixtures"]);
+        var module = _assembly.MainModule;
+        var widget = new TypeReference("Acme.Widgets", "Widget", module, new AssemblyNameReference("Acme.Widgets", new Version(1, 0)));
+        var functionPointer = new FunctionPointerType { ReturnType = module.TypeSystem.Void };
+        functionPointer.Parameters.Add(new ParameterDefinition(widget));
+        var externalTypes = new HashSet<ExternalTypeInfo>();
+
+        // Act
+        var result = resolver.Linkify(functionPointer, "", "ApiMark.DotNet.Fixtures", externalTypes);
+
+        // Assert
+        Assert.Equal("delegate\\*\\<Widget, void\\>", result);
+        Assert.Equal(new ExternalTypeInfo("Widget", "Acme.Widgets"), Assert.Single(externalTypes));
     }
 }

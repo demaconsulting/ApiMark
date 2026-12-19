@@ -1,3 +1,4 @@
+// cspell:ignore runint baseint settargetdouble
 using ApiMark.Tool.Cli;
 using ApiMark.Tool.SelfTest;
 using DemaConsulting.TestResults;
@@ -460,5 +461,141 @@ public sealed class ValidationTests
             }
         }
     }
-}
 
+    /// <summary>
+    ///     Validates that the .NET gradual-disclosure functional self-test passes, confirming that its
+    ///     link check accepts the numbered anchor <c>settargetdouble-1</c> of the sample's third
+    ///     <c>SetTarget</c> overload, whose heading repeats the slug of another overload.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_DotNetGradualDisclosureWithCollidingOverloads_Passes()
+    {
+        // Arrange
+        var trxPath = Path.Join(Path.GetTempPath(), Path.GetRandomFileName() + ".trx");
+
+        try
+        {
+            using var context = Context.Create(["--validate", "--silent", "--results", trxPath]);
+
+            // Act
+            Validation.Run(context);
+
+            // Assert: the gradual-disclosure test must pass
+            Assert.Equal(0, context.ExitCode);
+            var trxResults = TrxSerializer.Deserialize(File.ReadAllText(trxPath));
+            Assert.Contains(
+                trxResults.Results,
+                r => r.Name == "ApiMark_GradualDisclosureOutput" && r.Outcome == TestOutcome.Passed);
+        }
+        finally
+        {
+            if (File.Exists(trxPath))
+            {
+                File.Delete(trxPath);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Validates that repeated heading slugs are numbered as GitHub numbers them, skipping ids
+    ///     already taken: <c># A</c>, <c>## A</c>, <c>## A-1</c>, <c>## A</c> give <c>a</c>, <c>a-1</c>,
+    ///     <c>a-1-1</c> (the heading's own slug <c>a-1</c> is already taken), and <c>a-2</c>.
+    /// </summary>
+    [Fact]
+    public void Validation_ReadPageAnchors_RepeatedHeadings_NumbersLikeGitHub()
+    {
+        // Arrange
+        string[] lines = ["# A", "", "## A", "", "## A-1", "", "## A"];
+
+        // Act
+        var ids = Validation.ReadPageAnchors(lines);
+
+        // Assert
+        Assert.Equal(["a", "a-1", "a-1-1", "a-2"], ids);
+    }
+
+    /// <summary>
+    ///     Validates that a heading's id is built from its rendered text: a link is replaced by its
+    ///     label, the closing <c>#</c> sequence and raw HTML tags are dropped, and backslash escapes
+    ///     are ignored, while a <c>#</c> inside a word is kept as text.
+    /// </summary>
+    [Fact]
+    public void Validation_ReadPageAnchors_HeadingWithLink_UsesLinkText()
+    {
+        // Arrange
+        string[] lines =
+        [
+            "### Inherited from [Base](../Base.md)\\<int\\>",
+            "## Closing ##",
+            "## <span>Tagged</span> C#",
+        ];
+
+        // Act
+        var ids = Validation.ReadPageAnchors(lines);
+
+        // Assert
+        Assert.Equal(["inherited-from-baseint", "closing", "tagged-c"], ids);
+    }
+
+    /// <summary>
+    ///     Validates that an explicit <c>&lt;a id&gt;</c> or <c>&lt;a name&gt;</c> anchor adds its
+    ///     literal id without taking part in the heading numbering, so an explicit id equal to a
+    ///     heading id is listed twice.
+    /// </summary>
+    [Fact]
+    public void Validation_ReadPageAnchors_ExplicitAnchor_Included()
+    {
+        // Arrange
+        string[] lines = ["<a id=\"x\"></a>", "## X", "<a name=\"operator-plus\"></a>", "## X"];
+
+        // Act
+        var ids = Validation.ReadPageAnchors(lines);
+
+        // Assert: the headings are numbered as if the anchors were not there
+        Assert.Equal(["x", "x", "operator-plus", "x-1"], ids);
+    }
+
+    /// <summary>Validates that headings and anchors inside a fenced code block are ignored.</summary>
+    [Fact]
+    public void Validation_ReadPageAnchors_FencedHeading_Ignored()
+    {
+        // Arrange
+        string[] lines = ["# Title", "```csharp", "# not a heading", "<a id=\"code\"></a>", "```", "## Title"];
+
+        // Act
+        var ids = Validation.ReadPageAnchors(lines);
+
+        // Assert
+        Assert.Equal(["title", "title-1"], ids);
+    }
+
+    /// <summary>
+    ///     Validates that the link check accepts a link to the numbered id of a repeated heading, and
+    ///     reports a page whose explicit anchor repeats the id of one of its headings.
+    /// </summary>
+    [Fact]
+    public void Validation_CheckLinksResolve_NumberedAnchorAndRepeatedId_ResolvedAndReported()
+    {
+        // Arrange: a page with two headings that share a slug, linked by the numbered id
+        var directory = Path.Join(Path.GetTempPath(), $"validation_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllText(Path.Join(directory, "Page.md"), "# Page\n\n## Run(int)\n\n## Run(int[])\n");
+            File.WriteAllText(Path.Join(directory, "Index.md"), "# Index\n\nSee [Run(int[])](Page.md#runint-1).\n");
+
+            // Act
+            var resolved = Validation.CheckLinksResolve(directory);
+            File.WriteAllText(Path.Join(directory, "Page.md"), "# Page\n\n<a id=\"runint\"></a>\n\n## Run(int)\n");
+            var repeated = Validation.CheckLinksResolve(directory);
+
+            // Assert
+            Assert.Null(resolved);
+            Assert.Equal("Page Page.md repeats anchor id 'runint'", repeated);
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+}

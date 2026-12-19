@@ -132,6 +132,19 @@ reviews:
       - docs/verification/api-mark-core/compact-heading-markdown-writer.md
       - src/ApiMark.Core/CompactHeadingMarkdownWriter.cs
       - test/ApiMark.Core.Tests/CompactHeadingMarkdownWriterTests.cs
+  - id: ApiMark-Core-MarkdownText
+    title: Review that ApiMark Core MarkdownText Implementation is Correct
+    context:
+      - docs/design/api-mark-core.md
+      - docs/reqstream/api-mark-core.yaml
+    paths:
+      - docs/reqstream/api-mark-core/markdown-text.yaml
+      - docs/design/api-mark-core/markdown-text.md
+      - docs/verification/api-mark-core/markdown-text.md
+      - src/ApiMark.Core/MarkdownText.cs
+      - src/ApiMark.Core/HeadingAnchorTable.cs
+      - test/ApiMark.Core.Tests/MarkdownTextTests.cs
+      - test/ApiMark.Core.Tests/HeadingAnchorTableTests.cs
   - id: ApiMark-Core-IContext
     title: Review that ApiMark Core IContext Implementation is Correct
     context:
@@ -287,6 +300,7 @@ reviews:
       - test/ApiMark.DotNet.Tests/DotNetGeneratorTests.cs
       - test/ApiMark.DotNet.Tests/EntryPointModuleBuilder.cs
       - test/ApiMark.DotNet.Tests/FixturePaths.cs
+      - test/ApiMark.DotNet.Tests/CultureScope.cs
       - test/ApiMark.DotNet.Fixtures.External/**/*.cs
       - test/ApiMark.DotNet.Fixtures/ExternalInheritDocClass.cs
       - '!test/**/obj/**'
@@ -333,6 +347,7 @@ reviews:
       - test/ApiMark.DotNet.Fixtures.Global/*.csproj
       - test/ApiMark.DotNet.Tests/DotNetEmitterGradualDisclosureTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterGradualDisclosureGenericsTests.cs
+      - test/ApiMark.DotNet.Tests/CultureScope.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterBreadcrumbTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterFileNameLegalityTests.cs
       - src/ApiMark.DotNet/DotNetNames.cs
@@ -355,6 +370,7 @@ reviews:
       - src/ApiMark.DotNet/DotNetEmitterSingleFile.cs
       - test/ApiMark.DotNet.Fixtures/**/*.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterSingleFileTests.cs
+      - test/ApiMark.DotNet.Tests/CultureScope.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterOverloadIndexTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritanceDocsTests.cs
       - '!test/**/obj/**'

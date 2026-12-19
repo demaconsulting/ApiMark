@@ -60,7 +60,9 @@ DotNetGenerator throws `FileNotFoundException` if absent.
 **DotNetGeneratorOptions.Visibility**: `ApiVisibility` enum — controls which members
 are included in the output. Values: `Public` (public members only),
 `PublicAndProtected` (public and protected members), `All` (all members regardless
-of access modifier). Defaults to `PublicAndProtected`.
+of access modifier). Defaults to `PublicAndProtected`. An explicit interface implementation is
+included when the interface member it implements is visible at the tier (see the shared
+`DotNetEmitter.IsMemberVisibleAtTier` rule in *DotNetEmitter Design*).
 
 **DotNetGeneratorOptions.ExternalLinks**: `IReadOnlyDictionary<string, string>` — maps an
 external assembly name to the relative path or http(s) URL of its API documentation root.
@@ -131,7 +133,10 @@ memory and returns a `DotNetEmitter` ready to emit.
 - *Postconditions*: The returned emitter holds the parsed `AssemblyDefinition`,
   namespace index, an XML documentation reader, and the inheritance-chain map built
   from Mono.Cecil metadata and passed to `XmlDocReader` for bare `<inheritdoc />`
-  resolution. No output files have been written.
+  resolution. No output files have been written. The namespaces, the root namespaces
+  (`ComputeRootNamespaces`), and the types of each namespace are sorted with `StringComparer.Ordinal`,
+  so the output never depends on the culture of the machine (a culture-aware comparison puts
+  `alpha` before `Beta` and an `_` name first; ordinal order puts `Beta`, then `_Gamma`, then `alpha`).
  If `BuildInheritanceChain` or `XmlDocReader` construction throws, the
  `AssemblyDefinition` is disposed before the exception propagates (resource leak
  prevention via try/catch).
@@ -222,7 +227,10 @@ memory and returns a `DotNetEmitter` ready to emit.
   filtered type set, a namespace whose every type is excluded (or otherwise
   filtered) never becomes a dictionary key and therefore never appears in any
   generated index or page — the same mechanism that already applies to
-  obsolete-only namespaces when `IncludeObsolete` is false.
+  obsolete-only namespaces when `IncludeObsolete` is false. The compiled patterns are also passed to the model
+  (`DotNetAstModelArgs.ExcludePatterns`), where `DotNetEmitter.GetVisibleNestedTypes` applies them, with the obsolete
+  filter, to nested types (a nested type's full name joins its declaring types with `.`, for example
+  `MyLib.Outer.Inner`), so a nested type is left out of the output exactly when `--enforce-docs` skips it.
 - *TypeLinkResolver scope*: `TypeLinkResolver` is constructed with `rootNamespaces` only (not all namespaces), plus
   `generateLinks: true`, the external link targets, and `documentedModule: assembly.MainModule` (the identity of the
   module being documented, so that types of other modules are never treated as intra-assembly), which constrains which
@@ -266,7 +274,10 @@ memory and returns a `DotNetEmitter` ready to emit.
   existing one-pass `Parse` → `new DotNetEmitter(model)` → `return emitter`
   contract: no second constructor pass over `DotNetAstModel` or `DotNetEmitter`
   is introduced, only a post-construction setup call on the already-returned
-  `model` instance.
+  `model` instance. `Parse` then binds the resolver's page test with
+  `resolver.SetDocumentedTypeFilter`, as membership in the same `emittedTypeIds`, so a member table names a type
+  without a page (obsolete while obsolete APIs are not included, or excluded by a pattern) instead of linking to a
+  page that is never written.
 
 **DotNetGenerator.BuildCrefLinkIndices** (private static): Computes the
 assembly-wide member-to-page index and emitted-type-id set used for `<see
@@ -376,9 +387,21 @@ lookups.
     conversion operator's `~TargetType` suffix with the shared
     `DotNetEmitter.IsConversionOperatorName` test, so the checked explicit conversion
     (`op_CheckedExplicit`) gets the suffix in both, like `op_Implicit` and `op_Explicit`.
+    Both also name an instance constructor `#ctor` and a static constructor `#cctor` through
+    the shared `DotNetEmitter.GetXmlDocConstructorName`, never by the metadata name.
   - Property accessor→property mapping uses `MapAccessorReferenceToPropertyId` (includes
     an indexer's own index parameter type list, excluding the setter's trailing `value`
     parameter); event accessor→event mapping uses `MapAccessorReferenceToEventId`.
+  - `BuildMethodIdFromReference`, `MapAccessorReferenceToPropertyId`, and
+    `MapAccessorReferenceToEventId` name the **open** declaring type of the override reference
+    (private helper `GetOpenTypeIdName`): the override of an explicit implementation of a closed
+    generic interface (`IGenericSource<int>.GetItem`) is declared on the constructed interface
+    `IGenericSource`1<System.Int32>`, whose parameters already refer to the type parameters
+    positionally, while the interface member's own ID is `M:Ns.IGenericSource`1.GetItem`.
+  - `AddInterfacePropertyImplementation` matches an implicit implementation by name, type, and
+    index parameter types, and `AddInterfacePropertyImplementation` and
+    `AddInterfaceEventImplementation` build the target with `DotNetEmitter.BuildMemberId`, so an
+    indexer target keeps its parameter list (`P:Ns.IIndexerSource.Item(System.Int32)`).
   - The ordering rule places the direct base-class override first, followed by each
     explicit or implicit interface target in declaration order.
 - *Known limitation*: Complex generic signatures may not always map perfectly to XML-doc

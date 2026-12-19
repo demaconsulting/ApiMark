@@ -1,6 +1,7 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.RegularExpressions;
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
 using ApiMark.DotNet;
@@ -229,7 +230,10 @@ public class DotNetEmitterGradualDisclosureGenericsTests
         Assert.Contains("## Type Parameters", Headings(factory, "ApiMark.DotNet.Fixtures/GenericHost{1}"));
     }
 
-    /// <summary>Validates no emitted heading or table link label anywhere contains an unescaped angle bracket.</summary>
+    /// <summary>
+    ///     Validates no emitted heading or table link label anywhere contains an unescaped angle
+    ///     bracket outside a code span (inside one, a backslash would be shown literally).
+    /// </summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedAngleBracketsInHeadingsOrLinkLabels()
     {
@@ -237,11 +241,300 @@ public class DotNetEmitterGradualDisclosureGenericsTests
         var factory = EmitGradual();
 
         // Assert
-        var headings = factory.Writers.Values.SelectMany(w => w.Operations.OfType<HeadingOperation>()).Select(h => h.Text);
+        var headings = factory.Writers.Values.SelectMany(w => w.Operations.OfType<HeadingOperation>()).Select(h => WithoutCodeSpans(h.Text));
         Assert.All(headings, h => Assert.DoesNotMatch(@"(?<!\\)[<>]", h));
         var labels = factory.Writers.Values.SelectMany(w => w.Operations.OfType<TableOperation>())
             .SelectMany(t => t.Rows).Select(r => r[0]).Where(c => c.StartsWith('['));
         Assert.All(labels, c => Assert.DoesNotMatch(@"^\[[^\]]*(?<!\\)[<>]", c));
+    }
+
+    /// <summary>
+    ///     Validates that no emitted heading or first-column table cell anywhere contains an
+    ///     unescaped <c>*</c>, <c>~</c>, or backtick, or an unescaped run of <c>_</c> at a word edge,
+    ///     outside a code span and a link destination, so no name can render as emphasis,
+    ///     strikethrough, or code.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedEmphasisOrCodeDelimitersInHeadingsOrLinkLabels()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert: headings, and first-column cells with their link destinations removed
+        var headings = factory.Writers.Values.SelectMany(w => w.Operations.OfType<HeadingOperation>()).Select(h => WithoutCodeSpans(h.Text));
+        var cells = factory.Writers.Values.SelectMany(w => w.Operations.OfType<TableOperation>())
+            .SelectMany(t => t.Rows).Select(r => Regex.Replace(WithoutCodeSpans(r[0]), @"\]\([^)]*\)", "]"));
+        Assert.All(headings.Concat(cells), text =>
+        {
+            Assert.DoesNotMatch(@"(?<!\\)[*~`]", text);
+            Assert.DoesNotMatch(@"(?<![\\_\p{L}\p{N}])_+|(?<![\\_])_+(?![\p{L}\p{N}_])", text);
+        });
+    }
+
+    /// <summary>
+    ///     Validates that an operator whose operand is a pointer to a generic struct writes its
+    ///     heading and its parameter type cell with every <c>*</c>, <c>&lt;</c>, and <c>&gt;</c> escaped.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_PointerOperand_OperatorHeadingEscaped()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        const string page = "ApiMark.DotNet.Fixtures/PointerOperand/operators";
+        Assert.Contains(@"## operator \*(MarkdownPair\<int\>\*, PointerOperand)", Headings(factory, page));
+        Assert.Equal(@"[MarkdownPair](../MarkdownPair{1}.md)\<int\>\*", Row(factory, page, "left")[1]);
+    }
+
+    /// <summary>
+    ///     Validates that member, parameter, type-parameter, and tuple element names that start or end
+    ///     with underscores, and a default value that looks like a link, an entity, and emphasis, are
+    ///     escaped in the type page rows and the member page tables.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert: the type page rows
+        const string type = "ApiMark.DotNet.Fixtures/UnderscoreNames";
+        Assert.StartsWith(@"[\_rawValue]", Row(factory, type, @"[\_rawValue]")[0], StringComparison.Ordinal);
+        Assert.StartsWith(@"[\_\_Reset\_\_()]", Row(factory, type, @"[\_\_Reset\_\_()]")[0], StringComparison.Ordinal);
+        Assert.Equal(@"(int \_id, string name)", Row(factory, type, "[Identity")[1]);
+
+        // Assert: the member page tables
+        Assert.Equal(@"\_count", Row(factory, $"{type}/Load", @"\_count")[0]);
+        Assert.Equal(@"template = ""\[a\](b) \&amp; \*c\*""", Row(factory, $"{type}/Describe", "template")[0]);
+        Assert.Equal(@"\_TValue", Row(factory, $"{type}/Echo", @"\_TValue")[0]);
+    }
+
+    /// <summary>
+    ///     Validates that a member row whose display name holds a string default with a link-shaped
+    ///     pair of brackets, a lone <c>[</c>, or a lone <c>]</c> keeps the whole display name as the
+    ///     label of its link: the label's unescaped brackets are balanced, as CommonMark requires, and
+    ///     it is followed by the member page destination.
+    /// </summary>
+    /// <param name="prefix">The start of the Member cell.</param>
+    /// <param name="expectedLabel">The exact expected link label (inline Markdown).</param>
+    /// <param name="destination">The expected link destination.</param>
+    [Theory]
+    [InlineData("[Describe(", @"Describe(string template = ""\[a\](b) \&amp; \*c\*"")", "UnderscoreNames/Describe.md")]
+    [InlineData("[Open(", @"Open(string bracket = ""\["")", "UnderscoreNames/Open.md")]
+    [InlineData("[Close(", @"Close(string bracket = ""\]"")", "UnderscoreNames/Close.md")]
+    public void DotNetEmitterGradualDisclosure_Emit_BracketDefaults_MemberRowLinkLabelIntact(string prefix, string expectedLabel, string destination)
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+        var cell = Row(factory, "ApiMark.DotNet.Fixtures/UnderscoreNames", prefix)[0];
+
+        // Assert: the label a CommonMark parser reads is the whole display name, then the destination
+        var label = ReadLinkLabel(cell);
+        Assert.Equal(expectedLabel, label);
+        Assert.Equal($"[{label}]({destination})", cell);
+    }
+
+    /// <summary>
+    ///     Reads the label of the link that starts a Markdown text the way CommonMark delimits link
+    ///     text: backslash-escaped characters are literal, and the label ends at the <c>]</c> that
+    ///     balances the opening <c>[</c>.
+    /// </summary>
+    /// <param name="markdown">The Markdown text, starting with <c>[</c>.</param>
+    /// <returns>The label between the opening bracket and its balancing closing bracket.</returns>
+    private static string ReadLinkLabel(string markdown)
+    {
+        Assert.StartsWith("[", markdown, StringComparison.Ordinal);
+        var depth = 0;
+        var i = 0;
+        while (i < markdown.Length)
+        {
+            switch (markdown[i])
+            {
+                case '\\':
+                    // An escaped character is literal: step over it
+                    i++;
+                    break;
+                case '[':
+                    depth++;
+                    break;
+                case ']':
+                    depth--;
+                    if (depth == 0)
+                    {
+                        return markdown[1..i];
+                    }
+
+                    break;
+            }
+
+            i++;
+        }
+
+        Assert.Fail($"The link label of '{markdown}' is not closed.");
+        return string.Empty;
+    }
+
+    /// <summary>
+    ///     Validates that an "Inherited from" heading naming a base type without a page writes the
+    ///     raw name in a code span, where a backslash escape would be shown literally.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_UndocumentedGenericBase_InheritedHeadingCodeSpanHasNoBackslash()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        Assert.Contains(
+            "### Inherited from `GeneratedBase<int>`",
+            Headings(factory, "ApiMark.DotNet.Fixtures/MarkdownGeneratedDerived"));
+    }
+
+    /// <summary>
+    ///     Validates that a namespace whose name ends with an underscore is escaped in its page
+    ///     heading, the api.md index row, its parent's child-namespace row, and the breadcrumbs.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_UnderscoreNamespace_NameEscapedEverywhere()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        const string escaped = @"ApiMark.DotNet.Fixtures.Markdown\_";
+        Assert.Equal($"# {escaped}", Headings(factory, "ApiMark.DotNet.Fixtures/Markdown_")[0]);
+        Assert.Equal($"[{escaped}](ApiMark.DotNet.Fixtures/Markdown_.md)", Row(factory, "api", $"[{escaped}]")[0]);
+        Assert.Equal($"[{escaped}](ApiMark.DotNet.Fixtures/Markdown_.md)", Row(factory, "ApiMark.DotNet.Fixtures", $"[{escaped}]")[0]);
+        Assert.EndsWith($" › {escaped}", Paragraphs(factory, "ApiMark.DotNet.Fixtures/Markdown_")[0], StringComparison.Ordinal);
+        Assert.Contains(
+            $"[{escaped}](../Markdown_.md)",
+            Paragraphs(factory, "ApiMark.DotNet.Fixtures/Markdown_/UnderscoreNamespaceMember")[0],
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the Type and Returns cells of members that return by reference keep the
+    ///     <c>ref</c> or <c>ref readonly</c> keyword: single properties and methods, an overload group
+    ///     whose overloads differ in their ref kind, two members whose names differ only in case, and a
+    ///     method returning a function pointer by reference.
+    /// </summary>
+    /// <param name="typeKey">The page key of the type.</param>
+    /// <param name="prefix">The start of the Member cell.</param>
+    /// <param name="expectedType">The exact expected Type or Returns cell.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[Value]", "ref int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[ReadOnlyValue]", "ref readonly int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[GetValueRef()]", "ref int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[GetReadOnlyRef()]", "ref readonly int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[Pick", "ref int, ref readonly int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[Slot]", "ref int")]
+    [InlineData("ApiMark.DotNet.Fixtures/RefReturnShapes", "[slot()]", "ref readonly int")]
+    [InlineData("ApiMark.DotNet.Fixtures/FunctionPointerShapes", "[GetCallbackRef()]", @"ref delegate\*\<int, void\>")]
+    public void DotNetEmitterGradualDisclosure_Emit_RefReturningMembers_TypeCellKeepsRefKeyword(string typeKey, string prefix, string expectedType)
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        Assert.Equal(expectedType, Row(factory, typeKey, prefix)[1]);
+    }
+
+    /// <summary>
+    ///     Validates that the Type cells of the fields of a <c>ref struct</c> keep the <c>ref</c> or
+    ///     <c>ref readonly</c> keyword of a field that holds a reference.
+    /// </summary>
+    /// <param name="prefix">The start of the Member cell.</param>
+    /// <param name="expectedType">The exact expected Type cell.</param>
+    [Theory]
+    [InlineData("[Value]", "ref int")]
+    [InlineData("[ReadOnlyValue]", "ref readonly int")]
+    [InlineData("[FixedValue]", "ref int")]
+    [InlineData("[FixedReadOnlyValue]", "ref readonly int")]
+    public void DotNetEmitterGradualDisclosure_Emit_RefFields_TypeCellKeepsRefKeyword(string prefix, string expectedType)
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        Assert.Equal(expectedType, Row(factory, "ApiMark.DotNet.Fixtures/RefFieldShapes", prefix)[1]);
+    }
+
+    /// <summary>
+    ///     Validates that the overview row on the type page and the Type cell of the parameter table on the member
+    ///     page keep the <c>scoped</c> keyword of a parameter declared <c>scoped</c>, and show only <c>params</c>
+    ///     for a <c>params</c> span, which the compiler marks implicitly scoped.
+    /// </summary>
+    /// <param name="methodName">The fixture method name.</param>
+    /// <param name="expectedParameters">The expected parameter list of the overview row.</param>
+    /// <param name="expectedType">The exact expected Type cell of the parameter row.</param>
+    [Theory]
+    [InlineData("TakeScopedRef", "(scoped ref int value)", "scoped ref int")]
+    [InlineData("TakeScopedSpan", "(scoped Span\\<int\\> values)", "scoped Span\\<int\\>")]
+    [InlineData("TakeScopedIn", "(scoped in int value)", "scoped in int")]
+    [InlineData("TakeRef", "(ref int value)", "ref int")]
+    [InlineData("TakeParamsSpan", "(params ReadOnlySpan\\<int\\> values)", "params ReadOnlySpan\\<int\\>")]
+    [InlineData("TakeParamsMutableSpan", "(params Span\\<int\\> values)", "params Span\\<int\\>")]
+    public void DotNetEmitterGradualDisclosure_Emit_ScopedParameters_KeepScopedKeyword(string methodName, string expectedParameters, string expectedType)
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        var overview = Row(factory, "ApiMark.DotNet.Fixtures/ScopedParameterShapes", $"[{methodName}(")[0];
+        Assert.Contains(expectedParameters, overview, StringComparison.Ordinal);
+        var parameterRow = Page(factory, $"ApiMark.DotNet.Fixtures/ScopedParameterShapes/{methodName}").Operations
+            .OfType<TableOperation>()
+            .Single(t => t.Headers.Contains("Parameter"))
+            .Rows.Single();
+        Assert.Equal(expectedType, parameterRow[1]);
+    }
+
+    /// <summary>Removes the inline code spans of a Markdown text, whose content is literal.</summary>
+    /// <param name="text">The Markdown text.</param>
+    /// <returns>The text without its code spans.</returns>
+    private static string WithoutCodeSpans(string text) => Regex.Replace(text, "`[^`]*`", string.Empty);
+
+    /// <summary>
+    ///     Validates that the namespace page lists child namespaces and types, and the type page lists
+    ///     methods, in ordinal order under a culture whose comparison orders the mixed-case fixture
+    ///     names differently (<c>Beta</c> before <c>alpha</c>).
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_MixedCaseNamesUnderSwedishCulture_UseOrdinalOrder()
+    {
+        // Arrange / Act
+        var factory = CultureScope.Run("sv-SE", EmitGradual);
+
+        // Assert: first cells of the namespace page tables and of the type page Methods table
+        var namespaceCells = Page(factory, "ApiMark.DotNet.Fixtures/OrdinalSort").Operations.OfType<TableOperation>()
+            .SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Equal(
+            ["[ApiMark.DotNet.Fixtures.OrdinalSort.Beta]", "[ApiMark.DotNet.Fixtures.OrdinalSort.alpha]"],
+            namespaceCells.Where(c => c.StartsWith("[ApiMark.", StringComparison.Ordinal)).Select(c => c[..c.IndexOf(']')] + "]"));
+        Assert.Equal(
+            ["[SortedMembers]", "[Zulu]", "[alphaShape]"],
+            namespaceCells.Where(c => !c.StartsWith("[ApiMark.", StringComparison.Ordinal)).Select(c => c[..c.IndexOf(']')] + "]"));
+        var methodCells = Page(factory, "ApiMark.DotNet.Fixtures/OrdinalSort/SortedMembers").Operations.OfType<TableOperation>()
+            .Single(t => t.Headers[1] == "Returns").Rows.Select(r => r[0]);
+        Assert.Equal(["[Beta()](SortedMembers/Beta.md)", "[alpha()](SortedMembers/alpha.md)"], methodCells);
+    }
+
+    /// <summary>
+    ///     Validates that the single-file member list is in ordinal order under a culture whose
+    ///     comparison orders the mixed-case fixture method names differently.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_MixedCaseMemberNamesUnderSwedishCulture_UseOrdinalOrder()
+    {
+        // Arrange / Act
+        var factory = CultureScope.Run("sv-SE", EmitSingle);
+
+        // Assert: the member bullets under the SortedMembers heading
+        var ops = factory.GetWriter("", "api").Operations.ToList();
+        var heading = ops.FindIndex(o => o is HeadingOperation { Text: "SortedMembers" });
+        var bullets = ops.Skip(heading).OfType<ParagraphOperation>().First(p => p.Text.StartsWith("- **", StringComparison.Ordinal)).Text;
+        Assert.Equal(["- **SortedMembers()**", "- **Beta()**", "- **alpha()**"], bullets.Split('\n').Select(b => b[..(b.IndexOf("**:", StringComparison.Ordinal) + 2)]));
     }
 
     /// <summary>Validates the single-file emitter escapes generic headings and emits type-parameter tables.</summary>
@@ -320,5 +613,22 @@ public class DotNetEmitterGradualDisclosureGenericsTests
                 new[] { "ExternalGenericFormat\\<string\\>", ns },
             },
             table.Rows.ToArray());
+    }
+
+    /// <summary>
+    ///     Validates that a type signature writes a constructed type nested in a generic type with each
+    ///     type's own arguments (<c>GenericOuter&lt;int&gt;.GenericInner&lt;string&gt;</c>), not as
+    ///     <c>GenericInner&lt;int, string&gt;</c>.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_ExplicitGenericImpl_TypeSignatureShowsNestedGenericArguments()
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        var signature = Page(factory, "ApiMark.DotNet.Fixtures/LegalNames/ExplicitGenericImpl").Operations.OfType<SignatureOperation>().First().Code;
+        Assert.Contains("IGenericSource<GenericOuter<int>.GenericInner<string>>", signature, StringComparison.Ordinal);
+        Assert.DoesNotContain("GenericInner<int, string>", signature, StringComparison.Ordinal);
     }
 }

@@ -1,6 +1,7 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.RegularExpressions;
 using ApiMark.Core;
 using Mono.Cecil;
 
@@ -129,7 +130,7 @@ internal sealed record NamespaceDescription(
 ///     Bundles the per-assembly namespace documentation context that is constant
 ///     across all namespace page writes in a single generation run.
 /// </summary>
-/// <param name="AllNamespaces">All namespace names present in the assembly, ordered alphabetically.</param>
+/// <param name="AllNamespaces">All namespace names present in the assembly, in ordinal order.</param>
 /// <param name="ByNamespace">Visible types grouped by their namespace name.</param>
 /// <param name="RootNamespaces">Root namespaces identified during parse.</param>
 /// <param name="NamespaceDescriptions">Optional namespace descriptions sourced from NamespaceDoc carriers.</param>
@@ -155,7 +156,7 @@ internal sealed record NamespaceDocContext(
 ///     so it can be disposed together with <paramref name="Assembly"/> once emit completes.
 /// </param>
 /// <param name="XmlDocs">Pre-built XML documentation reader.</param>
-/// <param name="AllNamespaces">All namespace names in alphabetical order.</param>
+/// <param name="AllNamespaces">All namespace names in ordinal order.</param>
 /// <param name="ByNamespace">Visible types grouped by namespace.</param>
 /// <param name="RootNamespaces">Root namespaces identified during parse.</param>
 /// <param name="NamespaceDescriptions">Namespace descriptions from NamespaceDoc carriers.</param>
@@ -165,6 +166,11 @@ internal sealed record NamespaceDocContext(
 ///     The <c>cref</c>-target index over <paramref name="Assembly"/>, built once by
 ///     <see cref="DotNetGenerator.Parse"/> and shared with <paramref name="XmlDocs"/> so the
 ///     assembly is indexed only once per run.
+/// </param>
+/// <param name="ExcludePatterns">
+///     The exclude patterns of <paramref name="Options"/>, compiled once by <see cref="DotNetGenerator.Parse"/>
+///     (see <see cref="DotNetGenerator.CompileExcludePatterns"/>) so the emitter can apply them to nested types
+///     without recompiling them per call.
 /// </param>
 internal sealed record DotNetAstModelArgs(
     AssemblyDefinition Assembly,
@@ -176,7 +182,8 @@ internal sealed record DotNetAstModelArgs(
     IReadOnlyDictionary<string, NamespaceDescription> NamespaceDescriptions,
     TypeLinkResolver Resolver,
     DotNetGeneratorOptions Options,
-    CrefTargetResolver CrefTargets);
+    CrefTargetResolver CrefTargets,
+    IReadOnlyList<Regex> ExcludePatterns);
 
 /// <summary>
 ///     Holds all pre-parsed .NET assembly data needed during the emit phase.
@@ -207,6 +214,7 @@ internal sealed class DotNetAstModel
         // model exists (unlike MemberPageIndex below) and shares the same instance with XmlDocs,
         // which uses it for cref label text, so the assembly is indexed only once.
         CrefTargets = args.CrefTargets;
+        ExcludePatterns = args.ExcludePatterns;
     }
 
     /// <summary>Gets the assembly definition held open for the duration of emit.</summary>
@@ -221,7 +229,7 @@ internal sealed class DotNetAstModel
     /// <summary>Gets the XML documentation reader for member-level lookups.</summary>
     internal XmlDocReader XmlDocs { get; }
 
-    /// <summary>Gets all namespace names present in the assembly, ordered alphabetically.</summary>
+    /// <summary>Gets all namespace names present in the assembly, in ordinal order.</summary>
     internal IReadOnlyList<string> AllNamespaces { get; }
 
     /// <summary>Gets the visible types grouped by their namespace name.</summary>
@@ -238,6 +246,13 @@ internal sealed class DotNetAstModel
 
     /// <summary>Gets the generator configuration options.</summary>
     internal DotNetGeneratorOptions Options { get; }
+
+    /// <summary>
+    ///     Gets the compiled exclude patterns of <see cref="Options"/>, which the emitter applies to nested
+    ///     types exactly as the generator applies them to top-level types (see
+    ///     <see cref="DotNetGenerator.IsExcluded"/>).
+    /// </summary>
+    internal IReadOnlyList<Regex> ExcludePatterns { get; }
 
     /// <summary>
     ///     Gets the <c>cref</c>-target resolution index for this assembly, used to resolve a raw

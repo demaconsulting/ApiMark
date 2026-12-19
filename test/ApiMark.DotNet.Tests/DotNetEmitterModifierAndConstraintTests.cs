@@ -11,7 +11,7 @@ namespace ApiMark.DotNet.Tests;
 /// <summary>
 ///     Exact-output tests for the heuristically recovered <c>new</c> modifier (all member kinds)
 ///     and the recoverable generic constraints (<c>notnull</c>, <c>unmanaged</c>, <c>struct</c>,
-///     <c>class</c>, <c>class?</c>, <c>new()</c>).
+///     <c>class</c>, <c>class?</c>, <c>new()</c>, <c>allows ref struct</c>).
 /// </summary>
 public class DotNetEmitterModifierAndConstraintTests
 {
@@ -95,6 +95,9 @@ public class DotNetEmitterModifierAndConstraintTests
     [InlineData("ClassAndInterface", "public void ClassAndInterface<T>() where T : class, IDisposable")]
     [InlineData("NullableInterface", "public void NullableInterface<T>() where T : IDisposable?")]
     [InlineData("Unconstrained", "public void Unconstrained<T>(T value)")]
+    [InlineData("AllowsRefStructOnly", "public void AllowsRefStructOnly<T>(T value) where T : allows ref struct")]
+    [InlineData("InterfaceAndAllowsRefStruct", "public void InterfaceAndAllowsRefStruct<T>() where T : IDisposable, allows ref struct")]
+    [InlineData("NewAndAllowsRefStruct", "public void NewAndAllowsRefStruct<TKey, TValue>() where TKey : class, new() where TValue : notnull, allows ref struct")]
     public void DotNetEmitterGradualDisclosure_Emit_GenericConstraints_RenderedForEveryRecoverableShape(string method, string expected)
     {
         // Arrange / Act
@@ -102,5 +105,20 @@ public class DotNetEmitterModifierAndConstraintTests
 
         // Assert
         Assert.Equal(expected, signature);
+    }
+
+    /// <summary>
+    ///     Validates that the <c>allows ref struct</c> anti-constraint of a type parameter is rendered in the type
+    ///     signature, and in the signature of a member that uses the parameter it is not repeated.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_AllowsRefStructTypeParameter_RenderedInTypeSignature()
+    {
+        // Arrange / Act
+        var factory = Emit();
+
+        // Assert
+        Assert.Equal("public class AllowsRefStructBox<T> where T : allows ref struct", Signature(factory, $"{Folder}/AllowsRefStructBox{{1}}"));
+        Assert.Equal("public bool Accept(T value)", Signature(factory, $"{Folder}/AllowsRefStructBox{{1}}/Accept"));
     }
 }
