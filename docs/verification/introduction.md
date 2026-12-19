@@ -70,7 +70,7 @@ Local items:
   intra-doc Markdown links.
 - **XmlDocReader**: unit verification that XML documentation files produced by the C# compiler are
   parsed and indexed correctly for use during emission.
-- **TypeNameSimplifier**: unit verification of the ten-rule CLR type-name simplification logic.
+- **TypeNameSimplifier**: unit verification of the eleven-rule CLR type-name simplification logic.
 - **DocumentationCoverageChecker**: unit verification of the documentation-coverage scan that
   identifies undocumented types and members at a caller-supplied enforcement visibility tier.
 - **ApiMarkVhdl**: system-level verification of the VHDL documentation generation pipeline.

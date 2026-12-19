@@ -2,10 +2,10 @@
 
 ### Verification Approach
 
-`TypeNameSimplifier` applies ten simplification rules (numbered 0 through 9: by-reference
+`TypeNameSimplifier` applies eleven simplification rules (numbered 0 through 10: by-reference
 unwrapping, primitive aliases, arrays, `Nullable<T>`, well-known namespaces, context namespace,
-generic arguments, per-position nullable reference suffix, nested generic type chains, and
-pointer types) to convert Mono.Cecil type
+generic arguments, per-position nullable reference suffix, nested generic type chains, pointer
+types, and function pointer types) to convert Mono.Cecil type
 references into compact, C#-friendly display text. Each rule is unit-testable because a given
 `TypeReference` (plus namespace context and nullable flags) produces a deterministic string. Tests
 obtain type references from two sources: members of the compiled fixture assembly read with
@@ -25,7 +25,7 @@ process dependencies are required.
 ### Acceptance Criteria
 
 - All `TypeNameSimplifier` unit tests pass with zero failures.
-- Each of the ten simplification rules (0 through 9) produces the expected simplified name
+- Each of the eleven simplification rules (0 through 10) produces the expected simplified name
   when exercised individually.
 - All 16 C# primitive aliases (`bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`,
   `long`, `ulong`, `float`, `double`, `decimal`, `char`, `string`, `object`, `void`) are
