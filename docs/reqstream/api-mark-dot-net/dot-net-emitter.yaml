@@ -432,6 +432,19 @@ sections:
               - DotNetEmitter_IsObsolete_UserObsoleteOnRequiredMembersConstructor_ReturnsTrue
               - DotNetEmitter_IsObsolete_SyntheticMarkerVariants_OnlyCompilerPairIsNotObsolete
               - DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors
+          - id: ApiMarkDotNet-DotNetEmitter-RefStructTypesNotObsolete
+            title: DotNetEmitter shall treat a ref struct type whose only obsolete marking is the compiler's ref struct protection (the compiler's fixed ObsoleteAttribute message with error set, with or without CompilerFeatureRequired("RefStructs")) as not obsolete, while any other ObsoleteAttribute keeps a type obsolete.
+            justification: |
+              The C# compiler marks every ref struct obsolete so that older compilers cannot use it.
+              Ref structs such as span-like buffers are ordinary public API; hiding them as obsolete
+              leaves them out of the reference and the documentation check, and leaves links from
+              the members that use them pointing to pages that are never written. A ref struct the
+              developer marks obsolete must stay hidden by default.
+            tests:
+              - DotNetEmitter_IsObsolete_RefStructMarker_ReturnsFalse
+              - DotNetEmitter_IsObsolete_UserObsoleteRefStruct_ReturnsTrue
+              - DotNetEmitter_IsObsolete_SyntheticRefStructMarkerVariants_OnlyRefStructMarkerIsNotObsolete
+              - DotNetGenerator_Generate_RefStructTypes_DocumentedByDefault
           - id: ApiMarkDotNet-DotNetEmitter-RenderRequiredMembers
             title: DotNetEmitter shall render the required modifier on required properties and fields and the [SetsRequiredMembers] attribute on constructors that set all required members, as in C# source.
             justification: |

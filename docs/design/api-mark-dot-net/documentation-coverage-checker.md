@@ -92,8 +92,9 @@ above `visibility` that lack a non-empty XML doc `<summary>`.
   re-evaluated at the (possibly different) enforcement tier. Each qualifying
   type is checked via `CheckType`.
   The obsolete filter is `DotNetEmitter.IsObsolete`, so the constructors the compiler marks
-  obsolete only because their type has `required` members are checked like any other
-  constructor, while a source `[Obsolete]` still skips the member.
+  obsolete only because their type has `required` members, and the ref structs it marks obsolete
+  only because they are ref structs, are checked like any other constructor or type, while a
+  source `[Obsolete]` still skips the member or type.
 
 **CheckType** (private): Checks a single type (incrementing `checkedCount`
 and recording a `Type` violation when its own summary is missing), then

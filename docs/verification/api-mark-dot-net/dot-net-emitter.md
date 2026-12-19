@@ -665,6 +665,15 @@ the member obsolete. Tested by `DotNetEmitter_IsObsolete_RequiredMembersConstruc
 `DotNetEmitter_IsObsolete_UserObsoleteOnRequiredMembersConstructor_ReturnsTrue`, and
 `DotNetEmitter_IsObsolete_SyntheticMarkerVariants_OnlyCompilerPairIsNotObsolete`.
 
+**Ref structs are not obsolete**: Arrange the ref struct fixtures (`RefStructSample`, `ReadOnlyRefStructSample`,
+`RefFieldShapes`, and the source-obsolete `ObsoleteRefStructSample`) and synthetic structs with every variation of
+the compiler marker. Expected: a ref struct whose only `[Obsolete]` is the compiler's ref struct marker is not
+obsolete, with or without `[CompilerFeatureRequired("RefStructs")]`; a source `[Obsolete]` on a ref struct, an
+ordinary struct, a different message (including the required-members one), `error: false`, or a second `[Obsolete]`
+keep the type obsolete. Tested by `DotNetEmitter_IsObsolete_RefStructMarker_ReturnsFalse`,
+`DotNetEmitter_IsObsolete_UserObsoleteRefStruct_ReturnsTrue`, and
+`DotNetEmitter_IsObsolete_SyntheticRefStructMarkerVariants_OnlyRefStructMarkerIsNotObsolete`.
+
 **Required members and `[SetsRequiredMembers]`**: Arrange the required-member fixtures. Expected exact signatures
 `public required string Path { get; init; }`, `public required int Retries`, and
 `public required string Name { get; set; }`; a positional record property has no `required`; the

@@ -3446,6 +3446,36 @@ public partial class DotNetGeneratorTests
     }
 
     /// <summary>
+    ///     Validates that ref structs — which the compiler marks with its own <c>[Obsolete]</c> — are
+    ///     documented by default, while a ref struct the source marks <c>[Obsolete]</c> stays hidden
+    ///     unless obsolete members are included.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_RefStructTypes_DocumentedByDefault()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var obsoleteFactory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+        new DotNetGenerator(BuildOptions(includeObsolete: true)).Parse(new InMemoryContext()).Emit(obsoleteFactory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the compiler-marked ref structs have pages and namespace rows by default
+        Assert.True(factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/RefStructSample"), "RefStructSample should be documented");
+        Assert.True(factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/ReadOnlyRefStructSample"), "ReadOnlyRefStructSample should be documented");
+        Assert.True(factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/RefFieldShapes"), "RefFieldShapes should be documented");
+        var namespaceRows = factory.Writers["ApiMark.DotNet.Fixtures"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
+        Assert.Contains(namespaceRows, cell => cell.StartsWith("[RefStructSample]", StringComparison.Ordinal));
+        Assert.Contains(namespaceRows, cell => cell.StartsWith("[ReadOnlyRefStructSample]", StringComparison.Ordinal));
+        Assert.Contains(namespaceRows, cell => cell.StartsWith("[RefFieldShapes]", StringComparison.Ordinal));
+
+        // Assert: the source-level [Obsolete] ref struct is hidden by default and shown on request
+        Assert.False(factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/ObsoleteRefStructSample"), "ObsoleteRefStructSample should be excluded by default");
+        Assert.True(obsoleteFactory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/ObsoleteRefStructSample"), "ObsoleteRefStructSample should be included on request");
+    }
+
+    /// <summary>
     ///     Validates that a member table names a type of the documented assembly that gets no page (obsolete
     ///     while obsolete APIs are not included, or matched by an exclude pattern) without a link, and links
     ///     it once it has a page.

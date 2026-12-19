@@ -31,6 +31,18 @@ public readonly ref struct ReadOnlyRefStructSample
     public int Length { get; }
 }
 
+/// <summary>A ref struct the source marks obsolete, which must stay obsolete.</summary>
+/// <remarks>
+///     The compiler marks every ref struct with its own [Obsolete] for older compilers, except one that
+///     the source marks [Obsolete] itself: this type carries only the attribute below.
+/// </remarks>
+[Obsolete("Use RefStructSample instead.")]
+public ref struct ObsoleteRefStructSample
+{
+    /// <summary>The length.</summary>
+    public int Length;
+}
+
 /// <summary>A record struct used to verify that the record struct keyword is shown.</summary>
 /// <param name="X">The x coordinate.</param>
 /// <param name="Y">The y coordinate.</param>

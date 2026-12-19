@@ -27,18 +27,10 @@ public class DotNetEmitterGradualDisclosureGenericsTests
     private static readonly string[] NamespaceTableHeaders = ["Namespace", "Types", "Key Types", "Description"];
     /// <summary>Emits the fixture assembly in gradual-disclosure format.</summary>
     /// <returns>The populated factory.</returns>
-    private static InMemoryMarkdownWriterFactory EmitGradual() => EmitGradualFrom(BuildEmitter());
-
-    /// <summary>Emits the fixture assembly in gradual-disclosure format, with obsolete types and members documented.</summary>
-    /// <returns>The populated factory.</returns>
-    private static InMemoryMarkdownWriterFactory EmitGradualIncludingObsolete() => EmitGradualFrom(BuildEmitter(includeObsolete: true));
-
-    /// <summary>Emits a parsed assembly in gradual-disclosure format.</summary>
-    /// <param name="emitter">The emitter of the parsed assembly.</param>
-    /// <returns>The populated factory.</returns>
-    private static InMemoryMarkdownWriterFactory EmitGradualFrom(DotNetEmitter emitter)
+    private static InMemoryMarkdownWriterFactory EmitGradual()
     {
         var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = BuildEmitter();
         new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig(), new InMemoryContext());
         return factory;
     }
@@ -54,15 +46,13 @@ public class DotNetEmitterGradualDisclosureGenericsTests
     }
 
     /// <summary>Parses the fixture assembly.</summary>
-    /// <param name="includeObsolete">Whether obsolete types and members are documented.</param>
     /// <returns>The emitter.</returns>
-    private static DotNetEmitter BuildEmitter(bool includeObsolete = false) =>
+    private static DotNetEmitter BuildEmitter() =>
         (DotNetEmitter)new DotNetGenerator(new DotNetGeneratorOptions
         {
             AssemblyPath = FixturePaths.GetFixtureDll(),
             XmlDocPath = FixturePaths.GetFixtureXmlDoc(),
             Visibility = ApiVisibility.Public,
-            IncludeObsolete = includeObsolete,
         }).Parse(new InMemoryContext());
 
     /// <summary>Returns the page with the given key.</summary>
@@ -463,9 +453,8 @@ public class DotNetEmitterGradualDisclosureGenericsTests
     [InlineData("[FixedReadOnlyValue]", "ref readonly int")]
     public void DotNetEmitterGradualDisclosure_Emit_RefFields_TypeCellKeepsRefKeyword(string prefix, string expectedType)
     {
-        // Arrange / Act: the compiler marks every ref struct with an Obsolete attribute for older
-        // compilers, so include obsolete types to give the fixture ref struct a page
-        var factory = EmitGradualIncludingObsolete();
+        // Arrange / Act
+        var factory = EmitGradual();
 
         // Assert
         Assert.Equal(expectedType, Row(factory, "ApiMark.DotNet.Fixtures/RefFieldShapes", prefix)[1]);

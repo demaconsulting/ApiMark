@@ -57,6 +57,7 @@ sections:
             tests:
               - DotNetGenerator_IncludeObsolete_Toggle_ControlsObsoleteOutput
               - DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors
+              - DotNetGenerator_Generate_RefStructTypes_DocumentedByDefault
           - id: ApiMarkDotNet-DotNetGenerator-FilterByExcludePattern
             title: DotNetGenerator shall exclude types and namespaces matching a configured wildcard exclude pattern from all generated output, including indexes.
             justification: |

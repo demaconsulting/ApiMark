@@ -1126,6 +1126,47 @@ public class DocumentationCoverageCheckerTests
         }
     }
 
+    /// <summary>
+    ///     Validates that undocumented ref structs — which the compiler marks with its own <c>[Obsolete]</c>
+    ///     — are checked and reported, while a ref struct the source marks <c>[Obsolete]</c> is still
+    ///     skipped.
+    /// </summary>
+    [Fact]
+    public void Check_UndocumentedRefStructs_ReportsViolations()
+    {
+        // Arrange — the XML documents none of the ref structs
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc(string.Empty);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(
+                assembly,
+                "ApiMark.DotNet.Fixtures.RefStructSample",
+                "ApiMark.DotNet.Fixtures.ReadOnlyRefStructSample",
+                "ApiMark.DotNet.Fixtures.ObsoleteRefStructSample");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+            // Assert — both compiler-marked ref structs and their Length members are reported; the
+            // source-obsolete ObsoleteRefStructSample is not checked
+            var reported = result.UndocumentedItems.Select(i => i.DisplayName).Order(StringComparer.Ordinal).ToList();
+            Assert.Equal(
+                [
+                    "ApiMark.DotNet.Fixtures.ReadOnlyRefStructSample",
+                    "ApiMark.DotNet.Fixtures.ReadOnlyRefStructSample.Length",
+                    "ApiMark.DotNet.Fixtures.RefStructSample",
+                    "ApiMark.DotNet.Fixtures.RefStructSample.Length",
+                ],
+                reported);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
     /// <summary>Validates that a NamespaceDoc carrier type is never checked, even under the broadest visibility tier.</summary>
     [Fact]
     public void Check_NamespaceDocCarrier_IsNeverChecked()

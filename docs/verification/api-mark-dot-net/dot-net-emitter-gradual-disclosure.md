@@ -498,6 +498,6 @@ the ordinal order, where a culture-aware comparison puts the lower-case names fi
 for the `Pick` overload group, and `FunctionPointerShapes.GetCallbackRef()` shows `ref delegate\*\<int, void\>`.
 Tested by `DotNetEmitterGradualDisclosure_Emit_RefReturningMembers_TypeCellKeepsRefKeyword`.
 
-**Ref fields keep their keyword in Type cells**: Emit gradual disclosure with obsolete types included. Expected: the
+**Ref fields keep their keyword in Type cells**: Emit gradual disclosure. Expected: the
 `RefFieldShapes` rows show `ref int` for `Value` and `FixedValue`, and `ref readonly int` for `ReadOnlyValue` and
 `FixedReadOnlyValue`. Tested by `DotNetEmitterGradualDisclosure_Emit_RefFields_TypeCellKeepsRefKeyword`.

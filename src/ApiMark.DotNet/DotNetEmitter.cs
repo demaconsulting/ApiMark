@@ -56,6 +56,16 @@ internal sealed class DotNetEmitter : IApiEmitter
     private const string RequiredMembersObsoleteMessage =
         "Constructors of types with required members are not supported in this version of your compiler.";
 
+    /// <summary>
+    ///     The fixed message of the <c>[Obsolete(..., true)]</c> the compiler adds to every <c>ref struct</c>;
+    ///     see <see cref="IsObsolete"/>.
+    /// </summary>
+    private const string RefStructObsoleteMessage =
+        "Types with embedded references are not supported in this version of your compiler.";
+
+    /// <summary>Full name of the attribute the compiler places on every <c>ref struct</c>.</summary>
+    private const string IsByRefLikeAttributeFullName = "System.Runtime.CompilerServices.IsByRefLikeAttribute";
+
     /// <summary>Full name of the attribute the compiler places on a <c>required</c> property or field.</summary>
     private const string RequiredMemberAttributeFullName = "System.Runtime.CompilerServices.RequiredMemberAttribute";
 
@@ -4068,19 +4078,34 @@ internal sealed class DotNetEmitter : IApiEmitter
 
     /// <summary>
     ///     Returns <c>true</c> when <paramref name="provider"/> is marked obsolete by an
-    ///     <c>ObsoleteAttribute</c> from the source (the compiler's <c>required</c>-members
-    ///     constructor protection does not count).
+    ///     <c>ObsoleteAttribute</c> from the source (the compiler's protections of <c>required</c>-members
+    ///     constructors and of <c>ref struct</c> types do not count).
     /// </summary>
     /// <remarks>
-    ///     The C# compiler protects the instance constructors of a type with <c>required</c> members
-    ///     from older compilers by adding <c>[Obsolete(RequiredMembersObsoleteMessage, true)]</c> together
-    ///     with <c>[CompilerFeatureRequired("RequiredMembers")]</c>. Such a constructor is the normal way
-    ///     to create the type, so it is not obsolete for documentation purposes: an instance constructor
-    ///     whose only <c>ObsoleteAttribute</c> is that compiler marker, and which also carries the
-    ///     <c>RequiredMembers</c> feature marker, is reported as not obsolete. When the source declares
-    ///     its own <c>[Obsolete]</c> the compiler omits its marker (but still adds the feature marker),
-    ///     so the user attribute keeps the constructor obsolete. The one case that cannot be told apart
-    ///     is a user attribute with exactly the compiler's message and <c>error: true</c>.
+    ///     The C# compiler keeps older compilers from consuming two kinds of element by marking them
+    ///     <c>[Obsolete(message, true)]</c> with a fixed message. Both are the normal way to use the API, so
+    ///     they are not obsolete for documentation purposes, and an element whose only
+    ///     <c>ObsoleteAttribute</c> is such a compiler marker is reported as not obsolete:
+    ///     <list type="bullet">
+    ///         <item>
+    ///             <description>
+    ///                 An instance constructor of a type with <c>required</c> members carries
+    ///                 <c>RequiredMembersObsoleteMessage</c> together with
+    ///                 <c>[CompilerFeatureRequired("RequiredMembers")]</c>; see
+    ///                 <see cref="IsRequiredMembersConstructorMarker"/>.
+    ///             </description>
+    ///         </item>
+    ///         <item>
+    ///             <description>
+    ///                 Every <c>ref struct</c> carries <c>RefStructObsoleteMessage</c>; see
+    ///                 <see cref="IsRefStructMarker"/>.
+    ///             </description>
+    ///         </item>
+    ///     </list>
+    ///     When the source declares its own <c>[Obsolete]</c> the compiler omits its marker (but still adds
+    ///     any feature marker), so the user attribute keeps the element obsolete. The one case that cannot
+    ///     be told apart is a user attribute with exactly the compiler's message and <c>error: true</c>.
+    ///     Reads only metadata; thread-safe.
     /// </remarks>
     /// <param name="provider">The metadata element to inspect.</param>
     /// <returns><c>true</c> when the element is marked obsolete.</returns>
@@ -4093,10 +4118,42 @@ internal sealed class DotNetEmitter : IApiEmitter
         return obsoleteAttributes.Count switch
         {
             0 => false,
-            1 => !IsRequiredMembersConstructorMarker(provider, obsoleteAttributes[0]),
+            1 => !IsRequiredMembersConstructorMarker(provider, obsoleteAttributes[0]) &&
+                 !IsRefStructMarker(provider, obsoleteAttributes[0]),
             _ => true,
         };
     }
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="obsolete"/> is <c>[Obsolete(message, true)]</c>,
+    ///     the form of the compiler's protection markers.
+    /// </summary>
+    /// <param name="obsolete">The <c>ObsoleteAttribute</c> to inspect.</param>
+    /// <param name="message">The compiler's fixed message for the marker.</param>
+    /// <returns><see langword="true"/> when the attribute has exactly that message and <c>error: true</c>.</returns>
+    private static bool IsCompilerObsoleteForm(CustomAttribute obsolete, string message) =>
+        obsolete.ConstructorArguments.Count == 2 &&
+        obsolete.ConstructorArguments[0].Value is string text &&
+        text == message &&
+        obsolete.ConstructorArguments[1].Value is true;
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="obsolete"/> is the compiler's
+    ///     <c>ref struct</c> protection on a type rather than a source-level <c>[Obsolete]</c>.
+    /// </summary>
+    /// <remarks>
+    ///     Requires a type with <c>IsByRefLikeAttribute</c> (the compiler's mark of a <c>ref struct</c>)
+    ///     and the compiler's fixed message with <c>error: true</c>. The compiler also adds
+    ///     <c>[CompilerFeatureRequired("RefStructs")]</c> when the target framework defines that attribute,
+    ///     which netstandard2.0 does not, so the feature marker is accepted but not required.
+    /// </remarks>
+    /// <param name="provider">The element that carries <paramref name="obsolete"/>.</param>
+    /// <param name="obsolete">The element's only <c>ObsoleteAttribute</c>.</param>
+    /// <returns><see langword="true"/> when the attribute is the compiler marker.</returns>
+    private static bool IsRefStructMarker(ICustomAttributeProvider provider, CustomAttribute obsolete) =>
+        provider is TypeDefinition type &&
+        HasAttribute(type, IsByRefLikeAttributeFullName) &&
+        IsCompilerObsoleteForm(obsolete, RefStructObsoleteMessage);
 
     /// <summary>
     ///     Returns <see langword="true"/> when <paramref name="obsolete"/> is the compiler's
@@ -4113,10 +4170,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <returns><see langword="true"/> when the attribute is the compiler marker.</returns>
     private static bool IsRequiredMembersConstructorMarker(ICustomAttributeProvider provider, CustomAttribute obsolete) =>
         provider is MethodDefinition { IsConstructor: true, IsStatic: false } &&
-        obsolete.ConstructorArguments.Count == 2 &&
-        obsolete.ConstructorArguments[0].Value is string message &&
-        message == RequiredMembersObsoleteMessage &&
-        obsolete.ConstructorArguments[1].Value is true &&
+        IsCompilerObsoleteForm(obsolete, RequiredMembersObsoleteMessage) &&
         HasCompilerFeatureRequired(provider, RequiredMembersFeatureName);
 
     /// <summary>

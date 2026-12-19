@@ -127,6 +127,12 @@ constructor, a positional record's primary constructor, and explicit constructor
 constructor the source marks `[Obsolete]` appears only when IncludeObsolete is true. This scenario is tested by
 `DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors`.
 
+**Ref structs are documented by default**: Verifies that `RefStructSample`, `ReadOnlyRefStructSample`, and
+`RefFieldShapes`, which the compiler marks obsolete because they are ref structs, have type pages and namespace
+rows when IncludeObsolete is false, while `ObsoleteRefStructSample`, which the source marks `[Obsolete]`, has a page
+only when IncludeObsolete is true. This scenario is tested by
+`DotNetGenerator_Generate_RefStructTypes_DocumentedByDefault`.
+
 **Member tables do not link types without a page**: Arrange `ObsoleteTypeConsumer`, whose methods return
 `ObsoleteClass?`, `ObsoleteGenericClass<SampleClass>`, and `SampleClass`. Act: generate by default, with
 IncludeObsolete, and with IncludeObsolete plus exclude patterns for `ObsoleteClass` and `SampleClass`. Expected:

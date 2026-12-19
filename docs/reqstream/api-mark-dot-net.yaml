@@ -82,6 +82,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-MatchCompilerXmlDocIds
           - ApiMarkDotNet-DotNetEmitter-RecognizeGeneratedTypes
           - ApiMarkDotNet-DotNetEmitter-RequiredMembersConstructorsNotObsolete
+          - ApiMarkDotNet-DotNetEmitter-RefStructTypesNotObsolete
           - ApiMarkDotNet-DotNetEmitter-RenderRequiredMembers
           - ApiMarkDotNet-DotNetEmitter-NameExplicitInterfaceMembers
           - ApiMarkDotNet-DotNetEmitter-RenderIndexerSignatures

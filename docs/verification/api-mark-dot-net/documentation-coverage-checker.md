@@ -201,6 +201,10 @@ members, which the compiler marks with its own `[Obsolete]`, are checked and rep
 the constructor the source marks `[Obsolete]` is still skipped when `includeObsolete` is `false`. This scenario
 is tested by `Check_UndocumentedRequiredMembersConstructor_ReportsViolation`.
 
+**Ref structs are checked**: Verifies that undocumented ref structs, which the compiler marks with its own
+`[Obsolete]`, are reported together with their members, while a ref struct the source marks `[Obsolete]` is still
+skipped when `includeObsolete` is `false`. This scenario is tested by `Check_UndocumentedRefStructs_ReportsViolations`.
+
 **NamespaceDoc carrier is never checked**: Verifies that an
 `internal static class NamespaceDoc` carrier type is always excluded from
 the scan, regardless of its own documentation state — it is not a

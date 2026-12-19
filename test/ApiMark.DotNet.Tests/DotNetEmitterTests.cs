@@ -2478,6 +2478,106 @@ public class DotNetEmitterTests
     }
 
     /// <summary>
+    ///     Validates that the ref structs the compiler protects with its <c>[Obsolete]</c> marker are not
+    ///     reported obsolete.
+    /// </summary>
+    /// <param name="typeName">The fixture type name.</param>
+    [Theory]
+    [InlineData("RefStructSample")]
+    [InlineData("ReadOnlyRefStructSample")]
+    [InlineData("RefFieldShapes")]
+    public void DotNetEmitter_IsObsolete_RefStructMarker_ReturnsFalse(string typeName)
+    {
+        // Arrange: the type carries the compiler's ObsoleteAttribute (pins the compiler behavior)
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == typeName);
+        Assert.Contains(type.CustomAttributes, a => a.AttributeType.FullName == "System.ObsoleteAttribute");
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(type);
+
+        // Assert
+        Assert.False(isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that a ref struct the source marks <c>[Obsolete]</c> stays obsolete: the compiler then
+    ///     omits its own marker and keeps the developer's attribute.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsObsolete_UserObsoleteRefStruct_ReturnsTrue()
+    {
+        // Arrange: the type carries only the developer's ObsoleteAttribute (pins the compiler behavior)
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.Types.Single(t => t.Name == "ObsoleteRefStructSample");
+        var obsolete = Assert.Single(type.CustomAttributes, a => a.AttributeType.FullName == "System.ObsoleteAttribute");
+        Assert.Equal("Use RefStructSample instead.", obsolete.ConstructorArguments[0].Value);
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(type);
+
+        // Assert
+        Assert.True(isObsolete);
+    }
+
+    /// <summary>
+    ///     Validates that only a ref struct type with the compiler's ref struct message and <c>error: true</c>
+    ///     is not obsolete, with or without <c>[CompilerFeatureRequired("RefStructs")]</c> (compilers emit it
+    ///     only where the attribute exists); any deviation (an ordinary struct, another message, a warning,
+    ///     or a second <c>[Obsolete]</c>) keeps the type obsolete.
+    /// </summary>
+    /// <param name="isByRefLike">Whether the synthetic type carries <c>IsByRefLikeAttribute</c>.</param>
+    /// <param name="feature">The <c>CompilerFeatureRequired</c> feature name, or <see langword="null"/> for none.</param>
+    /// <param name="message">The <c>[Obsolete]</c> message.</param>
+    /// <param name="isError">The <c>[Obsolete]</c> error flag.</param>
+    /// <param name="obsoleteCount">How many <c>[Obsolete]</c> attributes the type carries.</param>
+    /// <param name="expected">The expected <see cref="DotNetEmitter.IsObsolete"/> result.</param>
+    [Theory]
+    [InlineData(true, "RefStructs", RefStructMessage, true, 1, false)]
+    [InlineData(true, null, RefStructMessage, true, 1, false)]
+    [InlineData(false, "RefStructs", RefStructMessage, true, 1, true)]
+    [InlineData(true, "RefStructs", RequiredMembersMessage, true, 1, true)]
+    [InlineData(true, "RefStructs", "Use something else.", true, 1, true)]
+    [InlineData(true, "RefStructs", RefStructMessage, false, 1, true)]
+    [InlineData(true, "RefStructs", RefStructMessage, true, 2, true)]
+    public void DotNetEmitter_IsObsolete_SyntheticRefStructMarkerVariants_OnlyRefStructMarkerIsNotObsolete(
+        bool isByRefLike,
+        string? feature,
+        string message,
+        bool isError,
+        int obsoleteCount,
+        bool expected)
+    {
+        // Arrange: a synthetic struct with the requested attribute combination
+        using var module = ModuleDefinition.CreateModule("Synthetic", ModuleKind.Dll);
+        var type = new TypeDefinition(
+            "Synthetic",
+            "Span",
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout,
+            module.ImportReference(typeof(ValueType)));
+        if (isByRefLike)
+        {
+            type.CustomAttributes.Add(CreateAttribute(module, "System.Runtime.CompilerServices", "IsByRefLikeAttribute"));
+        }
+
+        for (var i = 0; i < obsoleteCount; i++)
+        {
+            type.CustomAttributes.Add(CreateAttribute(module, "System", "ObsoleteAttribute", (module.TypeSystem.String, message), (module.TypeSystem.Boolean, isError)));
+        }
+
+        if (feature != null)
+        {
+            type.CustomAttributes.Add(CreateAttribute(module, "System.Runtime.CompilerServices", "CompilerFeatureRequiredAttribute", (module.TypeSystem.String, feature)));
+        }
+
+        // Act
+        var isObsolete = DotNetEmitter.IsObsolete(type);
+
+        // Assert
+        Assert.Equal(expected, isObsolete);
+    }
+
+    /// <summary>
     ///     Validates that <c>required</c> properties and fields render the <c>required</c> modifier and
     ///     that a <c>[SetsRequiredMembers]</c> constructor shows the attribute, as in C# source.
     /// </summary>
@@ -2530,6 +2630,10 @@ public class DotNetEmitterTests
     /// <summary>The fixed message of the compiler's <c>required</c>-members constructor <c>[Obsolete]</c>.</summary>
     private const string RequiredMembersMessage =
         "Constructors of types with required members are not supported in this version of your compiler.";
+
+    /// <summary>The fixed message of the compiler's <c>ref struct</c> <c>[Obsolete]</c>.</summary>
+    private const string RefStructMessage =
+        "Types with embedded references are not supported in this version of your compiler.";
 
     /// <summary>Returns the instance constructor of a top-level fixture type with the given parameter count.</summary>
     /// <param name="assembly">The fixture assembly.</param>

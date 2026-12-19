@@ -314,7 +314,7 @@ These helpers are grouped by concern:
   constructor is never the compiler-synthesized one, regardless of how many (necessarily
   zero) sequence points it reports.
 - *Obsolete classification* — `IsObsolete` reports a type or member obsolete when it carries an
-  `ObsoleteAttribute`, with one exception: the C# compiler protects every instance constructor of
+  `ObsoleteAttribute`, with two exceptions. First, the C# compiler protects every instance constructor of
   a type with `required` members (including the implicit constructor, a derived type's
   constructors, and a positional record's primary constructor) from older compilers by adding
   `[Obsolete("Constructors of types with required members are not supported in this version of
@@ -326,7 +326,14 @@ These helpers are grouped by concern:
   the source declares its own `[Obsolete]` on such a constructor the compiler omits its marker
   but still adds the feature marker, so the developer's attribute keeps the constructor obsolete.
   A developer attribute with exactly the compiler's message and `error: true` cannot be told
-  apart from the marker and is treated like it. `DotNetGenerator`, `GetVisibleMembers`,
+  apart from the marker and is treated like it. Second, the compiler marks every `ref struct`
+  with `[Obsolete("Types with embedded references are not supported in this version of your
+  compiler.", true)]` (plus `[CompilerFeatureRequired("RefStructs")]` where the target framework
+  defines that attribute, which netstandard2.0 does not). A type with `IsByRefLikeAttribute` whose
+  only `ObsoleteAttribute` has exactly that message and `error: true` (private helper
+  `IsRefStructMarker`) is not obsolete, with or without the feature marker; both markers share the
+  message-and-error check `IsCompilerObsoleteForm`. A ref struct the source marks `[Obsolete]` gets
+  no compiler marker, so it stays obsolete. `DotNetGenerator`, `GetVisibleMembers`,
   `CollectInheritedMembers`, and `DocumentationCoverageChecker` all use this predicate, so the
   documented output and the coverage check agree.
 - *ID and file-name builders* — `GetMemberDisplayName`, `BuildTypeId`, `BuildMemberId`,

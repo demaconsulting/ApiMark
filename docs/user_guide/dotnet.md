@@ -330,6 +330,11 @@ The compiler also marks every constructor of a type with `required` members `[Ob
 compilers cannot call it. Those constructors are documented normally. A constructor you mark `[Obsolete]` yourself
 stays hidden by default, unless your attribute repeats the compiler's exact message with `error: true`.
 
+In the same way, the compiler marks every `ref struct` `[Obsolete]` (with the fixed message "Types with embedded
+references are not supported in this version of your compiler."). Ref structs are documented and checked by
+`--enforce-docs` normally; a ref struct you mark `[Obsolete]` yourself stays hidden by default, unless your attribute
+repeats the compiler's exact message with `error: true`.
+
 ### Excluding Namespaces and Types
 
 Pass one or more `--exclude <pattern>` flags to omit namespaces and types from
