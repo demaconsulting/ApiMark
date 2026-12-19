@@ -544,10 +544,17 @@ public static class GlobFileCollector
         // names of one file are dropped; a path whose identity is unknown (unreadable, or no file index)
         // is its own key, and the paths are already distinct, so it is always kept
         orderedPaths
-            .DistinctBy(path => FileId.TryGet(path, out var id) && id.Index != UInt128.Zero
-                ? (Id: (FileId?)id, Path: (string?)null)
-                : (Id: null, Path: path))
+            .DistinctBy(GetIdentityKey)
             .ToList();
+
+    /// <summary>Returns the key that groups the names of one file.</summary>
+    /// <param name="path">A fully qualified path.</param>
+    /// <returns>
+    ///     The file identity when it is known and has a file index; otherwise the path itself, so that a file
+    ///     of unknown identity is never merged with another.
+    /// </returns>
+    private static (FileId? Id, string? Path) GetIdentityKey(string path) =>
+        FileId.TryGet(path, out var id) && id.Index != UInt128.Zero ? (id, null) : (null, path);
 
     /// <summary>Returns a path with the Windows separator replaced by <c>/</c>; unchanged elsewhere.</summary>
     /// <param name="path">A native path.</param>

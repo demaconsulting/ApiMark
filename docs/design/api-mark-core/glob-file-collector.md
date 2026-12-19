@@ -164,8 +164,8 @@ one file; sorting the forward-slash form gives the same order on every
 operating system.
 
 **GlobFileCollector.RemoveOtherNamesOfSameFile** (private static): Keeps the
-first path of each key in the sorted order (`DistinctBy`). The key is the
-file identity from `FileId.TryGet`; a path whose identity cannot be read (the
+first path of each key in the sorted order (`DistinctBy`). The key
+(`GetIdentityKey`) is the file identity from `FileId.TryGet`; a path whose identity cannot be read (the
 file vanished or cannot be opened), or whose identity has no file index
 (`Index == 0`, reported by some file systems), is its own key, so it is always
 kept (the paths are already distinct). So the first name of a file in result
@@ -183,7 +183,7 @@ entities twice. The cost is one handle opened and closed per selected file,
 small next to parsing it.
 
 **GlobFileCollector.ExpandForLanguage**, **GetLastSegment**, **ToFullPath**,
-**ResolvePath**, **ToForwardSlashes** (private static): helpers for the steps
+**ResolvePath**, **ToForwardSlashes**, **GetIdentityKey** (private static): helpers for the steps
 above; the last segment is split on `/` and, on Windows, `\`.
 
 ### Error Handling
