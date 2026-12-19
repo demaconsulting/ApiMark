@@ -44,8 +44,8 @@ large-include test generates headers with thousands of declarations and parses t
 The scratch-folder tests work in a FileScope `ScratchDirectory` of their own and replace clang with a stand-in script
 that records the last argument it is given (the file ApiMark gives clang) in a file of the test, then copies that file,
 plants a folder link next to it (a junction on Windows, which needs no privilege, and a symbolic link elsewhere), or
-fails without output; they run without clang. They assume `DEMA_KEEP_TEMP` is not `1`, which would keep the scratch
-folder.
+fails without output; they run without clang. They are skipped when `DEMA_KEEP_TEMP` is `1`, which keeps the
+scratch folder.
 
 ### Acceptance Criteria
 

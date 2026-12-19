@@ -199,7 +199,8 @@ analyzer. ApiMark does not use them and does not claim them.
   `apimark_clang_` per parse, writes the combined header (`apimark_combined.h`) and, when needed, the
   comment header (`apimark_comments.h`) with `ScratchDirectory.WriteText`, creates the temporary file of
   clang's output (`apimark_ast_<guid>.json`) in it, and disposes it when the parse ends or fails, which
-  removes everything in it without following links (`DEMA_KEEP_TEMP=1` keeps it).
+  removes everything in it without following links (`DEMA_KEEP_TEMP=1` keeps the folder and its headers;
+  clang's output is deleted when its temporary file closes either way).
 
 ### Fault Mapping
 

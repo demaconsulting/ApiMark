@@ -31,7 +31,7 @@ sections:
               working-directory change.
             tests:
               - GlobFileCollector_Collect_AbsolutePattern_FindsFiles
-              - GlobFileCollector_Collect_AbsoluteDriveRootPattern_FindsFiles
+              - windows@GlobFileCollector_Collect_AbsoluteDriveRootPattern_FindsFiles
           - id: ApiMarkCore-GlobFileCollector-InferExtensionsFromBareStar
             title: GlobFileCollector shall select only files with the configured language extensions when an include pattern's final path segment is a bare wildcard (* or **), and an exclusion pattern shall remove every file it matches.
             justification: |
@@ -103,6 +103,7 @@ sections:
               - GlobFileCollector_Collect_LinkLoopBelowPatternFolder_ReturnsEachFileOnceAndWarns
               - GlobFileCollector_Collect_FolderLinkToOutside_IsNotSearchedAndWarns
               - GlobFileCollector_Collect_PatternNamesLinkedFolder_SearchesIt
+              - windows@GlobFileCollector_Collect_PatternFolderInOtherCase_NamesLinkInOnDiskCase
           - id: ApiMarkCore-GlobFileCollector-IgnoreCaseInWildcardPart
             title: GlobFileCollector shall match names from the first wildcard of a pattern on ignoring case on every operating system.
             justification: |
@@ -123,7 +124,7 @@ sections:
             tests:
               - GlobFileCollector_Collect_QuestionMarkAndCharacterClass_MatchOneCharacter
           - id: ApiMarkCore-GlobFileCollector-CollectBelowFolders
-            title: GlobFileCollector shall collect every file with a language extension below each given folder, taking the folder name literally, searching a folder that is itself a link, and not searching links to folders found below it.
+            title: GlobFileCollector shall collect every file with a language extension below each given folder, taking the folder name literally, searching a folder that is itself a link, not searching links to folders found below it, and writing one warning per link not searched even when the given folders overlap.
             justification: |
               C++ include folders are given without patterns; their names may contain
               characters that are wildcards in a pattern, and an include folder may be a
@@ -135,6 +136,7 @@ sections:
             tests:
               - GlobFileCollector_CollectBelow_FolderNameWithPatternCharacters_FindsFiles
               - GlobFileCollector_CollectBelow_FolderIsLinkWithLoopInside_ReturnsEachFileOnce
+              - GlobFileCollector_CollectBelow_OverlappingFoldersWithLink_WarnsOnce
           - id: ApiMarkCore-GlobFileCollector-NamePatternFolders
             title: GlobFileCollector shall name the existing folders that the include patterns name before their first wildcard, fully qualified and each once.
             justification: |

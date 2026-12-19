@@ -39,14 +39,15 @@ Large C++ projects with a slow clang invocation can raise the default via `--cla
 
 ### Temporary Space for Clang Output
 
-ApiMark writes the files it creates for clang (a header that includes every selected header, and
-clang's output) into a new folder of its own, named `apimark_clang_…`, in the temporary folder
-(`TEMP` on Windows, `TMPDIR` on Linux and macOS), and reads clang's output from there, so memory
-use stays small however much clang prints. On Linux and macOS only you can read the folder. It is
-deleted with everything in it when parsing ends, also after a failure, without following a link
-inside it; set the environment variable `DEMA_KEEP_TEMP` to `1` to keep it for inspection. Most
-headers need a few hundred megabytes at most, but a
-header that includes a large framework can need more: a test file that includes GoogleTest needs
+ApiMark writes the files it creates for clang (a header that includes every selected header, a
+header of doc comments when macros need one, and clang's output) into a new folder of its own,
+named `apimark_clang_…`, in the temporary folder (`TEMP` on Windows, `TMPDIR` on Linux and macOS),
+and reads clang's output from there, so memory use stays small however much clang prints. On Linux
+and macOS only you can read the folder. It is deleted with everything in it when parsing ends, also
+after a failure, without following a link inside it. Set the environment variable `DEMA_KEEP_TEMP`
+to `1` to keep the folder and the headers in it for inspection; clang's output is always deleted
+when parsing ends. Most headers need a few hundred megabytes at most, but a header that includes a
+large framework can need more: a test file that includes GoogleTest needs
 about 1 GB with `--cpp-standard c++20`. When the temporary folder runs out of space, the tool
 reports an error that names the file; free some space, or point `TEMP` or `TMPDIR` at a folder
 with more.

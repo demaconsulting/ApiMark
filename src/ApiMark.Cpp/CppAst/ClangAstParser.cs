@@ -434,7 +434,8 @@ internal sealed partial class ClangAstParser
     /// <remarks>
     ///     A DemaConsulting.FileScope <see cref="ScratchDirectory"/>: uniquely named, readable only by its
     ///     owner on Linux and macOS, and deleted on dispose without following links and without throwing
-    ///     (kept when <c>DEMA_KEEP_TEMP</c> is <c>1</c>, for inspecting a failed run). A folder that cannot
+    ///     (kept with its headers when <c>DEMA_KEEP_TEMP</c> is <c>1</c>, for inspecting a failed run;
+    ///     clang's output is deleted when its spool closes either way). A folder that cannot
     ///     be created is reported like the other failures of the parse.
     /// </remarks>
     /// <returns>The scratch folder; the caller disposes it.</returns>

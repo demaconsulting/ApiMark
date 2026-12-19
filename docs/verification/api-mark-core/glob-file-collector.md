@@ -16,7 +16,8 @@ Folder links are created with `ScratchDirectory.TryCreateLink`: a junction on Wi
 which needs no privilege, and a symbolic link elsewhere. A test that needs a kind of
 link the machine cannot create is skipped, or fails when `FILESCOPE_REQUIRE_LINKS=1`
 is set, as in CI. Tests use isolated scratch folders so they are safe to run in
-parallel. The Windows-only drive-root scenario returns early on other platforms.
+parallel. The Windows-only scenarios (the drive-root pattern, and a pattern folder spelled in
+another case) are skipped on other platforms.
 
 ### Acceptance Criteria
 
@@ -36,9 +37,11 @@ parallel. The Windows-only drive-root scenario returns early on other platforms.
 - Include patterns ending in `*` or `**` select only language files; exclusions remove
   every file they match.
 - Names from the first wildcard on match ignoring case; `?` and `[ab]` match one character.
-- A folder link found while searching is not searched and is named in a warning; a link
-  loop returns each file once; a link named in a pattern's folder part is searched.
-- `CollectBelow` takes folder names literally and searches a folder that is itself a link.
+- A folder link found while searching is not searched and is named, in its on-disk case, in
+  exactly one warning; a link loop returns each file once; a link named in a pattern's folder
+  part is searched.
+- `CollectBelow` takes folder names literally, searches a folder that is itself a link, and
+  warns once about a link below folders that overlap.
 - `GetPatternFolders` returns the existing folders the include patterns name.
 - An invalid pattern throws `ArgumentException` naming it.
 - `Collect` throws `ArgumentNullException` for null `patterns`, `languageExtensions`,
@@ -144,13 +147,18 @@ order; with native Windows separators `aB.vhd` would sort before `a\b.vhd`. Test
 `GlobFileCollector_Collect_MixedPatterns_ReturnsOrdinalForwardSlashOrder`.
 
 **Link loop below a pattern folder**: Verifies that with `src/loop` linking back to `src`,
-`src/**/*.vhd` completes, returns each real file once and none through the loop, and writes a
-warning naming the link. Tested by
+`src/**/*.vhd` completes, returns each real file once and none through the loop, and writes
+exactly one warning, naming the link. Tested by
 `GlobFileCollector_Collect_LinkLoopBelowPatternFolder_ReturnsEachFileOnceAndWarns`.
 
 **Folder link to outside is not searched**: Verifies that a link `src/ext` to a folder outside
-`src` contributes no file and is named in a warning. Tested by
+`src` contributes no file and is named in exactly one warning. Tested by
 `GlobFileCollector_Collect_FolderLinkToOutside_IsNotSearchedAndWarns`.
+
+**Link warning uses the on-disk case (Windows)**: Verifies that `SRC/**/*.vhd`, which finds the
+folder `src` because Windows names ignore case, returns the file and names the link `src\ext`
+in its on-disk case in one warning, not as the pattern spelled the folder. Tested by
+`GlobFileCollector_Collect_PatternFolderInOtherCase_NamesLinkInOnDiskCase`.
 
 **Pattern that names a linked folder searches it**: Verifies that `ext/**/*.vhd` with `ext` a
 link returns the file named through the link, without a warning. Tested by
@@ -173,8 +181,13 @@ searched and only its header is returned. Tested by
 `GlobFileCollector_CollectBelow_FolderNameWithPatternCharacters_FindsFiles`.
 
 **Linked folder with a loop for CollectBelow**: Verifies that a folder that is itself a link is
-searched, a loop below it returns each header once, and the loop is named in a warning. Tested
+searched, a loop below it returns each header once, and the loop is named in one warning. Tested
 by `GlobFileCollector_CollectBelow_FolderIsLinkWithLoopInside_ReturnsEachFileOnce`.
+
+**Overlapping folders warn once for CollectBelow**: Verifies that `inc` and `inc/sub`, with
+`inc/sub/loop` linking back to `inc`, return each header once and name the link in one warning,
+although both walks meet it. Tested by
+`GlobFileCollector_CollectBelow_OverlappingFoldersWithLink_WarnsOnce`.
 
 **Pattern folders**: Verifies that `src/**/*.vhd`, `../lib/a.vhd`, an absolute `x/*.vhd`,
 `!tb/**`, `missing/**`, and a repeated `src/*.vhd` give `src`, `lib`, and `x`, fully

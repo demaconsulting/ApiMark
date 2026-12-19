@@ -43,7 +43,6 @@ package OtsDependencies {
         }
     }
 
-
     part def HelpCards {
         doc /* OTS: DemaConsulting.HelpCards, used by the Cli subsystem to serve the built-in help command from help cards embedded in the tool assembly. */
 

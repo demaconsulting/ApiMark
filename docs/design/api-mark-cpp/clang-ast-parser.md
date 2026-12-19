@@ -71,7 +71,8 @@ namespace builder, so a declaration in a reopened namespace block also merges.
 macOS, that holds every file `Parse` creates for clang: the combined header `apimark_combined.h`, the
 comment header `apimark_comments.h` of the comment-only run, and the temporary files of clang's output.
 `Parse` disposes it when it returns or throws, which deletes it with everything in it without following
-a link left inside it, and never throws; setting `DEMA_KEEP_TEMP=1` keeps it for inspection. A folder that
+a link left inside it, and never throws; setting `DEMA_KEEP_TEMP=1` keeps the folder and its headers for
+inspection, but not clang's output, which `AstSpool` always deletes when it closes. A folder that
 cannot be created is reported as an `InvalidOperationException` (`CreateScratchFolder`). `PruneAstForTests`
 uses a scratch folder of its own.
 

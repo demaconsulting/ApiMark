@@ -88,8 +88,9 @@ language extension below each given folder.
 - *Algorithm*: one pattern `**/*<ext>` per extension; each folder is the base
   of its own trusted scope and walk, so its name is never read as a pattern
   (a folder named `inc[1]` works) and a folder that is itself a link is
-  entered; the diagnostics of each walk are reported and the matches of all
-  walks are ordered together.
+  entered; the diagnostics of each walk are reported, through one set of
+  written messages shared by all walks so folders that overlap do not repeat a
+  warning, and the matches of all walks are ordered together.
 
 **GlobFileCollector.GetPatternFolders** (public static): Returns the existing
 folders that the include patterns name before their first wildcard.
@@ -103,9 +104,13 @@ folders that the include patterns name before their first wildcard.
 - *Purpose*: VhdlGenerator reads the selected sources only inside these folders.
 
 **GlobFileCollector.ReportDiagnostics** (private static): Writes one
-`Warning:` line through `IContext.WriteLine` per distinct diagnostic. A link
+`Warning:` line through `IContext.WriteLine` per distinct diagnostic of a call
+of `Collect` or `CollectBelow` (the caller passes the set of messages already
+written, shared across the walks of `CollectBelow`). A link
 not entered (`LinkNotEntered`) gets a message of its own naming the full path
-of the link and how to include its files (name the folder itself before the
+of the link in its on-disk case (`ToFullPath` applies `PathHelpers.NormalizeCase`,
+because FileScope spells the folder part as the pattern wrote it) and how to
+include its files (name the folder itself before the
 first wildcard, or as an include folder); a folder reached twice, a folder that
 cannot be read, an entry refused, and a depth limit use FileScope's message.
 `NoMatch` and `MissingLiteral` are not reported, because optional folders are

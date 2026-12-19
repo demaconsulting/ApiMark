@@ -92,7 +92,8 @@ afterward without following links; when the environment variable `DEMA_KEEP_TEMP
 for inspection. For `apimark cpp` it writes the files it creates for clang (a combined header that `#include`s the
 selected headers, which is the file clang is given, a header of doc comments when macros need one, and clang's output)
 into a new folder of its own in the system temp folder, readable only by you on Linux and macOS, and deletes that folder
-with everything in it when parsing ends, also after a failure, without following links (`DEMA_KEEP_TEMP=1` keeps it).
+with everything in it when parsing ends, also after a failure, without following links (`DEMA_KEEP_TEMP=1` keeps the
+folder and its headers; clang's output is always deleted).
 When the MSBuild package passes a long reference-path list, it also writes a short-lived response file to the system
 temp folder and deletes it afterward. It reads the `PATH`, `DOTNET_HOST_PATH`, `APIMARK_CLANG_PATH`,
 `APIMARK_CLANG_TIMEOUT_MS`, and `DEMA_KEEP_TEMP` environment variables, and it does not modify the environment.

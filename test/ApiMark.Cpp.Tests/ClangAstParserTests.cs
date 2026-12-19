@@ -5010,6 +5010,18 @@ public partial class ClangAstParserTests
         }
     }
 
+    /// <summary>
+    ///     Skips a test that checks the removal of the folder created for clang when
+    ///     <c>DEMA_KEEP_TEMP=1</c> asks to keep scratch folders, because that folder is then kept.
+    /// </summary>
+    private static void SkipWhenKeepingTemporaryFolders()
+    {
+        if (Environment.GetEnvironmentVariable("DEMA_KEEP_TEMP") == "1")
+        {
+            Assert.Skip("DEMA_KEEP_TEMP=1 keeps scratch folders on disposal.");
+        }
+    }
+
     /// <summary>The JSON of an empty translation unit, printed by the stand-ins for clang below.</summary>
     private const string EmptyTranslationUnitJson =
         "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[]}";
@@ -5047,13 +5059,14 @@ public partial class ClangAstParserTests
     ///     system temporary folder, which is removed when parsing ends.
     /// </summary>
     /// <remarks>
-    ///     A stand-in for clang records the file it is given and copies it while it runs. Setting
-    ///     <c>DEMA_KEEP_TEMP=1</c> keeps such folders for inspection and makes this test fail.
+    ///     A stand-in for clang records the file it is given and copies it while it runs. The test is
+    ///     skipped when <c>DEMA_KEEP_TEMP=1</c> asks to keep scratch folders.
     /// </remarks>
     [Fact]
     public void ClangAstParser_Parse_ClangFiles_AreInOwnTemporaryFolderRemovedAfterParse()
     {
         // Arrange: a header, and a stand-in for clang that records and copies the file it is given
+        SkipWhenKeepingTemporaryFolders();
         using var scratch = ScratchDirectory.Create("ApiMarkClangScratchTests_");
         var header = scratch.WriteText("include/widget.h", "class Widget {};\n");
         var recordPath = scratch.PathOf("given.txt");
@@ -5074,13 +5087,15 @@ public partial class ClangAstParserTests
         ClangAstParser.Parse([header], options);
 
         // Assert: clang was given the combined header, in its own apimark_clang_ folder under the
-        // temporary folder, and that folder is gone
+        // temporary folder, and that folder is gone. The folders are compared by their real paths,
+        // because the temporary folder may be reached through a link (/var is /private/var on macOS).
         var given = File.ReadAllText(recordPath).Trim();
         var folder = Path.GetDirectoryName(given)!;
         Assert.StartsWith("apimark_clang_", Path.GetFileName(folder), StringComparison.Ordinal);
+        using var trusted = Scope.Trusted(Path.GetTempPath());
         Assert.Equal(
-            Path.TrimEndingDirectorySeparator(Path.GetTempPath()),
-            Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(folder)!));
+            Path.TrimEndingDirectorySeparator(trusted.GetRealPath(Path.GetTempPath())),
+            Path.TrimEndingDirectorySeparator(trusted.GetRealPath(Path.GetDirectoryName(folder)!)));
         Assert.Contains(header.Replace('\\', '/'), File.ReadAllText(copyPath), StringComparison.Ordinal);
         Assert.False(Directory.Exists(folder), $"The temporary folder '{folder}' should have been removed.");
     }
@@ -5088,10 +5103,14 @@ public partial class ClangAstParserTests
     /// <summary>
     ///     Validates that the folder of the files created for clang is removed when clang fails.
     /// </summary>
+    /// <remarks>
+    ///     The test is skipped when <c>DEMA_KEEP_TEMP=1</c> asks to keep scratch folders.
+    /// </remarks>
     [Fact]
     public void ClangAstParser_Parse_ClangFailsWithoutOutput_RemovesTemporaryFolder()
     {
         // Arrange: a stand-in for clang that records the file it is given and fails without output
+        SkipWhenKeepingTemporaryFolders();
         using var scratch = ScratchDirectory.Create("ApiMarkClangScratchTests_");
         var header = scratch.WriteText("include/widget.h", "class Widget {};\n");
         var recordPath = scratch.PathOf("given.txt");
@@ -5114,11 +5133,15 @@ public partial class ClangAstParserTests
     ///     Validates that a link to a folder left in the temporary folder is removed as a link, without
     ///     deleting the files of the folder it points to.
     /// </summary>
+    /// <remarks>
+    ///     The test is skipped when <c>DEMA_KEEP_TEMP=1</c> asks to keep scratch folders.
+    /// </remarks>
     [Fact]
     public void ClangAstParser_Parse_LinkLeftInTemporaryFolder_RemovesLinkAndKeepsTarget()
     {
         // Arrange: a folder with a file, and a stand-in for clang that plants a link to it next to the
         // file it is given (a junction on Windows, a symbolic link elsewhere)
+        SkipWhenKeepingTemporaryFolders();
         using var scratch = ScratchDirectory.Create("ApiMarkClangScratchTests_");
         var header = scratch.WriteText("include/widget.h", "class Widget {};\n");
         var keep = scratch.WriteText("target/keep.txt", "keep me");

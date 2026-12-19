@@ -116,7 +116,6 @@ error-handling responsibility described above:
 - **Antlr4.Runtime.Standard**: consumed by ApiMarkVhdl (`VhdlLexer`, `VhdlBodySkipper`, and
   `VhdlAstParser`) to execute the lexer and parser generated from ApiMark's own VHDL grammars; see the
   Antlr4 OTS design.
-
 - **DemaConsulting.TestResults**: consumed by ApiMarkTool (`Program`, via the SelfTest subsystem's
   `Validation` unit) to serialize `--validate` self-validation results to TRX or JUnit XML; see the
   DemaConsulting.TestResults OTS design.

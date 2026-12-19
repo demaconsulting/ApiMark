@@ -210,7 +210,7 @@ public sealed class GlobFileCollectorTests : IDisposable
         // This test is only meaningful on Windows where drive-rooted paths exist
         if (!OperatingSystem.IsWindows())
         {
-            return;
+            Assert.Skip("Drive-rooted paths exist only on Windows.");
         }
 
         // Arrange: a pattern spelled from the drive root down to the scratch folder
@@ -366,9 +366,10 @@ public sealed class GlobFileCollectorTests : IDisposable
         // Act
         var result = GlobFileCollector.Collect(["src/**/*.vhd"], VhdlExtensions, _root, _context);
 
-        // Assert: each real file once, and one warning naming the link
+        // Assert: each real file once, and one warning, naming the link
         Assert.Equal([Path.GetFullPath(a), Path.GetFullPath(b)], result);
-        Assert.Contains(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains(loop, StringComparison.Ordinal));
+        var warning = Assert.Single(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
+        Assert.Contains(loop, warning, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -386,9 +387,37 @@ public sealed class GlobFileCollectorTests : IDisposable
         // Act
         var result = GlobFileCollector.Collect(["src/**/*.vhd"], VhdlExtensions, _root, _context);
 
-        // Assert: only the file in src, and a warning naming the link
+        // Assert: only the file in src, and one warning, naming the link
         Assert.Equal([Path.GetFullPath(a)], result);
-        Assert.Contains(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains(ext, StringComparison.Ordinal));
+        var warning = Assert.Single(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
+        Assert.Contains(ext, warning, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that a warning about a folder link names the link in its on-disk case when the
+    ///     pattern spells the folder above it in another case.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_Collect_PatternFolderInOtherCase_NamesLinkInOnDiskCase()
+    {
+        // Folder names are compared ignoring case on Windows, so the pattern finds the folder there
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("A folder spelled in another case is found only where names ignore case.");
+        }
+
+        // Arrange: src/ext points at a folder outside src, and the pattern spells src as SRC
+        var a = _scratch.WriteText("src/a.vhd", string.Empty);
+        _scratch.CreateFolder("outside");
+        var ext = CreateFolderLink("src/ext", "outside");
+
+        // Act
+        var result = GlobFileCollector.Collect(["SRC/**/*.vhd"], VhdlExtensions, _root, _context);
+
+        // Assert: the file in its on-disk case, and one warning naming the link as it is on disk
+        Assert.Equal([Path.GetFullPath(a)], result);
+        var warning = Assert.Single(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
+        Assert.Contains($"'{ext}'", warning, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -604,9 +633,33 @@ public sealed class GlobFileCollectorTests : IDisposable
         // Act
         var result = GlobFileCollector.CollectBelow([inc], CppExtensions, _context);
 
-        // Assert: both headers once, named through the link, and a warning about the loop
+        // Assert: both headers once, named through the link, and one warning, about the loop
         Assert.Equal([Path.GetFullPath(Path.Join(inc, "a.h")), Path.GetFullPath(Path.Join(inc, "sub", "b.hpp"))], result);
-        Assert.Contains(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("loop", StringComparison.Ordinal));
+        var warning = Assert.Single(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
+        Assert.Contains("loop", warning, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that folders that overlap return each file once and write the warning about a link
+    ///     below both of them once.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_CollectBelow_OverlappingFoldersWithLink_WarnsOnce()
+    {
+        // Arrange: inc and inc/sub are both given, and inc/sub/loop points back at inc
+        var inc = _scratch.CreateFolder("inc");
+        var sub = _scratch.CreateFolder("inc/sub");
+        var a = _scratch.WriteText("inc/a.h", string.Empty);
+        var b = _scratch.WriteText("inc/sub/b.hpp", string.Empty);
+        var loop = CreateFolderLink("inc/sub/loop", "inc");
+
+        // Act
+        var result = GlobFileCollector.CollectBelow([inc, sub], CppExtensions, _context);
+
+        // Assert: both headers once, and one warning, naming the link
+        Assert.Equal([Path.GetFullPath(a), Path.GetFullPath(b)], result);
+        var warning = Assert.Single(_context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
+        Assert.Contains($"'{loop}'", warning, StringComparison.Ordinal);
     }
 
     // =========================================================================

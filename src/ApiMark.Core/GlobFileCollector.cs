@@ -130,7 +130,7 @@ public static class GlobFileCollector
         // Walk once through a trusted scope based on the working directory
         using var scope = Scope.Trusted(workingDirectory);
         var result = scope.Glob(PatternList.Of(expanded), WalkOptions);
-        ReportDiagnostics(result, workingDirectory, context);
+        ReportDiagnostics(result, workingDirectory, context, new HashSet<string>(StringComparer.Ordinal));
         return OrderFiles(result.Matches.Select(m => m.FullPath));
     }
 
@@ -180,8 +180,10 @@ public static class GlobFileCollector
 
         var patterns = PatternList.Of(extensions.Select(ext => "**/*" + ext));
 
-        // Walk each folder from itself as the base, so its name is never read as a pattern
+        // Walk each folder from itself as the base, so its name is never read as a pattern; a warning
+        // is written once even when overlapping folders meet the same link
         var files = new List<string>();
+        var written = new HashSet<string>(StringComparer.Ordinal);
         foreach (var folder in folders)
         {
             if (folder is null)
@@ -191,7 +193,7 @@ public static class GlobFileCollector
 
             using var scope = Scope.Trusted(folder);
             var result = scope.Glob(patterns, WalkOptions);
-            ReportDiagnostics(result, folder, context);
+            ReportDiagnostics(result, folder, context, written);
             files.AddRange(result.Matches.Select(m => m.FullPath));
         }
 
@@ -337,14 +339,17 @@ public static class GlobFileCollector
     ///     A link not entered gets a message of its own that tells the user how to include its files; the
     ///     other kinds (a folder reached twice, a folder that cannot be read, an entry refused, a depth
     ///     limit) use FileScope's message. A pattern or literal path without a match is not reported,
-    ///     because optional folders are common in shared configurations. Each message is written once.
+    ///     because optional folders are common in shared configurations. Each message is written once
+    ///     per call of <see cref="Collect"/> or <see cref="CollectBelow"/>, and a link is named by its
+    ///     full path in its on-disk case, so a pattern that spells a folder in another case, or folders
+    ///     that overlap, do not repeat a warning.
     /// </remarks>
     /// <param name="result">The outcome of the walk.</param>
     /// <param name="baseDirectory">The base folder of the walk, to turn relative diagnostic paths into full paths.</param>
     /// <param name="context">Receives the warnings.</param>
-    private static void ReportDiagnostics(GlobResult result, string baseDirectory, IContext context)
+    /// <param name="written">The messages already written by the call, shared across its walks.</param>
+    private static void ReportDiagnostics(GlobResult result, string baseDirectory, IContext context, HashSet<string> written)
     {
-        var written = new HashSet<string>(StringComparer.Ordinal);
         foreach (var diagnostic in result.Diagnostics.Where(d => d.Kind is not (PathDiagnosticKind.NoMatch or PathDiagnosticKind.MissingLiteral)))
         {
             var message = diagnostic.Kind == PathDiagnosticKind.LinkNotEntered
@@ -359,14 +364,17 @@ public static class GlobFileCollector
         }
     }
 
-    /// <summary>Turns the path of a diagnostic into a full native path.</summary>
+    /// <summary>Turns the path of a diagnostic into a full native path in its on-disk case.</summary>
     /// <param name="diagnosticPath">The forward-slash path relative to the base folder, or a full path.</param>
     /// <param name="baseDirectory">The base folder of the walk.</param>
-    /// <returns>The fully qualified path with native separators.</returns>
+    /// <returns>
+    ///     The fully qualified path with native separators, every existing name in its on-disk case
+    ///     (FileScope spells the folder part as the pattern wrote it).
+    /// </returns>
     private static string ToFullPath(string diagnosticPath, string baseDirectory) =>
-        Path.GetFullPath(Path.IsPathFullyQualified(diagnosticPath)
+        PathHelpers.NormalizeCase(Path.GetFullPath(Path.IsPathFullyQualified(diagnosticPath)
             ? diagnosticPath
-            : Path.Join(baseDirectory, diagnosticPath));
+            : Path.Join(baseDirectory, diagnosticPath)));
 
     /// <summary>
     ///     Normalizes the matched paths to their on-disk case, removes duplicates, and sorts them by the
