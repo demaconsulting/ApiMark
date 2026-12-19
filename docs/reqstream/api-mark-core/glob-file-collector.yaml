@@ -67,19 +67,22 @@ sections:
             tests:
               - GlobFileCollector_Collect_NonExistentRoot_ReturnsEmptyWithoutThrowing
           - id: ApiMarkCore-GlobFileCollector-RejectMissingLiteralFiles
-            title: GlobFileCollector.Collect shall throw FileNotFoundException naming, once each and with its full path, every include pattern without wildcards whose file does not exist, and shall not report an exclusion of a missing file.
+            title: GlobFileCollector.Collect shall throw FileNotFoundException naming, once each and with its full path, every include pattern without wildcards whose file does not exist or that names a folder, giving for a folder the pattern that selects its files, and shall not report an exclusion of a missing file or of a folder.
             justification: |
               A file named exactly is never optional, unlike a folder searched with a
               wildcard; a misspelled name must not silently leave the file out of the
-              documentation. Naming every missing file in one message lets the user fix
-              them all in one pass, while excluding a file that is not there harms
-              nothing.
+              documentation. A folder named without wildcards selects no file, so it is
+              refused the same way, with the pattern the user most likely meant. Naming
+              every such pattern in one message lets the user fix them all in one pass,
+              while excluding a file that is not there harms nothing.
             children:
               - FileScope-Glob-MissingLiterals
             tests:
               - GlobFileCollector_Collect_MissingLiteralFile_ThrowsFileNotFoundExceptionNamingIt
               - GlobFileCollector_Collect_SeveralMissingLiteralFiles_NamesEachOnce
               - GlobFileCollector_Collect_MissingLiteralExclusion_IsIgnored
+              - GlobFileCollector_Collect_LiteralFolder_ThrowsFileNotFoundExceptionSuggestingFolderPattern
+              - GlobFileCollector_Collect_LiteralFolderExclusion_IsIgnored
           - id: ApiMarkCore-GlobFileCollector-ReturnEachFileOnce
             title: GlobFileCollector shall return a file that the patterns or folders reach under more than one name, through a symbolic link or junction and its real folder or through two hard links, once, under the name that comes first in the result order.
             justification: |
@@ -94,7 +97,7 @@ sections:
               - GlobFileCollector_Collect_TwoHardLinksOfOneFile_ReturnsFirstNameOnly
               - GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce
           - id: ApiMarkCore-GlobFileCollector-SupportLiteralAbsolutePaths
-            title: GlobFileCollector shall treat an absolute pattern with no glob metacharacters as a literal file path that selects or removes exactly that file when its extension appears in languageExtensions, and shall ignore it, also when the file does not exist, when its extension does not.
+            title: GlobFileCollector shall treat an absolute pattern with no glob metacharacters as a literal file path that selects or removes exactly that file when its extension appears in languageExtensions, and shall ignore it, also when the file does not exist, when its extension does not, unless it names an existing folder.
             justification: |
               Callers need to include or exclude individual files by exact path without
               glob syntax. Literal-path support covers this use case and avoids the
@@ -105,6 +108,7 @@ sections:
               - GlobFileCollector_Collect_LiteralAbsoluteFilePath_NonCanonicalPath_NormalizesAndSelectsFile
               - GlobFileCollector_Collect_LiteralAbsoluteExclusionPath_WrongExtension_IsNoOp
               - GlobFileCollector_Collect_MissingAbsoluteLiteralOfOtherLanguage_IsIgnored
+              - GlobFileCollector_Collect_LiteralFolder_ThrowsFileNotFoundExceptionSuggestingFolderPattern
           - id: ApiMarkCore-GlobFileCollector-RejectNullArguments
             title: GlobFileCollector.Collect shall throw ArgumentNullException when patterns, languageExtensions, workingDirectory, or context is null.
             justification: |
@@ -166,17 +170,20 @@ sections:
               - GlobFileCollector_CollectBelow_FolderIsLinkWithLoopInside_ReturnsEachFileOnce
               - GlobFileCollector_CollectBelow_OverlappingFoldersWithLink_WarnsOnce
           - id: ApiMarkCore-GlobFileCollector-NamePatternFolders
-            title: GlobFileCollector shall name the existing folders that the include patterns it keeps for the given language extensions name before their first wildcard, fully qualified and each once, so that a pattern Collect ignores names no folder.
+            title: GlobFileCollector shall name the existing folders that the include patterns it keeps for the given language extensions name before their first wildcard, fully qualified and each once, so that a pattern Collect ignores names no folder, and a pattern without wildcards names its folder only when it names an existing file.
             justification: |
               A generator that reads the selected files allows reads only inside the
               folders the user pointed at, so a link committed in a source folder cannot
               make it read a file elsewhere; it needs those folders from the same
               patterns. The folders come from the patterns the selection kept, cleaned by
               the same rule, so a pattern the selection ignores (an absolute path to a file
-              of another language) cannot widen what may be read.
+              of another language) cannot widen what may be read, and neither can a
+              pattern without wildcards that selects no file because it names a folder
+              (such as ../outside) or a missing file.
             tests:
               - GlobFileCollector_GetPatternFolders_IncludePatterns_ReturnsExistingNamedFolders
               - GlobFileCollector_GetPatternFolders_IgnoredAbsolutePatternOfOtherLanguage_NamesNoFolder
+              - GlobFileCollector_GetPatternFolders_LiteralFolderOrMissingFile_NamesNoFolder
           - id: ApiMarkCore-GlobFileCollector-RejectInvalidPatterns
             title: GlobFileCollector shall throw ArgumentException naming a pattern that cannot be parsed, before any folder is searched.
             justification: |

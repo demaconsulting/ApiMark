@@ -39,13 +39,16 @@ sections:
             tests:
               - VhdlGenerator_Parse_NoFilesMatched_EmitsErrorAndReturnsEmptyEmitter
           - id: ApiMarkVhdl-VhdlGenerator-RejectMissingSourceFiles
-            title: VhdlGenerator shall fail with an error naming each --source pattern without wildcards whose file does not exist, before it reads or parses any source file.
+            title: VhdlGenerator shall fail with an error naming each --source pattern without wildcards whose file does not exist or that names a folder, before it reads or parses any source file.
             justification: |
               A source file named exactly is one the user expects to be documented; a
               misspelled name must stop the run instead of silently leaving the file out,
-              and stopping before any file is read keeps the pages of the earlier run.
+              and stopping before any file is read keeps the pages of the earlier run. A
+              folder named without wildcards (rtl where rtl/** was meant) selects no file,
+              so it stops the run the same way.
             tests:
               - VhdlGenerator_Parse_MissingNamedSourceFile_ThrowsFileNotFoundException
+              - VhdlGenerator_Parse_NamedSourceFolder_ThrowsFileNotFoundException
           - id: ApiMarkVhdl-VhdlGenerator-ParseEachSourceOnce
             title: VhdlGenerator shall parse each source file once, also when the --source patterns reach it through a symbolic link or junction and through its own folder.
             justification: |

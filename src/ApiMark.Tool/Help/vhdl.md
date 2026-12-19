@@ -65,7 +65,8 @@ generics or ports.
 
 The tool prints `Parsing FILE` for each file, and fails when no file
 matches (example: [[#no-match]]) or when a glob without wildcards names a
-missing file (example: [[#missing-file]]).
+missing file (example: [[#missing-file]]) or a folder (write `rtl/**`, not
+`rtl`).
 
 ## Options
 

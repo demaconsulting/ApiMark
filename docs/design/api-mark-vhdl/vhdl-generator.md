@@ -60,13 +60,13 @@ returns a ready-to-emit `VhdlEmitter`.
      reached through a link and through its folder, or through two hard links, once);
      each folder link not searched is written as a `Warning:` line. A
      `FileNotFoundException` for a pattern without wildcards that names a missing
-     file propagates from here, before any file is read or parsed.
+     file or a folder propagates from here, before any file is read or parsed.
   3. When no files are matched, emit `"Error: no .vhd or .vhdl files matched the
      --source patterns."` via `context.WriteError` and return an empty `VhdlEmitter`.
   4. Read the files (`ReadSourceFiles`, an iterator, so one text is held at a time):
      take the folders the include patterns kept by the selection name
      (`GlobFileCollector.GetPatternFolders` with the VHDL extensions, so an ignored
-     pattern adds no folder),
+     pattern, or a pattern without wildcards that names no existing file, adds no folder),
      resolve each to its real path with `TryGetRealPath` through a trusted FileScope
      scope over `cwd`, and create one read-only scope (`CreateSourceScope`:
      `LinkMode.Within`, `ReadOnly`, `AllowHardLinks`, `AcceptReducedGuarantees`, the real
@@ -110,8 +110,9 @@ for the scan algorithm and the public-interface-only scope decision.
 - `ArgumentException` — propagated from `GlobFileCollector` by `Parse` when a source
   pattern cannot be parsed; the message names the pattern.
 - `FileNotFoundException` — propagated from `GlobFileCollector` by `Parse` when a
-  source pattern without wildcards names a file that does not exist; the message
-  names each such pattern. It is thrown before any file is read, so the tool
+  source pattern without wildcards names a file that does not exist or names a folder;
+  the message names each such pattern (and for a folder the pattern that selects its
+  files). It is thrown before any file is read, so the tool
   reports it as an `Error:` line and exits 1 without writing or deleting pages.
 - VHDL syntax errors are caught per file: `VhdlAstParser.Parse` reports them as
   `InvalidOperationException`, which is caught, written as `Error: failed to parse <file> — <message>`

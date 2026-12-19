@@ -146,7 +146,8 @@ full pattern rules are in *Glob Patterns*.
 - Links to folders found while searching are not entered; each is named in a `Warning:`.
 - A pattern without wildcards (for example `include/detail/public_api.h`) must name an
   existing file; otherwise the run stops with `Error: File not found: ...` and exit code 1,
-  before Clang runs.
+  before Clang runs. A folder named without wildcards stops the run the same way: write
+  `include/detail/**`, not `include/detail`, to select the headers in it.
 - When `--api-headers` is not specified, all recognized header files under every
   `--includes` directory are documented.
 

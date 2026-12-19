@@ -94,7 +94,8 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// </exception>
     /// <exception cref="FileNotFoundException">
     ///     Thrown when a pattern without wildcards in <see cref="CppGeneratorOptions.ApiHeaderPatterns"/>
-    ///     names a file that does not exist, naming each such pattern; thrown before clang runs.
+    ///     names a file that does not exist or names a folder, naming each such pattern; thrown before clang
+    ///     runs.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when clang cannot be located or exits with an error and produces no JSON output.
@@ -266,7 +267,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// </exception>
     /// <exception cref="ArgumentException">Thrown when a header pattern cannot be parsed, naming the pattern.</exception>
     /// <exception cref="FileNotFoundException">
-    ///     Thrown when a header pattern without wildcards names a file that does not exist.
+    ///     Thrown when a header pattern without wildcards names a file that does not exist or names a folder.
     /// </exception>
     /// <param name="options">
     ///     The generator options to use, with <see cref="CppGeneratorOptions.PublicIncludeRoots"/>

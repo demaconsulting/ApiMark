@@ -192,11 +192,12 @@ analyzer. ApiMark does not use them and does not claim them.
   `Unreadable`, `Refused`, and `DepthLimited` diagnostic becomes one `Warning:` line; `NoMatch` is ignored,
   as optional folders are common. Each entry of `GlobResult.MissingLiterals` (a file named without
   wildcards that does not exist) makes `Collect` throw one `FileNotFoundException` that names them all,
-  so the run stops before any file is read. `GlobMatch.FullPath` is normalized with
-  `PathHelpers.NormalizeCase`, deduplicated, and sorted by its forward-slash form; then each path's
-  `FileId.TryGet` identity keeps only the first name of a file (a file reached through a link and its real
-  folder, by separate patterns or by separate `CollectBelow` walks, or through two hard links), and a path
-  whose identity cannot be read, or has no file index, is kept.
+  together with each include pattern without wildcards that names an existing folder (which the walk
+  does not list, as the path exists), so the run stops before any file is read. `GlobMatch.FullPath` is
+  normalized with `PathHelpers.NormalizeCase`, deduplicated, and sorted by its forward-slash form; then each
+  path's `FileId.TryGet` identity keeps only the first name of a file (a file reached through a link and its
+  real folder, by separate patterns or by separate `CollectBelow` walks, or through two hard links), and a
+  path whose identity cannot be read, or has no file index, is kept.
 - **VHDL source reads.** `VhdlGenerator` takes the folders the include `--source` patterns kept by the
   selection name (`GlobFileCollector.GetPatternFolders` with the VHDL extensions, from
   `GlobPattern.LiteralBase`), resolves each with

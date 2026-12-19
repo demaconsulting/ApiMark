@@ -26,9 +26,9 @@ namespace ApiMark.Core;
 ///         named in the folder part of a pattern, or given as a folder to <see cref="CollectBelow"/>, is
 ///         used.</item>
 ///         <item>A pattern with a wildcard whose folder is missing selects nothing, silently, so optional
-///         folders can stay in a shared configuration; an include pattern without wildcards names one file,
-///         and when that file does not exist <see cref="Collect"/> throws
-///         <see cref="FileNotFoundException"/>.</item>
+///         folders can stay in a shared configuration; an include pattern without wildcards names one
+///         file, and when that file does not exist, or the pattern names a folder,
+///         <see cref="Collect"/> throws <see cref="FileNotFoundException"/>.</item>
 ///         <item>Each file is returned once by its identity: a file reached under two names (through a
 ///         link and its real folder, or through two hard links) is returned under the name that sorts
 ///         first.</item>
@@ -70,7 +70,8 @@ public static class GlobFileCollector
     ///         An include pattern whose last segment is <c>*</c> or <c>**</c> (for example <c>src/*</c> or
     ///         <c>include/**</c>) selects only files whose extension appears in
     ///         <paramref name="languageExtensions"/>; any other pattern is taken as written. An absolute
-    ///         pattern without wildcards whose extension is not a language extension is ignored.
+    ///         pattern without wildcards whose extension is not a language extension is ignored, unless it
+    ///         names an existing folder.
     ///     </para>
     ///     <para>
     ///         A symbolic link or junction to a folder found while walking is not entered, and one
@@ -78,9 +79,10 @@ public static class GlobFileCollector
     ///         <see cref="IContext.WriteLine"/>; folders that cannot be read, folders reached twice, and
     ///         entries that are refused are reported the same way. A pattern with a wildcard whose folder
     ///         is missing selects nothing, without a message. An include pattern without wildcards names
-    ///         one file that the user expects to be documented, so when that file does not exist the call
+    ///         one file that the user expects to be documented, so when that file does not exist, or the
+    ///         pattern names a folder (for example <c>rtl</c> where <c>rtl/**</c> was meant), the call
     ///         throws <see cref="FileNotFoundException"/> naming every such pattern; an exclusion of a
-    ///         missing file is fine. Reads the file system; writes nothing.
+    ///         missing file or of a folder is fine. Reads the file system; writes nothing.
     ///     </para>
     ///     <para>
     ///         A file that the patterns reach under more than one name (for example <c>src/*.vhd</c> and
@@ -120,9 +122,10 @@ public static class GlobFileCollector
     /// </exception>
     /// <exception cref="FileNotFoundException">
     ///     Thrown when an include pattern without wildcards names a file that does not exist (also when its
-    ///     folder is missing), with a message that names each such pattern once, as written, and its full
-    ///     path; <see cref="FileNotFoundException.FileName"/> is the full path of the first. The caller
-    ///     reports it to the user, who corrects the pattern or the current folder.
+    ///     folder is missing) or names an existing folder, with a message that names each such pattern
+    ///     once, as written, and its full path, and for a folder the pattern that selects its files;
+    ///     <see cref="FileNotFoundException.FileName"/> is the full path of the first. The caller reports it
+    ///     to the user, who corrects the pattern or the current folder.
     /// </exception>
     public static IReadOnlyList<string> Collect(
         IEnumerable<string> patterns,
@@ -154,7 +157,7 @@ public static class GlobFileCollector
         using var scope = Scope.Trusted(workingDirectory);
         var result = scope.Glob(PatternList.Of(expanded), WalkOptions);
         ReportDiagnostics(result, workingDirectory, context, new HashSet<string>(StringComparer.Ordinal));
-        ThrowIfLiteralFilesMissing(result, workingDirectory);
+        ThrowIfLiteralsNameNoFile(result, written, workingDirectory);
         return OrderFiles(result.Matches.Select(m => m.FullPath));
     }
 
@@ -231,14 +234,16 @@ public static class GlobFileCollector
     /// </summary>
     /// <remarks>
     ///     These are the folders a user pointed at: for <c>src/**/*.vhd</c> the folder <c>src</c>, for a
-    ///     pattern without wildcards the folder of the file it names, and for <c>**/*.vhd</c> the working
-    ///     directory itself. A caller that reads the selected files can allow reads only inside these
-    ///     folders, so a link that points elsewhere is not read. The patterns are cleaned exactly as
-    ///     <see cref="Collect"/> cleans them for the same <paramref name="languageExtensions"/>: an absolute
-    ///     pattern without wildcards whose extension is not a language extension, which <see cref="Collect"/>
-    ///     ignores, names no folder, so a pattern the selection ignores cannot widen the folders a caller may
-    ///     read. Exclusions, empty patterns, and folders that do not exist are left out. Reads only whether
-    ///     each folder exists.
+    ///     pattern without wildcards that names an existing file the folder of that file, and for
+    ///     <c>**/*.vhd</c> the working directory itself. A caller that reads the selected files can allow
+    ///     reads only inside these folders, so a link that points elsewhere is not read. The patterns are
+    ///     cleaned exactly as <see cref="Collect"/> cleans them for the same
+    ///     <paramref name="languageExtensions"/>: an absolute pattern without wildcards whose extension is
+    ///     not a language extension, which <see cref="Collect"/> ignores, names no folder, and neither does
+    ///     a pattern without wildcards that names a folder or a missing file, which <see cref="Collect"/>
+    ///     refuses, so a pattern that selects no file cannot widen the folders a caller may read.
+    ///     Exclusions, empty patterns, and folders that do not exist are left out. Reads only whether each
+    ///     file named without wildcards and each folder exists.
     /// </remarks>
     /// <param name="patterns">The patterns, as given to <see cref="Collect"/>. Must not be null.</param>
     /// <param name="languageExtensions">
@@ -268,33 +273,39 @@ public static class GlobFileCollector
         ArgumentNullException.ThrowIfNull(workingDirectory);
 
         // Keep only the include patterns that Collect keeps for the same extensions, so a pattern the
-        // selection ignores (an absolute file of another language) cannot add a folder that may be read
-        var folders = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        // selection ignores (an absolute file of another language) cannot add a folder that may be read;
+        // a pattern without wildcards names its folder only when it names an existing file, so a pattern
+        // that names a folder or a missing file (which Collect refuses) cannot add a folder either. The
+        // folder is the literal base, the folder part before the first wildcard.
         var extensions = languageExtensions.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        foreach (var pattern in CleanPatterns(patterns, extensions).Where(p => !p.IsExclusion))
-        {
-            // The literal base is the folder part before the first wildcard, in forward-slash form
-            var literalBase = GlobPattern.Parse(pattern.Body).LiteralBase;
-            var folder = Path.IsPathRooted(literalBase)
-                ? Path.GetFullPath(literalBase)
-                : Path.GetFullPath(Path.Join(workingDirectory, literalBase));
-            if (Directory.Exists(folder) && seen.Add(folder))
-            {
-                folders.Add(folder);
-            }
-        }
-
-        return folders;
+        return CleanPatterns(patterns, extensions)
+            .Where(p => !p.IsExclusion)
+            .Select(p => (p.Body, Parsed: GlobPattern.Parse(p.Body)))
+            .Where(p => p.Parsed.HasWildcard || File.Exists(ResolvePath(p.Body, workingDirectory)))
+            .Select(p => ResolvePath(p.Parsed.LiteralBase, workingDirectory))
+            .Where(Directory.Exists)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
     }
+
+    /// <summary>Resolves a path from a pattern against the working directory, unless it is rooted.</summary>
+    /// <param name="path">The path, as written in a pattern.</param>
+    /// <param name="workingDirectory">The fully qualified folder relative paths are resolved against.</param>
+    /// <returns>The full path, as spelled (not normalized to the on-disk case).</returns>
+    private static string ResolvePath(string path, string workingDirectory) =>
+        Path.IsPathRooted(path)
+            ? Path.GetFullPath(path)
+            : Path.GetFullPath(Path.Join(workingDirectory, path));
 
     /// <summary>
     ///     Trims the patterns, skips the empty ones, and drops an absolute wildcard-free pattern whose
-    ///     extension is not a language extension.
+    ///     extension is not a language extension, unless it names an existing folder.
     /// </summary>
     /// <remarks>
     ///     A pattern such as <c>C:/sdk/readme.txt</c> cannot name a source file of the language, so it is
-    ///     ignored rather than passed on to the parser of the language.
+    ///     ignored rather than passed on to the parser of the language. A pattern such as <c>C:/sdk/rtl</c>
+    ///     that names a folder is kept, so that <see cref="Collect"/> refuses it with the pattern that
+    ///     selects the files of the folder.
     /// </remarks>
     /// <param name="patterns">The patterns as given. Must not contain null.</param>
     /// <param name="extensions">The language extensions, with the leading dot, compared ignoring case.</param>
@@ -320,10 +331,12 @@ public static class GlobFileCollector
                 continue;
             }
 
-            // Ignore an absolute file path of another language
+            // Ignore an absolute file path of another language; an existing folder is kept, so that
+            // Collect can refuse it rather than ignore it
             if (Path.IsPathFullyQualified(body) &&
                 !GlobPattern.Parse(body).HasWildcard &&
-                !extensions.Contains(Path.GetExtension(body), StringComparer.OrdinalIgnoreCase))
+                !extensions.Contains(Path.GetExtension(body), StringComparer.OrdinalIgnoreCase) &&
+                !Directory.Exists(body))
             {
                 continue;
             }
@@ -373,36 +386,68 @@ public static class GlobFileCollector
     }
 
     /// <summary>
-    ///     Throws when an include pattern without wildcards names a file that does not exist.
+    ///     Throws when an include pattern without wildcards names a file that does not exist, or names a
+    ///     folder.
     /// </summary>
     /// <remarks>
     ///     A file named exactly is never optional: a misspelled name would otherwise leave the file out of
-    ///     the documentation without a message, and a later step would delete its pages as stale. Every
-    ///     such pattern is named in one message, once and as written, with its full path, so the user can
-    ///     correct them all in one pass. FileScope lists only include patterns, so an exclusion of a
-    ///     missing file is not reported.
+    ///     the documentation without a message, and a later step would delete its pages as stale. A folder
+    ///     named without wildcards selects no file (the walk matches files only), so it is refused the same
+    ///     way, with the pattern that selects its files. Every such pattern is named in one message, once
+    ///     and as written, with its full path, missing files first, so the user can correct them all in one
+    ///     pass. Only include patterns are checked, so an exclusion of a missing file or of a folder is not
+    ///     reported.
     /// </remarks>
     /// <param name="result">The outcome of the walk.</param>
+    /// <param name="written">The cleaned patterns, as written.</param>
     /// <param name="workingDirectory">The folder relative patterns were resolved against.</param>
     /// <exception cref="FileNotFoundException">
-    ///     Thrown when <see cref="GlobResult.MissingLiterals"/> is not empty; the file name is the full path
-    ///     of the first missing pattern.
+    ///     Thrown when <see cref="GlobResult.MissingLiterals"/> is not empty or an include pattern without
+    ///     wildcards names an existing folder; the file name is the full path of the first pattern named.
     /// </exception>
-    private static void ThrowIfLiteralFilesMissing(GlobResult result, string workingDirectory)
+    private static void ThrowIfLiteralsNameNoFile(GlobResult result, IReadOnlyList<CleanPattern> written, string workingDirectory)
     {
-        var missing = result.MissingLiterals.Distinct(StringComparer.Ordinal).ToList();
-        if (missing.Count == 0)
+        // A missing path is listed by FileScope; a folder exists, so it is found from the patterns
+        var missing = result.MissingLiterals
+            .Distinct(StringComparer.Ordinal)
+            .Select(pattern => (Pattern: pattern, FullPath: ToFullPath(pattern, workingDirectory), IsFolder: false));
+        var folders = written
+            .Where(p => !p.IsExclusion && !GlobPattern.Parse(p.Body).HasWildcard)
+            .Select(p => p.Body)
+            .Distinct(StringComparer.Ordinal)
+            .Select(pattern => (Pattern: pattern, FullPath: ToFullPath(pattern, workingDirectory), IsFolder: true))
+            .Where(literal => Directory.Exists(literal.FullPath));
+        var problems = missing.Concat(folders).ToList();
+        if (problems.Count == 0)
         {
             return;
         }
 
-        // Name each pattern as written, followed by the full path it was resolved to
-        var fullPaths = missing.Select(pattern => ToFullPath(pattern, workingDirectory)).ToList();
-        var names = string.Join(", ", missing.Select((pattern, i) => $"'{pattern}' ({fullPaths[i]})"));
-        var message = missing.Count == 1
+        // Name each pattern as written, followed by the full path it was resolved to when that differs,
+        // and tell the user how to select the files of a folder
+        var names = string.Join(", ", problems.Select(DescribeLiteral));
+        var message = problems.Count == 1
             ? $"File not found: {names}. A pattern without wildcards must name an existing file."
             : $"Files not found: {names}. A pattern without wildcards must name an existing file.";
-        throw new FileNotFoundException(message, fullPaths[0]);
+        throw new FileNotFoundException(message, problems[0].FullPath);
+    }
+
+    /// <summary>Describes one pattern without wildcards that names no file, for the error message.</summary>
+    /// <param name="literal">The pattern as written, its full path, and whether that path is a folder.</param>
+    /// <returns>
+    ///     The quoted pattern, followed in parentheses by its full path and, for a folder, the pattern that
+    ///     selects its files.
+    /// </returns>
+    private static string DescribeLiteral((string Pattern, string FullPath, bool IsFolder) literal)
+    {
+        if (!literal.IsFolder)
+        {
+            return $"'{literal.Pattern}' ({literal.FullPath})";
+        }
+
+        // Suggest the pattern that selects every file of the language in the folder
+        var folderPattern = literal.Pattern.TrimEnd('/', Path.DirectorySeparatorChar) + "/**";
+        return $"'{literal.Pattern}' ({literal.FullPath} is a folder; use '{folderPattern}' to select its files)";
     }
 
     /// <summary>

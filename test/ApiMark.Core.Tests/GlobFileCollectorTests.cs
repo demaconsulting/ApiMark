@@ -526,6 +526,51 @@ public sealed class GlobFileCollectorTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies that an include pattern without wildcards that names a folder, relative, outside the
+    ///     working folder, or absolute, throws <see cref="FileNotFoundException"/> naming each pattern, its
+    ///     full path, and the pattern that selects the files of the folder.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_Collect_LiteralFolder_ThrowsFileNotFoundExceptionSuggestingFolderPattern()
+    {
+        // Arrange: work/src/a.vhd, work/rtl/b.vhd, and outside/c.vhd, all existing
+        var cwd = _scratch.CreateFolder("work");
+        _scratch.WriteText("work/src/a.vhd", string.Empty);
+        _scratch.WriteText("work/rtl/b.vhd", string.Empty);
+        var outside = Path.GetDirectoryName(_scratch.WriteText("outside/c.vhd", string.Empty))!;
+        var rtlFullPath = Path.GetFullPath(Path.Join(cwd, "rtl"));
+        string[] patterns = ["src/*.vhd", "rtl", "../outside", outside];
+
+        // Act
+        var ex = Assert.Throws<FileNotFoundException>(() =>
+            GlobFileCollector.Collect(patterns, VhdlExtensions, cwd, _context));
+
+        // Assert: each folder pattern is named with its full path and the pattern that selects its files
+        Assert.Contains($"'rtl' ({rtlFullPath} is a folder; use 'rtl/**' to select its files)", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("use '../outside/**'", ex.Message, StringComparison.Ordinal);
+        Assert.Contains($"'{outside}'", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(rtlFullPath, ex.FileName);
+    }
+
+    /// <summary>
+    ///     Verifies that an exclusion that names a folder is ignored, without an exception or a message.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_Collect_LiteralFolderExclusion_IsIgnored()
+    {
+        // Arrange: a.vhd and rtl/b.vhd exist
+        var a = _scratch.WriteText("a.vhd", string.Empty);
+        _scratch.WriteText("rtl/b.vhd", string.Empty);
+
+        // Act
+        var result = GlobFileCollector.Collect(["**/*.vhd", "!rtl"], VhdlExtensions, _root, _context);
+
+        // Assert: no exception, the top-level file is selected, and nothing reported
+        Assert.Contains(Path.GetFullPath(a), result);
+        Assert.Empty(_context.Lines);
+    }
+
+    /// <summary>
     ///     Verifies that a missing absolute file without wildcards whose extension is not a language
     ///     extension is ignored rather than reported as missing.
     /// </summary>
@@ -829,6 +874,7 @@ public sealed class GlobFileCollectorTests : IDisposable
         var src = _scratch.CreateFolder("work/src");
         _scratch.CreateFolder("work/tb");
         var lib = _scratch.CreateFolder("lib");
+        _scratch.WriteText("lib/a.vhd", string.Empty);
         var abs = _scratch.CreateFolder("x");
         string[] patterns = ["src/**/*.vhd", "../lib/a.vhd", Path.Join(abs, "*.vhd"), "!tb/**", "missing/**", "src/*.vhd"];
 
@@ -863,6 +909,29 @@ public sealed class GlobFileCollectorTests : IDisposable
 
         // Assert: src and lib, but not the folder of the ignored text file
         Assert.Equal([Path.GetFullPath(src), Path.GetFullPath(Path.GetDirectoryName(kept)!)], folders);
+    }
+
+    /// <summary>
+    ///     Verifies that a pattern without wildcards that names a folder, inside or outside the working
+    ///     folder, or a missing file names no folder, so a pattern that selects no file cannot widen the
+    ///     folders a caller may read.
+    /// </summary>
+    /// <remarks>Needs no link, so it runs on every machine.</remarks>
+    [Fact]
+    public void GlobFileCollector_GetPatternFolders_LiteralFolderOrMissingFile_NamesNoFolder()
+    {
+        // Arrange: a working folder with src and rtl, and a folder outside it
+        var cwd = _scratch.CreateFolder("work");
+        var src = _scratch.CreateFolder("work/src");
+        _scratch.WriteText("work/rtl/b.vhd", string.Empty);
+        var outside = _scratch.CreateFolder("outside");
+        string[] patterns = ["src/*.vhd", "rtl", "../outside", outside, "missing/typo.vhd"];
+
+        // Act
+        var folders = GlobFileCollector.GetPatternFolders(patterns, VhdlExtensions, cwd);
+
+        // Assert: only src; not the working folder (the parent of rtl) or the parent of outside
+        Assert.Equal([Path.GetFullPath(src)], folders);
     }
 
     // =========================================================================

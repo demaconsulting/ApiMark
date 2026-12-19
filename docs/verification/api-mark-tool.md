@@ -53,6 +53,8 @@ needed.
   no parameter-name suffix, and no file is created.
 - A `--source` file named without wildcards that does not exist fails the run with exit code 1
   and an `Error:` naming it, and leaves the pages of the earlier run unchanged.
+- A `--source` folder named without wildcards fails the run the same way, and the `Error:` names
+  the pattern that selects its files.
 - The SBOM embedded in the packed tool package names a package for every third-party assembly the
   package ships.
 - Rerunning the built tool after a type was removed, and again after a switch to single-file output,
@@ -190,6 +192,13 @@ exit code 1, output that contains `Error: File not found` and the file name, and
 of pages and the text of `api.md` are those of the first run (requirement
 `ApiMarkTool-ReportExpectedErrors`). This scenario is tested by
 `ApiMarkTool_VhdlSource_MissingNamedFile_FailsWithoutChangingPages`.
+
+**A source folder named without wildcards keeps the pages**: Runs the compiled tool once on a
+VHDL source, then again with a second `--source` naming an existing folder (absolute, holding a
+VHDL file) without wildcards; asserts exit code 1, output that contains `Error: File not found`
+and `is a folder; use '<folder>/**'`, no `Unexpected error`, and that the list of pages and the
+text of `api.md` are those of the first run (requirement `ApiMarkTool-ReportExpectedErrors`).
+This scenario is tested by `ApiMarkTool_VhdlSource_NamedFolder_FailsWithoutChangingPages`.
 
 **An option given as the `--log` value is a missing value**: Runs the compiled tool with
 `--log --silent` in an empty working folder; asserts exit code 1, output that is exactly

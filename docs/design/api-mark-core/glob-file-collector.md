@@ -68,7 +68,8 @@ ordered pattern list selects.
 - *Algorithm*:
   1. Clean the patterns (`CleanPatterns`): trim, split off `!`, skip empty
      patterns and a lone `!`, and drop an absolute wildcard-free pattern whose
-     extension is not a language extension (it cannot name a source file).
+     extension is not a language extension (it cannot name a source file),
+     unless it names an existing folder (kept so that step 7 refuses it).
   2. Return an empty list when nothing is left, without touching the file system.
   3. Validate the cleaned patterns as written with `PatternList.Of`, so an
      invalid pattern is reported with the text the user wrote.
@@ -80,13 +81,18 @@ ordered pattern list selects.
      once with `Scope.Glob` and `WalkOptions`.
   6. Report the diagnostics (`ReportDiagnostics`).
   7. Throw `FileNotFoundException` when `GlobResult.MissingLiterals` is not
-     empty (`ThrowIfLiteralFilesMissing`), naming each missing pattern once,
-     as written, with its full path (`ToFullPath`); the exception's
-     `FileName` is the full path of the first. A file named without wildcards
-     is never optional: a misspelling would otherwise leave the file out of the
-     documentation silently, and a later step would delete its pages as
-     stale. FileScope lists only include patterns, so an exclusion of a
-     missing file is not reported.
+     empty or an include pattern without wildcards names an existing folder
+     (`ThrowIfLiteralsNameNoFile`), naming each such pattern once, as written,
+     with its full path (`ToFullPath`), the missing files first, and for a
+     folder the pattern that selects its files (`rtl` → `rtl/**`); the
+     exception's `FileName` is the full path of the first. A file named
+     without wildcards is never optional: a misspelling would otherwise leave
+     the file out of the documentation silently, and a later step would delete
+     its pages as stale. A folder named without wildcards selects no file (the
+     walk matches files only, and FileScope does not list an existing path as
+     missing), so it is found from the cleaned patterns and refused the same
+     way. Only include patterns are checked, so an exclusion of a missing file
+     or of a folder is not reported.
   8. Order the matches (`OrderFiles`).
 
 **GlobFileCollector.CollectBelow** (public static): Collects every file with a
@@ -114,12 +120,15 @@ wildcard.
 - *Returns*: fully qualified folders in pattern order, each once (ordinal).
 - *Algorithm*: for every include pattern that `CleanPatterns` keeps with the
   same `languageExtensions` as `Collect` (an absolute wildcard-free pattern of
-  another language, which `Collect` ignores, names no folder), take
+  another language, which `Collect` ignores, names no folder), skip a
+  wildcard-free pattern whose path is not an existing file (a folder such as
+  `rtl` or `../outside`, or a missing file, which `Collect` refuses), take
   `GlobPattern.Parse(body).LiteralBase` (`src` for `src/**/*.vhd`, the file's
   folder for a wildcard-free pattern, empty for `**/*.vhd`), resolve it against
-  `workingDirectory` unless rooted, and keep it when the folder exists.
+  `workingDirectory` unless rooted (`ResolvePath`), and keep it when the folder
+  exists.
 - *Purpose*: VhdlGenerator reads the selected sources only inside these folders,
-  so a pattern the selection ignores cannot widen what may be read.
+  so a pattern that selects no file cannot widen what may be read.
 
 **GlobFileCollector.ReportDiagnostics** (private static): Writes one
 `Warning:` line through `IContext.WriteLine` per distinct diagnostic of a call
@@ -135,11 +144,13 @@ cannot be read, an entry refused, and a depth limit use FileScope's message.
 configurations; `MissingLiteral` is not a warning because `Collect` throws for
 it.
 
-**GlobFileCollector.ThrowIfLiteralFilesMissing** (private static): Throws the
+**GlobFileCollector.ThrowIfLiteralsNameNoFile** (private static): Throws the
 `FileNotFoundException` of step 7 of `Collect`, with the message
 `File not found: 'PATTERN' (FULL PATH). A pattern without wildcards must name
 an existing file.` (`Files not found:` and a comma-separated list when more
-than one pattern is missing).
+than one pattern names no file); a folder is described as
+`'PATTERN' (FULL PATH is a folder; use 'PATTERN/**' to select its files)`
+(`DescribeLiteral`).
 
 **GlobFileCollector.OrderFiles** (private static): Normalizes each match with
 `PathHelpers.NormalizeCase` (one directory-entry cache per call), removes
@@ -168,8 +179,8 @@ entities twice. The cost is one handle opened and closed per selected file,
 small next to parsing it.
 
 **GlobFileCollector.ExpandForLanguage**, **GetLastSegment**, **ToFullPath**,
-**ToForwardSlashes** (private static): helpers for the steps above; the last
-segment is split on `/` and, on Windows, `\`.
+**ResolvePath**, **ToForwardSlashes** (private static): helpers for the steps
+above; the last segment is split on `/` and, on Windows, `\`.
 
 ### Error Handling
 
@@ -182,9 +193,9 @@ segment is split on `/` and, on Windows, `\`.
   fully qualified is reported the same way.
 - `FileNotFoundException` from `Collect` when an include pattern without
   wildcards names a file that does not exist (also when its folder is
-  missing); it propagates to the generator before any file is read, and from
-  there to the tool, which prints it as an `Error:` line and exits 1 without
-  writing pages.
+  missing) or names a folder; it propagates to the generator before any file
+  is read, and from there to the tool, which prints it as an `Error:` line and
+  exits 1 without writing pages.
 - A pattern with a wildcard whose folder is missing selects nothing without a
   message.
 - Links not entered, unreadable folders, and refused entries are warnings; the

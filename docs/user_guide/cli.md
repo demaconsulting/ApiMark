@@ -224,10 +224,11 @@ with gitignore-style patterns. The same rules apply to all of them:
   `ip/**/*.vhd`) is searched.
 - A pattern with a wildcard whose folder does not exist selects nothing, without a message, so
   optional folders can stay in a shared configuration. A pattern without wildcards names one
-  file: when that file does not exist, the run stops with an `Error:` that names it, before
-  anything is written, and exits with code 1. An exclusion of a missing file is fine. A pattern
-  that cannot be read (for example `a**.h`, an unclosed `[`, or, on Windows, the drive-relative
-  `C:a.h`) stops the run with an `Error:` that names it.
+  file: when that file does not exist, or the pattern names a folder (write `rtl/**`, not
+  `rtl`, to select the files in a folder), the run stops with an `Error:` that names it, before
+  anything is written, and exits with code 1. An exclusion of a missing file or of a folder is
+  fine. A pattern that cannot be read (for example `a**.h`, an unclosed `[`, or, on Windows, the
+  drive-relative `C:a.h`) stops the run with an `Error:` that names it.
 - A file reached in two ways, through a symbolic link or junction and through its own folder,
   or through two hard links, is used once, under the name that comes first in the order below.
 - The selected files are processed in a fixed order: the ordinal order of their paths written

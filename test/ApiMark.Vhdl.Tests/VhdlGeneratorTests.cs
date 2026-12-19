@@ -543,6 +543,36 @@ public class VhdlGeneratorTests
         Assert.Empty(context.Errors);
     }
 
+    /// <summary>
+    ///     Validates that a source pattern without wildcards that names a folder stops the parse with
+    ///     <see cref="FileNotFoundException"/> naming it and the pattern that selects its files, before any
+    ///     file is parsed.
+    /// </summary>
+    [Fact]
+    public void VhdlGenerator_Parse_NamedSourceFolder_ThrowsFileNotFoundException()
+    {
+        // Arrange: src/good.vhd and rtl/other.vhd exist; rtl is named without wildcards
+        using var scratch = ScratchDirectory.Create("ApiMarkVhdlTests_");
+        scratch.WriteText("src/good.vhd", EntityText("good_unit"));
+        scratch.WriteText("rtl/other.vhd", EntityText("other_unit"));
+        var options = new VhdlGeneratorOptions
+        {
+            LibraryName = "TestLib",
+            WorkingDirectory = scratch.Path,
+            Sources = ["src/*.vhd", "rtl"],
+        };
+        var context = new InMemoryContext();
+
+        // Act
+        var ex = Assert.Throws<FileNotFoundException>(() => new VhdlGenerator(options).Parse(context));
+
+        // Assert: the folder and the pattern for its files are named, and no file was parsed or reported
+        Assert.Contains("'rtl'", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("use 'rtl/**'", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(context.Lines, l => l.StartsWith("Parsing ", StringComparison.Ordinal));
+        Assert.Empty(context.Errors);
+    }
+
     /// <summary>The kind of folder link that needs no privilege: a junction on Windows, a symbolic link elsewhere.</summary>
     private static LinkKind FolderLinkKind => OperatingSystem.IsWindows() ? LinkKind.Junction : LinkKind.SymbolicLinkFolder;
 

@@ -29,13 +29,16 @@ another case) are skipped on other platforms.
 - Absolute patterns are supported and ignore the working directory.
 - Absolute patterns with no glob metacharacters are treated as literal file paths
   and select exactly the named file when it exists and has a matching extension; one of
-  another language is ignored, also when it does not exist.
+  another language is ignored, also when it does not exist, unless it names a folder.
 - `!`-prefixed exclusion patterns remove matching files from the result.
 - Patterns with a wildcard whose folder does not exist return an empty result without
   throwing.
 - An include pattern without wildcards that names a missing file throws
   `FileNotFoundException` naming each such pattern once, as written, with its full path; an
   exclusion of a missing file is ignored.
+- An include pattern without wildcards that names a folder (relative, outside the working
+  folder, or absolute) throws `FileNotFoundException` naming it, its full path, and the
+  pattern that selects its files; an exclusion that names a folder is ignored.
 - A file reached under two names (through a folder link and its real folder, by `Collect` or
   `CollectBelow`, or through two hard links) is returned once, under the name that sorts first,
   without a warning.
@@ -51,7 +54,8 @@ another case) are skipped on other platforms.
 - `CollectBelow` takes folder names literally, searches a folder that is itself a link, and
   warns once about a link below folders that overlap.
 - `GetPatternFolders` returns the existing folders the include patterns kept for the language
-  name; an absolute pattern of another language, which `Collect` ignores, names no folder.
+  name; an absolute pattern of another language, which `Collect` ignores, names no folder, and
+  neither does a pattern without wildcards that names a folder or a missing file.
 - An invalid pattern throws `ArgumentException` naming it.
 - `Collect` throws `ArgumentNullException` for null `patterns`, `languageExtensions`,
   `workingDirectory`, or `context`.
@@ -102,6 +106,17 @@ patterns, the one in a missing folder included, and the repeated one only once. 
 **Exclusion of a missing file is ignored**: Verifies that `["*.vhd", "!gone.vhd"]` returns the
 existing file without an exception or a message. Tested by
 `GlobFileCollector_Collect_MissingLiteralExclusion_IsIgnored`.
+
+**Folder named without wildcards is an error**: Verifies that `["src/*.vhd", "rtl",
+"../outside", <absolute outside>]`, where `rtl` and `outside` are existing folders holding VHDL
+files, throws `FileNotFoundException` whose message names `'rtl'` with its full path and
+`use 'rtl/**' to select its files`, suggests `'../outside/**'`, names the absolute pattern, and
+whose `FileName` is the full path of `rtl`. Tested by
+`GlobFileCollector_Collect_LiteralFolder_ThrowsFileNotFoundExceptionSuggestingFolderPattern`.
+
+**Exclusion of a folder is ignored**: Verifies that `["**/*.vhd", "!rtl"]`, with `rtl` an
+existing folder, returns the top-level file without an exception or a message. Tested by
+`GlobFileCollector_Collect_LiteralFolderExclusion_IsIgnored`.
 
 **Missing absolute file of another language is ignored**: Verifies that an absolute
 `notes.txt` that does not exist, given with `*.vhd`, is dropped rather than reported as
@@ -231,12 +246,18 @@ although both walks meet it. Tested by
 through `inc`, without a warning. Tested by
 `GlobFileCollector_CollectBelow_FolderAndLinkToIt_ReturnsEachFileOnce`.
 
-**Pattern folders**: Verifies that `src/**/*.vhd`, `../lib/a.vhd`, an absolute `x/*.vhd`,
-`!tb/**`, `missing/**`, and a repeated `src/*.vhd` give `src`, `lib`, and `x`, fully
-qualified, once each and in order. Tested by
+**Pattern folders**: Verifies that `src/**/*.vhd`, `../lib/a.vhd` (an existing file),
+an absolute `x/*.vhd`, `!tb/**`, `missing/**`, and a repeated `src/*.vhd` give `src`, `lib`,
+and `x`, fully qualified, once each and in order. Tested by
 `GlobFileCollector_GetPatternFolders_IncludePatterns_ReturnsExistingNamedFolders`.
 
 **Ignored pattern names no folder**: Verifies that an absolute `outside/allowed.txt`,
 `src/*.vhd`, and an absolute `lib/a.vhd` with the VHDL extensions give `src` and `lib` but not
 `outside`. Tested by
 `GlobFileCollector_GetPatternFolders_IgnoredAbsolutePatternOfOtherLanguage_NamesNoFolder`.
+
+**Pattern without wildcards that names no file names no folder**: Verifies that `src/*.vhd`,
+`rtl` and `../outside` (existing folders), an absolute `outside`, and `missing/typo.vhd` give
+only `src`: not the working folder (the folder of `rtl`) and not the parent of `outside`. Needs
+no link, so it runs on every machine. Tested by
+`GlobFileCollector_GetPatternFolders_LiteralFolderOrMissingFile_NamesNoFolder`.

@@ -46,8 +46,8 @@ on Windows and a symbolic link elsewhere, and the test is skipped where it canno
   documented once, and a warning names the link.
 - An include folder and a link to it, both given, give each header to clang once, so a header
   without an include guard is documented without a redefinition error.
-- An `ApiHeaderPatterns` entry without wildcards that names a missing file stops generation with
-  `FileNotFoundException` naming it, before clang runs.
+- An `ApiHeaderPatterns` entry without wildcards that names a missing file or a folder stops
+  generation with `FileNotFoundException` naming it, before clang runs.
 - Absolute `ApiHeaderPatterns` glob patterns are forwarded directly to `GlobFileCollector`
   without WorkingDirectory resolution, allowing headers outside the project tree to be
   documented.
@@ -291,6 +291,12 @@ link. Tested by `CppGenerator_Generate_IncludeFolderWithLinkLoop_DocumentsEachHe
 present and the `ApiHeaderPatterns` `include/w.h` and `include/typo.h`, `Parse` throws
 `FileNotFoundException` whose message names `include/typo.h`, before clang runs. Tested by
 `CppGenerator_Generate_ApiHeaderPatterns_MissingNamedHeader_ThrowsFileNotFoundException`.
+
+**Header folder named without wildcards stops the parse**: Verifies that with
+`include/detail/w.h` present and the `ApiHeaderPatterns` entry `include/detail`, `Parse` throws
+`FileNotFoundException` whose message names `'include/detail'` and `use 'include/detail/**'`,
+before clang runs. Tested by
+`CppGenerator_Generate_ApiHeaderPatterns_NamedFolder_ThrowsFileNotFoundException`.
 
 **Include folder and a link to it**: Verifies that with `include_alias` a folder link to
 `include`, both given as include folders and a header without an include guard below them,

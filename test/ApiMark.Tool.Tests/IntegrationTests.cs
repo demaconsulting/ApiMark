@@ -437,6 +437,38 @@ public class IntegrationTests
     }
 
     /// <summary>
+    ///     Test that a <c>--source</c> pattern without wildcards that names a folder fails the run with an
+    ///     error that names it and the pattern that selects its files, before any page is written or deleted.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_VhdlSource_NamedFolder_FailsWithoutChangingPages()
+    {
+        // Arrange: a first run documents a.vhd; the folder rtl holds b.vhd
+        using var scratch = ScratchDirectory.Create("integration_test_");
+        var source = scratch.PathOf("a.vhd");
+        WriteVhdlSource(source, "alpha");
+        scratch.CreateFolder("rtl");
+        WriteVhdlSource(scratch.PathOf("rtl/b.vhd"), "beta");
+        var rtl = scratch.PathOf("rtl");
+        var api = scratch.PathOf("api");
+        var first = Runner.Run(out var firstOutput, "dotnet", _dllPath, "vhdl", "--source", source, "--output", api);
+        Assert.True(first == 0, firstOutput);
+        var pagesBefore = Pages(api);
+        var indexBefore = File.ReadAllText(Path.Join(api, "api.md"));
+
+        // Act: run again with a second source that names the folder rather than its files
+        var exitCode = Runner.Run(out var output, "dotnet", _dllPath, "vhdl", "--source", source, "--source", rtl, "--output", api);
+
+        // Assert: the run fails with the error naming the folder and the pattern for its files, and the pages are unchanged
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: File not found", output, StringComparison.Ordinal);
+        Assert.Contains($"is a folder; use '{rtl}/**'", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unexpected error", output, StringComparison.Ordinal);
+        Assert.Equal(pagesBefore, Pages(api));
+        Assert.Equal(indexBefore, File.ReadAllText(Path.Join(api, "api.md")));
+    }
+
+    /// <summary>
     ///     Test that a page whose path is a hard link to a file outside the output folder is replaced as a
     ///     name and never written through: the other name keeps its content. A hard link needs no
     ///     privilege on any operating system.

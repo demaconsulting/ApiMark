@@ -353,12 +353,14 @@ sections:
           - id: ApiMarkCpp-CppGenerator-RejectMissingApiHeaderFiles
             title: >-
               CppGenerator shall fail with an error naming each ApiHeaderPatterns entry without wildcards
-              whose file does not exist, before it runs clang.
+              whose file does not exist or that names a folder, before it runs clang.
             justification: |
               A header named exactly is one the user expects to be documented; a misspelled name
-              must stop the run instead of silently leaving the header out of the reference.
+              must stop the run instead of silently leaving the header out of the reference. A
+              folder named without wildcards selects no header, so it stops the run the same way.
             tests:
               - CppGenerator_Generate_ApiHeaderPatterns_MissingNamedHeader_ThrowsFileNotFoundException
+              - CppGenerator_Generate_ApiHeaderPatterns_NamedFolder_ThrowsFileNotFoundException
           - id: ApiMarkCpp-CppGenerator-SupportAbsoluteHeaderPatterns
             title: >-
               CppGenerator shall support absolute ApiHeaderPatterns glob patterns

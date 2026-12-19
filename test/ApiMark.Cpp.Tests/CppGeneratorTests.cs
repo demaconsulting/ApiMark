@@ -275,6 +275,35 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Validates that a header pattern without wildcards that names a folder stops the parse with
+    ///     <see cref="FileNotFoundException"/> naming it and the pattern that selects its headers, before
+    ///     clang runs.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_ApiHeaderPatterns_NamedFolder_ThrowsFileNotFoundException()
+    {
+        // Arrange: include/detail/w.h exists, and include/detail is named without wildcards
+        using var scratch = ScratchDirectory.Create("ApiMarkCppGeneratorTests_");
+        var include = scratch.CreateFolder("include");
+        scratch.WriteText("include/detail/w.h", "#pragma once\nnamespace typo {\n/// A widget.\nclass Widget {};\n}\n");
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Typo",
+            PublicIncludeRoots = [include],
+            ApiHeaderPatterns = ["include/detail"],
+            WorkingDirectory = scratch.Path,
+        };
+        var context = new InMemoryContext();
+
+        // Act
+        var ex = Assert.Throws<FileNotFoundException>(() => new CppGenerator(options).Parse(context));
+
+        // Assert: the folder and the pattern for its headers are named
+        Assert.Contains("'include/detail'", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("use 'include/detail/**'", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Validates that a header below an include folder and below a link to that folder, both given as
     ///     include folders, is given to clang once, so a header without an include guard is documented
     ///     without a redefinition error.

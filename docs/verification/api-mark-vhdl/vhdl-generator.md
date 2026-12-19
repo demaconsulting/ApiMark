@@ -44,6 +44,9 @@ skipped, or fails when `FILESCOPE_REQUIRE_LINKS=1` is set, as in CI.
   once.
 - A source pattern without wildcards that names a missing file makes `Parse` throw
   `FileNotFoundException` naming it, before any file is parsed and without an error line.
+- A source pattern without wildcards that names a folder makes `Parse` throw
+  `FileNotFoundException` naming it and the pattern that selects its files, before any file is
+  parsed and without an error line.
 
 ### Test Scenarios
 
@@ -128,3 +131,9 @@ This scenario is tested by `VhdlGenerator_Parse_SourceReachedThroughLinkAndRealF
 `FileNotFoundException` whose message names `src/typo.vhd`, no `Parsing` line is written, and no
 error is reported through the context.
 This scenario is tested by `VhdlGenerator_Parse_MissingNamedSourceFile_ThrowsFileNotFoundException`.
+
+**Source folder named without wildcards stops the parse**: Verifies that with `src/good.vhd` and
+`rtl/other.vhd` present and the patterns `src/*.vhd` and `rtl`, `Parse` throws
+`FileNotFoundException` whose message names `'rtl'` and `use 'rtl/**'`, no `Parsing` line is
+written, and no error is reported through the context.
+This scenario is tested by `VhdlGenerator_Parse_NamedSourceFolder_ThrowsFileNotFoundException`.

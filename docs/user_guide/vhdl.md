@@ -96,7 +96,8 @@ in *Glob Patterns*.
   pattern that matches a file decides, so a later include brings an excluded file back.
 - Links to folders found while searching are not entered; each is named in a `Warning:`.
 - A pattern without wildcards must name an existing file; otherwise the run stops with
-  `Error: File not found: ...` and exit code 1, and no file is read.
+  `Error: File not found: ...` and exit code 1, and no file is read. A folder named without
+  wildcards stops the run the same way: write `rtl/**`, not `rtl`, to select the files in it.
 - A file reached twice (through a link and through its folder, or through two hard links) is
   parsed once.
 - A source file is read only when its real location is inside a folder that an include
